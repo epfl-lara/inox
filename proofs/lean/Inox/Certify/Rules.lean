@@ -5,6 +5,7 @@ import Inox.Rules.LamExtract
 import Inox.Rules.Complete
 import Inox.Rules.CompleteMemo
 import Inox.Rules.CoverOnce
+import Inox.Rules.RulesOnce
 import Inox.Rules.CycleBlock
 import Inox.Rules.EqLawsCheck
 import Inox.Rules.BodyLam
@@ -360,21 +361,25 @@ def rulesITSetCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     r.facts.all (coveredITExtSet R r L)
 
-/-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), whether its
-signatures are first-order (`fo`) and `eqIdsOf r` (`ids`). -/
-def coveredITExtWith (c : Inox.Rules.CoverIT) (fo : Bool) (ids : List Id) (r : TermSteps)
-    (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
+/-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
+recognizers read of it (`k`), whether its signatures are first-order (`fo`) and `eqIdsOf r`
+(`ids`). -/
+def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Bool) (ids : List Id)
+    (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   c.covers r t ||
-  Inox.Rules.extraRulesB r t ||
-  (fo && (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t)) ||
+  Inox.Rules.extraRulesBP k r t ||
+  (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
   Inox.Rules.openJunctionB r t ||
-  Inox.Rules.equalityI r ids t
+  Inox.Rules.equalityIP k ids t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) :
-    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (noFunSigsCheck (dataOf r) (sigsR r))
-      (eqIdsOf r) r Rf typed t = coveredITExt r Rf Rr typed Ra t X := by
-  simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt]
+    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (Inox.Rules.ruleCtx r)
+      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf typed t =
+      coveredITExt r Rf Rr typed Ra t X := by
+  simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
+    ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P, ← Inox.Rules.enablesEqB_eq_P,
+    ← Inox.Rules.equalityI_eq_P]
 
 /-- `rulesITCheck`, reading the certificate once rather than once for each fact. -/
 def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -384,8 +389,9 @@ def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
      let typed := L.fnT.isEmpty
      let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) (typedVarsX R r L)
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
-     r.facts.all fun t => coveredITExtWith c fo ids r Rf typed t)
+     r.facts.all fun t => coveredITExtWith c k fo ids r Rf typed t)
 
 @[csimp] theorem rulesITCheck_eq_once : @rulesITCheck = @rulesITCheckOnce := by
   funext R r L
@@ -399,11 +405,12 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
      let typed := L.fnT.isEmpty
      let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
      let nzs := Inox.SetTypings.nestZsOf
        (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
      r.facts.all fun t =>
-       Inox.SetTypings.setJustCoveredN r nzs (fun t => coveredITExtWith c fo ids r Rf typed t) t)
+       Inox.SetTypings.setJustCoveredN r nzs (fun t => coveredITExtWith c k fo ids r Rf typed t) t)
 
 @[csimp] theorem rulesITSetCheck_eq_once : @rulesITSetCheck = @rulesITSetCheckOnce := by
   funext R r L
@@ -1205,12 +1212,13 @@ def rulesITLamCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (withUnfold :
      let typed := L.fnT.isEmpty
      let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let k := Inox.Rules.ruleCtx r
      let ids := eqIdsOf r
      r.facts.all fun t =>
        Inox.SetTypings.setJustCoveredN r nzs
          (fun t =>
-           coveredITExtWith c fo ids r Rf typed t ||
-           Inox.Rules.extraRulesSitesB r (dataOf r) sites t ||
+           coveredITExtWith c k fo ids r Rf typed t ||
+           Inox.Rules.extraRulesSitesBP k r (dataOf r) sites t ||
            (if withUnfold then
               Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
               Inox.Rules.lamCapI r (dataOf r) (sigsR r) bodyCs t
@@ -1220,7 +1228,8 @@ def rulesITLamCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (withUnfold :
 
 @[csimp] theorem rulesITLamCheck_eq_once : @rulesITLamCheck = @rulesITLamCheckOnce := by
   funext R r L withUnfold
-  simp only [rulesITLamCheck, rulesITLamCheckOnce, coveredITExtWith_eq]
+  simp only [rulesITLamCheck, rulesITLamCheckOnce, coveredITExtWith_eq,
+    ← Inox.Rules.extraRulesSitesB_eq_P]
   rfl
 
 private theorem list_any_congr₂' {α : Type _} {f g : α → Bool} :

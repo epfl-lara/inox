@@ -824,8 +824,8 @@ def main (args : List String) : IO UInt32 := do
           let ce := Inox.entailCache [] C r.baseLits
           let left := (r.facts.zip r.kinds).filter fun (t, _) =>
             !(src.contains t || ax.contains t || ri.contains t || enI t || qi.contains t ||
-              ce.entailedBy (__eo_to_smt t) || guardedSubst r.fresh C r.baseLits t ||
-              plainSubst r.fresh C r.baseLits t)
+              ce.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ce t ||
+              plainSubstC r.fresh ce t)
           let kinds := (left.map (·.2.1)).eraseDups
           let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
           IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
@@ -836,8 +836,8 @@ def main (args : List String) : IO UInt32 := do
             let CL := C ++ LX
             let ceL := Inox.entailCache [] CL r.baseLits
             let leftL := left.filter fun (t, _) =>
-              !(ceL.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CL r.baseLits t ||
-                plainSubst r.fresh CL r.baseLits t)
+              !(ceL.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ceL t ||
+                plainSubstC r.fresh ceL t)
             let kindsL := (leftL.map (·.2.1)).eraseDups
             let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
@@ -862,19 +862,21 @@ def main (args : List String) : IO UInt32 := do
           let ceIT := Inox.entailCache [] CIT r.baseLits
           let firstOrder := Inox.Certify.noFunSigsCheck D S
           let eqIds := Inox.Certify.eqIdsOf r
+          -- what the rule recognizers read of the certificate (`Inox.Rules.ruleCtx`)
+          let rk := Inox.Rules.ruleCtx r
           -- `openJunctionB` (`openJunctionWithBC`), sharing the answers of the search among the
           -- facts
           let ojI := Inox.Rules.CompleteMemo.Ix.mk' r ([] ++ Inox.Rules.baseCtx r)
           let (leftITr, _) := (r.facts.zip r.kinds).foldl (fun (acc, c) (t, k) =>
             if src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
-                ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
-                typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
-                Inox.Rules.extraRulesB r t ||
-                (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t))
+                ceIT.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ceIT t ||
+                typedFn r.fresh pI.defs r.baseLits [] t || plainSubstC r.fresh ceIT t ||
+                Inox.Rules.extraRulesBP rk r t ||
+                (firstOrder && (Inox.Rules.bodyInstNIP rk [] true t || Inox.Rules.enablesEqBC rk r t))
             then (acc, c)
             else
               let (oj, c) := Inox.Rules.CompleteMemo.openJunctionWithBC r [] ojI c t
-              if oj.1 || Inox.Rules.equalityI r eqIds t then (acc, c) else ((t, k) :: acc, c))
+              if oj.1 || Inox.Rules.equalityIP rk eqIds t then (acc, c) else ((t, k) :: acc, c))
             ([], Inox.Rules.CompleteMemo.Cache.empty r ([] ++ Inox.Rules.baseCtx r))
           let leftIT := leftITr.reverse
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
