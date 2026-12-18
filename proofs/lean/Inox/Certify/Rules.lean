@@ -371,10 +371,10 @@ def coveredITExtWith (c : Inox.Rules.CoverIT) (fo : Bool) (ids : List Id) (r : T
   Inox.Rules.equalityI r ids t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (t : Term) :
-    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra []) (noFunSigsCheck (dataOf r) (sigsR r))
-      (eqIdsOf r) r Rf typed t = coveredITExt r Rf Rr typed Ra t := by
-  simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt, Inox.Rules.coveredIT]
+    (typed : Bool) (Ra : List AppRef) (t : Term) (X : List SmtTerm := []) :
+    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (noFunSigsCheck (dataOf r) (sigsR r))
+      (eqIdsOf r) r Rf typed t = coveredITExt r Rf Rr typed Ra t X := by
+  simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt]
 
 /-- `rulesITCheck`, reading the certificate once rather than once for each fact. -/
 def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -382,7 +382,7 @@ def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     (let Rf := L.refinements R
      let typed := L.fnT.isEmpty
-     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) (typedVarsX R r L)
      let fo := noFunSigsCheck (dataOf r) (sigsR r)
      let ids := eqIdsOf r
      r.facts.all fun t => coveredITExtWith c fo ids r Rf typed t)
