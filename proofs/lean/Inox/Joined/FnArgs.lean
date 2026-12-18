@@ -80,8 +80,11 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
-  obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
-  simp only [erase]
+  obtain ⟨hadm, ⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
+  have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType Ts U)))
+      (.ClosureV ps b e) = true := by
+    rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]; exact hadm
+  simp only [erase] at hadm' ⊢
   have hty : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
       apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       O.have_types R.program (.Env [] E) vs (erase_all Ts) = true →
@@ -142,7 +145,8 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rw [hpe]; simp only [env_types]
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
-        (by simp [InputRead.program, Inox.Typing.PartialFns]))⟩
+        (by simp [InputRead.program, Inox.Typing.PartialFns])), by
+      simpa only [env_types] using hadm'⟩
 
 theorem intOrBool_baseTy_of_erase :
     ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true

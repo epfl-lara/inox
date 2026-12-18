@@ -69,7 +69,7 @@ def selArg : List Param → List Expr → Id → Option Expr
 construction that its body is, if it is one. -/
 def adtFun (R : InputRead) (f : Id) : Option (List Id × Id × List Expr) :=
   match lookup_fun R.funs f with
-  | .Ok (.FunDef _ _ ps (.ADT c _ es)) => some (ps, c, es)
+  | .Ok (.FunDef _ _ ps _ _ (.ADT c _ es)) => some (ps, c, es)
   | _ => none
 
 /-- The fields of the constructor `c`, if its sort has no invariant. -/

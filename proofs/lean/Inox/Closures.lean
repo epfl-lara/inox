@@ -957,7 +957,7 @@ def callCheck (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (t
   match t with
   | .FunctionInvocation f [] args =>
     match lookup_fun fns f, args.mapM (geval 100) with
-    | .Ok (.FunDef _ [] params body), some _ =>
+    | .Ok (.FunDef _ [] params _ _ body), some _ =>
       params.length == args.length && vfCheck cs ss (params.zip args) 100 body t'
     | _, _ => false
   | _ => false
@@ -1429,7 +1429,7 @@ theorem callCheck_refinesX (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none
   split at h
   · next f args =>
     split at h
-    · next params body vals hf hvals =>
+    · next params _ _ body vals hf hvals =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨_, hvf⟩ := h
       simp only [fevalA] at hv

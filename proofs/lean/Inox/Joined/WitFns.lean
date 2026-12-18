@@ -34,6 +34,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hI : ∀ r, FunInner O R U r)
     (h : O.has_type R.program (.Env [] vars) v T = true) :
     FunPlain O R (.FunctionType Ts U) v := by
+  have hE := he
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
@@ -41,9 +42,10 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
+      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
+      refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
       have hr := (fht_with hO hTW hf hqa ha).2.1 hvs
@@ -56,9 +58,10 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -⟩ := h
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
+      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO] at hadm
+      refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
       have hlen : xs.length = (param_ids qs).length := by

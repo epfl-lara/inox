@@ -390,9 +390,6 @@ def inhabCheck (Te : Ty) : Ty → Bool
   | .TypeParameter a => match Te with
     | .TypeParameter b => a == b
     | _ => false
-  | .FunctionType _ t => match t with
-    | .IntegerType | .BooleanType => true
-    | t => tyEq t Te
   | _ => false
 
 theorem inhabCheck_sound {Te : Ty} : ∀ {t : Ty}, inhabCheck Te t = true → Inhab Te t
@@ -406,12 +403,10 @@ theorem inhabCheck_sound {Te : Ty} : ∀ {t : Ty}, inhabCheck Te t = true → In
       subst h
       exact .elem rfl
     · cases h
-  | .FunctionType ts t, h => by
-    simp only [inhabCheck] at h
-    split at h
-    · exact .fn (.inl rfl)
-    · exact .fn (.inr (.inl rfl))
-    · exact .fn (.inr (.inr (tyEq_eq h)))
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [inhabCheck] at h
 
 /-- The variables other than `ids`. -/
 def dropIds (ids : List Id) (Γ : List (Id × Kind)) : List (Id × Kind) :=

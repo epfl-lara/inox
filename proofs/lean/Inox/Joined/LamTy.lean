@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
+import Inox.CheckEquiv
 import Inox.FMono
 
 namespace Inox.Joined
@@ -444,9 +445,10 @@ theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id 
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs)
-    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
+    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
-  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
+  refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
   rw [apply_with] at hr
   split at hr
   · cases hr
@@ -458,5 +460,209 @@ theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id 
     cases U <;> simp_all [FunInner, baseTy, IBV]
   · cases hr
   · cases hr
+
+theorem cc_none_closed {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
+    (h : ∀ x, occurs_free x e = false) :
+    ∀ (seen : List Id) (vs : List Binding),
+      captured_ctx O P gt e seen vs = some [] ∧ captured_check O P gt e seen vs = true
+  | _, [] => by simp [captured_ctx, captured_check]
+  | seen, .Binding x _ :: vs => by
+    have ih := cc_none_closed (O := O) (P := P) (gt := gt) h (x :: seen) vs
+    simp [captured_ctx, captured_check, h x, ih.1, ih.2]
+
+theorem subst_types_nil_ib : ∀ ts : List Ty, ts.all intOrBool = true → subst_types [] ts = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [subst_types, subst_types_nil_ib ts h.2]
+    cases t <;> simp [intOrBool] at h <;> rfl
+
+theorem erase_all_ib' : ∀ ts : List Ty, ts.all intOrBool = true → erase_all ts = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [erase_all, erase_all_ib' ts h.2]
+    cases t <;> simp [intOrBool] at h <;> rfl
+
+theorem append_params_nil' : ∀ ps : List Param, append_params ps [] = ps
+  | [] => rfl
+  | p :: ps => by simp [append_params, append_params_nil' ps]
+
+theorem occurs_free_params_ib : ∀ (ps : List Param) (x : Id),
+    (param_types ps).all intOrBool = true → occurs_free_params x ps = false
+  | [], _, _ => rfl
+  | .Param y t :: ps, x, h => by
+    simp only [param_types, List.all_cons, Bool.and_eq_true] at h
+    have ht : occurs_free_type x t = false := by
+      cases t <;> simp [intOrBool] at h <;> rfl
+    simp [occurs_free_params, ht, occurs_free_params_ib ps x h.2]
+
+/-- The closure of a lambda of integer and Boolean parameters whose body reads only them and
+type checks, without instances, at the erased result type is admissible, whatever the captured
+environment. -/
+theorem admissible_closed_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding}
+    (hpi : (param_types ps).all intOrBool = true) (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hty : type_of P [] [] (zip_params (param_ids ps) (param_types ps)) b = some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  have hnf : ∀ x, occurs_free x (.Lambda ps b) = false := by
+    intro x
+    simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_false_iff,
+      Bool.not_eq_eq_eq_not, Bool.not_true]
+    by_cases hb : occurs_free x b = true
+    · left
+      have := Inox.Scoped.free_of_inScope hsc hb
+      simpa using Inox.Canon.mem_id_iff.mpr this
+    · right; simpa using hb
+  obtain ⟨hcc, hck⟩ := cc_none_closed (O := O) (P := P) (gt := []) hnf [] vs
+  unfold admissible
+  simp only [decide_eq_true_eq]
+  refine ⟨[], ?_⟩
+  simp only [instances_ok, Bool.true_and]
+  simp only [erase, value_checks, value_type, env_subst, hcc, append_params_nil',
+    subst_types_nil_ib _ hpi, hty, hck, erase_all_ib' _ hpi]
+  simp only [Bool.and_true]
+  refine @decide_eq_true _ (Classical.propDecidable _) ?_
+  show Ty.FunctionType (erase_all (param_types ps)) (erase (erase U)) =
+    Ty.FunctionType (erase_all (erase_all Ts)) (erase (erase U))
+  rw [← hpe, erase_all_ib' _ hpi, erase_all_ib' _ hpi]
+
+
+
+theorem ctx_type_append' (x : Id) : ∀ (A B : List Param),
+    ctx_type (append_params A B) x =
+      (match ctx_type A x with | some t => some t | none => ctx_type B x)
+  | [], B => by simp [append_params, ctx_type]
+  | .Param y t :: A, B => by
+    by_cases h : x = y
+    · subst h; simp [append_params, ctx_type]
+    · simp [append_params, ctx_type, h, ctx_type_append' x A B]
+
+theorem ctx_type_zip_some (x : Id) : ∀ (ids : List Id) (ts : List Ty),
+    x ∈ ids → ids.length ≤ ts.length → ∃ t, ctx_type (zip_params ids ts) x = some t
+  | [], _, h, _ => by simp at h
+  | _ :: _, [], _, h => by simp at h
+  | y :: ids, t :: ts, h, hl => by
+    by_cases hy : x = y
+    · subst hy; exact ⟨t, by simp [zip_params, ctx_type]⟩
+    · have h' : x ∈ ids := by simpa [hy] using h
+      obtain ⟨u, hu⟩ := ctx_type_zip_some x ids ts h' (by simpa using hl)
+      exact ⟨u, by simp [zip_params, ctx_type, hy, hu]⟩
+
+theorem ctx_type_zip_none (x : Id) : ∀ (ids : List Id) (ts : List Ty),
+    x ∉ ids → ctx_type (zip_params ids ts) x = none
+  | [], _, _ => by simp [zip_params, ctx_type]
+  | _ :: _, [], _ => by simp [zip_params, ctx_type]
+  | y :: ids, t :: ts, h => by
+    simp only [List.mem_cons, not_or] at h
+    simp [zip_params, ctx_type, h.1, ctx_type_zip_none x ids ts h.2]
+
+/-- A closure of a lambda of integer and Boolean parameters, whose body type checks under the
+consistent instances `gt` in the context of the types of the captured values that it reads, is
+admissible. -/
+theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {Γ : List Param} {gt : List Instance}
+    (hgt : instances_ok P gt gt = true)
+    (hpi : (param_types ps).all intOrBool = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hvs : ∀ x, x ∉ param_ids ps → occurs_free x b = true → ∃ v t, lookup_var vs x = .Ok v ∧
+      value_type O P gt v = some t ∧ ctx_type Γ x = some t ∧ Inox.QEquiv.capOk O P gt v = true)
+    (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps)) Γ) b =
+      some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  have hfree : ∀ x, occurs_free x (.Lambda ps b) = true → x ∉ param_ids ps ∧ occurs_free x b = true := by
+    intro x hx
+    simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_true,
+      Bool.not_eq_true'] at hx
+    refine ⟨fun hm => ?_, hx.2⟩
+    have := Inox.Canon.mem_id_iff.mpr hm
+    rw [hx.1] at this; cases this
+  obtain ⟨C, hC⟩ : ∃ C, captured_ctx O P gt (.Lambda ps b) [] vs = some C := by
+    cases hc : captured_ctx O P gt (.Lambda ps b) [] vs with
+    | some C => exact ⟨C, rfl⟩
+    | none =>
+      obtain ⟨x, v, hx, -, hl, hvt⟩ := (Inox.QEquiv.cc_none_iff O P gt _ [] vs).mp hc
+      obtain ⟨hxp, hxb⟩ := hfree x hx
+      obtain ⟨v', t, hl', hvt', -⟩ := hvs x hxp hxb
+      rw [hl] at hl'; cases hl'
+      rw [hvt] at hvt'; cases hvt'
+  have hck : captured_check O P gt (.Lambda ps b) [] vs = true := by
+    refine (Inox.QEquiv.ck_iff O P gt _ [] vs).mpr fun x v hx _ hl => ?_
+    obtain ⟨hxp, hxb⟩ := hfree x hx
+    obtain ⟨v', t, hl', -, -, hok⟩ := hvs x hxp hxb
+    rw [hl] at hl'; cases hl'; exact hok
+  have hty' : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps)) C) b =
+      some (erase U) := by
+    rw [← hty]
+    refine Inox.QEquiv.type_of_ctx_congr hO.toSoundRest P gt [] b _ _ fun x hx => ?_
+    rw [ctx_type_append', ctx_type_append']
+    by_cases hxp : x ∈ param_ids ps
+    · obtain ⟨t, ht⟩ := ctx_type_zip_some x (param_ids ps) (param_types ps) hxp
+        (by rw [Inox.Simplified.param_ids_length, param_types_len])
+      rw [ht]
+    · rw [ctx_type_zip_none x _ _ hxp]
+      obtain ⟨v, t, hl, hvt, hΓ, -⟩ := hvs x hxp hx
+      have hfl : occurs_free x (.Lambda ps b) = true := by
+        simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+        refine .inr ⟨?_, hx⟩
+        cases hm : mem_id x (param_ids ps)
+        · rfl
+        · exact absurd (Inox.Canon.mem_id_iff.mp hm) hxp
+      rw [Inox.QEquiv.cc_type O P gt _ [] vs C hC x hfl rfl]
+      simp only [hl, hvt, hΓ]
+  unfold admissible
+  simp only [decide_eq_true_eq]
+  refine ⟨gt, ?_⟩
+  simp only [hgt, Bool.true_and]
+  simp only [erase, value_checks, value_type, env_subst, hC, subst_types_nil_ib _ hpi, hty', hck]
+  simp only [Bool.and_true]
+  refine @decide_eq_true _ (Classical.propDecidable _) ?_
+  rw [hpe]
+
+/-- The closure of a lambda of integer and Boolean parameters whose body type checks, without
+instances, at the erased result type, where the variables that it captures have the types of
+their values, which check, is admissible. -/
+theorem admissible_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {Γ : List Param}
+    (hpi : (param_types ps).all intOrBool = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hvs : ∀ x, x ∉ param_ids ps → occurs_free x b = true → ∃ v t, lookup_var vs x = .Ok v ∧
+      value_type O P [] v = some t ∧ ctx_type Γ x = some t ∧ Inox.QEquiv.capOk O P [] v = true)
+    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps)) Γ) b =
+      some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
+  admissible_lam_gt hO (by simp [instances_ok]) hpi hpe hvs hty
+
+theorem ctx_type_ints (x : Id) : ∀ (xs : List Id), x ∈ xs →
+    ctx_type (xs.map fun y => Param.Param y .IntegerType) x = some .IntegerType
+  | [], h => by simp at h
+  | y :: xs, h => by
+    by_cases hy : x = y
+    · subst hy; simp [ctx_type]
+    · have h' : x ∈ xs := by simpa [hy] using h
+      simp [ctx_type, hy, ctx_type_ints x xs h']
+
+/-- The closure of a lambda of integer and Boolean parameters that captures integers, whose body
+type checks, without instances, at the erased result type, with the captured variables at the
+integers, is admissible. -/
+theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {xs : List Id}
+    (hpi : (param_types ps).all intOrBool = true)
+    (hsc : Inox.Scoped.inScope (param_ids ps ++ xs) b = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
+      ∃ i, lookup_var vs x = .Ok (.IntV i))
+    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
+      (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  refine admissible_lam hO hpi hpe (fun x hxp hxb => ?_) hty
+  have hx : x ∈ xs := by
+    have := Inox.Scoped.free_of_inScope hsc hxb
+    simp only [List.mem_append] at this
+    exact this.resolve_left hxp
+  obtain ⟨i, hi⟩ := hb x hx hxp hxb
+  refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
 
 end Inox.Joined

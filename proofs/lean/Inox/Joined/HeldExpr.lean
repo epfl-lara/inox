@@ -157,13 +157,13 @@ theorem heldP_mem {B : List Id} : ∀ {es : List ExprPair} {a b : Expr}, heldP B
 /-- The functions of `B` have held bodies. -/
 def heldFuns (fs : List FunDef) (B : List Id) : Bool :=
   B.all fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ body) => heldE B body
+    | .Ok (.FunDef _ _ _ _ _ body) => heldE B body
     | _ => true
 
 /-- The functions of `B` whose bodies are held, with the functions of `B`. -/
 def heldStep (fs : List FunDef) (B : List Id) : List Id :=
   B.filter fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ body) => heldE B body
+    | .Ok (.FunDef _ _ _ _ _ body) => heldE B body
     | _ => true
 
 /-- `heldStep` `n` times. -/
@@ -174,7 +174,7 @@ def heldIter (fs : List FunDef) : Nat → List Id → List Id
 /-- The functions of the program that are held, as far as `heldStep` finds them: those whose
 bodies are held, with the functions that remain. -/
 def heldSet (fs : List FunDef) : List Id :=
-  heldIter fs (fs.length + 1) (fs.map fun | .FunDef f _ _ _ => f)
+  heldIter fs (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
 
 /-- The invariants of the sorts `ss`. -/
 def invNames (ss : List ADTSort) : List Id :=

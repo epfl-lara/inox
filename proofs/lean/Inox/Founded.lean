@@ -836,8 +836,8 @@ theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List P
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
 
 theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
@@ -845,8 +845,8 @@ theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
 
 open Classical in
 /-- The typing of the result of a function value applied to arguments of its types is

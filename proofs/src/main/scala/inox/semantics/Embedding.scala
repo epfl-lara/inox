@@ -271,7 +271,11 @@ object Embedding {
     val candidates = symbols.functions.values.flatMap { fd =>
       if (!inFragment(fd.fullBody) ||
           !(fd.params.map(_.tpe) :+ fd.returnType).forall(supported)) None
-      else expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
+      else for {
+        b <- expr(fd.fullBody)
+        pts <- types(fd.params.map(_.tpe))
+        r <- tpe(fd.returnType)
+      } yield fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), pts, r, b)
     }.toMap
     var covered = candidates
     var changed = true
@@ -421,6 +425,20 @@ object Embedding {
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
+    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    // the variables of a term: those that occur free in it are among them
+    private def variables(x: Any): Set[Identifier] = x match {
+      case S.Variable(id) => Set(id)
+      case p: Product => p.productIterator.flatMap(variables).toSet
+      case _ => Set()
+    }
+    def ctx_vars(ctx: S.List[S.Param], e: S.Expr): Boolean =
+      variables(e).forall(z => !occurs_free(z, e) || is_some_type(ctx_type(ctx, z)))
+    def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
+      variables(e).forall(z => !occurs_free(z, e) || (ctx_type(ctx, z) match {
+        case S.Some(t) => eq_type(ss, eq_sorts(cs, ss), S.Nil(), t)
+        case _ => false
+      }))
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
     def has_type(v_P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = {
       import S.*

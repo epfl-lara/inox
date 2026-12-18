@@ -69,7 +69,7 @@ theorem inv_call (qa : Question → Bool) (hN : N.Distinct) (hP : HasBags N P) (
     call_with O qa P true 1 inv tps tenv [v] = .Ok (.BoolV true) := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨hinv, -, -⟩ := hS
+  obtain ⟨⟨_, _, hinv⟩, -, -⟩ := hS
   obtain ⟨-, -, helem⟩ := hP
   rw [call_with, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]

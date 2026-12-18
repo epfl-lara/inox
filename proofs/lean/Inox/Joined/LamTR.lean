@@ -36,6 +36,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 def baseV : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV | .CharType, .CharV _
   | .RealType, .RealV _ _ | .StringType, .StringV _ | .RoundingModeType, .RoundingModeV _ => true
+  | .TypeParameter _, .IntV _ => true
   | .BVType s w, .BVV s' w' _ => s == s' && w == w'
   | .FPType e m, .FPV e' m' _ => e == e' && m == m'
   | _, _ => false
@@ -102,35 +103,41 @@ types. The typed relation relates values of `valTy` (`tr_valTy`). -/
 def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
   | .TupleType Ts, .TupleV xs => valTys cs ss Ts xs
   | .ADTType s tps, .ADTV c _ xs => match ctorTys cs ss s tps c with
-    | some Fs => valTys cs ss Fs xs
+    | some Fs => valTys cs ss (erase_all Fs) xs
     | none => false
   | .SetType T, .SetV _ xs => valAll cs ss T xs
   | .BagType T, .BagV _ xs => valBag cs ss T xs
   | .MapType K V, .MapV _ _ xs d => valMap cs ss K V xs && valTy cs ss V d
   | .FunctionType _ _, .ClosureV _ _ _ => true
   | .PropType, .PropV _ _ => true
+  | .RefinementType _ T _, v => valTy cs ss T v
   | T, v => baseV T v
+termination_by T v => (sizeOf v, sizeOf T)
 
 /-- `valTy` position by position. -/
 def valTys (cs : List Constructor) (ss : List ADTSort) : List Ty → List Value → Bool
   | [], [] => true
   | T :: Ts, x :: xs => valTy cs ss T x && valTys cs ss Ts xs
   | _, _ => false
+termination_by Ts xs => (sizeOf xs, sizeOf Ts)
 
 /-- `valTy` of each value. -/
 def valAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List Value → Bool
   | [] => true
   | x :: xs => valTy cs ss T x && valAll cs ss T xs
+termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each element of a bag. -/
 def valBag (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List BagEntry → Bool
   | [] => true
   | .BagEntry x _ :: xs => valTy cs ss T x && valBag cs ss T xs
+termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each key and value of a map. -/
 def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntry → Bool
   | [] => true
   | .MapEntry k v :: xs => valTy cs ss K k && valTy cs ss V v && valMap cs ss K V xs
+termination_by xs => (sizeOf xs, sizeOf K + sizeOf V)
 end
 
 /-- The scalar types: their values hold no other values, and related values are the same. -/
@@ -139,6 +146,124 @@ def scalarTy : Ty → Bool
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | _ => false
 
+mutual
+/-- Equal types without refinements: a structural equality, of the types that `erase` gives. -/
+def ebeq : Ty → Ty → Bool
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .UnitType, .UnitType
+  | .CharType, .CharType | .RealType, .RealType | .StringType, .StringType
+  | .RoundingModeType, .RoundingModeType | .PropType, .PropType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
+  | .FPType e m, .FPType e' m' => e == e' && m == m'
+  | .TypeParameter a, .TypeParameter b => a == b
+  | .TupleType as, .TupleType bs => ebeqs as bs
+  | .SetType a, .SetType b => ebeq a b
+  | .BagType a, .BagType b => ebeq a b
+  | .MapType a b, .MapType c d => ebeq a c && ebeq b d
+  | .FunctionType as a, .FunctionType bs b => ebeqs as bs && ebeq a b
+  | .ADTType s as, .ADTType t bs => s == t && ebeqs as bs
+  | _, _ => false
+
+/-- `ebeq` position by position. -/
+def ebeqs : List Ty → List Ty → Bool
+  | [], [] => true
+  | a :: as, b :: bs => ebeq a b && ebeqs as bs
+  | _, _ => false
+end
+
+/-- Types with the same erasure, as the type check of `semantics.md` compares them. -/
+def etyEq (T U : Ty) : Bool := ebeq (erase T) (erase U)
+
+/-- Lists of types with the same erasures. -/
+def etysEq (Ts Us : List Ty) : Bool := ebeqs (erase_all Ts) (erase_all Us)
+
+mutual
+theorem ebeq_sound : ∀ {a b : Ty}, ebeq a b = true → a = b
+  | .TupleType _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ebeqs_sound h
+  | .SetType _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ebeq_sound h
+  | .BagType _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ebeq_sound h
+  | .MapType _ _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ⟨ebeq_sound h.1, ebeq_sound h.2⟩
+  | .FunctionType _ _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ⟨ebeqs_sound h.1, ebeq_sound h.2⟩
+  | .ADTType _ _, b, h => by
+    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true,
+      beq_iff_eq, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    exact ⟨h.1, ebeqs_sound h.2⟩
+  | .IntegerType, b, h | .BooleanType, b, h | .UnitType, b, h | .CharType, b, h
+  | .RealType, b, h | .StringType, b, h | .RoundingModeType, b, h | .PropType, b, h
+  | .BVType _ _, b, h | .FPType _ _, b, h | .TypeParameter _, b, h
+  | .RefinementType _ _ _, b, h | .PiType _ _, b, h | .SigmaType _ _, b, h => by
+    cases b <;> simp_all [ebeq]
+termination_by a => sizeOf a
+
+theorem ebeqs_sound : ∀ {as bs : List Ty}, ebeqs as bs = true → as = bs
+  | [], [], _ => rfl
+  | a :: as, b :: bs, h => by
+    simp only [ebeqs, Bool.and_eq_true] at h; rw [ebeq_sound h.1, ebeqs_sound h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [ebeqs] at h
+termination_by as => sizeOf as
+end
+
+theorem ebeqs_append : ∀ {as bs : List Ty}, ebeqs as as = true → ebeqs bs bs = true →
+    ebeqs (append_types as bs) (append_types as bs) = true
+  | [], _, _, h => by simpa [append_types] using h
+  | a :: as, bs, h1, h2 => by
+    simp only [ebeqs, Bool.and_eq_true] at h1
+    simp only [append_types, ebeqs, h1.1, ebeqs_append h1.2 h2, Bool.and_self]
+
+mutual
+/-- A type without refinements is `ebeq` to itself. -/
+theorem ebeq_erase : ∀ T : Ty, ebeq (erase T) (erase T) = true
+  | .TupleType ts => by simp only [erase]; exact ebeqs_erase ts
+  | .SetType u => by simp only [erase, ebeq]; exact ebeq_erase u
+  | .BagType u => by simp only [erase, ebeq]; exact ebeq_erase u
+  | .MapType u w => by simp only [erase, ebeq, Bool.and_eq_true]; exact ⟨ebeq_erase u, ebeq_erase w⟩
+  | .FunctionType ts u => by
+    simp only [erase, ebeq, Bool.and_eq_true]; exact ⟨ebeqs_erase ts, ebeq_erase u⟩
+  | .ADTType s ts => by simp only [erase, ebeq, Bool.and_eq_true, beq_self_eq_true, true_and]; exact ebeqs_erase ts
+  | .RefinementType _ u _ => by simp only [erase]; exact ebeq_erase u
+  | .PiType ps u => by
+    simp only [erase, ebeq, Bool.and_eq_true]; exact ⟨ebeqs_erase_params ps, ebeq_erase u⟩
+  | .SigmaType ps u => by
+    simp only [erase, ebeq]
+    exact ebeqs_append (ebeqs_erase_params ps) (by simp only [ebeqs, ebeq_erase u, Bool.and_self])
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
+    simp [erase, ebeq]
+
+theorem ebeqs_erase : ∀ ts : List Ty, ebeqs (erase_all ts) (erase_all ts) = true
+  | [] => rfl
+  | t :: ts => by simp only [erase_all, ebeqs, ebeq_erase t, ebeqs_erase ts, Bool.and_self]
+
+theorem ebeqs_erase_params : ∀ ps : List Param,
+    ebeqs (erase_params ps) (erase_params ps) = true
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [erase_params, ebeqs, ebeq_erase t, ebeqs_erase_params ps, Bool.and_self]
+end
+
+theorem etyEq_iff {T U : Ty} : etyEq T U = true ↔ erase T = erase U := by
+  refine ⟨ebeq_sound, fun h => ?_⟩
+  simp only [etyEq, h, ebeq_erase]
+
+theorem etysEq_iff {Ts Us : List Ty} : etysEq Ts Us = true ↔ erase_all Ts = erase_all Us := by
+  refine ⟨ebeqs_sound, fun h => ?_⟩
+  simp only [etysEq, h, ebeqs_erase]
+
+theorem etyEq_eq {T U : Ty} (h : etyEq T U = true) : erase T = erase U := etyEq_iff.mp h
+
+theorem etysEq_eq {Ts Us : List Ty} (h : etysEq Ts Us = true) : erase_all Ts = erase_all Us :=
+  etysEq_iff.mp h
+
+
 /-- The type of an operator of a scalar type on operands of that type. -/
 def sc1 : Option Ty → Option Ty
   | some T => if scalarTy T then some T else none
@@ -146,12 +271,12 @@ def sc1 : Option Ty → Option Ty
 
 /-- The type of an operator of a scalar type on two operands of that type. -/
 def sc2 : Option Ty → Option Ty → Option Ty
-  | some T, some U => if scalarTy T && Inox.Lowered.tyEq 100 U T then some T else none
+  | some T, some U => if scalarTy T && ebeq U T then some T else none
   | _, _ => none
 
 /-- `T` is the type `U`, given as the type of an operand. -/
 def isTy (U : Ty) : Option Ty → Bool
-  | some T => Inox.Lowered.tyEq 100 T U
+  | some T => ebeq T U
   | none => false
 
 /-- The sort of the constructor `c`. -/
@@ -164,10 +289,10 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
 parameters and of its result. -/
 def findInst (GT : List (Id × List Ty × List Ty × Ty)) (g : Id) (tps : List Ty) :
     Option (List Ty × Ty) :=
-  (GT.find? fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps).map (·.2.2)
+  (GT.find? fun q => q.1 == g && ebeqs (erase_all q.2.1) tps).map (·.2.2)
 
 /-- `Ts` and `Us` are the same types. -/
-def tysSame (Ts Us : List Ty) : Bool := Inox.Lowered.tysEqB Ts Us
+def tysSame (Ts Us : List Ty) : Bool := ebeqs Ts Us
 
 /-- The sort `s` has no invariant, or one with an instance of `GT` at `tps` that takes a data value
 of the sort and gives a Boolean. -/
@@ -176,7 +301,7 @@ def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : 
     match lookup_sort ss s with
     | .Ok (.Sort _ _ none _) => true
     | .Ok (.Sort _ _ (some inv) _) => match findInst GT inv tps with
-      | some (Ts, .BooleanType) => tysSame Ts [.ADTType s tps]
+      | some (Ts, B) => ebeq (erase B) .BooleanType && tysSame (erase_all Ts) [.ADTType s tps]
       | _ => false
     | _ => false
 
@@ -185,7 +310,8 @@ def pTyOf (sel : Id) : List Param → Option Ty
   | [] => none
   | .Param f T :: fs => if f = sel then some T else pTyOf sel fs
 
-/-- The type of the field `sel` of the sort `s` at the type arguments `tps`: the same in every
+/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, without refinements:
+the same in every
 constructor of the sort that has the field (a selection in the others is stuck). -/
 def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) :
     Option Ty :=
@@ -193,9 +319,10 @@ def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (
   | .Ok (.Sort _ tparams _ _) =>
     let Ts := cs.filterMap fun k => match k with
       | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x) else none
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
+          else none
     match Ts with
-    | T :: rest => if rest.all (fun U => Inox.Lowered.tyEq 100 U T) then some T else none
+    | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
     | [] => none
   | _ => none
 
@@ -225,7 +352,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .IntegerLiteral _ => some .IntegerType
   | .BooleanLiteral _ => some .BooleanType
   | .UnitLiteral => some .UnitType
-  | .Variable x => ibVarTy Γ x
+  | .Variable x => (ibVarTy Γ x).map erase
   | .Let y v b => match tcE cs ss GT σ Γ v with
     | some T => tcE cs ss GT σ ((y, T) :: Γ) b
     | none => none
@@ -233,12 +360,12 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
       if isError t then tcE cs ss GT σ Γ f
       else if isError f then tcE cs ss GT σ Γ t
       else match tcE cs ss GT σ Γ t, tcE cs ss GT σ Γ f with
-        | some T, some U => if Inox.Lowered.tyEq 100 T U then some T else none
+        | some T, some U => if ebeq T U then some T else none
         | _, _ => none
     else none
   | .Assume p b => if isTy .BooleanType (tcE cs ss GT σ Γ p) then tcE cs ss GT σ Γ b else none
   | .And es | .Or es => match tcL cs ss GT σ Γ es with
-    | some As => if As.all (fun A => Inox.Lowered.tyEq 100 A .BooleanType) then some .BooleanType
+    | some As => if As.all (fun A => ebeq A .BooleanType) then some .BooleanType
       else none
     | none => none
   | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
@@ -302,7 +429,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     if isTy .BooleanType (tcE cs ss GT σ Γ a) && isTy .BooleanType (tcE cs ss GT σ Γ b) then
       some .BooleanType else none
   | .Equals a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some T, some U => if Inox.Lowered.tyEq 100 U T then some .BooleanType else none
+    | some T, some U => if ebeq U T then some .BooleanType else none
     | _, _ => none
   | .Not a => match tcE cs ss GT σ Γ a with
     | some .BooleanType => some .BooleanType
@@ -312,10 +439,10 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.TupleType Ts) => if 1 ≤ i then Ts[(i - 1).toNat]? else none
     | _ => none
   | .ADT c tps args =>
-    let tps' := tps.map (Inox.Local.tsubst fun x => σ.lookup x)
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
-      | some Fs, some As => if invOk ss GT s tps' && tysSame As Fs && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
+      | some Fs, some As => if invOk ss GT s tps' && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
           some (.ADTType s tps')
         else none
       | _, _ => none
@@ -324,70 +451,70 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.ADTType _ _) => some .BooleanType
     | _ => none
   | .Lambda ps b =>
-    let Ts := (param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)
-    (tcE cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b).map (.FunctionType Ts)
+    let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
+    (tcE cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b).map (.FunctionType (erase_all Ts))
   | .Application f args => match tcE cs ss GT σ Γ f, tcL cs ss GT σ Γ args with
     | some (.FunctionType Ts U), some As => if tysSame As Ts then some U else none
     | _, _ => none
   | .FunctionInvocation g tps args =>
-    let tps' := tps.map (Inox.Local.tsubst fun x => σ.lookup x)
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match findInst GT g tps', tcL cs ss GT σ Γ args with
-    | some (Ts, U), some As => if tysSame As Ts then some U else none
+    | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
     | _, _ => none
   | .FiniteSet es base =>
-    let T := Inox.Local.tsubst (fun x => σ.lookup x) base
+    let T := erase (esubst (fun x => σ.lookup x) base)
     match tcL cs ss GT σ Γ es with
-    | some As => if As.all (fun A => Inox.Lowered.tyEq 100 A T) then some (.SetType T) else none
+    | some As => if As.all (fun A => ebeq A T) then some (.SetType T) else none
     | none => none
   | .SetAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.SetType T), some U => if Inox.Lowered.tyEq 100 U T then some (.SetType T) else none
+    | some (.SetType T), some U => if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .ElementOfSet a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.SetType T) => if Inox.Lowered.tyEq 100 U T then some .BooleanType else none
+    | some U, some (.SetType T) => if ebeq U T then some .BooleanType else none
     | _, _ => none
   | .SubsetOf a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
-      if Inox.Lowered.tyEq 100 U T then some .BooleanType else none
+      if ebeq U T then some .BooleanType else none
     | _, _ => none
   | .SetIntersection a b | .SetUnion a b | .SetDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
-      if Inox.Lowered.tyEq 100 U T then some (.SetType T) else none
+      if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .FiniteBag es base =>
-    let T := Inox.Local.tsubst (fun x => σ.lookup x) base
+    let T := erase (esubst (fun x => σ.lookup x) base)
     if tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.BagType T), some U => if Inox.Lowered.tyEq 100 U T then some (.BagType T) else none
+    | some (.BagType T), some U => if ebeq U T then some (.BagType T) else none
     | _, _ => none
   | .MultiplicityInBag a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.BagType T) => if Inox.Lowered.tyEq 100 U T then some .IntegerType else none
+    | some U, some (.BagType T) => if ebeq U T then some .IntegerType else none
     | _, _ => none
   | .BagIntersection a b | .BagUnion a b | .BagDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some (.BagType U) =>
-      if Inox.Lowered.tyEq 100 U T then some (.BagType T) else none
+      if ebeq U T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
-    let K := Inox.Local.tsubst (fun x => σ.lookup x) kt
-    let V := Inox.Local.tsubst (fun x => σ.lookup x) vt
+    let K := erase (esubst (fun x => σ.lookup x) kt)
+    let V := erase (esubst (fun x => σ.lookup x) vt)
     match tcE cs ss GT σ Γ d with
-    | some V' => if tcP cs ss GT σ Γ K V es && Inox.Lowered.tyEq 100 V' V then
+    | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V then
         some (.MapType K V) else none
     | none => none
   | .MapApply a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.MapType K V), some K' => if Inox.Lowered.tyEq 100 K' K then some V else none
+    | some (.MapType K V), some K' => if ebeq K' K then some V else none
     | _, _ => none
   | .MapUpdated a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.MapType K V), some K', some V' =>
-      if Inox.Lowered.tyEq 100 K' K && Inox.Lowered.tyEq 100 V' V then some (.MapType K V)
+      if ebeq K' K && ebeq V' V then some (.MapType K V)
       else none
     | _, _, _ => none
   | .MapMerge a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.SetType K0), some (.MapType K V), some (.MapType K2 V2) =>
-      if Inox.Lowered.tyEq 100 K0 K && Inox.Lowered.tyEq 100 K2 K && Inox.Lowered.tyEq 100 V2 V
+      if ebeq K0 K && ebeq K2 K && ebeq V2 V
       then some (.MapType K V) else none
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
@@ -403,10 +530,10 @@ def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | [] => true
   | .ExprPair k v :: rest =>
     (match tcE cs ss GT σ Γ k with
-      | some K' => Inox.Lowered.tyEq 100 K' K
+      | some K' => ebeq K' K
       | none => false) &&
     (match tcE cs ss GT σ Γ v with
-      | some V' => Inox.Lowered.tyEq 100 V' V
+      | some V' => ebeq V' V
       | none => false) &&
     tcP cs ss GT σ Γ K V rest
 
@@ -423,10 +550,10 @@ end
 /-- The bodies of the instances of `GT` type check at their result types, in the context of the
 types of their parameters, with their type parameters bound to the type arguments. -/
 def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
-  ∀ q ∈ GT, ∀ nm tparams ids body,
-    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids body) →
+  ∀ q ∈ GT, ∀ nm tparams ids pts r body,
+    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) →
     ids.length = q.2.2.1.length ∧
-    tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some q.2.2.2
+    tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2)
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
@@ -452,7 +579,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   | tuple {Ts : List Ty} {xs ys : List Value} (h : TRLg O P R d Ts xs ys) :
       TRg O P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg O P R d Fs xs ys)
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg O P R d (erase_all Fs) xs ys)
       (heq : sortEq (pSs P) s = true → ys = xs) :
       TRg O P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
@@ -463,7 +590,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TRg O P R d T a a')
+        lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
       TRg O P R d .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
@@ -473,18 +600,21 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       TRg O P R d (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg O P R d K V xs ys)
       (hd : TRg O P R d V a b) : TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+  /-- values of a refinement type: related at the type it refines -/
+  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRg O P R d T a b) :
+      TRg O P R d (.RefinementType x T p) a b
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TRg O P R d T a a')
+        lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
-      TRg O P R d (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
+      TRg O P R d (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- `TRg` position by position. -/
@@ -541,7 +671,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
   | tuple {Ts : List Ty} {xs ys : List Value} (h : TRL O P Ts xs ys) :
       TR O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P Fs xs ys)
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
       (heq : sortEq (pSs P) s = true → ys = xs) :
       TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg O P (Rk O P d) d Ts U f g)
@@ -558,7 +688,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TR O P T a a')
+        lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
       TR O P .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
@@ -568,18 +698,21 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       TR O P (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value} (h : TRM O P K V xs ys)
       (hd : TR O P V d d') : TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+  /-- values of a refinement type: related at the type it refines -/
+  | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TR O P T a b) :
+      TR O P (.RefinementType x T p) a b
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TR O P T a a')
+        lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
-      TR O P (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
+      TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
 /-- Lists of values related at their types, position by position. -/
@@ -612,13 +745,13 @@ end
 def TEnv (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs1 vs2 : List Binding) : Prop :=
   (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x ≠ .Stuck) ∧
   (∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x = .Ok a' →
-    TR O P T a a') ∧
+    TR O P (erase T) a a') ∧
   (∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck)
 
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvH (O : Oracle) (P : Program) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 →
-    ER (TR O P T) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
+    ER (TR O P (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
 
 section
 variable {O : Oracle} {P : Program}
@@ -628,7 +761,7 @@ theorem tenv_nil (vs1 vs2 : List Binding) : TEnv O P [] vs1 vs2 :=
     fun x T h => by simp [ibVarTy] at h⟩
 
 theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
-    (y : Id) {T : Ty} {a b : Value} (hab : TR O P T a b) :
+    (y : Id) {T : Ty} {a b : Value} (hab : TR O P (erase T) a b) :
     TEnv O P ((y, T) :: Γ) (.Binding y a :: vs1) (.Binding y b :: vs2) := by
   refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_, fun x U hx hw => ?_⟩
   · by_cases hxy : x = y
@@ -658,22 +791,30 @@ theorem TRL.length : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys �
 /-- Related arguments bound to parameters of their types keep `TEnv`. -/
 theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2) :
     ∀ {ids : List Id} {Ts : List Ty} {xs ys : List Value} {bs : List Binding},
-      TRL O P Ts xs ys → bind_all ids xs = .Ok bs →
+      TRL O P (erase_all Ts) xs ys → bind_all ids xs = .Ok bs →
       ∃ bs', bind_all ids ys = .Ok bs' ∧
         TEnv O P (ids.zip Ts ++ Γ) (append_env bs vs1) (append_env bs' vs2)
-  | [], _, [], [], bs, .nil, hb => by
-    rw [bind_all] at hb; cases hb
-    exact ⟨[], by rw [bind_all], by simpa [append_env] using h⟩
-  | [], _, _ :: _, _, _, _, hb => by simp [bind_all] at hb
+  | [], Ts, xs, ys, bs, h2, hb => by
+    cases xs with
+    | nil =>
+      rw [bind_all] at hb; cases hb
+      cases Ts with
+      | nil => cases h2; exact ⟨[], by rw [bind_all], by simpa [append_env] using h⟩
+      | cons T Ts => simp only [erase_all_cons] at h2; cases h2
+    | cons _ _ => simp [bind_all] at hb
   | _ :: _, _, [], _, _, _, hb => by simp [bind_all] at hb
-  | x :: ids, T :: Ts, a :: xs, b :: ys, bs, .cons hab t, hb => by
+  | x :: ids, [], a :: xs, _, bs, h2, hb => by simp only [erase_all_nil] at h2; cases h2
+  | x :: ids, T :: Ts, a :: xs, ys, bs, h2, hb => by
+    simp only [erase_all_cons] at h2
+    cases h2 with
+    | cons hab t =>
     rw [bind_all] at hb
     try dsimp only at hb
     split at hb
     · rename_i bs1 hbs
       cases hb
       obtain ⟨bs', hbs', h'⟩ := tenv_bind h t hbs
-      refine ⟨.Binding x b :: bs', by rw [bind_all]; simp only [hbs'], ?_⟩
+      refine ⟨.Binding x _ :: bs', by rw [bind_all]; simp only [hbs']; rfl, ?_⟩
       simp only [List.zip_cons_cons, List.cons_append, append_env]
       exact tenv_cons h' x hab
     · cases hb
@@ -692,6 +833,9 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
       have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
   | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
+  | _, _, _, .refine h, d => by
+    rw [trk_def]
+    have := tr_trk h d; rw [trk_def] at this; exact .refine this
   | _, _, _, .map h hd, d => by
     rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this)
   | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk, d => by
@@ -793,6 +937,43 @@ theorem eqTys_map_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option
     simp only [List.map_cons, eqTys, Bool.and_eq_true]
     exact ⟨eqTy_tsubst hσ T h.1, eqTys_map_tsubst hσ Ts h.2⟩
 
+mutual
+theorem eqTy_erase {ss : List ADTSort} {E V : List Id} : ∀ {T : Ty}, eqTy ss E V T = true →
+    eqTy ss E V (erase T) = true
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h => by simpa [erase] using h
+  | .TupleType Ts, h => by simp only [eqTy, erase] at h ⊢; exact eqTys_erase h
+  | .SetType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
+  | .BagType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
+  | .MapType K W, h => by
+    simp only [eqTy, erase, Bool.and_eq_true] at h ⊢; exact ⟨eqTy_erase h.1, eqTy_erase h.2⟩
+  | .ADTType s tps, h => by
+    simp only [eqTy, erase, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    rcases h with h | ⟨⟨hE, ha⟩, ht⟩
+    · exact .inl h
+    · refine .inr ⟨⟨hE, ?_⟩, eqTys_erase ht⟩
+      simpa [sortArity, eraseAll_length] using ha
+  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
+  | .RefinementType _ _ _, h => by simp [eqTy] at h
+theorem eqTys_erase {ss : List ADTSort} {E V : List Id} : ∀ {Ts : List Ty},
+    eqTys ss E V Ts = true → eqTys ss E V (erase_all Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [eqTys, erase_all_cons, Bool.and_eq_true] at h ⊢
+    exact ⟨eqTy_erase h.1, eqTys_erase h.2⟩
+end
+
+theorem eqTys_map_esubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
+    (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
+    ∀ Ts : List Ty, Ts.all (eqTy ss E V) = true →
+      eqTys ss E [] (Ts.map (esubst σ)) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [List.map_cons, eqTys, Bool.and_eq_true, esubst]
+    exact ⟨eqTy_tsubst hσ _ (eqTy_erase h.1), eqTys_map_esubst hσ Ts h.2⟩
+
 theorem lookup_zip_eqTy {ss : List ADTSort} {E : List Id} :
     ∀ {tparams : List Id} {tps : List Ty} {x : Id}, x ∈ tparams →
       tparams.length ≤ tps.length → eqTys ss E [] tps = true →
@@ -840,10 +1021,11 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       simp only [beq_iff_eq] at hss
       simp only [hss, bne_self_eq_false, Bool.false_or] at this
       simp only [sortArity, hsr, decide_eq_true_eq] at ha
-      exact eqTys_map_tsubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
+      exact eqTys_map_esubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
     · cases hF
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
   | .Stuck, _ | .OutOfFuel, _ => simp [ctorTys, hk, hsr] at hF
+
 
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
@@ -856,7 +1038,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
     rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
     · rw [heq hT]
-    · rw [trl_eq h (ctorTys_eqTys hF hE ha ht)]
+    · rw [trl_eq h (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
   | _, _, _, .set h, hT => by
     simp only [eqTy] at hT
     rw [tre_eq h hT]
@@ -868,6 +1050,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
     rw [trm_eq h hT.1 hT.2, tr_eq hd hT.2]
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
   | _, _, _, .prop .., hT => by simp [eqTy] at hT
+  | _, _, _, .refine _, hT => by simp [eqTy] at hT
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
@@ -904,6 +1087,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
   | _, _, _, .prop .. => by simp [valTy]
+  | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
@@ -979,7 +1163,7 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
       split at hr
       · rename_i bs hbs
         obtain ⟨bs', hbs', hE⟩ := tenv_bind ⟨hdom, hval, hstk⟩ hxy hbs
-        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ U _ _ _ hb hE r hr
+        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
         rw [apply, dif_neg (by omega), hbs']
@@ -990,8 +1174,9 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
 /-- A call of an instance of `GT` on related arguments. -/
 theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
-    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value} (hxy : TRL O P Ts xs ys) :
-    ER (TR O P U) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+    (hxy : TRL O P (erase_all Ts) xs ys) :
+    ER (TR O P (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
   intro r hr
   unfold findInst at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
@@ -999,7 +1184,7 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
   have hqp := List.find?_some hq
   simp only [Bool.and_eq_true, beq_iff_eq] at hqp
   obtain ⟨hq1, hq2⟩ := hqp
-  have hq2 := Inox.Lowered.tysEqB_eq hq2
+  have hq2 := ebeqs_sound hq2
   rw [call] at hr
   split at hr
   · cases hr
@@ -1010,16 +1195,17 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
       split at hr
       · rename_i fd hfd
         cases fd with
-        | FunDef nm tparams params body =>
+        | FunDef nm tparams params _ _ body =>
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨-, hok⟩ := hGT q hmem nm tparams params body (by rw [hq1]; exact hfd)
+            obtain ⟨-, hok⟩ := hGT q hmem nm tparams params _ _ body (by rw [hq1]; exact hfd)
             rw [hqe] at hok
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (O := O) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ U _ _ _ hok hE r hr
+            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ _ hok hE r hr
+            rw [erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
             rw [call, dif_neg (by omega)]

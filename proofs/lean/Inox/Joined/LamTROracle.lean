@@ -20,27 +20,34 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 /-- The types of the elements of a tuple type. -/
 def tupI : Ty → List Ty
   | .TupleType Ts => Ts
+  | .RefinementType _ T _ => tupI T
   | _ => []
+termination_by T => sizeOf T
 
 /-- The type of the elements of a set or bag type. -/
 def elI : Ty → Ty
   | .SetType T | .BagType T => T
+  | .RefinementType _ T _ => elI T
   | T => T
 
 /-- The type of the keys of a map type. -/
 def keyI : Ty → Ty
   | .MapType K _ => K
+  | .RefinementType _ T _ => keyI T
   | T => T
 
 /-- The type of the values of a map type. -/
 def valI : Ty → Ty
   | .MapType _ V => V
+  | .RefinementType _ T _ => valI T
   | T => T
 
 /-- The types of the fields of the constructor `c` at a data type. -/
 def adtI (P : Program) : Ty → Id → List Ty
-  | .ADTType s tps, c => (ctorTys (pCs P) (pSs P) s tps c).getD []
+  | .ADTType s tps, c => erase_all ((ctorTys (pCs P) (pSs P) s tps c).getD [])
+  | .RefinementType _ T _, c => adtI P T c
   | _, _ => []
+termination_by T => sizeOf T
 
 section
 variable {O : Oracle} {P : Program}
@@ -83,39 +90,58 @@ theorem rm_mono {R R' S S' : Value → Value → Prop} (hR : ∀ a b, R a b → 
   | _, _, .nil => .nil
   | _, _, .cons h hv t => .cons (hR _ _ h) (hS _ _ hv) (rm_mono hR hS t)
 
+theorem tr_leaf : ∀ {i : Ty} {a w : Value}, TR O P i a w → leafV a = true → w = a
+  | _, _, _, .base _, _ => rfl
+  | _, _, _, .refine h, hl => tr_leaf h hl
+  | _, _, _, .fo _ _ _ _ _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
+  | _, _, _, .tuple _, hl | _, _, _, .adt .., hl | _, _, _, .prop .., hl | _, _, _, .set _, hl
+  | _, _, _, .bag _, hl | _, _, _, .map .., hl | _, _, _, .clo .., hl => by simp [leafV] at hl
+
+theorem tr_tupleS : ∀ {i : Ty} {xs : List Value} {w : Value}, TR O P i (.TupleV xs) w →
+    ∃ ys, w = .TupleV ys ∧ RLi (TR O P) (tupI i) xs ys
+  | _, _, _, .base h => by simp [baseV] at h
+  | _, _, _, .tuple h => ⟨_, rfl, by simp only [tupI]; exact trl_rli h⟩
+  | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, .refine h => by simp only [tupI]; exact tr_tupleS h
+
+theorem tr_setS : ∀ {i : Ty} {t : Ty} {xs : List Value} {w : Value}, TR O P i (.SetV t xs) w →
+    ∃ ys, w = .SetV t ys ∧ RL (TR O P (elI i)) xs ys
+  | _, _, _, _, .base h => by simp [baseV] at h
+  | _, _, _, _, .set h => ⟨_, rfl, by simp only [elI]; exact tre_rl h⟩
+  | _, _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, .refine h => by simp only [elI]; exact tr_setS h
+
+theorem tr_bagS : ∀ {i : Ty} {t : Ty} {xs : List BagEntry} {w : Value}, TR O P i (.BagV t xs) w →
+    ∃ ys, w = .BagV t ys ∧ RB (TR O P (elI i)) xs ys
+  | _, _, _, _, .base h => by simp [baseV] at h
+  | _, _, _, _, .bag h => ⟨_, rfl, by simp only [elI]; exact trb_rb h⟩
+  | _, _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, .refine h => by simp only [elI]; exact tr_bagS h
+
+theorem tr_mapS : ∀ {i : Ty} {k t : Ty} {xs : List MapEntry} {d w : Value},
+    TR O P i (.MapV k t xs d) w →
+    ∃ ys d', w = .MapV k t ys d' ∧ RM (TR O P (keyI i)) (TR O P (valI i)) xs ys ∧
+      TR O P (valI i) d d'
+  | _, _, _, _, _, _, .base h => by simp [baseV] at h
+  | _, _, _, _, _, _, .map h hd => ⟨_, _, rfl, by simp only [keyI, valI]; exact trm_rm h,
+      by simp only [valI]; exact hd⟩
+  | _, _, _, _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, _, .refine h => by simp only [keyI, valI]; exact tr_mapS h
+
+theorem tr_adtS : ∀ {i : Ty} {c : Id} {tps : List Ty} {xs : List Value} {w : Value},
+    TR O P i (.ADTV c tps xs) w → ∃ ys, w = .ADTV c tps ys ∧ RLi (TR O P) (adtI P i c) xs ys
+  | _, _, _, _, _, .base h => by simp [baseV] at h
+  | _, _, _, _, _, .adt hF h _ => ⟨_, rfl, by simp only [adtI, hF, Option.getD_some]; exact trl_rli h⟩
+  | _, _, _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, .refine h => by simp only [adtI]; exact tr_adtS h
+
 theorem structural_tr : Structural (TR O P) tupI elI keyI valI (adtI P) where
-  leaf := fun {i a w} h hl => by
-    cases h with
-    | base => rfl
-    | tuple => simp [leafV] at hl
-    | adt => simp [leafV] at hl
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
-    | _ => simp [leafV] at hl
-  tuple := fun {i xs w} h => by
-    cases h with
-    | base h => simp [baseV] at h
-    | tuple h => exact ⟨_, rfl, trl_rli h⟩
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  set := fun {i t xs w} h => by
-    cases h with
-    | base h => simp [baseV] at h
-    | set h => exact ⟨_, rfl, tre_rl h⟩
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  bag := fun {i t xs w} h => by
-    cases h with
-    | base h => simp [baseV] at h
-    | bag h => exact ⟨_, rfl, trb_rb h⟩
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  map := fun {i k t xs d w} h => by
-    cases h with
-    | base h => simp [baseV] at h
-    | map h hd => exact ⟨_, _, rfl, trm_rm h, hd⟩
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  adt := fun {i c tps xs w} h => by
-    cases h with
-    | base h => simp [baseV] at h
-    | adt hF h _ => exact ⟨_, rfl, by simp only [adtI, hF, Option.getD_some]; exact trl_rli h⟩
-    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  leaf := tr_leaf
+  tuple := tr_tupleS
+  set := tr_setS
+  bag := tr_bagS
+  map := tr_mapS
+  adt := tr_adtS
 
 /-- A constructor with a custom equality belongs to a sort with a custom equality. -/
 theorem sortEq_of_ctorTys {s : Id} {tps : List Ty} {c f : Id} {Fs : List Ty}
@@ -137,12 +163,41 @@ theorem sortEq_of_ctorTys {s : Id} {tps : List Ty} {c f : Id} {Fs : List Ty}
     | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
     | .Stuck, _ | .OutOfFuel, _ => simp [ctorTys, hk, hsr] at hF
 
+/-- A type without the refinements around it. -/
+def unrefTy : Ty → Ty
+  | .RefinementType _ T _ => unrefTy T
+  | T => T
+
 /-- At a data type whose sort has a custom equality, values are related only to themselves. -/
+theorem tr_eq_sortEqU : ∀ {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TR O P T a b →
+    unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → b = a
+  | _, _, _, _, _, .base h, hT, _ => by
+    rename_i T0 _
+    cases T0 <;> simp_all [baseV, unrefTy]
+  | _, _, _, _, _, .adt _ _ heq, hT, hs => by
+    simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
+  | _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
+  | _, _, _, _, _, .tuple _, hT, _ | _, _, _, _, _, .fo .., hT, _ | _, _, _, _, _, .prop .., hT, _
+  | _, _, _, _, _, .set _, hT, _ | _, _, _, _, _, .bag _, hT, _ | _, _, _, _, _, .map .., hT, _
+  | _, _, _, _, _, .clo .., hT, _ => by simp [unrefTy] at hT
+
 theorem tr_eq_sortEq {s : Id} {tps : List Ty} {a b : Value} (h : TR O P (.ADTType s tps) a b)
-    (hs : sortEq (pSs P) s = true) : b = a := by
-  cases h with
-  | base h => simp [baseV] at h
-  | adt _ _ heq => rw [heq hs]
+    (hs : sortEq (pSs P) s = true) : b = a :=
+  tr_eq_sortEqU (s := s) (tps := tps) h rfl hs
+
+/-- A data value of a constructor with a custom equality is related only to itself, at a data
+type of its sort. -/
+theorem tr_adt_sortEq {f : Id} : ∀ {T : Ty} {c : Id} {tps : List Ty} {xs : List Value} {a : Value},
+    TR O P T (.ADTV c tps xs) a → sort_equality P c = some f →
+    ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true ∧ a = .ADTV c tps xs
+  | _, _, _, _, _, .base h, _ => by simp [baseV] at h
+  | _, _, _, _, _, .fo _ _ _ _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
+  | _, _, _, _, _, .adt hF _ heq, hf => by
+    have hs := sortEq_of_ctorTys hF hf
+    exact ⟨_, _, rfl, hs, by rw [heq hs]⟩
+  | _, _, _, _, _, .refine h, hf => by
+    obtain ⟨s, tps', hT, hs, ha⟩ := tr_adt_sortEq h hf
+    exact ⟨s, tps', by simpa only [unrefTy] using hT, hs, ha⟩
 
 mutual
 theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closure a = has_closure b
@@ -154,6 +209,7 @@ theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closur
   | _, _, _, .clo .. => rfl
   | _, _, _, .prop .. => rfl
   | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ => rfl
+  | _, _, _, .refine h => tr_has_closure h
 
 theorem trl_has_closure : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     any_has_closure xs = any_has_closure ys
@@ -169,13 +225,9 @@ include hO
 at any type. -/
 theorem tr_hv (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fun s =>
   rr_value_eq_s hO structural_tr (fun i f c tps xs d tps2 ys a' b' hf ha hb v hv => by
-    cases ha with
-    | base h => simp [baseV] at h
-    | fo _ _ _ _ _ hg => obtain ⟨_, _, _, hg⟩ := hg; cases hg
-    | adt hF _ heq =>
-      have hs := sortEq_of_ctorTys hF hf
-      rw [heq hs, tr_eq_sortEq hb hs]
-      exact ⟨n, fun m hm => (call_mono_all hO hm _ _ _ _).ok hv⟩) s T
+    obtain ⟨s0, tps0, hT, hs, rfl⟩ := tr_adt_sortEq ha hf
+    rw [tr_eq_sortEqU hb hT hs]
+    exact ⟨n, fun m hm => (call_mono_all hO hm _ _ _ _).ok hv⟩) s T
 
 theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=
   fun _ _ h => tr_has_closure h

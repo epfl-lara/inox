@@ -455,7 +455,7 @@ theorem fcall_rl (hG : GraphRespects Gr) (f : Id) (tps : List Ty) (tenv : List T
         split
         · rename_i fd _
           cases fd with
-          | FunDef nm tparams params body =>
+          | FunDef nm tparams params _ _ body =>
             dsimp only
             have hvl := values_length hv
             rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>

@@ -22,7 +22,7 @@ open Inox.Semantics Inox.Lowered
 `fs` and the constructors `cs`. -/
 def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Names :=
   match lookup_fun fs get with
-  | .Ok (.FunDef _ [T] [b, x] (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
+  | .Ok (.FunDef _ [T] [b, x] _ _ (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
       (.IfExpr (.And [.IsConstructor _ elem, _]) _ _))) =>
     match lookup_ctor cs node, lookup_ctor cs elem with
     | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),
@@ -49,16 +49,17 @@ theorem distinctCheck_sound {N : Names} (h : distinctCheck N = true) : N.Distinc
 parameters `ps` and the body `b`. -/
 def funIs (d : Result FunDef) (f : Id) (tps ps : List Id) (b : Expr) : Bool :=
   match d with
-  | .Ok (.FunDef g tps' ps' b') => g == f && tps' == tps && ps' == ps && exprEq 1000 b' b
+  | .Ok (.FunDef g tps' ps' _ _ b') => g == f && tps' == tps && ps' == ps && exprEq 1000 b' b
   | _ => false
 
 theorem funIs_sound {d : Result FunDef} {f : Id} {tps ps : List Id} {b : Expr}
-    (h : funIs d f tps ps b = true) : d = .Ok (.FunDef f tps ps b) := by
+    (h : funIs d f tps ps b = true) : ∃ pts r, d = .Ok (.FunDef f tps ps pts r b) := by
   unfold funIs at h
   split at h
-  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+  · next _ _ _ pts r _ =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := h
-    rw [exprEq_eq _ _ _ hb]
+    exact ⟨pts, r, by rw [exprEq_eq _ _ _ hb]⟩
   · cases h
 
 /-- Whether the fields are those of the names and types `fs`. -/
@@ -108,9 +109,9 @@ def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
       | .Ok (.Sort s tps (some i) (some e)) => s == N.bag && tps == [N.T] && i == inv && e == eq
       | _ => false) &&
     (match lookup_fun fs eq with
-      | .Ok (.FunDef _ _ _ (.And (.FunctionInvocation same _ _ :: _))) =>
+      | .Ok (.FunDef _ _ _ _ _ (.And (.FunctionInvocation same _ _ :: _))) =>
         (match lookup_fun fs same with
-          | .Ok (.FunDef _ _ [keys, c1, c2] _) =>
+          | .Ok (.FunDef _ _ [keys, c1, c2] _ _ _) =>
             keys != c1 && keys != c2 && c1 != c2 &&
               funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N same b1 b2) &&
               funIs (lookup_fun fs same) same [N.T] [keys, c1, c2] (sameBody N same keys c1 c2)

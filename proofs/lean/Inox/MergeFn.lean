@@ -717,7 +717,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
 /-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,
 the parameter of the quantifier and its type. -/
 def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
-  | .FunDef _ [] [p1, p2, p3]
+  | .FunDef _ [] [p1, p2, p3] _ _
       (.PropAssume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
           .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
         (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
@@ -730,15 +730,15 @@ def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
     else none
   | _ => none
 
-theorem mergeShape_spec {f : Id} {tps : List Id} {ps : List Id} {b : Expr}
+theorem mergeShape_spec {f : Id} {tps : List Id} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
     {h c p1 p2 p3 x : Id} {T : Ty}
-    (hs : mergeShape (.FunDef f tps ps b) = some (h, c, p1, p2, p3, x, T)) :
+    (hs : mergeShape (.FunDef f tps ps pts r b) = some (h, c, p1, p2, p3, x, T)) :
     tps = [] ∧ ps = [p1, p2, p3] ∧ b = mergeBody h c p1 p2 p3 x T := by
   unfold mergeShape at hs
   split at hs
   · rename_i heq
     simp only [FunDef.FunDef.injEq] at heq
-    obtain ⟨-, rfl, rfl, rfl⟩ := heq
+    obtain ⟨-, rfl, rfl, -, -, rfl⟩ := heq
     split at hs
     · next he =>
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := he

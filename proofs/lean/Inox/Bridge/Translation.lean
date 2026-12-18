@@ -522,7 +522,8 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
   | .Program fs _ _ _ _ _ =>
-    lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
+    lookup_fun fs s.name =
+      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret body)
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/

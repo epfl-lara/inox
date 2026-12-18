@@ -169,12 +169,12 @@ theorem hv_call {gd : Bool} {n : Int} (hpred : 0 < n → HvEval O P gd (n - 1)) 
     cases P with
     | Program fs cs ss is eqs ft =>
       refine er2_tail 1 (G' := fun m => bnd (lookup_fun fs f) (fun fd => match fd with
-        | .FunDef _ tparams params body => bnd (bind_all params ys) (fun bs =>
+        | .FunDef _ tparams params _ _ body => bnd (bind_all params ys) (fun bs =>
           eval O (.Program fs cs ss is eqs ft) gd (m - 1) (.Env (bind_types tparams tps tenv) bs)
             body))) (fun m hm => by simp only [show ¬ m ≤ 0 by omega, dite_false]) ?_
       refine er2_eq_bnd (er2_refl _) fun fd => ?_
       cases fd with
-      | FunDef _ tparams params body =>
+      | FunDef _ tparams params _ _ body =>
         exact er2_bnd (er2_const (he_bind_all _ hl)) fun bs cs hbc =>
           er2_shift (hpred (by omega) _ _ _ body hbc)
 

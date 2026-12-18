@@ -704,7 +704,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       · simp [isFnTy] at h
       · replace h := has_type_closed hO hTW (by rfl) h
         exact ⟨vf, rfl, funTyped_of_has_type hO hTW rfl h⟩
-  obtain ⟨⟨ps, bf, ef, rfl, hps⟩, -⟩ := hvf
+  obtain ⟨-, ⟨ps, bf, ef, rfl, hps⟩, -⟩ := hvf
   simp only [List.map, bind_all] at hbs
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)

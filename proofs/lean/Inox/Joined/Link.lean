@@ -240,6 +240,43 @@ theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
       erase_substs tps Us Ts]
 end
 
+mutual
+/-- `erase_subst` for the instantiation of `ctorTys` and `arrowAt`, inside every component. -/
+theorem erase_tsubst_zip (tps : List Id) (Us : List Ty) : ∀ T : Ty,
+    erase (Inox.Local.tsubst (fun x => (tps.zip Us).lookup x) T) =
+      erase (Inox.Local.tsubst (fun x => (tps.zip (erase_all Us)).lookup x) T)
+  | .TypeParameter a => by
+    simp only [Inox.Local.tsubst]
+    rw [lookup_zip_erase]
+    cases (tps.zip Us).lookup a <;> simp [erase_erase]
+  | .TupleType ts => by
+    simp only [Inox.Local.tsubst]
+    simp only [erase, erase_tsubsts_zip tps Us ts]
+  | .SetType u => by
+    simp only [Inox.Local.tsubst]; simp only [erase, erase_tsubst_zip tps Us u]
+  | .BagType u => by
+    simp only [Inox.Local.tsubst]; simp only [erase, erase_tsubst_zip tps Us u]
+  | .MapType u w => by
+    simp only [Inox.Local.tsubst]
+    simp only [erase, erase_tsubst_zip tps Us u, erase_tsubst_zip tps Us w]
+  | .FunctionType ts u => by
+    simp only [Inox.Local.tsubst]
+    simp only [erase, erase_tsubsts_zip tps Us ts, erase_tsubst_zip tps Us u]
+  | .ADTType s ts => by
+    simp only [Inox.Local.tsubst]
+    simp only [erase, erase_tsubsts_zip tps Us ts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _ | .SigmaType _ _
+  | .RefinementType _ _ _ => rfl
+theorem erase_tsubsts_zip (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
+    erase_all (Inox.Local.tsubsts (fun x => (tps.zip Us).lookup x) Ts) =
+      erase_all (Inox.Local.tsubsts (fun x => (tps.zip (erase_all Us)).lookup x) Ts)
+  | [] => rfl
+  | T :: Ts => by
+    simp only [Inox.Local.tsubsts, erase_all_cons, erase_tsubst_zip tps Us T,
+      erase_tsubsts_zip tps Us Ts]
+end
+
 theorem plainFieldE_subst {S : List Id} {A : Id → List Ty} (tps : List Id) (Us : List Ty) :
     ∀ T : Ty, PlainFieldE S A (Inox.Simplified.substTy (tps.zip Us) T) ↔
       PlainFieldE S A (Inox.Simplified.substTy (tps.zip (erase_all Us)) T)

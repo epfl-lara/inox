@@ -181,7 +181,7 @@ end
 its variables and of the fields of its constructors. -/
 def _root_.Inox.Joined.InputRead.assumesNoProp (R : InputRead) : Bool :=
   noPropAssumeList R.query &&
-    R.funs.all (fun | .FunDef _ _ _ b => noPropAssume b) &&
+    R.funs.all (fun | .FunDef _ _ _ _ _ b => noPropAssume b) &&
     R.vars.all (fun p => noPropAssumeTy p.2) &&
     R.funTys.all (fun p => noPropAssumeTy p.2) &&
     R.ctors.all (fun | .Constructor _ _ fs => noPropAssumeParams fs)

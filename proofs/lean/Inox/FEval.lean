@@ -90,7 +90,7 @@ def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params body) =>
+        | (FunDef.FunDef _ tparams params _ _ body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
             (fevalA A G O P (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)

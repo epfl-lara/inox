@@ -328,7 +328,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, e2, env_types]
-      all_goals (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1])
+      all_goals (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
+        resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
+        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])])
     | ADTType s args =>
       simp only [tyClosed, List.isEmpty_iff] at hc
       subst hc
