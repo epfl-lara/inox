@@ -16,6 +16,7 @@ import Inox.AdtTypings.Sound
 import Inox.Joined
 import Inox.Justified
 import Inox.Certify.NestedSets
+import Inox.Rules.FailOk
 
 /-!
 # The rules theorem on an input
@@ -482,9 +483,150 @@ theorem holds_noFailCheck : TagSound noFailCheck := by
     subst hb'
     simp [__smtx_model_eval, hb]; rfl
 
+/-- The clause that the start `q.1` of an instance of the call `q.2` makes known, of the defining
+equation `e` of the function of the call: where the start holds, the call gives a value, so the
+failure term of the body of the function at the arguments of the call (`failO`, with `false` for
+the calls of the body) is false. -/
+def callNoFail (D : List Data) (S : List Sig) (q : SmtTerm × SmtTerm) (e : Equation) :
+    Option SmtTerm :=
+  let s := sigOf e
+  let us := smtArgs q.2
+  let φ := failO D S (fun _ _ => .Boolean false) s.params (Inox.Bridge.bodyOf e)
+  if (!s.app && decide (spine (.UConst (nm s.name) (s.toDef D).ty) us = q.2) && noBinder φ &&
+      paramsB (ptys D s.params) us) = true then
+    let φ' := substSmt (bindParams (ptys D s.params) us) φ
+    if __smtx_typeof φ' = .Bool then some (.imp q.1 (.not φ')) else none
+  else none
+
+/-- The clauses of `callNoFail` of the starts of the instances of calls that are targets of
+`Enables` steps, whose meaning in the intended model is that the calls give values. -/
+def callNoFailClauses (r : TermSteps) : List SmtTerm :=
+  (Inox.Rules.startCands r).flatMap fun q =>
+    if ((Inox.Rules.allTargets r).contains q.1 && decide (__smtx_typeof q.1 = .Bool)) = true then
+      (funEqs r).filterMap (callNoFail (dataOf r) (sigsR r) q)
+    else []
+
+/-- A fact that follows from the clauses of the steps and of the base, and from the calls whose
+instances start where they give values not failing (`callNoFailClauses`): such as the fact of the
+rule `Unreachable` that the failure literal of the instance of a call that a start reaches is
+false. -/
+def callNoFailCheck (r : TermSteps) (t : Term) : Bool :=
+  entailedBy [] (Inox.Rules.baseCtx r ++ callNoFailClauses r) [] (__eo_to_smt t)
+
+theorem enables_of_mem_targetsOf {c : Term} {sts : List Step}
+    (h : c ∈ Inox.Rules.targetsOf sts) : ∃ bs, Step.enables c bs ∈ sts := by
+  simp only [Inox.Rules.targetsOf, List.mem_filterMap] at h
+  obtain ⟨st, hst, hc⟩ := h
+  cases st with
+  | enables c' bs =>
+    simp only [Option.some.injEq] at hc
+    subst hc
+    exact ⟨bs, hst⟩
+  | _ => simp at hc
+
+/-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
+theorem eval_callNoFail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {q : SmtTerm × SmtTerm} {e : Equation} {u : SmtTerm} (hEB : EqBody G P D S e)
+    (h : callNoFail D S q e = some u) {M : SmtModel} (hwf : model_wf M)
+    (hC : ∀ m, CallsOk G O P D S m M) (hq1 : __smtx_typeof q.1 = .Bool)
+    (hcalled : __smtx_model_eval M q.1 = .Boolean true → Called G O P D S M q.2) :
+    __smtx_model_eval M u = .Boolean true := by
+  simp only [callNoFail] at h
+  split at h
+  swap
+  · cases h
+  rename_i hc
+  split at h
+  swap
+  · cases h
+  rename_i hφ
+  cases h
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨happ, hsp⟩, hnb⟩, hpar⟩ := hc
+  obtain ⟨bq, hbq⟩ := eval_bool hty hwf hq1
+  obtain ⟨bφ, hbφ⟩ := eval_bool hty hwf hφ
+  cases bq
+  · simp only [__smtx_model_eval, hbq, hbφ]
+    rfl
+  obtain ⟨s', hs', us', vs, hq2, hus, hvs, n, v, hres⟩ := hcalled hbq
+  obtain ⟨hmem, hbody, hbty, -, -, -⟩ := hEB
+  have hhead := congrArg smtHead (hsp.trans hq2)
+  simp only [smtHead_spine] at hhead
+  have hn : nm (sigOf e).name = nm s'.name := by
+    simp only [smtHead] at hhead
+    injection hhead
+  have hss : sigOf e = s' := sig_eq_of_name hS.nodup hmem hs' (nm_inj hn)
+  subst hss
+  have hargs : smtArgs q.2 = us' := by
+    have := congrArg smtArgs hq2
+    rw [smtArgs_spine] at this
+    simpa [smtArgs] using this
+  have hus' : (smtArgs q.2).map (__smtx_model_eval M) = vs.map (trV D) := hargs ▸ hus
+  rcases hres with ⟨-, hres⟩ | ⟨happ', -⟩
+  swap
+  · rw [happ'] at happ
+    cases happ
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
+  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model' (G := G) (O := O) (P := P) hS
+    (hS.fresh _ hmem) hwf hvs
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
+    (by simpa using hvs.length_eq.symm)
+  have hE : EnvTy D (sigOf e).params (Env.Env (bind_types [] [] []) bs) := by
+    intro x T hx w hw
+    obtain ⟨u, hu, huT⟩ := bind_lookup (sigOf e).params vs bs hbs hvs x T hx
+    rw [lookup_var_det hw hu]
+    exact huT
+  have htot : ∀ x T, (sigOf e).params.lookup x = some T →
+      ∃ v, lookup_var (env_vars (Env.Env (bind_types [] [] []) bs)) x = .Ok v := by
+    intro x T hx
+    obtain ⟨u, hu, -⟩ := bind_lookup (sigOf e).params vs bs hbs hvs x T hx
+    exact ⟨u, hu⟩
+  have hval : Val G O P (Env.Env (bind_types [] [] []) bs) (Inox.Bridge.bodyOf e) := by
+    by_cases hn : n ≤ 0
+    · rw [fcall_zero hn] at hres
+      cases hres
+    · rw [fcall_body hbody hn, hbs] at hres
+      exact ⟨_, _, hres⟩
+  have hf := failO_ok hO hty hS hP callOk_false hbty hE htot hwf' (fun m => hcallsT m (hC m))
+    (hVgen bs hbs) hval
+  have hev : __smtx_model_eval M (substSmt (bindParams (ptys D (sigOf e).params) (smtArgs q.2))
+      (failO D S (fun _ _ => .Boolean false) (sigOf e).params (Inox.Bridge.bodyOf e))) =
+      .Boolean false := by
+    rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hus']
+    exact hf
+  simp only [__smtx_model_eval, hbq, hev]
+  rfl
+
+theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
+  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ hEB _ _ _ _ _ _ t ht assums hsub M hM hsat
+  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
+    (fun _ h => absurd h List.not_mem_nil) ht
+  intro u hu
+  rcases List.mem_append.mp hu with hu | hu
+  · exact Inox.Rules.eval_baseCtx hsat hsub u hu
+  · simp only [callNoFailClauses, List.mem_flatMap] at hu
+    obtain ⟨q, hq, hu⟩ := hu
+    split at hu
+    swap
+    · simp at hu
+    rename_i hc
+    simp only [Bool.and_eq_true, List.contains_iff_mem, decide_eq_true_eq] at hc
+    obtain ⟨htg, hq1⟩ := hc
+    obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
+    refine eval_callNoFail hO hty hS_sig hP (hEB e he) heu hsat.1 hM.1.1 hq1 ?_
+    intro htrue
+    simp only [Inox.Rules.allTargets, List.mem_map] at htg
+    obtain ⟨c, hc, hcq⟩ := htg
+    obtain ⟨bs', hst⟩ := enables_of_mem_targetsOf hc
+    have hsem := hM.2 _ hst
+    simp only [Inox.Rules.SemOnly] at hsem
+    exact hsem.mp (hcq ▸ htrue) q hq hcq.symm
+
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
-  [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck }]
+  [{ tag := some ("root", "no-failure"), check := noFailCheck, sound := holds_noFailCheck },
+   { tag := none, check := callNoFailCheck, sound := holds_callNoFailCheck }]
 
 /-- The dispatch of a fact by the tag of its clause: the checks of that tag first, then every check,
 for facts that the generator doesn't tag or tags in a way that no check knows (so that a change of
