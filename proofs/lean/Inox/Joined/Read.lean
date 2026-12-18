@@ -259,7 +259,7 @@ def readTy : Ty → Bool
 
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
-parameter or datatype without type arguments result, or curried (`isCurried`), or of such
+parameter or datatype result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
@@ -267,7 +267,7 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ [] || readTy U) || isCurried (.FunctionType Ts U) ||
+        U matches .ADTType _ _ || readTy U) || isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
@@ -2395,6 +2395,116 @@ theorem has_type_gr_all {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
   | k + 1, v, _, _, _, vars, hk, h, hv =>
     has_type_gr hO hC k (has_type_gr_all hO hC k) h v vars hk hv
 
+theorem ofTys_of_pht_g {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
+    (hTW : O.TypingWF (.Program fns cs ss is eqs ft)) {tenv : List TypeBinding}
+    {tps : List Id} {args Gs : List Ty} (hG : GRs ss tenv args Gs) (hl : tps.length = args.length)
+    {vs : List Value}
+    (ih : ∀ (v : Value) (T G : Ty) (vars : List Binding), v ∈ vs →
+      GR ss (bind_types tps args tenv) T G →
+      O.has_type (.Program fns cs ss is eqs ft) (.Env (bind_types tps args tenv) vars) v T = true →
+      OfTy cs ss G v) :
+    ∀ (fs : List Param) (vars : List Binding),
+      (∀ f T, Param.Param f T ∈ fs → fieldOk ss tps T = true) →
+      O.params_have_types (.Program fns cs ss is eqs ft) (.Env (bind_types tps args tenv) vars) vs
+        fs = true →
+      OfTys cs ss (substParams (tps.zip Gs) fs) vs := by
+  induction vs with
+  | nil =>
+    intro fs vars _ h
+    cases fs with
+    | nil => exact .nil
+    | cons _ _ => (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
+  | cons v vs ihv =>
+    intro fs vars hf h
+    cases fs with
+    | nil => (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
+    | cons p fs =>
+    cases p with
+    | Param f T =>
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    simp only [substParams]
+    exact .cons (ih v _ _ _ (.head _) (gr_subst hG hl T (hf f T (.head _))) h.1)
+      (ihv (fun w U G e hw => ih w U G e (.tail _ hw)) fs _
+        (fun g U hq => hf g U (.tail _ hq)) h.2)
+
+/-- The values that Inox gives a type that is, in an environment of types, a type without type
+parameters are of that type for `OfTy`. -/
+theorem ofTy_gr {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
+    (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+    (hC : ctorsPlainG cs ss = true) (k : Nat)
+    (ih : ∀ (v : Value) (T G : Ty) (tenv : List TypeBinding) (vars : List Binding),
+      sizeOf v < k → GR ss tenv T G →
+      O.has_type (.Program fns cs ss is eqs ft) (.Env tenv vars) v T = true → OfTy cs ss G v) :
+    ∀ {tenv : List TypeBinding} {T G : Ty}, GR ss tenv T G → ∀ (v : Value) (vars : List Binding),
+      sizeOf v < k + 1 →
+      O.has_type (.Program fns cs ss is eqs ft) (.Env tenv vars) v T = true → OfTy cs ss G v
+  | _, _, _, .int _, v, _, _, h => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf); cases v <;> simp at h; exact .int _
+  | _, _, _, .bool _, v, _, _, h => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf); cases v <;> simp at h; exact .bool _
+  | _, _, _, .tp hl hg, v, _, hk, h => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    simp only [env_types, hl] at h
+    exact ofTy_gr hO hTW hC k ih hg v [] hk h
+  | tenv, _, _, @GR.adt _ _ s args Gs hs hg, v, vars, hk, h => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v with
+    | ADTV c tps vs =>
+      simp only at h
+      split at h
+      · next c' s2 fs hc =>
+        split at h
+        · next s' tparams inv eq hsort =>
+          simp only [sortPlainG, hsort] at hs
+          split at hs <;> try (cases hs; done)
+          next heq =>
+          cases heq
+          have hl' : tparams.length = args.length := by simpa using hs
+          simp only [Bool.and_eq_true, decide_eq_true_eq, env_types] at h
+          obtain ⟨⟨rfl, htps⟩, hp, -⟩ := h
+          have htps' : tps = erase_all Gs := by
+            have h1 := @of_decide_eq_true _ (@instDecidableEqList _ (fun a b => Classical.propDecidable (a = b)) _ _) htps
+            rw [grs_resolve hO hg] at h1
+            exact h1
+          subst htps'
+          obtain ⟨_, _, _, hk'⟩ := lookup_ctor_mem hc
+          cases hk'
+          obtain rfl := lookup_sort_name hsort
+          have hfs : ∀ f T, Param.Param f T ∈ fs → fieldOk ss tparams T = true := by
+            have hm := (lookup_ctor_mem hc).1
+            have := List.all_eq_true.mp hC _ hm
+            simp only [hsort, List.all_eq_true] at this
+            intro f T hp
+            exact this _ hp
+          refine OfTy.adt hc hsort (by rw [hl', grs_length hg]) ?_
+          refine ofTys_of_pht_g hO hTW hg hl'
+            (fun w U G e hw hU hwt => ih w U G _ e ?_ hU hwt) fs _ hfs hp
+          have := List.sizeOf_lt_of_mem hw
+          simp only [Value.ADTV.sizeOf_spec] at hk
+          omega
+        · simp at h
+      · simp at h
+    | _ => simp at h
+
+theorem ofTy_gr_all {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
+    (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+    (hC : ctorsPlainG cs ss = true) : ∀ (k : Nat) (v : Value) (T G : Ty)
+      (tenv : List TypeBinding) (vars : List Binding), sizeOf v < k → GR ss tenv T G →
+      O.has_type (.Program fns cs ss is eqs ft) (.Env tenv vars) v T = true → OfTy cs ss G v
+  | 0, _, _, _, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, v, _, _, _, vars, hk, h, hv =>
+    ofTy_gr hO hTW hC k (ofTy_gr_all hO hTW hC k) h v vars hk hv
+
+/-- Inox types the values of a datatype of type arguments without type parameters, of sorts
+without invariants (`groundOk`), whose fields are of `fieldOk`, as `OfTy` does. -/
+theorem ofTy_ground {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
+    (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+    (hC : ctorsPlainG cs ss = true) {T : Ty} (hT : groundOk ss T = true) {v : Value}
+    {vars : List Binding}
+    (h : O.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) v T = true) : OfTy cs ss T v :=
+  ofTy_gr_all hO hTW hC _ v T T [] vars (Nat.lt_succ_self _) (gr_ground ss [] T hT) h
+
 /-- The types of arguments that `OfTy` and Inox type alike where no type argument binds the
 type parameters: the integers, the Booleans, the type parameters, the datatypes without
 type parameters nor invariants whose fields are of them in turn, and the datatypes without
@@ -2596,12 +2706,19 @@ theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩
   · exact .rm _
 
+/-- A datatype of type arguments without type parameters, of sorts without invariants
+(`groundOk`), where the fields of the constructors are of `fieldOk`: Inox types its values as
+`OfTy` does (`ofTy_ground`). -/
+def groundRes (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  (T matches .ADTType _ _) && groundOk ss T && ctorsPlainG cs ss
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
-the scalar types, type parameters and function values, under refinements. -/
-def resTyOk (U : Ty) : Bool :=
+the scalar types, type parameters, function values and datatypes of `groundRes`, under
+refinements. -/
+def resTyOk (cs : List Constructor) (ss : List ADTSort) (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | T => readTy T
+  | T => readTy T || groundRes cs ss T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -2684,7 +2801,7 @@ def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 /-- The types of function values whose values `FunRec` reads from their erased typing: of
 parameters of `argFnOk`, and of results of `resTyOk`, of such types in turn. -/
 def recOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U && recOk cs ss U
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk cs ss U && recOk cs ss U
   | .RefinementType _ B _ => recOk cs ss B
   | _ => true
 
@@ -2892,17 +3009,20 @@ theorem fht_shape {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
 of parameters of `argTyOk`, which a type of function values may refine, or, where it is not
 dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U ||
+  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk cs ss U ||
     ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U)
-  | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk U
+  | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk cs ss U
   | _ => false
 
 theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
-    {U : Ty} (hU : resTyOk U = true) (h : O.has_type R.program (.Env [] vars) r U = true) :
+    {U : Ty} (hU : resTyOk R.ctors R.sorts U = true) (h : O.has_type R.program (.Env [] vars) r U = true) :
     OfTy R.ctors R.sorts (baseTy U) r := by
   have hb := has_type_base hO hTW U h
   by_cases hs : readTy (baseTy U) = true
   · exact ofTy_readTy hO hTW hs hb
+  by_cases hg : groundRes R.ctors R.sorts (baseTy U) = true
+  · simp only [groundRes, Bool.and_eq_true] at hg
+    exact ofTy_ground hO hTW hg.2 hg.1.2 hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -2918,13 +3038,17 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   · simp_all
 
 theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
-    {U : Ty} (hU : resTyOk U = true)
+    {U : Ty} (hU : resTyOk R.ctors R.sorts U = true)
     (h : O.has_type R.program (.Env [] vars) r (erase U) = true) :
     OfTy R.ctors R.sorts (baseTy U) r := by
   rw [erase_baseTy] at h
   by_cases hs : readTy (baseTy U) = true
   · rw [erase_readTy hs] at h
     exact ofTy_readTy hO hTW hs h
+  by_cases hg : groundRes R.ctors R.sorts (baseTy U) = true
+  · simp only [groundRes, Bool.and_eq_true] at hg
+    rw [erase_ground _ _ hg.1.2] at h
+    exact ofTy_ground hO hTW hg.2 hg.1.2 h
   unfold resTyOk at hU
   split at hU
   · next he =>
