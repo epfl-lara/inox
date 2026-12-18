@@ -1376,12 +1376,12 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : T
     | .ADTType d [] => wrapOk D c d
     | _ => false
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType) ||
-    (U matches .ADTType _ []) && fieldTyOk M U T'
+    (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T'
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
     (h : resOk D M τ U T' = true) : baseTy U = U := by
   unfold resOk at h
-  cases U <;> simp_all [wrapTy, baseTy]
+  cases U <;> simp_all [wrapTy, baseTy, tupTyOk]
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)

@@ -769,11 +769,13 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
   · next hw =>
     rw [lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with ⟨he, hU⟩ | ⟨-, hf⟩
+    rcases h with (⟨he, hU⟩ | ⟨-, hf⟩) | hf
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
       rcases hU with hU | hU <;> cases U <;> simp at hU <;> cases hr <;>
         simp [lowerT, lowerV, HasV]
     · exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr
+        hf (lowerT_low _ _ _ _ _ _)).2
+    · exact (lower_tupL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr
         hf (lowerT_low _ _ _ _ _ _)).2
 
 /-- The result of an application of a function value is of the kind of the result of its type,
@@ -799,7 +801,7 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
   · next hw =>
     simp only [resKind, hw, lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨hU, hf⟩
+    rcases h with (h | ⟨hU, hf⟩) | hf
     · have hp : IsPrim r = true := by
         rcases h.2 with hU | hU <;> cases U <;> simp at hU <;> cases hr <;> rfl
       have hl : lowerT cs ss cd K U r = r := by
@@ -809,6 +811,8 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
     · cases U <;> try (simp at hU; done)
       exact ⟨.any r, (lower_tyL hM hC hr hf (lowerT_low _ _ _ _ _ _)).1⟩
+    · cases U <;> try (simp [tupTyOk] at hf; done)
+      exact ⟨.any r, (lower_tupL hM hC hr hf (lowerT_low _ _ _ _ _ _)).1⟩
 
 mutual
 /-- Values of the types that data maps lower hold no collections outside closures. -/
@@ -849,6 +853,38 @@ theorem noColls_fieldsMatch {D : List Data} {M : List (Ty × Id)} {cs : List Con
       all_goals cases hv <;> simp [NoColl]
 end
 
+mutual
+/-- Values of the tuple types that data maps lower hold no collections outside closures. -/
+theorem noColl_tupTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → tupTyOk D M T T' = true → NoColl v
+  | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
+    obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
+    cases he
+    rw [← map_paramTy Ts] at hts
+    simp only [NoColl]
+    exact noColls_tupTys hM h hts
+  | _, _, _, .int .., hT | _, _, _, .bool .., hT | _, _, _, .real .., hT
+  | _, _, _, .bv .., hT | _, _, _, .tparam .., hT | _, _, _, .refine .., hT
+  | _, _, _, .fn .., hT | _, _, _, .set .., hT | _, _, _, .map .., hT
+  | _, _, _, .adt .., hT | _, _, _, .char .., hT | _, _, _, .unit, hT
+  | _, _, _, .str .., hT | _, _, _, .fp .., hT | _, _, _, .rm .., hT => by
+    simp [tupTyOk] at hT
+/-- `noColl_tupTy` of each component. -/
+theorem noColls_tupTys {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
+      tupTysOk D M (fs.map paramTy) Ts' = true → NoColls vs
+  | _, _, _, .nil, _ => by simp [NoColls]
+  | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
+  | _, _, _ :: _, .cons hv hr, h => by
+    simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
+    refine ⟨?_, noColls_tupTys hM hr h.2⟩
+    rcases h.1 with h1 | h1
+    · exact noColl_fieldTy hM hv h1
+    · exact noColl_tupTy hM hv h1
+end
+
 /-- Results of the types that `resOk` accepts hold no collections outside closures. -/
 theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} {τ : List (Id × Id)} {U T' : Ty}
@@ -860,9 +896,10 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     cases U <;> simp [wrapTy] at hw
     cases hr; simp [NoColl]
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨hU, hf⟩
+    rcases h with (h | ⟨hU, hf⟩) | hf
     · rcases h.2 with hU | hU <;> cases U <;> simp at hU <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
+    · exact noColl_tupTy hM hr hf
 
 theorem paramKind_nt {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {T : Ty}
     (h : ∀ Us, T ≠ .TupleType Us) (hf : ∀ As B, T ≠ .FunctionType As B) :
@@ -6038,9 +6075,10 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
     cases B0 <;> simp only [intOrBool, Bool.false_eq_true] at hB0
     · rfl
     · simp only [resOk, wrapTy, Bool.or_eq_true, Bool.and_eq_true] at hrs
-      rcases hrs with ⟨h1, -⟩ | ⟨h1, -⟩
+      rcases hrs with (⟨h1, -⟩ | ⟨h1, -⟩) | h1
       · exact absurd (Inox.Lowered.tyEq_eq _ _ _ h1).symm (by simp)
       · simp at h1
+      · simp [tupTyOk] at h1
   subst hB0I
   rcases hres with ⟨-, hc⟩ | ⟨-, f, xs, rfl, hf⟩
   · exact absurd hc (hAS.no_call _ _ _ _)
