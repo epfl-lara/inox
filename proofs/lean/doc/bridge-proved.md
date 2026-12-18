@@ -736,9 +736,12 @@ nested sets of refined integers directly via `setNAt`, `linkedWhy` and
 `linkedWhy_sound` also wire `no_input_solution_setsN_linked` and
 `no_input_solution_setsNNoCx_linked` (from
 [`Inox/Certify/NestedSets.lean`](../Inox/Certify/NestedSets.lean)).
-`inox-solution` also prints a `rulesIT` diagnostic line alongside `rulesI`
-reporting coverage under `coveredITExt` with empty refinements and typed query
-variables.
+With `--rules`, `inox-solution` also prints how the rules of `Inox/Rules` cover
+the facts of each certificate (the lines `enables`, `intended`, `sources`,
+`axioms`, `reachedI`, `rulesI`, `rulesL` and `rulesIT`); the `rulesIT` line
+reports coverage under `coveredITExt` with empty refinements and typed query
+variables. These diagnostics take about as long as the verdicts, which don't
+depend on them.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution

@@ -734,10 +734,13 @@ def main (args : List String) : IO UInt32 := do
   let links := args.contains "--links"
   -- reads the datatypes of tuples as tuples whatever it shows: a diagnostic
   let tuples := args.contains "--tuples"
+  -- the coverage of the facts by the rules of `Inox/Rules` (`enables`, `intended`, `sources`, …,
+  -- `rulesIT`): a diagnostic, which takes about as long as the verdicts
+  let rules := args.contains "--rules"
   let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" &&
-    a != "--trusted"
+    a != "--trusted" && a != "--rules"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
+    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--rules] [--input [--compare]] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -780,8 +783,8 @@ def main (args : List String) : IO UInt32 := do
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
       -- the Enables steps, which the rules of `Inox/Rules` mean as their calls where a cyclic fact
-      -- has their target
-      if let some d := terms? then
+      -- has their target (with `--rules`)
+      if let some d := if rules then terms? else none then
         if let some (_, r) := terms d then
           let cyc := cycTargets r
           let cyclic := r.facts.filter fun t => match t with
