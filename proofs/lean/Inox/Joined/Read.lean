@@ -259,7 +259,7 @@ def readTy : Ty → Bool
 
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
-parameter or datatype result, or curried (`isCurried`), or of such
+parameter, datatype or tuple result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
@@ -267,7 +267,8 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ _ || readTy U) || isCurried (.FunctionType Ts U) ||
+        U matches .ADTType _ _ || U matches .TupleType _ || readTy U) ||
+      isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
@@ -2712,13 +2713,70 @@ theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
 def groundRes (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   (T matches .ADTType _ _) && groundOk ss T && ctorsPlainG cs ss
 
+/-- A tuple of components of scalar types (`readTy`) or of datatypes of `groundRes`: Inox types its
+values as `OfTy` does (`ofTy_tupRes`). -/
+def tupRes (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .TupleType Ts => Ts.all fun T => readTy T || groundRes cs ss T
+  | _ => false
+
+theorem ofTys_tupRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} :
+    ∀ {vs : List Value} {Ts : List Ty}, (∀ T ∈ Ts, (readTy T || groundRes R.ctors R.sorts T) = true) →
+      O.have_types R.program (.Env [] vars) vs Ts = true →
+      OfTys R.ctors R.sorts (Ts.map (Param.Param "")) vs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h | _ :: _, [], _, h => by
+    (rw [(hTW.so hO).have_types] at h <;> try twf); simp at h
+  | v :: vs, T :: Ts, hT, h => by
+    (rw [(hTW.so hO).have_types] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    refine .cons ?_ (ofTys_tupRes hO hTW (fun U hU => hT U (.tail _ hU)) h.2)
+    have h1 := hT T (.head _)
+    simp only [Bool.or_eq_true] at h1
+    rcases h1 with h1 | h1
+    · exact ofTy_readTy hO hTW h1 h.1
+    · simp only [groundRes, Bool.and_eq_true] at h1
+      exact ofTy_ground hO hTW h1.2 h1.1.2 h.1
+
+theorem erase_tupRes {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : tupRes cs ss T = true) :
+    erase T = T := by
+  cases T with
+  | TupleType Ts =>
+    simp only [tupRes, List.all_eq_true, Bool.or_eq_true] at h
+    suffices ∀ Ts : List Ty, (∀ T ∈ Ts, readTy T = true ∨ groundRes cs ss T = true) →
+        erase_all Ts = Ts by
+      simp only [erase, this Ts h]
+    intro Ts h
+    induction Ts with
+    | nil => simp [erase_all]
+    | cons T Ts ih =>
+      simp only [erase_all, ih (fun U hU => h U (.tail _ hU))]
+      rcases h T (.head _) with h1 | h1
+      · rw [erase_readTy h1]
+      · simp only [groundRes, Bool.and_eq_true] at h1
+        rw [erase_ground _ _ h1.1.2]
+  | _ => simp [tupRes] at h
+
+/-- Inox types the values of a tuple of `tupRes` as `OfTy` does. -/
+theorem ofTy_tupRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {T : Ty} (hT : tupRes R.ctors R.sorts T = true) {v : Value}
+    (h : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
+  cases T with
+  | TupleType Ts =>
+    simp only [tupRes, List.all_eq_true] at hT
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v with
+    | TupleV vs => exact .tuple (ofTys_tupRes hO hTW hT (by simpa using h))
+    | _ => simp at h
+  | _ => simp [tupRes] at hT
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
-the scalar types, type parameters, function values and datatypes of `groundRes`, under
-refinements. -/
+the scalar types, type parameters, function values, datatypes of `groundRes` and tuples of
+`tupRes`, under refinements. -/
 def resTyOk (cs : List Constructor) (ss : List ADTSort) (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | T => readTy T || groundRes cs ss T
+  | T => readTy T || groundRes cs ss T || tupRes cs ss T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -3023,6 +3081,8 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   by_cases hg : groundRes R.ctors R.sorts (baseTy U) = true
   · simp only [groundRes, Bool.and_eq_true] at hg
     exact ofTy_ground hO hTW hg.2 hg.1.2 hb
+  by_cases ht : tupRes R.ctors R.sorts (baseTy U) = true
+  · exact ofTy_tupRes hO hTW ht hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -3049,6 +3109,9 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   · simp only [groundRes, Bool.and_eq_true] at hg
     rw [erase_ground _ _ hg.1.2] at h
     exact ofTy_ground hO hTW hg.2 hg.1.2 h
+  by_cases ht : tupRes R.ctors R.sorts (baseTy U) = true
+  · rw [erase_tupRes ht] at h
+    exact ofTy_tupRes hO hTW ht h
   unfold resTyOk at hU
   split at hU
   · next he =>
