@@ -369,4 +369,232 @@ theorem typedPathClauses_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
 
 end Sound
 
+/-! ## The typings of terms of constructors without fields -/
+
+/-- The application of the value `x` of an application of a constructor to the value `y`. -/
+def appVal : Option SmtValue → Option SmtValue → Option SmtValue
+  | some (.DtCons s d i), some va => match va with
+    | .NotValue => none
+    | _ => some (.Apply (.DtCons s d i) va)
+  | some (.Apply g w), some va => match va with
+    | .NotValue => none
+    | _ => some (.Apply (.Apply g w) va)
+  | _, _ => none
+
+theorem appVal_eval (M : SmtModel) {x y : Option SmtValue} {v : SmtValue}
+    (h : appVal x y = some v) :
+    ∃ vf va, x = some vf ∧ y = some va ∧ __smtx_model_eval_apply M vf va = v := by
+  rcases x with _ | vf <;> rcases y with _ | va
+  · simp [appVal] at h
+  · simp [appVal] at h
+  · cases vf <;> simp [appVal] at h
+  · refine ⟨vf, va, rfl, rfl, ?_⟩
+    cases vf <;> simp only [appVal, reduceCtorEq] at h <;>
+      (cases va <;> simp_all [__smtx_model_eval_apply])
+
+/-- The value of `t`, a term of literals, applications of constructors and selections of fields
+of those, which every model gives it. -/
+def litVal : SmtTerm → Option SmtValue
+  | .Numeral i => some (.Numeral i)
+  | .Boolean b => some (.Boolean b)
+  | .DtCons s d i => some (.DtCons s d i)
+  | .Apply (.DtSel s d i j) t => match litVal t with
+    | some v => match __smtx_apply_head_value v with
+      | .DtCons s' d' i' =>
+        if decide (SmtTerm.DtCons s' d' i' = .DtCons s d i) then
+          some (__smtx_apply_arg_nth_value v j (__smtx_dt_num_sels (__smtx_dd_lookup s d) i))
+        else none
+      | _ => none
+    | none => none
+  | .Apply f a => appVal (litVal f) (litVal a)
+  | _ => none
+
+theorem litVal_apply {f a : SmtTerm} (hf : Inox.Fresh.plainHead f = true) :
+    litVal (.Apply f a) = appVal (litVal f) (litVal a) := by
+  cases f <;> first | rfl | simp [Inox.Fresh.plainHead] at hf
+
+/-- The value that `litVal` gives is the value of the term in every model. -/
+theorem litVal_eval (M : SmtModel) (t : SmtTerm) {v : SmtValue} (h : litVal t = some v) :
+    __smtx_model_eval M t = v := by
+  unfold litVal at h
+  split at h
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · next s d i j t0 =>
+    split at h
+    · next w hw =>
+      split at h
+      · next s' d' i' hh =>
+        split at h
+        · next he =>
+          cases h
+          simp only [decide_eq_true_eq, SmtTerm.DtCons.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
+          simp only [__smtx_model_eval, litVal_eval M t0 hw, __smtx_model_eval_dt_sel, hh,
+            native_veq, native_ite, decide_true, ↓reduceIte]
+        · cases h
+      · cases h
+    · cases h
+  · next f a _ =>
+    obtain ⟨vf, va, hf, ha, he⟩ := appVal_eval M h
+    have hp : Inox.Fresh.plainHead f = true := by
+      cases f <;> first | rfl | simp [litVal] at hf
+    rw [Inox.Fresh.eval_apply_plain M hp a, litVal_eval M f hf, litVal_eval M a ha, he]
+  · cases h
+termination_by sizeOf t
+
+/-- The constructor `c'` of Logos lowers a constructor of the sort `sI` of the input of no fields,
+the first of its name, and `sI` has no type parameters and no invariant. -/
+def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id) (sI c' : Id) :
+    Bool :=
+  match (cs.filter fun ct => match ct with
+      | .Constructor c s _ => K c == some c' && s == sI).head? with
+  | some (.Constructor c _ _) => match lookup_ctor cs c, lookup_sort ss sI with
+    | .Ok (.Constructor _cn s []), .Ok (.Sort _s0 [] none _eqo) => s == sI
+    | _, _ => false
+  | none => false
+
+/-- The clause that the typing symbol of the call `(g t)` holds of `t`, a term whose value in
+every model (`litVal`) is a constructor of no fields of the type of the symbol. -/
+def nullaryClause (D : List Data) (S : List Sig) (cs : List Constructor) (ss : List ADTSort)
+    (K : Id → Option Id) (tys : List (Id × LK × Ty)) : SmtTerm → Option SmtTerm
+  | .Apply (.UConst g ty) t => match litVal t with
+    | some (.DtCons s dd i) => match dataOfSort D s dd with
+      | some d => match d.ctors[i]? with
+        | some (c', _) => match findCtor D c' with
+          | some (d', i', fs) =>
+            if decide (nm d'.name = s ∧ d'.decl = dd ∧ i' = i) && fs.isEmpty then
+              match S.find? (fun s => decide (nm s.name = g)) with
+              | some sg => match sg.params.map Prod.snd, tys.find? (·.1 == sg.name) with
+                | [B], some (_, .any, .ADTType sI []) =>
+                  if !sg.prop && tyBeq B (.ADTType d'.name []) && nullaryOf cs ss K sI c' &&
+                      decide (ty = (sg.toDef D).ty) then
+                    some (.Apply (.UConst g ty) t)
+                  else none
+                | _, _ => none
+              | none => none
+            else none
+          | none => none
+        | none => none
+      | none => none
+    | _ => none
+  | _ => none
+
+/-- The calls of typing symbols of `ts` (the right sides of definitions `(= tp (typing.T t))`), as
+`nullaryClause`s. -/
+def nullaryClauses (D : List Data) (S : List Sig) (cs : List Constructor) (ss : List ADTSort)
+    (K : Id → Option Id) (tys : List (Id × LK × Ty)) (ts : List SmtTerm) : List SmtTerm :=
+  (ts.filterMap fun t => match t with
+    | .eq _ u => nullaryClause D S cs ss K tys u
+    | _ => none).eraseDups
+
+section Nullary
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+/-- A constructor that `nullaryOf` accepts lowers a value of the sort, of no fields. -/
+theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {sI c' : Id}
+    (h : nullaryOf cs ss K sI c' = true) :
+    ∃ c, LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any (.ADTType sI [])
+      (.ADTV c [] []) (.ADTV c' [] []) := by
+  unfold nullaryOf at h
+  split at h
+  · next c s0 fs0 hhd =>
+    have hmem := List.mem_of_mem_head? hhd
+    obtain ⟨-, hK⟩ := List.mem_filter.mp hmem
+    simp only [Bool.and_eq_true, beq_iff_eq] at hK
+    split at h
+    · next cn s1 s0 eqo hc hs =>
+      simp only [beq_iff_eq] at h
+      subst h
+      refine ⟨c, (has_type_adt hO hTW).mpr ⟨c, [], [], cn, [], s0, [], none, eqo, rfl, hc, hs,
+        ?_, trivial, fun f hf => by cases hf⟩, ?_⟩
+      · rw [hO.resolve_all]; rfl
+      · exact VR.adt hK.1 VRs.nil
+    · cases h
+  · cases h
+
+/-- The clauses of the typings of terms of constructors of no fields hold in the models where the
+calls agree, where the graph interprets the typing symbols by `typingGS`. -/
+theorem nullaryClauses_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes}
+    {tys : List (Id × LK × Ty)} {M : SmtModel} {ts : List SmtTerm}
+    (hG : TysGraph G D O (.Program fns cs ss is fe ft) K C tys)
+    (hcalls : CallsOk G O P D S 1 M) :
+    ∀ c ∈ nullaryClauses D S cs ss K tys ts, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp hc)
+  split at hc
+  · next _ u =>
+    unfold nullaryClause at hc
+    split at hc
+    · next g ty t0 =>
+      split at hc
+      · next s dd i hlit =>
+        split at hc
+        · next d hd =>
+          split at hc
+          · next c' fs0 hci =>
+            split at hc
+            · next d' i' fs hfc =>
+              split at hc
+              · next hok =>
+                simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at hok
+                obtain ⟨⟨hn, hdd, hii⟩, rfl⟩ := hok
+                split at hc
+                · next sg hs =>
+                  split at hc
+                  · next B g0 sI hB hT =>
+                    split at hc
+                    · next hok2 =>
+                      cases hc
+                      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok2
+                      obtain ⟨⟨⟨hprop, hBA⟩, hnul⟩, hty⟩ := hok2
+                      have hBA := tyBeq_eq _ _ hBA
+                      subst hBA hty
+                      have hname : nm sg.name = g := by simpa using List.find?_some hs
+                      subst hname
+                      have hsS := List.mem_of_find?_eq_some hs
+                      obtain ⟨cI, hv⟩ := typingOf_nullary hO hTW (fns := fns) (is := is)
+                        (fe := fe) (ft := ft) (C := C) hnul
+                      have hGg := hG _ _ _ _ hT
+                      have hcall : fcall G O P 1 sg.name [] [] [.ADTV c' [] []] =
+                          .Ok (.BoolV true) := by
+                        rw [fcall_graph hGg (by decide)]
+                        exact typingGS_of hv
+                      have hwA : HasV D (.ADTV c' [] []) (.ADTType d'.name []) :=
+                        hasV_adt hfc (by simp)
+                      have hF : List.Forall₂ (HasV D) [.ADTV c' [] []]
+                          (sg.params.map Prod.snd) := by
+                        rw [hB]; exact .cons hwA .nil
+                      have happ := hcalls.1 sg hsS hprop [] [.ADTV c' [] []] _ hF hcall
+                      have hw : __smtx_model_eval M t0 = trV D (.ADTV c' [] []) := by
+                        rw [litVal_eval M _ hlit]
+                        simp only [trV, hfc, trVs]
+                        rw [hn, hdd, hii]
+                      show __smtx_model_eval M
+                        (SmtTerm.Apply (.UConst (nm sg.name) (sg.toDef D).ty) t0) = _
+                      rw [show (SmtTerm.Apply (.UConst (nm sg.name) (sg.toDef D).ty) t0)
+                          = spine (.UConst (nm sg.name) (sg.toDef D).ty) [t0] from rfl,
+                        eval_spine M _ _ rfl]
+                      simp only [List.map_cons, List.map_nil, hw]
+                      simp only [List.map_cons, List.map_nil] at happ
+                      rw [happ]
+                      rfl
+                    · cases hc
+                  · cases hc
+                · cases hc
+              · cases hc
+            · cases hc
+          · cases hc
+        · cases hc
+      · cases hc
+    · cases hc
+  · cases hc
+
+end Nullary
+
 end Inox.Rules

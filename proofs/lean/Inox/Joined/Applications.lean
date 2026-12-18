@@ -7520,13 +7520,15 @@ def typedVarsX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.typedVars R) ++
   Inox.Rules.typedPathClauses (dataOf r) (sigsR r) R.ctors (L.sig R).ctors
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L.tys (L.typedVars R)
+    (r.typingCalls.map __eo_to_smt) ++
+  Inox.Rules.nullaryClauses (dataOf r) (sigsR r) R.ctors R.sorts (L.sig R).ctors L.tys
     (r.typingCalls.map __eo_to_smt)
 
 open Eo SmtEval Smtm in
 /-- The clauses of `typedVarsX` hold in the models where the calls and the variables agree, where
 the graph interprets the typing symbols by `typingGS` and the variables are lowerings of values of
-their types: the typings of the variables (`typedVarClauses_hold`) and of their selections
-(`typedPathClauses_hold`). -/
+their types: the typings of the variables (`typedVarClauses_hold`), of their selections
+(`typedPathClauses_hold`), and of the terms of constructors of no fields (`nullaryClauses_hold`). -/
 theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {env : Env}
     {P : Program} {M : SmtModel} (hD : DataOk (dataOf r))
@@ -7538,8 +7540,10 @@ theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
     ∀ c ∈ typedVarsX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
-  · exact Inox.Rules.typedVarClauses_hold hG hV hcalls hvars c hc
-  · exact Inox.Rules.typedPathClauses_hold hO hTW hD hG hV hcalls hvars c hc
+  · rcases List.mem_append.mp hc with hc | hc
+    · exact Inox.Rules.typedVarClauses_hold hG hV hcalls hvars c hc
+    · exact Inox.Rules.typedPathClauses_hold hO hTW hD hG hV hcalls hvars c hc
+  · exact Inox.Rules.nullaryClauses_hold hO hTW hG hcalls c hc
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
