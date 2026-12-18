@@ -8,6 +8,7 @@ import Inox.LamSetMemSound
 import Inox.LamCloSound
 import Inox.Trusted
 import Inox.Justified
+import Inox.JustifiedOnce
 import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
@@ -153,6 +154,12 @@ def mixFlags (cyclic : List Bool) (flags : List Bool) : List Bool :=
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
+
+/-- `justFlags` builds the table of the clauses once (`Inox.Justified.justFlagsOnce`). -/
+@[csimp] theorem justFlags_eq_once : @justFlags = @Inox.Justified.justFlagsOnce := by
+  funext r flags
+  rw [Inox.Justified.justFlagsOnce_eq]
+  rfl
 
 /-- For each fact of `r`, whether `Inox.SetRefs.setJustCovered r zs covered` holds of it, where
 `flags` says of which facts `covered` holds: `setJustCovered` reads `covered` at that fact only. -/
@@ -786,7 +793,15 @@ def main (args : List String) : IO UInt32 := do
           -- the clauses that the lemmas of the paths decide in the intended model
           -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
           let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
-          let riL := r.facts.filter (Inox.Rules.reachedI r)
+          -- `reachedI` and `queryI` (`reachedI_eq_P`, `queryI_eq_P`), with what they read of `r`
+          -- read once
+          let pI := Inox.Rules.pathsI r
+          let D := dataOf r
+          let S := sigsR r
+          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+          let qs := queryEv r
+          let Qs := r.query.flatMap Inox.Instantiate.foralls
+          let riL := r.facts.filter (Inox.Rules.reachedIP pI (Inox.Rules.callsI r) D S)
           IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
           -- the facts that the rules theorem in the intended model leaves to trust
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
@@ -797,7 +812,7 @@ def main (args : List String) : IO UInt32 := do
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
             (Inox.Rules.allTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
-          let qiL := r.facts.filter (Inox.Rules.queryI r)
+          let qiL := r.facts.filter (Inox.Rules.queryIP pI D S Γ qs Qs)
           let qi := Std.HashSet.ofList qiL
           let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
           let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
@@ -828,13 +843,7 @@ def main (args : List String) : IO UInt32 := do
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
               s!"leaving [{", ".intercalate countsL}]")
           -- with typed query, N-ary/equality/completeness rules, and extra intended-model rules (`coveredITExt r [] [] true []`)
-          let pI := Inox.Rules.pathsI r
           let J := Inox.Rules.callsI r
-          let D := dataOf r
-          let S := sigsR r
-          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-          let qs := queryEv r
-          let Qs := r.query.flatMap Inox.Instantiate.foralls
           let r0 := fun φ => pI.unreach D S J φ || guardedEq pI.eqs J φ || pI.assumed D S J φ ||
             pI.bodyInst D S J φ || pI.bodyInst2 D S J φ
           let subR := (substituted r).filter fun q => r0 q.2
@@ -853,13 +862,21 @@ def main (args : List String) : IO UInt32 := do
           let ceIT := Inox.entailCache [] CIT r.baseLits
           let firstOrder := Inox.Certify.noFunSigsCheck D S
           let eqIds := Inox.Certify.eqIdsOf r
-          let leftIT := (r.facts.zip r.kinds).filter fun (t, _) =>
-            !(src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
-              ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
-              typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
-              Inox.Rules.extraRulesB r t ||
-              (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t)) ||
-              Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t)
+          -- `openJunctionB` (`openJunctionWithBC`), sharing the answers of the search among the
+          -- facts
+          let ojI := Inox.Rules.CompleteMemo.Ix.mk' r ([] ++ Inox.Rules.baseCtx r)
+          let (leftITr, _) := (r.facts.zip r.kinds).foldl (fun (acc, c) (t, k) =>
+            if src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
+                ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
+                typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
+                Inox.Rules.extraRulesB r t ||
+                (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t))
+            then (acc, c)
+            else
+              let (oj, c) := Inox.Rules.CompleteMemo.openJunctionWithBC r [] ojI c t
+              if oj.1 || Inox.Rules.equalityI r eqIds t then (acc, c) else ((t, k) :: acc, c))
+            ([], Inox.Rules.CompleteMemo.Cache.empty r ([] ++ Inox.Rules.baseCtx r))
+          let leftIT := leftITr.reverse
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++

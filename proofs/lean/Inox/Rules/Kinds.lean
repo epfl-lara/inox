@@ -63,6 +63,28 @@ def reachedIStats (r : TermSteps) : Nat × Nat :=
   let ok := r.facts.filter (reachedI r)
   (ok.length, (ok.filter fun t => !src.contains t).length)
 
+/-- `reachedI`, from the paths `p`, the calls `J`, the datatypes `D` and the signatures `S` of
+the certificate, which a check of all the facts reads once. -/
+def reachedIP (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (t : Term) : Bool :=
+  let φ := __eo_to_smt t
+  p.unreach D S J φ || guardedEq p.eqs J φ || p.assumed D S J φ
+
+theorem reachedI_eq_P (r : TermSteps) (t : Term) :
+    reachedI r t = reachedIP (pathsI r) (callsI r) (dataOf r) (sigsR r) t := rfl
+
+/-- `queryI`, from the paths `p`, the datatypes `D`, the signatures `S`, the variables `Γ`, the
+expressions `qs` (`queryEv`) and the quantifiers `Qs` of the query of the certificate, which a
+check of all the facts reads once. -/
+def queryIP (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
+    (Qs : List Term) (t : Term) : Bool :=
+  p.instQuery D S Γ qs Qs [] false t || p.assumedQuery D S Γ qs true (__eo_to_smt t)
+
+theorem queryI_eq_P (r : TermSteps) (t : Term) :
+    queryI r t = queryIP (pathsI r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r)
+      (r.query.flatMap Inox.Instantiate.foralls) t := rfl
+
 section Sound
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}

@@ -96,6 +96,81 @@ def baseEv (r : TermSteps) : List Term :=
       tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q))) ++
     conjEv r
 
+/-- `conjEv`, translating the conjuncts once rather than once for each subterm of the base. -/
+def conjEvOnce (r : TermSteps) : List Term :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let atoms := ((plainQuery r).filter (fnEqOf r)).flatMap (atomsQ D S Γ)
+  if atoms.isEmpty then [] else
+  let us := (atoms.filter (boolTyB D S Γ)).map (tr D S Γ)
+  ((plainBase r).flatMap subTerms).filter fun t => us.any fun u => decide (__eo_to_smt t = u)
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem conjEv_eq_once : @conjEv = @conjEvOnce := by
+  funext r
+  simp only [conjEv, conjEvOnce, List.any_map, List.any_filter, Function.comp_def]
+
+/-- `baseEv`, translating the expressions of the query once rather than once for each base
+clause. -/
+def baseEvOnce (r : TermSteps) : List Term :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let fq := ((queryOf r.tuples (appIds r) r.query).filter (hasFnEq D S Γ)).map (tr D S Γ)
+  (plainBase r).filter (fun t => !(fq.any fun u => decide (__eo_to_smt t = u))) ++ conjEv r
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem baseEv_eq_once : @baseEv = @baseEvOnce := by
+  funext r
+  simp only [baseEv, baseEvOnce, fnEqOf, List.any_map, List.any_filter, Function.comp_def]
+
+/-- The expressions of `qx` of `QTy`, which are Booleans with assumptions: `plainQuery`, from the
+datatypes `D`, the signatures `S`, the variables `Γ` and the expressions `qx` of the query, which
+`pathsOfOnce` reads once. -/
+def plainQueryW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qx : List Expr) :
+    List Expr :=
+  qx.filter fun q => (inferQ D S Γ q).isSome
+
+/-- `plainBase`, from the hints `al`, the datatypes `D`, the signatures `S` and the variables `Γ`
+of `r`. -/
+def plainBaseW (r : TermSteps) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) : List Term :=
+  r.base.filter (plainBaseB r.tuples al D S Γ r.query)
+
+/-- `conjEvOnce`, from the hints, the datatypes, the signatures and the variables of `r`, and the
+expressions `pq` of `plainQuery`. -/
+def conjEvW (r : TermSteps) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (pq : List Expr) : List Term :=
+  let atoms := (pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)
+  if atoms.isEmpty then [] else
+  let us := (atoms.filter (boolTyB D S Γ)).map (tr D S Γ)
+  ((plainBaseW r al D S Γ).flatMap subTerms).filter fun t =>
+    us.any fun u => decide (__eo_to_smt t = u)
+
+/-- `baseEvOnce`, from the hints, the datatypes, the signatures and the variables of `r`, the
+expressions `qx` of its query and those `pq` of `plainQuery`. -/
+def baseEvW (r : TermSteps) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (qx pq : List Expr) : List Term :=
+  let fq := (qx.filter (hasFnEq D S Γ)).map (tr D S Γ)
+  (plainBaseW r al D S Γ).filter (fun t => !(fq.any fun u => decide (__eo_to_smt t = u))) ++
+    conjEvW r al D S Γ pq
+
+omit [FunTyping] [FunCodes] in
+theorem conj_eq_conjOnce (r : TermSteps) : conjEv r = conjEvOnce r := by rw [conjEv_eq_once]
+
+omit [FunTyping] [FunCodes] in
+theorem baseEv_eq_W (r : TermSteps) :
+    baseEv r = baseEvW r (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (queryOf r.tuples (appIds r) r.query)
+      (plainQueryW (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        (queryOf r.tuples (appIds r) r.query)) := by
+  rw [baseEv_eq_once]
+  simp only [baseEvOnce, conj_eq_conjOnce, conjEvOnce, baseEvW, conjEvW, plainBase, plainBaseW, plainQuery,
+    plainQueryW, fnEqOf]
+  rfl
+
 theorem mem_queryEv {r : TermSteps} {q : Expr} :
     q ∈ queryEv r ↔ q ∈ plainQuery r ∧ fnEqOf r q = false := by
   simp [queryEv]
