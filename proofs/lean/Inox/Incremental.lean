@@ -74,8 +74,8 @@ theorem entailCacheR_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtMod
     Bool.and_eq_true] at h
   rcases h with h | h
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
-      verifyD_sound hty hM hwf φ (insertLits_litMap _ _) (Refute.litsFrom_sound hV _)
-        (Refute.litsFrom_sound (hrc hok).2.1.1 _) hl) h
+      verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
+        (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl)) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox
