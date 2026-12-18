@@ -157,7 +157,9 @@ object SolverTestSuite {
       // quickly one by one
       batchSize = 1),
     vik,
-    vik.copy(name = "vik", startsJvm = false),
+    vik.copy(name = "vik", startsJvm = false, skipped = Map(
+      "Bags within closures" -> "the API takes much longer on this bag equality in the parallel suite",
+    )),
   )
 
   /** Limits how many tests of the solvers that run in a JVM of their own (see
