@@ -5,8 +5,7 @@ import Inox.Rules.Theorem
 # Lambda site extraction and extra intended-model rule recognizers
 
 Extracts `LamSite` entries directly from `lamsOf r`, bridges `LamCodes`/`LamEnvOk`/`CodesFresh` to
-`LamSites`/`SiteEnvOk`/`SiteTysOk`/`SiteVarsOk`/`KeepsConst` under `FunCodes.classes`, proves the
-combined theorems `no_agreeing_model_of_rulesLLam` / `no_agreeing_model_of_rulesLEqLam`, and
+`LamSites`/`SiteEnvOk`/`SiteTysOk`/`SiteVarsOk`/`KeepsConst` under `FunCodes.classes`, and
 provides computable intended-model recognizers and soundness theorems for uncovered `Dispatched`,
 `SameLambda`, and `Witness` fact shapes (`dispatchedB`, `sameLambdaB`, `sameLambdaSitesB`,
 `witnessB`).
@@ -296,21 +295,6 @@ end SiteBridges
 /-! ## General helper lemmas for extra intended-model rules -/
 
 section ExtraHelpers
-
-private theorem factsHoldExcept_of_cov' {Good1 Good2 : SmtModel → Prop}
-    (himpl : ∀ M, Good1 M → Good2 M)
-    {cov1 cov2 : Term → Bool} {base : List Term}
-    (hcov : ∀ t assums, base ⊆ assums → cov2 t = true → cov1 t = true ∨ Holds Good1 assums t) :
-    ∀ {assums facts : List Term}, base ⊆ assums →
-      FactsHoldExcept Good2 cov2 assums facts →
-      FactsHoldExcept Good1 cov1 assums facts
-  | _, [], _, _ => trivial
-  | assums, t :: ts, hsub, h => by
-    obtain ⟨ht, hts⟩ := h
-    refine ⟨?_, factsHoldExcept_of_cov' himpl hcov (List.Subset.trans hsub (fun _ h => List.mem_append_left _ h)) hts⟩
-    rcases ht with h2 | hhold
-    · exact hcov t assums hsub h2
-    · exact .inr fun M hM hsat => hhold M (himpl M hM) hsat
 
 /-- Flattens a disjunction `.or` (with `.Boolean false` empty) into its disjuncts. -/
 def disjuncts : SmtTerm → List SmtTerm
@@ -1252,7 +1236,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : dispatchedB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1298,7 +1282,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1459,7 +1443,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : witnessB r t = true) {assums : List Term}
@@ -1530,7 +1514,7 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : extraRulesB r t = true) {assums : List Term}
@@ -1672,7 +1656,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaSitesB r D sites t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1800,7 +1784,7 @@ theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {t : Term} (h : extraRulesSitesB r D sites t = true) {assums : List Term}
@@ -1825,185 +1809,6 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-/-- `no_agreeing_model_of_rulesK` extended with `extra : Term → Bool` proved sound in
-`Intended`. -/
-theorem no_agreeing_model_of_rulesKWith (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    {extCov : Term → Bool}
-    (hext : ∀ t assums, extend r.base r.fresh ⊆ assums → extCov t = true →
-      Holds (Intended G O P D S Γ env r) assums t)
-    (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (fun t => coveredIX r X t || extCov t) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
-  no_agreeing_model_of_rulesK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hK hX
-    (factsHoldExcept_of_cov' (fun _ h => h) (fun t assums hsub hc => by
-      simp only [Bool.or_eq_true] at hc
-      rcases hc with hc | hc
-      · exact .inl hc
-      · exact .inr fun M hMK hsat => hext t assums hsub hc M hMK.1 hsat)
-      (fun _ hx => hx) hfacts)
-
-/-- Intended-model soundness with `dispatchedB` (`Dispatched` facts). -/
-theorem no_agreeing_model_of_rulesDispatched (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
-      (fun t => coveredI r t || dispatchedB r t) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
-  no_agreeing_model_of_rulesKWith sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (K := fun _ => True)
-    (fun _ _ _ _ _ _ _ _ => trivial) (X := []) (fun _ _ _ _ c hc => by simp at hc)
-    (fun _ _ hsub hc =>
-      holds_dispatchedB hO hTW hty hS hP hEnv
-        (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-        hbase hE halls hc hsub)
-    (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
-
-/-- Intended-model soundness with `sameLambdaB` (`SameLambda` facts). -/
-theorem no_agreeing_model_of_rulesSameLambda (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
-      (fun t => coveredI r t || sameLambdaB r t) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
-  no_agreeing_model_of_rulesKWith sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (K := fun _ => True)
-    (fun _ _ _ _ _ _ _ _ => trivial) (X := []) (fun _ _ _ _ c hc => by simp at hc)
-    (fun _ _ hsub hc =>
-      holds_sameLambdaB hO hTW hty hS hP hEnv
-        (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-        hbase hE halls hc hsub)
-    (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
-
-/-- Intended-model soundness with `witnessB` (`Witness` facts). -/
-theorem no_agreeing_model_of_rulesWitness (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
-      (fun t => coveredI r t || witnessB r t) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
-  no_agreeing_model_of_rulesKWith sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (K := fun _ => True)
-    (fun _ _ _ _ _ _ _ _ => trivial) (X := []) (fun _ _ _ _ c hc => by simp at hc)
-    (fun _ _ hsub hc =>
-      holds_witnessB hO hTW hty hS hP hEnv hDr hSr hΓr
-        (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-        hbase hE halls hWv hc hsub)
-    (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
-
-/-- `no_agreeing_model_of_rulesK` extended with `extraRulesB` (`Dispatched`, `SameLambda`, `Witness`). -/
-theorem no_agreeing_model_of_rulesKExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (fun t => coveredIX r X t || extraRulesB r t) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
-  no_agreeing_model_of_rulesKWith sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hK hX
-    (fun _ _ hsub hc =>
-      holds_extraRulesB hO hTW hty hS hP hEnv hDr hSr hΓr
-        (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-        hbase hE halls hWv hc hsub)
-    hfacts
 
 end TopRulesK
 
@@ -2038,312 +1843,6 @@ private theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
   · exact closValClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
   · exact closFailClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
   · exact ordClauses_sound hP hEnv hM.1 hL c hc
-
-/-- Combined rules theorem under `FunCodes.classes`, extracting `LamSite`s directly from
-`lamsOf r` (`sitesOfLams Γ env r`) and covering both `coveredIL r` and `lamI r D S sites`. -/
-theorem no_agreeing_model_of_rulesLLam (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredIL r t || lamI r D S (sitesOfLams Γ env r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (keeps_codes hcodes) (X := lamClausesI r)
-    (lamClausesI_sound_classes hO hty hS hP hEnv hDr hSr hΓr hEB hLc)
-    (factsHoldExcept_of_cov' (fun _ h => h) (fun t assums hsub hc => by
-      simp only [Bool.or_eq_true] at hc
-      rcases hc with hl | hlam
-      · exact .inl hl
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_lamI hO hTW hty hS hP hF hEnv
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE hEB halls (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            hlam hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat)
-      (fun _ hx => hx) hfacts)
-
-/-- Variant of `no_agreeing_model_of_rulesLLam` using the computable environment-free site list
-`sitesOfLams0 Γ r`. -/
-theorem no_agreeing_model_of_rulesLLam0 (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredIL r t || lamI r D S (sitesOfLams0 Γ r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesLLam sound hO hTW hty hS hP hF hEnv hAccept hr hcheck htrust
-    hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hcodes hLc ?_
-  refine factsHoldExcept_mono (fun _ h => h) (fun t ht => ?_) hfacts
-  simpa only [lamI_sitesOfLams_eq] using ht
-
-/-- Combined equality + closure + extracted-lambda rules theorem under `FunCodes.classes`. -/
-theorem no_agreeing_model_of_rulesLEqLam (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    {eqIds : List Id} (heq : (letI := FunCodes.classes; EqLaws G O P D S eqIds))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredILEq r eqIds t || lamI r D S (sitesOfLams Γ env r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesKEq sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs heq (keeps_codes hcodes) (X := lamClausesI r)
-    (lamClausesI_sound_classes hO hty hS hP hEnv hDr hSr hΓr hEB hLc)
-    (factsHoldExcept_of_cov' (fun _ h => h) (fun t assums hsub hc => by
-      simp only [Bool.or_eq_true] at hc
-      rcases hc with hl | hlam
-      · exact .inl hl
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_lamI hO hTW hty hS hP hF hEnv
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE hEB halls (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            hlam hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat)
-      (fun _ hx => hx) hfacts)
-
-/-- Variant of `no_agreeing_model_of_rulesLEqLam` using `sitesOfLams0 Γ r`. -/
-theorem no_agreeing_model_of_rulesLEqLam0 (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    {eqIds : List Id} (heq : (letI := FunCodes.classes; EqLaws G O P D S eqIds))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredILEq r eqIds t || lamI r D S (sitesOfLams0 Γ r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesLEqLam sound hO hTW hty hS hP hF hEnv hAccept hr hcheck htrust
-    hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hcodes hLc heq ?_
-  refine factsHoldExcept_mono (fun _ h => h) (fun t ht => ?_) hfacts
-  simpa only [lamI_sitesOfLams_eq] using ht
-
-/-- Combined rules theorem under `FunCodes.classes`, unifying `coveredIL`, `lamI` over extracted
-lambda sites, `dispatchedB`, `sameLambdaSitesB`, and `witnessB`. -/
-theorem no_agreeing_model_of_rulesLLamExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredIL r t || lamI r D S (sitesOfLams Γ env r) t ||
-          extraRulesSitesB r D (sitesOfLams Γ env r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (keeps_codes hcodes) (X := lamClausesI r)
-    (lamClausesI_sound_classes hO hty hS hP hEnv hDr hSr hΓr hEB hLc)
-    (factsHoldExcept_of_cov' (fun _ h => h) (fun t assums hsub hc => by
-      simp only [Bool.or_eq_true] at hc
-      rcases hc with (hl | hlam) | hextra
-      · exact .inl hl
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_lamI hO hTW hty hS hP hF hEnv
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE hEB halls (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            hlam hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_extraRulesSitesB hO hTW hty hS hP hEnv hDr hSr hΓr
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            halls hWv hextra hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat)
-      (fun _ hx => hx) hfacts)
-
-/-- Combined equality + closure + extracted-lambda + extra-rules theorem under `FunCodes.classes`. -/
-theorem no_agreeing_model_of_rulesLEqLamExt (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hcodes : (letI := FunCodes.classes; CodesFresh D S Γ r (lamsOf r)))
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1))
-    {eqIds : List Id} (heq : (letI := FunCodes.classes; EqLaws G O P D S eqIds))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept
-        (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M)
-        (fun t => coveredILEq r eqIds t || lamI r D S (sitesOfLams Γ env r) t ||
-          extraRulesSitesB r D (sitesOfLams Γ env r) t)
-        (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base) := by
-  letI := FunCodes.classes
-  refine no_agreeing_model_of_rulesKEq sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs heq (keeps_codes hcodes) (X := lamClausesI r)
-    (lamClausesI_sound_classes hO hty hS hP hEnv hDr hSr hΓr hEB hLc)
-    (factsHoldExcept_of_cov' (fun _ h => h) (fun t assums hsub hc => by
-      simp only [Bool.or_eq_true] at hc
-      rcases hc with (hl | hlam) | hextra
-      · exact .inl hl
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_lamI hO hTW hty hS hP hF hEnv
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE hEB halls (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            hlam hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat
-      · exact .inr fun M hMK hsat => by
-          have hLS := lamSites_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          have hSV := siteVarsOk_of_lamCodes hLc hMK.1.1.2.1 hMK.2
-          exact holds_extraRulesSitesB hO hTW hty hS hP hEnv hDr hSr hΓr
-            (by simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin; exact hin.1)
-            hbase hE (siteEnvOk_of_lamEnvOk hLc) (siteTysOk_of_lamEnvOk hLc)
-            halls hWv hextra hsub M ⟨⟨hMK.1, hLS⟩, hSV⟩ hsat)
-      (fun _ hx => hx) hfacts)
 
 end TopRulesClasses
 

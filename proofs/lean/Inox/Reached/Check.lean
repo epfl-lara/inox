@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
+import Inox.Input
 import Inox.Quant
 import Inox.Source
 import Inox.FnEq
@@ -131,22 +132,26 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
-/-- The type is that of the integers or of the Booleans. -/
-def paramIntOrBool : Ty → Bool
-  | .IntegerType | .BooleanType => true
+/-- The body `b` of a quantifier over `x : T` is guarded by the call at `x` of a symbol of `gs`, a
+typing symbol whose parameter is of the type `T`: `(=> (g x) b')`. -/
+def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
+  | .Implies (.FunctionInvocation g [] [.Variable y]) _ =>
+    y == x && gs.contains g &&
+      S.any fun s => s.name == g && match s.params with
+        | [(_, A)] => Inox.Input.tyEq A T
+        | _ => false
   | _ => false
 
-theorem paramIntOrBool_spec {T : Ty} (h : paramIntOrBool T = true) :
-    T = .IntegerType ∨ T = .BooleanType := by
-  cases T <;> simp_all [paramIntOrBool]
-
-/-- The bodies of the universal quantifiers of one integer or Boolean parameter that the
-expressions `qs` of the query assume, with the constant of the parameter. -/
-def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr) :
-    List (native_String × SmtType × SmtTerm) :=
+/-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
+query assume, with the constant of the parameter, where the typing of the parameter's type reads
+no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
+values the quantifier ranges over. Or where the body is guarded by the call of a typing symbol of
+`gs` at the parameter (`guardedBy`), which holds only of the values of the type. -/
+def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
+    (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if paramIntOrBool T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      if dataFree T || guardedBy S gs x T b then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
     | _ => none
 
@@ -155,7 +160,8 @@ query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u
 parameter, reaches `c`. -/
 def reachesAll (K : List (SmtTerm × Bool)) (c : SmtTerm) (a : native_String × SmtType × SmtTerm)
     (u : SmtTerm) : Bool :=
-  paramsB [(a.1, a.2.1)] [u] && reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
+  smtNoReal a.2.1 && paramsB [(a.1, a.2.1)] [u] &&
+    reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
 
 /-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, a
 universal quantifier that the query assumes does at an argument of `c`, or a call of `J` whose
@@ -406,7 +412,7 @@ def pathsOf (r : TermSteps) : Paths where
     | _ => none
   K0 := r.baseLits
   alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (queryEv r)
+    (queryEv r) r.guards
 
 /-- `pathsOf`, reading the shared definitions once and not at each definition, and the
 datatypes, the signatures, the variables and the expressions of the query once and not at each
@@ -432,7 +438,7 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) }
+    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
@@ -877,7 +883,7 @@ def bodyInstB (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (Sm
         assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) &&
           match φ with
           | .not (.exists s T (.not b)) => (consts ψ).any fun kc =>
-            paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
+            smtNoReal T && paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
               decide (ψ = substVar s T (.UConst kc.1 kc.2) b)
           | _ => false
 
@@ -1210,7 +1216,7 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) && qs.any fun q =>
+      (plain && qNoReal ψ || !isQuant ψ) && qs.any fun q =>
         assumesW D S Γ (fun t => t) (p.under g) ψ q
   | _ => false
 
@@ -1219,7 +1225,7 @@ def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) &&
+      (plain && qNoReal ψ || !isQuant ψ) &&
         (let K := p.under g
          qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
   | _ => false

@@ -1281,6 +1281,10 @@ structure TermSteps where
   /-- the start of each `Unfold` instance of a template whose source is a call, with that call at
   the instance's values (`Checked.starts`, `Inox/Rules/Model.lean`) -/
   starts : List (Term × Term) := []
+  /-- the symbols whose calls guard the quantifiers that the query assumes over the types that
+  they are the typings of, which the check takes the bodies of (`allBodies`): the typing symbols
+  that the link answers by the typings of their types -/
+  guards : List String := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -2188,7 +2192,7 @@ def trustedTerms (checked : Checked) : List Term :=
 as function values and as their applications (`TermSteps.fns`): both are hints, which the reading
 is checked with and that nothing relies on. -/
 def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
-    (fns : FnHints := {}) : Except String TermSteps :=
+    (fns : FnHints := {}) (gs : List String := []) : Except String TermSteps :=
   match parseProof checked.proof with
   | .error e => .error s!"Logos can't read the proof: {e}"
   | .ok (assums, _) =>
@@ -2237,7 +2241,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
-               starts := startTerms checked }
+               starts := startTerms checked, guards := gs }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/
@@ -2885,7 +2889,7 @@ def TermSteps.remaining (r : TermSteps) : List (String × Sexp) :=
 
 /-- The steps are read with the hints that they are asked with. -/
 theorem termSteps_fns {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
-    {r : TermSteps} (h : termSteps checked tups fns = .ok r) : r.fns = fns := by
+    {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) : r.fns = fns := by
   unfold termSteps at h
   split at h
   · cases h
@@ -2897,6 +2901,40 @@ theorem termSteps_fns {checked : Checked} {tups : List SmtEval.native_String} {f
       | ok r0 =>
         rw [hq] at h
         simp only [Except.map, Except.ok.injEq] at h
+        rw [← h]
+
+/-- The steps keep the guard symbols that they are asked with. -/
+theorem termSteps_guards {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
+    {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) :
+    r.guards = gs := by
+  unfold termSteps at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · cases hq : termStepsOf (usableDefinitions checked) ‹_› tups fns with
+      | error e => rw [hq] at h; cases h
+      | ok r0 =>
+        rw [hq] at h
+        simp only [Except.map, Except.ok.injEq] at h
+        rw [← h]
+
+/-- The steps asked with the guard symbols `gs` are those asked without, with `gs`. -/
+theorem termSteps_withGuards {checked : Checked} {tups : List SmtEval.native_String}
+    {fns : FnHints} {r : TermSteps} (h : termSteps checked tups fns = .ok r) (gs : List String) :
+    termSteps checked tups fns gs = .ok { r with guards := gs } := by
+  unfold termSteps at h ⊢
+  split at h
+  · cases h
+  · dsimp only at h ⊢
+    split at h
+    · cases h
+    · cases hs : termStepsOf (usableDefinitions checked) ‹_› tups fns with
+      | error e => rw [hs] at h; cases h
+      | ok r0 =>
+        rw [hs] at h
+        simp only [Except.map, Except.ok.injEq] at h ⊢
         rw [← h]
 
 end Inox

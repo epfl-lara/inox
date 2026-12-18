@@ -56,7 +56,7 @@ def bodyInst2B (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (S
       (bodyAssumes (bodyOf e)).any fun a =>
         let σ := bindParams e.params (smtArgs c')
         let φ := substSmt σ (tr D S (sigOf e).params a)
-        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && inst2 φ ψ
+        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && inst2 φ ψ && qNoReal φ
 
 /-- `φ` is `(=> g ψ)`, or `(=> g (=> h ψ))`, where `ψ` is an instance of a universal quantifier
 of two variables that a body assumes (`bodyInst2B`), where the evaluation of a call of `J` goes

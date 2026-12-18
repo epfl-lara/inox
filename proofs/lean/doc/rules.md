@@ -136,6 +136,30 @@ Plus one that isn't a rule: the **completeness assumptions** of the refutation (
 the same lemma: the junction's `rest` meaning is what the assumption says in `M σ`. Three
 statements, in `Inox/Rules/Complete/`.
 
+## The rules theorem, once
+
+Every rules theorem has the same hypotheses on the certificate, the program and the query, and
+the theorems differ only in the facts they cover and in the models they are about.
+[`Inox/Rules/Ctx.lean`](../Inox/Rules/Ctx.lean) states them once:
+
+- `RulesCtx` bundles the shared hypotheses: the soundness of Logos and of the oracle, the typings
+  of the program and of the environment, the acceptance of the certificate and the checks of its
+  steps, `intendedCheck`, and that the base clauses, the equations, the paths and the query are
+  the translations of the program and of the query.
+- A `FactRule` is a family of facts: the models it is about (`Good`), that the fresh symbols of
+  the steps keep them (`keeps`), the facts it covers (`covers`), and that these hold in the
+  intended models it is about (`sound`). `FactRule.ofHolds` makes one of a check whose facts hold
+  in every intended model, `FactRule.or` and `FactRule.any` combine them, and
+  `FactRule.restrict` narrows one to the models of a predicate.
+- `no_agreeing_model_of_rules C R` is the rules theorem: no model where the calls and the
+  variables agree with a solution, and that `R` is about, satisfies the base clauses, given that
+  the facts that `R` doesn't cover hold.
+
+The kinds of the base theorems are rules: `ruleI` (`coveredIX`) and `ruleIT` (`coveredITX`), and so
+are the families added to them: `ruleEq` (the equality rules, `equalityI`) and `ruleFacts`
+(`factRulesWithB`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
+one more theorem with the shared hypotheses.
+
 ## What this changes
 
 - New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Rules/Model.lean` (`M σ`), the Enables lemma, `Inox/Rules/<Kind>/{Check,Sound}.lean`, `Inox/Rules/Table.lean`, and one theorem
@@ -209,8 +233,8 @@ statements, in `Inox/Rules/Complete/`.
   the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
   refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  nested sets of refined integers (`SetOkN`, `coveredITN`), proving `no_agreeing_model_of_rulesITK`,
-  `no_agreeing_model_of_rulesIT`, and `no_agreeing_model_of_rulesITN`.
+  nested sets of refined integers (`SetOkN`, `coveredITN`), proving `no_agreeing_model_of_rulesITK_nf`
+  (through the rule `ruleIT`), `no_agreeing_model_of_rulesIT`, and `no_agreeing_model_of_rulesITN`.
 
 ### Next: Unfold of lambda applications
 
@@ -313,9 +337,7 @@ coding gives equivalent, not equal, results.
   `SiteTysOk`, and `CapVarsOk`.
 - `bodyLamSpecs` and `bodyCapSites0` provide computable environment-free capture-site extraction
   (`lamCapI_skel_eq` proves `lamCapI` invariance in `site.env`), yielding `holds_bodyLamCap`
-  under `FunCodes.classes` and top-level `no_agreeing_model_of_rulesBodyLam` /
-  `no_agreeing_model_of_rulesBodyEqLam` composing with `no_agreeing_model_of_rulesCap` /
-  `no_agreeing_model_of_rulesEqCap`.
+  under `FunCodes.classes`.
 
 #### Remaining fact families (`Inox/Rules/FactRules.lean`)
 
@@ -333,8 +355,7 @@ coding gives equivalent, not equal, results.
   `unreachPathB` (`clashKB` / `unreachWithCtxB` deriving `false`) and `goalWithCtxB` (supporting
   `eqClose` and `termEqAltsK`) drive bounded path-sensitive peeling in `factTermWithFuelB` /
   `factTermB` (`factTermB_sound`).
-- **Compositional top-level theorem:** `factRulesWithB` and `factRulesB` (`holds_factRulesWithB`,
-  `holds_factRulesB` in `Intended G O P D S Γ env r`) compose via `coveredFactRulesWith` /
-  `coveredFactRules` with `coveredITX` / `coveredIT` to give `no_agreeing_model_of_rulesFactRulesWith`
-  and `no_agreeing_model_of_rulesFactRules` on top of `no_agreeing_model_of_rulesITK`.
+- **The rule:** `factRulesWithB` and `factRulesB` are sound in `Intended G O P D S Γ env r`
+  (`holds_factRulesWithB`, `holds_factRulesB`), and `ruleFacts` makes them a `FactRule` (see
+  [the rules theorem, once](#the-rules-theorem-once)).
 

@@ -2,6 +2,7 @@
 import Inox.Rules.Typed
 import Inox.Rules.CycleBlock
 import Inox.Rules.Complete
+import Inox.Rules.Ctx
 
 /-!
 # Guarded ADT invariant, unreachable path, assumption, root, and uninterpreted-call fact rules
@@ -32,8 +33,8 @@ the remaining uncovered fact families beyond `coveredITX`:
    wrappers close `assume holds`, `root holds`, and `uninterpreted-call refinement`.
 3. **Top-level compositional theorem**:
    Packages all recognizers into `factRulesB` (`factRulesWithB`), proves `holds_factRulesB` in
-   `Intended G O P D S Γ env r`, and composes `no_agreeing_model_of_rulesFactRules` cleanly with
-   `Inox.Rules.no_agreeing_model_of_rulesITK`.
+   `Intended G O P D S Γ env r`, and makes them the rule `ruleFacts`, which composes with the others
+   through `Inox.Rules.no_agreeing_model_of_rules`.
 -/
 
 namespace Inox.Rules
@@ -3390,17 +3391,6 @@ def factRulesB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (t : Term) : Bool :=
   factRulesWithB r Rf Rr typed Ra [] t
 
-/-- Joint coverage predicate composing `coveredITX` and `factRulesWithB`. -/
-def coveredFactRulesWith (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id)) (X : List SmtTerm)
-    (t : Term) : Bool :=
-  coveredITX r Rf Rr typed Ra X t || factRulesWithB r Rf Rr typed Ra invs t
-
-/-- Joint coverage predicate composing `coveredIT` and `factRulesB`. -/
-def coveredFactRules (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (t : Term) : Bool :=
-  coveredFactRulesWith r Rf Rr typed Ra [] [] t
-
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
@@ -3419,7 +3409,7 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -3456,7 +3446,7 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -3473,109 +3463,24 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
   holds_factRulesWithB hO hTW hty hS hP hEnv hin hDr hSr hΓr hbase hE hEB halls hpw
     hqs hRr hNA hbound hAdt hRa (fun _ _ h => by cases h) hf hsub
 
-/-- Refutation theorem composing `coveredITX` and `factRulesWithB` cleanly with
-`Inox.Rules.no_agreeing_model_of_rulesITK`. -/
-theorem no_agreeing_model_of_rulesFactRulesWith (sound : LogosSound) (hO : O.Sound)
-    {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+/-- The fact rules (`factRulesWithB`), with the invariants `invs` of datatypes. -/
+def ruleFacts {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
-    (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (coveredFactRulesWith r Rf Rr typed Ra invs X) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base := by
-  have hfacts0 : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (coveredFactRulesWith r Rf Rr typed Ra invs X) (extend r.base r.fresh ++ []) r.facts := by
-    simpa using hfacts
-  have hfactsW := Inox.Justified.factsHoldExcept_weaken (L := r.facts)
-    (cov1 := coveredITX r Rf Rr typed Ra X)
-    (cov2 := coveredFactRulesWith r Rf Rr typed Ra invs X)
-    (fun t ht => by
-      simp only [coveredFactRulesWith, Bool.or_eq_true] at ht
-      rcases ht with hc | hf
-      · exact Or.inl hc
-      · refine Or.inr fun assums hass => ?_
-        have hsub : extend r.base r.fresh ⊆ assums := fun a ha =>
-          hass a (List.mem_append_left _ ha)
-        have hH := holds_factRulesWithB hO hTW hty hS hP hEnv hin hDr hSr hΓr hbase hE hEB
-          halls hpw hqs hRr hNA hbound hAdt hRa hInvs hf hsub
-        exact fun M hM hsat => hH M hM.1 hsat)
-    [] r.facts rfl hfacts0
-  have hfacts' : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (coveredITX r Rf Rr typed Ra X) (extend r.base r.fresh) r.facts := by
-    simpa using hfactsW
-  exact no_agreeing_model_of_rulesITK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart
-    hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa hK hX hfacts'
-
-/-- Top-level refutation theorem composing `coveredIT` and `factRulesB` cleanly with
-`Inox.Rules.no_agreeing_model_of_rulesITK`. -/
-theorem no_agreeing_model_of_rulesFactRules (sound : LogosSound) (hO : O.Sound)
-    {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
-    {typed : Bool}
-    (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
-      ∃ w, lookup_var (env_vars env) x = .Ok w)
-    (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r)
-      (coveredFactRules r Rf Rr typed Ra) (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
-  no_agreeing_model_of_rulesFactRulesWith sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust
-    hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa
-    (invs := []) (fun _ _ h => by cases h)
-    (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial) (X := [])
-    (fun _ _ _ _ c hc => by simp at hc)
-    (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
+    {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs) :
+    FactRule G O P D S Γ env r Rf :=
+  .ofHolds (factRulesWithB r Rf Rr typed Ra invs) fun C _ ht _ hsub => by
+    obtain ⟨PW, hTW⟩ := C.hTW
+    obtain ⟨_, _, _, hpw⟩ := C.hpw
+    exact holds_factRulesWithB C.hO hTW C.hty C.hS C.hP C.hEnv C.hin C.hDr C.hSr C.hΓr C.hbase
+      C.hE C.hEB C.halls hpw C.hqs hRr hNA hbound hAdt hRa hInvs ht hsub
 
 end Composition
 
 end Inox.Rules
-
-
 

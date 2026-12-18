@@ -39,8 +39,8 @@ variables the types `Γ`, which calls predicates when `pc` is set. -/
 inductive PTy (D : List Data) (S : List Sig) (pc : Bool) : List (Id × Ty) → Expr → Prop where
   | bool {Γ : List (Id × Ty)} {e : Expr} : HasTy D S Γ e .BooleanType → PTy D S pc Γ e
   | all {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q : Expr} : ps ≠ [] →
-      (∀ p ∈ ps, QBinder D S p.1 p.2) → (ps.map Prod.fst).Nodup →
-      HasTy D S (ps ++ Γ) q .BooleanType →
+      (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
+      (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) q .BooleanType →
       PTy D S pc Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)
   | and {Γ : List (Id × Ty)} {es : List Expr} : (∀ e ∈ es, PTy D S pc Γ e) → PTy D S pc Γ (.PropAnd es)
   | or {Γ : List (Id × Ty)} {es : List Expr} : (∀ e ∈ es, PTy D S pc Γ e) → PTy D S pc Γ (.PropOr es)
@@ -67,14 +67,19 @@ theorem HasBody.unique {G : Graph} {P : Program} {s : Sig} {b b' : Expr} (h : Ha
   rfl
 
 /-- A formula of the fragment is a proposition of the fragment. -/
-theorem PTy.of_formula {pc : Bool} {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p) :
-    PTy D S pc Γ p := by
+theorem PTy.of_formula {pc : Bool} {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
+    (hR : qNoReal (tr D S Γ p) = true) : PTy D S pc Γ p := by
   cases h with
   | leaf h => exact .bool h
   | @forall_ x T b hb hq =>
+    have hR' := qNoReal_forall hR
     exact .all (ps := [(x, T)]) (by simp) (fun p hp => by
-      simp only [List.mem_singleton] at hp; subst hp; exact hb) (by simp) hq
-  | foralls hne hB hn hq => exact .all hne hB hn hq
+      simp only [List.mem_singleton] at hp; subst hp; exact hb) (fun p hp => by
+      simp only [List.mem_singleton] at hp; subst hp; exact hR' _ (List.mem_singleton_self _))
+      (by simp) hq
+  | foralls hne hB hn hq =>
+    have hR' := qNoReal_forall hR
+    exact .all hne hB (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
 
 theorem eval_exs_bool (M : SmtModel) (k : native_String × SmtType)
     (ks : List (native_String × SmtType)) (t : SmtTerm) :
@@ -201,13 +206,13 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
     have hev := ev hO hty hS hPD (hct n) he
     have hb := ftruth_bool ht (bool_of_ev hev hE)
     exact (hev env _ hE hb).2 M hw (hc n) hV
-  | @all ps q hne hB hn hq =>
+  | @all ps q hne hB hR hn hq =>
     intro n env b hE ht M hw hc _ hV
     rw [ftruthA] at ht
     split at ht
     · rename_i r hr
       cases ht
-      exact ev_foralls hO hS hPD hpl hne hB hn hq (fun m => ev hO hty hS hPD (hct m) hq)
+      exact ev_foralls hO hS hPD hpl hne hB hR hn hq (fun m => ev hO hty hS hPD (hct m) hq)
         env _ hE hr M hw hc hV
     · cases ht
   | @and es hes ih =>

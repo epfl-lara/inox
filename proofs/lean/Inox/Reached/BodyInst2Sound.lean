@@ -102,7 +102,7 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     fun q hq => hnv _ (mem_bindParams_snd hq)
   have hWB : BinderFree (substSmt (bindParams e.params us)) :=
     fun t ht => noBinder_substSmt (fun q hq => noBinder_of_noVarB _ (hnvσ q hq)) t ht
-  obtain ⟨hr, hm⟩ := h
+  obtain ⟨⟨hr, hm⟩, hRq⟩ := h
   obtain ⟨bs, hbs, hA⟩ :=
     assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
   refine inst2_sound hty hw hm ?_
@@ -124,7 +124,9 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       intro y U hy v hv
       obtain ⟨u', hu', hu'T⟩ := bind_lookup (sigOf e).params vs bs hbs hvs y U hy
       rw [lookup_var_det hv hu']; exact hu'T
-    have hQ := ev_foralls hO hS hP.data hpl hne hB hn hq
+    have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
+    have hQ := ev_foralls hO hS hP.data hpl hne hB
+      (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
       (fun m => ev hO hty hS hP.data (call_ty' hO hty hS hP m) hq) _ _ hEnv hF _ hw' hc'
       (hV' _ hbs)
     rw [← hφ', eval_substQ (fun b hb => ⟨(hσ b hb).1, (hσ b hb).2, hnvσ b hb⟩) M _

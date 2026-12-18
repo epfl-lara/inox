@@ -3388,7 +3388,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
             have hv_has : Inox.Bridge.HasV (Inox.Bridge.dataOf r)
                 (.MapV K V [] v0) (.MapType K V) := by
               simp only [Inox.Bridge.HasV]
-              exact ⟨trivial, trivial, hfrag.1, hfrag.2.1, hfrag.2.2, hv0, trivial⟩
+              exact ⟨Inox.Bridge.erase_frag hfrag.1, Inox.Bridge.erase_frag hfrag.2.1, hfrag.1, hfrag.2.1, hfrag.2.2, hv0, trivial⟩
             refine ⟨by rw [hret]; exact hv_has, fun vs' v' hvs' htr hv' => ?_⟩
             rw [hps] at hvs'
             cases hvs' with
@@ -6284,7 +6284,8 @@ theorem no_input_solution_intended_link_atTr {plain : Bool} {O : Oracle} (sound 
     intended_link_model_with htrustF hBase vs hsol
   exact Inox.Bridge.no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
     (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
-    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA
+    (Inox.Bridge.guardsOk_steps hr) vs' hT hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hWv hF hS
 
 private theorem no_input_solution_intended_link_core_at {plain : Bool} {O : Oracle}
@@ -6347,7 +6348,7 @@ private theorem no_input_solution_intended_link_core_at {plain : Bool} {O : Orac
   exact Inox.Bridge.no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
     (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
     hTQ hty hAccept hr hcheck htrust hsrc hreached.1.1 (by simp [propsOk, hplain]) hEqNone hFree hRr hNA
-    vs' hT hRaOk (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (Inox.Bridge.guardsOk_steps hr) vs' hT hRaOk (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     hWv hFacts hSol
 
 theorem no_input_solution_intended_link_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)

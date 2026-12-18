@@ -15,7 +15,7 @@ from 2-variable `.UConst` instantiation to:
 3. Plain N-ary body quantifier rules (`bodyInstNB`, `Paths.bodyInstN`) and refined-program N-ary
    body quantifier rules (`bodyInstNR`, `Paths.bodyInstNR`) for ground and `AdtOk`-typed
    parameters.
-4. Intended-model bridge (`bodyInstNI`, `holds_bodyInstNI`, `no_agreeing_model_of_rulesIT_bodyN`).
+4. Intended-model bridge (`bodyInstNI`, `holds_bodyInstNI`).
 -/
 
 namespace Inox.Bridge
@@ -689,7 +689,7 @@ def bodyInstNB (D : List Data) (S : List Sig) (eqs : List Equation)
       | .Forall qps q =>
         !qps.isEmpty &&
         let φ := substSmt σ (tr D S (sigOf e).params (.Forall qps q))
-        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && instN φ ψ
+        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && instN φ ψ && qNoReal φ
       | _ => false
 
 /-- Decomposes an SMT implication `.imp g u` into `(g, u)`. -/
@@ -933,8 +933,8 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
   cases asm with
   | Forall qps q =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hasm
-    obtain ⟨_, hr, hi⟩ := hasm
-    rw [hpe, hargs] at hr hi
+    obtain ⟨_, ⟨hr, hi⟩, hRq⟩ := hasm
+    rw [hpe, hargs] at hr hi hRq
     obtain ⟨bs, hbs, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
       (SRes.call hcall hP hs hbody) hw' hc' hV' hw hT hK hr
     have hnvσ : ∀ q ∈ Inox.bindParams (ptys D (sigOf e).params) us, noVarB q.2.2 = true :=
@@ -955,7 +955,11 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
           rcases hp with rfl
           exact hB
         have hn : ([(x, T)].map Prod.fst).Nodup := by simp
-        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB' hn hq
+        have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
+        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB'
+          (fun p hp => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            subst hp; exact hR' _ (List.mem_singleton_self _)) hn hq
           (fun m => ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq)
           (Env.Env (bind_types [] [] []) bs) true hEnv' hF _ hw' hc' (hV' bs hbs)
         rw [← hφ']
@@ -964,7 +968,9 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
           (quantOnly_tr_foralls (ps := [(x, T)]) hq), hM']
         exact hQ
       · have hne : ps ≠ [] := fun hne => by simp [hne] at hl
-        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB hn hq
+        have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
+        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB
+          (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
           (fun m => ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq)
           (Env.Env (bind_types [] [] []) bs) true hEnv' hF _ hw' hc' (hV' bs hbs)
         rw [← hφ']
@@ -1065,10 +1071,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
     (heq : trT D B = trT D A) : B = A := by
   rcases nonTupleADT_cases hnt with
     rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, hta⟩ | ⟨EA, rfl, _⟩ | ⟨KA, VA, rfl, _, _⟩
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · rfl
     · cases heq
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | IntegerType => rfl
       | ADTType sb args =>
@@ -1081,10 +1088,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · cases heq
     · rfl
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | BooleanType => rfl
       | ADTType sb args =>
@@ -1097,10 +1105,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1112,10 +1121,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1127,10 +1137,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1152,10 +1163,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         rw [← hEqD, hta] at hdb_is_tup
         cases hdb_is_tup
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT, hfa] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1167,10 +1179,11 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1183,12 +1196,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
 
-private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D)
-    {x : Id} {B A : Ty} (hQB : QBinder D S x B) (hnt : nonTupleADT D A = true)
-    (heq : trT D B = trT D A) : B = A := by
-  rcases hQB.data with hBase | ⟨E, rfl, hE⟩
-  · exact trT_nonTupleADT_eq_of_qbase hD hQB.ty hBase hnt heq
-  · rcases nonTupleADT_cases hnt with
+private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
+    ∀ {B : Ty}, QBindTy D B → FragTy D B → ∀ {A : Ty}, nonTupleADT D A = true →
+      trT D B = trT D A → B = A
+  | _, .base hb, hBF, _, hnt, heq => trT_nonTupleADT_eq_of_qbase hD hBF hb hnt heq
+  | .SetType E, .set hq, hBF, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
       rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, _, _⟩
     · cases heq
     · cases heq
@@ -1196,23 +1209,49 @@ private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D
     · cases heq
     · simp [trT, hfa] at heq
     · simp only [trT, SmtType.Set.injEq] at heq
-      have hEF : FragTy D E := hQB.ty.1
-      rw [trT_nonTupleADT_eq_of_qbase hD hEF hE hntE heq]
+      rw [qbind_trT_eq hD hq hBF.1 hntE heq]
     · cases heq
+  | _, .real, _, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
+      rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, hntK, hntV⟩
+    · cases heq
+    · cases heq
+    · rfl
+    · cases heq
+    · simp [trT, hfa] at heq
+    · cases heq
+    · cases heq
+  | .MapType K V, .map hk hv, hBF, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
+      rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, hntK, hntV⟩
+    · cases heq
+    · cases heq
+    · cases heq
+    · cases heq
+    · simp [trT, hfa] at heq
+    · cases heq
+    · simp only [trT, SmtType.Map.injEq] at heq
+      rw [qbind_trT_eq hD hk hBF.1 hntK heq.1, qbind_trT_eq hD hv hBF.2.1 hntV heq.2]
+
+private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D)
+    {x : Id} {B A : Ty} (hQB : QBinder D S x B) (hnt : nonTupleADT D A = true)
+    (heq : trT D B = trT D A) : B = A :=
+  qbind_trT_eq hD hQB.data hQB.ty hnt heq
 
 private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
     (hQB : QBinder D S x B) (hp : primTy A = true) (heq : trT D B = trT D A) :
     (A = .IntegerType ∧ B = .IntegerType) ∨
     (A = .BooleanType ∧ B = .BooleanType) ∨
     (∃ sg w sg' w', A = .BVType sg w ∧ B = .BVType sg' w' ∧ w'.toNat = w.toNat ∧ 0 < w') := by
-  rcases hQB.data with hBase | ⟨E, rfl, _⟩
+  rcases hQB.data with hBase | hE | hE | _
   · cases A with
     | IntegerType =>
       refine Or.inl ⟨rfl, ?_⟩
-      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
       · rfl
       · cases heq
       · cases heq
+      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
       · cases B with
         | IntegerType => rfl
         | ADTType sb args =>
@@ -1227,10 +1266,11 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
     | BooleanType =>
       refine Or.inr (Or.inl ⟨rfl, ?_⟩)
-      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
       · cases heq
       · rfl
       · cases heq
+      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
       · cases B with
         | BooleanType => rfl
         | ADTType sb args =>
@@ -1245,11 +1285,12 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
     | BVType sg w =>
       refine Or.inr (Or.inr ?_)
-      rcases hBase with rfl | rfl | ⟨sg', w', rfl⟩ | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg', w', rfl⟩ | rfl | ⟨hsym, _⟩
       · cases heq
       · cases heq
       · simp only [trT, SmtType.BitVec.injEq] at heq
         exact ⟨sg, w, sg', w', rfl, rfl, heq, hQB.ty⟩
+      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
       · cases B with
         | ADTType sb args =>
           cases args with
@@ -1262,6 +1303,8 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
           simp [trT, hfb] at heq
         | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
     | _ => simp [primTy] at hp
+  · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
+  · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
 
 private theorem exs_not_inj : ∀ (ks1 ks2 : List (native_String × SmtType)) (b1 b2 : SmtTerm),
@@ -2021,7 +2064,7 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Inox.Satisfies M assums)
@@ -2034,70 +2077,5 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
   · exact holds_bodyInstNIRaw hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hEB hC hJ h
   · rw [eval_of_substituted hty hsub hsat hq]
     exact holds_bodyInstNIRaw hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hEB hC hJ hraw
-
-/-- Extends `Inox.Rules.no_agreeing_model_of_rulesITK` with intended-model N-ary body quantifier
-instantiation (`bodyInstNI`). -/
-theorem no_agreeing_model_of_rulesIT_bodyN {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (sound : Inox.LogosSound) (hO : O.Sound)
-    {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
-    (hAccept : Inox.accept certificate = Except.ok checked)
-    {tups : List native_String} {fns : FnHints}
-    (hr : Inox.termSteps checked tups fns = Except.ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
-    {typed : Bool} (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
-      ∃ w, lookup_var (env_vars env) x = Result.Ok w)
-    (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Inox.Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    (hfacts : Inox.FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (fun t => coveredITX r Rf Rr typed Ra X t || bodyInstNI r Rf typed t)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Inox.Satisfies M r.base := by
-  have hnd : (targetsOf r.fresh).Nodup := by
-    simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
-    exact hin.1
-  have hfacts' := Inox.Justified.factsHoldExcept_weaken
-    (cov1 := coveredITX r Rf Rr typed Ra X)
-    (cov2 := fun t => coveredITX r Rf Rr typed Ra X t || bodyInstNI r Rf typed t)
-    (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Intended G O P D S Γ env r M ∧ K M)
-    (fun t ht => by
-      simp only [Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl ht
-      · refine .inr fun assums hsub => ?_
-        have hsub' : extend r.base r.fresh ⊆ assums :=
-          fun a ha => hsub a (List.mem_append_left _ ha)
-        intro M hMK hsat
-        exact holds_bodyInstNI hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hnd
-          hbase hE hEB halls hMK.1 hsub' hsat ht)
-    [] r.facts rfl (by simpa using hfacts)
-  rw [List.append_nil] at hfacts'
-  exact no_agreeing_model_of_rulesITK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart
-    hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa hK hX hfacts'
 
 end Inox.Rules

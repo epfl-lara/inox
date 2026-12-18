@@ -1035,7 +1035,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -1048,7 +1048,8 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L)) :
+    (hTQ : O.TypingWF (linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       NestLinked O { R with interps := is } r L →
@@ -1066,7 +1067,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
     rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
@@ -1078,7 +1079,8 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
     (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
+    (fun env => guardsOk_mono (hGd env) hgL) vs'
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
@@ -1098,7 +1100,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -1110,7 +1112,8 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L)) :
+    (hTQ : O.TypingWF (linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       NestLinked O { R with interps := is } r L →
@@ -1128,7 +1131,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
     rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
@@ -1139,7 +1142,8 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
     (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
+    (fun env => guardsOk_mono (hGd env) hgL) vs'
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
@@ -1156,7 +1160,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -1169,7 +1173,8 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L)) :
+    (hTQ : O.TypingWF (linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
@@ -1186,7 +1191,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase, hnestLink⟩ := input_link_model_base_nest hO hEC hRsp hty hsrc hplain
     hlink' htyped' hft hfnT' rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
@@ -1198,7 +1203,8 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
     (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
+    (fun env => guardsOk_mono (hGd env) hgL) vs'
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
@@ -1217,7 +1223,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -1229,7 +1235,8 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
-    (hTQ : O.TypingWF (linkProgram R r L)) :
+    (hTQ : O.TypingWF (linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
@@ -1246,7 +1253,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase, hnestLink⟩ := input_link_model_base_nest hO hEC hRsp hty hsrc hplain
     hlink' htyped' hft hfnT' rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
@@ -1257,7 +1264,8 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
     (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil
+    (fun env => guardsOk_mono (hGd env) hgL) vs'
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs

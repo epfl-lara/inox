@@ -104,6 +104,42 @@ theorem interpsTyped_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List 
     {simps : List (Expr × List Simplified.Step)} :
     InputRead.InterpsTyped O { R with sigs, simps } ↔ R.InterpsTyped O := Iff.rfl
 
+/-! ## The guard symbols of the steps
+
+The covering arms of `linkedWhy` run the check on the steps with the typing symbols of the link as
+their guard symbols. Nothing but the paths of the check reads them. -/
+
+section
+variable (r : TermSteps) (gs : List String) (R : InputRead) (L : Link)
+
+theorem check_guards : ({ r with guards := gs } : TermSteps).check = r.check := by cases r; rfl
+theorem trustedHold_guards : ({ r with guards := gs } : TermSteps).TrustedHold ↔ r.TrustedHold := by
+  cases r; exact Iff.rfl
+theorem sourceCheck_guards : sourceCheck { r with guards := gs } = sourceCheck r := by cases r; rfl
+theorem plainCheck_guards : plainCheck { r with guards := gs } = plainCheck r := by cases r; rfl
+theorem apart_guards :
+    apart (dataOf { r with guards := gs }) (sigsR { r with guards := gs })
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR { r with guards := gs }) r.query)
+      { r with guards := gs } =
+    apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r := by
+  cases r; rfl
+theorem typedCheck_guards : typedCheck R { r with guards := gs } L = typedCheck R r L := by
+  cases r; rfl
+theorem fnTCheck_guards : fnTCheck R { r with guards := gs } L = fnTCheck R r L := by cases r; rfl
+theorem linkHs_guards : linkHs R { r with guards := gs } L = linkHs R r L := by cases r; rfl
+theorem linkCheckAt_guards : linkCheckAt R { r with guards := gs } L = linkCheckAt R r L := by
+  cases r; rfl
+theorem freeBodies_guards : freeBodies R { r with guards := gs } L = freeBodies R r L := by
+  cases r; rfl
+theorem rfreeOf_guards : ∀ n L, Link.rfreeOf R { r with guards := gs } n L = Link.rfreeOf R r n L
+  | 0, _ => rfl
+  | n + 1, L => by
+    simp only [Link.rfreeOf, freeBodies_guards, rfreeOf_guards n]
+    rfl
+theorem linkCheck_guards : linkCheck R { r with guards := gs } L = linkCheck R r L := by
+  unfold linkCheck Link.withRefs; simp only [linkCheckAt_guards, rfreeOf_guards]
+end
+
 /-! ## The arms -/
 
 section
@@ -129,24 +165,40 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
     obtain ⟨⟨⟨⟨⟨hapart, hplain⟩, hlink⟩, htyped⟩, hft⟩, hfnT⟩ := hc
     let L := Link.choose certificate checked R r
+    let rg : TermSteps := { r with guards := L.tys.map (·.1) }
     let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
+    -- the covering arms are about `rg`, which has the same checks as `r`
+    have hrg := Inox.termSteps_withGuards hr (L.tys.map (·.1))
+    have hgL : ∀ g ∈ rg.guards, g ∈ L.tys.map (·.1) := fun _ h => h
+    have hcheckg : rg.check = true := by rw [check_guards]; exact hcheck
+    have htrustg : rg.TrustedHold := (trustedHold_guards _ _).mpr htrust
+    have hsrcg : sourceCheck rg = true := by rw [sourceCheck_guards]; exact hsrc
+    have hapartg : apart (dataOf rg) (sigsR rg)
+        (varsOf rg.tuples (fnVars rg.tuples rg.fns) (sigsR rg) rg.query) rg = true := by
+      rw [apart_guards]; exact hapart
+    have hplaing : plainCheck rg = true := by rw [plainCheck_guards]; exact hplain
+    have hlinkg : linkCheck R rg L = true := by rw [linkCheck_guards]; exact hlink
+    have htypedg : typedCheck R rg L = true := by rw [typedCheck_guards]; exact htyped
+    have hfnTg : fnTCheck R rg L = true := by rw [fnTCheck_guards]; exact hfnT
+    have hinstg : ‹Inox.Bridge.FunTyping› = mkTyping (linkHs R rg L) := by rw [linkHs_guards]
+    have hTQg : ∀ R', O.TypingWF (linkProgram R' rg L) := fun _ => hTW _
     have e1 : L.refinements { R with interps := is } = L.refinements R := refs_interps R is L
-    have hcov : Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)) =
-        Inox.Rules.coveredMix r (coverT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)).covers :=
-      congrArg (Inox.Rules.coveredMix r) (reachedCoveredT_eq_cover r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))
+    have hcov : Inox.Rules.coveredMix rg (reachedCoveredT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty
+        (appRefsOf R rg L) [] [] (witFlag R rg L) (typedVarsX R rg L)) =
+        Inox.Rules.coveredMix rg (coverT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty
+        (appRefsOf R rg L) [] [] (witFlag R rg L) (typedVarsX R rg L)).covers :=
+      congrArg (Inox.Rules.coveredMix rg) (reachedCoveredT_eq_cover rg (L.refinements R) (resultRefsOf R rg L)
+        L.fnT.isEmpty (appRefsOf R rg L) [] [] (witFlag R rg L) (typedVarsX R rg L))
     rcases isSome_orElse h with h | h
     · -- every fact is covered
       have hall := arm_isSome h
       rw [all_zip_map] at hall
-      refine no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR
-        hlink htyped hft hfnT (by rfl) (hTW _) is hit (hTW _)
+      refine no_input_solution_tr sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L hapartg hplaing hR
+        hlinkg htypedg hft hfnTg hinstg (hTQg _) hgL is hit (hTW _)
         (fun _ _ _ _ _ => factsHoldExcept_of_all ?_)
       rw [e1, witFlag_interps]
-      show r.facts.all (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))) = true
+      show rg.facts.all (Inox.Rules.coveredMix rg (reachedCoveredT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty
+        (appRefsOf R rg L) [] [] (witFlag R rg L) (typedVarsX R rg L))) = true
       rw [hcov]
       exact hall
     rcases isSome_orElse h with h | h
@@ -154,8 +206,8 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       have hall := arm_isSome h
       simp only [Bool.and_eq_true] at hall
       rw [all_zip_map] at hall
-      refine Inox.Justified.no_input_solution_cx sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain ?_ hall.1 hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      refine Inox.Justified.no_input_solution_cx sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing ?_ hall.1 hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
       exact hall.2
     rcases isSome_orElse h with h | h
@@ -163,16 +215,16 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       have hall := arm_isSome h
       simp only [Bool.and_eq_true] at hall
       rw [all_zip_map] at hall
-      refine Inox.SetRefs.no_input_solution_sets sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain ?_ hall.1 hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      refine Inox.SetRefs.no_input_solution_sets sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing ?_ hall.1 hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
       exact hall.2
     rcases isSome_orElse h with h | h
     · -- or from the clauses of the sets of the input, without them
       have hall := arm_isSome h
       rw [all_zip_map] at hall
-      refine Inox.SetRefs.no_input_solution_setsNoCx sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      refine Inox.SetRefs.no_input_solution_setsNoCx sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing ?_ hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
       exact hall
     rcases isSome_orElse h with h | h
@@ -181,8 +233,8 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       simp only [Bool.and_eq_true] at hall
       obtain ⟨⟨hcx, _⟩, hall⟩ := hall
       rw [all_zip_map] at hall
-      refine no_input_solution_setsN_linked sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain ?_ hcx hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      refine no_input_solution_setsN_linked sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing ?_ hcx hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
       exact hall
     rcases isSome_orElse h with h | h
@@ -191,8 +243,8 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       simp only [Bool.and_eq_true] at hall
       obtain ⟨_, hall⟩ := hall
       rw [all_zip_map] at hall
-      refine no_input_solution_setsNNoCx_linked sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      refine no_input_solution_setsNNoCx_linked sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing ?_ hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
       exact hall
     rcases isSome_orElse h with h | h

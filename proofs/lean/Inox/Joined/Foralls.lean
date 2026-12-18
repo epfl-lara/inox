@@ -3109,9 +3109,13 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
 Booleans, which no other table of the graph answers, and no function of the input or equation of
 the query is: the graph answers it with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
-  | (g, _, _) =>
+  | (g, k, T) =>
+  k.plain &&
   (freeSigs r).all (fun s => s.name != g ||
-    s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail) &&
+    s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
+      (match s.params.map Prod.snd with
+        | [A] => fieldTyOk L.μ T A
+        | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
   L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&

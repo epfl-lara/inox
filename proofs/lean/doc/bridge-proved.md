@@ -727,8 +727,7 @@ typed query variables (`AdtOk` via `adtOk_of_forall₂`), while
 refined integer sets (`setNestQs` / `SetOkN` via
 `Inox.Certify.NestedSets.input_link_model_base_nest` and
 `setOkN_of_input_same`). Separately inside `Inox/Certify/Rules.lean`, section
-`LambdaRules` (`coveredITExtLam`, `rulesITLamCheck`, `holds_bodyLamCap_gated`,
-`no_agreeing_model_of_rulesIT_lam`) wires `Inox.Rules.LamExtract`
+`LambdaRules` (`coveredITExtLam`, `rulesITLamCheck`, `holds_bodyLamCap_gated`) checks `Inox.Rules.LamExtract`
 capture/equality sites, `Inox.Rules.BodyLam`, and
 `Inox.Rules.FRespectsGraph.fRespects_noGraph`, cleanly gating `lamUnfoldB`
 (which needs `AppInj` / `SQ`-preservation) and `LamSites` / `SiteVarsOk` so

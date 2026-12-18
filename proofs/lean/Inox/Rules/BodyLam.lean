@@ -16,9 +16,7 @@ lines 238–263):
    `M` (`HasV D` and `__smtx_model_eval`), and therefore an environment `env_fn` satisfying
    `EnvTy D (sigOf fnEq).params env_fn`, `SiteEnvOk`, `SiteTysOk`, and `CapVarsOk D [capSite] M`.
 3. Computable extraction `bodyLamSpecs r` and environment-free capture sites `bodyCapSites0 r`
-   drive `lamCapI` (`lamCapI_skel_eq`), yielding `holds_bodyLamCap` under `FunCodes.classes` and
-   top-level `no_agreeing_model_of_rulesBodyLam` / `no_agreeing_model_of_rulesBodyEqLam` composing
-   with `no_agreeing_model_of_rulesCap` / `no_agreeing_model_of_rulesEqCap`.
+   drive `lamCapI` (`lamCapI_skel_eq`), yielding `holds_bodyLamCap` under `FunCodes.classes`.
 -/
 
 namespace Inox.Rules
@@ -742,7 +740,7 @@ theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {specs : List BodyLamSpec} {cs : List CapSite}
     (hskel : List.Forall₂ CapSkel cs (bodyCapSites0With Γ specs))
@@ -770,7 +768,7 @@ theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {specs : List BodyLamSpec} (hall : ∀ sp ∈ specs, sp.okB r D S Γ = true)
     {t : Term} (ht : lamCapI r D S (bodyCapSites0With Γ specs) t = true)
@@ -790,127 +788,6 @@ theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     M ⟨⟨hI, hLS⟩, hSV, hCap⟩ hsat
 
 /-! ## Top-level coverage & rules theorems (`BodyLam`) -/
-
-/-- Base coverage plus `lamCapI` on environment-free `bodyCapSites0With Γ specs`. -/
-def coveredIBodyCap (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (specs : List BodyLamSpec) (t : Term) : Bool :=
-  coveredI r t || lamCapI r D S (bodyCapSites0With Γ specs) t
-
-/-- Default base coverage plus `lamCapI` on `bodyCapSites0 r`. -/
-def coveredIBody (r : TermSteps) (t : Term) : Bool :=
-  coveredIBodyCap r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (bodyLamSpecs r) t
-
-/-- Equality-law coverage plus `lamCapI` on environment-free `bodyCapSites0With Γ specs`. -/
-def coveredIBodyEqCap (r : TermSteps) (eqs : List Id) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (specs : List BodyLamSpec) (t : Term) : Bool :=
-  coveredIEq r eqs t || lamCapI r D S (bodyCapSites0With Γ specs) t
-
-/-- Default equality-law coverage plus `lamCapI` on `bodyCapSites0 r`. -/
-def coveredIBodyEq (r : TermSteps) (eqs : List Id) (t : Term) : Bool :=
-  coveredIBodyEqCap r eqs (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (bodyLamSpecs r) t
-
-/-- Top-level intended-model soundness with function-body lambda capture sites under
-`FunCodes.classes`, composing cleanly with `no_agreeing_model_of_rulesCap` and using the
-environment-free syntactic check `coveredIBodyCap`. -/
-theorem no_agreeing_model_of_rulesBodyLam (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
-    (hAccept : Inox.accept certificate = .ok checked)
-    {tups : List SmtEval.native_String} {fns : Inox.FnHints}
-    (hr : Inox.termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Inox.Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List Inox.Semantics.FunDef}
-    {fe : Inox.Semantics.FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {specs : List BodyLamSpec} {cs : List CapSite}
-    (hskel : List.Forall₂ CapSkel cs (bodyCapSites0With Γ specs))
-    (hSiteEnv : SiteEnvOk D (cs.map (·.site)))
-    (hSiteTys : SiteTysOk (cs.map (·.site)))
-    (hCapK : ∀ st ∈ r.fresh, (letI := FunCodes.classes;
-      KeepsConst (fun M => LamSites D S (cs.map (·.site)) M ∧
-        SiteVarsOk D (cs.map (·.site)) M ∧ CapVarsOk D cs M) st.const))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept (fun M => IntendedL G O P D S Γ env r (cs.map (·.site)) M ∧
-        SiteVarsOk D (cs.map (·.site)) M ∧ CapVarsOk D cs M)
-        (coveredIBodyCap r D S Γ specs) (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamSites D S (cs.map (·.site)) M →
-       SiteVarsOk D (cs.map (·.site)) M → CapVarsOk D cs M → ¬ Satisfies M r.base) := by
-  have hcovEq : coveredICap r D S cs = coveredIBodyCap r D S Γ specs := by
-    funext t
-    simp only [coveredICap, coveredIBodyCap, lamCapI_skel_eq r D S hskel t]
-  rw [← hcovEq] at hfacts
-  exact no_agreeing_model_of_rulesCap sound hO hTW hty hS hP hF hEnv hAccept hr hcheck htrust
-    hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hSiteEnv hSiteTys hCapK hfacts
-
-/-- Top-level intended-model soundness combining equality laws `eqIds` and function-body lambda
-capture sites under `FunCodes.classes`, composing cleanly with `no_agreeing_model_of_rulesEqCap`
-and using the environment-free syntactic check `coveredIBodyEqCap`. -/
-theorem no_agreeing_model_of_rulesBodyEqLam (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
-    (hAccept : Inox.accept certificate = .ok checked)
-    {tups : List SmtEval.native_String} {fns : Inox.FnHints}
-    (hr : Inox.termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, (letI := FunCodes.classes; Intended G O P D S Γ env r M) →
-      model_wf M → Inox.Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List Inox.Semantics.FunDef}
-    {fe : Inox.Semantics.FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {eqIds : List Id} (heq : (letI := FunCodes.classes; EqLaws G O P D S eqIds))
-    {specs : List BodyLamSpec} {cs : List CapSite}
-    (hskel : List.Forall₂ CapSkel cs (bodyCapSites0With Γ specs))
-    (hSiteEnv : SiteEnvOk D (cs.map (·.site)))
-    (hSiteTys : SiteTysOk (cs.map (·.site)))
-    (hCapK : ∀ st ∈ r.fresh, (letI := FunCodes.classes;
-      KeepsConst (fun M => LamSites D S (cs.map (·.site)) M ∧
-        SiteVarsOk D (cs.map (·.site)) M ∧ CapVarsOk D cs M) st.const))
-    (hfacts : (letI := FunCodes.classes;
-      FactsHoldExcept (fun M => IntendedL G O P D S Γ env r (cs.map (·.site)) M ∧
-        SiteVarsOk D (cs.map (·.site)) M ∧ CapVarsOk D cs M)
-        (coveredIBodyEqCap r eqIds D S Γ specs) (extend r.base r.fresh) r.facts)) :
-    (letI := FunCodes.classes;
-     ∀ M, Agrees G O P D S Γ env M → LamSites D S (cs.map (·.site)) M →
-       SiteVarsOk D (cs.map (·.site)) M → CapVarsOk D cs M → ¬ Satisfies M r.base) := by
-  have hcovEq : coveredIEqCap r eqIds D S cs = coveredIBodyEqCap r eqIds D S Γ specs := by
-    funext t
-    simp only [coveredIEqCap, coveredIBodyEqCap, lamCapI_skel_eq r D S hskel t]
-  rw [← hcovEq] at hfacts
-  exact no_agreeing_model_of_rulesEqCap sound hO hTW hty hS hP hF hEnv hAccept hr hcheck htrust
-    hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs heq hSiteEnv hSiteTys hCapK hfacts
 
 end BodyLamSound
 
