@@ -2,19 +2,15 @@
 import Inox.Justified
 
 /-!
-# `justCovered` of every fact, building the table of the clauses once
+# `justCovered` of every fact, growing the cache of the clauses once
 
-`justCovered r covered t` asks `cxCovers` of the fact `t` with the clauses
-`extend r.base r.fresh` and the facts before `t`. Each entailment that it asks builds the table of
-the subterms of all these clauses (`Refute.refuteCache`, through `Build.addAll`), and `cxCongB`
-builds it again for each entailment that it asks, so that a check of every fact builds it about
-once per fact and pair of counterexamples, over clauses whose number grows with the facts.
+`justCovered r covered t` asks `cxCoversI` of the fact `t` with the cache of the clauses
+`extend r.base r.fresh` and of the facts before `t` (`accOf`), which `RCache.extend` grows fact by
+fact from the cache of the clauses alone. `justFlagsOnce` grows it once for all the facts, and
+`justFlagsOnce_eq` shows that it gives what `justCovered` gives of each fact.
 
-`Build.addAll` adds the clauses one after the other (`Build.addAll_append`), so that the table of
-the clauses before a fact is that of the clauses before the previous fact with that fact added.
-`justFlagsOnce` builds it this way, once for all the facts, and asks the entailments of each fact
-from it (`entailCacheFrom`), with the literals of its guard added. `justFlagsOnce_eq` shows that
-it gives what `justCovered` gives of each fact.
+`refuteCacheFrom` and `entailCacheFrom` ask entailments from a table that `Build.addAll` built
+from clauses before (`Build.addAll_append`), which `Inox.SetRefsOnce` uses.
 -/
 
 namespace Inox
@@ -70,74 +66,6 @@ theorem entailCacheFrom_eq (eqs : List Equation) (C : List SmtTerm) (K : List (S
 
 namespace Justified
 
-/-- `cxCoveredByFast`, given the cache of the clauses (`c0`) and how to make that of the clauses and
-the literals of a guard (`mk`). -/
-def cxCoveredByWith (r : TermSteps) (c0 : EntailCache) (mk : Term → EntailCache) (t : Term) :
-    Bool :=
-  match t with
-  | .Apply (.Apply (.UOp .imp) g) φ =>
-    let cg := mk g
-    decide (__smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) = SmtType.Bool) &&
-      (c0.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) ||
-      cg.entailedBy (__eo_to_smt φ) ||
-      (skolemsJ r).any fun (_, _, q, ψ) =>
-        (Instantiate.instanceOf q (.Apply (.Apply (.UOp .imp) g) φ) &&
-            c0.entailedBy (__eo_to_smt ψ)) ||
-          (Instantiate.instanceOf q φ &&
-            (c0.entailedBy (__eo_to_smt (mkImp g ψ)) || cg.entailedBy (__eo_to_smt ψ) ||
-              cg.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .eq) (mkImp (.Boolean true) ψ))
-                (.Boolean true))))))
-  | t =>
-    decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
-      (c0.entailedBy (__eo_to_smt t) ||
-      (skolemsJ r).any fun (_, _, q, ψ) =>
-        Instantiate.instanceOf q t && c0.entailedBy (__eo_to_smt ψ))
-
-theorem cxCoveredByWith_eq (r : TermSteps) (A : List Term) (t : Term) :
-    cxCoveredByWith r (entailCache [] (A.map __eo_to_smt) [])
-      (fun g => entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)) t =
-      cxCoveredBy r A t := by
-  unfold cxCoveredBy cxCoveredByWith
-  simp only [entailCache_entailedBy]
-  split
-  · rfl
-  · simp only [Bool.or_false]
-
-/-- `cxValue`, with the cache `cg` of the clauses and the literals of the guard. -/
-def cxValueWith (cg : EntailCache) (c q ψ : Term) : Bool :=
-  Instantiate.instanceOf q ψ && decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-    decide (__smtx_typeof (__eo_to_smt q) = .Bool) &&
-    (cg.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) ψ)) ||
-      cg.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) (mkImp (.Boolean true) ψ))))
-
-/-- `cxCongB`, making the cache of the clauses and the literals of the guard with `mk`, once. -/
-def cxCongBWith (r : TermSteps) (mk : Term → EntailCache) (t : Term) : Bool :=
-  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
-    match t with
-    | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) a) b) =>
-      let cg := mk g
-      (skolemsJ r).any fun (ca, _, qa, ψa) => (skolemsJ r).any fun (cb, _, qb, ψb) =>
-        decide (ca = a) && decide (cb = b) && cxValueWith cg a qa ψa && cxValueWith cg b qb ψb &&
-          (decide (qa = qb) || congPair (fun e => cg.entailedBy (__eo_to_smt e)) qa qb)
-    | _ => false
-
-theorem cxCongBWith_eq (r : TermSteps) (A : List Term) (t : Term) :
-    cxCongBWith r (fun g => entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)) t =
-      cxCongB r A t := by
-  unfold cxCongBWith cxCongB
-  split <;> simp only [cxValueWith, cxValue, entailCache_entailedBy]
-
-/-- `cxCovers r A`, where `r1` is the table of the clauses of `A` without binders. -/
-def cxCoversFrom (r : TermSteps) (A : List Term) (r1 : Refute.Build × List Nat) (t : Term) :
-    Bool :=
-  let mk := fun g => entailCacheFrom [] r1 (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
-  cxCoveredByWith r (entailCacheFrom [] r1 (A.map __eo_to_smt) []) mk t || cxCongBWith r mk t
-
-theorem cxCoversFrom_eq (r : TermSteps) (A : List Term) (t : Term) :
-    cxCoversFrom r A (Refute.Build.empty.addAll ((A.map __eo_to_smt).filter noBinder)) t =
-      cxCovers r A t := by
-  simp only [cxCoversFrom, entailCacheFrom_eq, cxCoveredByWith_eq, cxCongBWith_eq, cxCovers]
-
 /-- The table of the clauses of `A` without binders, with the clauses of `t` added. -/
 def addClause (r1 : Refute.Build × List Nat) (t : Term) : Refute.Build × List Nat :=
   let r2 := r1.1.addAll ([__eo_to_smt t].filter noBinder)
@@ -149,17 +77,18 @@ theorem addClause_eq (A : List Term) (t : Term) :
   simp only [addClause, List.map_append, List.filter_append, Refute.Build.addAll_append]
   rfl
 
+
 /-- `justCovered r (fun _ => b) t` of the facts `fs` and their flags `bs`, where `P` are the facts
-before them and `r1` the table of `extend r.base r.fresh ++ P`. A fact that is among `P` is asked
-as `justCovered` asks it. -/
-def justGo (r : TermSteps) : (r1 : Refute.Build × List Nat) → (P fs : List Term) →
+before them and `c` the cache of `extend r.base r.fresh ++ P` (`accOf`), which grows with each
+fact. A fact that is among `P` is asked as `justCovered` asks it. -/
+def justGo (r : TermSteps) : (c : Refute.RCache) → (P fs : List Term) →
     (bs : List Bool) → List Bool
   | _, _, [], _ => []
   | _, _, _ :: _, [] => []
-  | r1, P, t :: fs, b :: bs =>
+  | c, P, t :: fs, b :: bs =>
     (if decide (t ∈ P) then justCovered r (fun _ => b) t
-     else b || cxCoversFrom r (extend r.base r.fresh ++ P) r1 t) ::
-      justGo r (addClause r1 t) (P ++ [t]) fs bs
+     else b || cxCoversI r c t) ::
+      justGo r (addFact c t) (P ++ [t]) fs bs
 
 theorem takeWhile_ne_of_not_mem {t : Term} :
     ∀ (P rest : List Term), t ∉ P → (P ++ t :: rest).takeWhile (fun x => !decide (x = t)) = P
@@ -172,9 +101,7 @@ theorem takeWhile_ne_of_not_mem {t : Term} :
 
 theorem justGo_eq (r : TermSteps) :
     ∀ (fs P : List Term) (bs : List Bool), r.facts = P ++ fs →
-      justGo r (Refute.Build.empty.addAll
-          (((extend r.base r.fresh ++ P).map __eo_to_smt).filter noBinder)) P fs bs =
-        (fs.zip bs).map fun (t, b) => justCovered r (fun _ => b) t
+      justGo r (accOf r P) P fs bs = (fs.zip bs).map fun (t, b) => justCovered r (fun _ => b) t
   | [], _, _, _ => by simp [justGo]
   | _ :: _, _, [], _ => by simp [justGo]
   | t :: fs, P, b :: bs, hf => by
@@ -184,21 +111,19 @@ theorem justGo_eq (r : TermSteps) :
       · rfl
       · next hm =>
         have hm' : t ∉ P := by simpa using hm
-        rw [cxCoversFrom_eq]
         simp only [justCovered, hf, takeWhile_ne_of_not_mem P fs hm']
-    · rw [addClause_eq, List.append_assoc]
+    · rw [show addFact (accOf r P) t = accOf r (P ++ [t]) by
+        simp only [accOf, List.foldl_append, List.foldl_cons, List.foldl_nil]]
       exact justGo_eq r fs (P ++ [t]) bs (by rw [hf, List.append_assoc]; rfl)
 
-/-- `justCovered r (fun _ => b) t` of each fact `t` of `r` and flag `b` of `flags`, building the
-table of the clauses once. -/
+/-- `justCovered r (fun _ => b) t` of each fact `t` of `r` and flag `b` of `flags`, growing the
+cache of the clauses fact by fact. -/
 def justFlagsOnce (r : TermSteps) (flags : List Bool) : List Bool :=
-  justGo r (Refute.Build.empty.addAll (((extend r.base r.fresh).map __eo_to_smt).filter noBinder))
-    [] r.facts flags
+  justGo r (baseCache r) [] r.facts flags
 
 theorem justFlagsOnce_eq (r : TermSteps) (flags : List Bool) :
     justFlagsOnce r flags = (r.facts.zip flags).map fun (t, b) => justCovered r (fun _ => b) t := by
-  have h := justGo_eq r r.facts [] flags (by simp)
-  simpa [justFlagsOnce] using h
+  exact justGo_eq r r.facts [] flags (by simp)
 
 end Justified
 

@@ -9,7 +9,6 @@ import Inox.LamCloSound
 import Inox.Trusted
 import Inox.Justified
 import Inox.JustifiedOnce
-import Inox.JustifiedFast
 import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.SetRefsOnce
@@ -158,11 +157,10 @@ says of which facts `covered` holds: `justCovered` reads `covered` at that fact 
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
 
-/-- `justFlags` builds the table of the clauses once (`Inox.Justified.justFlagsOnce`), and
-converts them once (`Inox.Justified.justFlagsF`). -/
-@[csimp] theorem justFlags_eq_once : @justFlags = @Inox.Justified.justFlagsF := by
+/-- `justFlags` grows the cache of the clauses once (`Inox.Justified.justFlagsOnce`). -/
+@[csimp] theorem justFlags_eq_once : @justFlags = @Inox.Justified.justFlagsOnce := by
   funext r flags
-  rw [Inox.Justified.justFlagsF_eq, Inox.Justified.justFlagsOnce_eq]
+  rw [Inox.Justified.justFlagsOnce_eq]
   rfl
 
 /-- For each fact of `r`, whether `Inox.SetRefs.setJustCovered r zs covered` holds of it, where
