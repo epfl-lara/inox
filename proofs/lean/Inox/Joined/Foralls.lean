@@ -3894,10 +3894,80 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
+/-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
+`q` is the lowering of a variable of the input of a closed type of function values, to its code
+(`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
+def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
+  R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
+      (match L.ctx R x with
+        | some (.Variable q', .code _) => q' == q
+        | _ => false) &&
+      (match L.tys.find? (·.1 == g) with
+        | some (_, .prim, T') => Inox.Lowered.tyEq 100 T' (R.tyOf x T)
+        | _ => false)
+    | none => false
+
+/-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
+of the fields `fs`, unfolded, at a field `sel` of type `T`: the call of the typing symbol of `T`,
+a closed type, at the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where
+`T` is `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at that selection,
+lowered. -/
+def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Expr) : Bool :=
+  fs.any fun
+    | .Param sel _ => match fieldTy fs sel with
+      | some T =>
+        let es := Expr.ADTSelector (.Variable x) sel
+        (match c with
+          | .FunctionInvocation g [] [e'] =>
+            closedIn 100 [] T &&
+            (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) es with
+              | some (e'', k) => Inox.Lowered.exprEq 1000 e'' e' && vkSame .any k
+              | none => false) &&
+            (match L.tys.find? (·.1 == g) with
+              | some (_, .any, T') => Inox.Lowered.tyEq 100 T' T
+              | _ => false)
+          | _ => false) ||
+        match T with
+        | .RefinementType z B p =>
+          intOrBool B && Inox.Input.pureExprCheck z p &&
+            (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+              (substVar z es p)) .any).any (Inox.Lowered.exprEq 1000 · c)
+        | _ => false
+      | none => false
+
+/-- An assumption of the query that holds where its variables are the lowerings of those of a
+solution of the input: the call of a typing symbol on a variable that it types
+(`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
+without type arguments unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs)
+true)`, where each conjunct is one of the typing of the fields of each constructor of the input
+that `c'` lowers (`fieldTypingOk`). -/
+def typedAsm (R : InputRead) (L : Link) : Expr → Bool
+  | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
+  | .IfExpr (.IsConstructor y' c') (.And cs) (.BooleanLiteral true) =>
+    R.vars.any fun (x, _) =>
+      (match R.vars.lookup x with
+        | some T => (R.tyOf x T matches .ADTType _ [])
+        | none => false) &&
+      (match L.ctx R x with
+        | some (e, k) => Inox.Lowered.exprEq 1000 e y' && vkSame .any k
+        | none => false) &&
+      R.ctors.all fun
+        | .Constructor cI _ fs => (L.sig R).ctors cI != some c' || cs.all (fieldTypingOk R L x fs)
+  | _ => false
+
+/-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
+(`typedAsm`), within `n` of them. -/
+def typedAsmsOk (R : InputRead) (L : Link) (ok : Expr → Bool) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b)
+  | _ + 1, _ => false
+
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowP`) or the
-definition of a witness (`witDefOk`). -/
+definition of a witness (`witDefOk`), or the conjunct that the constraints are lowered to under
+assumptions of the typings of the variables (`typedAsmsOk`). -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -3919,7 +3989,8 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
-    R.extEq && witDefOk R L W Γt Qt q'
+    R.extEq && witDefOk R L W Γt Qt q' ||
+    typedAsmsOk R L (lowerOk R L (lowM R r L)) 4 q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is
