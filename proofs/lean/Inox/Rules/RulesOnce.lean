@@ -3,6 +3,7 @@ import Inox.Rules.LamExtract
 import Inox.Rules.EqualityCheck
 import Inox.Rules.CycleBlock
 import Inox.Reached.BodyInstN
+import Inox.Rules.DispatchedOnce
 
 /-!
 # The rule recognizers of the rulesIT check, reading the certificate once
@@ -44,6 +45,9 @@ structure RuleCtx where
   cyc : List SmtTerm
   /-- `substituted r` -/
   sub : List (Term × SmtTerm)
+  /-- the clauses and the steps, as SMT terms (`baseC r`, `freshC r`) -/
+  B : List SmtTerm
+  F : List CStep
 
 /-- What the rule recognizers read of `r`. -/
 def ruleCtx (r : TermSteps) : RuleCtx :=
@@ -51,78 +55,96 @@ def ruleCtx (r : TermSteps) : RuleCtx :=
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   { p := pathsI r, J := callsI r, D, S, Γ, W := witClausesV r D S Γ true
-    cands := startCands r, cyc := allTargets r, sub := substituted r }
+    cands := startCands r, cyc := allTargets r, sub := substituted r,
+    B := baseC r, F := freshC r }
 
-/-- `dispatchedB`, from the paths `p`. -/
-def dispatchedBP (p : Paths) (r : TermSteps) (t : Term) : Bool :=
+/-- `dispatchedB`, from what it reads of the certificate. -/
+def dispatchedBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   let φ := __eo_to_smt t
   decide (__smtx_typeof φ = SmtType.Bool) &&
   match asImp φ with
   | some (prem, conc) =>
     match asNot prem, asNot conc with
     | some rest, some b =>
-      let K := p.under prem
+      let K := c.p.under prem
       let fuel := r.fresh.length + 4
-      dispatchedTrueIn r K prem fuel rest ||
-      dispatchedFalseIn r K prem fuel b ||
-      contraIn r K prem fuel
+      dTrueC c.B c.F K prem fuel rest ||
+      dFalseC c.B c.F K prem fuel b ||
+      contraC c.B c.F K prem fuel
     | _, _ => false
   | none => false
 
-/-- `sameLambdaB`, from the paths `p`. -/
-def sameLambdaBP (p : Paths) (r : TermSteps) (t : Term) : Bool :=
+theorem dispatchedB_eq_P (r : TermSteps) (t : Term) :
+    dispatchedB r t = dispatchedBP (ruleCtx r) r t := by
+  simp only [dispatchedB, dispatchedBP, ruleCtx, dTrueC_eq, dFalseC_eq, contraC_eq]
+  rfl
+
+/-- `sameLambdaB`, from what it reads of the certificate. -/
+def sameLambdaBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   let φ := __eo_to_smt t
   decide (__smtx_typeof φ = SmtType.Bool) &&
   match asImp φ with
   | some (prem, conc) =>
     match asEq conc with
     | some (lhs, rhs) =>
-      let K := p.under prem
+      let K := c.p.under prem
       let fuel := r.fresh.length + 4
-      contraIn r K prem fuel || sameTermIn r K prem fuel lhs rhs
+      contraC c.B c.F K prem fuel || sameTermC c.B c.F K prem fuel lhs rhs
     | none => false
   | none =>
     match asEq φ with
     | some (lhs, rhs) =>
       let prem := SmtTerm.Boolean true
-      let K := p.under prem
+      let K := c.p.under prem
       let fuel := r.fresh.length + 4
-      contraIn r K prem fuel || sameTermIn r K prem fuel lhs rhs
+      contraC c.B c.F K prem fuel || sameTermC c.B c.F K prem fuel lhs rhs
     | none => false
 
-/-- `witnessB`, from the paths `p` and the clauses `W` of the witnesses. -/
-def witnessBP (p : Paths) (W : List SmtTerm) (r : TermSteps) (t : Term) : Bool :=
+theorem sameLambdaB_eq_P (r : TermSteps) (t : Term) :
+    sameLambdaB r t = sameLambdaBP (ruleCtx r) r t := by
+  simp only [sameLambdaB, sameLambdaBP, ruleCtx, contraC_eq, sameTermC_eq]
+  rfl
+
+/-- `witnessB`, from what it reads of the certificate. -/
+def witnessBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   let φ := __eo_to_smt t
   decide (__smtx_typeof φ = SmtType.Bool) &&
   let (prem, concl) := match asImp φ with
     | some pc => pc
     | none => (SmtTerm.Boolean true, φ)
-  let K := p.under prem
+  let K := c.p.under prem
   let fuel := r.fresh.length + 4
-  contraIn r K prem fuel ||
-  dispatchedTrueIn r K prem fuel concl ||
-  W.any fun wc =>
+  contraC c.B c.F K prem fuel ||
+  dTrueC c.B c.F K prem fuel concl ||
+  c.W.any fun wc =>
     match asImp wc with
     | some (wcPrem, wcConc) =>
       decide (__smtx_typeof wcPrem = SmtType.Bool) &&
-      (conjuncts wcPrem).all (boolFromTermIn r K prem fuel) &&
-      witConcEntailsIn r K prem fuel wcConc concl
-    | none => witConcEntailsIn r K prem fuel wc concl
+      (conjuncts wcPrem).all (boolFromTermC c.B c.F K prem fuel) &&
+      witConcC c.B c.F K prem fuel wcConc concl
+    | none => witConcC c.B c.F K prem fuel wc concl
+
+theorem witnessB_eq_P (r : TermSteps) (t : Term) :
+    witnessB r t = witnessBP (ruleCtx r) r t := by
+  simp only [witnessB, witnessBP, ruleCtx, contraC_eq, dTrueC_eq, boolFromTermC_eq', witConcC_eq]
+  rfl
 
 /-- `extraRulesB`, from what it reads of the certificate. -/
 def extraRulesBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
-  dispatchedBP c.p r t || sameLambdaBP c.p r t || witnessBP c.p c.W r t
+  dispatchedBP c r t || sameLambdaBP c r t || witnessBP c r t
 
 theorem extraRulesB_eq_P (r : TermSteps) (t : Term) :
-    extraRulesB r t = extraRulesBP (ruleCtx r) r t := rfl
+    extraRulesB r t = extraRulesBP (ruleCtx r) r t := by
+  simp only [extraRulesB, extraRulesBP, dispatchedB_eq_P, sameLambdaB_eq_P, witnessB_eq_P]
 
 /-- `extraRulesSitesB`, from what it reads of the certificate. -/
 def extraRulesSitesBP (c : RuleCtx) (r : TermSteps) (D : List Data) (sites : List LamSite)
     (t : Term) : Bool :=
-  dispatchedBP c.p r t || sameLambdaSitesB r D sites t || witnessBP c.p c.W r t
+  dispatchedBP c r t || sameLambdaSitesB r D sites t || witnessBP c r t
 
 theorem extraRulesSitesB_eq_P (r : TermSteps) (D : List Data) (sites : List LamSite) (t : Term) :
-    extraRulesSitesB r D sites t = extraRulesSitesBP (ruleCtx r) r D sites t := rfl
+    extraRulesSitesB r D sites t = extraRulesSitesBP (ruleCtx r) r D sites t := by
+  simp only [extraRulesSitesB, extraRulesSitesBP, dispatchedB_eq_P, witnessB_eq_P]
 
 /-- `equalityI`, from what it reads of the certificate. -/
 def equalityIP (c : RuleCtx) (eqs : List Id) (t : Term) : Bool :=
