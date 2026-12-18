@@ -483,30 +483,33 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
-    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
-      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L) (Inox.Joined.typedVarsX R r L)
-    let flags := mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
+    -- the facts that the check covers, which only the theorems of the linked input read: they
+    -- are computed only where it is linked
+    let flags := Thunk.mk fun _ =>
+      let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
+        (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L) (Inox.Joined.typedVarsX R r L)
+      mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the
     -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
       Inox.Joined.fnTCheck R r L && plainCheck r
-    let (n, kinds) := uncovered r flags
+    let unc := Thunk.mk fun _ => uncovered r flags.get
     -- the facts that also follow from the clauses of the sets of refined integers of the input
     -- (`Inox.SetRefs.no_input_solution_sets`, `Inox.SetRefs.inputTrusted_of_setsCx`), and where
     -- the counterexamples are ones if they are
-    let cx := Inox.Justified.cxCheck R r L
+    let cx := Thunk.mk fun _ => Inox.Justified.cxCheck R r L
     let zs := Inox.SetRefs.setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L
-    if apart && linked && n == 0 then (true, 0, "the input has no solution")
+    if apart && linked && unc.get.1 == 0 then (true, 0, "the input has no solution")
     else
     -- `justFlags r flags`, computed once for the two checks that ask it
-    let jf := Thunk.mk fun _ => justFlags r flags
-    if apart && linked && (uncovered r jf.get).1 == 0 && cx then
+    let jf := Thunk.mk fun _ => justFlags r flags.get
+    if apart && linked && (uncovered r jf.get).1 == 0 && cx.get then
       (true, 0, "the input has no solution, where its counterexamples are ones")
     else
-    let (ns, kindsS) := if !(apart && linked) || zs.isEmpty then (n, kinds)
-      else uncovered r (setFlags r zs (if cx then jf.get else flags))
-    if apart && linked && ns == 0 then
+    let uncS := Thunk.mk fun _ => if !(apart && linked) || zs.isEmpty then unc.get
+      else uncovered r (setFlags r zs (if cx.get then jf.get else flags.get))
+    if apart && linked && uncS.get.1 == 0 then
       (true, 0, "the input has no solution, where the members of its sets satisfy their refinements")
     else if R.isFalse then
       (true, 0, "the input has no solution: a constraint simplifies to false")
@@ -522,10 +525,13 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (true, 0, "the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it")
     else if Inox.LamInput.lamCloCheck R then
       (true, 0, "the input has no solution: the outcomes of its functions decide their comparison against it")
-    else if apart && linked && ns < n then
+    else if apart && linked && uncS.get.1 < unc.get.1 then
+      let (n, _) := unc.get
+      let (ns, kindsS) := uncS.get
       (true, ns, s!"the input has no solution, trusting {ns} of {r.facts.length} facts [{kindsS}]" ++
         s!" ({n - ns} more follow where the members of its sets satisfy their refinements)")
     else if apart && linked then
+      let (n, kinds) := unc.get
       (true, n, s!"the input has no solution, trusting {n} of {r.facts.length} facts [{kinds}]")
     else if !apart then
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
