@@ -1226,10 +1226,12 @@ theorem intended_hLamC {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
       env_types env = [] → capture env (.Lambda ps b) = env →
       ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
           LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) (S.lamArgs c) vs →
+      List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w →
+          LamCT DCodes.all S c p.1 w v) (S.lamArgs c) vs →
       Has S.kinds (TypedCd O Ps env0 Tg) (.code h) (.ClosureV ps b env) ∧ ∃ j B,
         classCodes j = some B ∧ B (.ClosureV ps b env) ∧
         ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc vs = .Ok (.IntV j) := by
-  intro c ps b h hl env hty hcap vs hvs
+  intro c ps b h hl env hty hcap vs hvs _
   have hc := List.all_eq_true.mp hlc c (hCsL c ps b h hl)
   simp only [hl, Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
   rcases hc with ⟨⟨⟨⟨ha, hnd⟩, hnp⟩, hsc⟩, _⟩
@@ -1341,7 +1343,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT m hLow
+  exact lowers_eval hO hTW hF hC hNone hApp hUn hUnT hLam hLC hInl hRef hMerge hBase hNT (fun h => nomatch h) m hLow
     B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under

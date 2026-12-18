@@ -875,7 +875,7 @@ theorem ibVarTy_map_some {f : Id → Ty} : ∀ {as : List (Id × Id)} {p : Id ×
 
 /-- The environments that a term whose free variables are among `as` captures from bindings of
 `ExtCap` are of `FRel` either way. -/
-theorem ext_env_frel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_frel (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)
@@ -892,7 +892,7 @@ theorem ext_env_frel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (
   have fnOf : ∀ {x Ts U u d}, τ x = .FunctionType Ts U → ExtCap O P τ u d x →
       ABase O P Ts u ∧
       (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
-      lamCode O P d = lamCode O P u := by
+      IbAgree O P Ts u d := by
     intro x Ts U u d hT hc
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩
     · rw [hT] at hi; cases hi
@@ -925,13 +925,13 @@ theorem ext_env_frel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (
     rw [h1] at hw; cases hw
     obtain ⟨hA, hF, hc⟩ := fnOf hT hc
     exact ⟨d, by rw [Inox.Canon.lookup_sort_trim hfr l2, h2],
-      fun n xs r hxs hr => (ext_decode_ib hO hX hA hF hc).2.1 n xs r hxs hr⟩
+      fun n xs r hxs hr => (agree_ib hF hc).2.1 n xs r hxs hr⟩
   · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
     obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
     rw [h2] at hw; cases hw
     obtain ⟨hA, hF, hc⟩ := fnOf hT hc
     exact ⟨u, by rw [Inox.Canon.lookup_sort_trim hfr l1, h1],
-      fun n xs r hxs hr => (ext_decode_ib hO hX hA hF hc).2.2 n xs r hxs hr⟩
+      fun n xs r hxs hr => (agree_ib hF hc).2.2 n xs r hxs hr⟩
 end
 
 end Inox.Joined

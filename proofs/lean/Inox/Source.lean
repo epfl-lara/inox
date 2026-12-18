@@ -2499,7 +2499,8 @@ def sigOf (e : Equation) : Sig :=
 
 /-- The function that the equation `e` defines. -/
 def funOf (e : Equation) : FunDef :=
-  .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) (bodyOf e)
+  .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) ((sigOf e).params.map Prod.snd)
+    (sigOf e).ret (bodyOf e)
 
 /-- The signatures of the functions that the equations define. -/
 def sigsOf (eqs : List Equation) : List Sig := eqs.map sigOf
@@ -2711,7 +2712,7 @@ theorem progData_programOf (D : List Data) (eqs : List Equation) :
 function values (`Sig.app`), which the semantics applies itself (`AppSig`). -/
 def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
   (U.zip bodies).filterMap fun p =>
-    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
+    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) (p.1.params.map Prod.snd) p.1.ret p.2)
 
 /-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
 signatures `S`, or the graph `G` answers their calls with values of their types. -/
@@ -2986,7 +2987,7 @@ theorem lookup_fun_append_left {f : Id} {fd : FunDef} :
     ∀ {l : List FunDef} (l' : List FunDef), lookup_fun l f = .Ok fd →
       lookup_fun (l ++ l') f = .Ok fd
   | [], _, h => by rw [lookup_fun] at h; cases h
-  | (.FunDef g _ _ _) :: l, l', h => by
+  | (.FunDef g _ _ _ _ _) :: l, l', h => by
     rw [List.cons_append, lookup_fun]
     rw [lookup_fun] at h
     split
@@ -2996,13 +2997,13 @@ theorem lookup_fun_append_left {f : Id} {fd : FunDef} :
 
 /-- The name of the function `fd`. -/
 def fdName : FunDef → Id
-  | .FunDef g _ _ _ => g
+  | .FunDef g _ _ _ _ _ => g
 
 theorem lookup_fun_append_right {f : Id} :
     ∀ {l : List FunDef} (l' : List FunDef), (∀ fd ∈ l, fdName fd ≠ f) →
       lookup_fun (l ++ l') f = lookup_fun l' f
   | [], _, _ => rfl
-  | (.FunDef g tps ps b) :: l, l', h => by
+  | (.FunDef g tps ps _ _ b) :: l, l', h => by
     rw [List.cons_append, lookup_fun]
     have hg : f ≠ g := fun hfg => h _ (.head _) (by simp [fdName, hfg])
     rw [dite_eq_right_of_eq_false (eq_false hg)]
@@ -3010,13 +3011,13 @@ theorem lookup_fun_append_right {f : Id} :
 
 theorem freeDefs_cons (t : Sig) (U : List Sig) (b : Expr) (bodies : List Expr) :
     freeDefs (t :: U) (b :: bodies) = if t.app || t.fail then freeDefs U bodies else
-      .FunDef t.name [] (t.params.map Prod.fst) b :: freeDefs U bodies := by
+      .FunDef t.name [] (t.params.map Prod.fst) (t.params.map Prod.snd) t.ret b :: freeDefs U bodies := by
   simp only [freeDefs, List.zip_cons_cons, List.filterMap_cons]
   cases t.app <;> cases t.fail <;> rfl
 
 theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
     ∀ p ∈ U.zip bodies, (p.1.app || p.1.fail) = false → lookup_fun (freeDefs U bodies) p.1.name =
-      .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
+      .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) (p.1.params.map Prod.snd) p.1.ret p.2)
   | [], _, _, p, hp, _ => by cases hp
   | _ :: _, [], _, p, hp, _ => by cases hp
   | s :: U, b :: bodies, hnd, p, hp, ha => by

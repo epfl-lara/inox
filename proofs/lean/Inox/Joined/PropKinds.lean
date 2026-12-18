@@ -39,6 +39,11 @@ theorem boolE_bool {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : En
     split at h <;> try cases h
     exact ⟨_, rfl⟩
 
+/-- The type of the function values of the kind `k`: that of its dispatcher. -/
+def kindTy (R : InputRead) (L : Link) : LK → Ty
+  | .fn h _ | .code h => (L.appTy R h).getD .UnitType
+  | _ => .UnitType
+
 /-- The types of the parameters of the function values of the kind `k`: those of the parameters
 of the type of its dispatcher. -/
 def kindTys (R : InputRead) (L : Link) : LK → List Ty

@@ -143,7 +143,7 @@ theorem sub_call_of (hpred : 0 < n → ∀ e env,
     dsimp only
     cases hl : lookup_fun fs f with
     | Ok fd =>
-      obtain ⟨g, tparams, params, body⟩ := fd
+      obtain ⟨g, tparams, params, pts, rt, body⟩ := fd
       dsimp only
       cases hb : bind_all params vs with
       | Ok bs => exact hpred (by omega) _ _

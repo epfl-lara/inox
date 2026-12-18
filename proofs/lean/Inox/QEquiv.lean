@@ -2,6 +2,7 @@
 import Inox.Classes
 import Inox.Guarded
 import Inox.Intended
+import Inox.CheckEquiv
 
 /-!
 # Equivalent questions have the same definitions
@@ -59,145 +60,6 @@ theorem respects_withAnswers (hR : O.Respects) {qa : Question → Bool}
   by_cases h : equiv_value (.PropV p env) (.PropV q env2) = true
   · exact .inr (hq P env p env2 q h)
   · exact .inl (by simpa using h)
-
-/-! ## Matching types erase alike -/
-
-section
-variable (hO : O.SoundRest) (tys : List TypeBinding)
-
-/-- Two types erase alike, before and after resolution. -/
-def EP (O : Oracle) (tys : List TypeBinding) (t u : Ty) : Prop := erase t = erase u ∧ erase (O.resolve tys t) = erase (O.resolve tys u)
-
-include hO
-
-theorem ep_types : ∀ (ts us : List Ty) (rho ps : List IdPair),
-    (∀ t ∈ ts, ∀ rho u ps, pair_type rho t u = some ps → EP O tys t u) →
-    pair_types rho ts us = some ps →
-    erase_all ts = erase_all us ∧
-      erase_all (O.resolve_all tys ts) = erase_all (O.resolve_all tys us)
-  | [], [], _, _, _, _ => ⟨rfl, rfl⟩
-  | [], _ :: _, _, _, _, h => by simp [pair_types] at h
-  | _ :: _, [], _, _, _, h => by simp [pair_types] at h
-  | t :: ts, u :: us, rho, ps, ih, h => by
-    simp only [pair_types] at h
-    obtain ⟨xs, ys, h1, h2, -⟩ := join_some h
-    have e1 := ih t List.mem_cons_self rho u xs h1
-    have e2 := ep_types ts us rho ys (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h2
-    rw [hO.resolve_all tys (t :: ts), hO.resolve_all tys (u :: us)]
-    simp only [erase_all]
-    exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-
-theorem ep_params : ∀ (ps qs : List Param) (rho xs : List IdPair),
-    (∀ x t, Param.Param x t ∈ ps → ∀ rho u ps, pair_type rho t u = some ps → EP O tys t u) →
-    pair_params rho ps qs = some xs →
-    erase_params ps = erase_params qs ∧
-      erase_params (O.resolve_params tys ps) = erase_params (O.resolve_params tys qs)
-  | [], [], _, _, _, _ => ⟨rfl, rfl⟩
-  | [], _ :: _, _, _, _, h => by simp [pair_params] at h
-  | .Param _ _ :: _, [], _, _, _, h => by simp [pair_params] at h
-  | .Param x t :: ps, .Param y u :: qs, rho, xs, ih, h => by
-    simp only [pair_params] at h
-    obtain ⟨as, bs, h1, h2, -⟩ := join_some h
-    have e1 := ih x t List.mem_cons_self rho u as h1
-    have e2 := ep_params ps qs _ bs (fun a b ha => ih a b (List.mem_cons_of_mem _ ha)) h2
-    rw [hO.resolve_params tys (.Param x t :: ps), hO.resolve_params tys (.Param y u :: qs)]
-    simp only [erase_params]
-    exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-
-theorem ep_all : ∀ s : Nat, ∀ t : Ty, sizeOf t < s →
-    ∀ rho u ps, pair_type rho t u = some ps → EP O tys t u := by
-  intro s
-  induction s with
-  | zero => intro t hs; omega
-  | succ s ih =>
-    intro t hs rho u ps h
-    have ihl : ∀ ts : List Ty, sizeOf ts < s + 1 → ∀ t ∈ ts, ∀ rho u ps,
-        pair_type rho t u = some ps → EP O tys t u :=
-      fun ts hts a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-    have ihp : ∀ qs : List Param, sizeOf qs < s + 1 → ∀ x t, Param.Param x t ∈ qs →
-        ∀ rho u ps, pair_type rho t u = some ps → EP O tys t u :=
-      fun qs hqs x a ha => ih a (by have := param_size ha; omega)
-    have hs' := hs
-    cases t <;> cases u <;> simp only [pair_type, reduceCtorEq] at h
-    all_goals simp only [EP]
-    all_goals first
-      | exact ⟨rfl, rfl⟩
-      | exact ⟨trivial, trivial⟩
-      | skip
-    case TypeParameter.TypeParameter a b =>
-      obtain ⟨hab, -⟩ := pairs_if_some h; simp only [decide_eq_true_eq] at hab; subst hab
-      exact ⟨rfl, rfl⟩
-    case BVType.BVType a b c d =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      obtain ⟨e1, -⟩ := pairs_if_some h1; obtain ⟨e2, -⟩ := pairs_if_some h2
-      simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2; exact ⟨rfl, rfl⟩
-    case FPType.FPType a b c d =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      obtain ⟨e1, -⟩ := pairs_if_some h1; obtain ⟨e2, -⟩ := pairs_if_some h2
-      simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2; exact ⟨rfl, rfl⟩
-    case ADTType.ADTType a ts b us =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      obtain ⟨_, _, h3, -, -⟩ := join_some h2
-      obtain ⟨e1, -⟩ := pairs_if_some h1; obtain ⟨e2, -⟩ := pairs_if_some h3
-      simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2; exact ⟨rfl, rfl⟩
-    case TupleType.TupleType ts us =>
-      have e := ep_types hO tys ts us rho ps (ihl ts (by simp at hs'; omega)) h
-      simp only [hO.resolve tys (.TupleType ts), hO.resolve tys (.TupleType us), erase]
-      exact ⟨by rw [e.1], by rw [e.2]⟩
-    case SetType a b =>
-      have e := ih a (by simp at hs'; omega) rho b ps h
-      simp only [hO.resolve tys (.SetType a), hO.resolve tys (.SetType b), erase]
-      exact ⟨by rw [e.1], by rw [e.2]⟩
-    case BagType a b =>
-      have e := ih a (by simp at hs'; omega) rho b ps h
-      simp only [hO.resolve tys (.BagType a), hO.resolve tys (.BagType b), erase]
-      exact ⟨by rw [e.1], by rw [e.2]⟩
-    case MapType.MapType a c b d =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      have e1 := ih a (by simp at hs'; omega) rho b _ h1
-      have e2 := ih c (by simp at hs'; omega) rho d _ h2
-      simp only [hO.resolve tys (.MapType a c), hO.resolve tys (.MapType b d), erase]
-      exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-    case FunctionType.FunctionType ts a us b =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      have e1 := ep_types hO tys ts us rho _ (ihl ts (by simp at hs'; omega)) h1
-      have e2 := ih a (by simp at hs'; omega) rho b _ h2
-      simp only [hO.resolve tys (.FunctionType ts a), hO.resolve tys (.FunctionType us b), erase]
-      exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-    case RefinementType.RefinementType x a p y b q =>
-      obtain ⟨_, _, h1, -, -⟩ := join_some h
-      have e := ih a (by simp at hs'; omega) rho b _ h1
-      simp only [hO.resolve tys (.RefinementType x a p), hO.resolve tys (.RefinementType y b q),
-        erase]
-      exact e
-    case PiType.PiType ps1 a ps2 b =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      have e1 := ep_params hO tys ps1 ps2 rho _ (ihp ps1 (by simp at hs'; omega)) h1
-      have e2 := ih a (by simp at hs'; omega) _ b _ h2
-      simp only [hO.resolve tys (.PiType ps1 a), hO.resolve tys (.PiType ps2 b), erase]
-      exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-    case SigmaType.SigmaType ps1 a ps2 b =>
-      obtain ⟨_, _, h1, h2, -⟩ := join_some h
-      have e1 := ep_params hO tys ps1 ps2 rho _ (ihp ps1 (by simp at hs'; omega)) h1
-      have e2 := ih a (by simp at hs'; omega) _ b _ h2
-      simp only [hO.resolve tys (.SigmaType ps1 a), hO.resolve tys (.SigmaType ps2 b), erase]
-      exact ⟨by rw [e1.1, e2.1], by rw [e1.2, e2.2]⟩
-
-theorem ep_type {rho ps : List IdPair} {t u : Ty} (h : pair_type rho t u = some ps) :
-    EP O tys t u :=
-  ep_all hO tys _ t (Nat.lt_succ_self _) rho u ps h
-
-theorem ep_types' {rho ps : List IdPair} {ts us : List Ty} (h : pair_types rho ts us = some ps) :
-    erase_all ts = erase_all us ∧
-      erase_all (O.resolve_all tys ts) = erase_all (O.resolve_all tys us) :=
-  ep_types hO tys ts us rho ps (fun _ _ _ _ _ h => ep_type hO tys h) h
-
-theorem ep_params' {rho xs : List IdPair} {ps qs : List Param}
-    (h : pair_params rho ps qs = some xs) :
-    erase_params ps = erase_params qs ∧
-      erase_params (O.resolve_params tys ps) = erase_params (O.resolve_params tys qs) :=
-  ep_params hO tys ps qs rho xs (fun _ _ _ _ _ _ h => ep_type hO tys h) h
-end
 
 /-! ## Erased types read no variable -/
 
@@ -776,9 +638,15 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types ps1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types ps2)) :=
         closure_params hO ctys hj
+      obtain ⟨_, hpw, -⟩ := id hG
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.FunctionType ts a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.FunctionType us b)) :=
+        (ep_type hO tys (t := .FunctionType ts a) (u := .FunctionType us b)
+          (by unfold pair_type; exact hpw)).2
       rw [ec, e1,
         qe_eq hqa (.function_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.function_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+        admissible_erase eT, admissible_ev hO P _ hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -791,9 +659,15 @@ theorem rhs_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {v w : Value
       have ec : erase_all (O.resolve_all (env_types (.Env ctys vars)) (param_types qs1)) =
           erase_all (O.resolve_all (env_types (.Env ctys vars2)) (param_types qs2)) :=
         closure_params hO ctys hj
+      obtain ⟨_, hpw, -⟩ := id hG
+      have eT : erase (O.resolve (env_types (.Env tys v1)) (.PiType ps1 a)) =
+          erase (O.resolve (env_types (.Env tys v2)) (.PiType ps2 b)) :=
+        (ep_type hO tys (t := .PiType ps1 a) (u := .PiType ps2 b)
+          (by unfold pair_type; exact hpw)).2
       rw [ec, e1,
         qe_eq hqa (.pi_has_type hv' ⟨tys, v1, v2, rho, rfl, rfl, hG0⟩),
-        qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩)]
+        qe_eq hqa (.pi_terminates hv' ⟨tys, v1, v2, rho, rfl, rfl, h1⟩),
+        admissible_erase eT, admissible_ev hO P _ hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
     case scalar => scalar_tac

@@ -694,10 +694,10 @@ theorem envOk_witCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys : List TypeBinding} {vars : List Binding} {env' : Env}
     {ws : List Id} {cs : List Bool}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) env') (hnd : ws.Nodup)
+    {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) env' CT) (hnd : ws.Nodup)
     (hl : cs.length = ws.length)
     (hq : ∀ w c, (w, c) ∈ ws.zip cs → lookup_var (env_vars env') w = .Ok (.BoolV c)) :
-    EnvOk G O P K C T Cd B (witCtx Γ ws) (.Env tys (witBinds ws cs ++ vars)) env' := by
+    EnvOk G O P K C T Cd B (witCtx Γ ws) (.Env tys (witBinds ws cs ++ vars)) env' CT := by
   intro z y k hz
   unfold witCtx at hz
   by_cases hzw : z ∈ ws

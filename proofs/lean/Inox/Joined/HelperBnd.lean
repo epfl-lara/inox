@@ -158,7 +158,7 @@ theorem call_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : I
     | (Program.Program fs _ _ _ _ _) =>
       (bnd (lookup_fun fs f) (fun fd =>
         (match fd with
-        | (FunDef.FunDef _ tparams params body) =>
+        | (FunDef.FunDef _ tparams params _ _ body) =>
           (bnd (bind_all params vs) (fun bs =>
             (eval O P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)))))))) := by
   rw [call.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))

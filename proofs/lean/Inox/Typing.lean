@@ -74,6 +74,70 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
 end
 
+/-- The substitution of the check, of the types of type parameters, gives them the types that
+`resolve` gives them. -/
+theorem ctx_type_env_subst {O : Oracle} : ∀ (tys : List TypeBinding) (x : Id),
+    ctx_type (env_subst O tys) x =
+      (lookup_type tys x).map (fun b => match b with | .TypeBinding _ u uenv => O.resolve uenv u)
+  | [], _ => rfl
+  | .TypeBinding y u uenv :: tys, x => by
+    by_cases h : x = y
+    · subst h; simp [env_subst, ctx_type, lookup_type]
+    · simp [env_subst, ctx_type, lookup_type, h, ctx_type_env_subst tys x]
+
+section
+variable {O : Oracle} (hO : O.Sound) (tys : List TypeBinding)
+include hO
+
+mutual
+/-- The substitution of the check erases to what `resolve` does. -/
+theorem erase_subst_resolve : ∀ t : Ty,
+    erase (subst_type (env_subst O tys) t) = erase (O.resolve tys t)
+  | .TypeParameter x => by
+    rw [hO.resolve]
+    simp only [subst_type, ctx_type_env_subst]
+    cases lookup_type tys x with
+    | none => rfl
+    | some b => cases b; rfl
+  | .TupleType ts => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts]
+  | .SetType u => by rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u]
+  | .BagType u => by rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u]
+  | .MapType u w => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve u, erase_subst_resolve w]
+  | .FunctionType ts u => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts, erase_subst_resolve u]
+  | .ADTType _ ts => by
+    rw [hO.resolve]; simp only [subst_type, erase, erase_subst_resolve_all ts]
+  | .RefinementType _ u _ => by
+    rw [hO.resolve]; simp only [subst_type, erase]; exact erase_subst_resolve u
+  | .PiType ps u => by
+    rw [hO.resolve]
+    simp only [subst_type, erase, erase_subst_resolve_params ps, erase_subst_resolve u]
+  | .SigmaType ps u => by
+    rw [hO.resolve]
+    simp only [subst_type, erase, erase_all_append, erase_subst_resolve_params ps, erase_all,
+      erase_subst_resolve u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
+    rw [hO.resolve]; simp only [subst_type]
+theorem erase_subst_resolve_all : ∀ ts : List Ty,
+    erase_all (subst_types (env_subst O tys) ts) = erase_all (O.resolve_all tys ts)
+  | [] => by rw [hO.resolve_all]; rfl
+  | t :: ts => by
+    rw [hO.resolve_all]
+    simp only [subst_types, erase_all, erase_subst_resolve t, erase_subst_resolve_all ts]
+theorem erase_subst_resolve_params : ∀ ps : List Param,
+    erase_all (subst_params (env_subst O tys) ps) = erase_params (O.resolve_params tys ps)
+  | [] => by rw [hO.resolve_params]; rfl
+  | .Param _ t :: ps => by
+    rw [hO.resolve_params]
+    simp only [subst_params, erase_all, erase_params, erase_subst_resolve t,
+      erase_subst_resolve_params ps]
+end
+end
+
+
 end Inox.Semantics
 
 namespace Inox.Typing

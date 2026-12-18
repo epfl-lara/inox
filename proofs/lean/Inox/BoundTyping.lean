@@ -459,7 +459,10 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1])
+      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+        resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
+        resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
+          (by simp [tyClosed, hc.1, hc.2]), tsubst])
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
@@ -1007,7 +1010,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1])
+      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+        resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
+        resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
+          (by simp [tyClosed, hc.1, hc.2]), tsubst])
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)

@@ -81,7 +81,7 @@ theorem le_call_of (hnm : n ≤ m)
     dsimp only
     split
     · rename_i fd _
-      obtain ⟨g, tparams, params, body⟩ := fd
+      obtain ⟨g, tparams, params, pts, rt, body⟩ := fd
       dsimp only
       split
       · exact hpred (by omega) _ _

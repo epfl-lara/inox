@@ -29,7 +29,7 @@ variable {A : Asm} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss :
 local notation "P" => Program.Program fs cs ss is eqs ft
 local notation "F" => fevalA A noGraph O P n
 
-theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps} {body : Expr} (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps body)) :
+theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps pts r} {body : Expr} (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps pts r body)) :
     heldE B body = true := by
   have := List.all_eq_true.mp hB f (List.contains_iff_mem.mp hf)
   simpa [hl] using this
@@ -131,7 +131,7 @@ theorem call_held_of (hB : heldFuns fs B = true)
   dsimp only
   cases hl : lookup_fun fs f with
   | Ok fd =>
-    obtain ⟨g, tparams, params, body⟩ := fd
+    obtain ⟨g, tparams, params, pts, rt, body⟩ := fd
     dsimp only
     cases hb : bind_all params vs with
     | Ok bs => exact hpred (by omega) _ _ (held_body hB hf hl)

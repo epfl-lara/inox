@@ -38,13 +38,13 @@ def resCalls : Expr → List Id
 /-- The bodies of the functions of `B` give Booleans, where the functions of `B` do. -/
 def boolFunsOk (fs : List FunDef) (B : List Id) : Bool :=
   B.all fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ body) => boolRes B body
+    | .Ok (.FunDef _ _ _ _ _ body) => boolRes B body
     | _ => true
 
 /-- The functions of `B` and those whose calls give their results. -/
 def growB (fs : List FunDef) (B : List Id) : List Id :=
   (B ++ B.flatMap fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ body) => resCalls body
+    | .Ok (.FunDef _ _ _ _ _ body) => resCalls body
     | _ => []).eraseDups
 
 /-- `growB` `n` times. -/
@@ -179,7 +179,7 @@ theorem call_boolRes (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} {B : Li
     · simp only at h
       split at h
       · next fd hfd =>
-        rcases fd with ⟨g, tparams, params, body⟩
+        rcases fd with ⟨g, tparams, params, pts, rt, body⟩
         simp only at h
         split at h
         · have hb : boolRes B body = true := by

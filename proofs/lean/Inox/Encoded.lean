@@ -231,14 +231,11 @@ inductive ParamKind (S : Sig) (Te : Ty) : Ty → Kind → Prop where
   | elem {a : Id} (h : Te = .TypeParameter a) : ParamKind S Te (.TypeParameter a) .elem
   | pure {t : Ty} (h : PureTy S.sorts S.ok [] t) : ParamKind S Te t (pureKind S.elemKind t)
 
-/-- Types that have values in any program: integers, booleans, elements and functions to
-these. -/
+/-- Types that have values in any program: integers, booleans and elements. -/
 inductive Inhab (Te : Ty) : Ty → Prop where
   | int : Inhab Te .IntegerType
   | bool : Inhab Te .BooleanType
   | elem {a : Id} (h : Te = .TypeParameter a) : Inhab Te (.TypeParameter a)
-  | fn {ts : List Ty} {t : Ty} (h : t = .IntegerType ∨ t = .BooleanType ∨ t = Te) :
-      Inhab Te (.FunctionType ts t)
 
 inductive ParamsOk (S : Sig) (Te : Ty) : List Param → List Kind → Prop where
   | nil : ParamsOk S Te [] []
@@ -585,7 +582,7 @@ def CtorIn (c s : Id) (fs : List (Id × Kind)) : Program → Prop
 
 /-- The program has the function `f`. -/
 def FunIn (f : Id) (tparams params : List Id) (body : Expr) : Program → Prop
-  | .Program fs _ _ _ _ _ => lookup_fun fs f = .Ok (.FunDef f tparams params body)
+  | .Program fs _ _ _ _ _ => ∃ pts r, lookup_fun fs f = .Ok (.FunDef f tparams params pts r body)
 
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
@@ -1542,7 +1539,7 @@ theorem call_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
       fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
@@ -1562,7 +1559,7 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
       fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [h, hbs]
 
@@ -2006,51 +2003,6 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
   | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
   | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
   | @elem a h => subst h; exact ⟨valOf T0, hel Q⟩
-  | @fn ts t ht =>
-    have hpl : erase t = t := by
-      rcases ht with rfl | rfl | rfl
-      · first | rfl | simp [erase]
-      · first | rfl | simp [erase]
-      · exact erase_of_simple hO hs tys _ hT
-    have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
-        eval O Q true fuel env (litOf T1) = .Ok (valOf T1)) ∧
-          (∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true) ∧
-            ∀ Q, O.Det (.has_shape Q (.Env tys vars) (valOf T1) t) true := by
-      rcases ht with rfl | rfl | rfl
-      · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, fun _ => Oracle.Det.leaf fun _ _ => rfl,
-          fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
-      · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, fun _ => Oracle.Det.leaf fun _ _ => rfl,
-          fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
-      · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, hel, fun Q => hs_valOf hO Q hs tys vars _ hT⟩
-    obtain ⟨T1, he, hty, hsh⟩ := pick
-    refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys []), ?_⟩
-    have hft : O.Det (.function_terminates Q (.Env tys vars)
-        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts) true :=
-      Inox.Typing.function_terminates_of_body_det (by simp)
-        (fun qa _ => ⟨0, Int.le_refl 0, _, litOf_eval_with qa Q 0 _ T1⟩)
-    have hfh : O.Det (.function_has_type Q (.Env tys vars)
-        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
-      apply Oracle.Det.step; intro qa hqa
-      have hq := hqa _ _ (hty Q)
-      have hq' := hqa _ _ (hsh Q)
-      simp only [Oracle.rhsWith]
-      refine decide_eq_true (fun vs fuel r => ?_)
-      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply_with O qa Q true fuel
-          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) vs = .Ok r
-      · right
-        have hr : r = valOf T1 := by
-          simp only [apply_with] at ha
-          split at ha
-          · cases ha
-          · split at ha <;> first | cases ha | (rw [litOf_eval_with] at ha; exact (Result.Ok.inj ha).symm)
-        subst hr
-        rw [hpl]
-        exact ⟨.inr hq', .inr hq, .inr hq⟩
-      · left; exact ha
-    apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith, param_types_map, env_types, decide_true, Bool.true_and,
-      hqa _ _ hfh, hqa _ _ hft]
 
 /-- Types of `Inhab` have values in any program. -/
 theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
@@ -2090,7 +2042,6 @@ theorem inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0) {t
   | int => wf_leaf
   | bool => wf_leaf
   | @elem a h => subst h; exact has_type_simple_wf hO Q hs v tys vars _ hT
-  | fn => exact absurd rfl (hn _ _)
 
 theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :

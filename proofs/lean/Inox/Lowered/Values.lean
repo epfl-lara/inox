@@ -115,8 +115,8 @@ theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v 
 that index, and relates to that of the tuple it is lowered to. -/
 theorem nth_vks {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
-    {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' → nthK ks i = some k →
-      nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v'
+    {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → nthK ks i = some k →
+      nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v' CT
   | [], _, _, _, _, _, _, _, hk, _ => by simp [nthK] at hk
   | k0 :: ks, v0 :: vs, v0' :: vs', i, k, v, hh, hv, hk, hn => by
     cases hh with
@@ -161,6 +161,58 @@ theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S
   | [], .Param _ _ :: _, _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
   | .Param _ _ :: _, [], _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
 
+/-- The field `sel` of the values `vs`, lowered to the field `sel'` of `vs'`, has codes that `CT`
+accepts at its kind where the fields do at theirs. -/
+theorem select_df {S : LSig} {CT : DCodes} {s : Id}
+    (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' → f = g) :
+    ∀ {fs fs' : List Param} {ks : List LK} {vs vs' : List Value},
+    FieldsOk S.fields (fieldNames fs) (fieldNames fs') → FieldKinds S.fieldKinds s fs ks →
+    DFs CT ks vs vs' → ∀ {sel sel' : Id} {k : LK} {v v' : Value}, S.fields sel = some sel' →
+      S.fieldKinds sel = some (s, k) → select_field fs vs sel = .Ok v →
+      select_field fs' vs' sel' = .Ok v' → DF CT k v v'
+  | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _ => by simp [select_field] at h
+  | .Param f _ :: fs, .Param f' _ :: fs', k0 :: ks, v0 :: vs, v0' :: vs', hf, hk, .cons hd hds,
+      sel, sel', k, v, v', hs, hsk, h, h' => by
+    simp only [fieldNames, FieldsOk] at hf
+    simp only [FieldKinds] at hk
+    obtain ⟨hff, hr⟩ := hf
+    by_cases hfs : f = sel
+    · subst hfs
+      rw [hs] at hff
+      cases hff
+      rw [hk.1] at hsk
+      cases hsk
+      simp [select_field] at h h'
+      subst h h'
+      exact hd
+    · have hne : f' ≠ sel' := fun e => hfs (hinj _ _ _ hff (e ▸ hs))
+      simp only [select_field, hfs, dite_false] at h
+      simp only [select_field, hne, dite_false] at h'
+      exact select_df hinj hr hk.2 hds hs hsk h h'
+  | .Param _ _ :: _, [], _, _, _, hf, _, _, _, _, _, _, _, _, _, _, _ => by
+    simp [fieldNames, FieldsOk] at hf
+  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, hk, _, _, _, _, _, _, _, _, _, _ => by
+    simp [FieldKinds] at hk
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, [], _, _, _, hd, _, _, _, _, _, _, _, _, _ => by
+    cases hd
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, [], _, _, hd, _, _, _, _, _, _, _, _, _ => by
+    cases hd
+
+/-- A field of values without closures has none. -/
+theorem select_no_closure : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
+    any_has_closure vs = false → select_field fs vs sel = .Ok v → has_closure v = false
+  | [], _, _, _, _, h => by simp [select_field] at h
+  | .Param _ _ :: _, [], _, _, _, h => by simp [select_field] at h
+  | .Param f _ :: fs, v0 :: vs, sel, v, hn, h => by
+    simp only [any_has_closure, Bool.or_eq_false_iff] at hn
+    by_cases hfs : f = sel
+    · subst hfs
+      simp [select_field] at h
+      subst h
+      exact hn.1
+    · simp only [select_field, hfs, dite_false] at h
+      exact select_no_closure hn.2 h
+
 /-- The field `sel` of the values `vs` of the fields `fs` is of its kind. -/
 theorem select_has {T : Id → Option (Id × List Ty × List LK)} {F : Id → Option (Id × LK)} {s : Id} :
     ∀ {fs : List Param} {ks : List LK} {vs : List Value}, FieldKinds F s fs ks →
@@ -187,11 +239,11 @@ to those of the function that it is lowered to gives the variables of its body t
 theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} :
     ∀ {params params' : List Id} {ks : List LK} {vs vs' : List Value},
     params'.Nodup → params.length = ks.length → params'.length = ks.length →
-    Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' → ∀ {bs : List Binding},
+    Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → ∀ {bs : List Binding},
       bind_all params vs = .Ok bs →
       ∃ bs', bind_all params' vs' = .Ok bs' ∧
         ∀ x y k, (params.zip (params'.zip ks)).lookup x = some (y, k) →
-          ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' ∧
+          ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' CT ∧
             Has T Cd k v
   | [], [], [], [], [], _, _, _, _, _, bs, hb => by
     simp [bind_all] at hb
@@ -200,7 +252,7 @@ theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List Ty ×
   | p :: ps, p' :: ps', k :: ks, v :: vs, v' :: vs', hnd, hl1, hl2, h, hvr, bs, hb => by
     cases h with
     | tupleCons hv hr =>
-      obtain ⟨hvv, hvrs⟩ : VK K C k v v' ∧ VKs K C ks vs vs' := hvr
+      obtain ⟨hvv, hvrs⟩ : VK K C k v v' CT ∧ VKs K C ks vs vs' CT := hvr
       rw [bind_all] at hb
       split at hb
       · next bs1 hbs1 =>

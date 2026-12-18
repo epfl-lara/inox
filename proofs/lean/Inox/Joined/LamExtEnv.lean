@@ -40,17 +40,40 @@ theorem lookup_trim_ok {e : Expr} {l : List Binding} {x : Id} {w : Value}
         hx ((Inox.Canon.mem_trim e [] l x v).1 (Inox.Canon.mem_sort.mp hm)).1
     rw [this] at h; cases h
 
+/-- A closure `d` with eventually the values of `u` on integers and Booleans of the types `Ts`,
+and the other way around. -/
+def IbAgree (O : Oracle) (P : Program) (Ts : List Ty) (u d : Value) : Prop :=
+  (∃ ps b e, d = .ClosureV ps b e) ∧
+  (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r →
+    ∃ N, ∀ m, N ≤ m → apply O P true m d xs = .Ok r) ∧
+  (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r →
+    ∃ N, ∀ m, N ≤ m → apply O P true m u xs = .Ok r)
+
+/-- `IbAgree` of a function value of integer or Boolean results: the other has them too. -/
+theorem agree_ib {Ts : List Ty} {U : Ty} {u d : Value}
+    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r)
+    (hc : IbAgree O P Ts u d) :
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r → IBV U r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m d xs = .Ok r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m u xs = .Ok r) :=
+  ⟨fun n xs r hxs hr => by
+    obtain ⟨N, hN⟩ := hc.2.2 n xs r hxs hr
+    exact hF N xs r hxs (hN N le_rfl), hc.2.1, hc.2.2⟩
+
 /-- The captured variables `as` of types `τ`: integers of the same value, or function values of
-integers and Booleans to integers or Booleans, the first of `ABase` and the second of its code. -/
+integers and Booleans to integers or Booleans, the first of `ABase` and the second with its
+values (`IbAgree`). -/
 def ExtCap (O : Oracle) (P : Program) (τ : Id → Ty) (u d : Value) (x : Id) : Prop :=
   (τ x = .IntegerType ∧ u = d) ∨ ∃ Ts U, τ x = .FunctionType Ts U ∧ intOrBool U = true ∧
     ABase O P Ts u ∧
     (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
-    lamCode O P d = lamCode O P u
+    IbAgree O P Ts u d
 
 /-- The environment that a term captures from the second bindings of `ExtCap` of the variables
 `as` is of `IBEnv` where the first is, and of `IBFEnv`. -/
-theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_rel (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)
@@ -65,7 +88,7 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
   have fnOf : ∀ {x Ts U u d}, τ x = .FunctionType Ts U → ExtCap O P τ u d x →
       ABase O P Ts u ∧
       (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
-      lamCode O P d = lamCode O P u := by
+      IbAgree O P Ts u d := by
     intro x Ts U u d hT hc
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩
     · rw [hT] at hi; cases hi
@@ -81,6 +104,6 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
     rw [h2] at hw; cases hw
     obtain ⟨hA, hF, hc⟩ := fnOf hT hc
-    exact (ext_decode_ib hO hX hA hF hc).1 n xs r hxs (by rw [apply_with_answer'] at hr; exact hr)
+    exact (agree_ib hF hc).1 n xs r hxs (by rw [apply_with_answer'] at hr; exact hr)
 
 end Inox.Joined

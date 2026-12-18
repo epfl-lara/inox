@@ -160,7 +160,7 @@ def funPairs (R : InputRead) (P : List FunDef) : Nat → Names → Names
   | n + 1, N =>
     let more := N.funs.map fun (f, g) =>
       match lookup_fun R.funs f, lookup_fun P g with
-      | .Ok (.FunDef _ _ _ b), .Ok (.FunDef _ _ _ b') => pairs 1000 b b'
+      | .Ok (.FunDef _ _ _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') => pairs 1000 b b'
       | _, _ => {}
     let N' := more.foldl Names.app N
     let φ' := N'.funs.eraseDups
@@ -328,7 +328,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
     | _ => {}
   -- the functions of the input, which a constraint may call where the query has their bodies
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
+    | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
@@ -494,7 +494,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
-    | .Ok (.FunDef _ tps@(_ :: _) _ b), some (pos, _) =>
+    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ b), some (pos, _) =>
       match (sigsR r).find? (·.name == g) with
         | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
         | none => none
@@ -993,7 +993,7 @@ if it has one: those of the types of the instance where they are type parameters
 def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
   match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
-  | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _) =>
+  | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
     let atK (k : LK) : Option Id → LK := fun
       | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
       | none => k
@@ -1113,7 +1113,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
-        | .Ok (.FunDef g _ [p] B) => if g = inv then some (p, fs, B) else none
+        | .Ok (.FunDef g _ [p] _ _ B) => if g = inv then some (p, fs, B) else none
         | _ => none
       | _ => none
     | _ => none
@@ -1126,10 +1126,10 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some c, some g, some θ => some (θ, c, g)
     | _, _, _ => none
   inl f := match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
+    | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   inlT f := match lookup_fun R.funs f with
-    | .Ok (.FunDef f0 tps _ _) => if f0 = f then some tps else none
+    | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
   urefs := L.ur
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
@@ -1439,23 +1439,18 @@ theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T :
     · cases h
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
-of `fg` applies, of integer and Boolean parameters and result. -/
+of `fg` applies: a type of function values, of any parameters and result. -/
 def fnArg (fg : List (Ty × Id)) (T : Ty) : Bool :=
-  (fnTyGraph fg T).isSome && match T with
-    | .FunctionType As B => As.all (fun A => intOrBool (baseTy A)) && intOrBool (baseTy B)
-    | _ => false
+  (fnTyGraph fg T).isSome && T matches .FunctionType _ _
 
 theorem fnArg_spec {fg : List (Ty × Id)} {T : Ty} (h : fnArg fg T = true) :
-    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B ∧
-      (∀ A ∈ As, intOrBool (baseTy A) = true) ∧ intOrBool (baseTy B) = true := by
+    (∃ g, fnTyGraph fg T = some g) ∧ ∃ As B, T = .FunctionType As B := by
   unfold fnArg at h
   simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
   refine ⟨h.1, ?_⟩
   have h2 := h.2
   split at h2
-  · next As B =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at h2
-    exact ⟨As, B, rfl, h2.1, h2.2⟩
+  · next As B => exact ⟨As, B, rfl⟩
   · cases h2
 
 /-- The applications of the variable `x` of the input call the function `g` of Logos: `x` is of
@@ -1475,8 +1470,8 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) && !R.extEq &&
-          intOrBool (baseTy U)) &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+          (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
@@ -1568,8 +1563,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
       (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) && !R.extEq &&
-          intOrBool (baseTy U)) &&
+        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) &&
+          (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
@@ -1590,10 +1585,15 @@ def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is
 a function that no equation defines and that the lowering doesn't call otherwise, whose
 parameters are the code of the function value, an integer, and its arguments, and whose result
-is of the type of the result of the function value, as `appCheck` checks. -/
+is of the type of the result of the function value, as `appCheck` checks. The parameters of the
+curried function value are of `argFnOk`, and its results are function values of `recOk` whose
+arguments are as `appCheck` asks. -/
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
-  | some T@(.FunctionType _ (.FunctionType Ts U)), some T' => isCurried T &&
+  | some (.FunctionType Ts0 (.FunctionType Ts U)), some T' =>
+    Ts0.all (argFnOk R.ctors R.sorts) &&
+    Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+    recOk R.ctors R.sorts (.FunctionType Ts U) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R

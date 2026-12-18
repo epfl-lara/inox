@@ -58,7 +58,7 @@ def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
   | some N => match lookup_sort Re.sorts N.bag with
     | .Ok (.Sort _ _ (some inv) (some eq)) =>
       match lookup_fun Re.funs inv, lookup_fun Re.funs eq with
-      | .Ok (.FunDef _ _ [bi] _), .Ok (.FunDef _ _ [b1, b2] _) => some ⟨N, inv, bi, eq, b1, b2⟩
+      | .Ok (.FunDef _ _ [bi] _ _ _), .Ok (.FunDef _ _ [b1, b2] _ _ _) => some ⟨N, inv, bi, eq, b1, b2⟩
       | _, _ => none
     | _ => none
   | none => none

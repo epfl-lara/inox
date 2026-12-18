@@ -95,7 +95,7 @@ inductive Frag : Expr → Prop where
 
 /-- Every function of the program has a body in the fragment. -/
 def ProgFrag : Program → Prop
-  | .Program fs _ _ _ _ _ => ∀ g tps ps body, FunDef.FunDef g tps ps body ∈ fs → Frag body
+  | .Program fs _ _ _ _ _ => ∀ g tps ps pts r body, FunDef.FunDef g tps ps pts r body ∈ fs → Frag body
 
 theorem lookup_fun_mem {fs : List FunDef} {f : Id} {fd : FunDef} (h : lookup_fun fs f = .Ok fd) :
     fd ∈ fs := by
@@ -679,10 +679,10 @@ theorem call_mono (hO : O.Sound) (hP : ProgFrag P) (k : Nat)
     dsimp only
     split
     · rename_i fd hfd
-      obtain ⟨g, tparams, params, body⟩ := fd
+      obtain ⟨g, tparams, params, pts, r, body⟩ := fd
       dsimp only
       split
-      · exact ih (n - 1) (m - 1) (by omega) (by omega) _ _ (hP _ _ _ _ (lookup_fun_mem hfd)) _
+      · exact ih (n - 1) (m - 1) (by omega) (by omega) _ _ (hP _ _ _ _ _ _ (lookup_fun_mem hfd)) _
       · exact Le.refl _
       · exact Le.refl _
     · exact Le.refl _

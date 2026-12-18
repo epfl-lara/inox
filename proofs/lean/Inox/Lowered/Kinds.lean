@@ -19,7 +19,7 @@ theorem fcall_inv {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
@@ -39,7 +39,7 @@ theorem fcall_fun {Am : Asm} {Q : Program} {f : Id} {tparams params : List Id} {
       fevalA Am G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 
@@ -1086,23 +1086,73 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
     by simp at hk
 
+/-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
+inside data, through the kinds of the fields of each constructor (`fk`); `plain` checks nothing,
+as by default. `wk` gives the types that the variables of the query that witness function values
+are coded at. -/
+structure DCodes where
+  ct : Id → Int → Bool
+  fk : Id → Option (List LK)
+  plain : Bool
+  wk : List (Id × Ty)
+
+/-- No check of the codes. -/
+def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true, []⟩
+
+/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
+passed where `h` applies them may have. -/
+def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
+  fun j => if (CT.plain || CT.ct h j) = true then C j else none
+
+mutual
+/-- The codes of the function values of `v`, lowered to `v'`, at the positions of the kinds of a
+dispatcher, are codes that `CT` accepts for it, through tuples and the fields of data. -/
+inductive DF (CT : DCodes) : LK → Value → Value → Prop where
+  | code {h : Id} {v v' : Value}
+      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j = true) :
+      DF CT (.code h) v v'
+  | tuple {ks : List LK} {v v' : Value}
+      (h : ∀ vs vs', v = .TupleV vs → v' = .TupleV vs' → DFs CT ks vs vs') : DF CT (.tuple ks) v v'
+  | data {s c c' : Id} {tps tps' : List Ty} {ks : List LK} {vs vs' : List Value}
+      (hc : CT.fk c = some ks) (h : DFs CT ks vs vs') :
+      DF CT (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs')
+  | dataNo {s : Id} {v v' : Value}
+      (hv : ∀ c tps vs c' tps' vs', v = .ADTV c tps vs → v' = .ADTV c' tps' vs' → False) :
+      DF CT (.data s) v v'
+  | other {k : LK} {v v' : Value} (hc : ∀ h, k ≠ .code h) (ht : ∀ ks, k ≠ .tuple ks)
+      (hd : ∀ s, k ≠ .data s) : DF CT k v v'
+  /-- a value without closures, which has no codes -/
+  | noClo {k : LK} {v v' : Value} (h : has_closure v = false) : DF CT k v v'
+inductive DFs (CT : DCodes) : List LK → List Value → List Value → Prop where
+  | nil : DFs CT [] [] []
+  | cons {k : LK} {ks : List LK} {v v' : Value} {vs vs' : List Value} (h : DF CT k v v')
+      (hs : DFs CT ks vs vs') : DFs CT (k :: ks) (v :: vs) (v' :: vs')
+end
+
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
 relates them, except that an integer of an uninterpreted sort is lowered to the construction of
-its wrapper, of any type arguments, and that the components of a tuple are of their kinds. -/
-def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
+its wrapper, of any type arguments, and that the components of a tuple are of their kinds. The
+codes of function values of the kinds of a dispatcher `h` are those of `C` that `CT` accepts for
+`h`, also in data (by default all codes). -/
+def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
+    (CT : DCodes := DCodes.all) : Prop :=
+  match k, v, v' with
   | .int, v, v' => VR K C v v'
   | .prim, v, v' => VR K C v v'
   | .any, v, v' => VR K C v v'
-  | .data _, v, v' => VR K C v v'
-  | .code _, v, v' => VR K C v v'
+  | .data s, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.data s) v v'
+  | .code h, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.code h) v v'
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .bool, v, v' => VR K C v v'
-  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs'
+  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
   | .set e, .SetV _ xs, .SetV _ xs' => VEs K C e xs xs'
   | .set _, _, _ => False
-  | .map k w, .MapV _ _ xs d, .MapV _ _ xs' d' => VEntries K C k w xs xs' ∧ VE K C w d d'
+  | .map k w, .MapV _ _ xs d, .MapV _ _ xs' d' => bif CT.plain
+    then VEntries K C k w xs xs' ∧ VE K C w d d'
+    else (VEntries K C k w xs xs' ∧ VE K C w d d') ∧
+      PwE (fun _ _ => True) (DF CT w.lk) xs xs' ∧ DF CT w.lk d d'
   | .map _ _, _, _ => False
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
@@ -1111,15 +1161,91 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
-  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
-    (param_ids ps).length = n
+  | .fn h n, v, v' => ∃ j ps, VR K (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
+    (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
-def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
+def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
+    (CT : DCodes := DCodes.all) : Prop :=
+  match ks, vs, vs' with
   | [], [], [] => True
-  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' ∧ VKs K C ks vs vs'
+  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' CT ∧ VKs K C ks vs vs' CT
   | _, _, _ => False
+end
+
+/-- The codes `C1` are among the codes `C2`. -/
+def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+
+theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
+  intro j B hj
+  unfold codesAt at hj
+  split at hj
+  · exact hj
+  · cases hj
+
+theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) :
+    codesAt CT h C = C := by
+  funext j; simp [codesAt, hp]
+
+theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
+    codesAt CT h C j = C j := by
+  simp [codesAt, hj]
+
+/-- A code that `codesAt` keeps for a dispatcher, with codes checked, is one that `CT` accepts. -/
+theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
+    (hp : CT.plain = false) (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
+  unfold codesAt at hj
+  split at hj
+  · next hc => simpa [hp] using hc
+  · cases hj
+
+/-- Kinds of values without function values, where the datatypes of `S` have fields of such
+kinds. -/
+inductive NoCloK (S : Id → Prop) : LK → Prop where
+  | int : NoCloK S .int
+  | bool : NoCloK S .bool
+  | prim : NoCloK S .prim
+  | real : NoCloK S .real
+  | data {s : Id} (h : S s) : NoCloK S (.data s)
+  | tuple {ks : List LK} (h : ∀ k ∈ ks, NoCloK S k) : NoCloK S (.tuple ks)
+
+/-- A value of a kind of `NoCloK` has no function values in it. -/
+theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
+    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
+  induction h with
+  | int => simp [has_closure]
+  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
+  | tupleNil => simp [has_closure, any_has_closure]
+  | tupleCons _ _ ih ihr =>
+    cases hg with
+    | tuple hks =>
+      have h1 := ih (hks _ (by simp))
+      have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
+      simp only [has_closure, any_has_closure] at h2 ⊢
+      simp [h1, h2]
+  | data hc _ ih =>
+    cases hg with
+    | data hs =>
+      have := ih (.tuple (hT _ _ _ _ hc hs))
+      simpa only [has_closure] using this
+  | bool => simp [has_closure]
+  | real => simp [has_closure]
+  | _ => cases hg
+
+mutual
+theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
+  | _, _, .prim h => .prim h
+  | _, _, .adt h hs => .adt h (vrs_mono hle hs)
+  | _, _, .tuple hs => .tuple (vrs_mono hle hs)
+  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .prop p p' env env' => .prop p p' env env'
+theorem vrs_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+    ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons (vr_mono hle h) (vrs_mono hle hs)
 end
 
 theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
@@ -1129,11 +1255,112 @@ theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : V
 theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
 
-theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
-    (h : VK K C k v v') : VR K C v v' := (vk_plain hk).mp h
+/-- `vk_of_vr` at a plain kind of no dispatcher and no data, whatever the codes of the
+dispatchers. -/
+theorem vk_of_vr_nc {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    (hnc : ∀ h, k ≠ .code h) (hnd : ∀ s, k ≠ .data s) {v v' : Value} (h : VR K C v v') :
+    VK K C k v v' CT := by
+  cases k <;> simp [LK.plain] at hk
+  all_goals first
+    | exact h
+    | exact absurd rfl (hnc _)
+    | exact absurd rfl (hnd _)
+
+theorem vk_code {K : Id → Option Id} {g : Id} {v v' : Value} :
+    VK K C (.code g) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.code g) v v') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+/-- A closure of the kind of a dispatcher has a code that `CT` accepts for it. -/
+theorem vk_code_clo {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+    {v' : Value} (h : VK K C (.code g) (.ClosureV ps b env) v' CT) :
+    ∃ j B, v' = .IntV j ∧ codesAt CT g C j = some B ∧ B (.ClosureV ps b env) := by
+  obtain ⟨hr, hd⟩ := vk_code.mp h
+  cases hr with
+  | prim hp => simp [IsPrim] at hp
+  | @code _ _ _ j B hj hb =>
+    refine ⟨j, B, rfl, ?_, hb⟩
+    rcases hd with hp | hd
+    · simp [codesAt, hp, hj]
+    · cases hd with
+      | code hc => simp [codesAt, hc ps b env j rfl rfl, hj]
+      | other hc => exact absurd rfl (hc _)
+      | noClo hn => simp [has_closure] at hn
+
+/-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
+theorem vk_code_of {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+    {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
+    VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := by
+  refine vk_code.mpr ⟨.code (codesAt_le _ _ _ _ _ hj) hb, ?_⟩
+  cases hp : CT.plain
+  · refine .inr (.code fun ps' b' env' j' hv hv' => ?_)
+    cases hv; cases hv'
+    unfold codesAt at hj
+    split at hj
+    · next hc => simpa [hp] using hc
+    · cases hj
+  · exact .inl rfl
+
+theorem vk_map_iff {K : Id → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
+    {d d' : Value} :
+    VK K C (.map k w) (.MapV A B xs d) (.MapV A' B' xs' d') CT ↔
+      (VEntries K C k w xs xs' ∧ VE K C w d d') ∧
+        (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT w.lk) xs xs' ∧ DF CT w.lk d d') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+theorem vk_data {K : Id → Option Id} {s : Id} {v v' : Value} :
+    VK K C (.data s) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.data s) v v') := by
+  simp only [VK]
+  cases CT.plain <;> simp
+
+/-- A value of a plain kind relates to its lowered value where it does by `VR` and its codes of
+the kinds of the dispatchers are codes that `CT` accepts for them. -/
+theorem vk_of_vr_df {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
+    (h : VR K C v v') (hd : CT.plain = true ∨ DF CT k v v') : VK K C k v v' CT := by
+  cases k <;> simp [LK.plain] at hk
+  case data s => exact vk_data.mpr ⟨h, hd⟩
+  case code g => exact vk_code.mpr ⟨h, hd⟩
+  all_goals exact h
+
+/-- A primitive value relates to itself at every plain kind, whatever the codes. -/
+theorem vk_prim {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v : Value}
+    (hp : IsPrim v = true) : VK K C k v v CT := by
+  refine vk_of_vr_df hk (.prim hp) ?_
+  · cases hp' : CT.plain
+    · right
+      cases k
+      case code g => exact .code fun _ _ _ _ h => by subst h; simp [IsPrim] at hp
+      case data s => exact .dataNo fun _ _ _ _ _ _ h => by subst h; simp [IsPrim] at hp
+      case tuple ks => simp [LK.plain] at hk
+      all_goals exact .other (by simp) (by simp) (by simp)
+    · exact .inl rfl
+
+/-- A value of a plain kind relates to its lowered value as `VR` does, where the codes of each
+dispatcher are among the codes. -/
+theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VR K C v v' := by
+  cases k <;> simp [LK.plain] at hk
+  case data s => exact (vk_data.mp h).1
+  case code g => exact (vk_code.mp h).1
+  all_goals exact h
+
+/-- The codes of a value of a plain kind are codes that `CT` accepts. -/
+theorem df_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) (hp : CT.plain = false)
+    {v v' : Value} (h : VK K C k v v' CT) : DF CT k v v' := by
+  cases k <;> simp [LK.plain] at hk
+  case data s =>
+    rcases (vk_data.mp h).2 with h | h
+    · simp [hp] at h
+    · exact h
+  case code g =>
+    rcases (vk_code.mp h).2 with h | h
+    · simp [hp] at h
+    · exact h
+  all_goals exact .other (by simp) (by simp) (by simp)
 
 theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    ks.all LK.plain = true → VKs K C ks vs vs' → VRs K C vs vs'
+    ks.all LK.plain = true → VKs K C ks vs vs' CT → VRs K C vs vs'
   | [], [], [], _, _ => .nil
   | k :: ks, v :: vs, v' :: vs', hp, h => by
     simp only [List.all_cons, Bool.and_eq_true] at hp
@@ -1143,12 +1370,12 @@ theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
 theorem vk_tuple_inv {K : Id → Option Id} {ks : List LK} {vs : List Value} {t : Value}
-    (h : VK K C (.tuple ks) (.TupleV vs) t) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' := by
+    (h : VK K C (.tuple ks) (.TupleV vs) t CT) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' CT := by
   cases t <;> simp only [VK] at h
   exact ⟨_, rfl, h⟩
 
 theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
-    VKs K C ks vs vs' → vs.length = vs'.length ∧ ks.length = vs.length
+    VKs K C ks vs vs' CT → vs.length = vs'.length ∧ ks.length = vs.length
   | [], [], [], _ => ⟨rfl, rfl⟩
   | _ :: _, _ :: _, _ :: _, h => by
     simp only [VKs] at h
@@ -1158,11 +1385,64 @@ theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Va
     simp [VKs] at h
 
 /-- A value of a kind that is in another relates to its lowered value at both. -/
-theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true) {v v' : Value}
-    (h : VK K C k v v') : VK K C k' v v' := by
+theorem dfs_of_vks {K : Id → Option Id} (hp : CT.plain = false) :
+    ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true → VKs K C ks vs vs' CT →
+      DFs CT ks vs vs'
+  | [], [], [], _, _ => .nil
+  | k :: ks, v :: vs, v' :: vs', hk, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    simp only [VKs] at h
+    exact .cons (df_of_vk hk.1 hp h.1) (dfs_of_vks hp hk.2 h.2)
+  | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h
+  | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
+
+/-- Data constructed from fields of their kinds relates to its lowering at the kind of its
+datatype, where `CT` reads the kinds of the fields of the constructor. -/
+theorem vk_adt_df {K : Id → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks : List LK}
+    {vs vs' : List Value} (hc : K c = some c') (hp : ks.all LK.plain = true)
+    (hfk : CT.plain = false → CT.fk c = some ks) (h : VKs K C ks vs vs' CT) :
+    VK K C (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs') CT := by
+  refine vk_data.mpr ⟨.adt hc (vks_vrs hp h), ?_⟩
+  cases hpl : CT.plain
+  · exact .inr (.data (hfk hpl) (dfs_of_vks hpl hp h))
+  · exact .inl rfl
+
+mutual
+/-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
+theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {k : LK} {v v' : Value}, VK K C k v v' CT → VK K C k v v'
+  | .tuple ks, v, v', h => by
+    cases v <;> cases v' <;> first | exact vks_all h | exact (h : False).elim
+  | .data _, _, _, h => vk_data.mpr ⟨(vk_data.mp h).1, .inl rfl⟩
+  | .code _, _, _, h => vk_code.mpr ⟨(vk_code.mp h).1, .inl rfl⟩
+  | .fn g _, _, _, ⟨j, ps, hv, rest⟩ =>
+    ⟨j, ps, by rw [codesAt_plain rfl]; exact vr_mono (codesAt_le CT g C) hv, rest⟩
+  | .map _ _, v, v', h => by
+    cases v <;> cases v' <;> try exact (h : False).elim
+    simp only [VK] at h ⊢
+    cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
+      first | exact h.1 | exact h
+  | .set _, v, v', h | .mset _, v, v', h => by
+    cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+  | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
+  | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
+  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h => h
+/-- `vk_all` of each value. -/
+theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
+  | [], [], [], h => h
+  | _ :: _, _ :: _, _ :: _, h => ⟨vk_all h.1, vks_all h.2⟩
+  | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h =>
+    (h : False).elim
+end
+
+theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
+    {v v' : Value} (h : VK K C k v v' CT) : VK K C k' v v' CT := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
     | exact h
+    | exact (vk_code.mp h).1
+    | exact (vk_data.mp h).1
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs

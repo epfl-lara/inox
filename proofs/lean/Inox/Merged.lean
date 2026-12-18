@@ -568,7 +568,7 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   sorts : ∀ s, Sim (lookup_sort ss s) (lookup_sort ss' s)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
-  bodies : ∀ f g tps ps b, lookup_fun fs f = .Ok (.FunDef g tps ps b) → fo b = true
+  bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
   interps : ∀ f tps g us ps b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps b) →
     fo b = true
 
@@ -594,10 +594,10 @@ theorem sim_call (hX : Ext fs cs ss is fs' cs' ss')
   dsimp only
   sim_step (hX.funs f)
   rename_i fd hfd
-  obtain ⟨g, tparams, params, body⟩ := fd
+  obtain ⟨g, tparams, params, pts, rt, body⟩ := fd
   dsimp only
   split
-  · exact hpred (by omega) body (hX.bodies f g tparams params body hfd) _ _ _ fun _ => Sim.refl _
+  · exact hpred (by omega) body (hX.bodies f g tparams params pts rt body hfd) _ _ _ fun _ => Sim.refl _
   · exact Sim.refl _
   · exact Sim.refl _
 

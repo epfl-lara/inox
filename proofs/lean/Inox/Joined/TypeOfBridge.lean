@@ -1,0 +1,656 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.LamTREval
+import Inox.Joined.FreeVarsComplete
+
+/-!
+# The type check of `semantics.md` is the proofs' type check
+
+`semantics.md` defines an erased type check of expressions (`type_of`). It is `tcE` over
+contexts and instances written as lists of pairs (`type_of_eq`). Both give types without
+refinements (`tcE_erased`), which they compare exactly: `ebeq` is equality on them.
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics
+
+/-- A context of the semantics as a list of pairs. -/
+def ctxL (ctx : List Param) : List (Id × Ty) := ctx.map fun | .Param x t => (x, t)
+
+/-- Instances of the semantics as tuples. -/
+def instL (gt : List Instance) : List (Id × List Ty × List Ty × Ty) :=
+  gt.map fun | .Instance g tps ts u => (g, tps, ts, u)
+
+@[simp] theorem ctxL_nil : ctxL [] = [] := rfl
+@[simp] theorem ctxL_cons (x : Id) (t : Ty) (ctx : List Param) :
+    ctxL (.Param x t :: ctx) = (x, t) :: ctxL ctx := rfl
+
+theorem ctx_type_eq : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = ibVarTy (ctxL ctx) x
+  | [], _ => rfl
+  | .Param y t :: rest, x => by
+    simp only [ctx_type, ctxL_cons, ibVarTy, ctx_type_eq rest x]
+    split <;> simp_all
+
+theorem ctx_type_lookup : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = (ctxL ctx).lookup x
+  | [], _ => rfl
+  | .Param y t :: rest, x => by
+    simp only [ctx_type, ctxL_cons, List.lookup, ctx_type_lookup rest x]
+    by_cases h : x = y
+    · subst h; simp
+    · have hb : (x == y) = false := by simpa using h
+      simp [h, hb]
+
+theorem ctxL_zip : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs ts) = xs.zip ts
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | x :: xs, t :: ts => by simp [zip_params, ctxL_zip xs ts]
+
+theorem ctxL_append : ∀ (ps qs : List Param), ctxL (append_params ps qs) = ctxL ps ++ ctxL qs
+  | [], _ => rfl
+  | .Param x t :: ps, qs => by simp [append_params, ctxL_append ps qs]
+
+theorem scalar_type_eq (t : Ty) : scalar_type t = scalarTy t := by
+  cases t <;> rfl
+
+theorem ebeq_iff_l {a b : Ty} (ha : erase a = a) : ebeq a b = true ↔ a = b :=
+  ⟨ebeq_sound, fun h => by subst h; rw [← ha]; exact ebeq_erase a⟩
+
+theorem ebeq_iff_r {a b : Ty} (hb : erase b = b) : ebeq a b = true ↔ a = b :=
+  ⟨ebeq_sound, fun h => by subst h; exact (ebeq_iff_l hb).2 rfl⟩
+
+theorem ebeqs_iff_l {as bs : List Ty} (ha : erase_all as = as) : ebeqs as bs = true ↔ as = bs :=
+  ⟨ebeqs_sound, fun h => by subst h; rw [← ha]; exact ebeqs_erase as⟩
+
+theorem ebeqs_iff_r {as bs : List Ty} (hb : erase_all bs = bs) : ebeqs as bs = true ↔ as = bs :=
+  ⟨ebeqs_sound, fun h => by subst h; exact (ebeqs_iff_l hb).2 rfl⟩
+
+theorem erase_sc' {T : Ty} (h : scalarTy T = true) : erase T = T := by
+  cases T <;> first | rfl | cases h
+
+theorem scalar_1_eq (a : Option Ty) : scalar_1 a = sc1 a := by
+  cases a <;> simp [scalar_1, sc1, scalar_type_eq]
+
+theorem scalar_2_eq (a b : Option Ty) : scalar_2 a b = sc2 a b := by
+  rcases a with _ | t <;> rcases b with _ | u <;> simp only [scalar_2, sc2, scalar_type_eq]
+  by_cases ht : scalarTy t = true
+  · by_cases hu : u = t
+    · subst hu; simp [ht, scalar_type_eq, (ebeq_iff_r (erase_sc' ht)).2 rfl]
+    · have : ebeq u t = false := by
+        cases h : ebeq u t
+        · rfl
+        · exact absurd ((ebeq_iff_r (erase_sc' ht)).1 h) hu
+      simp [ht, hu, this, scalar_type_eq]
+  · simp [ht, scalar_type_eq]
+
+theorem is_type_eq {u : Ty} (hu : erase u = u) (a : Option Ty) : is_type u a = isTy u a := by
+  cases a with
+  | none => rfl
+  | some t =>
+    simp only [is_type, isTy]
+    cases h : ebeq t u
+    · simp only [decide_eq_false_iff_not]; exact fun h' => by
+        rw [(ebeq_iff_r hu).2 h'] at h; cases h
+    · simpa using (ebeq_iff_r hu).1 h
+
+theorem is_some_type_eq (a : Option Ty) : is_some_type a = a.isSome := by
+  cases a <;> rfl
+
+theorem is_error_eq (e : Expr) : is_error e = isError e := by
+  cases e <;> rfl
+
+theorem erase_type_eq (a : Option Ty) : erase_type a = a.map erase := by
+  cases a <;> rfl
+
+theorem boolean_of_eq (a : Option Ty) : boolean_of a = a.map fun _ => .BooleanType := by
+  cases a <;> rfl
+
+theorem map_tuple_type_eq (a : Option (List Ty)) : map_tuple_type a = a.map .TupleType := by
+  cases a <;> rfl
+
+theorem all_boolean_eq : ∀ ts : List Ty, all_boolean ts = ts.all fun A => ebeq A .BooleanType
+  | [] => rfl
+  | t :: ts => by
+    simp only [all_boolean, List.all_cons, all_boolean_eq ts]
+    congr 1
+    cases h : ebeq t .BooleanType
+    · simp only [decide_eq_false_iff_not]; exact fun h' => by
+        rw [(ebeq_iff_r rfl).2 h'] at h; cases h
+    · simpa using (ebeq_iff_r rfl).1 h
+
+theorem all_same_type_eq {t : Ty} (ht : erase t = t) :
+    ∀ ts : List Ty, all_same_type t ts = ts.all fun A => ebeq A t
+  | [] => rfl
+  | u :: ts => by
+    simp only [all_same_type, List.all_cons, all_same_type_eq ht ts]
+    congr 1
+    cases h : ebeq u t
+    · simp only [decide_eq_false_iff_not]; exact fun h' => by
+        rw [(ebeq_iff_r ht).2 h'] at h; cases h
+    · simpa using (ebeq_iff_r ht).1 h
+
+theorem type_at_eq : ∀ (ts : List Ty) (i : Int), 1 ≤ i → type_at ts i = ts[(i - 1).toNat]?
+  | [], _, _ => rfl
+  | t :: ts, i, hi => by
+    unfold type_at
+    by_cases h1 : i = 1
+    · subst h1; simp
+    · simp only [h1, dite_false]
+      rw [type_at_eq ts (i - 1) (by omega)]
+      have : (i - 1).toNat = (i - 1 - 1).toNat + 1 := by omega
+      rw [this, List.getElem?_cons_succ]
+
+theorem ctor_sort_eq (cs : List Constructor) (c : Id) : ctor_sort cs c = ctorSortP cs c := rfl
+
+theorem sort_has_equality_eq (ss : List ADTSort) (s : Id) : sort_has_equality ss s = sortEq ss s := by
+  unfold sort_has_equality sortEq
+  rcases lookup_sort ss s with ⟨⟨_, _, _, _ | _⟩⟩ | _ | _ <;> rfl
+
+/-- The type of a selector is without refinements. -/
+theorem selTy_erased {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {sel : Id}
+    {T : Ty} (h : selTy cs ss s tps sel = some T) : erase T = T := by
+  unfold selTy at h
+  split at h
+  · rename_i tparams _ _ _
+    dsimp only at h
+    have key : ∀ U ∈ cs.filterMap (fun k => match k with
+        | .Constructor _ s' fs => if s' == s then
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
+          else none), erase U = U := by
+      intro U hU
+      obtain ⟨k, -, hk⟩ := List.mem_filterMap.mp hU
+      cases k
+      dsimp only at hk
+      split at hk
+      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hk; exact erase_erase _
+      · cases hk
+    revert key h
+    generalize cs.filterMap _ = Ts
+    intro h key
+    split at h
+    · split at h
+      · cases h; exact key _ (.head _)
+      · cases h
+    · cases h
+  · cases h
+
+theorem find_instance_eq (g : Id) (tps : List Ty) : ∀ gt : List Instance,
+    (find_instance gt g tps).map (fun | .Instance _ _ ts u => (ts, u)) = findInst (instL gt) g tps
+  | [] => rfl
+  | .Instance h us ts u :: gt => by
+    have ih := find_instance_eq g tps gt
+    unfold findInst at ih ⊢
+    simp only [find_instance, instL, List.map_cons, List.find?_cons] at ih ⊢
+    by_cases hc : h = g ∧ erase_all us = tps
+    · obtain ⟨rfl, rfl⟩ := hc
+      simp [ebeqs_erase]
+    · rw [dif_neg hc]
+      have : (h == g && ebeqs (erase_all us) tps) = false := by
+        cases hb : (h == g && ebeqs (erase_all us) tps)
+        · rfl
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hb
+          exact absurd ⟨hb.1, (ebeqs_iff_l (erase_all_erase_all us)).1 hb.2⟩ hc
+      simp only [this]
+      exact ih
+
+open Classical in
+theorem invariant_ok_eq (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) :
+    invariant_ok ss gt s tps = invOk ss (instL gt) s tps := by
+  unfold invariant_ok invOk
+  generalize lookup_sort ss s = r
+  rcases r with ⟨⟨_, _, inv, _⟩⟩ | _ | _
+  · cases inv with
+    | none => rfl
+    | some f =>
+      dsimp only
+      rw [← find_instance_eq]
+      cases find_instance gt f tps with
+      | none => rfl
+      | some i =>
+        cases i with
+        | Instance _ _ ts r =>
+          simp only [Option.map_some, tysSame]
+          congr 1
+          · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeq_iff_l (erase_erase r)).2 (of_decide_eq_true h),
+              fun h => decide_eq_true ((ebeq_iff_l (erase_erase r)).1 h)⟩
+          · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeqs_iff_l (erase_all_erase_all ts)).2 (of_decide_eq_true h),
+              fun h => decide_eq_true ((ebeqs_iff_l (erase_all_erase_all ts)).1 h)⟩
+  all_goals rfl
+
+theorem ids_fit_iff : ∀ (xs : List Id) (ts : List Ty), ids_fit xs ts = decide (xs.length ≤ ts.length)
+  | [], _ => by simp [ids_fit]
+  | _ :: _, [] => by simp [ids_fit]
+  | _ :: xs, _ :: ts => by simp [ids_fit, ids_fit_iff xs ts]
+
+theorem sort_arity_fits_eq (ss : List ADTSort) (s : Id) (tps : List Ty) :
+    sort_arity_fits ss s tps = sortArity ss s tps := by
+  unfold sort_arity_fits sortArity
+  generalize lookup_sort ss s = r
+  rcases r with ⟨⟨_, _, _, _⟩⟩ | _ | _
+  · exact ids_fit_iff _ _
+  all_goals rfl
+
+mutual
+theorem eq_type_eq (ss : List ADTSort) (es vs : List Id) : ∀ t : Ty, eq_type ss es vs t = eqTy ss es vs t
+  | .TypeParameter x => by
+    simp only [eq_type, eqTy]
+    exact Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
+      fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
+  | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es vs ts]
+  | .SetType u => by simp only [eq_type, eqTy, eq_type_eq ss es vs u]
+  | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es vs u]
+  | .MapType u w => by simp only [eq_type, eqTy, eq_type_eq ss es vs u, eq_type_eq ss es vs w]
+  | .ADTType s tps => by
+    have hm : mem_id s es = decide (s ∈ es) :=
+      Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
+        fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
+    simp only [eq_type, eqTy, eq_types_eq ss es vs tps, sort_has_equality_eq, sort_arity_fits_eq, hm]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .RefinementType _ _ _ | .PropType
+  | .PiType _ _ | .SigmaType _ _ | .FunctionType _ _ => by simp only [eq_type, eqTy]
+
+theorem eq_types_eq (ss : List ADTSort) (es vs : List Id) :
+    ∀ ts : List Ty, eq_types ss es vs ts = eqTys ss es vs ts
+  | [] => rfl
+  | t :: ts => by simp only [eq_types, eqTys, eq_type_eq ss es vs t, eq_types_eq ss es vs ts]
+end
+
+theorem eqTys_all (ss : List ADTSort) (es vs : List Id) :
+    ∀ ts : List Ty, eqTys ss es vs ts = ts.all (eqTy ss es vs)
+  | [] => rfl
+  | t :: ts => by simp only [eqTys, List.all_cons, eqTys_all ss es vs ts]
+
+theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id)
+    (tparams : List Id) : ctors_fields_eq cs ss es s tparams = cs.all fun
+      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es tparams) := by
+  induction cs with
+  | nil => rfl
+  | cons k cs ih =>
+    cases k
+    simp only [ctors_fields_eq, all_eq_types, eq_types_eq, eqTys_all, List.all_cons, ih, bne]
+    congr 2
+
+theorem sort_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) :
+    sort_fields_eq cs ss es s = sortFieldsEq cs ss es s := by
+  unfold sort_fields_eq sortFieldsEq
+  generalize lookup_sort ss s = r
+  rcases r with ⟨⟨_, _, _, _⟩⟩ | _ | _
+  · exact ctors_fields_eq_eq _ _ _ _ _
+  all_goals rfl
+
+theorem filter_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
+    ∀ xs : List Id, filter_fields_eq cs ss es xs = xs.filter (sortFieldsEq cs ss es)
+  | [] => rfl
+  | x :: xs => by
+    simp only [filter_fields_eq, List.filter_cons, sort_fields_eq_eq, filter_fields_eq_eq cs ss es xs]
+    split <;> simp_all
+
+theorem all_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
+    ∀ xs : List Id, all_fields_eq cs ss es xs = xs.all (sortFieldsEq cs ss es)
+  | [] => rfl
+  | x :: xs => by
+    simp only [all_fields_eq, List.all_cons, sort_fields_eq_eq, all_fields_eq_eq cs ss es xs]
+
+theorem eq_sorts_iter_eq (cs : List Constructor) (ss : List ADTSort) :
+    ∀ (n : Nat) (es : List Id), eq_sorts_iter cs ss n es = eqSortsIter cs ss n es
+  | 0, es => by rw [eq_sorts_iter]; simp [eqSortsIter]
+  | n + 1, es => by
+    rw [eq_sorts_iter]
+    simp only [show ¬((n + 1 : Nat) : Int) ≤ 0 by omega, dite_false, eqSortsIter]
+    rw [show ((n + 1 : Nat) : Int) - 1 = (n : Int) by omega, eq_sorts_iter_eq cs ss n,
+      filter_fields_eq_eq]
+
+theorem sort_ids_eq : ∀ ss : List ADTSort, sort_ids ss = ss.map fun | .Sort s _ _ _ => s
+  | [] => rfl
+  | .Sort s _ _ _ :: ss => by simp only [sort_ids, List.map_cons, sort_ids_eq ss]
+
+theorem sort_count_eq : ∀ ss : List ADTSort, sort_count ss = (ss.length : Int)
+  | [] => rfl
+  | _ :: ss => by simp only [sort_count, List.length_cons, sort_count_eq ss]; omega
+
+theorem eq_sorts_eq (cs : List Constructor) (ss : List ADTSort) : eq_sorts cs ss = eqSorts cs ss := by
+  unfold eq_sorts eqSorts
+  rw [sort_count_eq, show (ss.length : Int) + 1 = ((ss.length + 1 : Nat) : Int) by omega,
+    eq_sorts_iter_eq, sort_ids_eq]
+  simp only [all_fields_eq_eq, dite_eq_ite]
+
+open Classical in
+theorem ctx_vars_eq (ctx : List Param) (e : Expr) : ctx_vars ctx e = ctxVars (ctxL ctx) e := by
+  unfold ctx_vars ctxVars
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro h
+    rw [List.all_eq_true]
+    intro z hz
+    have h1 := of_decide_eq_true h z
+    simp only [fvE_complete e hz, Bool.not_true, Bool.false_or, is_some_type_eq, ctx_type_eq] at h1
+    exact h1
+  · intro h
+    apply decide_eq_true
+    intro z
+    cases hf : occurs_free z e
+    · rfl
+    · have := List.all_eq_true.mp h z (fvE_sound e hf)
+      simp only [Bool.not_true, Bool.false_or, is_some_type_eq, ctx_type_eq]
+      exact this
+
+open Classical in
+theorem eq_vars_eq (cs : List Constructor) (ss : List ADTSort) (ctx : List Param) (e : Expr) :
+    eq_vars cs ss ctx e = eqVars cs ss (ctxL ctx) e := by
+  unfold eq_vars eqVars
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro h
+    rw [List.all_eq_true]
+    intro z hz
+    have h1 := of_decide_eq_true h z
+    simp only [fvE_complete e hz, Bool.not_true, Bool.false_or, ctx_type_eq] at h1
+    cases hT : ibVarTy (ctxL ctx) z <;> simp_all [eq_type_eq, eq_sorts_eq]
+  · intro h
+    apply decide_eq_true
+    intro z
+    cases hf : occurs_free z e
+    · rfl
+    · have := List.all_eq_true.mp h z (fvE_sound e hf)
+      simp only [Bool.not_true, Bool.false_or, ctx_type_eq]
+      cases hT : ibVarTy (ctxL ctx) z <;> simp_all [eq_type_eq, eq_sorts_eq]
+
+theorem tsubsts_append (σ : Id → Option Ty) : ∀ a b : List Ty,
+    Inox.Local.tsubsts σ (append_types a b) = append_types (Inox.Local.tsubsts σ a) (Inox.Local.tsubsts σ b)
+  | [], _ => rfl
+  | t :: a, b => by simp only [append_types, Inox.Local.tsubsts, tsubsts_append σ a b]
+
+mutual
+theorem subst_type_eq (s : List Param) :
+    ∀ t : Ty, subst_type s t = esubst (fun x => (ctxL s).lookup x) t
+  | .TypeParameter x => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, ctx_type_lookup]; rfl
+  | .TupleType ts => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts]
+  | .SetType u => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u]
+  | .BagType u => by simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u]
+  | .MapType u w => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_type_eq s u, subst_type_eq s w]
+  | .FunctionType ts u => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts, subst_type_eq s u]
+  | .ADTType srt ts => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_types_eq s ts]
+  | .RefinementType _ u _ => by simp only [subst_type, esubst, erase, subst_type_eq s u]
+  | .PiType ps u => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_params_eq s ps, subst_type_eq s u]
+  | .SigmaType ps u => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst, subst_params_eq s ps, subst_type_eq s u,
+      tsubsts_append, Inox.Local.tsubsts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
+    simp only [subst_type, esubst, erase, Inox.Local.tsubst]
+
+theorem subst_types_eq (s : List Param) :
+    ∀ ts : List Ty, subst_types s ts = Inox.Local.tsubsts (fun x => (ctxL s).lookup x) (erase_all ts)
+  | [] => rfl
+  | t :: ts => by
+    simp only [subst_types, erase_all, Inox.Local.tsubsts, subst_type_eq s t, subst_types_eq s ts, esubst]
+
+theorem subst_params_eq (s : List Param) :
+    ∀ ps : List Param, subst_params s ps = Inox.Local.tsubsts (fun x => (ctxL s).lookup x) (erase_params ps)
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [subst_params, erase_params, Inox.Local.tsubsts, subst_type_eq s t, subst_params_eq s ps, esubst]
+end
+
+theorem tsubsts_map (σ : Id → Option Ty) :
+    ∀ ts : List Ty, Inox.Local.tsubsts σ ts = ts.map (Inox.Local.tsubst σ)
+  | [] => rfl
+  | t :: ts => by simp [Inox.Local.tsubsts, tsubsts_map σ ts]
+
+theorem tsubsts_erase_all (σ : Id → Option Ty) :
+    ∀ ts : List Ty, Inox.Local.tsubsts σ (erase_all ts) = ts.map (esubst σ)
+  | [] => rfl
+  | t :: ts => by simp [erase_all, Inox.Local.tsubsts, esubst, tsubsts_erase_all σ ts]
+
+theorem subst_types_map (s : List Param) (ts : List Ty) :
+    subst_types s ts = ts.map (esubst fun x => (ctxL s).lookup x) := by
+  rw [subst_types_eq, tsubsts_erase_all]
+
+theorem field_types_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
+    (c : Id) : field_types cs ss s tps c = ctorTys cs ss s tps c := by
+  unfold field_types ctorTys
+  generalize lookup_ctor cs c = rc
+  generalize lookup_sort ss s = rs
+  rcases rc with ⟨⟨_, s2, fields⟩⟩ | _ | _ <;> rcases rs with ⟨⟨_, tparams, _, _⟩⟩ | _ | _ <;>
+    simp [subst_types_map, ctxL_zip]
+
+theorem field_type_eq (sel : Id) : ∀ fs : List Param, field_type sel fs = pTyOf sel fs
+  | [] => rfl
+  | .Param f t :: fs => by
+    simp only [field_type, pTyOf, field_type_eq sel fs, dite_eq_ite]
+
+theorem selector_types_eq (s : Id) (sub : List Param) (sel : Id) : ∀ cs : List Constructor,
+    selector_types cs s sub sel = cs.filterMap (fun k => match k with
+      | .Constructor _ s' fs => if s' == s then
+        (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (ctxL sub).lookup x) T0))
+        else none)
+  | [] => rfl
+  | .Constructor c s2 fs :: cs => by
+    simp only [selector_types, List.filterMap_cons, field_type_eq, beq_iff_eq,
+      selector_types_eq s sub sel cs, subst_type_eq]
+    by_cases h : s2 = s
+    · simp only [h, dite_true, beq_self_eq_true, ite_true]
+      cases pTyOf sel fs <;> rfl
+    · simp only [h, dite_false, if_false]
+
+theorem selector_type_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
+    (sel : Id) : selector_type cs ss s tps sel = selTy cs ss s tps sel := by
+  unfold selector_type selTy
+  generalize lookup_sort ss s = r
+  rcases r with ⟨⟨_, tparams, _, _⟩⟩ | _ | _
+  · dsimp only
+    rw [selector_types_eq, ctxL_zip]
+    have key : ∀ U ∈ cs.filterMap (fun k => match k with
+        | .Constructor _ s' fs => if s' == s then
+          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
+          else none), erase U = U := by
+      intro U hU
+      obtain ⟨k, -, hk⟩ := List.mem_filterMap.mp hU
+      cases k
+      dsimp only at hk
+      split at hk
+      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hk; exact erase_erase _
+      · cases hk
+    revert key
+    generalize cs.filterMap _ = Ts
+    intro key
+    cases Ts with
+    | nil => rfl
+    | cons T rest =>
+      dsimp only
+      rw [all_same_type_eq (key T (.head _))]
+      rfl
+  all_goals rfl
+
+theorem tcL_mem' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {Γ : List (Id × Ty)} : ∀ {es : List Expr} {As : List Ty},
+    tcL cs ss GT σ Γ es = some As → ∀ A ∈ As, ∃ a ∈ es, tcE cs ss GT σ Γ a = some A
+  | [], As, h, A, hA => by simp only [tcL, Option.some.injEq] at h; subst h; cases hA
+  | e :: es, As, h, A, hA => by
+    simp only [tcL] at h
+    split at h
+    · rename_i T Ts hT hTs
+      cases h
+      rcases List.mem_cons.mp hA with rfl | hA
+      · exact ⟨e, .head _, hT⟩
+      · obtain ⟨a, ha, ha'⟩ := tcL_mem' hTs A hA
+        exact ⟨a, .tail _ ha, ha'⟩
+    · cases h
+
+theorem erase_all_of_forall : ∀ {Ts : List Ty}, (∀ T ∈ Ts, erase T = T) → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    rw [erase_all_cons, h T (.head _), erase_all_of_forall fun U hU => h U (.tail _ hU)]
+
+theorem forall_of_erase_all : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ T ∈ Ts, erase T = T
+  | [], _, _, hT => by cases hT
+  | U :: Ts, h, T, hT => by
+    rw [erase_all_cons, List.cons.injEq] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact forall_of_erase_all h.2 T hT
+
+/-- The types that `tcE` gives are erased. -/
+theorem tcE_erased {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T,
+    tcE cs ss GT σ Γ e = some T → erase T = T := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs Γ T hok
+    have IHL : ∀ es : List Expr, sizeOf es < s → ∀ As, tcL cs ss GT σ Γ es = some As →
+        erase_all As = As := fun es hes As hAs => erase_all_of_forall fun A hA => by
+      obtain ⟨a, ha, ha'⟩ := tcL_mem' hAs A hA
+      exact ih a (by have := List.sizeOf_lt_of_mem ha; omega) Γ A ha'
+    have ih' : ∀ {a Γ' X}, tcE cs ss GT σ Γ' a = some X → sizeOf a < s → erase X = X :=
+      fun h ha => ih _ ha _ _ h
+    cases e <;> simp at hs <;> simp only [tcE] at hok
+    all_goals (repeat' split at hok)
+    all_goals first
+      | (cases hok; done)
+      | (exact ih' hok (by omega))
+      | (exact selTy_erased hok)
+      | (cases hok; rfl)
+      | (exact erase_sc (sc2_inv hok).2.2)
+      | (exact erase_sc (sc1_inv hok).2)
+      | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hok; rfl)
+      | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hok; exact erase_erase _)
+      | (cases hok; exact erase_erase _)
+      | (cases hok; simp only [erase, erase_all_erase_all]; done)
+      | (cases hok; simp only [erase, erase_erase]; done)
+      | (cases hok; exact ih' (by assumption) (by omega))
+      | (cases hok; have h := ih' (X := Ty.FunctionType _ _) (by assumption) (by omega)
+         simp only [erase, Ty.FunctionType.injEq] at h; exact h.2)
+      | (cases hok; have h := ih' (X := Ty.MapType _ _) (by assumption) (by omega)
+         simp only [erase, Ty.MapType.injEq] at h; exact h.2)
+      | (have h := ih' (X := Ty.TupleType _) (by assumption) (by omega)
+         simp only [erase, Ty.TupleType.injEq] at h
+         exact forall_of_erase_all h _ (List.mem_of_getElem? hok))
+      | (obtain ⟨As, hAs, rfl⟩ := Option.map_eq_some_iff.mp hok
+         simp only [erase]; rw [IHL _ (by omega) _ hAs])
+      | (obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+         simp only [erase, erase_all_erase_all]; rw [ih' hU (by omega)])
+
+theorem tcE_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : tcE cs ss GT σ Γ e = some T) : erase T = T :=
+  tcE_erased _ e (Nat.lt_succ_self _) Γ T h
+
+theorem tcL_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {Γ : List (Id × Ty)} {es : List Expr} {As : List Ty}
+    (h : tcL cs ss GT σ Γ es = some As) : erase_all As = As :=
+  erase_all_of_forall fun A hA => by
+    obtain ⟨a, _, ha⟩ := tcL_mem' h A hA
+    exact tcE_erased' ha
+
+open Classical in
+theorem ebeq_eq_l {a b : Ty} (ha : erase a = a) : ebeq a b = decide (a = b) :=
+  Bool.eq_iff_iff.mpr ((ebeq_iff_l ha).trans decide_eq_true_iff.symm)
+
+open Classical in
+theorem ebeq_eq_r {a b : Ty} (hb : erase b = b) : ebeq a b = decide (a = b) :=
+  Bool.eq_iff_iff.mpr ((ebeq_iff_r hb).trans decide_eq_true_iff.symm)
+
+open Classical in
+theorem ebeqs_eq_l {a b : List Ty} (ha : erase_all a = a) : ebeqs a b = decide (a = b) :=
+  Bool.eq_iff_iff.mpr ((ebeqs_iff_l ha).trans decide_eq_true_iff.symm)
+
+open Classical in
+theorem ebeqs_eq_r {a b : List Ty} (hb : erase_all b = b) : ebeqs a b = decide (a = b) :=
+  Bool.eq_iff_iff.mpr ((ebeqs_iff_r hb).trans decide_eq_true_iff.symm)
+
+theorem type_at_eq' (ts : List Ty) (i : Int) (h : 1 ≤ i) : type_at ts i = ts[i.toNat - 1]? := by
+  rw [type_at_eq ts i h, show (i - 1).toNat = i.toNat - 1 by omega]
+
+open Lean Elab Tactic Meta in
+/-- Adds that the types of the hypotheses `tcE … = some T` and `tcL … = some As` are erased. -/
+elab "add_erased" : tactic => withMainContext do
+  for h in (← getLCtx) do
+    if h.isImplementationDetail then continue
+    let ty ← instantiateMVars h.type
+    if let some (_, lhs, _) := ty.eq? then
+      let nm := if lhs.isAppOf ``tcE then some ``tcE_erased'
+        else if lhs.isAppOf ``tcL then some ``tcL_erased' else none
+      if let some nm := nm then
+        try
+          let pf ← mkAppM nm #[mkFVar h.fvarId]
+          let pty ← inferType pf
+          liftMetaTactic fun g => do
+            let g ← g.assert `herased pty pf
+            let (_, g) ← g.intro1P
+            return [g]
+        catch _ => pure ()
+
+set_option maxHeartbeats 2000000 in
+open Classical in
+/-- The type check of `semantics.md` is `tcE`, over the contexts and instances as lists of pairs. -/
+theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is : List Interpretation)
+    (eqs : FunctionEquality) (x : FunctionTypes) (gt : List Instance) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ sub ctx,
+    type_of (.Program fs cs ss is eqs x) gt sub ctx e = tcE cs ss (instL gt) (ctxL sub) (ctxL ctx) e := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs sub ctx
+    have IHL : ∀ es : List Expr, sizeOf es < s → ∀ ctx,
+        type_of_list (.Program fs cs ss is eqs x) gt sub ctx es =
+          tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) es := by
+      intro es
+      induction es with
+      | nil => intro _ _; simp [type_of_list, tcL]
+      | cons a es ihl =>
+        intro hes ctx
+        simp only [List.cons.sizeOf_spec] at hes
+        simp only [type_of_list, tcL, ih a (by omega), ihl (by omega)]
+        cases tcE cs ss (instL gt) (ctxL sub) (ctxL ctx) a <;> cases tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) es <;> rfl
+    have IHP : ∀ es : List ExprPair, sizeOf es < s → ∀ k v, erase k = k → erase v = v →
+        type_of_pairs (.Program fs cs ss is eqs x) gt sub ctx k v es =
+          tcP cs ss (instL gt) (ctxL sub) (ctxL ctx) k v es := by
+      intro es
+      induction es with
+      | nil => intro _ _ _ _ _; simp [type_of_pairs, tcP]
+      | cons p es ihp =>
+        intro hes k v hk hv
+        obtain ⟨a, b⟩ := p
+        simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hes
+        simp only [type_of_pairs, tcP, ih a (by omega), ih b (by omega), ihp (by omega) k v hk hv,
+          is_type_eq hk, is_type_eq hv]
+        rfl
+    cases e <;> simp at hs <;> unfold type_of <;> simp (disch := first | omega | rfl | simp only [erase_erase]) only [tcE, ih, IHL, IHP,
+      ctxL_cons, ctxL_append, ctxL_zip, ctx_type_eq, erase_type_eq, scalar_1_eq, scalar_2_eq,
+      boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
+      selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
+      eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
+      ← find_instance_eq, set_op_type, bag_op_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
+      is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
+    all_goals clear ih IHL
+    case succ.FiniteMap ps d kt vt =>
+      clear IHP
+      rcases hd : tcE cs ss (instL gt) (ctxL sub) (ctxL ctx) d with _ | V'
+      · rfl
+      · simp [ebeq_eq_l (tcE_erased' hd)]
+    case succ.ADT c tps args =>
+      clear IHP
+      rcases hc : ctorSortP cs c with _ | s0
+      · rfl
+      · dsimp only
+        rcases hF : ctorTys cs ss s0 (erase_all (List.map (esubst fun x => List.lookup x (ctxL sub)) tps)) c with _ | Fs
+        · cases tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) args <;> rfl
+        · rcases hA : tcL cs ss (instL gt) (ctxL sub) (ctxL ctx) args with _ | As
+          · rfl
+          · simp [tysSame, ebeqs_eq_l (tcL_erased' hA)]
+    all_goals (repeat' split) <;> (try simp_all)
+    all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) rfl] at *)
+    all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) (erase_erase _)] at *)
+    all_goals clear IHP
+    all_goals add_erased
+    all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, ebeqs_eq_r, erase, erase_erase, erase_all_erase_all, tysSame, all_same_type_eq, type_at_eq', subst_type_eq, invariant_ok_eq, sort_has_equality_eq, eq_types_eq,
+      eq_sorts_eq, subst_types_map, field_types_eq])
+    all_goals grind
+
+end Inox.Joined

@@ -1,0 +1,175 @@
+import Inox.Joined.GTMonoSpec
+import Inox.Joined.Admissible
+
+/-!
+# Combining lists of instances
+
+Two lists of instances that `instances-ok` accepts, of functions of the program, can be
+concatenated: an instance of the first list that shadows one of the second has the same types up
+to erasure (`instAgree_shadow`), as both are the declared types of the function at type arguments
+with one erasure. So values admissible each under their own instances are admissible under one list
+(`combine_checks`).
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics
+
+/-- The functions of a program. -/
+def instFuns : Program → List FunDef
+  | .Program fs _ _ _ _ _ => fs
+
+/-- The instances of `gt` are of functions of the program. -/
+def FunsOk (P : Program) (gt : List Instance) : Prop :=
+  ∀ g tps ts u, Instance.Instance g tps ts u ∈ gt → ∃ fd, lookup_fun (instFuns P) g = .Ok fd
+
+theorem funsOk_append {P : Program} {gt1 gt2 : List Instance} (f1 : FunsOk P gt1)
+    (f2 : FunsOk P gt2) : FunsOk P (gt1 ++ gt2) := fun g tps ts u h =>
+  (List.mem_append.mp h).elim (f1 g tps ts u) (f2 g tps ts u)
+
+/-- The erasure of a type with its type parameters substituted depends only on the erasure of
+the type arguments. -/
+theorem erase_subst_type_zip (xs : List Id) {us us' : List Ty} (h : erase_all us = erase_all us')
+    (t : Ty) : erase (subst_type (zip_params xs us) t) = erase (subst_type (zip_params xs us') t) := by
+  rw [subst_type_eq, subst_type_eq, ctxL_zip, ctxL_zip]
+  unfold esubst
+  rw [erase_tsubst_zip xs us, erase_tsubst_zip xs us', h]
+
+theorem erase_all_subst_types_zip (xs : List Id) {us us' : List Ty}
+    (h : erase_all us = erase_all us') : ∀ ts : List Ty,
+    erase_all (subst_types (zip_params xs us) ts) = erase_all (subst_types (zip_params xs us') ts)
+  | [] => rfl
+  | t :: ts => by
+    simp only [subst_types, erase_all, erase_subst_type_zip xs h t, erase_all_subst_types_zip xs h ts]
+
+theorem findInst_some {GT : List (Id × List Ty × List Ty × Ty)} {g : Id} {tps Ts : List Ty} {U : Ty}
+    (h : findInst GT g tps = some (Ts, U)) :
+    ∃ q ∈ GT, q.1 = g ∧ erase_all q.2.1 = tps ∧ q.2.2 = (Ts, U) := by
+  unfold findInst at h
+  obtain ⟨q, hq, he⟩ := Option.map_eq_some_iff.mp h
+  have hp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  exact ⟨q, List.mem_of_find?_eq_some hq, hp.1, ebeqs_sound hp.2, he⟩
+
+/-- The declared types of an instance that `instances-ok` accepts. -/
+theorem inst_types {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqs : FunctionEquality} {x : FunctionTypes} {gt : List Instance}
+    {g : Id} {tps ts : List Ty} {u : Ty}
+    (h : instances_ok (.Program fs cs ss is eqs x) gt [.Instance g tps ts u] = true)
+    {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hl : lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body)) :
+    erase_all ts = erase_all (subst_types (zip_params tparams tps) pts) ∧
+      erase u = erase (subst_type (zip_params tparams tps) r) := by
+  simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.1.2
+
+/-- An instance of `gt1` that shadows one of `gt2` has the same types up to erasure. -/
+theorem instAgree_shadow {P : Program} {gt1 gt2 : List Instance}
+    (h1 : instances_ok P gt1 gt1 = true) (h2 : instances_ok P gt2 gt2 = true) (f1 : FunsOk P gt1) :
+    InstAgree (instL gt2) (instL (gt1 ++ gt2)) := by
+  intro g tps Ts U h
+  rw [instL_append]
+  obtain ⟨⟨g2, us, Ts2, U2⟩, hq, hg, hus, hTU⟩ := findInst_some h
+  simp only at hg hus hTU
+  cases hTU; subst hg
+  unfold findInst at h ⊢
+  rw [List.find?_append]
+  cases hf : (instL gt1).find? (fun q => q.1 == g2 && ebeqs (erase_all q.2.1) tps) with
+  | none => simp only [Option.none_or]; exact ⟨Ts, U, h, rfl, rfl⟩
+  | some q' =>
+    obtain ⟨g1, us1, Ts1, U1⟩ := q'
+    have hp := List.find?_some hf
+    simp only [Bool.and_eq_true, beq_iff_eq] at hp
+    obtain ⟨rfl, hus1⟩ := hp
+    replace hus1 := ebeqs_sound hus1
+    have hm1 := List.mem_of_find?_eq_some hf
+    refine ⟨Ts1, U1, by simp, ?_⟩
+    obtain ⟨i1, hi1, he1⟩ := List.mem_map.mp hm1
+    obtain ⟨i2, hi2, he2⟩ := List.mem_map.mp hq
+    obtain ⟨a1, b1, c1, d1⟩ := i1
+    obtain ⟨a2, b2, c2, d2⟩ := i2
+    simp only [Prod.mk.injEq] at he1 he2
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := he1
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := he2
+    obtain ⟨fd, hl⟩ := f1 _ _ _ _ hi1
+    cases P with
+    | Program fs cs ss is eqs x =>
+    obtain ⟨nm, tparams, ids, pts, r, body⟩ := fd
+    simp only [instFuns] at hl
+    obtain ⟨e1, e2⟩ := inst_types (instances_ok_mem h1 _ hi1) hl
+    obtain ⟨e3, e4⟩ := inst_types (instances_ok_mem h2 _ hi2) hl
+    have hu := hus1.trans hus.symm
+    rw [e1, e3, e2, e4, erase_all_subst_types_zip tparams hu, erase_subst_type_zip tparams hu]
+    exact ⟨rfl, rfl⟩
+
+theorem instances_ok_append_l {P : Program} {gt : List Instance} : ∀ l1 l2 : List Instance,
+    instances_ok P gt (l1 ++ l2) = (instances_ok P gt l1 && instances_ok P gt l2)
+  | [], _ => by simp [instances_ok]
+  | .Instance g tps ts u :: l1, l2 => by
+    simp only [List.cons_append, instances_ok, instances_ok_append_l l1 l2, Bool.and_assoc]
+
+/-- `instances-ok` accepts the same instances with instances that agree with those of `gt`. -/
+theorem instances_ok_mono {P : Program} {gt gt' : List Instance}
+    (hA : InstAgree (instL gt) (instL gt')) : ∀ l : List Instance,
+    instances_ok P gt l = true → instances_ok P gt' l = true
+  | [], _ => rfl
+  | .Instance g tps ts u :: rest, h => by
+    cases P with
+    | Program fs cs ss is eqs x =>
+    simp only [instances_ok, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, instances_ok_mono hA rest h.2⟩
+    have h1 := h.1
+    rcases hl : lookup_fun fs g with ⟨⟨nm, tparams, ids, pts, r, body⟩⟩ | _ | _ <;>
+      simp only [hl, Bool.and_eq_true, Bool.false_eq_true] at h1 ⊢
+    refine ⟨h1.1, ?_⟩
+    have h12 := h1.2
+    cases ht : type_of (.Program fs cs ss is eqs x) gt (zip_params tparams tps) (zip_params ids ts)
+        body with
+    | none => simp [ht, is_type] at h12
+    | some T => rw [type_of_mono hA ht]; rw [ht] at h12; exact h12
+
+/-- Two lists of instances that `instances-ok` accepts, of functions of the program, are accepted
+together. -/
+theorem instances_ok_append {P : Program} {gt1 gt2 : List Instance}
+    (h1 : instances_ok P gt1 gt1 = true) (h2 : instances_ok P gt2 gt2 = true) (f1 : FunsOk P gt1) :
+    instances_ok P (gt1 ++ gt2) (gt1 ++ gt2) = true := by
+  rw [instances_ok_append_l, Bool.and_eq_true]
+  exact ⟨instances_ok_mono (by rw [instL_append]; exact instAgree_append _ _) gt1 h1,
+    instances_ok_mono (instAgree_shadow h1 h2 f1) gt2 h2⟩
+
+/-- Values that are each checked under instances that `instances-ok` accepts, of functions of the
+program, are checked together under one such list. -/
+theorem combine_checks {O : Oracle} {P : Program} : ∀ ps : List (Ty × Value),
+    (∀ p ∈ ps, ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
+      value_checks O P gt (erase p.1) p.2 = true) →
+    ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
+      ∀ p ∈ ps, value_checks O P gt (erase p.1) p.2 = true
+  | [], _ => ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, fun _ h => by simp at h⟩
+  | p :: ps, h => by
+    obtain ⟨gt1, h1, f1, c1⟩ := h p (.head _)
+    obtain ⟨gt2, h2, f2, c2⟩ := combine_checks ps fun q hq => h q (.tail _ hq)
+    refine ⟨gt1 ++ gt2, instances_ok_append h1 h2 f1, funsOk_append f1 f2, fun q hq => ?_⟩
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact value_checks_mono (by rw [instL_append]; exact instAgree_append _ _) _ _
+        (Nat.lt_succ_self _) _ c1
+    · exact value_checks_mono (instAgree_shadow h1 h2 f1) _ _ (Nat.lt_succ_self _) _ (c2 q hq)
+
+/-- The type that `value-type` gives a closure has no refinements nor dependent types. -/
+theorem value_type_closure_erased {O : Oracle} {P : Program} {gt : List Instance}
+    {ps : List Param} {b : Expr} {env : Env} {t : Ty}
+    (h : value_type O P gt (.ClosureV ps b env) = some t) : erase t = t := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [value_type] at h
+  split at h
+  · rename_i ctx hctx
+    split at h
+    · rename_i u hu
+      cases h
+      cases P with
+      | Program fs cs ss is eqs x =>
+      rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _)] at hu
+      simp only [erase, erase_all_erase_all, tcE_erased' hu]
+    · cases h
+  · cases h
+
+end Inox.Joined

@@ -142,7 +142,7 @@ def outOf (funs : Id → Option Fn) (env : List (Id × (Int × Int))) (e : Expr)
 is an assumption. -/
 def inFun (fs : List FunDef) (f : Id) : Option Fn :=
   match lookup_fun fs f with
-  | .Ok (.FunDef _ [] [q] (.Assume c a)) => some (q, c, a)
+  | .Ok (.FunDef _ [] [q] _ _ (.Assume c a)) => some (q, c, a)
   | _ => none
 
 /-- The function `f` of the equations, if it has one integer parameter and its body is an
@@ -368,10 +368,10 @@ end
 
 theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
     (h : inFun fs f = some (q, c, a)) :
-    ∃ g, lookup_fun fs f = .Ok (.FunDef g [] [q] (.Assume c a)) := by
+    ∃ g pts r, lookup_fun fs f = .Ok (.FunDef g [] [q] pts r (.Assume c a)) := by
   unfold inFun at h
   split at h
-  · next g q' c' a' hl => cases h; exact ⟨g, hl⟩
+  · next g q' pts r c' a' hl => cases h; exact ⟨g, pts, r, hl⟩
   · cases h
 
 theorem eqFun_spec {eqs : List Equation} {f q : Id} {c a : Expr}
@@ -477,7 +477,7 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
     · rw [eval, eval_linE hρ v L hv]; exact h1 hp fuel hf
     · rw [eval, eval_linE hρ v L hv] at hw; exact h2 fuel w hw
-  · obtain ⟨g, hg⟩ := inFun_spec hf
+  · obtain ⟨g, _, _, hg⟩ := inFun_spec hf
     have hcall : ∀ fuel, eval O (.Program fs x1 x2 x3 x4 x5) true fuel ev
         (.FunctionInvocation f [] [arg]) = if fuel ≤ 0 then .OutOfFuel else
           eval O (.Program fs x1 x2 x3 x4 x5) true (fuel - 1)
@@ -1366,7 +1366,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
       · simp [isFnTy] at h
       · replace h := has_type_closed hO hTW (by rfl) h
         exact ⟨vf, rfl, funTyped_of_has_type hO hTW rfl h⟩
-  obtain ⟨⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
+  obtain ⟨-, ⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
   simp only [List.map, bind_all] at hbs
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)

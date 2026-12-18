@@ -334,7 +334,7 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
   | .PropType, h, env | .PiType _ _, h, env => by
     simp only [inhabTy] at h
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
-    obtain ⟨v, _, hv⟩ := witness_typed (P := P) hO hw 0 env
+    obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
     exact ⟨v, hv env rfl⟩
 termination_by T _ _ => sizeOf T
 decreasing_by all_goals (simp_wf; try omega)

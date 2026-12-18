@@ -485,7 +485,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     | some (g, ks, k) =>
       if funCheck S R.funs P f g ks k then none
       else match lookup_fun R.funs f, lookup_fun P g with
-        | .Ok (.FunDef _ tp ps b), .Ok (.FunDef _ _ ps' b') =>
+        | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
           some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with
             | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope f tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")

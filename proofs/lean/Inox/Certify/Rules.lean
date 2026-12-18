@@ -483,9 +483,9 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     Inox.SetTypings.SetOkN (Env.Env [] bs)
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L) →
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (codesT fun _ => lamCode O R.program) L.tys →
+      (codesT (linkCd O R.program)) L.tys →
     Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors
-      (codesT fun _ => lamCode O R.program)
+      (codesT (linkCd O R.program))
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L.tys
       (L.typedVars R) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)

@@ -141,7 +141,14 @@ object LeanBackend {
       "bit-and" -> "termination_by a.toNat\ndecreasing_by omega",
       "bit-or" -> "termination_by a.toNat\ndecreasing_by omega",
       "bit-xor" -> "termination_by a.toNat\ndecreasing_by omega",
-      "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega")
+      "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega",
+      "eq-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "value-checks" -> "termination_by (sizeOf v, sizeOf t)",
+      "values-check" -> "termination_by (sizeOf vs, 0)",
+      "all-check" -> "termination_by (sizeOf vs, 0)",
+      "bag-check" -> "termination_by (sizeOf xs, 0)",
+      "map-check" -> "termination_by (sizeOf xs, 0)",
+      "captured-check" -> "termination_by (sizeOf bs, 0)")
   }
 
   /** The functions of Inox's semantics whose termination Lean isn't shown yet: the oracle gives
