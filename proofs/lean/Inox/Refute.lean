@@ -1314,6 +1314,33 @@ theorem refuteCache_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hp
     exact hC c hc) hK)
 
+/-- The nodes that the search splits on (`decisions`), those that the node `f` reaches through
+the operands and the parents of the nodes first, nearest first, and the others after them. The
+search tries them in this order before that of the table: the atoms of the clauses that `f` shares
+atoms with are then split on before those of other clauses, which the search would otherwise split
+on first wherever they come first in the table. Nothing is proved about it: `refutes` checks the
+tree that the search finds. -/
+def nearFirst (T : Nodes) (P : Adj) (f : Nat) : List Nat := Id.run do
+  let mut seen := (Array.replicate T.size false).setIfInBounds f true
+  let mut q : Array Nat := #[f]
+  let mut i := 0
+  let mut out : Array Nat := #[]
+  for _ in [0:T.size] do
+    if h : i < q.size then
+      let n := q[i]
+      i := i + 1
+      if (match T[n]? with | some ⟨_, .atom, true⟩ => true | _ => false) then
+        out := out.push n
+      let kids := match T[n]? with
+        | some nd => nd.kind.kids
+        | none => []
+      for m in kids ++ P.P.getD n [] do
+        if !seen.getD m true then
+          seen := seen.set! m true
+          q := q.push m
+    else break
+  return out.toList ++ (decisions T).filter fun n => !seen.getD n false
+
 /-- The splits that the search may make for a fact. -/
 def budgetOf (T : Nodes) : Nat := T.size + 1024
 
@@ -1385,7 +1412,10 @@ def entailsAt (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Vals → Bool)
   let s := propagate T P fuel s0
   let s1 := propagate T P fuel (s.assign f false)
   boolAt T f &&
-    ((match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
+    ((match (search T P fuel (nearFirst T P f) s1 (budgetOf T)).1 with
+      | some t => refutes T P fuel s f t
+      | none => false) ||
+     (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
       | none => false) || lf s1.V)
 
@@ -1398,7 +1428,10 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
     __smtx_model_eval M (termAt T f) = SmtValue.Boolean true := by
   simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hb, hm⟩ := h
-  rcases hm with hm | hm
+  rcases hm with (hm | hm) | hm
+  · split at hm
+    · exact refutes_sound hty hwf hT (propagate_sound hty hwf hT P _ hs) hm
+    · cases hm
   · split at hm
     · exact refutes_sound hty hwf hT (propagate_sound hty hwf hT P _ hs) hm
     · cases hm
