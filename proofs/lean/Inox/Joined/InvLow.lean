@@ -82,6 +82,10 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       unintEvalAt O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
+      Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env → (∀ p ∈ caps, ∃ w fuel,
         fcall G O (programWithR (dataOf r) Rf r.equations extra fe) fuel p.2 [] [] [] = .Ok w ∧
@@ -185,7 +189,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
             hMerge hBase hNT hDk hS0 N.toNat hlow 0 _ _ hEnv
             (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm

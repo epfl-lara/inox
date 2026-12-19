@@ -658,7 +658,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           let es' ← argsAt (lower S lc n Γ) es ks
           pure (.FunctionInvocation g [] es', k)
         else none
-      | none => none
+      | none => match S.gfuns f with
+        | some (g, ks, k) =>
+          if k.primLike && ks.all LK.primLike then do
+            let es' ← argsAt (lower S lc n Γ) es ks
+            pure (.FunctionInvocation g [] es', k)
+          else none
+        | none => none
     | .ADT c tps es => match S.ctors c with
       | some c' =>
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map

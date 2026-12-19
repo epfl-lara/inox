@@ -28,6 +28,10 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -64,7 +68,7 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧ ∃ B' : Int,
       (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
       ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk n (Θ := [])
+  lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk n (Θ := [])
     (by rw [LSig.at_self S hS0]; exact h) B env env' hE ⟨tyOk_nil _ _, hT⟩ fuel hf v hv
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
@@ -85,6 +89,10 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -122,7 +130,7 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
       ∀ fuel' : Int, max (max fuel 0 + 2) B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', hB, e⟩ :=
-    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 n h B env env' hE hT
+    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 n h B env env' hE hT
       fuel hf v hv
   have := hB hNR
   exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
@@ -144,6 +152,10 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -167,7 +179,7 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     BaseSound G O Ps P C Cd S CT := by
   intro n Γ e e' k h B env env' hE hT fuel v hv
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hTW hF
-    ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hLam hLamC hInl
+    ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hGF hLam hLamC hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT hDk rfl fuel.toNat

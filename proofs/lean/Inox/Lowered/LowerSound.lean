@@ -1014,7 +1014,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, rfl, rfl⟩ := h
           exact .call hf (finstOk_spec hi) (argsAt_lowers ihr hes)
         · cases h
-      · cases h
+      · split at h
+        · rename_i g ks k0 hf
+          split at h
+          · rename_i hk
+            simp only [Bool.and_eq_true] at hk
+            simp only [Option.bind_eq_some_iff,
+              Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨_, hes, rfl, rfl⟩ := h
+            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
+          · cases h
+        · cases h
     case ADT c tps es =>
       split at h
       · rename_i c' hc

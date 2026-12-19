@@ -69,6 +69,10 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -111,9 +115,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
     simp only [lowerPred, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨c', hc', b', hb', rfl⟩ := h
-    exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+    exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
       hMerge hBase hNT hDk hS0 hNR env as c c' hy hE hty has hc')
-      (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+      (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
         hMerge hBase hNT hDk hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
   | env, as, p, g, hy, hE, hty, has, h => by
     have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n Γ p) .prim = some g →
@@ -125,7 +129,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       obtain ⟨c, rfl⟩ := hwb rfl
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
-        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR
           (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE (.inl hty)
           (max fu 0) (Int.self_le_toNat _) _ hev
       rw [vr_bool rv] at hm
@@ -135,9 +139,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       simp only [lowerPred, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq] at h
       obtain ⟨c', hc', b', hb', rfl⟩ := h
-      exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+      exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
         hMerge hBase hNT hDk hS0 hNR env as c c' hy hE hty has hc')
-        (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+        (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
           hMerge hBase hNT hDk hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
     all_goals
       simp only [lowerPred] at h
@@ -163,6 +167,10 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -228,7 +236,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
     have hEy : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ y x' .int)
         (.Env [] (.Binding y (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
       envOk_forall hE (.int i) rfl rfl
-    obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
+    obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge
       hBase hNT hDk hS0 hNR _ _ p g (fun z κ hz => by
         split at hz
         · next hzy =>
@@ -243,7 +251,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
         simp [feval_boolA, e1 f hf], by simp⟩
     | true =>
       obtain ⟨fu, hfu⟩ := hq1 rfl
-      obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
+      obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge
         hBase hNT hDk hS0 hNR hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
           rcases List.mem_append.mp ha with ha | ha
           · exact hpre a ha
@@ -299,6 +307,10 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
       env_types env = [] → capture env (.Lambda ps b) = env →
         (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
@@ -368,7 +380,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           | [], h => exact h.elim
           | _ :: _ :: _, h => exact h.2.elim
         obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by cases w <;> simp [primOf] at hw; exact ⟨_, rfl⟩
-        obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+        obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
           hMerge hBase hNT hDk hS0 hNR (x' := x') (i := i) hΓ [] rs gs hgs (by simp)
         have hgne : gs ≠ [] := by
           intro h0
@@ -407,7 +419,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
             envOk_forall hΓ (.int i) rfl rfl
           obtain ⟨hh, v', rv, hm⟩ :=
-            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR m.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx (.inl rfl) m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt

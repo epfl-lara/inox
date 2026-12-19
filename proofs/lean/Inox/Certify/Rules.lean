@@ -1216,16 +1216,16 @@ set_option linter.concreteInstances false
 def noAppGraphCheck (L : Link) : Bool :=
   L.ψ.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.wa.isEmpty &&
   L.υ.isEmpty && L.mg.isEmpty && L.cs.isEmpty && L.lm.isEmpty && L.fps.isEmpty && L.lc.isEmpty &&
-  L.tys.isEmpty
+  L.tys.isEmpty && L.gf.isEmpty
 
 theorem appGraph_eq_noGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link)
     (C : Inox.Lowered.Codes) (D : List Data) (h : noAppGraphCheck L = true) :
     appGraph cd O R L C D = noGraph := by
   simp only [noAppGraphCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψ, hψr⟩, hgt⟩, hwa⟩, hυ⟩, hmg⟩, hcs⟩, hlm⟩, hfps⟩, hlc⟩, htys⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψ, hψr⟩, hgt⟩, hwa⟩, hυ⟩, hmg⟩, hcs⟩, hlm⟩, hfps⟩, hlc⟩, htys⟩, hgf⟩ := h
   funext g
-  simp only [appGraph, Link.appTy, mergeGraph, typingGraph, hψ, hψr, hgt, hwa, hυ, hmg, hcs, hlm,
-    hfps, hlc, htys, Option.map_none, Option.or_none,
+  simp only [appGraph, Link.appTy, mergeGraph, typingGraph, gfGraph, hψ, hψr, hgt, hwa, hυ, hmg,
+    hcs, hlm, hfps, hlc, htys, hgf, Option.map_none, Option.or_none, Option.bind_none,
     List.find?_nil, List.lookup_nil, List.any_nil, Bool.false_eq_true, ↓reduceIte, noGraph]
 
 /-- When `G = noGraph`, `linkProgram R r L` has `NoExt`, yielding `Inox.FEquivalent.FRespects` via

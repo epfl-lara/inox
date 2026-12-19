@@ -690,9 +690,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
     | .FunctionInvocation f tps es, .FunctionInvocation g _ es' =>
-      match S.funs f with
+      (match S.funs f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && finstOk S f tps && lowersArgs S n Γ es es' ks
-      | none => false
+      | none => false) ||
+      (match S.gfuns f with
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
+        lowersArgs S n Γ es es' ks
+      | none => false)
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
       | some (ks, k0) =>
@@ -1341,6 +1345,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | call {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
       {es es' : List Expr} (hf : S.funs f = some (g, ks, k))
       (hi : ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
+  /-- A call of a function of the input that is lowered to a call of a free function of the
+  program of Logos that the graph answers as the function (`LSig.gfuns`), of integers and
+  Booleans. -/
+  | callG {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
+      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k)) (hk : k.primLike = true)
+      (hks : ks.all LK.primLike = true)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with

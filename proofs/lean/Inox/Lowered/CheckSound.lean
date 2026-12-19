@@ -619,12 +619,19 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hp, ha⟩ := h
         exact .assume (ih _ _ _ _ hp) (ih _ _ _ _ ha)
-      · split at h
-        · next hf =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
-          exact .weaken (.call hf (finstOk_spec hi) (ihs _ _ _ _ ha)) hs
-        · cases h
+      · rcases Bool.or_eq_true_iff.mp h with h | h
+        · split at h
+          · next hf =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
+            exact .weaken (.call hf (finstOk_spec hi) (ihs _ _ _ _ ha)) hs
+          · cases h
+        · split at h
+          · next hf =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨⟨⟨rfl, hs⟩, hk⟩, hks⟩, ha⟩ := h
+            exact .weaken (.callG hf hk hks (ihs _ _ _ _ ha)) hs
+          · cases h
       · split at h
         · next ks k0 hg =>
           simp only [Bool.and_eq_true] at h

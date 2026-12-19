@@ -228,6 +228,10 @@ structure Link where
   reads where it doesn't read constant arrays, with the types of the keys and of the values of
   their maps, whose graph is the constant map of their argument (`Inox.Lowered.constG`) -/
   cs : List (Id × Ty × Ty) := []
+  /-- the functions of the input whose bodies call an uninterpreted function of integers and
+  Booleans on their parameters, with the free functions of the query that they are lowered to
+  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`) -/
+  gf : List (Id × Id) := []
   /-- the functions of `ψ` whose applications the query reads as applications of typed function
   variables (the reading with the hints for function values), with the numbers of their
   arguments: the variables of `ψ` are lowered to closures that apply their values through them
@@ -1137,6 +1141,50 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     else none
   | _ => none
 
+/-- The kind of the values of a type of integers or Booleans. -/
+def primK : Ty → LK
+  | .BooleanType => .bool
+  | _ => .int
+
+/-- The parameter types and the result type of a type of function values. -/
+def unintSigTys : Ty → Option (List Ty × Ty)
+  | .FunctionType Ts U => some (Ts, U)
+  | .PiType ps U => some (param_types ps, U)
+  | _ => none
+
+/-- The arguments `es` are the variables `xs`. -/
+def argsAreVars : List Id → List Expr → Bool
+  | [], [] => true
+  | x :: xs, .Variable y :: es => x == y && argsAreVars xs es
+  | _, _ => false
+
+theorem argsAreVars_eq : ∀ {xs : List Id} {es : List Expr}, argsAreVars xs es = true →
+    es = xs.map .Variable
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [argsAreVars] at h
+  | _ :: _, [], h => by simp [argsAreVars] at h
+  | x :: xs, e :: es, h => by
+    cases e <;> simp only [argsAreVars, Bool.false_eq_true] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [List.map_cons, h.1, argsAreVars_eq h.2]
+
+/-- The function `f` of the input, without type parameters, whose body calls the uninterpreted
+function `u`, without type parameters, of the parameter types `Ts` of integers and Booleans and of
+a result type `U` of integers or Booleans (up to its refinements), on its distinct parameters. -/
+def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef f0 [] ps _ _ (.UninterpretedCall u [] es)) =>
+    if f0 == f && argsAreVars ps es && decide ps.Nodup then
+      match R.unintTys.find? (·.1 == u) with
+      | some (_, [], T) => match unintSigTys T with
+        | some (Ts, U) =>
+          if Ts.length == ps.length && Ts.all (· matches .IntegerType | .BooleanType) &&
+            intOrBool (baseTy U) then some (u, Ts, U) else none
+        | none => none
+      | _ => none
+    else none
+  | _ => none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1187,6 +1235,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _, _, _ => none
   utyp f := L.utypOf R f
   rtyp f := L.rtypOf R f
+  gfuns f := match L.gf.lookup f, gfInfo R f with
+    | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
+    | _, _ => none
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
