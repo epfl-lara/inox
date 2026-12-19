@@ -2091,7 +2091,9 @@ private theorem has_cd_mono
   | set _ hA hn ih => exact .set (fun x hx => ih x hx) hA hn
   | map _ _ _ hA hB hn ih1 ih2 ih3 =>
     exact .map (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3 hA hB hn
-  | mset _ ih => exact .mset fun x hx => ih x hx
+  | mset _ hA hn ih => exact .mset (fun x hx => ih x hx) hA hn
+  | mmap _ _ _ hA hB hn ih1 ih2 ih3 =>
+    exact .mmap (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3 hA hB hn
   | bv hb => exact .bv hb
   | char hc => exact .char hc
   | unit => exact .unit
@@ -2641,7 +2643,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
           have := hRes.1 (hResNoneOfPrim (.inr rfl))
           simp [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes] at this
       | code g0 => exact .inr (.inr ⟨g0, rfl⟩)
-      | prim | any | data _ | wrap _ | tuple _ | set _ | mset _ | map _ _ | bv _ _
+      | prim | any | data _ | wrap _ | tuple _ | set _ | mset _ | mmap _ _ | map _ _ | bv _ _
       | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm | str => simp at hnd
     rcases hk_cases with ⟨i, rfl, rfl, rfl⟩ | ⟨b, rfl, rfl, rfl⟩ | ⟨g0, rfl⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inl rfl))

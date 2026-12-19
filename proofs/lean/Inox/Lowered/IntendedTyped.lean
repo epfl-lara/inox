@@ -888,10 +888,11 @@ theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
       (.data hs (tsubsts_noS _) hg) h
     exact ⟨hh, r', hr⟩
   | _, _, .set he, r, h => by
-    obtain ⟨A, xs, rfl, hxs, -⟩ := typed_set hO h
+    obtain ⟨A, xs, rfl, hxs, hAe, fuel, hd⟩ := typed_set hO h
     have hx := fun x hx => typed_elem hF hA hTW hD he (hxs x hx)
     obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
-    exact ⟨.mset fun x hx' => (hx x hx').1, .SetV A zs, pw_pm hz⟩
+    exact ⟨.mset (fun x hx' => (hx x hx').1) (ke_storedOk_resolve hO he hAe)
+      (ke_distinct hO he (fun x hx' => (hx x hx').1) hd), .SetV A zs, pw_pm hz⟩
   | _, _, .ref he, r, h => typed_elem hF hA hTW hD he (typed_refinement hO h).1
 
 omit hO in

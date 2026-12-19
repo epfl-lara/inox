@@ -62,6 +62,7 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : V
   | set e => cases x <;> simp [VK, mkClo] at hk
   | map k w => cases x <;> simp [VK, mkClo] at hk
   | mset e => cases x <;> simp [VK, mkClo] at hk
+  | mmap k w => cases x <;> simp [VK, mkClo] at hk
   | wrap c => simp [VK, mkClo] at hk
   | char => simp [VK, mkClo] at hk
   | unit => simp [VK, mkClo] at hk

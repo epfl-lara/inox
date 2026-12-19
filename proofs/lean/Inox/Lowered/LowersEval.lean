@@ -639,6 +639,65 @@ private theorem feval_map_entriesA_append {A : Asm} {G : Graph} {O : Oracle} {P 
     · cases h
     · cases h
 
+/-- A set that is built of elements (`flat`) of a kind of `EK` has the stored type of the finite
+set it starts from, and its elements are distinct where they are primitive. -/
+theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+    {fuel : Int} {env : Env} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {e : EK} :
+    ∀ (t : Expr) {es : List Expr} {B : Ty} {vs : List Value} {v : Value},
+      flat t = some es → flatTy t = some B → fevalA Am G O Q fuel env t = .Ok v →
+      feval_listA Am G O Q fuel env es = .Ok vs → (∀ x ∈ vs, Has T Cd e.lk x) →
+      ∃ A xs, v = .SetV A xs ∧ A = O.resolve (env_types env) B ∧ e.Distinct xs
+  | .FiniteSet es0 B0, es, B, vs, v, hf, hB, hv, hl, hh => by
+    simp only [flat, Option.some.injEq] at hf
+    simp only [flatTy, Option.some.injEq] at hB
+    subst hf hB
+    simp only [fevalA] at hv
+    split at hv
+    · next vs' hvs =>
+      rw [hvs] at hl
+      cases hl
+      split at hv
+      · next xs hxs =>
+        cases hv
+        exact ⟨_, xs, rfl, rfl, distinct_set_insert_all hO hh (by simp) (EK.distinct_nil e) hxs⟩
+      all_goals cases hv
+    all_goals cases hv
+  | .SetAdd t a, es0, B, vs, v, hf, hB, hv, hl, hh => by
+    simp only [flat, Option.map_eq_some_iff] at hf
+    obtain ⟨es, hes, rfl⟩ := hf
+    simp only [flatTy] at hB
+    simp only [fevalA] at hv
+    split at hv
+    · next sv hsv =>
+      split at hv
+      · next va ha =>
+        split at hv
+        · next ys hys =>
+          cases hv
+          simp only [feval_setA] at hsv
+          split at hsv
+          · next w hw =>
+            split at hsv
+            · next A xs =>
+              cases hsv
+              obtain ⟨vs1, A1, xs1, hl1, hw1, hm⟩ := flat_eval hO t hes hw
+              cases hw1
+              rw [feval_listA] at hl
+              simp only [ha, hl1, Result.Ok.injEq] at hl
+              subst hl
+              obtain ⟨A2, xs2, h2, hA, hn⟩ :=
+                flat_eval_ok hO t hes hB hw hl1 (fun x hx => hh x (.tail _ hx))
+              cases h2
+              simp only [set_elems] at hys
+              exact ⟨_, ys, rfl, hA, distinct_set_insert hO (fun x hx => hh x (.tail _ (hm.1 x hx)))
+                hn (hh va (.head _)) hys⟩
+            · cases hsv
+          all_goals cases hsv
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
+
 set_option maxHeartbeats 1600000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -2222,7 +2281,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
               cases hsw with
-              | mset hxs =>
+              | mset hxs hA hn =>
               have hc := set_contains_pm (fuel := fuel) (Ps := Ps) hO (hQ hok) (lk_vh hka ra) (pm_vh hxs rs)
               simp only [set_elems] at hr
               refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
@@ -2268,9 +2327,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   cases hsa' with
-                  | mset hxa =>
+                  | mset hxa hA hna =>
                   cases hsb' with
-                  | mset hxb =>
+                  | mset hxb hB hnb =>
                   simp only [set_elems] at hr
                   rw [subset_pm hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb)] at hr
                   refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
@@ -2296,9 +2355,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
         cases hka with
-        | mset hxa =>
+        | mset hxa hA hna =>
         cases hkb with
-        | mset hxb =>
+        | mset hxb hB hnb =>
         cases va' <;> simp only [VK] at ra
         next A' xs' =>
         cases vb' <;> simp only [VK] at rb
@@ -2316,7 +2375,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @foldSet _ t t' es es1' es' e hok hf _ hf' h1 h2 ih =>
+  | @foldSet _ t t' es es1' es' e B hok hf hB hBo _ hf' h1 h2 ih =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left
     · obtain ⟨hk, v', hR, B', _, e⟩ :=
@@ -2345,7 +2404,10 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       (eq_of_pm (hQ hok) hpw.2)
     have hr := pm_setOf (hQ hok) (fun hx he hy => vh_close (fuel := fuel) hO hC.eqKinds hC.eqSrc hok hx he hy)
       hvs hpw hxs hzs
-    refine ⟨.mset (fun x hx => hvs x (hxs.1 x hx)), .SetV A' zs, ?_, Ne1, Ue1,
+    obtain ⟨A2, xs2, h2, hA2, hn2⟩ := flat_eval_ok hO t hf hB hv hl hvs
+    cases h2
+    refine ⟨.mset (fun x hx => hvs x (hxs.1 x hx)) (hA2 ▸ storedOk_resolve hO hBo) hn2,
+      .SetV A' zs, ?_, Ne1, Ue1,
       fun f hf => hev f (hw2 f (eval_tuple_inv (e1 f hf)))⟩
     simp only [VK, MS]
     exact pm_mono (fun _ _ h => h.2) hr
@@ -2373,13 +2435,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
               cases hsw with
-              | mset hxs =>
+              | mset hxs hA hn =>
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
                 set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
                   (pm_vh hxs rs) hys
               simp only [set_with]
-              refine ⟨.mset (pm_has hy), .SetV A' ys', by
+              refine ⟨.mset (pm_has hy) hA (distinct_set_insert hO hxs hn hka hys), .SetV A' ys', by
                   simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hy,
                 (max Bf (max Ne1 Ne2)),
                 fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2423,16 +2485,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   cases hsa' with
-                  | mset hxa =>
+                  | mset hxa hA hna =>
                   cases hsb' with
-                  | mset hxb =>
+                  | mset hxb hB hnb =>
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_insert_all_pm (Ps := Ps) (P := P) hO (hQ hok) hcl
                       (fun x hx => (List.mem_append.mp hx).elim (hxa x) (hxb x)) (pm_vh hxa ra)
                       (pm_vh hxb rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (distinct_set_insert_all hO hxb hxa hna hzs), .SetV A' zs', by
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2478,14 +2540,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   cases hsa' with
-                  | mset hxa =>
+                  | mset hxa hA hna =>
                   cases hsb' with
-                  | mset hxb =>
+                  | mset hxb hB hnb =>
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (distinct_set_filter hna hzs), .SetV A' zs', by
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2531,14 +2593,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   cases hsa' with
-                  | mset hxa =>
+                  | mset hxa hA hna =>
                   cases hsb' with
-                  | mset hxb =>
+                  | mset hxb hB hnb =>
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (distinct_set_filter hna hzs), .SetV A' zs', by
                       simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩

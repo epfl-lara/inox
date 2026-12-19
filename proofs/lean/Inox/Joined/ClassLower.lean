@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ChainLower
+import Inox.Joined.FoEq
 
 /-!
 # Lowering values of one class without collections
@@ -15,12 +16,12 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes
 
 mutual
-/-- `v` holds no function value, bag nor proposition, even inside sets and maps: values related by
-`TR` to such a value are that value (`tr_plain`). -/
+/-- `v` holds no function value, bag, proposition, set nor map: values related by `TR` to such a
+value are that value (`tr_plain`), as sets and maps are the only values that `TR` relates up to
+order. -/
 def Plain : Value → Prop
-  | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => False
-  | .TupleV vs | .ADTV _ _ vs | .SetV _ vs => Plains vs
-  | .MapV _ _ es d => PlainEs es ∧ Plain d
+  | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ | .SetV _ _ | .MapV _ _ _ _ => False
+  | .TupleV vs | .ADTV _ _ vs => Plains vs
   | _ => True
 /-- `Plain` of each value. -/
 def Plains : List Value → Prop
@@ -54,12 +55,10 @@ theorem plain_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : Plain v :
   cases v <;> simp_all [Inox.Encoded.IsPrim, Plain]
 
 mutual
-/-- `v` holds no bag nor proposition outside closures, and no set or map other than of plain
-values (`Plain`), which `lowerT` keeps as they are. -/
+/-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
+`TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/
 def NoColl : Value → Prop
-  | .SetV _ xs => Plains xs
-  | .MapV _ _ es d => PlainEs es ∧ Plain d
-  | .BagV _ _ | .PropV _ _ => False
+  | .SetV _ _ | .MapV _ _ _ _ | .BagV _ _ | .PropV _ _ => False
   | .TupleV vs => NoColls vs
   | .ADTV _ _ vs => NoColls vs
   | _ => True
@@ -77,6 +76,66 @@ theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .
   | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
   | .PiType _ _ | .SigmaType _ _ => by simp [erase]
 
+mutual
+/-- A plain value is its normal form up to order. -/
+theorem canonP_plain : ∀ (v : Value), Plain v → canonP v = v
+  | .TupleV xs, h => by simp only [Plain] at h; simp only [canonP, canonPs_plain xs h]
+  | .ADTV c t xs, h => by simp only [Plain] at h; simp only [canonP, canonPs_plain xs h]
+  | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by
+    simp [Plain] at h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [canonP]
+theorem canonPs_plain : ∀ (xs : List Value), Plains xs → canonPs xs = xs
+  | [], _ => by simp [canonPs]
+  | x :: xs, h => by
+    simp only [Plains] at h
+    simp only [canonPs, canonP_plain x h.1, canonPs_plain xs h.2]
+end
+
+mutual
+/-- A value whose normal form up to order is plain is plain. -/
+theorem plain_of_canonP : ∀ (v : Value), Plain (canonP v) → Plain v
+  | .TupleV xs, h => by simp only [canonP, Plain] at h ⊢; exact plains_of_canonPs xs h
+  | .ADTV c t xs, h => by simp only [canonP, Plain] at h ⊢; exact plains_of_canonPs xs h
+  | .SetV _ _, h | .MapV _ _ _ _, h => by simp [canonP, Plain] at h
+  | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [canonP] at h; exact h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [Plain]
+theorem plains_of_canonPs : ∀ (xs : List Value), Plains (canonPs xs) → Plains xs
+  | [], _ => by simp [Plains]
+  | x :: xs, h => by
+    simp only [canonPs, Plains] at h ⊢
+    exact ⟨plain_of_canonP x h.1, plains_of_canonPs xs h.2⟩
+end
+
+mutual
+/-- A value without collections outside closures is its normal form up to order. -/
+theorem canonP_noColl : ∀ (v : Value), NoColl v → canonP v = v
+  | .TupleV xs, h => by simp only [NoColl] at h; simp only [canonP, canonPs_noColls xs h]
+  | .ADTV c t xs, h => by simp only [NoColl] at h; simp only [canonP, canonPs_noColls xs h]
+  | .SetV _ _, h | .MapV _ _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [NoColl] at h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .ClosureV _ _ _, _ => by simp [canonP]
+theorem canonPs_noColls : ∀ (xs : List Value), NoColls xs → canonPs xs = xs
+  | [], _ => by simp [canonPs]
+  | x :: xs, h => by
+    simp only [NoColls] at h
+    simp only [canonPs, canonP_noColl x h.1, canonPs_noColls xs h.2]
+end
+
+mutual
+/-- A value holds collections outside closures as its normal form up to order does. -/
+theorem noColl_canonP : ∀ (v : Value), NoColl (canonP v) ↔ NoColl v
+  | .TupleV xs => by simp only [canonP, NoColl]; exact noColls_canonPs xs
+  | .ADTV c t xs => by simp only [canonP, NoColl]; exact noColls_canonPs xs
+  | .SetV _ _ | .MapV _ _ _ _ => by simp [canonP, NoColl]
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonP]
+theorem noColls_canonPs : ∀ (xs : List Value), NoColls (canonPs xs) ↔ NoColls xs
+  | [] => by simp [canonPs]
+  | x :: xs => by simp only [canonPs, NoColls]; rw [noColl_canonP x, noColls_canonPs xs]
+end
+
 variable {O : Oracle} {P : Program}
 
 mutual
@@ -84,17 +143,23 @@ mutual
 theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plain b → a = b
   | _, _, _, .base _, _ => rfl
   | _, _, _, .refine h, hp => tr_plain h hp
-  | _, _, _, .perm .., _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
-  | _, _, _, .mapS .., _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
+  | _, a, b, .perm _ _ _ h, hp => by
+    rcases hp with hp | hp
+    · rw [canonP_plain a hp] at h
+      have hb := plain_of_canonP b (h ▸ hp)
+      rw [canonP_plain b hb] at h
+      exact h
+    · rw [canonP_plain b hp] at h
+      have ha := plain_of_canonP a (h ▸ hp)
+      rw [canonP_plain a ha] at h
+      exact h
+  | _, _, _, .mapS .., hp => by simp [Plain] at hp
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
   | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
   | _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, .adt _ h _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
-  | _, _, _, .set h, hp => by simp only [Plain] at hp; rw [tre_plain h hp]
-  | _, _, _, .map h hd, hp => by
-    simp only [Plain] at hp
-    rw [trm_plain h (hp.imp (·.1) (·.1)), tr_plain hd (hp.imp (·.2) (·.2))]
+  | _, _, _, .set _, hp | _, _, _, .map _ _, hp => by simp [Plain] at hp
 theorem trl_plain : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     Plains xs ∨ Plains ys → xs = ys
   | _, _, _, .nil, _ => rfl
@@ -134,17 +199,9 @@ theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ N
   | _, _, _, .adt _ h _ => by simp only [NoColl]; exact noColls_trl h
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, .prop .. => by simp [NoColl]
-  | _, _, _, .set h => by
-    simp only [NoColl]
-    exact ⟨fun hx => tre_plain h (.inl hx) ▸ hx, fun hy => (tre_plain h (.inr hy)) ▸ hy⟩
-  | _, _, _, .bag _ => by simp [NoColl]
-  | _, _, _, .map h hd => by
-    simp only [NoColl]
-    exact ⟨fun hx => by rw [← trm_plain h (.inl hx.1), ← tr_plain hd (.inl hx.2)]; exact hx,
-      fun hy => by rw [trm_plain h (.inr hy.1), tr_plain hd (.inr hy.2)]; exact hy⟩
+  | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ | _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, .refine h => noColl_tr h
-  | _, _, _, .perm .. => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
-  | _, _, _, .mapS .. => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
+  | _, a, b, .perm _ _ _ h => by rw [← noColl_canonP a, h, noColl_canonP b]
   | _, _, _, .clo .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
 theorem noColls_trl : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
@@ -196,15 +253,12 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
   | _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
   | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, .set h, _, _, _, hN => by
-    simp only [NoColl] at hN
-    rw [tre_plain h (.inl hN)]
-  | _, _, _, _, .bag _, _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, .perm .., _, _, _, _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
-  | _, _, _, _, .mapS .., _, _, _, _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
-  | _, _, _, _, .map h hd, _, _, _, hN => by
-    simp only [NoColl] at hN
-    rw [trm_plain h (.inl hN.1), tr_plain hd (.inl hN.2)]
+  | _, _, _, _, .set _, _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
+  | _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, .map _ _, _, _, _, hN => by simp [NoColl] at hN
+  | _, a, b, _, .perm _ _ _ h, _, _, _, hN => by
+    have hb : NoColl b := (noColl_canonP b).mp (h ▸ (noColl_canonP a).mpr hN)
+    have e : a = b := by rw [← canonP_noColl a hN, h, canonP_noColl b hb]
+    rw [e]
 /-- `lowerT_cstepN` position by position. -/
 theorem lowerTs_cstepN : ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
     TRL O P Ts xs ys → TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys → NoColls xs →
@@ -265,74 +319,187 @@ theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : Li
     rw [lowerIn_none hw, lowerIn_none hw, lowerT_erase U a, lowerT_erase U b]
     exact lowerT_csameN hF (erase_erase U) h ((noColl_csame h).mpr hN)
 
-/-- A result of the type `U` without collections outside closures, but for the elements of a set
-of the type `U`, which `lowerR` lowers at their type: those are without collections outside
-closures. -/
+/-- Entries of a map whose keys and values are plain. -/
+def PlainE (es : List MapEntry) : Prop := ∀ a b, MapEntry.MapEntry a b ∈ es → Plain a ∧ Plain b
+
+/-- A result of the type `U` without collections outside closures, but for sets and maps, which
+`lowerR` lowers member by member: their elements, and the keys, values and defaults of maps, are
+plain. -/
 def NoCollR (U : Ty) (v : Value) : Prop :=
   match U, v with
-  | .SetType _, .SetV _ xs => ∀ x ∈ xs, NoColl x
-  | .MapType A B, .MapV t u es d => if smMapTy A B then
-      (∀ a b, .MapEntry a b ∈ es → NoColl a ∧ NoColl b) ∧ NoColl d
-    else NoColl (.MapV t u es d)
+  | .SetType _, .SetV _ xs => ∀ x ∈ xs, Plain x
+  | .MapType _ _, .MapV _ _ es d => PlainE es ∧ Plain d
   | _, _ => NoColl v
 
 theorem noCollR_other {U : Ty} (h : lowR U = false) (v : Value) : NoCollR U v ↔ NoColl v := by
   cases U <;> simp_all [NoCollR, lowR]
-  cases v <;> simp_all
 
-theorem tr_set_inv {E : Ty} {a b : Value} (h : TR O P (.SetType E) a b) :
-    ∃ t xs ys, a = .SetV t xs ∧ b = .SetV t ys ∧ TRE O P E xs ys := by
+/-- Values with the same normal form up to order, one of them plain, are the same value. -/
+theorem eq_of_canonP {a b : Value} (h : canonP a = canonP b) (hp : Plain a ∨ Plain b) : a = b := by
+  rcases hp with hp | hp
+  · rw [canonP_plain a hp] at h
+    have hb := plain_of_canonP b (h ▸ hp)
+    rw [canonP_plain b hb] at h
+    exact h
+  · rw [canonP_plain b hp] at h
+    have ha := plain_of_canonP a (h ▸ hp)
+    rw [canonP_plain a ha] at h
+    exact h
+
+/-- Lists of the same classes, one of plain values, are of plain values with the same members. -/
+theorem classEq_plain {xs ys : List Value} (h : ClassEq xs ys) (hy : ∀ y ∈ ys, Plain y) :
+    (∀ x ∈ xs, Plain x) ∧ ∀ z, z ∈ xs ↔ z ∈ ys := by
+  have hc : ∀ κ, (cls κ xs).map canonP = cls κ ys := fun κ => by
+    have e := h κ
+    rw [canonPs_eq_map, canonPs_eq_map] at e
+    rw [e]
+    conv_rhs => rw [← List.map_id (cls κ ys)]
+    exact List.map_congr_left fun y hm => canonP_plain y (hy y (List.mem_of_mem_filter hm))
+  have hpx : ∀ x ∈ xs, Plain x ∧ canonP x ∈ ys := by
+    intro x hx
+    have hm : canonP x ∈ (cls (eqKey x) xs).map canonP :=
+      List.mem_map_of_mem (List.mem_filter.mpr ⟨hx, by simp⟩)
+    rw [hc] at hm
+    have hy' := List.mem_of_mem_filter hm
+    exact ⟨plain_of_canonP x (hy _ hy'), hy'⟩
+  refine ⟨fun x hx => (hpx x hx).1, fun z => ⟨fun hz => ?_, fun hz => ?_⟩⟩
+  · rw [← canonP_plain z (hpx z hz).1]; exact (hpx z hz).2
+  · have hm : z ∈ cls (eqKey z) ys := List.mem_filter.mpr ⟨hz, by simp⟩
+    rw [← hc] at hm
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+    have hxs := List.mem_of_mem_filter hx
+    rw [canonP_plain x (hpx x hxs).1]; exact hxs
+
+theorem canonPE_plainE : ∀ {es : List MapEntry}, PlainE es → canonPE es = es
+  | [], _ => by simp [canonPE]
+  | .MapEntry a b :: es, h => by
+    have hab := h a b (.head _)
+    simp only [canonPE, canonP_plain a hab.1, canonP_plain b hab.2,
+      canonPE_plainE (fun x y hm => h x y (.tail _ hm))]
+
+theorem plainE_of_canonPE : ∀ {es : List MapEntry}, PlainE (canonPE es) → PlainE es
+  | [], _ => fun _ _ h => by cases h
+  | .MapEntry a b :: es, h => by
+    simp only [canonPE] at h
+    have hab := h _ _ (.head _)
+    have ih := plainE_of_canonPE (es := es) fun x y hm => h x y (.tail _ hm)
+    intro x y hm
+    rcases List.mem_cons.mp hm with e | hm
+    · cases e; exact ⟨plain_of_canonP _ hab.1, plain_of_canonP _ hab.2⟩
+    · exact ih x y hm
+
+theorem plainE_clsE {es : List MapEntry} (h : PlainE es) (κ : Int) : PlainE (clsE κ es) :=
+  fun a b hm => h a b (List.mem_of_mem_filter hm)
+
+/-- Entries of the same classes of keys as plain ones are plain. -/
+theorem plainE_of_clsE {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys) (hy : PlainE ys) :
+    PlainE xs := fun a b hm => by
+  have hm' : MapEntry.MapEntry a b ∈ clsE (eqKey a) xs :=
+    List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
+  rw [h] at hm'
+  exact hy a b (List.mem_of_mem_filter hm')
+
+/-- Entries of the same classes of keys up to order, one of them plain, are plain, with the same
+entries of each class. -/
+theorem mapClassEq_plain {xs ys : List MapEntry} (h : MapClassEq xs ys) (hy : PlainE ys) :
+    PlainE xs ∧ ∀ κ, clsE κ xs = clsE κ ys := by
+  have hc : ∀ κ, clsE κ xs = clsE κ ys := fun κ => by
+    have e := h κ
+    rw [canonPE_plainE (plainE_clsE hy κ)] at e
+    have hx : PlainE (clsE κ xs) := plainE_of_canonPE (by rw [e]; exact plainE_clsE hy κ)
+    rwa [canonPE_plainE hx] at e
+  exact ⟨plainE_of_clsE hc hy, hc⟩
+
+/-- Sets related by `TR`, the elements of one of them plain, have plain elements, the same. -/
+theorem tr_set_plain {E : Ty} {a b : Value} (h : TR O P (.SetType E) a b) :
+    ∃ t xs t' ys, a = .SetV t xs ∧ b = .SetV t' ys ∧
+      ((∀ x ∈ xs, Plain x) ∨ (∀ y ∈ ys, Plain y) →
+        (∀ x ∈ xs, Plain x) ∧ (∀ y ∈ ys, Plain y) ∧ ∀ z, z ∈ xs ↔ z ∈ ys) := by
   cases h with
   | base h => cases a <;> simp [baseV] at h
-  | set h => exact ⟨_, _, _, rfl, rfl, h⟩
-  | perm => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | set h =>
+    refine ⟨_, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e := tre_plain h (hp.imp plains_iff.mpr plains_iff.mpr)
+    subst e
+    have hq := hp.elim id id
+    exact ⟨hq, hq, fun _ => Iff.rfl⟩
+  | perm _ ha hb h =>
+    cases a <;> simp [valTy, baseV] at ha
+    cases b <;> simp [valTy, baseV] at hb
+    refine ⟨_, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have hc := (canonP_set_iff.mp h).2
+    rcases hp with hx | hy
+    · obtain ⟨hy, hm⟩ := classEq_plain (classEq_symm hc) hx
+      exact ⟨hx, hy, fun z => (hm z).symm⟩
+    · obtain ⟨hx, hm⟩ := classEq_plain hc hy
+      exact ⟨hx, hy, hm⟩
 
-theorem tre_cons_inv {T : Ty} {x y : Value} {xs ys : List Value}
-    (h : TRE O P T (x :: xs) (y :: ys)) : TR O P T x y ∧ TRE O P T xs ys := by
-  cases h with
-  | cons h t => exact ⟨h, t⟩
-
-theorem tr_map_invM {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
-    ∃ t u xs ys d d', a = .MapV t u xs d ∧ b = .MapV t u ys d' ∧ TRM O P A B xs ys ∧
-      TR O P B d d' := by
+/-- Maps related by `TR`, the entries and default of one of them plain, have plain entries and
+defaults, the same default and the same entries of each class of keys. -/
+theorem tr_map_plain {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
+    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
+      ((PlainE xs ∧ Plain d) ∨ (PlainE ys ∧ Plain d') →
+        PlainE xs ∧ Plain d ∧ PlainE ys ∧ Plain d' ∧ d = d' ∧ ∀ κ, clsE κ xs = clsE κ ys) := by
   cases h with
   | base h => cases a <;> simp [baseV] at h
-  | map h hd => exact ⟨_, _, _, _, _, _, rfl, rfl, h, hd⟩
-  | perm => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
-  | mapS => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
+  | map h hd =>
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e1 := trm_plain h (hp.imp (fun p => plainEs_iff.mpr p.1) (fun p => plainEs_iff.mpr p.1))
+    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
+    subst e1 e2
+    have hq := hp.elim id id
+    exact ⟨hq.1, hq.2, hq.1, hq.2, rfl, fun _ => rfl⟩
+  | mapS _ h hd =>
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
+    subst e2
+    have hc := fun κ => trm_plain (h κ) (hp.imp (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ))
+      (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ)))
+    rcases hp with ⟨hx, hd⟩ | ⟨hy, hd⟩
+    · exact ⟨hx, hd, plainE_of_clsE (fun κ => (hc κ).symm) hx, hd, rfl, hc⟩
+    · exact ⟨plainE_of_clsE hc hy, hd, hy, hd, rfl, hc⟩
+  | perm _ ha hb h =>
+    cases a <;> simp [valTy, baseV] at ha
+    cases b <;> simp [valTy, baseV] at hb
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    obtain ⟨-, -, hm, hd⟩ := canonP_map_iff.mp h
+    rcases hp with ⟨hx, hdp⟩ | ⟨hy, hdp⟩
+    · obtain ⟨hy, hc⟩ := mapClassEq_plain (fun κ => (hm κ).symm) hx
+      have e := eq_of_canonP hd (.inl hdp)
+      subst e
+      exact ⟨hx, hdp, hy, hdp, rfl, fun κ => (hc κ).symm⟩
+    · obtain ⟨hx, hc⟩ := mapClassEq_plain hm hy
+      have e := eq_of_canonP hd (.inr hdp)
+      subst e
+      exact ⟨hx, hdp, hy, hdp, rfl, hc⟩
 
-theorem trm_cons_inv {A B : Ty} {a b c d : Value} {xs ys : List MapEntry}
-    (h : TRM O P A B (.MapEntry a c :: xs) (.MapEntry b d :: ys)) :
-    TR O P A a b ∧ TR O P B c d ∧ TRM O P A B xs ys := by
-  cases h with
-  | cons h hv t => exact ⟨h, hv, t⟩
-
-/-- Entries related by `TRM` hold collections outside closures alike. -/
-theorem noColl_trm : ∀ {A B : Ty} {xs ys : List MapEntry}, TRM O P A B xs ys →
-    ((∀ a b, .MapEntry a b ∈ xs → NoColl a ∧ NoColl b) ↔
-      ∀ a b, .MapEntry a b ∈ ys → NoColl a ∧ NoColl b)
-  | _, _, _, _, .nil => by simp
-  | _, _, _, _, .cons h hv t => by
-    have ih := noColl_trm t
-    constructor
-    · intro H a b hm
-      rcases List.mem_cons.mp hm with e | hm
-      · cases e
-        exact ⟨(noColl_tr h).mp (H _ _ (.head _)).1, (noColl_tr hv).mp (H _ _ (.head _)).2⟩
-      · exact ih.mp (fun a b hm => H a b (.tail _ hm)) a b hm
-    · intro H a b hm
-      rcases List.mem_cons.mp hm with e | hm
-      · cases e
-        exact ⟨(noColl_tr h).mpr (H _ _ (.head _)).1, (noColl_tr hv).mpr (H _ _ (.head _)).2⟩
-      · exact ih.mpr (fun a b hm => H a b (.tail _ hm)) a b hm
-
-/-- Elements related by `TRE` hold collections outside closures alike. -/
-theorem noColl_tre : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
-    ((∀ x ∈ xs, NoColl x) ↔ ∀ y ∈ ys, NoColl y)
-  | _, _, _, .nil => by simp
-  | _, _, _, .cons h t => by
-    simp only [List.mem_cons, forall_eq_or_imp]
-    rw [noColl_tr h, noColl_tre t]
+/-- Maps with the same entries of each class of keys have the same entries in the order of the
+codes of their keys. -/
+theorem sortKeys_eq {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys) :
+    sortKeys xs = sortKeys ys := by
+  have hs : ∀ es, sortKeys es = sortBy (fun e => vcode (entKey e)) es := fun _ => rfl
+  rw [hs, hs, sortBy_eq_iff (fun e => vcode (entKey e))]
+  intro γ
+  by_cases hx : ∃ e ∈ xs ++ ys, vcode (entKey e) = γ
+  · obtain ⟨e₀, -, he₀⟩ := hx
+    have hk : ∀ e, vcode (entKey e) = γ → eqKey (entryKey e) = eqKey (entryKey e₀) := by
+      intro e he
+      have := vcode_inj (he.trans he₀.symm)
+      cases e; cases e₀; simp only [entKey, entryKey] at this ⊢; rw [this]
+    have hf : ∀ l : List MapEntry, l.filter (fun e => decide (vcode (entKey e) = γ)) =
+        (clsE (eqKey (entryKey e₀)) l).filter (fun e => decide (vcode (entKey e) = γ)) := by
+      intro l
+      simp only [clsE, List.filter_filter]
+      apply List.filter_congr
+      intro e _
+      by_cases he : vcode (entKey e) = γ
+      · simp [he, hk e he]
+      · simp [he]
+    rw [hf xs, hf ys, h]
+  · push_neg at hx
+    rw [List.filter_eq_nil_iff.mpr, List.filter_eq_nil_iff.mpr]
+    · intro e he; simpa using hx e (List.mem_append_right _ he)
+    · intro e he; simpa using hx e (List.mem_append_left _ he)
 
 section
 variable {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
@@ -341,40 +508,8 @@ variable {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)
 
 include hF
 
-/-- Elements of sets of one step of a class, without collections outside closures, are lowered
-alike at their type. -/
-theorem lowerIn_tre {E : Ty} : ∀ {xs ys : List Value}, TRE O P (erase E) xs ys →
-    TRE O P (erase E) ys xs → TRE O P (erase E) xs xs → TRE O P (erase E) ys ys →
-    (∀ y ∈ ys, NoColl y) →
-    xs.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E) =
-      ys.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E)
-  | _, _, .nil, _, _, _, _ => rfl
-  | _, _, .cons h t, h2, h3, h4, hN => by
-    obtain ⟨h2, t2⟩ := tre_cons_inv h2
-    obtain ⟨h3, t3⟩ := tre_cons_inv h3
-    obtain ⟨h4, t4⟩ := tre_cons_inv h4
-    simp only [List.mem_cons, forall_eq_or_imp] at hN
-    simp only [List.map_cons]
-    rw [lowerIn_csame hF (.step ⟨h, h2, h3, h4⟩) hN.1, lowerIn_tre t t2 t3 t4 hN.2]
-
-theorem lowerIn_trm {A B : Ty} : ∀ {xs ys : List MapEntry}, TRM O P (erase A) (erase B) xs ys →
-    TRM O P (erase A) (erase B) ys xs → TRM O P (erase A) (erase B) xs xs →
-    TRM O P (erase A) (erase B) ys ys →
-    (∀ a b, .MapEntry a b ∈ ys → NoColl a ∧ NoColl b) →
-    xs.map (lowEntIn (pCs P) (pSs P) (fun T => c (erase T)) K τ A B) =
-      ys.map (lowEntIn (pCs P) (pSs P) (fun T => c (erase T)) K τ A B)
-  | _, _, .nil, _, _, _, _ => rfl
-  | _, _, .cons h hv t, h2, h3, h4, hN => by
-    obtain ⟨h2, h2v, t2⟩ := trm_cons_inv h2
-    obtain ⟨h3, h3v, t3⟩ := trm_cons_inv h3
-    obtain ⟨h4, h4v, t4⟩ := trm_cons_inv h4
-    simp only [List.map_cons, lowEntIn]
-    rw [lowerIn_csame hF (.step ⟨h, h2, h3, h4⟩) (hN _ _ (.head _)).1,
-      lowerIn_csame hF (.step ⟨hv, h2v, h3v, h4v⟩) (hN _ _ (.head _)).2,
-      lowerIn_trm t t2 t3 t4 fun a b hm => hN a b (.tail _ hm)]
-
 /-- Values of one class at the erasure of `U`, the second without collections outside closures
-but for the elements of a set (`NoCollR`), are lowered alike at `U` by `lowerR`. -/
+but for sets and maps of plain values (`NoCollR`), are lowered alike at `U` by `lowerR`. -/
 theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b : Value}
     (h : CSame O P (erase U) a b) (hN : NoCollR U b) :
     lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M U a =
@@ -390,48 +525,37 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
     intro a b h
     induction h with
     | step h =>
-      obtain ⟨t, xs, ys, rfl, rfl, h1⟩ := tr_set_inv h.1
-      obtain ⟨t2, ys2, xs2, he2, he2', h2⟩ := tr_set_inv h.2.1
-      obtain ⟨t3, xs3, xs3', he3, he3', h3⟩ := tr_set_inv h.2.2.1
-      obtain ⟨t4, ys4, ys4', he4, he4', h4⟩ := tr_set_inv h.2.2.2
-      simp only [Value.SetV.injEq] at he2 he2' he3 he3' he4 he4'
-      obtain ⟨-, rfl⟩ := he2; obtain ⟨-, rfl⟩ := he2'
-      obtain ⟨-, rfl⟩ := he3; obtain ⟨-, rfl⟩ := he3'
-      obtain ⟨-, rfl⟩ := he4; obtain ⟨-, rfl⟩ := he4'
+      obtain ⟨t, xs, t', ys, rfl, rfl, hp⟩ := tr_set_plain h.1
       simp only [NoCollR, lowerR]
-      exact ⟨noColl_tre h1, fun hN => by rw [lowerIn_tre hF h1 h2 h3 h4 hN]⟩
+      refine ⟨⟨fun hx => (hp (.inl hx)).2.1, fun hy => (hp (.inr hy)).1⟩, fun hy => ?_⟩
+      have hm := (hp (.inr hy)).2.2
+      have hz : ∀ z, z ∈ xs.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E) ↔
+          z ∈ ys.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E) := fun z => by
+        simp only [List.mem_map]
+        exact ⟨fun ⟨x, hx, e⟩ => ⟨x, (hm x).mp hx, e⟩, fun ⟨x, hx, e⟩ => ⟨x, (hm x).mpr hx, e⟩⟩
+      rw [canonL_eq hz]
     | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
   | MapType A B =>
-    by_cases hm : smMapTy A B = true
-    · simp only [erase] at h
-      suffices key : ∀ a b, CSame O P (.MapType (erase A) (erase B)) a b →
-          (NoCollR (.MapType A B) a ↔ NoCollR (.MapType A B) b) ∧ (NoCollR (.MapType A B) b →
-          lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) a =
-            lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) b) from
-        (key a b h).2 hN
-      intro a b h
-      induction h with
-      | step h =>
-        obtain ⟨t, u, xs, ys, d, d', rfl, rfl, h1, hd1⟩ := tr_map_invM h.1
-        obtain ⟨t2, u2, ys2, xs2, d2, d2', he2, he2', h2, hd2⟩ := tr_map_invM h.2.1
-        obtain ⟨t3, u3, xs3, xs3', d3, d3', he3, he3', h3, hd3⟩ := tr_map_invM h.2.2.1
-        obtain ⟨t4, u4, ys4, ys4', d4, d4', he4, he4', h4, hd4⟩ := tr_map_invM h.2.2.2
-        simp only [Value.MapV.injEq] at he2 he2' he3 he3' he4 he4'
-        obtain ⟨-, -, rfl, rfl⟩ := he2; obtain ⟨-, -, rfl, rfl⟩ := he2'
-        obtain ⟨-, -, rfl, rfl⟩ := he3; obtain ⟨-, -, rfl, rfl⟩ := he3'
-        obtain ⟨-, -, rfl, rfl⟩ := he4; obtain ⟨-, -, rfl, rfl⟩ := he4'
-        simp only [NoCollR, lowerR, hm, ite_true]
-        exact ⟨and_congr (noColl_trm h1) (noColl_tr hd1), fun hN => by
-          rw [lowerIn_trm hF h1 h2 h3 h4 hN.1,
-            lowerIn_csame hF (.step ⟨hd1, hd2, hd3, hd4⟩) hN.2]⟩
-      | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
-      | trans _ _ ih1 ih2 =>
-        exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
-    · have hl : lowR (.MapType A B) = false := by simpa [lowR] using hm
-      rw [lowerR_other hl, lowerR_other hl]
-      exact lowerIn_csame hF h ((noCollR_other hl b).mp hN)
+    simp only [erase] at h
+    suffices key : ∀ a b, CSame O P (.MapType (erase A) (erase B)) a b →
+        (NoCollR (.MapType A B) a ↔ NoCollR (.MapType A B) b) ∧ (NoCollR (.MapType A B) b →
+        lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) a =
+          lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) b) from
+      (key a b h).2 hN
+    intro a b h
+    induction h with
+    | step h =>
+      obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, hp⟩ := tr_map_plain h.1
+      simp only [NoCollR, lowerR]
+      refine ⟨⟨fun hx => ⟨(hp (.inl hx)).2.2.1, (hp (.inl hx)).2.2.2.1⟩,
+        fun hy => ⟨(hp (.inr hy)).1, (hp (.inr hy)).2.1⟩⟩, fun hy => ?_⟩
+      obtain ⟨-, -, -, -, e, hc⟩ := hp (.inr hy)
+      rw [sortKeys_eq hc, e]
+    | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
+    | trans _ _ ih1 ih2 =>
+      exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
   | _ =>
     rw [lowerR_other (by simp [lowR]), lowerR_other (by simp [lowR])]
     exact lowerIn_csame hF h ((noCollR_other (by simp [lowR]) b).mp hN)

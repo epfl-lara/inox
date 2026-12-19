@@ -308,11 +308,9 @@ theorem smMapTy_of_collRes {A B : Ty} (h : collRes (.MapType A B) = true) : smMa
   have hB' : smElTy B = false := by cases B <;> simp_all [smElTy, primEK]
   simp [smMapTy, hA', hB']
 
-/-- The result types whose values `lowerR` lowers member by member: sets of `smElTy` elements (and
-of primitive ones) and maps of `smMapTy`. -/
+/-- The result types whose values `lowerR` lowers member by member: sets and maps. -/
 def lowR : Ty → Bool
-  | .SetType _ => true
-  | .MapType A B => smMapTy A B
+  | .SetType _ | .MapType _ _ => true
   | _ => false
 
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
@@ -721,6 +719,13 @@ theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : cano
   eq_of_sorted_mem (sorted_canonL xs) (sorted_canonL ys) fun z => by
     rw [mem_canonL, mem_canonL]; exact h z
 
+/-- The entries of a map in the order of the codes of their keys, those of the same key in the
+order they come in. -/
+noncomputable def sortKeys (es : List MapEntry) : List MapEntry :=
+  es.mergeSort fun a b => decide (vcode (entKey a) ≤ vcode (entKey b))
+
+theorem sortKeys_perm (es : List MapEntry) : (sortKeys es).Perm es := List.mergeSort_perm _ _
+
 /-- An entry of a map of keys of the type `A` and values of the type `B`, lowered as `lowerIn`
 lowers values of those types. -/
 noncomputable def lowEntIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
@@ -730,18 +735,18 @@ noncomputable def lowEntIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty 
 /-- The value of the query of a result of a function value of the type `T`: a set of the type
 `SetType E` has its elements as `lowerIn` has them at `E`, in their canonical order (`canonL`),
 so that sets of the same elements lower alike, and its element type lowered by `lowTy τs M`; a
-map of `smMapTy` has its keys, values and default as `lowerIn` has them at their types, with its
-key and value types lowered by `lowTy τs M`; other values are as `lowerIn` has them. -/
+map has its entries in the order of the codes of their keys (`sortKeys`), so that maps whose
+entries of each key come in the same order lower alike, and its keys, values and default as
+`lowerIn` has them at their types, with its key and value types lowered by `lowTy τs M`; other
+values are as `lowerIn` has them. -/
 noncomputable def lowerR (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (K : Id → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) (v : Value) :
     Value :=
   match T, v with
   | .SetType E, .SetV _ xs => .SetV (lowTy τs M E) (canonL (xs.map (lowerIn cs ss cd K τ E)))
-  | .MapType A B, .MapV t u es d =>
-    if smMapTy A B then
-      .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntIn cs ss cd K τ A B))
-        (lowerIn cs ss cd K τ B d)
-    else lowerIn cs ss cd K τ (.MapType A B) (.MapV t u es d)
+  | .MapType A B, .MapV _ _ es d =>
+    .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys es).map (lowEntIn cs ss cd K τ A B))
+      (lowerIn cs ss cd K τ B d)
   | _, _ => lowerIn cs ss cd K τ T v
 
 theorem lowerR_other {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
@@ -749,7 +754,6 @@ theorem lowerR_other {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Va
     (h : lowR T = false) (v : Value) :
     lowerR cs ss cd K τ τs M T v = lowerIn cs ss cd K τ T v := by
   cases T <;> simp_all [lowerR, lowR]
-  cases v <;> simp_all
 
 theorem lowerR_not_set {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
     {K : Id → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)} (T : Ty) {v : Value}
@@ -965,7 +969,7 @@ def resKindOfTy : Ty → LK
     | some p => .mset (.prim p)
     | none => .any
   | .MapType A B => match primEK A, primEK B with
-    | some p, some q => .map (.prim p) (.prim q)
+    | some p, some q => .mmap (.prim p) (.prim q)
     | _, _ => .any
   | T => kindOfTy T
 
@@ -979,7 +983,7 @@ def resKind (τ : List (Id × Id)) (ds : Id → Bool) (U : Ty) : LK :=
       | some e => .mset e
       | none => resKindOfTy U
     | .MapType A B => if smMapTy A B then match ekOf τ ds A, ekOf τ ds B with
-        | some k, some w => .map k w
+        | some k, some w => .mmap k w
         | _, _ => resKindOfTy U
       else resKindOfTy U
     | _ => resKindOfTy U
@@ -989,13 +993,13 @@ theorem resKind_other {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : w
     (hs : lowR U = false) : resKind τ ds U = resKindOfTy U := by
   cases U <;> simp_all [resKind, lowR]
 
-theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none)
-    (hm : ∀ A B, U = .MapType A B → smMapTy A B = false) :
-    resKind τ ds U = resKindOfTy U ∨ ∃ e, resKind τ ds U = .mset e := by
+theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none) :
+    resKind τ ds U = resKindOfTy U ∨ (∃ e, resKind τ ds U = .mset e) ∨
+      ∃ k w, resKind τ ds U = .mmap k w := by
   unfold resKind
   rw [hw]
   cases U <;> simp only [true_or]
-  all_goals first | simp [hm _ _ rfl] | (split <;> simp)
+  all_goals first | (split <;> simp) | (split <;> (try split) <;> simp)
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :

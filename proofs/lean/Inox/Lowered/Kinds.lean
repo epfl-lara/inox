@@ -627,6 +627,9 @@ inductive LK where
   /-- sets of elements of the kind `e`, related to what they are lowered to by their members
   and not by the positions of their elements -/
   | mset (e : EK)
+  /-- maps of keys of the kind `k` and values of the kind `w`, related to what they are lowered to
+  up to the order of their entries -/
+  | mmap (k w : EK)
   /-- bit-vectors of the signedness `s` and of the width `w`, whose bits are below `2 ^ w` -/
   | bv (s : Bool) (w : Int)
   /-- characters, lowered to the unsigned bit-vectors of 16 bits of their codes -/
@@ -779,8 +782,14 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w.lk b)
       (hd : Has T Cd w.lk d) (hA : k.StoredOk A) (hB : w.StoredOk B)
       (hn : k.Distinct (entryKeys xs)) : Has T Cd (.map k w) (.MapV A B xs d)
-  | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
+  | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x)
+      (hA : e.StoredOk A) (hn : e.Distinct xs) :
       Has T Cd (.mset e) (.SetV A xs)
+  | mmap {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
+      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a)
+      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w.lk b)
+      (hd : Has T Cd w.lk d) (hA : k.StoredOk A) (hB : w.StoredOk B)
+      (hn : k.Distinct (entryKeys xs)) : Has T Cd (.mmap k w) (.MapV A B xs d)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
@@ -797,8 +806,8 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
-  | .fp _ _ | .rm => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .mmap _ _ | .char | .unit | .sbv _
+  | .fn _ _ | .fp _ _ | .rm => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -837,7 +846,7 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (cases h; exact .prim rfl)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
-    | (subst hs; cases h with | set h _ _ => exact .mset h)
+    | (subst hs; cases h with | set h hA hn => exact .mset h hA hn)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
@@ -1147,7 +1156,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .data _ _, hk => by simp at hk
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
-  | _, .bool _, hk | _, .set .., hk | _, .map .., hk | _, .mset _, hk | _, .bv _, hk
+  | _, .bool _, hk | _, .set .., hk | _, .map .., hk | _, .mset .., hk | _, .mmap .., hk | _, .bv _, hk
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _ _, hk | _, .rm _, hk =>
     by simp at hk
 
@@ -1221,6 +1230,9 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .map _ _, _, _ => False
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
+  | .mmap k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
+    VE K C w d d' ∧ ∃ ys, ys.Perm xs ∧ VEntries K C k w ys xs'
+  | .mmap _ _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
   | .real, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
@@ -1488,7 +1500,7 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     simp only [VK] at h ⊢
     cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
       first | exact h.1 | exact h
-  | .set _, v, v', h | .mset _, v, v', h => by
+  | .set _, v, v', h | .mset _, v, v', h | .mmap _ _, v, v', h => by
     cases v <;> cases v' <;> first | exact h | exact (h : False).elim
   | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
@@ -2153,6 +2165,20 @@ def flat : Expr → Option (List Expr)
   | .SetAdd t a => (flat t).map (a :: ·)
   | _ => none
 
+/-- The stored type of the finite set that a set built of elements (`flat`) starts from. -/
+def flatTy : Expr → Option Ty
+  | .FiniteSet _ T => some T
+  | .SetAdd t _ => flatTy t
+  | _ => none
+
+theorem flatTy_of_flat : ∀ {t : Expr} {es : List Expr}, flat t = some es → ∃ T, flatTy t = some T
+  | .FiniteSet _ T, _, _ => ⟨T, rfl⟩
+  | .SetAdd t _, _, h => by
+    simp only [flat, Option.map_eq_some_iff] at h
+    obtain ⟨_, h, -⟩ := h
+    simp only [flatTy]
+    exact flatTy_of_flat h
+
 /-- For each expression of `es`, the first of `es'` that `chk` relates it to. -/
 def foldPick (chk : Expr → Expr → Bool) (es es' : List Expr) : Option (List Expr) :=
   es.mapM fun x => es'.find? (chk x)
@@ -2318,7 +2344,8 @@ of sets that are related member by member. -/
 def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → Expr → Bool) (k : LK)
     (e e' : Expr) : Bool :=
   match elemKindOf S Γ 100 e, flat e, flat e' with
-  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es'
+  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es' &&
+    (flatTy e).all el.storedOkB
   | _, _, _ => false
 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of

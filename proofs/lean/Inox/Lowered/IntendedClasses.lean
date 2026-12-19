@@ -492,7 +492,7 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     exact (hF.classes _ _ hj _ _ hB).1 hB2
   | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
-  | rm _ | str _ | fn _ =>
+  | rm _ | str _ | fn _ | mmap =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' h2 r1 r2
@@ -557,7 +557,7 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
   | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
-  | rm _ | str _ | fn _ =>
+  | rm _ | str _ | fn _ | mmap =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' _ hs r1
@@ -798,7 +798,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
       exact same_map_of hb.1 hb.2 (ents_inj hF hfk.1 hfk.2 hk hw hk2 hw2 r1.1 r2.1)
         (ve_inj hF hfk.2 hd hd2 r1.2 r2.2)
     | _ => simp [VK] at r1
-  | mset _ | fn _ => intro hk; simp [FK] at hk
+  | mset _ | fn _ | mmap => intro hk; simp [FK] at hk
 
 /-- Values of one class of a kind of `FK` have the same lowerings. -/
 theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
@@ -858,7 +858,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
       simp only [VK] at r1 ⊢
       exact ⟨ents_same hF hfk.1 hfk.2 hys hk hw hk2 hw2 r1.1, ve_same hF hfk.2 hd hd2 hd' r1.2⟩
     | _ => simp [VK] at r1
-  | mset _ | fn _ => intro hk; simp [FK] at hk
+  | mset _ | fn _ | mmap => intro hk; simp [FK] at hk
 
 /-- `vk_inj` of each argument. -/
 theorem vks_inj (hF : Faithful T Cd K C) {ks : List LK} {vs1 : List Value}
@@ -1007,7 +1007,7 @@ theorem ba_free : ∀ {k : LK}, BaseFree k = true → ∀ v w, BA k v w
     · trivial
   | .set _, h, _, _ | .map _ _, h, _, _ => by simp [BaseFree] at h
   | .int, _, _, _ | .prim, _, _, _ | .any, _, _, _ | .data _, _, _, _ | .code _, _, _, _
-  | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _
+  | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _ | .mmap _ _, _, _, _
   | .bv _ _, _, _, _ | .char, _, _, _ | .real, _, _, _ | .unit, _, _, _ | .sbv _, _, _, _
   | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ | .str, _, _, _ => by simp [BA]
 theorem bas_free : ∀ {k : List LK}, BaseFrees k = true → ∀ vs ws, BAs k vs ws

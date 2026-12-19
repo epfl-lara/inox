@@ -1434,7 +1434,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
   lowered to, in any order, with or without repetitions: member by member. -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {e : EK} (hok : e.ok S.eqSorts = true) (hf : flat t = some es)
+      {e : EK} {T : Ty} (hok : e.ok S.eqSorts = true) (hf : flat t = some es)
+      (hT : flatTy t = some T) (hTo : e.StoredOk T)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e.lk)))
       (hf' : flat t' = some es')
       (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es') :

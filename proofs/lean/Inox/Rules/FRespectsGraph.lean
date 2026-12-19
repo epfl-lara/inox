@@ -655,7 +655,7 @@ theorem noFnLK_of_FK : ∀ {k : LK}, FK k = true → noFnLK k = true
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .wrap _, _ | .code _, _ | .data _, _
   | .set _, _ | .map _ _, _ => by simp [noFnLK]
   | .tuple ks, h => by simpa [FK, noFnLK] using noFnLKs_of_FKs h
-  | .any, h | .mset _, h | .fn _ _, h | .str, h => by simp [FK] at h
+  | .any, h | .mset _, h | .mmap _ _, h | .fn _ _, h | .str, h => by simp [FK] at h
 
 theorem noFnLKs_of_FKs : ∀ {ks : List LK}, FKs ks = true → noFnLKs ks = true
   | [], _ => rfl
@@ -918,6 +918,13 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .mset _, .SetV _ _, .TupleV _, _, _, h, _ | .mset _, .SetV _ _, .BagV _ _, _, _, h, _
   | .mset _, .SetV _ _, .MapV _ _ _ _, _, _, h, _ | .mset _, .SetV _ _, .ADTV _ _ _, _, _, h, _
   | .mset _, .SetV _ _, .PropV _ _, _, _, h, _ => by simp [VK] at h
+  | .mmap _ _, v, v', w', _, h, hev => by
+    cases v <;> cases v' <;> simp only [VK] at h
+    obtain ⟨hvd, ys, hp, hve⟩ := h
+    rw [EV, eqv_iff] at hev
+    obtain ⟨_, _, ys', e', rfl, _, _, hem, hed⟩ := hev
+    simp only [VK]
+    exact ⟨ve_ev hvd hed, ys, hp, ventries_ev hve hem⟩
   | .char, _, _, w', _, ⟨c, rfl, rfl⟩, hev => by
     obtain rfl := ev_scalar_eq' (v := .BVV false 16 c) rfl hev
     exact ⟨c, rfl, rfl⟩

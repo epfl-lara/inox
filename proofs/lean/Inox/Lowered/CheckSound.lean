@@ -40,8 +40,10 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : EK →
   split at hc
   · next el es es' _ hf hf' =>
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.2
-    exact .weaken (.foldSet hc.1.1 hf (lowers_tuple (h el) h1) hf' h2 h3) hc.1.2
+    obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.1.2
+    obtain ⟨T, hT⟩ := flatTy_of_flat hf
+    have hTo : el.StoredOk T := EK.storedOk_of (by simpa [hT] using hc.2)
+    exact .weaken (.foldSet hc.1.1.1 hf hT hTo (lowers_tuple (h el) h1) hf' h2 h3) hc.1.1.2
   · cases hc
 
 /-- The rules of the operations on bit-vectors are sound where the check of the operands is. -/

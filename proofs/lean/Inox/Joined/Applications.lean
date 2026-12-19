@@ -227,6 +227,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | set _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | mset _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | map _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | mmap => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | bv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | char _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | real _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
@@ -394,6 +395,13 @@ termination_by xs _ Ts => (sizeOf xs, 0, 0)
 
 end
 
+/-- A value without function values, of primitive values, tuples and datatypes, is plain. -/
+theorem plain_of_cloFree {v : Value} (h : CloFree v) : Plain v := by
+  induction h with
+  | prim hp => exact plain_of_prim hp
+  | adt _ ih => simp only [Plain]; exact plains_iff.mpr ih
+  | tuple _ ih => simp only [Plain]; exact plains_iff.mpr ih
+
 mutual
 /-- A value without function values is related only to itself. -/
 theorem tr_cloFree_eq {O : Oracle} {P : Program} : ∀ {T : Ty} {a b : Value}, TR O P T a b →
@@ -407,8 +415,8 @@ theorem tr_cloFree_eq {O : Oracle} {P : Program} : ∀ {T : Ty} {a b : Value}, T
   | _, _, _, .clo .., hc => absurd hc not_cloFree_closure
   | _, _, _, .prop .., hc | _, _, _, .set _, hc | _, _, _, .bag _, hc | _, _, _, .map _ _, hc => by
     cases hc with | prim hp => simp [IsPrim] at hp
-  | _, _, _, .perm .., _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
-  | _, _, _, .mapS .., _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
+  | _, _, _, h@(.perm ..), hc => (tr_plain h (.inl (plain_of_cloFree hc))).symm
+  | _, _, _, .mapS .., hc => by cases hc with | prim hp => simp [IsPrim] at hp
 theorem trl_cloFree_eq {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs ys : List Value},
     TRL O P Ts xs ys → (∀ x ∈ xs, CloFree x) → ys = xs
   | _, _, _, .nil, _ => rfl
@@ -858,6 +866,39 @@ theorem pwE_refl {Rk Rw : Value → Value → Prop} : ∀ {es : List MapEntry},
 theorem noColl_of_prim {v : Value} (h : IsPrim v = true) : NoColl v := by
   cases v <;> simp_all [IsPrim, NoColl]
 
+mutual
+/-- A value without collections outside closures and without function values is plain. -/
+theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false → Plain v
+  | .TupleV _, h, hc | .ADTV _ _ _, h, hc => by
+    simp only [NoColl, has_closure, Plain] at h hc ⊢
+    exact plains_of_noColls h hc
+  | .ClosureV _ _ _, _, hc => by simp [has_closure] at hc
+  | .SetV _ _, h, _ | .MapV _ _ _ _, h, _ | .BagV _ _, h, _ | .PropV _ _, h, _ => by
+    simp [NoColl] at h
+  | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
+  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ => by
+    simp [Plain]
+/-- `plain_of_noColl` of each value. -/
+theorem plains_of_noColls : ∀ {vs : List Value}, NoColls vs → any_has_closure vs = false →
+    Plains vs
+  | [], _, _ => trivial
+  | _ :: _, ⟨h1, h2⟩, hc => by
+    simp only [any_has_closure, Bool.or_eq_false_iff] at hc
+    exact ⟨plain_of_noColl h1 hc.1, plains_of_noColls h2 hc.2⟩
+end
+
+/-- A value of a type of `primEK` is lowered to itself. -/
+theorem lowerIn_primEK {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
+    {τ : List (Id × Id)} {E : Ty} {p : PK} (hp : primEK E = some p) {x : Value}
+    (hx : OfTy cs ss E x) : lowerIn cs ss cd K τ E x = x := by
+  cases E <;> simp [primEK] at hp <;> (try rename_i sg w; cases sg) <;> cases hx <;>
+    simp_all [lowerIn, wrapTy, lowerT, lowerV, primEK]
+
+/-- A type of `primEK` is lowered to itself. -/
+theorem lowTy_primEK {τs : List (Id × Id)} {μ : List (Ty × Id)} {E : Ty} {p : PK}
+    (hp : primEK E = some p) : lowTy τs μ E = E := by
+  cases E <;> simp_all [lowTy, primEK]
+
 /-- Sets and maps of `collRes` are lowered to themselves, the elements of sets in their canonical
 order (`canonL`), values of their types for the bridge, related to themselves by the kind of their
 type, and hold no collections other than of primitive values. -/
@@ -872,33 +913,31 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     simp only [collRes] at hU
     obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hU
     cases hr with
-    | @set _ A' xs hxs he _ =>
+    | @set _ A' xs hxs he hn =>
     have hel := fun x hx => primEK_el (D := D) (T := T) (Cd := Cd) hp (hxs x hx)
     have hE := erase_readTy (readTy_of_primEK hU)
     have ht := primEK_ty (D := D) hp
     have hq : lowerR cs ss cd K τ τs μ (.SetType E) (.SetV A' xs) = .SetV E (canonL xs) := by
-      have hx : ∀ x ∈ xs, lowerIn cs ss cd K τ E x = x := fun x hx => by
-        have := hxs x hx
-        cases E <;> simp [primEK] at hp <;> (try rename_i sg w; cases sg) <;> cases this <;>
-          simp_all [lowerIn, wrapTy, lowerT, lowerV, primEK]
-      have hl : lowTy τs μ E = E := by cases E <;> simp_all [lowTy, primEK]
-      simp only [lowerR, hl, List.map_congr_left hx]
+      have hx : ∀ x ∈ xs, lowerIn cs ss cd K τ E x = x := fun x hx => lowerIn_primEK hp (hxs x hx)
+      simp only [lowerR, lowTy_primEK hp, List.map_congr_left hx]
       simp
-    refine ⟨fun x hx => noColl_of_prim (hel x hx).2.2.1, ?_, ?_, ?_⟩
+    refine ⟨fun x hx => plain_of_prim (hel x hx).2.2.1, ?_, ?_, ?_⟩
     · rw [hq]
       exact hasV_set_of' hE ht.1 (.inl ht.2) fun x hx => (hel x ((mem_canonL xs x).mp hx)).2.2.2
     · simp only [resKindOfTy, hp]
-      exact .mset fun x hx => (hel x hx).1
+      refine .mset (fun x hx => (hel x hx).1) ?_ ?_
+      · show erase _ = p.ty
+        rw [he, hE, ← primEK_eq_ty hp]
+      · exact hn fun x hx => eqPrim_of_ofV (hel x hx).2.1
     · simp only [resKindOfTy, hp, hq, VK, MS]
       exact ⟨fun x hx => ⟨x, (mem_canonL xs x).mpr hx, (hel x hx).2.1, rfl⟩,
         fun x hx => ⟨x, (mem_canonL xs x).mp hx, (hel x ((mem_canonL xs x).mp hx)).2.1, rfl⟩⟩
   | MapType A B =>
-    have hsm := smMapTy_of_collRes hU
     simp only [collRes, Bool.and_eq_true] at hU
     obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (primEK_of_keyRes hU.1)
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hU.2
     cases hr with
-    | map hk hw hd hek hew hn =>
+    | @map _ _ A' B' es d hk hw hd hek hew hn =>
     have hkl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hp (hk a b hm)
     have hwl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hq (hw a b hm)
     have hdl := primEK_el (D := D) (T := T) (Cd := Cd) hq hd
@@ -906,17 +945,28 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hB := erase_readTy (readTy_of_primEK hU.2)
     have htA := primEK_ty (D := D) hp
     have htB := primEK_ty (D := D) hq
-    refine ⟨(noCollR_other (by simp [lowR, hsm]) _).mpr ⟨plainEs_iff.mpr fun a b hm =>
-      ⟨plain_of_prim (hkl a b hm).2.2.1, plain_of_prim (hwl a b hm).2.2.1⟩,
+    have hsm : ∀ en ∈ sortKeys es, lowEntIn cs ss cd K τ A B en = en := by
+      intro en hm
+      cases en with
+      | MapEntry a b =>
+        have hm' := (sortKeys_perm es).subset hm
+        simp only [lowEntIn, lowerIn_primEK hp (hk a b hm'), lowerIn_primEK hq (hw a b hm')]
+    have hlr : lowerR cs ss cd K τ τs μ (.MapType A B) (.MapV A' B' es d) =
+        .MapV A B (sortKeys es) d := by
+      simp only [lowerR, lowTy_primEK hp, lowTy_primEK hq, List.map_congr_left hsm,
+        lowerIn_primEK hq hd]
+      simp
+    refine ⟨⟨fun a b hm => ⟨plain_of_prim (hkl a b hm).2.2.1, plain_of_prim (hwl a b hm).2.2.1⟩,
       plain_of_prim hdl.2.2.1⟩, ?_, ?_, ?_⟩
-    · simp only [lowerR, hsm, Bool.false_eq_true, ite_false, lowerIn, wrapTy, lowerT]
-      refine hasV_map_of' ((erase_erase _).trans (hek.trans hA))
-        ((erase_erase _).trans (hew.trans hB)) htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
+    · rw [hlr]
+      refine hasV_map_of' hA hB htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
         htB.2 hdl.2.2.2 fun e he => ?_
       cases e with
-      | MapEntry a b => exact ⟨(hkl a b he).2.2.2, (hwl a b he).2.2.2⟩
+      | MapEntry a b =>
+        have he' := (sortKeys_perm es).subset he
+        exact ⟨(hkl a b he').2.2.2, (hwl a b he').2.2.2⟩
     · simp only [resKindOfTy, hp, hq]
-      refine .map (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1 ?_ ?_
+      refine .mmap (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1 ?_ ?_
         (hn fun a ha => ?_)
       · show erase _ = p.ty
         rw [hek, hA, ← primEK_eq_ty hp]
@@ -924,10 +974,10 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
         rw [hew, hB, ← primEK_eq_ty hq]
       · obtain ⟨b, hm⟩ := entryKeys_mem ha
         exact eqPrim_of_ofV (hkl a b hm).2.1
-    · simp only [resKindOfTy, hp, hq, lowerR, hsm, Bool.false_eq_true, ite_false, lowerIn, wrapTy,
-        lowerT, VK, DCodes.all, Bool.cond_true]
-      exact ⟨pwE_refl fun a b hm => ⟨⟨(hkl a b hm).2.1, rfl⟩, ⟨(hwl a b hm).2.1, rfl⟩⟩,
-        ⟨hdl.2.1, rfl⟩⟩
+    · simp only [resKindOfTy, hp, hq, hlr, VK]
+      exact ⟨⟨hdl.2.1, rfl⟩, sortKeys es, sortKeys_perm es, pwE_refl fun a b hm =>
+        have hm' := (sortKeys_perm es).subset hm
+        ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩⟩
   | _ => simp [collRes] at hU
 
 mutual
@@ -1009,6 +1059,7 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {Cd : Id → Value → Prop} {C : Codes} {τ τs : List (Id × Id)} {ds : Id → Bool} {E T' : Ty}
     (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
     (hE : smElTy E = true)
     (h : smTyOk D τ τs ds M (.SetType E) T' = true) {r : Value} (hr : OfTy cs ss (.SetType E) r) :
     NoCollR (.SetType E) r ∧ (FoData D → HasV D (lowerR cs ss cd K τ τs M (.SetType E) r) T') ∧
@@ -1021,11 +1072,11 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (show (ekOf τ ds E).isSome = true by
     simpa [smKind] using hk)
   cases hr with
-  | @set _ A' xs hxs _ =>
+  | @set _ A' xs hxs hA' hn' =>
   -- each element: its kind, its lowering, and the type of its lowering
   have hx : ∀ x ∈ xs, ((∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       Has T Cd (.data s) x) → Has T Cd e.lk x) ∧ VE K C e x (lowerIn cs ss cd K τ E x) ∧
-      NoColl x ∧ HasV D (lowerIn cs ss cd K τ E x) (lowTy τs M E) := by
+      Plain x ∧ HasV D (lowerIn cs ss cd K τ E x) (lowTy τs M E) := by
     intro x hxm
     have hxt := hxs x hxm
     cases E with
@@ -1040,7 +1091,7 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         | tparam _ i =>
           have hw : wrapTy τ (.TypeParameter a) = some c := by simp [wrapTy, hc]
           simp only [lowerIn, hw, lowTy, hs]
-          exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [NoColl], wrapOk_hasV hel.1.1 i⟩
+          exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [Plain], wrapOk_hasV hel.1.1 i⟩
       · cases hel
     | ADTType s Us =>
       cases Us with
@@ -1052,7 +1103,8 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
           have hf := hDs s hds
           have hl := lower_tyL hM hC hxt hf (lowerT_low cs ss cd K (.ADTType s []) x)
           rw [lowerIn_none (by simp [wrapTy])]
-          exact ⟨fun hDk => hDk s hds x hxt, hl.1, noColl_fieldTy hM hxt hf, hl.2⟩
+          exact ⟨fun hDk => hDk s hds x hxt, hl.1,
+            plain_of_noColl (noColl_fieldTy hM hxt hf) (hNC s hds x hxt), hl.2⟩
         · cases he
       | cons _ _ => simp [smElTy] at hE
     | _ => simp [smElTy] at hE
@@ -1070,7 +1122,8 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     exact (hx x hxm).2.2.2
   · intro hDk
     rw [hR]
-    exact .mset fun x hxm => (hx x hxm).1 hDk
+    exact .mset (fun x hxm => (hx x hxm).1 hDk) (EK.storedOk_erase (ekOf_storedOk he) hA')
+      (EK.distinct_of_ofTy (fun x hxm => (hx x hxm).1 hDk) hn')
   · rw [hR, hq]
     simp only [VK, MS]
     refine ⟨fun x hxm => ⟨_, (mem_canonL _ _).mpr (List.mem_map_of_mem hxm), (hx x hxm).2.1⟩,
@@ -1087,23 +1140,21 @@ theorem pwE_map {Rk Rw : Value → Value → Prop} {cs : List Constructor} {ss :
   | .MapEntry a b :: es, h =>
     ⟨(h a b (.head _)).1, (h a b (.head _)).2, pwE_map fun a b hm => h a b (.tail _ hm)⟩
 
-/-- A key or value of a map of `smMapTy`: of its kind, related to its lowering, without
-collections outside closures, and lowered to a value of the lowered type. -/
+/-- A key or value of a map of `smMapTy`: of its kind, related to its lowering, plain where the
+values of the datatypes of `ds` hold no function values, and lowered to a value of the lowered
+type. -/
 theorem mapEl_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {C : Codes} {τ τs : List (Id × Id)} {ds : Id → Bool} {E : Ty}
     {e : EK} (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
     (hE : (smElTy E || E matches .IntegerType || E matches .BooleanType) = true)
     (he : ekOf τ ds E = some e) (hel : ekTyOk D τ τs M E = true) {x : Value}
     (hxt : OfTy cs ss E x) :
     ((∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → Has T Cd (.data s) x) →
       Has T Cd e.lk x) ∧ VE K C e x (lowerIn cs ss cd K τ E x) ∧
-      NoColl x ∧ HasV D (lowerIn cs ss cd K τ E x) (lowTy τs M E) ∧
-      ((∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) →
-        ∀ CT, DF CT e.lk x (lowerIn cs ss cd K τ E x)) := by
-  have hO : ∀ {CT : DCodes} {k : LK} {a b : Value}, (∀ h, k ≠ .code h) → (∀ ks, k ≠ .tuple ks) →
-      (∀ s, k ≠ .data s) → DF CT k a b := fun h1 h2 h3 => .other h1 h2 h3
+      Plain x ∧ HasV D (lowerIn cs ss cd K τ E x) (lowTy τs M E) := by
   cases E with
   | IntegerType =>
     simp only [ekOf, Option.some.injEq] at he; subst he
@@ -1111,16 +1162,14 @@ theorem mapEl_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       cases hxt; simp [lowerIn, wrapTy, lowerT, lowerV]
     obtain ⟨h1, h2, h3, h4⟩ := primEK_el (D := D) (T := T) (Cd := Cd) (p := .int) rfl hxt
     rw [hl]
-    exact ⟨fun _ => h1, ⟨h2, rfl⟩, noColl_of_prim h3, h4, fun _ _ =>
-      hO (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk])⟩
+    exact ⟨fun _ => h1, ⟨h2, rfl⟩, plain_of_prim h3, h4⟩
   | BooleanType =>
     simp only [ekOf, Option.some.injEq] at he; subst he
     have hl : lowerIn cs ss cd K τ .BooleanType x = x := by
       cases hxt; simp [lowerIn, wrapTy, lowerT, lowerV]
     obtain ⟨h1, h2, h3, h4⟩ := primEK_el (D := D) (T := T) (Cd := Cd) (p := .bool) rfl hxt
     rw [hl]
-    exact ⟨fun _ => h1, ⟨h2, rfl⟩, noColl_of_prim h3, h4, fun _ _ =>
-      hO (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk])⟩
+    exact ⟨fun _ => h1, ⟨h2, rfl⟩, plain_of_prim h3, h4⟩
   | TypeParameter a =>
     simp only [ekTyOk] at hel
     split at hel
@@ -1132,8 +1181,7 @@ theorem mapEl_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       | tparam _ i =>
         have hw : wrapTy τ (.TypeParameter a) = some c := by simp [wrapTy, hc]
         simp only [lowerIn, hw, lowTy, hs]
-        exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [NoColl], wrapOk_hasV hel.1.1 i,
-          fun _ _ => hO (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk])⟩
+        exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [Plain], wrapOk_hasV hel.1.1 i⟩
     · cases hel
   | ADTType s Us =>
     cases Us with
@@ -1145,19 +1193,21 @@ theorem mapEl_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         have hf := hDs s hds
         have hl := lower_tyL hM hC hxt hf (lowerT_low cs ss cd K (.ADTType s []) x)
         rw [lowerIn_none (by simp [wrapTy])]
-        exact ⟨fun hDk => hDk s hds x hxt, hl.1, noColl_fieldTy hM hxt hf, hl.2,
-          fun hNC _ => .noClo (hNC s hds x hxt)⟩
+        exact ⟨fun hDk => hDk s hds x hxt, hl.1,
+          plain_of_noColl (noColl_fieldTy hM hxt hf) (hNC s hds x hxt), hl.2⟩
       · cases he
     | cons _ _ => simp [smElTy] at hE
   | _ => simp [smElTy] at hE
 
 /-- Maps of `smMapTy` that the query reads as its own map variables (`smTyOk`): their keys,
-values and default are lowered at their types, of the kinds of `ekOf`, position by position. -/
+values and default are lowered at their types, of the kinds of `ekOf`, the entries in the order of
+the codes of their keys (`sortKeys`), member by member. -/
 theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {C : Codes} {τ τs : List (Id × Id)} {ds : Id → Bool} {A B T' : Ty}
     (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
     (hE : smMapTy A B = true)
     (h : smTyOk D τ τs ds M (.MapType A B) T' = true) {r : Value}
     (hr : OfTy cs ss (.MapType A B) r) :
@@ -1165,9 +1215,8 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
       (FoData D → HasV D (lowerR cs ss cd K τ τs M (.MapType A B) r) T') ∧
       ((∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → Has T Cd (.data s) x) →
         Has T Cd (resKind τ ds (.MapType A B)) r) ∧
-      ((∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) →
-        ∀ CT, VK K C (resKind τ ds (.MapType A B)) r (lowerR cs ss cd K τ τs M (.MapType A B) r)
-          CT) := by
+      ∀ CT, VK K C (resKind τ ds (.MapType A B)) r (lowerR cs ss cd K τ τs M (.MapType A B) r)
+        CT := by
   have hE0 := hE
   simp only [smMapTy, Bool.and_eq_true] at hE
   obtain ⟨⟨hEa, hEb⟩, -⟩ := hE
@@ -1181,43 +1230,41 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
       cases hr; exact ⟨_, _, _, _, rfl⟩
     cases hr with
     | map hk' hw' hd hek' hew' hn' =>
-    have fa := fun a b hm => mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEa hka hA (hk' a b hm)
-    have fb := fun a b hm => mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEb hwb hB (hw' a b hm)
-    have fd := mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEb hwb hB hd
+    have fa := fun a b hm =>
+      mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hEa hka hA (hk' a b hm)
+    have fb := fun a b hm =>
+      mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hEb hwb hB (hw' a b hm)
+    have fd := mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hEb hwb hB hd
+    have hsub := (sortKeys_perm es).subset
     have hq : lowerR cs ss cd K τ τs M (.MapType A B) (.MapV t u es d) =
-        .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntIn cs ss cd K τ A B))
+        .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys es).map (lowEntIn cs ss cd K τ A B))
           (lowerIn cs ss cd K τ B d) := by
-      simp only [lowerR, hE0, ite_true]
-    have hR : resKind τ ds (.MapType A B) = .map k w := by
+      simp only [lowerR]
+    have hR : resKind τ ds (.MapType A B) = .mmap k w := by
       simp [resKind, wrapTy, hE0, hka, hwb]
     refine ⟨?_, ?_, ?_, ?_⟩
-    · simp only [NoCollR, hE0, ite_true]
+    · simp only [NoCollR]
       exact ⟨fun a b hm => ⟨(fa a b hm).2.2.1, (fb a b hm).2.2.1⟩, fd.2.2.1⟩
     · intro hF
       rw [hq]
       simp only [smTy]
       refine hasV_map_of' (erase_frag (ek_frag hF hA)) (erase_frag (ek_frag hF hB))
         (ek_frag hF hA) (ek_frag hF hB) (infSort_finite hinf) (ek_eqTy hF hA) (ek_eqTy hF hB)
-        fd.2.2.2.1 fun en hm => ?_
+        fd.2.2.2 fun en hm => ?_
       obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hm
-      exact ⟨(fa a b hab).2.2.2.1, (fb a b hab).2.2.2.1⟩
+      exact ⟨(fa a b (hsub hab)).2.2.2, (fb a b (hsub hab)).2.2.2⟩
     · intro hDk
       rw [hR]
-      exact .map (fun a b hm => (fa a b hm).1 hDk) (fun a b hm => (fb a b hm).1 hDk) (fd.1 hDk)
+      exact .mmap (fun a b hm => (fa a b hm).1 hDk) (fun a b hm => (fb a b hm).1 hDk) (fd.1 hDk)
         (EK.storedOk_erase (ekOf_storedOk hka) hek') (EK.storedOk_erase (ekOf_storedOk hwb) hew')
         (EK.distinct_of_ofTy (fun a ha => by
           obtain ⟨b, hm⟩ := entryKeys_mem ha
           exact (fa a b hm).1 hDk) hn')
-    · intro hNC CT
+    · intro CT
       rw [hR, hq]
-      have hv : VEntries K C k w es (es.map (lowEntIn cs ss cd K τ A B)) ∧
-          VE K C w d (lowerIn cs ss cd K τ B d) :=
-        ⟨pwE_map fun a b hm => ⟨(fa a b hm).2.1, (fb a b hm).2.1⟩, fd.2.1⟩
       simp only [VK]
-      cases CT.plain
-      · exact ⟨hv, pwE_map fun a b hm => ⟨trivial, (fb a b hm).2.2.2.2 hNC CT⟩,
-          fd.2.2.2.2 hNC CT⟩
-      · exact hv
+      exact ⟨fd.2.1, sortKeys es, sortKeys_perm es,
+        pwE_map fun a b hm => ⟨(fa a b (hsub hm)).2.1, (fb a b (hsub hm)).2.1⟩⟩
   · cases hk
 
 /-- Characters, the value of the unit type, floating-point numbers, rounding modes and signed
@@ -1310,18 +1357,35 @@ theorem resOk_map {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id
   · exfalso; rw [smMapTy_of_collRes hcl] at hAB; cases hAB
   · exact h
 
-/-- A type that is neither a set nor a map of `smMapTy` is not of `lowR`. -/
+/-- What `resOk` asks of a type of maps not of `smMapTy`. -/
+theorem resOk_map_coll {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
+    {ds : Id → Bool} {A B T' : Ty} (hAB : smMapTy A B = false)
+    (h : resOk D M τ τs ds (.MapType A B) T' = true) :
+    Inox.Lowered.tyEq 100 T' (.MapType A B) = true ∧ collRes (.MapType A B) = true := by
+  unfold resOk at h
+  simp only [wrapTy, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ((((((⟨-, hU⟩ | ⟨hU, -⟩) | hf) | hc) | hc) | h) | ⟨h, -⟩)
+  · exfalso; revert hU; simp
+  · exfalso; revert hU; simp
+  · exfalso; simp [tupTyOk] at hf
+  · exfalso; revert hc; cases T' <;> simp [convEq]
+  · exfalso; revert hc; cases T' <;> simp [sbvEq]
+  · exact h
+  · exfalso; simp [hAB] at h
+
+/-- A type that is neither a set nor a map is not of `lowR`. -/
 theorem lowR_false {U : Ty} (hS : ∀ E, U ≠ .SetType E)
-    (hM : ∀ A B, U = .MapType A B → ¬smMapTy A B = true) : lowR U = false := by
+    (hM : ∀ A B, U ≠ .MapType A B) : lowR U = false := by
   cases U with
   | SetType E => exact absurd rfl (hS E)
-  | MapType A B => simpa [lowR] using hM A B rfl
+  | MapType A B => exact absurd rfl (hM A B)
   | _ => rfl
 
 theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {U T' : Ty}
     (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
     (h : resOk D M τ τs ds U T' = true) {r : Value}
     (hr : OfTy cs ss U r) : HasV D (lowerR cs ss cd K τ τs M U r) T' := by
   by_cases hS : ∃ E, U = .SetType E
@@ -1331,14 +1395,19 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
       exact (collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
         (Cd := fun _ _ => True) (C := fun _ => none) h2 hr).2.1
     · exact (smRes_res (T := fun _ => none) (Cd := fun _ _ => True)
-        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs
+        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
         h1 h2 hr).2.1 hF
   push_neg at hS
-  by_cases hMp : ∃ A B, U = .MapType A B ∧ smMapTy A B = true
-  · obtain ⟨A, B, rfl, hAB⟩ := hMp
-    exact (smMapRes_res (T := fun _ => none) (Cd := fun _ _ => True)
-      (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs
-      hAB (resOk_map hAB h) hr).2.1 hF
+  by_cases hMp : ∃ A B, U = .MapType A B
+  · obtain ⟨A, B, rfl⟩ := hMp
+    by_cases hAB : smMapTy A B = true
+    · exact (smMapRes_res (T := fun _ => none) (Cd := fun _ _ => True)
+        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
+        hAB (resOk_map hAB h) hr).2.1 hF
+    · obtain ⟨h1, h2⟩ := resOk_map_coll (by simpa using hAB) h
+      rw [Inox.Lowered.tyEq_eq _ _ _ h1]
+      exact (collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
+        (Cd := fun _ _ => True) (C := fun _ => none) h2 hr).2.1
   push_neg at hMp
   have hL := lowR_false hS hMp
   rw [lowerR_other hL]
@@ -1380,6 +1449,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     {ss : List ADTSort} {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {U T' : Ty}
     (hM : dataMapOk cs ss K D M = true)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
     (h : resOk D M τ τs ds U T' = true) {r : Value}
     (hr : OfTy cs ss U r) : NoCollR U r := by
   by_cases hS : ∃ E, U = .SetType E
@@ -1389,14 +1459,19 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
         (τ := []) (τs := []) (μ := [])
         (Cd := fun _ _ => True) (C := fun _ => none) h2 hr).1
     · exact (smRes_res (cd := fun _ _ => 0) (T := fun _ => none) (Cd := fun _ _ => True)
-        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs
+        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
         h1 h2 hr).1
   push_neg at hS
-  by_cases hMp : ∃ A B, U = .MapType A B ∧ smMapTy A B = true
-  · obtain ⟨A, B, rfl, hAB⟩ := hMp
-    exact (smMapRes_res (cd := fun _ _ => 0) (T := fun _ => none) (Cd := fun _ _ => True)
-      (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs
-      hAB (resOk_map hAB h) hr).1
+  by_cases hMp : ∃ A B, U = .MapType A B
+  · obtain ⟨A, B, rfl⟩ := hMp
+    by_cases hAB : smMapTy A B = true
+    · exact (smMapRes_res (cd := fun _ _ => 0) (T := fun _ => none) (Cd := fun _ _ => True)
+        (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
+        hAB (resOk_map hAB h) hr).1
+    · exact (collRes_res (D := D) (cd := fun _ _ => 0) (K := K) (T := fun _ => none)
+        (τ := []) (τs := []) (μ := [])
+        (Cd := fun _ _ => True) (C := fun _ => none) (resOk_map_coll (by simpa using hAB) h).2
+        hr).1
   push_neg at hMp
   have hL := lowR_false hS hMp
   rw [noCollR_other hL]
@@ -3145,11 +3220,36 @@ theorem hasVs_ints {D : List Data} : ∀ {as : List Value} {Ts : List Ty},
       exact hasV_int h
     · exact hasVs_ints hs (fun T h => hT T (List.mem_cons_of_mem _ h)) a' ha'
 
+theorem any_has_closure_false : ∀ {vs : List Value}, (∀ x ∈ vs, has_closure x = false) →
+    any_has_closure vs = false
+  | [], _ => by simp [any_has_closure]
+  | x :: xs, h => by
+    simp only [any_has_closure, Bool.or_eq_false_iff]
+    exact ⟨h x (by simp), any_has_closure_false fun y hy => h y (by simp [hy])⟩
+
+/-- A value without function values in it, as `has_closure` tells. -/
+theorem cloFree_has {v : Value} (h : CloFree v) : has_closure v = false := by
+  induction h with
+  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
+  | adt _ ih => simp only [has_closure]; exact any_has_closure_false ih
+  | tuple _ ih => simp only [has_closure]; exact any_has_closure_false ih
+
+/-- A value of a sort of `elemData` has no function values in it. -/
+theorem elemData_noClo {L : Link} {R : InputRead} {s : Id} {v : Value}
+    (hd : L.elemData R s = true) (hv : OfTy R.ctors R.sorts (.ADTType s []) v) :
+    has_closure v = false := by
+  obtain ⟨⟨hdk, hta⟩, -⟩ := elemData_spec hd
+  simp only [Link.dataKind, Bool.and_eq_true, List.contains_iff_mem] at hdk
+  obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
+  refine cloFree_has (cloFree_plain hS hv ?_)
+  simp [plainField, hsS, hta, Inox.Lowered.tysEqB]
+
 theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Option Id}
     {C : Codes} {M : List (Ty × Id)} {τ τs : List (Id × Id)} {ds : Id → Bool} {Ts : List Ty}
     {U T' : Ty}
     (hM : dataMapOk R.ctors R.sorts K D M = true) (hF : FoData D)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy R.ctors R.sorts (.ADTType s []) x → has_closure x = false)
     (hU : resOk D M τ τs ds U T' = true) (vs : List Value) (v : Value)
     (h : appFun cd O R K C τ τs M fg cg Ts U vs = .Ok v) : HasV D v T' := by
   unfold appFun at h
@@ -3159,7 +3259,7 @@ theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Optio
       · next hh =>
         cases h
         obtain ⟨_, _, _, _, _, hr⟩ := hh.choose_spec
-        exact resOk_lower hM hF hDs hU hr
+        exact resOk_lower hM hF hDs hNC hU hr
       · cases h
     · cases h
   · cases h
@@ -3567,7 +3667,8 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   refine ⟨appFun cd O R (L.sig R).ctors C L.τ L.τs L.μ L.fg (L.cg R) Ts U, by simp only [appGraph, hT],
     fun vs v hvs hv => ⟨?_, ?_⟩⟩
   · rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, hsr⟩
-    · exact appFun_ty hM hF (fun s hs => (elemData_spec hs).2.2) hr vs v hv
+    · exact appFun_ty hM hF (fun s hs => (elemData_spec hs).2.2) (fun s hs x hx => elemData_noClo hs hx)
+        hr vs v hv
     · obtain ⟨i, rfl⟩ := appFun_fn vs v hv
       rw [hsr]; simp [HasV]
   · intro vs' v' hvs' he hv'
@@ -5038,7 +5139,7 @@ theorem resKindOfTy_cases (U : Ty) :
     resKindOfTy U = kindOfTy U ∨ resKindOfTy U = .char ∨ resKindOfTy U = .unit ∨
       (∃ w, resKindOfTy U = .sbv w) ∨ (∃ e s, resKindOfTy U = .fp e s) ∨ resKindOfTy U = .rm ∨
       (∃ p, resKindOfTy U = .mset (.prim p)) ∨
-      (∃ p q, resKindOfTy U = .map (.prim p) (.prim q)) := by
+      (∃ p q, resKindOfTy U = .mmap (.prim p) (.prim q)) := by
   cases U with
   | BVType sg w => cases sg <;> simp [resKindOfTy, kindOfTy]
   | SetType E =>
@@ -5055,56 +5156,23 @@ theorem pwE_true {Rk Rw Rw' : Value → Value → Prop} (hw : ∀ a b, Rw a b �
   | .MapEntry _ _ :: _, .MapEntry _ _ :: _, h => ⟨trivial, hw _ _ h.2.1, pwE_true hw h.2.2⟩
   | [], _ :: _, h | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
 
-theorem any_has_closure_false : ∀ {vs : List Value}, (∀ x ∈ vs, has_closure x = false) →
-    any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
-  | x :: xs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨h x (by simp), any_has_closure_false fun y hy => h y (by simp [hy])⟩
-
-/-- A value without function values in it, as `has_closure` tells. -/
-theorem cloFree_has {v : Value} (h : CloFree v) : has_closure v = false := by
-  induction h with
-  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
-  | adt _ ih => simp only [has_closure]; exact any_has_closure_false ih
-  | tuple _ ih => simp only [has_closure]; exact any_has_closure_false ih
-
-/-- A value of a sort of `elemData` has no function values in it. -/
-theorem elemData_noClo {L : Link} {R : InputRead} {s : Id} {v : Value}
-    (hd : L.elemData R s = true) (hv : OfTy R.ctors R.sorts (.ADTType s []) v) :
-    has_closure v = false := by
-  obtain ⟨⟨hdk, hta⟩, -⟩ := elemData_spec hd
-  simp only [Link.dataKind, Bool.and_eq_true, List.contains_iff_mem] at hdk
-  obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
-  refine cloFree_has (cloFree_plain hS hv ?_)
-  simp [plainField, hsS, hta, Inox.Lowered.tysEqB]
-
 /-- `VK` at the kind of a result of function values holds at any codes of the dispatchers. -/
 theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)}
     {ds : Id → Bool} {U : Ty}
-    {v v' : Value} (hm : ∀ A B, U = .MapType A B → smMapTy A B = false)
-    (h : VK K C (resKind τ ds U) v v') : VK K C (resKind τ ds U) v v' CT := by
+    {v v' : Value} (h : VK K C (resKind τ ds U) v v') : VK K C (resKind τ ds U) v v' CT := by
   cases hw : wrapTy τ U with
   | some c => simp only [resKind, hw] at h ⊢; exact h
   | none =>
-    rcases resKind_none (ds := ds) hw hm with hR | ⟨e, hR⟩
+    rcases resKind_none (ds := ds) hw with hR | ⟨e, hR⟩ | ⟨k, w, hR⟩
     rotate_left
+    · rw [hR] at h ⊢
+      cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h
     · rw [hR] at h ⊢
       cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h
     rw [hR] at h ⊢
     rcases resKindOfTy_cases U with hk | hk | hk | ⟨_, hk⟩ | ⟨_, _, hk⟩ | hk | ⟨_, hk⟩ |
       ⟨p, q, hk⟩
     · rcases kindOfTy_simple U with hk' | hk' | hk' | hk' <;> rw [hk, hk'] at h ⊢ <;> exact h
-    rotate_right
-    · rw [hk] at h ⊢
-      have hdf : ∀ a b, DF CT (EK.prim q).lk a b :=
-        fun a b => .other (by cases q <;> simp [EK.lk]) (by cases q <;> simp [EK.lk])
-          (by cases q <;> simp [EK.lk])
-      cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> try exact h
-      simp only [DCodes.all, Bool.cond_true] at h
-      cases CT.plain
-      · exact ⟨h, pwE_true (fun a b _ => hdf a b) h.1, hdf _ _⟩
-      · exact h
     all_goals rw [hk] at h ⊢
     all_goals first | exact h | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h)
 
@@ -5132,20 +5200,29 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       have := (collRes_res (cd := cd) (D := D) (K := K) (T := T) (Cd := Cd) (C := C) (τ := τ)
         (τs := τs) (μ := M) h2 hr).2.2
       rw [← hR] at this
-      exact ⟨this.1, vk_resKind (by simp) this.2⟩
-    · have := smRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs h1
+      exact ⟨this.1, vk_resKind this.2⟩
+    · have := smRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC h1
         h2 hr
-      exact ⟨this.2.2.1 hDk, vk_resKind (by simp) this.2.2.2⟩
+      exact ⟨this.2.2.1 hDk, vk_resKind this.2.2.2⟩
   push_neg at hS
-  by_cases hMp : ∃ A B, U = .MapType A B ∧ smMapTy A B = true
-  · obtain ⟨A, B, rfl, hAB⟩ := hMp
-    have := smMapRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs hAB (resOk_map hAB h) hr
-    exact ⟨this.2.2.1 hDk, this.2.2.2 hNC CT⟩
+  by_cases hMp : ∃ A B, U = .MapType A B
+  · obtain ⟨A, B, rfl⟩ := hMp
+    by_cases hAB : smMapTy A B = true
+    · have := smMapRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hAB (resOk_map hAB h) hr
+      exact ⟨this.2.2.1 hDk, this.2.2.2 CT⟩
+    · have hAB' : smMapTy A B = false := by simpa using hAB
+      obtain ⟨-, h2⟩ := resOk_map_coll hAB' h
+      have hR : resKind τ ds (.MapType A B) = resKindOfTy (.MapType A B) := by
+        simp [resKind, wrapTy, hAB']
+      have := (collRes_res (cd := cd) (D := D) (K := K) (T := T) (Cd := Cd) (C := C) (τ := τ)
+        (τs := τs) (μ := M) h2 hr).2.2
+      rw [← hR] at this
+      exact ⟨this.1, vk_resKind this.2⟩
   push_neg at hMp
   have hL := lowR_false hS hMp
   suffices H : Has T Cd (resKind τ ds U) r ∧
       VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) from
-    ⟨H.1, vk_resKind (fun A B e => by subst e; simpa using hMp A B rfl) H.2⟩
+    ⟨H.1, vk_resKind H.2⟩
   rw [lowerR_other hL]
   unfold resOk at h
   split at h
@@ -5263,7 +5340,8 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxa.1 hxs0
           (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL hvr0)
         hvr hxa.2 (args_self_of_has hS hgt hTs hxs) hv hr
-        (noColl_resOk hdm (fun s hs => (elemData_spec hs).2.2) hU hr)⟩
+        (noColl_resOk hdm (fun s hs => (elemData_spec hs).2.2)
+          (fun s hs x hx => elemData_noClo hs hx) hU hr)⟩
   have plain : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
         true →
@@ -11165,7 +11243,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           refine ⟨appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts U,
             by simp only [appGraph, hT], fun j vs v _ hv => ?_⟩
           rw [hLμ, hLτ, hLτs, hLed] at hres
-          exact appFun_ty hdm (foData_of_source hsrc) (fun s hs => (elemData_spec hs).2.2) hres _ v hv
+          exact appFun_ty hdm (foData_of_source hsrc) (fun s hs => (elemData_spec hs).2.2)
+            (fun s hs x hx => elemData_noClo hs hx) hres _ v hv
         · rintro h ⟨Ts, U, hT, -⟩ g hg j vs vs' h1 h2 he
           rw [hLap] at hT
           simp only [appGraph, hT, Option.some.injEq] at hg

@@ -2303,9 +2303,9 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     obtain ⟨hka, hva⟩ := ha
     obtain ⟨hkb, hvb⟩ := hb
     cases hka with
-    | @mset _ A xs hxs =>
+    | @mset _ A xs hxs hA hn =>
     cases hkb with
-    | @mset _ B ys hys =>
+    | @mset _ B ys hys _ _ =>
     cases a' with
     | SetV A' xs' =>
       cases b' with
@@ -2411,17 +2411,17 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
   | set e ih =>
     intro hx he hy
     cases hx with
-    | @mset _ A xs hxs =>
+    | @mset _ A xs hxs hA hn =>
     obtain ⟨hky, hvy⟩ := hy
     cases hky with
-    | @mset _ B ys hys =>
+    | @mset _ B ys hys _ _ =>
     cases y' with
     | SetV B' ys' =>
       have hsub : O.subset Ps fuel xs ys = .Ok true ∧ O.subset Ps fuel ys xs = .Ok true := by
         rcases he with he | he
         · exact set_veq_subset hO he
         · exact (set_veq_subset hO he).symm
-      refine ⟨.mset hxs, fun a ha => ?_, fun b' hb' => ?_⟩
+      refine ⟨.mset hxs hA hn, fun a ha => ?_, fun b' hb' => ?_⟩
       · obtain ⟨b, hb, hba⟩ := contains_true hO (mem_subset_true hO hsub.1 a ha)
         obtain ⟨b', hb', rbb'⟩ := hvy.1 b hb
         exact ⟨b', hb', (ih hok (hxs a ha) (.inr hba) ⟨hys b hb, rbb'⟩).2⟩
