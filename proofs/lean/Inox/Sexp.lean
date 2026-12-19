@@ -136,7 +136,10 @@ partial def atomsS : Sexp → List String
   | .expr es => es.flatMap atomsS
 
 /-- The type `T` with the variables of its refinements named by their depth, `_r0`, `_r1`, …:
-two types that are the same up to these names are then the same. -/
+two types that are the same up to these names are then the same.
+The variable of a parameter of a function type or of a component of a tuple type, `(-> T1 … Tn U)`
+and `(Tuple T1 … Tn)`, is also that of the later ones, which may depend on it: it is renamed in them
+too, and two dependent types that are the same up to these names are then the same as well. -/
 partial def alphaType (n : Nat) : Sexp → Sexp
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
     let v := s!"_r{n}"
@@ -144,8 +147,21 @@ partial def alphaType (n : Nat) : Sexp → Sexp
       substAtom y (.atom v) p]
   | .expr [.atom "!", B, .atom ":var", .atom _] =>
     .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom s!"_r{n}"]
+  | .expr (.atom h :: Ts) =>
+    if h == "->" || h == "Tuple" then .expr (.atom h :: alphaDeps n Ts)
+    else .expr (.atom h :: Ts.map (alphaType n))
   | .expr es => .expr (es.map (alphaType n))
   | a => a
+where
+  /-- The types `Ts` of the parameters or components of a dependent type, each with the variable of
+  its refinement renamed (`alphaType`), in it and in the types after it. -/
+  alphaDeps (n : Nat) : List Sexp → List Sexp
+    | [] => []
+    | T :: Ts => match T with
+      | .expr [.atom "!", _, .atom ":var", .atom y, .atom ":restrict", _]
+      | .expr [.atom "!", _, .atom ":var", .atom y] =>
+        alphaType n T :: alphaDeps (n + 1) (Ts.map (substAtom y (.atom s!"_r{n}")))
+      | _ => alphaType n T :: alphaDeps n Ts
 
 /-- A type of datatype, `(S T1 … Tn)`, whose type arguments are refined somewhere, such as
 `(List (! Int :var y :restrict (> y 0)))`: the typing of its values isn't a predicate of

@@ -947,11 +947,20 @@ def pevalE (ρ : List (Id × Value)) : Expr → Option Value
     | _, _ => none
   | .Equals a b => match pevalE ρ a, pevalE ρ b with
     | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | some (.BoolV m), some (.BoolV k) => some (.BoolV (m == k))
     | _, _ => none
   | .Implies a b => match pevalE ρ a, pevalE ρ b with
     | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
     | _, _ => none
   | .And es => pevalAnd ρ es
+  | .Or es => pevalOr ρ es
+  | .IfExpr c a b => match pevalE ρ c with
+    | some (.BoolV true) => pevalE ρ a
+    | some (.BoolV false) => pevalE ρ b
+    | _ => none
+  | .Assume c a => match pevalE ρ c with
+    | some (.BoolV true) => pevalE ρ a
+    | _ => none
   | _ => none
 
 /-- The value of the conjunction of `es` where the variables have the values `ρ`: where each
@@ -960,6 +969,14 @@ def pevalAnd (ρ : List (Id × Value)) : List Expr → Option Value
   | [] => some (.BoolV true)
   | e :: es => match pevalE ρ e, pevalAnd ρ es with
     | some (.BoolV c), some (.BoolV d) => some (.BoolV (c && d))
+    | _, _ => none
+
+/-- The value of the disjunction of `es` where the variables have the values `ρ`: where each
+disjunct has a Boolean value. -/
+def pevalOr (ρ : List (Id × Value)) : List Expr → Option Value
+  | [] => some (.BoolV false)
+  | e :: es => match pevalE ρ e, pevalOr ρ es with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (c || d))
     | _, _ => none
 end
 
@@ -981,12 +998,21 @@ def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
   | .Equals a b => .eq (trP σ a) (trP σ b)
   | .Implies a b => .imp (trP σ a) (trP σ b)
   | .And es => trPAnd σ es
+  | .Or es => trPOr σ es
+  | .IfExpr c a b => .ite (trP σ c) (trP σ a) (trP σ b)
+  -- the value of an assumption is that of its body, where it holds (`pevalE`)
+  | .Assume _ a => trP σ a
   | _ => .Boolean false
 
 /-- The term of the conjunction of `es`, as `andT`. -/
 def trPAnd (σ : List (Id × SmtTerm)) : List Expr → SmtTerm
   | [] => .Boolean true
   | e :: es => .and (trP σ e) (trPAnd σ es)
+
+/-- The term of the disjunction of `es`. -/
+def trPOr (σ : List (Id × SmtTerm)) : List Expr → SmtTerm
+  | [] => .Boolean false
+  | e :: es => .or (trP σ e) (trPOr σ es)
 end
 
 /-- The refinements `Rr` hold of the calls of the functions of `S` to values of the types of
@@ -1310,11 +1336,20 @@ def peval (y : Id) (w : Value) : Expr → Option Value
     | _, _ => none
   | .Equals a b => match peval y w a, peval y w b with
     | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | some (.BoolV m), some (.BoolV k) => some (.BoolV (m == k))
     | _, _ => none
   | .Implies a b => match peval y w a, peval y w b with
     | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
     | _, _ => none
   | .And es => pevalAndV y w es
+  | .Or es => pevalOrV y w es
+  | .IfExpr c a b => match peval y w c with
+    | some (.BoolV true) => peval y w a
+    | some (.BoolV false) => peval y w b
+    | _ => none
+  | .Assume c a => match peval y w c with
+    | some (.BoolV true) => peval y w a
+    | _ => none
   | _ => none
 
 /-- `peval` of a conjunction. -/
@@ -1322,6 +1357,13 @@ def pevalAndV (y : Id) (w : Value) : List Expr → Option Value
   | [] => some (.BoolV true)
   | e :: es => match peval y w e, pevalAndV y w es with
     | some (.BoolV c), some (.BoolV d) => some (.BoolV (c && d))
+    | _, _ => none
+
+/-- `peval` of a disjunction. -/
+def pevalOrV (y : Id) (w : Value) : List Expr → Option Value
+  | [] => some (.BoolV false)
+  | e :: es => match peval y w e, pevalOrV y w es with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (c || d))
     | _, _ => none
 end
 

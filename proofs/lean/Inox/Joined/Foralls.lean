@@ -3100,15 +3100,32 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
 def vkSame (a b : LK) : Bool :=
   Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
 
+/-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
+`q` is the lowering of a variable of the input of a closed type of function values, to its code
+(`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
+def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
+  R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
+      (match L.ctx R x with
+        | some (.Variable q', .code _) => q' == q
+        | _ => false) &&
+      (match L.tys.find? (·.1 == g) with
+        | some (_, .prim, T') => Inox.Lowered.tyEq 100 T' (R.tyOf x T)
+        | _ => false)
+    | none => false
+
 /-- The variables of the query that typing symbols of the link type: `(q, g)` where the input
 variable `x`, whose type `R.tyOf x T` is no function type, is the variable `q` of the query at the kind
 `k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', R.tyOf x T)`, the type of `x` with
-its refinements, at a kind `k'` that relates values as `k` does (`vkSame`). -/
+its refinements, at a kind `k'` that relates values as `k` does (`vkSame`); or, where it is a
+closed type of function values, `g` is the first typing symbol of the link of that type that holds
+of the code `q` of `x` (`fnTypedAsm`). -/
 def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
   R.vars.filterMap fun (x, _) =>
     match R.vars.lookup x, L.ctx R x with
     | some T, some (.Variable q, k) =>
-      if isFnTy (R.tyOf x T) then none else
+      if isFnTy (R.tyOf x T) then (L.tys.find? fun t => fnTypedAsm R L t.1 q).map fun t => (q, t.1)
+      else
       match L.tys.find? (fun t => vkSame t.2.1 k && Inox.Lowered.tyEq 100 t.2.2 (R.tyOf x T)) with
       | some (g, _, _) =>
         match L.tys.find? (·.1 == g) with
@@ -3474,6 +3491,11 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
     let T ← R.sortTy s
+    -- the type of a variable of the input that is the same up to the names of its refinements
+    -- and parameters (`alphaTy`), which the name of the symbol doesn't keep
+    let T := ((R.vars.filterMap fun (x, U) =>
+      let U := R.tyOf x U
+      if (alphaTy 100 0 U).any (tyEq 100 · T) then some U else none).head?).getD T
     pure (g, kindOfTy T, T)
   { L with tys := tys.filter (tysCheck R r L) }
 
@@ -3894,20 +3916,6 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
-/-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
-`q` is the lowering of a variable of the input of a closed type of function values, to its code
-(`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
-def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
-  R.vars.any fun (x, _) => match R.vars.lookup x with
-    | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
-      (match L.ctx R x with
-        | some (.Variable q', .code _) => q' == q
-        | _ => false) &&
-      (match L.tys.find? (·.1 == g) with
-        | some (_, .prim, T') => Inox.Lowered.tyEq 100 T' (R.tyOf x T)
-        | _ => false)
-    | none => false
-
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
 of the fields `fs`, unfolded, at a field `sel` of type `T`: the call of the typing symbol of `T`,
 a closed type, at the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where
@@ -3957,10 +3965,14 @@ def typedAsm (R : InputRead) (L : Link) : Expr → Bool
   | _ => false
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
-(`typedAsm`), within `n` of them. -/
+(`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
+another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
 def typedAsmsOk (R : InputRead) (L : Link) (ok : Expr → Bool) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b)
+  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b) ||
+    (match a with
+      | .And [a1, c] => typedAsm R L a1 && (ok (.Assume c b) || typedAsmsOk R L ok n (.Assume c b))
+      | _ => false)
   | _ + 1, _ => false
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:

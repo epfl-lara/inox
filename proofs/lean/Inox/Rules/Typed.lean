@@ -60,6 +60,25 @@ def reachedIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (Ra :
   reachedIT0 r Rf Rr Ra (__eo_to_smt t) ||
     ((substituted r).filter fun q => reachedIT0 r Rf Rr Ra q.2).any (fun q => decide (q.1 = t))
 
+/-- The conjuncts of a conjunction of terms, through its nested `and`s. -/
+def smtConjuncts : SmtTerm → List SmtTerm
+  | .and a b => smtConjuncts a ++ smtConjuncts b
+  | t => [t]
+
+/-- The translations of the assumptions of `e`: those of its assumptions `assume(p, b)`, through
+the assumptions and the bodies of its assumptions. -/
+def asmTerms (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List SmtTerm
+  | .Assume p b => tr D S Γ p :: (asmTerms D S Γ p ++ asmTerms D S Γ b)
+  | _ => []
+
+/-- The conjuncts of the assumptions of the query that hold (`Paths.assumedQuery`), as clauses:
+as Inox states the typing of a variable of the query that it inlines as an assumption of the
+query, `assume(x ≠ 0 && …, …)`, of local symbols that it states equal to the variable. -/
+def asmClauses (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
+    (plain : Bool) : List SmtTerm :=
+  (qs.flatMap (asmTerms D S Γ)).flatMap fun ψ =>
+    if p.assumedQuery D S Γ qs plain (.imp (.Boolean true) ψ) then smtConjuncts ψ else []
+
 /-- The clauses that the lemmas of the query decide in the intended model, generalized to arbitrary
 refinements `Rf` and `typed`: `instQuery` directly or via `substitutedE ++ foldedE`, and
 `assumedQuery`. -/
@@ -118,7 +137,8 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (ty
   (extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++ guardedTrueD r ++
     exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r cov ++ witClausesV r D S Γ true ++
-    fieldClauses r Rf typed ++ refClausesI r Ra ++ X
+    fieldClauses r Rf typed ++ refClausesI r Ra ++
+    asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
 
 /-- The facts that follow from `clausesOfIT`, including `entailedBy`, `guardedSubst`, `typedFn`
 over `(pathsI r).defs` and `refClausesI r Ra`, and `plainSubst`. -/
@@ -277,6 +297,41 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
   · exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hRr hNA hRa hC hJ h
   · rw [eval_of_substituted hty hsub hsat hq]
     exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hRr hNA hRa hC hJ hq0
+
+set_option linter.internalConstructors false in
+/-- A conjunct of a true conjunction is true. -/
+theorem smtConjuncts_true {M : SmtModel} (ψ : SmtTerm) {φ : SmtTerm} (hm : φ ∈ smtConjuncts ψ)
+    (h : __smtx_model_eval M ψ = .Boolean true) : __smtx_model_eval M φ = .Boolean true := by
+  cases ψ with
+  | and a b =>
+    simp only [smtConjuncts, List.mem_append] at hm
+    simp only [__smtx_model_eval] at h
+    obtain ⟨ha, hb⟩ := Inox.and_eq_true h
+    rcases hm with hm | hm
+    · exact smtConjuncts_true a hm ha
+    · exact smtConjuncts_true b hm hb
+  | _ => simp only [smtConjuncts, List.mem_singleton] at hm; subst hm; exact h
+termination_by sizeOf ψ
+
+/-- The clauses of `asmClauses` hold in the models where the query has values. -/
+theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D R eqs extra fe)
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
+    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    {c : SmtTerm} (hc : c ∈ asmClauses p D S Γ qs R.isEmpty) :
+    __smtx_model_eval M c = SmtValue.Boolean true := by
+  obtain ⟨ψ, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  · next ha =>
+    have hA := assumedQuery_sound hO hty hS hP hpw hEnv hM hqs ha
+    simp only [__smtx_model_eval] at hA
+    rcases imp_true hA with h' | h'
+    · cases h'
+    · exact smtConjuncts_true ψ hc h'
+  · cases hc
 
 /-- A fact that `queryIT` accepts holds in the intended models of the clauses before it. -/
 theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
@@ -468,7 +523,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc
-      rcases hc with (((((((hc | hc) | hc) | hc) | hc) | hc) | hc) | hc) | hc
+      rcases hc with ((((((((hc | hc) | hc) | hc) | hc) | hc) | hc) | hc) | hc) | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hext u hu
@@ -511,6 +566,8 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
       · subst hDr hSr hΓr
         exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hM.1.2.1 hTy hEB hM.1.1 hc
       · exact refClausesI_sound hO hTW hty hS hP hEnv hDr hSr hΓr hRa hC hJ hc
+      · subst hDr hSr hΓr
+        exact asmClauses_sound hO hty hS hP hpw hEnv hC hqs hc
       · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc
 
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
