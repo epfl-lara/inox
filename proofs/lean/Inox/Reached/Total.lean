@@ -895,12 +895,26 @@ theorem inv_append {J K : List (SmtTerm × SmtTerm)} {M : SmtModel}
   · exact hJ q h
   · exact hK q h
 
+/-- What `foldLook` finds in a `foldTable` is what `foldOf` gives. -/
+theorem foldOf_of_foldLook {eqs : List Equation} {hs : List (Term × SmtTerm)} {D : List Data}
+    {S : List Sig} {fs : List Id} {ds : List Term} {d : Term}
+    {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
+    (h : foldLook (foldTable eqs hs D S fs ds) d = some b) : foldOf eqs hs D S fs d = some b := by
+  unfold foldLook at h
+  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hd := List.find?_some hq
+  simp only [decide_eq_true_eq] at hd
+  obtain ⟨d', -, hd'⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hq)
+  obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hd'
+  subst hd
+  exact hb'
+
 /-- The binding of `foldOf` holds. -/
 theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
-    {d : Term} {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
-    (h : foldOf p.eqs D S (totalFns D eqs) d = some b)
+    {hs : List (Term × SmtTerm)} {d : Term} {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
+    (h : foldOf p.eqs hs D S (totalFns D eqs) d = some b)
     (hd : __smtx_model_eval M (__eo_to_smt d) = SmtValue.Boolean true) :
     (Unreserved b.1.1 ∧ plainHead b.1.2.2 = true) ∧
       M.values (model_key b.1.1 b.1.2.1) = __smtx_model_eval M b.1.2.2 := by
@@ -910,28 +924,25 @@ theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
     split at h
     · next s T rhsS hdb =>
       obtain ⟨a, -, ha⟩ := List.exists_of_findSome?_eq_some h
-      obtain ⟨e, -, he⟩ := List.exists_of_findSome?_eq_some ha
+      obtain ⟨⟨hE', hh⟩, -, he⟩ := List.exists_of_findSome?_eq_some ha
+      dsimp only at he
       split at he
-      · dsimp only at he
-        split at he
-        · next hc =>
-          cases he
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-          obtain ⟨⟨⟨⟨_, hne⟩, hrl⟩, htot⟩, hg⟩ := hc
-          have hdef := defBinding_sound hty hM.wf hdb hd
-          have hJ : Inv G O P D S M [(SmtTerm.Boolean true, .Apply (smtHead (lhsOf e))
-              (__eo_to_smt a))] := by
-            intro q hq _
-            cases List.mem_singleton.mp hq
-            exact inv_totalCall hO hty hS hP hE hR hM.wf htot
-          have heq := guardedEq0_sound hO hty hS hP hM hJ hg
-          simp only [__smtx_model_eval, __smtx_model_eval_imp] at heq
-          rw [eval_eq_veq (by rw [(hty.1 M _ hM.wf hne).1]; exact hrl)] at heq
-          simp [native_veq, __smtx_model_eval_not, __smtx_model_eval_or, native_or, native_not] at heq
-          refine ⟨⟨hdef.1.1, rfl⟩, ?_⟩
-          rw [hdef.2]
-          exact heq.symm
-        · cases he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        obtain ⟨⟨⟨⟨_, hne⟩, hrl⟩, htot⟩, hg⟩ := hc
+        have hdef := defBinding_sound hty hM.wf hdb hd
+        have hJ : Inv G O P D S M [(SmtTerm.Boolean true, .Apply hh (__eo_to_smt a))] := by
+          intro q hq _
+          cases List.mem_singleton.mp hq
+          exact inv_totalCall hO hty hS hP hE hR hM.wf htot
+        have heq := guardedEq0_sound hO hty hS hP hM hJ hg
+        simp only [__smtx_model_eval, __smtx_model_eval_imp] at heq
+        rw [eval_eq_veq (by rw [(hty.1 M _ hM.wf hne).1]; exact hrl)] at heq
+        simp [native_veq, __smtx_model_eval_not, __smtx_model_eval_or, native_or, native_not] at heq
+        refine ⟨⟨hdef.1.1, rfl⟩, ?_⟩
+        rw [hdef.2]
+        exact heq.symm
       · cases he
     · cases h
   · cases h
@@ -964,7 +975,7 @@ theorem eval_of_foldedE {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
         obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM hf (hsat.2 d (hsub hd.2))
+        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
       · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))

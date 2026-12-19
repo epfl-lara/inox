@@ -691,38 +691,67 @@ def eqHeadE (e : Equation) : Option Term :=
   | .Apply (.Apply (.UOp .eq) (.Apply h _)) _ => some h
   | _ => none
 
+/-- The heads that `foldOf` tries, each with its translation: those of the equations of `eqs` of
+the functions of `fs`. -/
+def foldHeads (eqs : List Equation) (D : List Data) (S : List Sig) (fs : List Id) :
+    List (Term × SmtTerm) :=
+  eqs.filterMap fun e => match eqHeadE e with
+    | some hE =>
+      let h := smtHead (lhsOf e)
+      if S.any fun s => fs.contains s.name && decide (h = .UConst (nm s.name) (s.toDef D).ty) then
+        some (hE, h)
+      else none
+    | none => none
+
 /-- The definition `d`, `(= v rhs)`, gives `v` the unfolding `rhs` of a call of a function of
-`fs`, whose calls give values (`totalCall`): the binding of `v` to the call, and `v` with the call
-as terms of Eo. -/
-def foldOf (eqs : List Equation) (D : List Data) (S : List Sig) (fs : List Id) (d : Term) :
-    Option ((native_String × SmtType × SmtTerm) × (Term × Term)) :=
+`fs`, whose calls give values (`totalCall`), with a head of `hs`: the binding of `v` to the call,
+and `v` with the call as terms of Eo. -/
+def foldOf (eqs : List Equation) (hs : List (Term × SmtTerm)) (D : List Data) (S : List Sig)
+    (fs : List Id) (d : Term) : Option ((native_String × SmtType × SmtTerm) × (Term × Term)) :=
   match d with
   | .Apply (.Apply (.UOp .eq) v) rhsE =>
     match defBinding d with
     | some (s, T, rhsS) =>
-      (eoSubterms rhsE).findSome? fun a => eqs.findSome? fun e =>
-        match eqHeadE e with
-        | some hE =>
-          let lhs := SmtTerm.Apply (smtHead (lhsOf e)) (__eo_to_smt a)
-          if decide (__eo_to_smt (.Apply hE a) = lhs) && decide (__smtx_typeof lhs ≠ .None) &&
-              decide (__smtx_typeof lhs ≠ .RegLan) && totalCall D S fs (.Boolean true, lhs) &&
-              guardedEq0 eqs [(.Boolean true, lhs)] (.Boolean true) lhs rhsS then
-            some ((s, T, lhs), (v, .Apply hE a))
-          else none
-        | none => none
+      (eoSubterms rhsE).findSome? fun a => hs.findSome? fun (hE, h) =>
+        let lhs := SmtTerm.Apply h (__eo_to_smt a)
+        if decide (__eo_to_smt (.Apply hE a) = lhs) && decide (__smtx_typeof lhs ≠ .None) &&
+            decide (__smtx_typeof lhs ≠ .RegLan) && totalCall D S fs (.Boolean true, lhs) &&
+            guardedEq0 eqs [(.Boolean true, lhs)] (.Boolean true) lhs rhsS then
+          some ((s, T, lhs), (v, .Apply hE a))
+        else none
     | none => none
   | _ => none
 
+/-- The terms of `ts`, each once. -/
+def distinctTerms (ts : List Term) : List Term :=
+  (ts.foldl (fun (q : Std.HashSet Term × List Term) t =>
+    if q.1.contains t then q else (q.1.insert t, t :: q.2)) ({}, [])).2
+
+/-- The definitions of `ds` that `foldOf` folds, each with what it gives. -/
+def foldTable (eqs : List Equation) (hs : List (Term × SmtTerm)) (D : List Data) (S : List Sig)
+    (fs : List Id) (ds : List Term) :
+    List (Term × ((native_String × SmtType × SmtTerm) × (Term × Term))) :=
+  ds.filterMap fun d => (foldOf eqs hs D S fs d).map (d, ·)
+
+/-- What the table `tbl` of `foldTable` gives the definition `d`. -/
+def foldLook (tbl : List (Term × ((native_String × SmtType × SmtTerm) × (Term × Term))))
+    (d : Term) : Option ((native_String × SmtType × SmtTerm) × (Term × Term)) :=
+  (tbl.find? fun q => decide (q.1 = d)).map (·.2)
+
 /-- `substitutedE`, with the symbols that the definitions of an instance give the unfolding of a
-call of a function whose calls give values (`foldOf`) in place as the call. -/
+call of a function whose calls give values (`foldOf`) in place as the call. The instances share
+most of their definitions, so `foldOf` runs once on each of them (`foldTable`). -/
 def foldedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
   let D := dataOf r
   let fs := totalFns D (funEqs r)
   if !realFreeB D || fs.isEmpty then [] else
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
+  let eqs := (pathsOf r).eqs
+  let tbl := foldTable eqs (foldHeads eqs D (sigsR r) fs) D (sigsR r) fs
+    (distinctTerms (r.instances.flatMap fun (defs, _) => (defs ++ r.typingCalls).filter ctx.contains))
   r.instances.flatMap fun (defs, cs) =>
     let ds := (defs ++ r.typingCalls).filter ctx.contains
-    let fo := ds.filterMap (foldOf (pathsOf r).eqs D (sigsR r) fs)
+    let fo := ds.filterMap (foldLook tbl)
     if fo.isEmpty then [] else
     let σ := fo.map (·.1) ++ ds.filterMap defBinding
     let ρ := fo.map (·.2) ++ ds.filterMap fun d => match d with

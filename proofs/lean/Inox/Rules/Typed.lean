@@ -236,7 +236,7 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
         obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM hf (hsat.2 d (hsub hd.2))
+        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
       · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))

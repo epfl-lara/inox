@@ -1245,8 +1245,6 @@ structure TermSteps where
   shared : List Term := []
   /-- the base clauses with the assumptions of the source expressions marked (`markAssumes`) -/
   query : List Term := []
-  /-- how many of the defining equations are the reflexivity of an equality -/
-  axioms : Nat := 0
   /-- how many base clauses are source expressions, and completeness assumptions -/
   expressions : Nat := 0
   completeBase : Nat := 0
@@ -1528,58 +1526,12 @@ def factTags (checked : Checked) (counts : List (String × Nat)) (terms : List T
     (steps : List Step) : List ClauseTag :=
   (factEntries checked counts terms steps).map (·.2.2)
 
-/-- The terms `ts`, each with the kind of the rule of `counts` that it is a clause of. -/
-def withKinds : List (String × Nat) → List Term → List (String × Term)
-  | [], _ => []
-  | (k, n) :: cs, ts => (ts.take n).map (k, ·) ++ withKinds cs (ts.drop n)
-
 /-- The term `t` mentions none of the constants of the steps `sts`. -/
 def mentionsNone (sts : List Step) (t : Term) : Bool :=
   let names := addClauseNames {} [t]
   sts.all fun st => match asConst (__eo_to_smt st.const) with
     | some (s, _) => !names.contains s
     | none => true
-
-/-- `t` is a constant whose name Logos does not reserve. -/
-def unreservedConst (t : Term) : Bool :=
-  match asConst (__eo_to_smt t) with
-  | some (s, _) => decide (Unreserved s)
-  | none => false
-
-/-- `t` is such a constant applied to such constants. -/
-def constApp : Term → Bool
-  | .Apply f x => constApp f && unreservedConst x
-  | t => unreservedConst t
-
-/-- The reflexivity of the equality `h` of the clause `c` of a `Reflexivity` rule of the
-certificate, `(=> (= a b) (h a b))`, as a defining equation `(=> (= x y) (h x y))`, for the
-constants `x` and `y` numbered `n` and `n + 1`, of the type of `a`, when `h` is made of constants
-of the query whose names Logos does not reserve (`constApp`), such as
-`(dynLambda!2 |eqBag[BigInt]!0|)`: not the equality of SMT, nor another built-in relation, which
-would leave no `Good` model. -/
-def reflexivity (n : Nat) (c : Term) : Option Equation :=
-  match c with
-  | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply h a) _) =>
-    if !constApp h then none else
-    let T := __eo_typeof a
-    let x := Term.UConst n T
-    let y := Term.UConst (n + 1) T
-    match __eo_to_smt x, __eo_to_smt y with
-    | .UConst s T', .UConst s' T'' =>
-      some { term := Extend.mkImp (Extend.mkEq x y) (Term.Apply (Term.Apply h x) y),
-             args := [x, y], params := [(s, T'), (s', T'')] }
-    | _, _ => none
-  | _ => none
-
-/-- The reflexivity of the equalities of the `Reflexivity` rules, once each, as defining
-equations, for constants numbered after those of `terms`, when they mention none of the constants
-of the steps `fresh`. -/
-def reflexivities (terms : List Term) (fresh : List Step) (kinds : List (String × Term)) :
-    List Equation :=
-  let n := (terms.foldl uconsts {}).fold (fun m i => max m i) 0 + 1
-  let all := kinds.filterMap fun (k, t) => if k == "Reflexivity" then reflexivity n t else none
-  let terms := (all.map (·.term)).eraseDups
-  terms.filterMap fun t => (all.find? (·.term == t)).filter fun e => mentionsNone fresh e.term
 
 /-- The constants among the conjuncts of `t`. -/
 def conjConsts : Term → List Term
@@ -1981,8 +1933,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
-    let axioms := reflexivities terms fresh (withKinds counts ruleTerms)
-    let eqs := (equations0 ++ axioms).map ({ · with tuples := tups, fns := fns })
+    let eqs := equations0.map ({ · with tuples := tups, fns := fns })
     -- the definitions of the symbols that name values over the symbols of the query only, such
     -- as the typing of a set, which is true, or a constructor with an invariant: the clauses
     -- of another instance than theirs may mention them
@@ -2099,7 +2050,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
-          instances := instances.1, shared := trues, axioms := axioms.length,
+          instances := instances.1, shared := trues,
           typingCalls := defs.filter fun d => match d with
             | .Apply (.Apply (.UOp .eq) _) rhs => typingCall.is rhs
             | _ => false,
@@ -2980,7 +2931,7 @@ def TermSteps.coverage (r : TermSteps) (checked : Checked) : String := Id.run do
     s!"{ndefs} of {nprop} definitions of local symbols kept; " ++
     s!"base: {query} of the query, {r.expressions} of {checked.expressions.length} " ++
     s!"source expressions, {r.completeBase} of {checked.complete.length} completeness " ++
-    s!"assumptions; {r.axioms} reflexivity axioms"
+    s!"assumptions"
 
 /-- The facts of `r` that remain, with their kinds and clauses. -/
 def TermSteps.remaining (r : TermSteps) : List (String × Sexp) :=

@@ -125,7 +125,7 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Congruence | evaluation is a function of its operands, and functions respect the equalities they're given | equality laws (below) | `congB` (kept) |
 | Outside | as now | none | kept |
 | Witness | `start` means `f1 ≠ f2` where they need a witness; under extensional equality distinct functions differ on some input, which `ws` is (a step) | extensional function values (`AppExts`, link) | `witClausesV`, `WitsV`, `WitOk` |
-| Reflexivity, Symmetry, Transitivity | `eq` means the type's equality, an equivalence relation | equality laws (below) | the `reflexivities` axioms in `Good`; nothing today for Symmetry and Transitivity |
+| Reflexivity, Symmetry, Transitivity | `eq` means the type's equality, an equivalence relation | equality laws (below) | `reflClauses` for Reflexivity through a dispatcher (proved, no law assumed); nothing yet for Symmetry and Transitivity |
 | Dispatched | `rest` means the caller is a function value not yet found; an application reached has a function value, so `rest` is true or the blocker false | none | the unconstrained-`rest` root step (kept) |
 | DispatchFailure | an application dispatched to a lambda evaluates its body, so it fails iff the body does | none | `closFailClauses`, `lamClauses` (their failure half) |
 | SameLambda | as now (a step) | none | kept |
@@ -226,9 +226,13 @@ one more theorem with the shared hypotheses.
   reflexive and transitive up to the translation of values, symmetric). `symmetry_fact_sem`
   proves a `Symmetry` clause from the start of the equality's template, which guards its call;
   `transitivity_eval` and `reflexivity_eval` need the calls' arguments to be values of their type.
-  A `Reflexivity` rule has no blocker, and its terms can be values outside the translation, on
-  which the models interpret the equality freely: its clause holds only in the models that
-  `reflexivities` already selects with defining equations, so it stays there.
+  A `Reflexivity` rule has no blocker, so its clause holds where the equality's call at its
+  terms gives a value. The certificates apply the equality symbol of a type, a variable of the
+  query that its template defines as the closure of the type's equality function, through a
+  dispatcher, which these lemmas don't recognize. `reflClauses` (`Inox/Reached/ReflCheck.lean`)
+  covers those `Reflexivity` facts instead, from the body of the closure: `reflFact_sound`
+  (`Inox/Reached/Steps.lean`) proves them where the body calls a function that `reflFns` shows
+  reflexive, with no law assumed.
 - `Inox/Rules/Typed.lean`: generalizes `Inox/Rules/Kinds.lean` and `Inox/Rules/Theorem.lean` in
   the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
   refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
