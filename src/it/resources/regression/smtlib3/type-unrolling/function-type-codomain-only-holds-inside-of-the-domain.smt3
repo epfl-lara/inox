@@ -1,5 +1,5 @@
-; Applies functions outside of their domain, where the codomain only holds without
-; `assume-checked` (under which applications are known to lie in the domain).
+; Applies functions outside of their domain, where the codomain doesn't hold, and, under
+; `assume-checked`, inside of it where only the checked program shows it.
 (set-option :assume-checked false)
 
 ; A function type is a Pi type whose codomain doesn't depend on the parameters
@@ -55,17 +55,23 @@
 (pop 1)
 (set-option :check-models true)
 
-; outside, assumed checked
+; Under `assume-checked`, the applications are known to lie in the domain: the codomain then
+; holds of arguments that are in the domain but that the solver can't show to be, such as the
+; results of `pos`, positive only by induction.
 (set-option :assume-checked true)
+(define-fun-rec pos ((n Int)) Int (ite (<= n 0) 1 (+ (pos (- n 1)) 1)))
+(declare-const n Int)
+
+; inside, assumed checked
 (push 1)
-(assert (not (> (g 0) 0)))
+(assert (not (> (g (pos n)) 0)))
 (set-info :status unsat)
 (check-sat)
 (pop 1)
 
-; Pi, outside, assumed checked
+; Pi, inside, assumed checked
 (push 1)
-(assert (not (> (G (lambda ((x Int)) (- 1))) 0)))
+(assert (not (> (G (lambda ((x Int)) (pos x))) 0)))
 (set-info :status unsat)
 (check-sat)
 (pop 1)
