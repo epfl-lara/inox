@@ -495,6 +495,36 @@ theorem canonDs_keyNFs : ∀ vs : List Value, canonDs (keyNFs vs) = canonDs vs
   | v :: vs => by simp only [keyNFs, canonDs, canonD_keyNF v, canonDs_keyNFs vs]
 end
 
+theorem eqKey_of_keyNF {a b : Value} (h : keyNF a = keyNF b) : eqKey a = eqKey b := by
+  simp only [eqKey]; rw [← canonD_keyNF a, ← canonD_keyNF b, h]
+
+open Classical in
+/-- The entries of a class of the equality whose keys are of the class `keyNF` of one of them are
+those of the map. -/
+theorem keyCls_clsE {κ : Int} {e : MapEntry} (he : eqKey (entryKey e) = κ) (l : List MapEntry) :
+    Lowered.keyCls (keyNF (mapEntryKey e)) (clsE κ l) = Lowered.keyCls (keyNF (mapEntryKey e)) l := by
+  simp only [Lowered.keyCls, clsE, List.filter_filter]
+  apply List.filter_congr
+  intro f _
+  by_cases hf : keyNF (mapEntryKey f) = keyNF (mapEntryKey e)
+  · have : eqKey (entryKey f) = κ := by
+      rw [← he]; cases f; cases e; exact eqKey_of_keyNF hf
+    simp [hf, this]
+  · simp [hf]
+
+open Classical in
+/-- Dropping the lone entries of the default keeps the classes of the equality apart. -/
+theorem clsE_dropX (d : Value) (κ : Int) (l : List MapEntry) :
+    clsE κ (Lowered.dropX d l) = Lowered.dropX d (clsE κ l) := by
+  have hk := fun e (he : eqKey (entryKey e) = κ) => keyCls_clsE (l := l) he
+  simp only [clsE] at hk
+  simp only [Lowered.dropX, clsE, List.filter_filter]
+  apply List.filter_congr
+  intro e _
+  by_cases he : eqKey (entryKey e) = κ
+  · simp [he, hk e he]
+  · simp [he]
+
 /-- Maps with the same entries of each class of keys have the same entries in the order of the
 codes of their keys. -/
 theorem sortKeys_eq {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys) :
@@ -576,7 +606,9 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
       refine ⟨⟨fun hx => ⟨(hp (.inl hx)).2.2.1, (hp (.inl hx)).2.2.2.1⟩,
         fun hy => ⟨(hp (.inr hy)).1, (hp (.inr hy)).2.1⟩⟩, fun hy => ?_⟩
       obtain ⟨-, -, -, -, e, hc⟩ := hp (.inr hy)
-      rw [sortKeys_eq hc, e]
+      subst e
+      rw [sortKeys_eq (xs := Lowered.dropX d xs) (ys := Lowered.dropX d ys)
+        fun κ => by simp only [clsE_dropX, hc κ]]
     | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩

@@ -761,6 +761,19 @@ theorem sortKeys_stable (es : List MapEntry) : KeyStable (sortKeys es) es := by
   rw [hf, hf]
   exact filter_mergeSort_on (fun e => vcode (keyNF (mapEntryKey e))) es (vcode v)
 
+/-- The entries of a map, without the lone entries of its default, in the order of the codes of
+their keys, have the entries of each class of keys of the map but for lone entries of its
+default. -/
+theorem sortKeys_stableD (d : Value) (es : List MapEntry) :
+    KeyStableD d (sortKeys (dropX d es)) es := by
+  intro v
+  have h := sortKeys_stable (dropX d es) v
+  have e : keyCls v (sortKeys (dropX d es)) = keyCls v (dropX d es) := h
+  rw [e, keyCls_dropX, dropC_idem]
+
+theorem sortKeys_dropX_subset (d : Value) (es : List MapEntry) : sortKeys (dropX d es) ⊆ es :=
+  fun _ h => dropX_subset d es ((sortKeys_perm _).subset h)
+
 /-- An entry of a map of keys of the type `A` and values of the type `B`, lowered as `lowerIn`
 lowers values of those types. -/
 noncomputable def lowEntIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
@@ -780,7 +793,7 @@ noncomputable def lowerR (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
   match T, v with
   | .SetType E, .SetV _ xs => .SetV (lowTy τs M E) (canonL (xs.map (lowerIn cs ss cd K τ E)))
   | .MapType A B, .MapV _ _ es d =>
-    .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys es).map (lowEntIn cs ss cd K τ A B))
+    .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys (dropX d es)).map (lowEntIn cs ss cd K τ A B))
       (lowerIn cs ss cd K τ B d)
   | _, _ => lowerIn cs ss cd K τ T v
 

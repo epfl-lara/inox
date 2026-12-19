@@ -564,16 +564,16 @@ position by position. -/
 theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : List MapEntry}
     {d v' : Value} (h : VK K C k (.MapV kt vt xs d) v') :
     ∃ a b kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧ v' = .MapV kt' vt' xs' d' ∧
-      (∃ ys, ys.Perm xs ∧ PwE (VK K C a.lk) (VK K C b.lk) ys xs') ∧ VK K C b.lk d d' := by
+      (∃ ys, ys ⊆ xs ∧ PwE (VK K C a.lk) (VK K C b.lk) ys xs') ∧ VK K C b.lk d d' := by
   cases k with
   | map a b =>
     cases v' <;> simp only [VK] at h
-    refine ⟨a, b, _, _, _, _, .inl rfl, rfl, ⟨xs, .refl _, ?_⟩, vk_of_ve h.2⟩
+    refine ⟨a, b, _, _, _, _, .inl rfl, rfl, ⟨xs, List.Subset.refl _, ?_⟩, vk_of_ve h.2⟩
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) h.1
   | mmap a b =>
     cases v' <;> simp only [VK] at h
-    obtain ⟨hd, ys, hp, he, -⟩ := h
-    refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, keyStable_perm hp, ?_⟩, vk_of_ve hd⟩
+    obtain ⟨hd, ys, hp, -, he, -⟩ := h
+    refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, hp, ?_⟩, vk_of_ve hd⟩
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) he
   | tuple _ | set _ | mset _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
@@ -670,7 +670,9 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     erase kt = erase (O.resolve (env_types env) u) ∧
     erase vt = erase (O.resolve (env_types env) w) ∧
     (∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true) ∧
-    (∃ ys, ys.Perm xs ∧ PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) ys xs') ∧
+    (∀ x y, MapEntry.MapEntry x y ∈ xs →
+      O.has_type P env x u = true ∧ O.has_type P env y w = true) ∧
+    (∃ ys, ys ⊆ xs ∧ PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) ys xs') ∧
     LTyped O P K C env b.lk w d d'
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
     erase b = erase (O.resolve (env_types env) u) ∧
@@ -734,8 +736,8 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
   | .MapType u w, v, v', ⟨h, hk⟩ => by
     obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
     obtain ⟨a, b, kt', vt', xs', d', hka, rfl, ⟨ys, hp, hes⟩, hdk⟩ := vk_map hk
-    exact ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', hka, rfl, rfl, hu, hw, hdist,
-      ⟨ys, hp, pwE_typed (fun x y hm => hxs x y (hp.subset hm)) hes⟩, hd, hdk⟩
+    exact ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', hka, rfl, rfl, hu, hw, hdist, hxs,
+      ⟨ys, hp, pwE_typed (fun x y hm => hxs x y (hp hm)) hes⟩, hd, hdk⟩
   | .BagType u, v, v', ⟨h, hk⟩ => ⟨hk, (has_type_bag hO hTW).mp h⟩
   | .ADTType s args, v, v', ⟨h, hk⟩ => by
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
@@ -842,9 +844,8 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
     obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
     exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
   | .MapType u w, v, v', hk, h => by
-    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, ⟨ys, hp, hes⟩, hd⟩ := h
-    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1,
-      fun x y hm => entries_of_pwE hes x y (hp.symm.subset hm), hdist⟩, hk⟩
+    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
+    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
   | .BagType u, _, _, _, ⟨hk, h⟩ => ⟨(has_type_bag hO hTW).mpr h, hk⟩
   | .ADTType s args, _, _, hk, h => by
     revert h

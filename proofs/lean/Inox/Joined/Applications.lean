@@ -964,14 +964,15 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hB := erase_readTy (readTy_of_primEK hU.2)
     have htA := primEK_ty (D := D) hp
     have htB := primEK_ty (D := D) hq
-    have hsm : ∀ en ∈ sortKeys es, lowEntIn cs ss cd K τ A B en = en := by
+    have hsub := sortKeys_dropX_subset d es
+    have hsm : ∀ en ∈ sortKeys (dropX d es), lowEntIn cs ss cd K τ A B en = en := by
       intro en hm
       cases en with
       | MapEntry a b =>
-        have hm' := (sortKeys_perm es).subset hm
+        have hm' := hsub hm
         simp only [lowEntIn, lowerIn_primEK hp (hk a b hm'), lowerIn_primEK hq (hw a b hm')]
     have hlr : lowerR cs ss cd K τ τs μ (.MapType A B) (.MapV A' B' es d) =
-        .MapV A B (sortKeys es) d := by
+        .MapV A B (sortKeys (dropX d es)) d := by
       simp only [lowerR, lowTy_primEK hp, lowTy_primEK hq, List.map_congr_left hsm,
         lowerIn_primEK hq hd]
       simp
@@ -982,7 +983,7 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
         htB.2 hdl.2.2.2 fun e he => ?_
       cases e with
       | MapEntry a b =>
-        have he' := (sortKeys_perm es).subset he
+        have he' := hsub he
         exact ⟨(hkl a b he').2.2.2, (hwl a b he').2.2.2⟩
     · simp only [resKindOfTy, hp, hq]
       refine .mmap (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1 ?_ ?_
@@ -994,8 +995,9 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
       · obtain ⟨b, hm⟩ := entryKeys_mem ha
         exact eqPrim_of_ofV (hkl a b hm).2.1
     · simp only [resKindOfTy, hp, hq, hlr, VK]
-      exact ⟨⟨hdl.2.1, rfl⟩, sortKeys es, sortKeys_stable es, pwE_refl (fun a b hm =>
-        have hm' := (sortKeys_perm es).subset hm
+      exact ⟨⟨hdl.2.1, rfl⟩, sortKeys (dropX d es), hsub, sortKeys_stableD d es,
+        pwE_refl (fun a b hm =>
+        have hm' := hsub hm
         ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩), .inl rfl⟩
   | _ => simp [collRes] at hU
 
@@ -1254,9 +1256,9 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     have fb := fun a b hm =>
       mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hEb hwb hB (hw' a b hm)
     have fd := mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC hEb hwb hB hd
-    have hsub := (sortKeys_perm es).subset
+    have hsub := sortKeys_dropX_subset d es
     have hq : lowerR cs ss cd K τ τs M (.MapType A B) (.MapV t u es d) =
-        .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys es).map (lowEntIn cs ss cd K τ A B))
+        .MapV (lowTy τs M A) (lowTy τs M B) ((sortKeys (dropX d es)).map (lowEntIn cs ss cd K τ A B))
           (lowerIn cs ss cd K τ B d) := by
       simp only [lowerR]
     have hR : resKind τ ds (.MapType A B) = .mmap k w := by
@@ -1282,7 +1284,7 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     · intro CT
       rw [hR, hq]
       simp only [VK]
-      exact ⟨fd.2.1, sortKeys es, sortKeys_stable es,
+      exact ⟨fd.2.1, sortKeys (dropX d es), hsub, sortKeys_stableD d es,
         pwE_map (fun a b hm => ⟨(fa a b (hsub hm)).2.1, (fb a b (hsub hm)).2.1⟩),
         .inr ⟨pwE_map (fun a b hm => ⟨trivial, .noClo (noClo_of_plain (fb a b (hsub hm)).2.2.1)⟩),
           .noClo (noClo_of_plain fd.2.2.1)⟩⟩
@@ -5203,8 +5205,9 @@ theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (
       | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h)
       | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> first
           | exact h
-          | (obtain ⟨hd, ys, hs, he, -⟩ := h
-             exact ⟨hd, ys, hs, he, .inr ⟨pwE_true (fun _ _ _ => df_primEK _) he, df_primEK _⟩⟩))
+          | (obtain ⟨hd, ys, hsub, hs, he, -⟩ := h
+             exact ⟨hd, ys, hsub, hs, he,
+               .inr ⟨pwE_true (fun _ _ _ => df_primEK _) he, df_primEK _⟩⟩))
 
 /-- The result of an application of a function value is of the kind of the result of its type,
 and is related by it to its lowering. -/

@@ -2738,18 +2738,18 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           cases mv' <;> try (simp only [VK] at rm; done)
           next A' B' xs' d' =>
           simp only [VK] at rm
-          obtain ⟨rm2, zs, hst, rm1, rmd⟩ := rm
+          obtain ⟨rm2, zs, hsub, hst, rm1, rmd⟩ := rm
           cases hkm with
           | mmap hmk hmw hmd =>
           have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
               O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
             ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
-          rw [← map_get_keyStable hO hst hkey] at hv
+          rw [← map_get_keyStableD hO hsub hst hkey] at hv
           obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
             (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
             ⟨⟨hmd, rm2⟩, rmd.elim .inl fun h => .inr h.2⟩
             (pwe_and_or (pwe_vh (fun a b hm =>
-                ⟨hmk a b (keyStable_mem hst hm), hmw a b (keyStable_mem hst hm)⟩) rm1)
+                ⟨hmk a b (hsub hm), hmw a b (hsub hm)⟩) rm1)
               (rmd.elim .inl fun h => .inr h.1)) hv
           refine ⟨hr.1.1, r', ve_vk hr.1.2 hr.2, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2783,7 +2783,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               cases mv' <;> try (simp only [VK] at rm; done)
               next A' B' xs' d' =>
               simp only [VK] at rm
-              obtain ⟨rm2, zs, hst, rm1, rmd⟩ := rm
+              obtain ⟨rm2, zs, hsub, hst, rm1, rmd⟩ := rm
               cases hkm with
               | mmap hmk hmw hmd hmA hmB hmn =>
               have hdist := distinct_map_put hO hmk hmn hkx hys
@@ -2807,9 +2807,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
                 ⟨lk_vh hky ry, df_or_ek ry⟩
                 (pwe_and_or (pwe_vh (fun a b hm =>
-                    ⟨hmk a b (keyStable_mem hst hm), hmw a b (keyStable_mem hst hm)⟩) rm1)
+                    ⟨hmk a b (hsub hm), hmw a b (hsub hm)⟩) rm1)
                   (rmd.elim .inl fun h => .inr h.1))
-                (hput zs fun k b hm => hkey k b (keyStable_mem hst hm))
+                (hput zs fun k b hm => hkey k b (hsub hm))
               obtain ⟨hr1, hr2⟩ := pwe_and_or_inv hr
               refine ⟨.mmap (fun a b h => (hmem a b h).elim (fun h' => h'.1 ▸ hkx) (hmk a b))
                   (fun a b h => (hmem a b h).elim (fun h' => h'.2 ▸ hky) (hmw a b)) hmd hmA hmB
@@ -2819,7 +2819,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
                 fun f hf => ?_⟩
               · simp only [VK]
-                exact ⟨rm2, _, keyStable_cons (keyStable_eraseP hst xv) _, vh_ventries hr1,
+                exact ⟨rm2, _, subset_put hsub hst, keyStableD_put rfl hst, vh_ventries hr1,
                   hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
               simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys', Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
             all_goals cases hv
@@ -2863,11 +2863,11 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       cases m1' <;> try (simp only [VK] at r1; done)
                       next A1' B1' xs' d1' =>
                       simp only [VK] at r1
-                      obtain ⟨r12, xr, hst1, r11, r1d⟩ := r1
+                      obtain ⟨r12, xr, hsub1, hst1, r11, r1d⟩ := r1
                       cases m2' <;> try (simp only [VK] at r2; done)
                       next kt' vt' ys' d2' =>
                       simp only [VK] at r2
-                      obtain ⟨r22, yr, hst2, r21, r2d⟩ := r2
+                      obtain ⟨r22, yr, hsub2, hst2, r21, r2d⟩ := r2
                       simp only [set_elems] at hrest hzs
                       cases h10 with
                       | mmap h1k h1w h1d =>
@@ -2882,14 +2882,15 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                         at hrest
                       cases hrest
                       have hrestr := map_without_filter (fuel := fuel) (Ps := Ps) (ks := xs0) hO
-                        fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b (keyStable_mem hst2 hm))
-                      obtain ⟨zsr, hzsr, hstz⟩ := map_take_keyStable hO hq hst1 h1k hks0
+                        fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b (hsub2 hm))
+                      have hzs0 := hzs
+                      obtain ⟨zsr, hzsr, hzsub, hstz⟩ := map_take_keyStableD hO hq hsub1 hst1 h1k hks0
                         (fun k b hm => h2k k b (List.mem_filter.mp hm).1)
-                        (keyStable_outOf hst2 xs0) hzs
-                      have h1e := fun a b hm => And.intro (h1k a b (keyStable_mem hst1 hm))
-                        (h1w a b (keyStable_mem hst1 hm))
-                      have h2e := fun a b hm => And.intro (h2k a b (keyStable_mem hst2 hm))
-                        (h2w a b (keyStable_mem hst2 hm))
+                        (fun x hx => List.mem_filter.mpr
+                          ⟨hsub2 (List.mem_filter.mp hx).1, (List.mem_filter.mp hx).2⟩)
+                        (keyStableD_outOf hst2 xs0) hzs
+                      have h1e := fun a b hm => And.intro (h1k a b (hsub1 hm)) (h1w a b (hsub1 hm))
+                      have h2e := fun a b hm => And.intro (h2k a b (hsub2 hm)) (h2w a b (hsub2 hm))
                       have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=
                         hQ (EK.ok_of_key (E := S.eqSorts) hkk)
                       have ru' := set_vh hu0 ru
@@ -2903,15 +2904,21 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have hm : mergeRes O P fuel (.SetV A' xs0') (.MapV A1' B1' xs' d1')
                           (.MapV kt' vt' ys' d2') = .Ok (.MapV kt' vt' zs' d2') := by
                         simp only [mergeRes, set_elems, hrest', hzs']
-                      have hsub := (keyStable_perm hstz).symm.subset
-                      refine ⟨.mmap (fun a b hm => (vh_hasE rz a b (hsub hm)).1)
-                          (fun a b hm => (vh_hasE rz a b (hsub hm)).2) h2d h2A h2B hdist,
+                      have hzm := map_take_mem hO hzs0
+                      refine ⟨.mmap (fun a b hm => ?_) (fun a b hm => ?_) h2d h2A h2B hdist,
                         .MapV kt' vt' zs' d2', ?_,
                         max (max Bf (max Ne1 (max Ne2 Ne3))) 2,
                         fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
                         fun f hf => ?_⟩
+                      · rcases hzm a b hm with hm | ⟨hk, -⟩
+                        · exact h2k a b (List.mem_filter.mp hm).1
+                        · exact hks0 a hk
+                      · rcases hzm a b hm with hm | ⟨-, rfl | ⟨x, hx⟩⟩
+                        · exact h2w a b (List.mem_filter.mp hm).1
+                        · exact h1d
+                        · exact h1w x b hx
                       · simp only [VK]
-                        exact ⟨r22, zsr, hstz, vh_ventries rz,
+                        exact ⟨r22, zsr, hzsub, hstz, vh_ventries rz,
                           rz2.elim .inl fun h => r2d.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
                       simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
                         e3 f (by omega)]
