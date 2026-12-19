@@ -3100,15 +3100,32 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
 def vkSame (a b : LK) : Bool :=
   Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
 
+/-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
+`q` is the lowering of a variable of the input of a closed type of function values, to its code
+(`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
+def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
+  R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
+      (match L.ctx R x with
+        | some (.Variable q', .code _) => q' == q
+        | _ => false) &&
+      (match L.tys.find? (·.1 == g) with
+        | some (_, .prim, T') => Inox.Lowered.tyEq 100 T' (R.tyOf x T)
+        | _ => false)
+    | none => false
+
 /-- The variables of the query that typing symbols of the link type: `(q, g)` where the input
 variable `x`, whose type `R.tyOf x T` is no function type, is the variable `q` of the query at the kind
 `k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', R.tyOf x T)`, the type of `x` with
-its refinements, at a kind `k'` that relates values as `k` does (`vkSame`). -/
+its refinements, at a kind `k'` that relates values as `k` does (`vkSame`); or, where it is a
+closed type of function values, `g` is the first typing symbol of the link of that type that holds
+of the code `q` of `x` (`fnTypedAsm`). -/
 def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
   R.vars.filterMap fun (x, _) =>
     match R.vars.lookup x, L.ctx R x with
     | some T, some (.Variable q, k) =>
-      if isFnTy (R.tyOf x T) then none else
+      if isFnTy (R.tyOf x T) then (L.tys.find? fun t => fnTypedAsm R L t.1 q).map fun t => (q, t.1)
+      else
       match L.tys.find? (fun t => vkSame t.2.1 k && Inox.Lowered.tyEq 100 t.2.2 (R.tyOf x T)) with
       | some (g, _, _) =>
         match L.tys.find? (·.1 == g) with
@@ -3897,20 +3914,6 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
-    | none => false
-
-/-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
-`q` is the lowering of a variable of the input of a closed type of function values, to its code
-(`.code`), and `g` is the typing symbol of that type at the kind `.prim`, whose values are codes. -/
-def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
-  R.vars.any fun (x, _) => match R.vars.lookup x with
-    | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
-      (match L.ctx R x with
-        | some (.Variable q', .code _) => q' == q
-        | _ => false) &&
-      (match L.tys.find? (·.1 == g) with
-        | some (_, .prim, T') => Inox.Lowered.tyEq 100 T' (R.tyOf x T)
-        | _ => false)
     | none => false
 
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor

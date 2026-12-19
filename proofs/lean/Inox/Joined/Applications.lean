@@ -3652,19 +3652,25 @@ theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a
       cases a <;> first | rfl | simp at ha
     rw [hr']; rw [hr] at hv; exact hv
 
-/-- What `Link.typedVars` says of the variables of the query that it types. -/
+/-- What `Link.typedVars` says of the variables of the query that it types: a variable of no
+function type, or one of a closed type of function values (`fnTypedAsm`). -/
 theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.typedVars R) :
-    ∃ x T k k' g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = false ∧
+    (∃ x T k k' g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = false ∧
       L.ctx R x = some (.Variable q, k) ∧ vkSame k' k = true ∧
-      L.tys.find? (·.1 == g) = some (g0, k', R.tyOf x T) := by
+      L.tys.find? (·.1 == g) = some (g0, k', R.tyOf x T)) ∨ fnTypedAsm R L g q = true := by
   unfold Link.typedVars at h
   obtain ⟨⟨x, T0⟩, -, hx⟩ := List.mem_filterMap.mp h
   simp only at hx
   split at hx
   · next T q' k hT hctx =>
     split at hx
-    · cases hx
+    · right
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hx
+      obtain ⟨t, ht, rfl, rfl⟩ := hx
+      have h1 := List.find?_some ht
+      exact h1
     · next hnf =>
+      left
       split at hx
       · next g' k1 T1 _ =>
         split at hx
@@ -10632,7 +10638,35 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') L.tys
         (L.typedVars R) := by
       intro ⟨q, g'⟩ hm A hA
-      obtain ⟨x, T, k, k', g0, hxT, hnf, hctx, hkk, hf⟩ := typedVars_spec hm
+      rcases typedVars_spec hm with ⟨x, T, k, k', g0, hxT, hnf, hctx, hkk, hf⟩ | hfa
+      swap
+      · -- a variable of a closed type of function values, lowered to its code
+        obtain ⟨x, T, h0, g0, hxT, -, hcl, hctx, hf⟩ := fnTypedAsm_spec hfa
+        obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
+        have hy := hfe 0 (le_refl _)
+        simp only [fevalA, env_vars] at hy
+        have hmq := Inox.Lowered.mem_of_lookup hA
+        have hgq := hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩)
+        rw [hy] at hgq
+        cases hgq
+        refine ⟨_, hy, forall₂_mapP_mem g hvs' _ hmq, g0, .prim, R.tyOf x T, hf, v0, ?_,
+          (vk_code.mp (vk_all hvk)).1⟩
+        obtain ⟨w, hw1, hw2⟩ := bind_lookup_typed
+          (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
+            O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+              (O.has_type R.program (Env.Env [] (tyEnv T (R.bindsOf vs))) v T = true ∧
+                isFnTy T = true))
+          (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
+          (by simpa using hvsC) x (R.tyOf x T)
+          (by rw [lookup_map_snd, hxT]; rfl)
+        simp only [env_vars] at hv0
+        rw [hv0] at hw1
+        cases hw1
+        rcases hw2 with ⟨-, hht, -⟩ | ⟨h, -⟩
+        · exact hht
+        · unfold tyEnv at h
+          rw [if_pos hcl] at h
+          exact h
       obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
       have hy := hfe 0 (le_refl _)
       simp only [fevalA, env_vars] at hy
@@ -10862,8 +10896,11 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (isFnTy (R.tyOf x T) = true → closedIn 100 [] (R.tyOf x T) = true) ∧
             ∀ v v', VK (L.sig R).ctors (codesT cd) k v v' → VK (L.sig R).ctors (codesT cd) k' v v' := by
           rcases hqg with hm | hfa
-          · obtain ⟨x, T, k, k', g0, hxT, hnf, hctx, hkk, hf⟩ := typedVars_spec hm
-            exact ⟨x, T, k, k', g0, hxT, hctx, hf, by simp [hnf], fun _ _ h => vk_of_vkSame hkk h⟩
+          · rcases typedVars_spec hm with ⟨x, T, k, k', g0, hxT, hnf, hctx, hkk, hf⟩ | hfa
+            · exact ⟨x, T, k, k', g0, hxT, hctx, hf, by simp [hnf], fun _ _ h => vk_of_vkSame hkk h⟩
+            · obtain ⟨x, T, h0, g0, hxT, -, hcl, hctx, hf⟩ := fnTypedAsm_spec hfa
+              exact ⟨x, T, .code h0, .prim, g0, hxT, hctx, hf, fun _ => hcl,
+                fun _ _ h => (vk_code.mp h).1⟩
           · obtain ⟨x, T, h0, g0, hxT, -, hcl, hctx, hf⟩ := fnTypedAsm_spec hfa
             exact ⟨x, T, .code h0, .prim, g0, hxT, hctx, hf, fun _ => hcl,
               fun _ _ h => (vk_code.mp h).1⟩
