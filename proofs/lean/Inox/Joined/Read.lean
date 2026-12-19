@@ -2282,6 +2282,221 @@ theorem eval_pevalEB_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) :=
   eval_pevalVB_holds p hp (fun x _ => hρ x) hev hw
 
+mutual
+/-- The sort of a predicate that `pevalE` evaluates wherever its variables have values of their
+sorts `σ`: `some true` for Booleans, `some false` for integers. It is of literals, variables,
+comparisons, arithmetic, equalities of values of one sort, negations, implications,
+conjunctions, disjunctions and conditionals. -/
+def qSort (σ : Id → Option Bool) : Expr → Option Bool
+  | .IntegerLiteral _ => some false
+  | .BooleanLiteral _ => some true
+  | .Variable x => σ x
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    if qSort σ a == some false && qSort σ b == some false then some true else none
+  | .Plus a b | .Minus a b | .Times a b =>
+    if qSort σ a == some false && qSort σ b == some false then some false else none
+  | .Not a => if qSort σ a == some true then some true else none
+  | .Implies a b => if qSort σ a == some true && qSort σ b == some true then some true else none
+  | .Equals a b => match qSort σ a with
+    | some s => if qSort σ b == some s then some true else none
+    | none => none
+  | .And es => if qSorts σ es then some true else none
+  | .Or es => if qSorts σ es then some true else none
+  | .IfExpr c a b => if qSort σ c == some true then
+      match qSort σ a with
+      | some s => if qSort σ b == some s then some s else none
+      | none => none
+    else none
+  | _ => none
+
+/-- Each of the predicates `es` is of Booleans (`qSort`). -/
+def qSorts (σ : Id → Option Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => qSort σ e == some true && qSorts σ es
+end
+
+/-- A value of the sort `s`: a Boolean where `s`, an integer otherwise. -/
+def SortV : Bool → Value → Prop
+  | true, v => ∃ b, v = .BoolV b
+  | false, v => ∃ i, v = .IntV i
+
+section
+variable {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
+  {σ : Id → Option Bool}
+
+mutual
+/-- Where the variables of sorts `σ` have values of their sorts in `ρ` and in the environment,
+a predicate of a sort (`qSort`) has a value of that sort, the value that `pevalE` gives it. -/
+theorem qSort_eval (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (e : Expr) (s : Bool), qSort σ e = some s →
+      ∃ v, pevalE ρ e = some v ∧ SortV s v ∧ eval O P true fuel env e = .Ok v
+  | e, s, h => by
+    cases e
+    case IntegerLiteral i =>
+      simp only [qSort, Option.some.injEq] at h; subst h
+      exact ⟨_, by simp [pevalE], ⟨i, rfl⟩, by rw [eval]⟩
+    case BooleanLiteral b =>
+      simp only [qSort, Option.some.injEq] at h; subst h
+      exact ⟨_, by simp [pevalE], ⟨b, rfl⟩, by rw [eval]⟩
+    case Variable x =>
+      simp only [qSort] at h
+      obtain ⟨w, h1, h2, h3⟩ := hσ x s h
+      exact ⟨w, by simp [pevalE, h1], h2, by rw [eval]; exact h3⟩
+    case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
+        obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
+        exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩,
+          by rw [eval, ea, eb]; simp [arith_lt, arith_le]⟩
+      · cases h
+    case Plus a b | Minus a b | Times a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
+        obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
+        exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩,
+          by rw [eval, ea, eb]; simp [arith_plus, arith_minus, arith_times]⟩
+      · cases h
+    case Not a =>
+      simp only [qSort] at h
+      split at h
+      · next ha =>
+        simp only [beq_iff_eq] at ha
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true ha
+        exact ⟨_, by simp only [pevalE, pa] <;> rfl, ⟨_, rfl⟩, by rw [eval, Semantics.eval_bool, ea]⟩
+      · cases h
+    case Implies a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true hab.1
+        obtain ⟨vb, pb, ⟨d, rfl⟩, eb⟩ := qSort_eval hO hσ b true hab.2
+        refine ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, ?_⟩
+        rw [eval, Semantics.eval_bool, Semantics.eval_bool, ea, eb]
+        cases c <;> simp
+      · cases h
+    case Equals a b =>
+      simp only [qSort] at h
+      split at h
+      · next t ht =>
+        split at h
+        · next hb =>
+          simp only [beq_iff_eq] at hb
+          simp only [Option.some.injEq] at h; subst h
+          obtain ⟨va, pa, sa, ea⟩ := qSort_eval hO hσ a t ht
+          obtain ⟨vb, pb, sb, eb⟩ := qSort_eval hO hσ b t hb
+          cases t
+          · obtain ⟨m, rfl⟩ := sa
+            obtain ⟨k, rfl⟩ := sb
+            exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, by rw [eval, ea, eb]; simp [hO.value_eq]⟩
+          · obtain ⟨m, rfl⟩ := sa
+            obtain ⟨k, rfl⟩ := sb
+            refine ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, ?_⟩
+            rw [eval, ea, eb]
+            cases m <;> cases k <;> simp [hO.value_eq]
+        · cases h
+      · cases h
+    case And es =>
+      simp only [qSort] at h
+      split at h
+      · next hes =>
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨c, pc, ec⟩ := qSorts_evalAnd hO hσ es hes
+        exact ⟨_, by simp [pevalE, pc], ⟨c, rfl⟩, by rw [eval]; exact ec⟩
+      · cases h
+    case Or es =>
+      simp only [qSort] at h
+      split at h
+      · next hes =>
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨c, pc, ec⟩ := qSorts_evalOr hO hσ es hes
+        exact ⟨_, by simp [pevalE, pc], ⟨c, rfl⟩, by rw [eval]; exact ec⟩
+      · cases h
+    case IfExpr c a b =>
+      simp only [qSort] at h
+      split at h
+      · next hc =>
+        simp only [beq_iff_eq] at hc
+        split at h
+        · next t ht =>
+          split at h
+          · next hb =>
+            simp only [beq_iff_eq] at hb
+            simp only [Option.some.injEq] at h; subst h
+            obtain ⟨vc, pc, ⟨d, rfl⟩, ec⟩ := qSort_eval hO hσ c true hc
+            obtain ⟨va, pa, sa, ea⟩ := qSort_eval hO hσ a t ht
+            obtain ⟨vb, pb, sb, eb⟩ := qSort_eval hO hσ b t hb
+            cases d
+            · exact ⟨vb, by simp [pevalE, pc, pb], sb,
+                by rw [eval, Semantics.eval_bool, ec]; simpa using eb⟩
+            · exact ⟨va, by simp [pevalE, pc, pa], sa,
+                by rw [eval, Semantics.eval_bool, ec]; simpa using ea⟩
+          · cases h
+        · cases h
+      · cases h
+    all_goals simp [qSort] at h
+
+/-- `qSort_eval` of conjunctions. -/
+theorem qSorts_evalAnd (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (es : List Expr), qSorts σ es = true →
+      ∃ c, pevalAnd ρ es = some (.BoolV c) ∧ eval_and O P true fuel env es = .Ok (.BoolV c)
+  | [], _ => ⟨true, by simp [pevalAnd], by rw [eval_and]⟩
+  | e :: es, h => by
+    simp only [qSorts, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ e true h.1
+    obtain ⟨d, pd, ed⟩ := qSorts_evalAnd hO hσ es h.2
+    refine ⟨c && d, by simp [pevalAnd, pa, pd], ?_⟩
+    rw [eval_and, Semantics.eval_bool, ea]
+    cases c
+    · simp
+    · simpa using ed
+
+/-- `qSort_eval` of disjunctions. -/
+theorem qSorts_evalOr (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (es : List Expr), qSorts σ es = true →
+      ∃ c, pevalOr ρ es = some (.BoolV c) ∧ eval_or O P true fuel env es = .Ok (.BoolV c)
+  | [], _ => ⟨false, by simp [pevalOr], by rw [eval_or]⟩
+  | e :: es, h => by
+    simp only [qSorts, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ e true h.1
+    obtain ⟨d, pd, ed⟩ := qSorts_evalOr hO hσ es h.2
+    refine ⟨c || d, by simp [pevalOr, pa, pd], ?_⟩
+    rw [eval_or, Semantics.eval_bool, ea]
+    cases c
+    · simpa using ed
+    · simp
+end
+
+/-- A Boolean predicate (`qSort`) that holds partially evaluates to `true`, where its variables
+have values of their sorts. -/
+theorem qSort_holds (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w)
+    {p : Expr} (hp : qSort σ p = some true) {w : Value} (hev : eval O P true fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  obtain ⟨v, pv, ⟨b, rfl⟩, ev⟩ := qSort_eval hO hσ p true hp
+  rw [hev] at ev
+  cases ev
+  obtain rfl : b = true := by simpa [value_holds] using hw
+  exact pv
+end
+
 /-- The types of the parameters of a type of function values. -/
 def paramTys : Ty → List Ty
   | .FunctionType Ts _ => Ts

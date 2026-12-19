@@ -3960,6 +3960,31 @@ private theorem same_int_eq {v : Inox.Semantics.Value} {m : ℤ}
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
   exact (aux v (.IntV m) h).2 m rfl
 
+private theorem same_bool_eq {v : Inox.Semantics.Value} {m : Bool}
+    (h : Inox.Classes.Same v (.BoolV m)) : v = .BoolV m := by
+  have aux : ∀ a b, Inox.Classes.Same a b →
+      (∀ m, a = .BoolV m → b = .BoolV m) ∧ (∀ m, b = .BoolV m → a = .BoolV m) := by
+    intro a b h
+    induction h with
+    | @step x y hev =>
+      refine ⟨?_, ?_⟩
+      · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, u = .BoolV m → w = .BoolV m) x y hev
+          (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+      · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .BoolV m → u = .BoolV m) x y hev
+          (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+    | symm _ ih => exact ⟨ih.2, ih.1⟩
+    | trans _ _ ih1 ih2 =>
+      exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
+  exact (aux v (.BoolV m) h).2 m rfl
+
 private theorem bind_all_lookup_zip :
     ∀ {xs : List Inox.Semantics.Id} {vs : List Inox.Semantics.Value} {bs : List Inox.Semantics.Binding},
       Inox.Semantics.bind_all xs vs = .Ok bs →
@@ -4023,11 +4048,15 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
       simp only [Option.bind_some] at he
       unfold unintRef at he
       split at he
-      · next _ ps y p hUT =>
+      · next _ ps y B p hUT =>
         split at he <;> [cases he; cases he]
         rename_i hcond
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-        obtain ⟨⟨⟨⟨⟨hpi, hpshape⟩, hyNotIn⟩, hCodeNotIn⟩, hCodeNeY⟩, hgs⟩ := hcond
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+        obtain ⟨⟨⟨⟨⟨⟨hpi, hB⟩, hpshape⟩, hyNotIn⟩, hCodeNotIn⟩, hCodeNeY⟩, hgs⟩ := hcond
+        have hBc : B = .IntegerType ∨ B = .BooleanType := by
+          cases B <;> first | exact .inl rfl | exact .inr rfl | simp [intOrBool] at hB
+        have hBb : baseTy B = B := by rcases hBc with rfl | rfl <;> rfl
+        have hBf : isFunArrow B = false := by rcases hBc with rfl | rfl <;> rfl
         have hfgψ : (f, g) ∈ L.ψ := mem_of_lookup_eq_some hg0
         have happChk := hp.ψ (f, g) hfgψ
         simp only [appCheckL, hFnE, List.lookup_nil, Option.isSome_none,
@@ -4129,24 +4158,24 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
             subst tps0
             have hfeq : f' = f := by simpa using List.find?_some hfnd
             subst f'
-            have hT0 : T0 = .PiType ps (.RefinementType y .IntegerType p) := by
+            have hT0 : T0 = .PiType ps (.RefinementType y B p) := by
               have := hUT
               simp only [InputRead.unintTy, hfnd, Option.map_some, Option.getD_some] at this
               exact this
             subst T0
-            have hmem_ut : (f, [], .PiType ps (.RefinementType y .IntegerType p)) ∈ R.unintTys :=
+            have hmem_ut : (f, [], .PiType ps (.RefinementType y B p)) ∈ R.unintTys :=
               List.mem_of_find?_eq_some hfnd
             have hps_int : ∀ T ∈ Inox.Semantics.param_types ps, T = .IntegerType := by
               intro T hT
               have := List.all_eq_true.mp hpi T hT
               cases T <;> simp at this; rfl
-            have hxTy_eq : Ts = Inox.Semantics.param_types ps ∧ U = .IntegerType := by
-              have hfv : R.fvTy f = some (plainTy (.PiType ps (.RefinementType y .IntegerType p))) := by
+            have hxTy_eq : Ts = Inox.Semantics.param_types ps ∧ U = B := by
+              have hfv : R.fvTy f = some (plainTy (.PiType ps (.RefinementType y B p))) := by
                 simp [InputRead.fvTy, hnoVar, hfnd]
-              have hxf : L.xTy R f = some (plainTy (.PiType ps (.RefinementType y .IntegerType p))) := by
+              have hxf : L.xTy R f = some (plainTy (.PiType ps (.RefinementType y B p))) := by
                 simp [Link.xTy, hfv]
               rw [hxf] at hxTy
-              simp only [plainTy, baseTy, isFunArrow, Bool.false_eq_true, ↓reduceIte,
+              simp only [plainTy, baseTy, hBb, hBf, Bool.false_eq_true, ↓reduceIte,
                 Option.some.injEq, Inox.Semantics.Ty.FunctionType.injEq] at hxTy
               have hbase_all : ∀ ps0 : List Inox.Semantics.Param,
                   (∀ T ∈ Inox.Semantics.param_types ps0, T = .IntegerType) →
@@ -4163,7 +4192,8 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                   exact ih fun T' hT' => hpi0 T' (by simp [Inox.Semantics.param_types, hT'])
               rw [hbase_all ps hps_int] at hxTy
               exact ⟨hxTy.1.symm, hxTy.2.symm⟩
-            obtain ⟨rfl, rfl⟩ := hxTy_eq
+            obtain ⟨rfl, hUB⟩ := hxTy_eq
+            subst U
             have hks_int : ks = List.replicate ps.length .int := by
               rw [happs.2.1]
               have hks_all : ∀ ps0 : List Inox.Semantics.Param,
@@ -4219,7 +4249,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               rw [hks_int] at hHas hVKs
               exact hall_int ps.length xs vs' hHas hVKs
             subst xs
-            have hk_int : k = .int := by
+            have hk_int : k = kindOfTy B := by
               have hresNone : L.resCode g = none := by
                 cases hrc : L.resCode g with
                 | none => rfl
@@ -4235,16 +4265,16 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                     obtain ⟨_, _, _, _, hAppg1, -⟩ := rappCheck_spec (hp.ψr (q.1, g1) hqψr)
                     have hk_code : k = .code g1 := by simp [happs.2.2, hrc]
                     rw [hk_code] at hkt
+                    rcases hBc with rfl | rfl <;>
                     simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1,
-                      Inox.Lowered.tyEq] at hkt
-                    cases hkt
-              simp [happs.2.2, hresNone, resKind, wrapTy, resKindOfTy, kindOfTy]
-            obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y .IntegerType p)) hmem_ut
+                      Inox.Lowered.tyEq] at hkt <;> cases hkt
+              rcases hBc with rfl | rfl <;> simp [happs.2.2, hresNone, resKind, wrapTy, resKindOfTy, kindOfTy]
+            obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y B p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it
             have hiAt : interpAt R f [] =
-                interpClosure (.PiType ps (.RefinementType y .IntegerType p)) ps1 b1 := by
+                interpClosure (.PiType ps (.RefinementType y B p)) ps1 b1 := by
               simp only [interpAt, hlkp_it, List.zip_nil_right, tyAt_nil, hUT]
-            have hFT := hIT.2 f [] (.PiType ps (.RefinementType y .IntegerType p))
+            have hFT := hIT.2 f [] (.PiType ps (.RefinementType y B p))
               hmem_ut [] ps1 b1 hmem_it1 rfl |>.1
             simp only [List.zip_nil_right, tyAt_nil] at hFT
             rw [← hiAt] at hFT
@@ -4326,20 +4356,21 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               (by simpa [Inox.Semantics.apply_with_answer'] using hap_i)
             obtain ⟨hof, hht_r1⟩ := hres_r1
             obtain ⟨bs, hbs, hty_r1⟩ := hht_r1 hpht
-            have hr1_int : ∃ m0, r1 = .IntV m0 := by
-              simp only [baseTy] at hof
-              cases r1 with
-              | IntV m0 => exact ⟨m0, rfl⟩
-              | _ => cases hof
-            obtain ⟨m0, rfl⟩ := hr1_int
-            have hrout_eq : r_out = .IntV m0 := same_int_eq hSame_r
-            subst hrout_eq
-            have hveq_int : hDEx.choose = .IntV m0 := by
+            have hr1_s : SortV (isBoolTy B) r1 := by
+              rcases hBc with rfl | rfl <;> simp only [baseTy] at hof <;> cases r1 <;>
+                first | exact ⟨_, rfl⟩ | cases hof
+            have hrout : r_out = r1 := by
+              rcases hBc with rfl | rfl
+              · obtain ⟨m0, rfl⟩ := hr1_s; exact same_int_eq hSame_r
+              · obtain ⟨m0, rfl⟩ := hr1_s; exact same_bool_eq hSame_r
+            have hveq_r1 : hDEx.choose = r1 := by
               generalize hw : hDEx.choose = w_ch at hVK
               subst k
-              cases hVK with
-              | prim _ => rfl
-            rw [hveq_int]
+              subst hrout
+              rcases hBc with rfl | rfl
+              · obtain ⟨m0, rfl⟩ := hr1_s; cases hVK; rfl
+              · obtain ⟨m0, rfl⟩ := hr1_s; cases hVK; rfl
+            rw [hveq_r1]
             obtain ⟨hw_hrh, hrh⟩ := (refHolds_of_has_type hO hTW _ hty_r1).1
             rw [(hTW.so hO).holds _ _ _ hw_hrh] at hrh
             simp only [decide_eq_true_eq, Bool.and_eq_true] at hrh
@@ -4353,32 +4384,44 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                 | cons _ _ ih => simp [Inox.Semantics.append_env, ih]
               exact haux bs
             rw [hbs_nil] at hev_p
-            refine eval_pevalE_holds (env := Inox.Semantics.env_bind (.Env [] bs) y (.IntV m0))
+            refine qSort_holds (env := Inox.Semantics.env_bind (.Env [] bs) y r1)
               (ρ := ("$code" :: Inox.Semantics.param_ids ps).zip
-                (.IntV (Inox.Classes.classCode (interpAt R f [])) :: vs') ++ [(y, .IntV m0)])
-              ?_ p hpshape hev_p hw_p
-            intro x0 w0 hlu0
-            simp only [Inox.Semantics.env_bind, Inox.Semantics.env_vars, Inox.Semantics.lookup_var] at hlu0
-            split at hlu0
+                (.IntV (Inox.Classes.classCode (interpAt R f [])) :: vs') ++ [(y, r1)])
+              hO ?_ hpshape hev_p hw_p
+            intro x0 s0 hs0
+            simp only [uSorts] at hs0
+            split at hs0
             · next hxy =>
-              subst hxy; cases hlu0
-              have hnotmem : x0 ∉ "$code" :: Inox.Semantics.param_ids ps := by
-                simp [hCodeNeY.symm, hyNotIn]
-              have hnone : ((("$code" :: Inox.Semantics.param_ids ps).zip
-                  (.IntV (Inox.Classes.classCode (interpAt R f [])) :: vs')).lookup x0) = none := by
-                rw [List.lookup_eq_none_iff]
-                intro p0 hp0
-                have hm1 : p0.1 ∈ "$code" :: Inox.Semantics.param_ids ps := (List.of_mem_zip hp0).1
-                exact bne_iff_ne.mpr fun heq => hnotmem (heq ▸ hm1)
-              simp only [List.lookup_append, hnone, Option.none_or, List.lookup_cons,
-                beq_self_eq_true]
-              exact ⟨trivial, m0, rfl⟩
+              subst hxy
+              simp only [Option.some.injEq] at hs0
+              subst hs0
+              refine ⟨r1, ?_, hr1_s, ?_⟩
+              · have hnotmem : x0 ∉ "$code" :: Inox.Semantics.param_ids ps := by
+                  simp [hCodeNeY.symm, hyNotIn]
+                have hnone : ((("$code" :: Inox.Semantics.param_ids ps).zip
+                    (.IntV (Inox.Classes.classCode (interpAt R f [])) :: vs')).lookup x0) = none := by
+                  rw [List.lookup_eq_none_iff]
+                  intro p0 hp0
+                  have hm1 : p0.1 ∈ "$code" :: Inox.Semantics.param_ids ps := (List.of_mem_zip hp0).1
+                  exact bne_iff_ne.mpr fun heq => hnotmem (heq ▸ hm1)
+                simp only [List.lookup_append, hnone, Option.none_or, List.lookup_cons,
+                  beq_self_eq_true]
+              · simp [Inox.Semantics.env_bind, Inox.Semantics.env_vars, Inox.Semantics.lookup_var]
             · next hxy =>
-              obtain ⟨hlkp_bs, hx0mem, hw0mem⟩ := bind_all_lookup_zip hbs x0 w0 hlu0
-              have hxne : x0 ≠ "$code" := fun h => hCodeNotIn (h ▸ hx0mem)
-              refine ⟨?_, hvs'_ints w0 hw0mem⟩
-              simp only [List.zip_cons_cons, List.lookup_append, List.lookup_cons,
-                show (x0 == "$code") = false from by simpa using hxne, hlkp_bs, Option.some_or]
+              split at hs0
+              · next hxp =>
+                simp only [Option.some.injEq] at hs0
+                subst hs0
+                obtain ⟨w0, hlu0⟩ := bind_all_mem hbs hxp
+                obtain ⟨hlkp_bs, hx0mem, hw0mem⟩ := bind_all_lookup_zip hbs x0 w0 hlu0
+                have hxne : x0 ≠ "$code" := fun h => hCodeNotIn (h ▸ hx0mem)
+                refine ⟨w0, ?_, hvs'_ints w0 hw0mem, ?_⟩
+                · simp only [List.zip_cons_cons, List.lookup_append, List.lookup_cons,
+                    show (x0 == "$code") = false from by simpa using hxne, hlkp_bs, Option.some_or]
+                · simp only [Inox.Semantics.env_bind, Inox.Semantics.env_vars,
+                    Inox.Semantics.lookup_var]
+                  simpa [hxy] using hlu0
+              · cases hs0
           · cases hfcall
       · cases he
   · cases he

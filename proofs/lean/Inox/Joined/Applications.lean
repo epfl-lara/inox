@@ -3055,14 +3055,20 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
         (interpAt R f ((L.θs.lookup f).getD []))))
     | none => (mergeGraph cd R L g).or (typingGraph O R L C D g)
 
+/-- The sorts of the variables of the refinement of the result `y`, of type `B`, of a function
+of the integer parameters `ps` (`qSort`). -/
+def uSorts (ps : List Param) (y : Id) (B : Ty) (x : Id) : Option Bool :=
+  if x = y then some (isBoolTy B) else if x ∈ param_ids ps then some false else none
+
 /-- The refinement of the results of the calls of the function `g` of Logos that the
 applications of the code of the interpretation of the uninterpreted function `f`, the result of
-`c`, call: that of the result of the type of `f`, a dependent type of integers to integers,
-where the parameters of `g` are integers, the first one the code. -/
+`c`, call: that of the result of the type of `f`, a dependent type of integers to integers or
+Booleans, where the parameters of `g` are integers, the first one the code. -/
 def unintRef (R : InputRead) (r : TermSteps) (f c g : Id) : Option ResultRef :=
   match R.unintTy f with
-  | .PiType ps (.RefinementType y .IntegerType p) =>
-    if (param_types ps).all (· matches .IntegerType) && pShape p && decide (y ∉ param_ids ps) &&
+  | .PiType ps (.RefinementType y B p) =>
+    if (param_types ps).all (· matches .IntegerType) && intOrBool B &&
+        qSort (uSorts ps y B) p == some true && decide (y ∉ param_ids ps) &&
         decide ("$code" ∉ param_ids ps) && decide ("$code" ≠ y) &&
         (sigsR r).all (fun s => s.name != g || s.params.all (·.2 matches .IntegerType)) then
       some ⟨g, "$code" :: param_ids ps, y, some ("$code", c), p⟩
@@ -6434,14 +6440,19 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
   have hty : R.unintTy f' = T := by simp [InputRead.unintTy, hfd]
   unfold unintRef at he''
   split at he''
-  · next ps y p hT =>
+  · next ps y B p hT =>
     split at he''
     · next hc =>
       simp only [Option.some.injEq] at he''
       subst he''
       simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq,
         Bool.or_eq_true] at hc
-      obtain ⟨⟨⟨⟨⟨hpi, hp⟩, hy⟩, hk⟩, hky⟩, hsg⟩ := hc
+      obtain ⟨⟨⟨⟨⟨⟨hpi, hB⟩, hp⟩, hy⟩, hk⟩, hky⟩, hsg⟩ := hc
+      simp only [beq_iff_eq] at hp
+      have hBc : B = .IntegerType ∨ B = .BooleanType := by
+        cases B <;> first | exact .inl rfl | exact .inr rfl | simp [intOrBool] at hB
+      have hBb : baseTy B = B := by rcases hBc with rfl | rfl <;> rfl
+      have hBe : erase B = B := by rcases hBc with rfl | rfl <;> rfl
       dsimp only at hse hlen ⊢
       rw [hty] at hT
       subst hT
@@ -6467,7 +6478,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       obtain ⟨ps0, b0, hmi0⟩ := hit.1 f' _ hfm
       obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
       obtain ⟨hmi, ps', b', rfl⟩ := lookup_interpretation_mem hl
-      have hw : interpOf R f' = interpClosure (.PiType ps (.RefinementType y .IntegerType p))
+      have hw : interpOf R f' = interpClosure (.PiType ps (.RefinementType y B p))
           ps' b' := by
         simp only [interpOf, hl, hty]
       have hit2 := (hit.2 f' [] _ hfm [] ps' b' hmi rfl).1
@@ -6477,7 +6488,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
       rw [xTy_fv (fvTy_unint hvn hfd), plainTy_pi_base (fun T h => by
         have := hpi T h; revert this; cases T <;> simp [baseTy])] at hxT
-      simp only [baseTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
+      simp only [baseTy, hBb, Option.some.injEq, Ty.FunctionType.injEq] at hxT
       obtain ⟨rfl, rfl⟩ := hxT
       have hn : ¬ n ≤ 0 := by
         intro h0; rw [fcallA, dite_eq_left h0] at hv; cases hv
@@ -6505,9 +6516,9 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       cases hw2
       have hpiI : ∀ T ∈ param_types ps, intOrBool T = true := fun T h => by
         have := hpi T h; revert this; cases T <;> simp [intOrBool]
-      have hTe : erase (interpTy R f' []) = .FunctionType (param_types ps) .IntegerType := by
+      have hTe : erase (interpTy R f' []) = .FunctionType (param_types ps) B := by
         simp only [interpTy, List.zip_nil_right, tyAt_nil, hty, erase, Inox.QEquiv.erase_params_eq_all,
-          erase_all_ibs hpiI]
+          erase_all_ibs hpiI, hBe]
       have hibA : List.Forall₂ IBV (param_types ps) args := by
         have := ibv_erase_of_ofTy (by rw [erase_all_ibs hpiI]; exact hpiI) hxs
         rwa [erase_all_ibs hpiI] at this
@@ -6517,7 +6528,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
         have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2)
         (vks_of_sat hmA (fun x hx => notColl_of_cloFree (cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2 x hx)) hvk2) hvk] at ha
-      obtain ⟨n', ha⟩ := app_of_codeC hO hC hbw2 hTe rfl (trl_of_ibv hibA) ha
+      obtain ⟨n', ha⟩ := app_of_codeC hO hC hbw2 hTe hB (trl_of_ibv hibA) ha
       rw [hw] at ha
       obtain ⟨hr0, hth⟩ := (hft.2.2 args (args_of_ofTy hxs fun T h => by
         have := hpi T h; revert this; cases T <;> simp [isFnTy])).answer hTW n' r0 ha
@@ -6525,50 +6536,58 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
         (fun T h => by have := hpi T h; revert this; cases T <;> simp) hai
         (hlen'.trans (param_types_len ps)))
       have hrh := refHolds_of_has_type hO hTW _ hht
-      simp only [baseTy] at hr0
+      simp only [baseTy, hBb] at hr0
       rw [← hw] at ha
       rw [appFun_app hO hK (codesT_eq _ _ _) ⟨_, rfl⟩
         (fun _ hx => cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx) hmA
-        (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hTe, rfl⟩ rfl (trl_of_ibv hibA) ha) hvk
+        (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hTe, rfl⟩ hB (trl_of_ibv hibA) ha) hvk
         (args_of_ofTy hxs fun T h => by have := hpi T h; revert this; cases T <;> simp [isFnTy])
         (trs_self_ib hpiI hibA) ha hr0] at hv
-      cases hr0 with
-      | int k =>
-      simp only [Result.Ok.injEq] at hv
-      have hv' : v = .IntV k := by
-        rw [← hv]; simp [lowerR, lowerIn, wrapTy, lowerT, lowerV]
-      subst hv'
-      simp only [RefHolds, and_true] at hrh
-      obtain ⟨hw_hrh, hrh⟩ := hrh
+      have hrv : r0 = v ∧ SortV (isBoolTy B) v := by
+        rcases hBc with rfl | rfl <;> cases hr0 <;>
+          simp only [Result.Ok.injEq] at hv <;> subst hv <;>
+          simp [lowerIn, wrapTy, lowerT, lowerV, SortV, isBoolTy]
+      obtain ⟨rfl, hsv⟩ := hrv
+      obtain ⟨hw_hrh, hrh⟩ := hrh.1
       rw [(hTW.so hO).holds _ _ _ hw_hrh] at hrh
       simp only [decide_eq_true_eq, Bool.and_eq_true] at hrh
       obtain ⟨fuel, w0, hev, hw0⟩ := hrh
-      refine eval_pevalE_holds ?_ p hp hev hw0
-      intro x w hx
-      simp only [env_bind, env_vars, append_env_nil] at hx
-      rw [lookup_var] at hx
-      split at hx
+      refine qSort_holds hO ?_ hp hev hw0
+      intro x s hs
+      simp only [uSorts] at hs
+      split at hs
       · next hxy =>
         subst hxy
-        simp only [Result.Ok.injEq] at hx
-        subst hx
-        refine ⟨?_, k, rfl⟩
-        simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
-        rw [show (x == "$code") = false from by simpa using fun h => hky h.symm]
-        have hnone : (List.zip (param_ids ps) args).lookup x = none := by
-          rcases h : (List.zip (param_ids ps) args).lookup x with _ | w
-          · rfl
-          · exact absurd (lookup_zip_mem h) hy
-        rw [lookup_append_none hnone]
-        simp
+        simp only [Option.some.injEq] at hs
+        subst hs
+        refine ⟨r0, ?_, hsv, ?_⟩
+        · simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+          rw [show (x == "$code") = false from by simpa using fun h => hky h.symm]
+          have hnone : (List.zip (param_ids ps) args).lookup x = none := by
+            rcases h : (List.zip (param_ids ps) args).lookup x with _ | w
+            · rfl
+            · exact absurd (lookup_zip_mem h) hy
+          rw [lookup_append_none hnone]
+          simp
+        · simp [env_bind, env_vars, append_env_nil, lookup_var]
       · next hxy =>
-        obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hx
-        refine ⟨?_, hai w h3⟩
-        simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
-        have hxk : x ≠ "$code" := fun h => hk (h ▸ h2)
-        rw [show (x == "$code") = false from by simpa using hxk]
-        exact lookup_append_some h1
+        split at hs
+        · next hxp =>
+          simp only [Option.some.injEq] at hs
+          subst hs
+          obtain ⟨w, hlw⟩ := bind_all_mem hbs hxp
+          obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hlw
+          refine ⟨w, ?_, hai w h3, ?_⟩
+          · simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons]
+            have hxk : x ≠ "$code" := fun h => hk (h ▸ h2)
+            rw [show (x == "$code") = false from by simpa using hxk]
+            exact lookup_append_some h1
+          · simp only [env_bind, env_vars, append_env_nil]
+            rw [lookup_var]
+            simp only [hxy, if_false]
+            exact hlw
+        · cases hs
     · cases he''
   · cases he''
 
