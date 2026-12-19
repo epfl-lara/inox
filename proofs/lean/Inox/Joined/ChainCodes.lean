@@ -49,7 +49,7 @@ theorem tr_apply_all (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
     (hfg : TR O P (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRL O P Ts xs ys)
     {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ TR O P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO (n - 1)) hfg hxy a ha
+  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-- Related both ways, and each to itself, at a function type, applied to arguments of one step,

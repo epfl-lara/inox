@@ -81,7 +81,7 @@ theorem lam_tc_has (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
     h12.2.2
   have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
   rw [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at hcl
-  obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO (n - 1)) hcl (trl_of_ibv hib) a ha
+  obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hcl (trl_of_ibv hib) a ha
   obtain ⟨rfl, -⟩ := tr_scalar hTR (by cases U <;> simp_all [intOrBool])
   exact ⟨N, hN N le_rfl⟩
 
@@ -114,7 +114,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
     intro vs vs' h xs hxs a ⟨n, ha⟩
     have hib : List.Forall₂ IBV (param_types ps) xs :=
       flip_ib hpi (args_ib (Ts := param_types ps) hO hpi rfl hxs)
-    obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO (n - 1)) (hcl vs vs' h)
+    obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) (hcl vs vs' h)
       (trl_of_ibv hib) a ha
     obtain ⟨rfl, hba⟩ := tr_scalar hTR (by cases U <;> simp_all [intOrBool])
     exact ⟨ibv_of_baseV hU hba, N, hN N le_rfl⟩
