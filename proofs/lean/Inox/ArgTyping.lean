@@ -7,20 +7,24 @@ import Inox.BoundTyping
 `BoundTyping` moves a typing at a type `T` whose type parameters stand for types along `σ` to the
 typing at `tsubst σ T`, where that type is closed. Here the types that the type parameters stand
 for may be any types, with refinements and datatypes of type arguments, as long as the typing only
-goes through them by their type parameters, and the datatypes that it goes through have no
-invariant and fields of plain types (`plainTy`): type parameters, tuples, sets, bags, maps,
-datatypes of such sorts, and closed types. A refinement or a function type that is not closed is
-then only reached at a type parameter, where the typing asks the typing at the type it is bound to
-in the environment of that binding: the same question on both sides.
+goes through them by their type parameters, through plain types (`plainTy`): type parameters,
+tuples, sets, bags, maps, datatypes without type arguments, datatypes of sorts without invariant
+whose fields are of plain types, and primitive types. A refinement or a function type is then only
+reached at a type parameter, where the typing asks the typing at the type it is bound to in the
+environment of that binding: the same question on both sides.
 
 Two types in two environments are related (`TS`) where they are the same in the same environment,
-the same closed type, a type parameter and what its binding is related to (`TS.left`), two type
-parameters bound to related types (`TS.both`), or the same constructor of plain types of related
-parts. Typings at related types are determined alike (`det_has_type_ts`): the questions they
-consult are related, or `BRel` relates them, at closed types, or the typing at a type parameter
-only asks the typing at its binding (`det_rel_st`). A field of a datatype of a plain type `F`, in
-the environment that binds the type parameters of its sort to the type arguments `tps`, is so of
-the type `tsubst σ F` in the environment of those type arguments (`det_has_type_args`).
+the same primitive type or datatype without type arguments, a type parameter and what its binding
+is related to (`TS.left`), two type parameters bound to related types (`TS.both`), or the same
+constructor of related parts. Typings at related types are determined alike (`det_has_type_ts`):
+the questions they consult are related, or the typing at a type parameter only asks the typing at
+its binding (`det_rel_st'`). The questions consulted at related types consult answers only
+positively, but for invariants, which ask the same of both sides, so the same holds of
+determination by answers that respect equivalent questions (`detC_arel`), which is what an oracle
+of `Oracle.TypingWF` gives its true answers. A field of a datatype of a plain type `F`, in the
+environment that binds the type parameters of its sort to the type arguments `tps`, is so of the
+type `tsubst σ F` in the environment of those type arguments (`det_has_type_args`,
+`has_type_args`, `has_type_argsC`).
 -/
 
 namespace Inox.Local
@@ -28,17 +32,23 @@ open Inox.Semantics Classical
 
 /-! ## Plain types -/
 
+/-- The type is a primitive type. -/
+def primTy : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | _ => false
+
 mutual
-/-- The type is built of type parameters of `bd`, tuples, sets, bags, maps and datatypes of sorts
-of `ok`, of closed types at the leaves. -/
+/-- The type is built of type parameters of `bd`, tuples, sets, bags, maps, datatypes of sorts of
+`ok` and datatypes without type arguments, of primitive types at the leaves. -/
 def plainTy (ok bd : Id → Bool) : Ty → Bool
   | .TypeParameter x => bd x
   | .TupleType ts => plainTys ok bd ts
   | .SetType u => plainTy ok bd u
   | .BagType u => plainTy ok bd u
   | .MapType u w => plainTy ok bd u && plainTy ok bd w
-  | .ADTType s ts => ok s && plainTys ok bd ts
-  | t => tyClosed t
+  | .ADTType s ts => ts.isEmpty || (ok s && plainTys ok bd ts)
+  | t => primTy t
 /-- `plainTy` of each type. -/
 def plainTys (ok bd : Id → Bool) : List Ty → Bool
   | [] => true
@@ -67,8 +77,10 @@ mutual
 inductive TS (ok : Id → Bool) :
     List TypeBinding → List Binding → Ty → List TypeBinding → List Binding → Ty → Prop where
   | refl {e : List TypeBinding} {w : List Binding} {T : Ty} : TS ok e w T e w T
-  | closed {e1 e2 : List TypeBinding} {w1 w2 : List Binding} {T : Ty} (h : tyClosed T = true) :
+  | prim {e1 e2 : List TypeBinding} {w1 w2 : List Binding} {T : Ty} (h : primTy T = true) :
       TS ok e1 w1 T e2 w2 T
+  | adt0 {e1 e2 : List TypeBinding} {w1 w2 : List Binding} {s : Id} :
+      TS ok e1 w1 (.ADTType s []) e2 w2 (.ADTType s [])
   | left {e1 e2 u : List TypeBinding} {w1 w2 : List Binding} {x y : Id} {t T2 : Ty}
       (hl : lookup_type e1 x = some (.TypeBinding y t u)) (h : TS ok u [] t e2 w2 T2) :
       TS ok e1 w1 (.TypeParameter x) e2 w2 T2
@@ -135,14 +147,15 @@ theorem ts_plain {ok : Id → Bool} {e1 e2 : List TypeBinding} (hE : ES ok e1 e2
   | .MapType u v, w1, w2, h => by
     simp only [plainTy, Bool.and_eq_true] at h
     exact .map (ts_plain hE w1 w2 h.1) (ts_plain hE w1 w2 h.2)
-  | .ADTType s ts, _, _, h => by
-    simp only [plainTy, Bool.and_eq_true] at h
+  | .ADTType s [], _, _, _ => .adt0
+  | .ADTType s (t :: ts), _, _, h => by
+    simp only [plainTy, List.isEmpty_cons, Bool.false_or, Bool.and_eq_true] at h
     exact .adt h.1 (tss_plain hE [] [] h.2)
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
   | .RealType, _, _, h | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
   | .RoundingModeType, _, _, h | .FunctionType _ _, _, _, h | .RefinementType _ _ _, _, _, h
   | .PropType, _, _, h | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h => by
-    simp only [plainTy] at h; exact .closed h
+    simp only [plainTy] at h; exact .prim h
 /-- `ts_plain` of each type. -/
 theorem tss_plain {ok : Id → Bool} {e1 e2 : List TypeBinding} (hE : ES ok e1 e2) :
     ∀ {ts : List Ty} (w1 w2 : List Binding), plainTys ok (fun _ => true) ts = true →
@@ -162,7 +175,10 @@ mutual
 theorem ts_resolve {ok : Id → Bool} : ∀ {e1 e2 : List TypeBinding} {w1 w2 : List Binding}
     {T1 T2 : Ty}, TS ok e1 w1 T1 e2 w2 T2 → O.resolve e1 T1 = O.resolve e2 T2
   | _, _, _, _, _, _, .refl => rfl
-  | e1, e2, _, _, _, _, .closed h => by rw [resolve_closed hO e1 h, resolve_closed hO e2 h]
+  | e1, e2, _, _, _, _, .prim (T := T) h => by
+    cases T <;> simp [primTy] at h <;> rw [hO.resolve e1, hO.resolve e2]
+  | e1, e2, _, _, _, _, .adt0 => by
+    rw [hO.resolve e1, hO.resolve e2]; simp only [hO.resolve_all e1, hO.resolve_all e2]
   | e1, _, _, _, _, _, .left hl h => by
     rw [hO.resolve e1]; simp only [hl]; exact ts_resolve h
   | e1, e2, _, _, _, _, .both hl hl' h => by
@@ -211,9 +227,11 @@ inductive SRel (ok : Id → Bool) (P : Program) : Question → Question → Prop
   | params {e1 e2 : List TypeBinding} {w : List Binding} {vs : List Value} {ps : List Param}
       (hE : ES ok e1 e2) (hp : plainPs ok ps = true) :
       SRel ok P (.params_have_types P (.Env e1 w) vs ps) (.params_have_types P (.Env e2 w) vs ps)
+  | inv {f : Id} {t1 t2 : List TypeBinding} {v : Value} :
+      SRel ok P (.invariant_holds P f [] t1 v) (.invariant_holds P f [] t2 v)
 
-/-- `BRel`, or questions at related types. -/
-def ARel (ok : Id → Bool) (P : Program) (q q' : Question) : Prop := BRel q q' ∨ SRel ok P q q'
+/-- The same question, or questions at related types. -/
+def ARel (ok : Id → Bool) (P : Program) (q q' : Question) : Prop := q' = q ∨ SRel ok P q q'
 
 /-- The map of questions that sends `a` to `b` and the others along `k`. -/
 noncomputable def upd (a b : Question) (k : Question → Question) (r : Question) : Question :=
@@ -228,7 +246,7 @@ theorem upd_rel {R : Question → Question → Prop} {a b : Question} {k : Quest
   · exact hk r
 
 theorem arel_id {ok : Id → Bool} {P : Program} : ∀ r, ARel ok P r (id r) :=
-  fun _ => .inl (.inl rfl)
+  fun _ => .inl rfl
 
 /-- `det_rel_st`, where the map of the questions that the definition of a question consults may
 depend on the answers. -/
@@ -266,18 +284,6 @@ theorem det_rel_st' {O : Oracle} (R : Question → Question → Prop)
       simp only [qa, h, dite_false] at h1 h2
       exact absurd (h1.trans h2.symm) (by simp)
 
-/-- What `rel_comm_bound` gives, for `ARel`. -/
-theorem arel_of_brel {O : Oracle} {ok : Id → Bool} {P : Program} {q q' : Question}
-    (h : (∃ g : Question → Question, (∀ r, BRel r (g r)) ∧
-      ∀ qa, O.rhsWith qa q' = O.rhsWith (qa ∘ g) q) ∨
-      ∃ r, (∀ qa, O.rhsWith qa q = qa r) ∧ BRel r q') :
-    (∀ qa : Question → Bool, ∃ g : Question → Question, (∀ r, ARel ok P r (g r)) ∧
-      O.rhsWith qa q' = O.rhsWith (qa ∘ g) q) ∨
-      ∃ r, (∀ qa, O.rhsWith qa q = qa r) ∧ ARel ok P r q' := by
-  rcases h with ⟨g, hg, hc⟩ | ⟨r, hr, hb⟩
-  · exact .inl fun qa => ⟨g, fun r => .inl (hg r), hc qa⟩
-  · exact .inr ⟨r, hr, .inl hb⟩
-
 set_option maxHeartbeats 1000000 in
 /-- The definitions of questions at related types agree, with the questions they consult related,
 but at a type parameter related by `TS.left`, which only asks the typing at its binding. -/
@@ -286,15 +292,37 @@ theorem rel_comm_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
     (∀ qa : Question → Bool, ∃ g : Question → Question, (∀ r, ARel ok P r (g r)) ∧
       O.rhsWith qa q' = O.rhsWith (qa ∘ g) q) ∨
     ∃ r, (∀ qa, O.rhsWith qa q = qa r) ∧ ARel ok P r q' := by
-  rintro q q' (hb | hs)
-  · exact arel_of_brel (rel_comm_bound hO q q' hb)
+  rintro q q' (rfl | hs)
+  · exact .inl fun _ => ⟨id, arel_id, rfl⟩
   cases hs with
   | @has_type e1 e2 w1 w2 v T1 T2 h =>
     cases h with
     | refl => exact .inl fun _ => ⟨id, arel_id, rfl⟩
-    | closed hc =>
-      refine arel_of_brel (rel_comm_bound hO _ _ (.inr ⟨noS, e2, w2, e1, rfl, ers_noS e1,
-        by simp [CQ, substQ, tsubst_noS, hc], by simp [substQ, tsubst_noS]⟩))
+    | prim hp =>
+      exact .inl fun qa => ⟨id, arel_id, by cases T1 <;> simp [primTy] at hp <;> rfl⟩
+    | @adt0 _ _ _ _ s =>
+      cases v with
+      | ADTV c tps vs =>
+        obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+        cases hc : lookup_ctor cs c with
+        | Ok ctor =>
+          obtain ⟨c', s2, fields⟩ := ctor
+          cases hsr : lookup_sort ss s with
+          | Ok sort =>
+            obtain ⟨s0, tparams, inv, eq⟩ := sort
+            cases inv with
+            | none =>
+              exact .inl fun qa => ⟨id, arel_id, by
+                simp [Oracle.rhsWith, env_types, hc, hsr, bind_types_nil, hO.resolve_all]⟩
+            | some f =>
+              refine .inl fun qa => ⟨upd
+                (.invariant_holds (.Program fns cs ss is eqs ft) f [] e1 (.ADTV c tps vs))
+                (.invariant_holds (.Program fns cs ss is eqs ft) f [] e2 (.ADTV c tps vs)) id,
+                upd_rel (.inr .inv) arel_id, ?_⟩
+              simp [Oracle.rhsWith, upd, env_types, hc, hsr, bind_types_nil, hO.resolve_all]
+          | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr]⟩
+        | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
+      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
     | @left _ _ u _ _ x y t _ hl h =>
       exact .inr ⟨.has_type P (.Env u []) v t, fun qa => by simp [Oracle.rhsWith, env_types, hl],
         .inr (.has_type h)⟩
@@ -433,6 +461,9 @@ theorem rel_comm_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
           upd_rel (.inr (.has_type (ts_plain hE w w hp.1)))
             (upd_rel (.inr (.params hE hp.2)) arel_id), ?_⟩
         simp [Oracle.rhsWith, upd, env_bind]
+  | @inv f t1 t2 v =>
+    exact .inl fun qa => ⟨id, arel_id, by
+      simp only [Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t1]⟩
 
 /-- A typing at a type is determined as the typing at a related type. -/
 theorem det_has_type_ts {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
@@ -440,6 +471,87 @@ theorem det_has_type_ts {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Prog
     {T1 T2 : Ty} {β : Bool} (hT : TS ok e1 w1 T1 e2 w2 T2)
     (h : O.Det (.has_type P (.Env e1 w1) v T1) β) : O.Det (.has_type P (.Env e2 w2) v T2) β :=
   det_rel_st' (ARel ok P) (rel_comm_args hO hP) h _ (.inr (.has_type hT))
+
+/-! ## Determination with answers that respect equivalent questions -/
+
+theorem arel_not_ext {ok : Id → Bool} {P : Program} {r r' : Question} (h : ARel ok P r r')
+    (hx : ¬r.IsExt) : ¬r'.IsExt := by
+  rcases h with rfl | h
+  · exact hx
+  · cases h <;> simp [Question.IsExt]
+
+/-- The definitions of the questions of `SRel` but invariants consult the answers positively. -/
+theorem srel_mono {ok : Id → Bool} {P : Program} {O : Oracle} {q q' : Question}
+    (h : SRel ok P q q') (hq : ∀ f t1 v, q ≠ .invariant_holds P f [] t1 v)
+    {qa qa' : Question → Bool} (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
+    (h1 : O.rhsWith qa q = true) : O.rhsWith qa' q = true := by
+  cases h with
+  | has_type => exact Oracle.rhs_has_type_mono hm h1
+  | have_types => exact Oracle.rhs_list_mono hm (.inl ⟨_, _, _, _, rfl⟩) h1
+  | params => exact Oracle.rhs_list_mono hm (.inr (.inl ⟨_, _, _, _, rfl⟩)) h1
+  | all_have_type => exact Oracle.rhs_list_mono hm (.inr (.inr (.inl ⟨_, _, _, _, rfl⟩))) h1
+  | bag_has_type =>
+    exact Oracle.rhs_list_mono hm (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl⟩)))) h1
+  | map_has_type =>
+    exact Oracle.rhs_list_mono hm (.inr (.inr (.inr (.inr ⟨_, _, _, _, _, rfl⟩)))) h1
+  | inv => exact absurd rfl (hq _ _ _)
+
+/-- `det_has_type_ts` for an oracle that answers equivalent questions alike: a question related
+to one equivalent to a question determined `true` is determined `true`, by answers that respect
+equivalent questions. -/
+theorem detC_arel {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P')
+    {ok : Id → Bool} {P : Program} (hP : PlainSorts P ok) {q : Question}
+    (h : O.DetC QEquiv.SQ q true) :
+    ∀ q1, QEquiv.SQ q q1 → ∀ q', ARel ok P q1 q' → O.DetC QEquiv.SQ q' true := by
+  have key := Oracle.DetC.induct (S := QEquiv.SQ)
+    (fun q β => O.DetC QEquiv.SQ q β ∧ (β = true →
+      ∀ q1, QEquiv.SQ q q1 → ∀ q', ARel ok P q1 q' → O.DetC QEquiv.SQ q' true)) ?_ h
+  · exact key.2 rfl
+  rintro q β ⟨E, hE, hf, hs⟩
+  have hdq : O.DetC QEquiv.SQ q β := Oracle.DetC.closed ⟨E, fun r γ e => (hE r γ e).1, hf, hs⟩
+  refine ⟨hdq, ?_⟩
+  rintro rfl q1 hq1 q' hrel
+  have hd1 : O.DetC QEquiv.SQ q1 true := hdq.inv hT.rhs_sq hq1
+  -- the answers `true` on the classes of the questions that `E` determines `true`
+  let qaE : Question → Bool := fun r => decide (∃ r0, QEquiv.SQ r0 r ∧ E r0 true)
+  have hres : Respecting QEquiv.SQ qaE := fun r r' hr => by
+    simp only [qaE]
+    congr 1
+    exact propext ⟨fun ⟨r0, h0, e⟩ => ⟨r0, QEquiv.sq_equivalence.trans h0 hr, e⟩,
+      fun ⟨r0, h0, e⟩ => ⟨r0, QEquiv.sq_equivalence.trans h0 (QEquiv.sq_equivalence.symm hr), e⟩⟩
+  have hcons : ∀ r γ, E r γ → qaE r = γ := by
+    intro r γ e
+    cases γ
+    · simp only [qaE, decide_eq_false_iff_not]
+      rintro ⟨r0, h0, e0⟩
+      exact absurd (hf r0 r true false h0 e0 e) (by simp)
+    · simp only [qaE, decide_eq_true_eq]
+      exact ⟨r, QEquiv.sq_equivalence.refl r, e⟩
+  have h1 : O.rhsWith qaE q1 = true :=
+    (hT.rhs_sq q q1 qaE hq1 hres).symm.trans (hs qaE hres hcons)
+  have ih : ∀ r r', qaE r = true → ARel ok P r r' → O.DetC QEquiv.SQ r' true := by
+    intro r r' hr hrr
+    simp only [qaE, decide_eq_true_eq] at hr
+    obtain ⟨r0, h0, e0⟩ := hr
+    exact (hE r0 true e0).2 rfl r h0 r' hrr
+  rcases hrel with rfl | hs1
+  · exact hd1
+  by_cases hinv : ∃ f t1 v, q1 = .invariant_holds P f [] t1 v
+  · obtain ⟨f, t1, v, rfl⟩ := hinv
+    cases hs1 with
+    | @inv _ _ t2' _ =>
+      exact hd1.of_rhs fun qa => by
+        simp only [Oracle.rhsWith, call_with_tys f t2' t1]
+  have hinv' : ∀ f t1 v, q1 ≠ .invariant_holds P f [] t1 v :=
+    fun f t1 v he => hinv ⟨f, t1, v, he⟩
+  rcases rel_comm_args hO hP q1 q' (.inr hs1) with hc | ⟨r, hr, hrq⟩
+  · refine hT.det_of_rhs hO fun qa hqa => ?_
+    obtain ⟨g, hg, e⟩ := hc qa
+    rw [e]
+    exact srel_mono hs1 hinv' (fun r hx hr =>
+      hqa (g r) (hT.detC _ _ (ih r (g r) hr (hg r))) (arel_not_ext (hg r) hx)) h1
+  · rw [hr] at h1
+    exact ih r q' h1 hrq
 
 /-! ## Checking that sorts are plain -/
 
@@ -531,16 +643,17 @@ theorem ts_args {ok : Id → Bool} {tparams : List Id} {tps : List Ty} {t2 : Lis
   | .MapType u v, w, h => by
     simp only [plainTy, Bool.and_eq_true] at h; simp only [tsubst]
     exact .map (ts_args w h.1) (ts_args w h.2)
-  | .ADTType s ts, _, h => by
-    simp only [plainTy, Bool.and_eq_true] at h; simp only [tsubst]
+  | .ADTType s [], _, _ => by simp only [tsubst, tsubsts]; exact .adt0
+  | .ADTType s (t :: ts), _, h => by
+    simp only [plainTy, List.isEmpty_cons, Bool.false_or, Bool.and_eq_true] at h
+    simp only [tsubst]
     exact .adt h.1 (tss_args [] h.2)
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h
   | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .FunctionType _ _, _, h | .RefinementType _ _ _, _, h
   | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h => by
     simp only [plainTy] at h
-    rw [tsubst_free _ (tpFree_ground (ground_closed h))]
-    exact .closed h
+    first | (simp only [tsubst]; exact .prim h) | simp [primTy] at h
 /-- `ts_args` of each type. -/
 theorem tss_args {ok : Id → Bool} {tparams : List Id} {tps : List Ty} {t2 : List TypeBinding} :
     ∀ {ts : List Ty} (w : List Binding),
@@ -585,5 +698,16 @@ theorem has_type_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
       O.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F) = true :=
   have hd := det_has_type_args hO hP hF (hO.det_true hw h)
   ⟨hd.wf, hO.det hd⟩
+
+/-- `has_type_args` for an oracle that answers equivalent questions alike, without the
+well-foundedness of the typing. -/
+theorem has_type_argsC {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P')
+    {ok : Id → Bool} {P : Program} (hP : PlainSorts P ok) {tparams : List Id} {tps : List Ty}
+    {t2 : List TypeBinding} {w : List Binding} {v : Value} {F : Ty}
+    (hF : plainTy ok (fun a => ((tparams.zip tps).lookup a).isSome) F = true)
+    (h : O.has_type P (.Env (bind_types tparams tps t2) w) v F = true) :
+    O.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F) = true :=
+  hT.detC _ _ (detC_arel hO hT hP (hT.det_has_type hO h) _ (QEquiv.sq_equivalence.refl _) _
+    (.inr (.has_type (ts_args w hF))))
 
 end Inox.Local
