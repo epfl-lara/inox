@@ -683,7 +683,8 @@ theorem canonDE_keys_canonD (es : List MapEntry) :
 theorem clsE_dropD (δ : Value) (κ : Int) (L : List MapEntry) :
     clsE κ (dropD δ L) = dropC δ (clsE κ L) := by
   have h : clsE κ (dropD δ L) =
-      (clsE κ L).filter fun e => !decide ((clsE κ L).length = 1 ∧ entryVal e = δ) := by
+      (clsE κ L).filter fun e => !decide ((clsE κ L).length = 1 ∧ entryVal e = δ ∧
+        scalarK (entryKey e) = true) := by
     unfold dropD clsE
     rw [List.filter_filter, List.filter_filter]
     refine List.filter_congr fun e _ => ?_
@@ -692,7 +693,15 @@ theorem clsE_dropD (δ : Value) (κ : Int) (L : List MapEntry) :
   generalize clsE κ L = l
   match l with
   | [] => rfl
-  | [x] => by_cases hx : entryVal x = δ <;> simp [dropC, hx]
+  | [x] =>
+    by_cases hx : entryVal x = δ ∧ scalarK (entryKey x) = true
+    · simp [dropC, hx.1, hx.2]
+    · have : (!decide (entryVal x = δ) || !scalarK (entryKey x)) = true := by
+        by_cases h1 : entryVal x = δ
+        · have h2 : scalarK (entryKey x) = false := by simpa [h1] using hx
+          simp [h2]
+        · simp [h1]
+      simp [dropC, if_neg hx, this]
   | x :: y :: r => simp [dropC]
 
 theorem dropC_of_ne_single {δ : Value} {l : List MapEntry} (h : ∀ x, l ≠ [x]) : dropC δ l = l := by
@@ -708,7 +717,10 @@ theorem head_dropC (δ D : Value) (g : Value → Value) (hg : g δ = D) (l : Lis
       (l.head?.map (fun e => g (entryVal e))).getD D := by
   match l with
   | [] => rfl
-  | [x] => by_cases hx : entryVal x = δ <;> simp [dropC, hx, hg]
+  | [x] =>
+    by_cases hx : entryVal x = δ ∧ scalarK (entryKey x) = true
+    · simp only [dropC, if_pos hx]; simp [hx.1, hg]
+    · simp only [dropC, if_neg hx]
   | x :: y :: r => rfl
 
 /-- Classes with the same entries once lone entries of `δ` are dropped have the same entries

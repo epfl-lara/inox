@@ -435,39 +435,6 @@ theorem tr_set_plain {E : Ty} {a b : Value} (h : TR O P (.SetType E) a b) :
     · obtain ⟨hx, hm⟩ := classEq_plain hc hy
       exact ⟨hx, hy, hm⟩
 
-/-- Maps related by `TR`, the entries and default of one of them plain, have plain entries and
-defaults, the same default and the same entries of each class of keys. -/
-theorem tr_map_plain {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
-    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
-      ((PlainE xs ∧ Plain d) ∨ (PlainE ys ∧ Plain d') →
-        PlainE xs ∧ Plain d ∧ PlainE ys ∧ Plain d' ∧ d = d' ∧ ∀ κ, clsE κ xs = clsE κ ys) := by
-  cases h with
-  | base h => cases a <;> simp [baseV] at h
-  | map h hd =>
-    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
-    have e1 := trm_plain h (hp.imp (fun p => plainEs_iff.mpr p.1) (fun p => plainEs_iff.mpr p.1))
-    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
-    subst e1 e2
-    have hq := hp.elim id id
-    exact ⟨hq.1, hq.2, hq.1, hq.2, rfl, fun _ => rfl⟩
-  | mapS _ h hd =>
-    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
-    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
-    subst e2
-    have hc := fun κ => trm_plain (h κ) (hp.imp (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ))
-      (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ)))
-    rcases hp with ⟨hx, hd⟩ | ⟨hy, hd⟩
-    · exact ⟨hx, hd, plainE_of_clsE (fun κ => (hc κ).symm) hx, hd, rfl, hc⟩
-    · exact ⟨plainE_of_clsE hc hy, hd, hy, hd, rfl, hc⟩
-  | perm _ ha hb h =>
-    cases a <;> simp [valTy, baseV] at ha
-    cases b <;> simp [valTy, baseV] at hb
-    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
-    -- TODO(lowering): `canonP` now drops the entries of the default value alone in their class of
-    -- keys, so maps related by `perm` have the same entries of each class only up to such
-    -- entries (`MapClassEq`); `lowerR` must drop them too.
-    sorry
-
 mutual
 /-- Dropping the type arguments of datatype values keeps their normal form for the equality. -/
 theorem canonD_keyNF : ∀ v : Value, canonD (keyNF v) = canonD v
@@ -549,6 +516,164 @@ theorem sortKeys_eq {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys
     · intro e he; simpa using hx e (List.mem_append_right _ he)
     · intro e he; simpa using hx e (List.mem_append_left _ he)
 
+mutual
+/-- The normal form of a plain value for the equality is that of the keys of maps. -/
+theorem canonD_plain : ∀ v : Value, Plain v → canonD v = keyNF v
+  | .TupleV xs, h => by simp only [Plain] at h; simp only [canonD, keyNF, canonDs_plain xs h]
+  | .ADTV c t xs, h => by simp only [Plain] at h; simp only [canonD, keyNF, canonDs_plain xs h]
+  | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by
+    simp [Plain] at h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [canonD, keyNF]
+/-- `canonD_plain` of each value. -/
+theorem canonDs_plain : ∀ vs : List Value, Plains vs → canonDs vs = keyNFs vs
+  | [], _ => by simp [canonDs, keyNFs]
+  | v :: vs, h => by
+    simp only [Plains] at h
+    simp only [canonDs, keyNFs, canonD_plain v h.1, canonDs_plain vs h.2]
+end
+
+/-- Plain keys of one class of the equality have the same normal form of keys. -/
+theorem keyNF_of_eqKey {a b : Value} (ha : Plain a) (hb : Plain b) (h : eqKey a = eqKey b) :
+    keyNF a = keyNF b := by
+  rw [← canonD_plain a ha, ← canonD_plain b hb]; exact eqKey_eq_iff.mp h
+
+/-- A key of `scalarK` is plain. -/
+theorem plain_of_scalarK : ∀ {v : Value}, scalarK v = true → Plain v
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [Plain]
+  | .TupleV _, h | .ADTV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h
+  | .PropV _ _, h | .BagV _ _, h => by simp [scalarK] at h
+
+/-- Entries that are plain but for a lone entry of the plain value `δ` at a key of `scalarK` are
+plain. -/
+theorem plainE_of_dropC {δ : Value} (hδ : Plain δ) :
+    ∀ {l : List MapEntry}, PlainE (dropC δ l) → PlainE l
+  | [], _ => fun _ _ h => by cases h
+  | [.MapEntry a b], h => by
+    by_cases hx : entryVal (.MapEntry a b) = δ ∧ scalarK (entryKey (.MapEntry a b)) = true
+    · intro a' b' hm
+      simp only [List.mem_singleton, MapEntry.MapEntry.injEq] at hm
+      obtain ⟨rfl, rfl⟩ := hm
+      simp only [entryVal, entryKey] at hx
+      exact ⟨plain_of_scalarK hx.2, hx.1 ▸ hδ⟩
+    · simpa only [dropC, if_neg hx] using h
+  | _ :: _ :: _, h => h
+
+open Classical in
+/-- A plain class of keys of the equality is one class of the normal form of keys, of which
+`Lowered.dropX` drops a lone entry of the default. -/
+theorem dropX_cls {d : Value} {κ : Int} {l : List MapEntry} (hp : PlainE l)
+    (hk : ∀ e ∈ l, eqKey (entryKey e) = κ) : Lowered.dropX d l = Lowered.dropC d l := by
+  cases l with
+  | nil => simp [Lowered.dropX, Lowered.dropC]
+  | cons e0 l0 =>
+    have hpk : ∀ e ∈ e0 :: l0, Plain (entryKey e) := fun e he => by
+      cases e; exact (hp _ _ he).1
+    have hall : ∀ e ∈ e0 :: l0,
+        Lowered.keyCls (keyNF (Lowered.mapEntryKey e)) (e0 :: l0) = e0 :: l0 := fun e he => by
+      simp only [Lowered.keyCls]
+      refine List.filter_eq_self.mpr fun f hf => ?_
+      have := keyNF_of_eqKey (hpk f hf) (hpk e he) ((hk f hf).trans (hk e he).symm)
+      cases e; cases f
+      simp only [Lowered.mapEntryKey, entryKey] at this ⊢
+      simp [this]
+    simp only [Lowered.dropX]
+    have : ∀ f ∈ e0 :: l0, (!decide ((Lowered.keyCls (keyNF (Lowered.mapEntryKey f)) (e0 :: l0)).length = 1 ∧
+        Lowered.mapEntryVal f = d)) = !decide ((e0 :: l0).length = 1 ∧ Lowered.mapEntryVal f = d) :=
+      fun f hf => by rw [hall f hf]
+    rw [List.filter_congr this]
+    cases l0 with
+    | nil => by_cases h0 : Lowered.mapEntryVal e0 = d <;> simp [Lowered.dropC, h0]
+    | cons e1 l1 => simp [Lowered.dropC]
+
+/-- `Lowered.dropC` drops what `dropC` drops. -/
+theorem lowDropC_dropC (d : Value) : ∀ l : List MapEntry,
+    Lowered.dropC d (dropC d l) = Lowered.dropC d l
+  | [] => rfl
+  | [e] => by
+    by_cases hx : entryVal e = d ∧ scalarK (entryKey e) = true
+    · have hv : Lowered.mapEntryVal e = d := by cases e; exact hx.1
+      simp only [dropC, if_pos hx]; simp [Lowered.dropC, hv]
+    · simp only [dropC, if_neg hx]
+  | _ :: _ :: _ => rfl
+
+/-- Entries of the same classes of keys up to order and lone entries of the plain default `d`
+at keys of `scalarK`, one of them plain, are plain, with the same entries of each class once the
+lone entries of `d` are dropped. -/
+theorem mapClassEq_plainD {d : Value} (hd : Plain d) {xs ys : List MapEntry}
+    (h : MapClassEq d xs ys) (hy : PlainE ys) :
+    PlainE xs ∧ ∀ κ, clsE κ (Lowered.dropX d xs) = clsE κ (Lowered.dropX d ys) := by
+  have hcy : ∀ κ, canonPE (clsE κ ys) = clsE κ ys := fun κ => canonPE_plainE (plainE_clsE hy κ)
+  have hsub : ∀ l : List MapEntry, PlainE l → PlainE (dropC d l) := fun l hl => by
+    match l with
+    | [] => exact hl
+    | [e] =>
+      simp only [dropC]
+      split
+      · exact fun _ _ h => by cases h
+      · exact hl
+    | _ :: _ :: _ => exact hl
+  have hcx : ∀ κ, PlainE (clsE κ xs) := fun κ => by
+    have e := h κ
+    rw [hcy] at e
+    exact plainE_of_canonPE (plainE_of_dropC hd (by rw [e]; exact hsub _ (plainE_clsE hy κ)))
+  have hx : PlainE xs := fun a b hm => hcx (eqKey a) a b (List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩)
+  refine ⟨hx, fun κ => ?_⟩
+  have hk : ∀ l : List MapEntry, ∀ e ∈ clsE κ l, eqKey (entryKey e) = κ := fun l e he => by
+    simpa using (List.mem_filter.mp he).2
+  rw [clsE_dropX, clsE_dropX, dropX_cls (plainE_clsE hx κ) (hk xs),
+    dropX_cls (plainE_clsE hy κ) (hk ys), ← lowDropC_dropC, ← lowDropC_dropC d (clsE κ ys)]
+  have e := h κ
+  rw [hcy, canonPE_plainE (plainE_clsE hx κ)] at e
+  rw [e]
+
+/-- Maps related by `TR`, the entries and default of one of them plain, have plain entries and
+defaults, the same default and the same entries of each class of keys once the lone entries of the
+default are dropped (`Lowered.dropX`), as the lowering drops them. -/
+theorem tr_map_plain {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
+    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
+      ((PlainE xs ∧ Plain d) ∨ (PlainE ys ∧ Plain d') →
+        PlainE xs ∧ Plain d ∧ PlainE ys ∧ Plain d' ∧ d = d' ∧
+          ∀ κ, clsE κ (Lowered.dropX d xs) = clsE κ (Lowered.dropX d ys)) := by
+  cases h with
+  | base h => cases a <;> simp [baseV] at h
+  | map h hd =>
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e1 := trm_plain h (hp.imp (fun p => plainEs_iff.mpr p.1) (fun p => plainEs_iff.mpr p.1))
+    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
+    subst e1 e2
+    have hq := hp.elim id id
+    exact ⟨hq.1, hq.2, hq.1, hq.2, rfl, fun _ => rfl⟩
+  | mapS _ h hd =>
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e2 := tr_plain hd (hp.imp (·.2) (·.2))
+    subst e2
+    have hc := fun κ => trm_plain (h κ) (hp.imp (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ))
+      (fun p => plainEs_iff.mpr (plainE_clsE p.1 κ)))
+    rcases hp with ⟨hx, hd⟩ | ⟨hy, hd⟩
+    · exact ⟨hx, hd, plainE_of_clsE (fun κ => (hc κ).symm) hx, hd, rfl,
+        fun κ => by rw [clsE_dropX, clsE_dropX, hc κ]⟩
+    · exact ⟨plainE_of_clsE hc hy, hd, hy, hd, rfl, fun κ => by rw [clsE_dropX, clsE_dropX, hc κ]⟩
+  | perm _ ha hb h =>
+    cases a <;> simp [valTy, baseV] at ha
+    cases b <;> simp [valTy, baseV] at hb
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    obtain ⟨-, -, hm, hd⟩ := canonP_map_iff.mp h
+    rcases hp with ⟨hx, hdx⟩ | ⟨hy, hdy⟩
+    · have hdy := plain_of_canonP _ (by rw [← hd, canonP_plain _ hdx]; exact hdx)
+      have e : _ = _ := (canonP_plain _ hdx).symm.trans (hd.trans (canonP_plain _ hdy))
+      subst e
+      rw [canonP_plain _ hdx] at hm
+      obtain ⟨hy, hc⟩ := mapClassEq_plainD hdx (fun κ => (hm κ).symm) hx
+      exact ⟨hx, hdx, hy, hdx, rfl, fun κ => (hc κ).symm⟩
+    · have hdx := plain_of_canonP _ (by rw [hd, canonP_plain _ hdy]; exact hdy)
+      have e : _ = _ := (canonP_plain _ hdx).symm.trans (hd.trans (canonP_plain _ hdy))
+      subst e
+      rw [canonP_plain _ hdx] at hm
+      obtain ⟨hx, hc⟩ := mapClassEq_plainD hdx hm hy
+      exact ⟨hx, hdx, hy, hdx, rfl, hc⟩
+
 section
 variable {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
   (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
@@ -601,8 +726,7 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
         fun hy => ⟨(hp (.inr hy)).1, (hp (.inr hy)).2.1⟩⟩, fun hy => ?_⟩
       obtain ⟨-, -, -, -, e, hc⟩ := hp (.inr hy)
       subst e
-      rw [sortKeys_eq (xs := Lowered.dropX d xs) (ys := Lowered.dropX d ys)
-        fun κ => by simp only [clsE_dropX, hc κ]]
+      rw [sortKeys_eq (xs := Lowered.dropX d xs) (ys := Lowered.dropX d ys) hc]
     | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
