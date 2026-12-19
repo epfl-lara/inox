@@ -151,6 +151,10 @@ encoded program.
   `pred_same`), and `Typing.lean` proves that the values of the types whose
   refinements have predicates of a class with these two properties are typed
   alike in both (`PureTy`, `PredWF`, `PredSame`).
+- Quantifiers over the other primitive types (units, characters, reals,
+  strings, bit-vectors, floating-point numbers and rounding modes), as
+  parameters and as fields of sorts (`PrimTy`), whose values are typed alike
+  in any program.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose

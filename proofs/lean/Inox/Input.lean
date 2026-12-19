@@ -126,6 +126,10 @@ def tyEq : Ty → Ty → Bool
   | .RefinementType x t p, .RefinementType x' t' p' => x == x' && tyEq t t' && exprEq p p'
   | .FunctionType ts t, .FunctionType ts' t' => tysEq ts ts' && tyEq t t'
   | .MapType k v, .MapType k' v' => tyEq k k' && tyEq v v'
+  | .UnitType, .UnitType | .CharType, .CharType | .RealType, .RealType
+  | .StringType, .StringType | .RoundingModeType, .RoundingModeType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
+  | .FPType e s, .FPType e' s' => e == e' && s == s'
   | _, _ => false
 def tysEq : List Ty → List Ty → Bool
   | [], [] => true
@@ -171,6 +175,11 @@ theorem tyEq_eq : ∀ {a b : Ty}, tyEq a b = true → a = b
   | .MapType k v, .MapType k' v', h => by
     simp only [tyEq, Bool.and_eq_true] at h
     rw [tyEq_eq h.1, tyEq_eq h.2]
+  | .UnitType, .UnitType, _ | .CharType, .CharType, _ | .RealType, .RealType, _
+  | .StringType, .StringType, _ | .RoundingModeType, .RoundingModeType, _ => rfl
+  | .BVType s w, .BVType s' w', h | .FPType s w, .FPType s' w', h => by
+    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
 theorem tysEq_eq : ∀ {a b : List Ty}, tysEq a b = true → a = b
   | [], [], _ => rfl
   | t :: ts, t' :: ts', h => by
@@ -283,7 +292,8 @@ theorem flatCheck_sound : ∀ {t : Ty}, flatCheck t = true → FlatTy t
 mutual
 /-- Whether a type is of `PureTy`, with the type parameters `B`. -/
 def pureCheck (S : CSig) (B : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .TypeParameter a => B.contains a
   | .ADTType s args =>
     (match S.sorts.lookup s with
@@ -303,6 +313,13 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
       PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
   | .IntegerType, _ => .int B
   | .BooleanType, _ => .bool B
+  | .UnitType, _ => .prim B .unit
+  | .CharType, _ => .prim B .char
+  | .RealType, _ => .prim B .real
+  | .StringType, _ => .prim B .string
+  | .BVType _ _, _ => .prim B (.bv _ _)
+  | .FPType _ _, _ => .prim B (.fp _ _)
+  | .RoundingModeType, _ => .prim B .rm
   | .TypeParameter a, h => .tparam (by simpa [pureCheck] using h)
   | .ADTType s args, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
@@ -1555,7 +1572,7 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     match s with
     | .atom "Int" => .ok .int
     | .atom "Bool" => .ok .bool
-    | .atom "Real" | .atom "String" => .ok .prim
+    | .atom "Real" | .atom "String" | .atom "Char" | .atom "UnitTuple" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
     | .expr [.atom "_", .atom "FloatingPoint", _, _] => .ok .prim
     | .atom "RoundingMode" | .atom "Float16" | .atom "Float32" | .atom "Float64"
@@ -1684,7 +1701,16 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
     match s with
     | .atom "Int" => some .IntegerType
     | .atom "Bool" => some .BooleanType
+    | .atom "Real" => some .RealType
+    | .atom "String" => some .StringType
+    | .atom "Char" => some .CharType
+    | .atom "UnitTuple" => some .UnitType
+    | .expr [.atom "_", .atom "BitVec", .atom w] =>
+      if !w.isEmpty && w.all Char.isDigit then some (.BVType true w.toNat!) else none
+    | .expr [.atom "!", .expr [.atom "_", .atom "BitVec", .atom w], .atom ":unsigned"] =>
+      if !w.isEmpty && w.all Char.isDigit then some (.BVType false w.toNat!) else none
     | .atom a =>
+      if let some t := fpSortTy (.atom a) then some t else
       if B.contains a then some (.TypeParameter a)
       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
       else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
@@ -1692,6 +1718,8 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
       pure (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
+    | .expr [.atom "_", .atom "FloatingPoint", e, s] =>
+      fpSortTy (.expr [.atom "_", .atom "FloatingPoint", e, s])
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))

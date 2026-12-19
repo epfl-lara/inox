@@ -222,6 +222,8 @@ def pureKind (κ : Kind) : Ty → Kind
   | .ADTType s _ => .adt s
   | .RefinementType _ t _ => pureKind κ t
   | .MapType k v => .map (pureKind κ k) (pureKind κ v)
+  | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
+  | .RoundingModeType => .prim
   | _ => κ
 
 /-- The arguments of sorts are of the kind of their type parameters. -/
@@ -1764,6 +1766,10 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     (rw [hO.has_type] at h <;> try (first | ewf))
     cases v <;> simp at h
     exact .bool _
+  | prim hp =>
+    intro _ h
+    cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf | pwf)) <;>
+      (cases v <;> simp at h) <;> exact .prim _ rfl
   | @tparam a h =>
     intro hC hty
     cases n with

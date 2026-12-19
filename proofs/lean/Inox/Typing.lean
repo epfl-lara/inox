@@ -284,12 +284,24 @@ inductive FlatTy : Ty → Prop where
   | bool : FlatTy .BooleanType
   | refine {x : Id} {t : Ty} {p : Expr} (ht : FlatTy t) : FlatTy (.RefinementType x t p)
 
-/-- The types of integers, booleans, the type parameters `B`, sorts of `D` with arguments of
+/-- The types of primitive values other than integers and booleans, whose values are typed
+alike in any program. -/
+inductive PrimTy : Ty → Prop where
+  | unit : PrimTy .UnitType
+  | char : PrimTy .CharType
+  | real : PrimTy .RealType
+  | string : PrimTy .StringType
+  | bv (s : Bool) (w : Int) : PrimTy (.BVType s w)
+  | fp (e s : Int) : PrimTy (.FPType e s)
+  | rm : PrimTy .RoundingModeType
+
+/-- The types of integers, booleans, the other primitive values, the type parameters `B`, sorts of `D` with arguments of
 these that satisfy `ok`, maps from integers to integers or booleans, and refinements of these
 by predicates on integers and booleans. -/
 inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : List Id → Ty → Prop where
   | int (B : List Id) : PureTy D ok R B .IntegerType
   | bool (B : List Id) : PureTy D ok R B .BooleanType
+  | prim (B : List Id) {t : Ty} (h : PrimTy t) : PureTy D ok R B t
   | tparam {B : List Id} {a : Id} (h : a ∈ B) : PureTy D ok R B (.TypeParameter a)
   | adt {B : List Id} {s : Id} {args : List Ty} {tps : List Id}
       {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
@@ -354,6 +366,7 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
   induction hT generalizing tenv tenv' with
   | int => intro _; rw [hO.resolve, hO.resolve]
   | bool => intro _; rw [hO.resolve, hO.resolve]
+  | prim h => intro _; cases h <;> rw [hO.resolve, hO.resolve]
   | @tparam a h =>
     intro hC
     cases n with
@@ -540,6 +553,7 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pr
     simp only [Oracle.rhsWith]
     rw [hqa _ _ (ih vars hC)]
     rfl
+  | prim h => intro _; cases h <;> exact Oracle.Det.step fun qa _ => rfl
   | _ => intro _; exact Oracle.Det.step fun qa _ => rfl
 
 theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program} (t : Expr)
@@ -602,6 +616,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
   induction hT generalizing tenv tenv' vars with
   | int => intro _; wf_leaf
   | bool => intro _; wf_leaf
+  | prim h => intro _; cases h <;> wf_leaf
   | @tparam a h =>
     intro hC
     cases n with
@@ -752,6 +767,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
   induction hT generalizing tenv tenv' vars vars' with
   | int => intro _; (rw [hO.has_type, hO.has_type] <;> pwf)
   | bool => intro _; (rw [hO.has_type, hO.has_type] <;> pwf)
+  | prim h => intro _; cases h <;> (rw [hO.has_type, hO.has_type] <;> pwf)
   | @tparam a h =>
     intro hC
     cases n with
