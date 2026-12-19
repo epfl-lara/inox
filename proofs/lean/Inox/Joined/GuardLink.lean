@@ -1,0 +1,258 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Rules.TypingGuards
+import Inox.Lowered.GuardTotal
+import Inox.Lowered.CheckSound
+import Inox.Lowered.Lower
+import Inox.Joined.TypingGraphTy
+import Inox.Joined.Witnesses
+
+/-!
+# The typing symbols of refined integers agree with their guards
+
+The intended graph interprets the typing symbol of a refined type `T` of integers by the typing of
+`T` in the input (`typingGS`): at an integer `n`, it is whether `n` satisfies the predicates of
+the refinements of `T`. The guard of the symbol is the conjunction of the lowerings of these
+predicates at the parameter `x` of the symbol (`guardOk`). Where the predicates are of the
+fragment of `tk`, they never run out of fuel, so the guard has a value only where they all do, or
+one that is false does: the symbol is what the guard evaluates to (`guard_agree`).
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics
+open Inox.Lowered
+open Inox.Bridge
+
+/-- The type `T` is that of the integers, refined. -/
+def intRef : Nat → Ty → Bool
+  | 0, _ => false
+  | _ + 1, .IntegerType => true
+  | n + 1, .RefinementType _ B _ => intRef n B
+  | _ + 1, _ => false
+
+/-- The lowerings `τs` of the predicates of the refinements `rs` at the variable `x` of the
+integers, in order, of the fragment of `tk`. -/
+def guardsOk (S : LSig) (fk : FK) (x : Id) : List (Id × Ty × Expr) → List Expr → Bool
+  | [], [] => true
+  | (y, _, p) :: rs, τ :: τs =>
+    lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim &&
+      (match tk fk [(y, .int)] p with | some (.bool, _) => true | _ => false) &&
+      guardsOk S fk x rs τs
+  | _, _ => false
+
+/-- The guard `g` of the typing symbol of the refined type `T` of integers, at its parameter `x`:
+the conjunction of the lowerings of the predicates of the refinements of `T`, innermost first. -/
+def guardOk (S : LSig) (fk : FK) (x : Id) (T : Ty) (g : Expr) : Bool :=
+  intRef 100 T && match g with
+  | .And τs => guardsOk S fk x (refsOf 100 T) τs
+  | _ => false
+
+/-- The guard of the typing symbol of `T` at `x`, computed by the lowering. -/
+def guardOf (S : LSig) (lc : List Param → Expr → Option Id) (x : Id) (T : Ty) : Option Expr :=
+  ((refsOf 100 T).mapM fun r =>
+    (lower S lc 1000 [] (bindCtx (fun _ => none) r.1 (some (.Variable x, .int))) r.2.2).map (·.1)).map
+    .And
+
+section
+variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+
+include hO hTW in
+/-- A value of a refined type of integers is an integer that satisfies the predicates of the
+refinements. -/
+theorem has_type_intRef {Ps : Program} {v : Value} :
+    ∀ (n : Nat) (T : Ty), intRef n T = true →
+      (O.has_type Ps (.Env [] []) v T = true ↔ (∃ i, v = .IntV i) ∧
+        ∀ r ∈ refsOf n T, O.holds Ps (.Env [] [.Binding r.1 v]) r.2.2 = true)
+  | 0, _, h => by simp [intRef] at h
+  | n + 1, T, h => by
+    cases T
+    case IntegerType =>
+      rw [has_type_prim hO hTW (.inl rfl)]
+      simp only [refsOf, List.not_mem_nil, IsEmpty.forall_iff, implies_true, and_true]
+      constructor
+      · intro hv; cases v <;> simp [prim_has_type] at hv ⊢
+      · rintro ⟨i, rfl⟩; simp [prim_has_type]
+    case RefinementType y U p =>
+      simp only [intRef] at h
+      rw [has_type_ref hO hTW, has_type_intRef n U h]
+      simp only [refsOf, List.mem_append, List.mem_singleton]
+      constructor
+      · rintro ⟨⟨hi, hr⟩, hp⟩
+        refine ⟨hi, fun r hr' => ?_⟩
+        rcases hr' with hr' | rfl
+        · exact hr r hr'
+        · exact hp
+      · rintro ⟨hi, hr⟩
+        exact ⟨⟨hi, fun r hr' => hr r (.inl hr')⟩, hr _ (.inr rfl)⟩
+    all_goals simp [intRef] at h
+
+open Classical in
+include hO hTW in
+/-- The typing symbol of a refined type of integers, at an integer, is its typing. -/
+theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → Option Id} {C : Codes}
+    {n : Nat} {T : Ty} (hT : intRef n T = true) (i : Int) :
+    typingGS D O Ps K C (.Env [] []) .int T [.IntV i] =
+      .Ok (.BoolV (O.has_type Ps (.Env [] []) (.IntV i) T)) := by
+  simp only [typingGS]
+  congr 2
+  cases hb : O.has_type Ps (.Env [] []) (.IntV i) T
+  · apply decide_eq_false
+    rintro ⟨v', hv', v, hty, hvk⟩
+    obtain ⟨⟨j, rfl⟩, -⟩ := (has_type_intRef hO hTW n T hT).mp hty
+    cases hvk with
+    | prim _ =>
+      simp only [trV, Smtm.SmtValue.Numeral.injEq] at hv'
+      subst hv'
+      rw [hb] at hty; cases hty
+  · apply decide_eq_true
+    exact ⟨.IntV i, rfl, .IntV i, hb, .prim rfl⟩
+
+end
+
+/-- A conjunction of Booleans, with values of its operands. -/
+theorem and_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
+    ∀ {es : List Expr} {b : Bool}, feval_andA A G O P m env es = .Ok (.BoolV b) →
+      (es = [] ∧ b = true) ∨ ∃ e es', es = e :: es' ∧ ∃ c, fevalA A G O P m env e = .Ok (.BoolV c) ∧
+        (c = false ∧ b = false ∨ c = true ∧ feval_andA A G O P m env es' = .Ok (.BoolV b))
+  | [], b, h => by
+    rw [feval_andA] at h
+    simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
+    exact .inl ⟨rfl, h.symm⟩
+  | e :: es, b, h => by
+    rw [feval_andA, feval_boolA] at h
+    refine .inr ⟨e, es, rfl, ?_⟩
+    cases he : fevalA A G O P m env e with
+    | Ok v =>
+      rw [he] at h
+      cases v <;> simp only [reduceCtorEq] at h
+      case BoolV c =>
+        refine ⟨c, rfl, ?_⟩
+        cases c
+        · simp only [Bool.false_eq_true, dite_false, Result.Ok.injEq, Value.BoolV.injEq] at h
+          exact .inl ⟨rfl, h.symm⟩
+        · simp only [dite_true] at h
+          exact .inr ⟨rfl, h⟩
+    | Stuck => rw [he] at h; cases h
+    | OutOfFuel => rw [he] at h; cases h
+
+section
+variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
+  {Cd : Id → Value → Prop} {CT : DCodes}
+
+/-- The lowering evaluates as the expression does, where the expression has a value. -/
+def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
+  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
+      ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+
+/-- The lowering gets stuck where the expression does. -/
+def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
+  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
+
+variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+  (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
+  {fk : FK} (hfk : fkOk Ps fk = true)
+
+include hO hTW hLE hLS hfk in
+/-- A predicate of the fragment holds as its lowering, at an integer, evaluates. -/
+theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
+    (hl : lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim = true)
+    (hk : tk fk [(y, .int)] p = some (.bool, n0)) {i : Int} {env' : Env}
+    (hx : lookup_var (env_vars env') x = .Ok (.IntV i)) {m : Int} {c : Bool}
+    (hm : feval G O P m env' τ = .Ok (.BoolV c)) :
+    O.holds Ps (.Env [] [.Binding y (.IntV i)]) p = c := by
+  have hL := (lowers_sound S 1000).1 _ _ _ _ _ hl
+  have hE : EnvOk G O P S.ctors C S.kinds Cd 0 (bindCtx (fun _ => none) y (some (.Variable x, .int)))
+      (env_bind (.Env [] []) y (.IntV i)) env' CT :=
+    envOk_letIn (fun _ _ _ h => by cases h) (.int i) (VR.prim rfl)
+      (fun _ _ => by rw [fevalA]; exact hx)
+  have hEK : EnvK [(y, .int)] (env_bind (.Env [] []) y (.IntV i)) := by
+    intro z k hz
+    by_cases hzy : z = y
+    · subst hzy
+      simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hz
+      subst hz
+      exact ⟨_, by simp [env_bind, env_vars, lookup_var], i, rfl⟩
+    · have : (z == y) = false := by simpa using hzy
+      simp [List.lookup_cons, this] at hz
+  have hp := lowered_agree (G := G) (P := P) hO hfk hk hEK
+    (fun fuel r hv => by
+      obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE (.inl rfl) fuel _ hv
+      rw [vr_bool hvk] at hB'
+      exact ⟨B', hB'⟩)
+    (fun fuel hs => hLS hL 0 _ env' hE (.inl rfl) fuel hs) hm
+  exact holds_of_feval hO hTW hp
+
+include hO hTW hLE hLS hfk in
+/-- The predicates of the refinements all hold exactly where the conjunction of their lowerings
+evaluates to `true`. -/
+theorem guards_agree {x : Id} {i : Int} {env' : Env}
+    (hx : lookup_var (env_vars env') x = .Ok (.IntV i)) {m : Int} :
+    ∀ (rs : List (Id × Ty × Expr)) (τs : List Expr), guardsOk S fk x rs τs = true →
+      ∀ {b : Bool}, feval_andA (asmC G O P) G O P m env' τs = .Ok (.BoolV b) →
+        decide (∀ r ∈ rs, O.holds Ps (.Env [] [.Binding r.1 (.IntV i)]) r.2.2 = true) = b
+  | [], [], _, b, h => by
+    rcases and_ok h with ⟨-, rfl⟩ | ⟨_, _, h', -⟩
+    · simp
+    · cases h'
+  | (y, U, p) :: rs, τ :: τs, hg, b, h => by
+    simp only [guardsOk, Bool.and_eq_true] at hg
+    obtain ⟨⟨hl, hk⟩, hg⟩ := hg
+    obtain ⟨n0, hk⟩ : ∃ n0, tk fk [(y, .int)] p = some (.bool, n0) := by
+      revert hk; cases tk fk [(y, .int)] p with
+      | none => intro h; cases h
+      | some q => obtain ⟨k, n0⟩ := q; cases k <;> intro h <;> first | exact ⟨n0, rfl⟩ | cases h
+    rcases and_ok h with ⟨h', -⟩ | ⟨e, es, he, c, hc, hr⟩
+    · cases h'
+    · simp only [List.cons.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      have hp := pred_agree hO hTW hLE hLS hfk hl hk hx hc
+      rcases hr with ⟨rfl, rfl⟩ | ⟨rfl, hr⟩
+      · apply decide_eq_false
+        intro hall
+        have := hall _ List.mem_cons_self
+        rw [hp] at this; cases this
+      · rw [← guards_agree hx rs τs hg hr]
+        simp only [List.mem_cons, forall_eq_or_imp, hp, true_and]
+  | [], _ :: _, hg, _, _ => by simp [guardsOk] at hg
+  | _ :: _, [], hg, _, _ => by simp [guardsOk] at hg
+
+include hO hTW hLE hLS hfk in
+/-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
+theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
+    {g : Expr} (hg : guardOk S fk x T g = true)
+    (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
+    {vars : List Binding} {m : Int} {b : Bool}
+    (hm : feval G O P m (.Env tys (.Binding x (.IntV n) :: vars)) g = .Ok (.BoolV b)) :
+    ∃ k, fcall G O P k sym [] [] [.IntV n] = .Ok (.BoolV b) := by
+  simp only [guardOk, Bool.and_eq_true] at hg
+  obtain ⟨hT, hg⟩ := hg
+  obtain ⟨τs, rfl⟩ : ∃ τs, g = .And τs := by
+    cases g <;> first | exact ⟨_, rfl⟩ | cases hg
+  simp only at hg
+  rw [fevalA] at hm
+  have hb := guards_agree hO hTW hLE hLS hfk (x := x) (i := n)
+    (env' := .Env tys (.Binding x (.IntV n) :: vars)) (by simp [env_vars, lookup_var]) _ _ hg hm
+  refine ⟨1, ?_⟩
+  unfold fcallA
+  rw [dif_neg (by omega), hG]
+  simp only
+  rw [typingGS_intRef hO hTW hT n]
+  congr 2
+  rw [← hb]
+  cases hty : O.has_type Ps (.Env [] []) (.IntV n) T
+  · symm; apply decide_eq_false
+    intro hall
+    have := (has_type_intRef hO hTW 100 T hT).mpr ⟨⟨n, rfl⟩, hall⟩
+    rw [hty] at this; cases this
+  · symm; apply decide_eq_true
+    exact ((has_type_intRef hO hTW 100 T hT).mp hty).2
+
+end
+
+end Inox.Joined
