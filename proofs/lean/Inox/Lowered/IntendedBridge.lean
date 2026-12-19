@@ -1289,7 +1289,9 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
         fapply noGraph O Ps fuel w vs = .Ok r ∧
-        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j))
+        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        ∀ t, S.utyp f = some t →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
@@ -1371,7 +1373,9 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
         fapply noGraph O Ps fuel w vs = .Ok r ∧
-        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j))
+        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        ∀ t, S.utyp f = some t →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧

@@ -5535,6 +5535,54 @@ theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link
   subst he
   exact typing_graph hf hT hυ hmg hcs hfp hl hlc
 
+/-- The graph answers the typing symbol that the lowering assumes of the code of the
+interpretation of an uninterpreted function (`Link.utypOf`) with `true` at that code: the
+interpretation is a closure of the type of the function, which `typingGS` reads without its
+refinements. -/
+theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {r : TermSteps} {L : Link}
+    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) {f t : Id} (ht : L.utypOf R f = some t) :
+    ∃ gt, appGraph cd O R L (codesT cd) D t = some gt ∧
+      gt [.IntV (cd (interpTy R f []) (interpAt R f []))] = .Ok (.BoolV true) := by
+  unfold Link.utypOf at ht
+  split at ht
+  · next f' T hfd =>
+    split at ht
+    · next hfn =>
+      obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some ht
+      simp only at he
+      split at he
+      · next t0 U hf =>
+        split at he
+        · next hU =>
+          cases he
+          have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT cd) htys
+            _ _ _ _ hf
+          refine ⟨_, hG, ?_⟩
+          have hUe := Inox.Lowered.tyEq_eq _ _ _ hU
+          subst hUe
+          have hfm := List.mem_of_find?_eq_some hfd
+          have hff : f' = f := by simpa using List.find?_some hfd
+          subst hff
+          obtain ⟨ps0, b0, hmi0⟩ := hit.1 f' _ hfm
+          obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
+          obtain ⟨hmi, ps', b', rfl⟩ := lookup_interpretation_mem hl
+          have hty : R.unintTy f' = T := by simp [InputRead.unintTy, hfd]
+          have hw : interpAt R f' [] = interpClosure T ps' b' := by
+            rw [interpAt_nil]; simp only [interpOf, hl, hty]
+          have hit2 := (hit.2 f' [] T hfm [] ps' b' hmi rfl).2
+          simp only [List.zip_nil_left, tyAt_nil] at hit2
+          have hT : interpTy R f' [] = T := by
+            simp only [interpTy, List.zip_nil_right, tyAt_nil, hty]
+          rw [hT, hw]
+          simp only [typingGS, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+          refine ⟨_, rfl, interpClosure T ps' b', has_type_erase_isFn hO hTW hfn hit2 [], ?_⟩
+          exact .code (codesT_eq cd T _) ⟨T, rfl⟩
+        · cases he
+      · cases he
+    · cases ht
+  · cases ht
+
 /-- Kinds that `vkSame` accepts relate values alike. -/
 theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
     {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
@@ -11995,7 +12043,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         unintEvalAt O R.program fuel f θ vs = .Ok res →
         ∃ w j B, CodeTy O R L g w ∧ codesAt (linkCT cd R L) g (codesT cd) j = some B ∧ B w ∧
           fapply noGraph O R.program fuel w vs = .Ok res ∧
-          ∃ gc, appGraph cd O R L (codesT cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) := by
+          ∃ gc, appGraph cd O R L (codesT cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+            j = cd (interpTy R f θ) (interpAt R f θ) := by
       intro f c0 g θ hc hg hθ fuel vs r hr
       have hm := Inox.Lowered.mem_of_lookup hc
       obtain ⟨⟨f', tps, T, hfd, htp0, htpθ⟩, hvn, -, -, -, hψc, hψrc, -⟩ := hU.2 _ _ hm
@@ -12065,7 +12114,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               have hqe : q.2 = c0 := by simpa using List.find?_some hq
               exact eq_of_nodup_map hU.1 hqm hm hqe
             subst hq1
-            exact ⟨_, by simp only [appGraph, hT, hq, hθ]; rfl, rfl⟩
+            exact ⟨_, by simp only [appGraph, hT, hq, hθ]; rfl, rfl, rfl⟩
         · cases hr
         · cases hr
       · cases hr
@@ -12074,15 +12123,21 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         unintEval O R.program fuel f vs = .Ok res →
         ∃ w j B, CodeTy O R L g w ∧ codesAt (linkCT cd R L) g (codesT cd) j = some B ∧ B w ∧
           fapply noGraph O R.program fuel w vs = .Ok res ∧
-          ∃ gc, appGraph cd O R L (codesT cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) := by
+          ∃ gc, appGraph cd O R L (codesT cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+          ∀ t, (L.sig R).utyp f = some t →
+            ∃ gt, appGraph cd O R L (codesT cd) (dataOf r) t = some gt ∧
+              gt [.IntV j] = .Ok (.BoolV true) := by
       intro f c g h fuel vs r hr
       simp only [Link.sig] at h
       split at h
       · next c0 g0 hc hg hθ =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact hUnG f c0 g0 [] hc hg (by rw [hθ]; rfl) fuel vs r (by
-          rw [unintEval_at]; exact hr)
+        obtain ⟨w, j, B, h1, h2, h3, h4, gc, h5, h6, hj⟩ :=
+          hUnG f c0 g0 [] hc hg (by rw [hθ]; rfl) fuel vs r (by rw [unintEval_at]; exact hr)
+        refine ⟨w, j, B, h1, h2, h3, h4, gc, h5, h6, fun t ht => ?_⟩
+        rw [hj]
+        exact utyp_graph hO hTW hit htys ht
       · cases h
     have hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs res,
         unintEvalAt O R.program fuel f θ vs = .Ok res →
@@ -12095,7 +12150,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · next c0 g0 θ0 hc hg hθ =>
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
-        exact hUnG f c0 g0 θ0 hc hg (by rw [hθ]; rfl) fuel vs r hr
+        obtain ⟨w, j, B, h1, h2, h3, h4, gc, h5, h6, -⟩ :=
+          hUnG f c0 g0 θ0 hc hg (by rw [hθ]; rfl) fuel vs r hr
+        exact ⟨w, j, B, h1, h2, h3, h4, gc, h5, h6⟩
       · cases h
     -- the closed lambdas that the link names by constants
     have hlc : ∀ p ∈ L.lm, lamCheck R L p = true := by

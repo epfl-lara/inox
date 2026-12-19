@@ -1110,6 +1110,20 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
   L.dataKind R s && (L.instTargs R s).isEmpty && (L.eqList R).contains s &&
     fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) [])
 
+/-- The typing symbol of the query, of primitive values, whose type is that of the
+interpretation of the uninterpreted function `f` without type parameters and without its
+refinements: the lowering of the calls of `f` assumes it of the code of the interpretation
+(`LSig.utyp`), as Inox does where the result of `f` is refined. -/
+def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  match R.unintTys.find? (·.1 == f) with
+  | some (_, [], T) =>
+    if isFnTy T then
+      L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+        | some (_, .prim, U) => if tyEq 100 U (erase T) then some t else none
+        | _ => none
+    else none
+  | _ => none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1158,6 +1172,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   unintsT f := match L.υ.lookup f, L.ψ.lookup f, L.θs.lookup f with
     | some c, some g, some θ => some (θ, c, g)
     | _, _, _ => none
+  utyp f := L.utypOf R f
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none

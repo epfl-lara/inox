@@ -1068,6 +1068,10 @@ structure LSig where
   gives the code of its interpretation, and the function that applications of function values of
   that code call -/
   unintsT : Id → Option (List Ty × Id × Id) := fun _ => none
+  /-- the uninterpreted functions of the input without type arguments whose calls the lowering
+  guards by the typing of the code of their interpretation: the typing symbol of the query of that
+  code, which holds of it (`hUn`) -/
+  utyp : Id → Option Id := fun _ => none
   /-- the uninterpreted functions of the input without type arguments whose results are refined,
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/

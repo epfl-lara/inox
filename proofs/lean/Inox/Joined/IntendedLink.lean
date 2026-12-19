@@ -1121,7 +1121,9 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
           Inox.Lowered.classCodes j = some B ∧ B w ∧
           Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
             Inox.Semantics.noGraph O R.program fuel w vs = .Ok r ∧
-          ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j)
+          ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+          ∀ t, (L.sig R).utyp f = some t →
+            ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)
   unintsT_eval : ∀ (f : Inox.Semantics.Id) (θ : List Inox.Semantics.Ty) (c g : Inox.Semantics.Id),
       (L.sig R).unintsT f = some (θ, c, g) →
       ∀ (fuel : ℤ) (vs : List Inox.Semantics.Value) (r : Inox.Semantics.Value),

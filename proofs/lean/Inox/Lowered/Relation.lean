@@ -724,14 +724,22 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         tysAtB S.tenv tps θ && g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks
       | _, _ => false)
-    | .UninterpretedCall f tps es, .Assume p' (.FunctionInvocation g tps' (c' :: es')) =>
-      match S.unints f, S.apps g, S.urefs.lookup f with
-      | some (c, g'), some (ks, k0), some (xs, r, pred) =>
-        tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
-          lowersArgs S n Γ es es' ks &&
-          lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
-            pred p' .any
-      | _, _, _ => false
+    | .UninterpretedCall f tps es, .Assume p' e0 =>
+      (match e0 with
+      | .FunctionInvocation g tps' (c' :: es') =>
+        match S.unints f, S.apps g, S.urefs.lookup f with
+        | some (c, g'), some (ks, k0), some (xs, r, pred) =>
+          tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
+            lowersArgs S n Γ es es' ks &&
+            lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
+              pred p' .any
+        | _, _, _ => false
+      | _ => false) ||
+      (match p', S.unints f, S.utyp f with
+      | .FunctionInvocation t _ [c'], some (c, _), some t' =>
+        tps.isEmpty && t' == t && nullaryOf c' == some c &&
+          lowersCheck S n Γ (.UninterpretedCall f [] es) e0 k
+      | _, _, _ => false)
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
@@ -1377,6 +1385,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred p' .any = true) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume p' (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
+  /-- A call of an uninterpreted function without type arguments under the assumption that the
+  code of its interpretation, which a function of no parameters gives, has its typing: the call
+  lowered as without it. -/
+  | unintTyp {Γ : Id → Option (Expr × LK)} {f c g t : Id} {k : LK} {tpt tpc : List Ty}
+      {es : List Expr} {e' : Expr} (hu : S.unints f = some (c, g)) (ht : S.utyp f = some t)
+      (h : Lowers S Γ (.UninterpretedCall f [] es) e' k) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.Assume (.FunctionInvocation t tpt [.FunctionInvocation c tpc []]) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
