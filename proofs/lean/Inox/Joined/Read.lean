@@ -599,6 +599,121 @@ theorem lowerQ_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Val
     (v : Value) : lowerQ cs ss cd K τ τs ds M T v = lowerIn cs ss cd K τ T v := by
   simp only [lowerQ, h]
 
+/-! ### Canonical lists of elements
+
+The elements of a set in the order of their codes (`vcode`), without repetition: two lists of
+the same elements have one canonical list (`canonL_eq`). -/
+
+/-- `xs`, strictly ordered by codes, with `v` inserted where its code goes, unless it is there. -/
+noncomputable def insC (v : Value) : List Value → List Value
+  | [] => [v]
+  | x :: xs =>
+    if vcode v < vcode x then v :: x :: xs
+    else if vcode v = vcode x then x :: xs
+    else x :: insC v xs
+
+/-- The elements of `xs` ordered by their codes, each once. -/
+noncomputable def canonL (xs : List Value) : List Value := xs.foldr insC []
+
+theorem mem_insC (v : Value) : ∀ (xs : List Value) (y : Value), y ∈ insC v xs ↔ y = v ∨ y ∈ xs
+  | [], y => by simp [insC]
+  | x :: xs, y => by
+    unfold insC
+    split
+    · simp
+    · split
+      · next h => have := vcode_inj h; subst this; simp
+      · simp only [List.mem_cons, mem_insC v xs y]; tauto
+
+theorem sorted_insC (v : Value) : ∀ {xs : List Value},
+    xs.Pairwise (fun a b => vcode a < vcode b) → (insC v xs).Pairwise (fun a b => vcode a < vcode b)
+  | [], _ => by simp [insC]
+  | x :: xs, h => by
+    unfold insC
+    split
+    · next hl =>
+      refine List.Pairwise.cons (fun b hb => ?_) h
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact hl
+      · exact lt_trans hl (List.rel_of_pairwise_cons h hb)
+    · split
+      · exact h
+      · next h1 h2 =>
+        have hxs := (List.pairwise_cons.mp h)
+        refine List.Pairwise.cons (fun b hb => ?_) (sorted_insC v hxs.2)
+        rcases (mem_insC v xs b).mp hb with rfl | hb
+        · omega
+        · exact hxs.1 b hb
+
+theorem mem_canonL : ∀ (xs : List Value) (y : Value), y ∈ canonL xs ↔ y ∈ xs
+  | [], y => by simp [canonL]
+  | x :: xs, y => by
+    simp only [canonL, List.foldr_cons] at *
+    rw [mem_insC, show List.foldr insC [] xs = canonL xs from rfl, mem_canonL xs y]
+    simp
+
+theorem sorted_canonL : ∀ (xs : List Value),
+    (canonL xs).Pairwise (fun a b => vcode a < vcode b)
+  | [] => by simp [canonL]
+  | x :: xs => by
+    simp only [canonL, List.foldr_cons]
+    exact sorted_insC x (sorted_canonL xs)
+
+theorem eq_of_sorted_mem : ∀ {xs ys : List Value},
+    xs.Pairwise (fun a b => vcode a < vcode b) → ys.Pairwise (fun a b => vcode a < vcode b) →
+    (∀ z, z ∈ xs ↔ z ∈ ys) → xs = ys
+  | [], [], _, _, _ => rfl
+  | [], y :: _, _, _, h => by simpa using (h y).mpr (by simp)
+  | x :: _, [], _, _, h => by simpa using (h x).mp (by simp)
+  | x :: xs, y :: ys, hx, hy, h => by
+    have hx' := List.pairwise_cons.mp hx
+    have hy' := List.pairwise_cons.mp hy
+    have hxy : x = y := by
+      rcases List.mem_cons.mp ((h x).mp (by simp)) with e | hm
+      · exact e
+      rcases List.mem_cons.mp ((h y).mpr (by simp)) with e | hm'
+      · exact e.symm
+      have := hy'.1 x hm
+      have := hx'.1 y hm'
+      omega
+    subst hxy
+    rw [eq_of_sorted_mem hx'.2 hy'.2 fun z => ?_]
+    constructor
+    · intro hz
+      rcases List.mem_cons.mp ((h z).mp (by simp [hz])) with rfl | hz'
+      · exact absurd (hx'.1 z hz) (lt_irrefl _)
+      · exact hz'
+    · intro hz
+      rcases List.mem_cons.mp ((h z).mpr (by simp [hz])) with rfl | hz'
+      · exact absurd (hy'.1 z hz) (lt_irrefl _)
+      · exact hz'
+
+/-- Lists of the same elements have one canonical list. -/
+theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : canonL xs = canonL ys :=
+  eq_of_sorted_mem (sorted_canonL xs) (sorted_canonL ys) fun z => by
+    rw [mem_canonL, mem_canonL]; exact h z
+
+/-- A set with its elements in their canonical order (`canonL`); other values as they are. -/
+noncomputable def canonV : Value → Value
+  | .SetV t xs => .SetV t (canonL xs)
+  | v => v
+
+/-- The value of the query of a result of a function value of the type `T`: a set as `lowerQ` has
+it, with its elements in their canonical order, so that sets of the same elements lower alike;
+other values as `lowerIn` has them. -/
+noncomputable def lowerR (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
+    (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
+    (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
+  match T with
+  | .SetType _ => canonV (lowerQ cs ss cd K τ τs ds M T v)
+  | _ => lowerIn cs ss cd K τ T v
+
+theorem lowerR_other {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {T : Ty}
+    (h : ∀ E, T ≠ .SetType E) (v : Value) :
+    lowerR cs ss cd K τ τs ds M T v = lowerIn cs ss cd K τ T v := by
+  cases T <;> simp_all [lowerR]
+
 /-- The sort of a type of a datatype. -/
 def sortOfTy : Ty → Option Id
   | .ADTType s _ => some s
@@ -803,7 +918,7 @@ def resKindOfTy : Ty → LK
   | .FPType e s => .fp e s
   | .RoundingModeType => .rm
   | .SetType E => match primEK E with
-    | some p => .set (.prim p)
+    | some p => .mset (.prim p)
     | none => .any
   | .MapType A B => match primEK A, primEK B with
     | some p, some q => .map (.prim p) (.prim q)

@@ -251,6 +251,38 @@ theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : Li
     rw [lowerIn_none hw, lowerIn_none hw, lowerT_erase U a, lowerT_erase U b]
     exact lowerT_csameN hF (erase_erase U) h ((noColl_csame h).mpr hN)
 
+/-- `lowerR` keeps values other than sets as `lowerIn` has them. -/
+theorem lowerR_not_set {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} (U : Ty)
+    {v : Value} (hv : ∀ t xs, v ≠ .SetV t xs) :
+    lowerR cs ss cd K τ τs ds M U v = lowerIn cs ss cd K τ U v := by
+  cases U with
+  | SetType E =>
+    simp only [lowerR]
+    have hq : lowerQ cs ss cd K τ τs ds M (.SetType E) v = lowerIn cs ss cd K τ (.SetType E) v := by
+      unfold lowerQ; split <;> simp_all
+    rw [hq]
+    cases v <;> simp_all [canonV, lowerIn, wrapTy, lowerT, lowerV]
+  | _ => simp [lowerR]
+
+/-- Values of one class at the erasure of `U`, the second without collections other than of plain
+values, are lowered alike at `U` by `lowerR`. -/
+theorem lowerR_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ τs : List (Id × Id)}
+    {ds : Id → Bool} {M : List (Ty × Id)}
+    (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
+    {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
+    lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs ds M U a =
+      lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs ds M U b := by
+  by_cases hp : Plain a ∨ Plain b
+  · rw [csame_plain h hp]
+  have hs : ∀ v, NoColl v → ¬ Plain v → ∀ t xs, v ≠ .SetV t xs := by
+    rintro v hv hpv t xs rfl
+    exact hpv (by simpa [NoColl, Plain] using hv)
+  rw [not_or] at hp
+  rw [lowerR_not_set U (hs a ((noColl_csame h).mpr hN) hp.1), lowerR_not_set U (hs b hN hp.2)]
+  exact lowerIn_csame hF h hN
+
 /-- The codes by classes give the function values of one class one code. -/
 theorem chainCodeT_cstep {Ts : List Ty} {U : Ty} {a b : Value}
     (hT : erase (.FunctionType Ts U) = .FunctionType Ts U)
