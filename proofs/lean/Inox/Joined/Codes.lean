@@ -247,7 +247,7 @@ theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
   | _, _, .bool _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
   | _, _, .refine h, hT => by simp only [erase] at hT ⊢; exact has_type_erase_ib hO h hT
   | _, _, .real _, hT | _, _, .bv _, hT | _, _, .char _, hT | _, _, .unit, hT
-  | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _ _, hT | _, _, .map _ _ _ _ _, hT
+  | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _ _ _, hT | _, _, .map _ _ _ _ _ _, hT
   | _, _, .adt .., hT | _, _, .tuple _, hT => by simp [erase, intOrBool] at hT
 
 theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs : List Constructor}

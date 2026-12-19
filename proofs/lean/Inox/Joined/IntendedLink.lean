@@ -2088,8 +2088,9 @@ private theorem has_cd_mono
   | code hc => exact .code (h _ _ hc)
   | wrap i => exact .wrap i
   | bool b => exact .bool b
-  | set _ ih => exact .set fun x hx => ih x hx
-  | map _ _ _ ih1 ih2 ih3 => exact .map (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3
+  | set _ hA hn ih => exact .set (fun x hx => ih x hx) hA hn
+  | map _ _ _ hA hB hn ih1 ih2 ih3 =>
+    exact .map (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3 hA hB hn
   | mset _ ih => exact .mset fun x hx => ih x hx
   | bv hb => exact .bv hb
   | char hc => exact .char hc

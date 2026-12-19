@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
+import Inox.Lowered.SetDistinct
 
 namespace Inox.Lowered
 
@@ -1441,7 +1441,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ t t' (.mset e)
   /-- The empty set with one more element is lowered to the set of that element. -/
   | addEmpty {Γ : Id → Option (Expr × LK)} {a a' : Expr} {T T' : Ty} {e : EK}
-      (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' e.lk) :
+      (hok : e.ok S.eqSorts = true) (hT : e.StoredOk T) (ha : Lowers S Γ a a' e.lk) :
       Lowers S Γ (.SetAdd (.FiniteSet [] T) a) (.FiniteSet [a'] T') (.set e)
   /-- A set with one more element, of elements of a kind of `EK`. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {e : EK}
@@ -1478,9 +1478,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
       (hb : Lowers S Γ b b' (.mset e)) :
       Lowers S Γ (.SetDifference a b) (.SetDifference a' b') (.mset e)
-  /-- The set of elements of a kind of `EK`, of any type of elements. -/
+  /-- The set of elements of a kind of `EK`, of a type of elements of their type where they are
+  primitive. -/
   | finiteSet {Γ : Id → Option (Expr × LK)} {es es' : List Expr} {T T' : Ty} {e : EK}
-      (hok : e.ok S.eqSorts = true)
+      (hok : e.ok S.eqSorts = true) (hT : e.StoredOk T)
       (h : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple (es.map fun _ => e.lk))) :
       Lowers S Γ (.FiniteSet es T) (.FiniteSet es' T') (.set e)
   /-- The value of a key in a map, of keys and values of kinds of `EK`. -/
@@ -1502,7 +1503,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A constant map, lowered to a call of a function that evaluates to the constant map of its
   argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
-      {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
+      {tps : List Ty} (hg : S.consts g = true) (hK : kk.StoredOk K) (hV : w.StoredOk V)
+      (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
   /-- A non-empty finite map, updating a finite map prefix with each key-value pair
   left-to-right (matching `eval_map_entries`). -/

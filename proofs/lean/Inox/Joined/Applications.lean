@@ -456,7 +456,7 @@ theorem cloFree_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     rw [← htps'] at hc'
     exact .adt (cloFrees_plain hS hvs hc'.1)
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
-  | _, _, .fn, hp | _, _, .set _ _, hp | _, _, .map _ _ _ _ _, hp => by simp [plainField] at hp
+  | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp => by simp [plainField] at hp
   | _, _, .bool _, _ | _, _, .char _, _ | _, _, .unit, _ => .prim rfl
 /-- `cloFree_plain` of the fields. -/
 theorem cloFrees_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
@@ -499,7 +499,7 @@ theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     simp only [ctorTys, hc, hs, beq_self_eq_true, if_true]
     exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
-  | _, _, .fn, hp | _, _, .set _ _, hp | _, _, .map _ _ _ _ _, hp
+  | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
   | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp
   | _, _, .str _, hp => by simp [plainField] at hp
 /-- `valTy_plain` of the fields of a constructor. -/
@@ -870,7 +870,7 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     simp only [collRes] at hU
     obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hU
     cases hr with
-    | @set _ A' xs hxs he =>
+    | @set _ A' xs hxs he _ =>
     have hel := fun x hx => primEK_el (D := D) (T := T) (Cd := Cd) hp (hxs x hx)
     have hE := erase_readTy (readTy_of_primEK hU)
     have ht := primEK_ty (D := D) hp
@@ -896,7 +896,7 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (primEK_of_keyRes hU.1)
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hU.2
     cases hr with
-    | map hk hw hd hek hew =>
+    | map hk hw hd hek hew hn =>
     have hkl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hp (hk a b hm)
     have hwl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hq (hw a b hm)
     have hdl := primEK_el (D := D) (T := T) (Cd := Cd) hq hd
@@ -914,7 +914,14 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
       cases e with
       | MapEntry a b => exact ⟨(hkl a b he).2.2.2, (hwl a b he).2.2.2⟩
     · simp only [resKindOfTy, hp, hq]
-      exact .map (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1
+      refine .map (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1 ?_ ?_
+        (hn fun a ha => ?_)
+      · show erase _ = p.ty
+        rw [hek, hA, ← primEK_eq_ty hp]
+      · show erase _ = q.ty
+        rw [hew, hB, ← primEK_eq_ty hq]
+      · obtain ⟨b, hm⟩ := entryKeys_mem ha
+        exact eqPrim_of_ofV (hkl a b hm).2.1
     · simp only [resKindOfTy, hp, hq, lowerR, hsm, Bool.false_eq_true, ite_false, lowerIn, wrapTy,
         lowerT, VK, DCodes.all, Bool.cond_true]
       exact ⟨pwE_refl fun a b hm => ⟨⟨(hkl a b hm).2.1, rfl⟩, ⟨(hwl a b hm).2.1, rfl⟩⟩,
@@ -929,7 +936,7 @@ theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construc
   | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
   | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _, h
   | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h
-  | _, _, T', .set _ _, h | _, _, T', .map _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
   | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
@@ -5594,7 +5601,7 @@ theorem cloFree_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain 
     simp only [hp, Bool.not_true, Bool.false_or] at hc'
     exact .adt (cloFrees_fp hc hvs hc')
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp | _, _, .refine _, hp
-  | _, _, .fn, hp | _, _, .set _ _, hp | _, _, .map _ _ _ _ _, hp | _, _, .char _, hp
+  | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp | _, _, .char _, hp
   | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp | _, _, .str _, hp
   | _, _, .tuple _, hp => by simp [fieldPlain] at hp
 theorem cloFrees_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :

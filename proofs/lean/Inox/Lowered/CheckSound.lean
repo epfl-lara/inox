@@ -822,9 +822,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · exact .weaken (.setDiffM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
-        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        · next e he =>
+          simp only [Bool.or_eq_true, Bool.and_eq_true] at h
           rcases h with h | h
-          · exact .weaken (.finiteSet h.2 (ihs _ _ _ _ h.1.2)) h.1.1
+          · exact .weaken (.finiteSet h.2 (elemKindOf_finiteSet_storedOk he) (ihs _ _ _ _ h.1.2))
+              h.1.1
           · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
         · cases h
       · split at h
@@ -843,9 +845,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.mapMerge hg hkk hw (ih _ _ _ _ ht) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · cases h
       · split at h
-        · simp only [Bool.and_eq_true] at h
+        · next kk w hK hV =>
+          simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hg, hs⟩, hd⟩ := h
-          exact .weaken (.constMap hg (ih _ _ _ _ hd)) hs
+          exact .weaken (.constMap hg (primEK_storedOk hK) (primEK_storedOk hV) (ih _ _ _ _ hd)) hs
         · cases h
       · split at h
         · next x y revInit hrev =>
@@ -861,8 +864,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · split at h
-          · simp only [Bool.and_eq_true] at h
-            exact .weaken (.addEmpty h.2 (ih _ _ _ _ h.1.2)) h.1.1
+          · next he =>
+            simp only [Bool.and_eq_true] at h
+            exact .weaken (.addEmpty h.2 (elemKindOf_addEmpty_storedOk he) (ih _ _ _ _ h.1.2))
+              h.1.1
           · cases h
         · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h

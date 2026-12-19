@@ -1978,7 +1978,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 set_insert_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
                   (set_vh hsw rs) hys
               simp only [set_with]
-              refine ⟨.set (vh_has hy), .SetV A' ys', by simp only [VK]; exact vh_ves hy,
+              obtain ⟨hxs, hA, hn⟩ := has_set_inv hsw
+              refine ⟨.set (vh_has hy) hA (distinct_set_insert hO hxs hn hka hys), .SetV A' ys',
+                by simp only [VK]; exact vh_ves hy,
                 (max Bf (max Ne1 Ne2)),
                 fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hys',
@@ -2023,7 +2025,10 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                     set_insert_all_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (set_vh hsb' rb)
                       (set_vh hsa' ra) hzs
                   simp only [set_with]
-                  refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
+                  obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
+                  refine ⟨.set (vh_has hz) hA
+                      (distinct_set_insert_all hO (has_set_inv hsb').1 hxa hn hzs), .SetV A' zs',
+                    by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
                   simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
@@ -2070,7 +2075,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                     set_filter_pw (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra)
                       (set_vh hsb' rb) hzs
                   simp only [set_with]
-                  refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
+                  obtain ⟨-, hA, hn⟩ := has_set_inv hsa'
+                  refine ⟨.set (vh_has hz) hA (distinct_set_filter hn hzs), .SetV A' zs',
+                    by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
                   simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
@@ -2117,7 +2124,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                     set_filter_pw (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra)
                       (set_vh hsb' rb) hzs
                   simp only [set_with]
-                  refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
+                  obtain ⟨-, hA, hn⟩ := has_set_inv hsa'
+                  refine ⟨.set (vh_has hz) hA (distinct_set_filter hn hzs), .SetV A' zs',
+                    by simp only [VK]; exact vh_ves hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
                   simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs',
@@ -2129,7 +2138,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @finiteSet _ es es' T T' e hok _ ih =>
+  | @finiteSet _ es es' T T' e hok hT _ ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2144,7 +2153,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
         obtain ⟨xs', hxs', hx⟩ := set_insert_all_pw (Ps := Ps) (P := P) (xs := []) (xs' := [])
           hO (hQ hok) (hNC hok) (ves_of_vks hks hvks) trivial hxs
-        refine ⟨.set (vh_has hx), .SetV (O.resolve (env_types env') T') xs',
+        refine ⟨.set (vh_has hx) (storedOk_resolve hO hT)
+            (distinct_set_insert_all hO (vh_has (ves_of_vks hks hvks)) (by simp) (EK.distinct_nil e) hxs),
+          .SetV (O.resolve (env_types env') T') xs',
           by simp only [VK]; exact vh_ves hx, Ne1, Ue1,
           fun f hf => ?_⟩
         simp only [fevalA, eval_tuple_inv (e1 f hf), hxs', Inox.Bridge.set_insert_all_fuel hO hC.noEq f fuel]
@@ -2540,7 +2551,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @addEmpty _ a a' T T' e hok _ iha =>
+  | @addEmpty _ a a' T T' e hok hT _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2561,7 +2572,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               (lk_vh hka ra)
               trivial hys
           simp only [set_with]
-          refine ⟨.set (vh_has hy), .SetV (O.resolve (env_types env') T') ys',
+          refine ⟨.set (vh_has hy) (storedOk_resolve hO hT)
+              (distinct_set_insert hO (by simp) (EK.distinct_nil e) hka hys),
+            .SetV (O.resolve (env_types env') T') ys',
             by simp only [VK]; exact vh_ves hy, Ne1, Ue1, fun f hf => ?_⟩
           simp only [fevalA, feval_listA, e1 f hf, set_insert_all, hys', Inox.Bridge.set_insert_fuel hO hC.noEq f fuel]
         all_goals cases hv
@@ -2624,7 +2637,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               next A' B' xs' d' =>
               obtain ⟨⟨rm1, rm2⟩, rmd⟩ := vk_map_iff.mp rm
               cases hkm with
-              | map hmk hmw hmd =>
+              | map hmk hmw hmd hmA hmB hmn =>
               obtain ⟨ys', hys', hr⟩ := map_put_pw hO (hQ hok) (lk_vh hkx rx)
                 (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
                 ⟨lk_vh hky ry, df_or_ek ry⟩
@@ -2632,7 +2645,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   (rmd.elim .inl fun h => .inr h.1)) hys
               obtain ⟨hr1, hr2⟩ := pwe_and_or_inv hr
               have hh := vh_hasE hr1
-              refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd,
+              refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd hmA hmB
+                  (distinct_map_put hO hmk hmn hkx hys),
                 .MapV A' B' ys' d',
                 vk_map_iff.mpr ⟨⟨vh_ventries hr1, rm2⟩,
                   hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩,
@@ -2688,7 +2702,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       cases h10 with
                       | map h1k h1w h1d =>
                       cases h20 with
-                      | map h2k h2w h2d =>
+                      | map h2k h2w h2d h2A h2B h2n =>
                       have h1e := fun a b hm => And.intro (h1k a b hm) (h1w a b hm)
                       have h2e := fun a b hm => And.intro (h2k a b hm) (h2w a b hm)
                       have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=
@@ -2705,7 +2719,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                           (.MapV kt' vt' ys' d2') = .Ok (.MapV kt' vt' zs' d2') := by
                         simp only [mergeRes, set_elems, hrest', hzs']
                       refine ⟨.map (fun a b hm => (vh_hasE rz a b hm).1)
-                          (fun a b hm => (vh_hasE rz a b hm).2) h2d, .MapV kt' vt' zs' d2',
+                          (fun a b hm => (vh_hasE rz a b hm).2) h2d h2A h2B
+                          (distinct_map_merge hO h2k h2n (has_set_inv hu0).1 hrest hzs),
+                        .MapV kt' vt' zs' d2',
                         vk_map_iff.mpr ⟨⟨vh_ventries rz, r22⟩,
                           rz2.elim .inl fun h => r2d.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩,
                         max (max Bf (max Ne1 (max Ne2 Ne3))) 2,
@@ -2731,7 +2747,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @constMap _ d d' K V kk w g tps hg _ ihd =>
+  | @constMap _ d d' K V kk w g tps hg hK hV _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2741,7 +2757,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases hv
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
       obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
-      refine ⟨.map (fun a b h => by simp at h) (fun a b h => by simp at h) hkd, .MapV A' B' [] dv',
+      refine ⟨.map (fun a b h => by simp at h) (fun a b h => by simp at h) hkd
+          (storedOk_resolve hO hK) (storedOk_resolve hO hV) (by simpa [map_keys] using EK.distinct_nil kk),
+        .MapV A' B' [] dv',
         vk_map_iff.mpr ⟨⟨trivial, lk_ve hkd rd⟩,
           (df_or_ek rd).elim .inl fun h => .inr ⟨trivial, h⟩⟩, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
@@ -2772,7 +2790,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         next A' B' xs' d' =>
         obtain ⟨⟨rm1, rm2⟩, rmd⟩ := vk_map_iff.mp rm
         cases hkm with
-        | map hmk hmw hmd =>
+        | map hmk hmw hmd hmA hmB hmn =>
         obtain ⟨ys', hys', hr⟩ := map_put_pw hO (hQ hok) (lk_vh hkx rx)
           (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
           ⟨lk_vh hky ry, df_or_ek ry⟩
@@ -2780,7 +2798,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             (rmd.elim .inl fun h => .inr h.1)) hput
         obtain ⟨hr, hr2⟩ := pwe_and_or_inv hr
         have hh := vh_hasE hr
-        refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd,
+        refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd hmA hmB
+            (distinct_map_put hO hmk hmn hkx hput),
           .MapV A' B' ys' d', vk_map_iff.mpr ⟨⟨vh_ventries hr, rm2⟩,
             hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩,
           max Bf (max Ne1 (max Ne2 Ne3)),

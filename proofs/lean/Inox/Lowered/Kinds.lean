@@ -700,6 +700,53 @@ def EK.lk : EK → LK
   | .data s => .data s
   | .set e => .mset e
 
+/-- The erased type of the values of the primitive kind `p`. -/
+def PK.ty : PK → Ty
+  | .int => .IntegerType
+  | .bool => .BooleanType
+  | .real => .RealType
+  | .bv s w => .BVType s w
+
+/-- The stored type `A` of a set of elements of the kind `e`, or of the keys or the values of a
+map, erases to the type of its elements where they are primitive, as Inox's typing asks. -/
+def EK.StoredOk : EK → Ty → Prop
+  | .prim p, A => erase A = p.ty
+  | _, _ => True
+
+/-- The type `T` is the type of the values of the primitive kind `p`. -/
+def PK.isTy : PK → Ty → Bool
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType => true
+  | .bv s w, .BVType s' w' => s == s' && w == w'
+  | _, _ => false
+
+theorem PK.isTy_eq {p : PK} {T : Ty} (h : p.isTy T = true) : T = p.ty := by
+  cases p <;> cases T <;> simp_all [PK.isTy, PK.ty]
+
+/-- `EK.StoredOk`, as a check. -/
+def EK.storedOkB : EK → Ty → Bool
+  | .prim p, A => p.isTy (erase A)
+  | _, _ => true
+
+theorem EK.storedOk_of {e : EK} {A : Ty} (h : e.storedOkB A = true) : e.StoredOk A := by
+  cases e with
+  | prim p => exact PK.isTy_eq h
+  | _ => trivial
+
+/-- The elements `xs` of a set of elements of the kind `e`, or the keys of a map, are distinct
+where they are primitive, as Inox's typing asks: the equality of the semantics compares
+primitive values as values. -/
+def EK.Distinct : EK → List Value → Prop
+  | .prim _, xs => xs.Nodup
+  | _, _ => True
+
+/-- The keys of the entries of a map, as the semantics lists them. -/
+abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
+
+theorem entryKeys_eq_map : ∀ xs : List MapEntry,
+    entryKeys xs = xs.map fun | .MapEntry k _ => k
+  | [] => by simp [map_keys]
+  | .MapEntry k _ :: xs => by simp [map_keys, entryKeys_eq_map xs]
+
 /-- The kind at the position `i` of `ks`, from 1, as `nth` finds a value. -/
 def nthK : List LK → Int → Option LK
   | [], _ => none
@@ -720,12 +767,18 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
-  | set {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
+  /-- a set of elements of the kind `e`, of a stored type of their type and of distinct elements
+  where they are primitive (`EK.StoredOk`, `EK.Distinct`) -/
+  | set {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x)
+      (hA : e.StoredOk A) (hn : e.Distinct xs) :
       Has T Cd (.set e) (.SetV A xs)
+  /-- a map of keys of the kind `k` and values of the kind `w`, of stored types of their types
+  and of distinct keys where they are primitive -/
   | map {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
       (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a)
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w.lk b)
-      (hd : Has T Cd w.lk d) : Has T Cd (.map k w) (.MapV A B xs d)
+      (hd : Has T Cd w.lk d) (hA : k.StoredOk A) (hB : w.StoredOk B)
+      (hn : k.Distinct (entryKeys xs)) : Has T Cd (.map k w) (.MapV A B xs d)
   | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
       Has T Cd (.mset e) (.SetV A xs)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
@@ -784,7 +837,7 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (cases h; exact .prim rfl)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
-    | (subst hs; cases h with | set h => exact .mset h)
+    | (subst hs; cases h with | set h _ _ => exact .mset h)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
@@ -1094,7 +1147,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .data _ _, hk => by simp at hk
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
-  | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
+  | _, .bool _, hk | _, .set .., hk | _, .map .., hk | _, .mset _, hk | _, .bv _, hk
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _ _, hk | _, .rm _, hk =>
     by simp at hk
 

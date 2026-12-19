@@ -24,7 +24,7 @@ variable [Inox.Bridge.FunTyping]
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue OfTy OfTys
-  substParams substTy substTys lookup_ctor_mem)
+  substParams substTy substTys lookup_ctor_mem eqPrim)
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
@@ -3055,6 +3055,99 @@ theorem erase_collRes {T : Ty} (h : collRes T = true) : erase T = T := by
       erase_readTy (readTy_of_primEK h.2)]
   | _ => simp [collRes] at h
 
+theorem primEK_eq_ty {E : Ty} {p : PK} (h : primEK E = some p) : E = p.ty := by
+  cases E with
+  | BVType sg w =>
+    cases sg <;> simp only [primEK] at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  | _ => simp [primEK] at h <;> subst h <;> rfl
+
+theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
+  cases p with
+  | int => obtain ⟨_, rfl⟩ := h; rfl
+  | bool => obtain ⟨_, rfl⟩ := h; rfl
+  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | bv s w => obtain ⟨_, rfl⟩ := h; rfl
+
+theorem ekOf_storedOk {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} {e : EK}
+    (h : ekOf τ ds A = some e) : e.StoredOk A := by
+  cases A with
+  | IntegerType => simp only [ekOf, Option.some.injEq] at h; subst h; rfl
+  | BooleanType => simp only [ekOf, Option.some.injEq] at h; subst h; rfl
+  | TypeParameter a =>
+    simp only [ekOf] at h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
+  | SetType A =>
+    simp only [ekOf] at h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
+  | ADTType s tps =>
+    cases tps with
+    | nil => simp only [ekOf] at h; split at h <;> cases h; trivial
+    | cons => simp [ekOf] at h
+  | _ => simp [ekOf] at h
+
+theorem EK.storedOk_erase {e : EK} {A A' : Ty} (h : e.StoredOk A) (he : erase A' = erase A) :
+    e.StoredOk A' := by
+  cases e with
+  | prim p => exact he.trans (by have : erase A = p.ty := h; exact this)
+  | _ => trivial
+
+/-- Elements of a kind that `OfTy` finds distinct where they are primitive are distinct where
+their kind is primitive. -/
+theorem EK.distinct_of_ofTy {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {e : EK} {xs : List Value} (hx : ∀ x ∈ xs, Has T Cd e.lk x)
+    (hn : (∀ x ∈ xs, eqPrim x = true) → xs.Nodup) : e.Distinct xs := by
+  cases e with
+  | prim p => exact hn fun x hx' => eqPrim_of_ofV (has_ek_pk (hx x hx'))
+  | _ => trivial
+
+/-- The equality of the semantics finds a value of `eqPrim` in a list of such values only where
+it is one of them. -/
+theorem not_mem_of_set_contains {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {v : Value} (hv : eqPrim v = true) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, eqPrim x = true) → O.set_contains P fuel xs v = .Ok false →
+      v ∉ xs
+  | [], _, _ => by simp
+  | x :: xs, hx, h => by
+    rw [hO.set_contains] at h
+    dsimp only at h
+    have hvv : O.value_eq P fuel v v = .Ok true := by
+      rw [hO.value_eq]; cases v <;> simp_all [eqPrim]
+    intro hm
+    rcases List.mem_cons.mp hm with he | hm
+    · rw [← he, hvv] at h; simp at h
+    · cases hq : O.value_eq P fuel x v with
+      | Ok same =>
+        rw [hq] at h
+        cases same
+        · exact not_mem_of_set_contains hO hv (fun y hy => hx y (List.mem_cons_of_mem _ hy))
+            (by simpa using h) hm
+        · simp at h
+      | Stuck => rw [hq] at h; cases h
+      | OutOfFuel => rw [hq] at h; cases h
+
+/-- Values of `eqPrim` that the semantics finds distinct are distinct. -/
+theorem nodup_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} :
+    ∀ {xs : List Value}, distinct_values O P fuel xs = .Ok true →
+      (∀ x ∈ xs, eqPrim x = true) → xs.Nodup
+  | [], _, _ => List.nodup_nil
+  | x :: xs, h, hx => by
+    unfold distinct_values at h
+    split at h
+    · next b hb =>
+      split at h
+      · cases h
+      · have hb' : b = false := by simpa using ‹¬b = true›
+        subst hb'
+        exact List.nodup_cons.mpr ⟨not_mem_of_set_contains hO (hx x List.mem_cons_self)
+          (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hb,
+          nodup_of_distinct_values hO h (fun y hy => hx y (List.mem_cons_of_mem _ hy))⟩
+    · cases h
+    · cases h
+
 /-- Inox types the values of a set or a map of `collRes` as `OfTy` does. -/
 theorem ofTy_collRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vars : List Binding} {T : Ty} (hT : collRes T = true) {v : Value}
@@ -3062,16 +3155,17 @@ theorem ofTy_collRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   cases T with
   | SetType E =>
     simp only [collRes] at hT
-    obtain ⟨b, xs, rfl, he, hxs, -⟩ := (has_type_set hO hTW).mp h
+    obtain ⟨b, xs, rfl, he, hxs, fuel, hd⟩ := (has_type_set hO hTW).mp h
     refine .set (fun x hx => ofTy_readTy hO hTW (readTy_of_primEK hT) (hxs x hx)) ?_
+      (nodup_of_distinct_values hO hd)
     simp only [he, env_types, resolve_empty hO]
   | MapType A B =>
     simp only [collRes, Bool.and_eq_true] at hT
-    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, -⟩ := (has_type_map hO hTW).mp h
+    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, fuel, hn⟩ := (has_type_map hO hTW).mp h
     refine .map
       (fun a b hm => ofTy_readTy hO hTW (readTy_of_primEK (primEK_of_keyRes hT.1)) (hxs a b hm).1)
       (fun a b hm => ofTy_readTy hO hTW (readTy_of_primEK hT.2) (hxs a b hm).2)
-      (ofTy_readTy hO hTW (readTy_of_primEK hT.2) hd) ?_ ?_
+      (ofTy_readTy hO hTW (readTy_of_primEK hT.2) hd) ?_ ?_ (nodup_of_distinct_values hO hn)
     · simp only [hek, env_types, resolve_empty hO]
     · simp only [hev, env_types, resolve_empty hO]
   | _ => simp [collRes] at hT

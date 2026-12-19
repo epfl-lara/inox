@@ -346,6 +346,25 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
 theorem setKindOf_direct {k : LK} {e : EK} (h : setKindOf k = some (e, true)) : k = .set e := by
   cases k <;> simp only [setKindOf] at h <;> first | (cases h; rfl) | cases h
 
+/-- The kind of elements of a type is of stored types of that type. -/
+theorem ekOfTy_storedOk {S : LSig} : ∀ {T : Ty} {e : EK}, ekOfTy S T = some e → e.StoredOk T
+  | .RefinementType x U q, e, h => by
+    simp only [ekOfTy] at h
+    have := ekOfTy_storedOk h
+    cases e <;> simp_all [EK.StoredOk, erase]
+  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h => by
+    simp only [ekOfTy, Option.some.injEq] at h; subst h; rfl
+  | .UnitType, e, h | .CharType, e, h | .StringType, e, h | .FPType _ _, e, h
+  | .RoundingModeType, e, h | .TupleType _, e, h | .BagType _, e, h | .MapType _ _, e, h
+  | .FunctionType _ _, e, h | .PropType, e, h | .PiType _ _, e, h
+  | .SigmaType _ _, e, h => by simp [ekOfTy] at h
+  | .TypeParameter _, e, h | .SetType _, e, h => by
+    simp only [ekOfTy] at h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
+  | .ADTType _ _, e, h => by
+    simp only [ekOfTy] at h
+    split at h <;> cases h; trivial
+
 theorem setKindOf_mset {k : LK} {e : EK} (h : setKindOf k = some (e, false)) : k = .mset e := by
   cases k <;> simp only [setKindOf] at h <;> first | (cases h; rfl) | cases h
 
@@ -1032,7 +1051,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
       have hmk : ∀ {ek : EK},
-          (if ek.ok S.eqSorts then do
+          (if ek.ok S.eqSorts && ek.storedOkB T then do
             let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek.lk)
             pure (.FiniteSet es' (lowSetTy S T), .set ek)
           else none) = some (e', k) →
@@ -1040,10 +1059,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         intro ek hr
         split at hr
         · next hok =>
+          simp only [Bool.and_eq_true] at hok
           simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
             Option.some.injEq, Prod.mk.injEq] at hr
           obtain ⟨es', hes, rfl, rfl⟩ := hr
-          exact .finiteSet hok (argsAt_lowers ihr hes)
+          exact .finiteSet hok.1 (EK.storedOk_of hok.2) (argsAt_lowers ihr hes)
         · cases hr
       split at h
       · exact hmk h
@@ -1070,9 +1090,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           split at h
           · next T =>
             split at h
-            · simp only [Option.some.injEq, Prod.mk.injEq] at h
+            · next hT =>
+              simp only [Bool.and_eq_true] at hT
+              simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact .addEmpty hok (ihk ha)
+              exact .addEmpty hok (EK.storedOk_of hT.2) (ihk ha)
             · simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
               exact .setAdd hok (ih ht) (ihk ha)
@@ -1109,14 +1131,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         (fun hok ha hb => .setDiffM hok ha hb) (fun _ _ => ih) (fun _ _ => ih) h
     case FiniteMap ps d K V =>
       split at h
-      · split at h
+      · next kk w g hK hV _ =>
+        split at h
         · next hg =>
           cases ps with
           | nil =>
             simp only [Option.bind_eq_some_iff, Option.pure_def,
               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨d', hd, rfl, rfl⟩ := h
-            exact .constMap hg (ihk hd)
+            exact .constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)
           | cons p ps' =>
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
@@ -1125,7 +1148,8 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
               simp only [Option.bind_eq_some_iff, Option.pure_def,
                 Option.some.injEq, Prod.mk.injEq] at hrest
               obtain ⟨m', hm, rfl, rfl⟩ := hrest
-              exact lowerMapPairs_lowers ihk hok (.constMap hg (ihk hd)) hm
+              exact lowerMapPairs_lowers ihk hok
+                (.constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)) hm
             · cases hrest
         · cases h
       · cases h

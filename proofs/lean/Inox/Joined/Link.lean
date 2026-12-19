@@ -122,8 +122,8 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .str _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
   | _, _, .fn, hf => by simp [isFnTy] at hf
-  | _, _, .set _ _, _ => .any _
-  | _, _, .map _ _ _ _ _, _ => .any _
+  | _, _, .set _ _ _, _ => .any _
+  | _, _, .map _ _ _ _ _ _, _ => .any _
   | _, _, .tuple _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
