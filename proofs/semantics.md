@@ -2734,7 +2734,9 @@ Two forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
 equality of its own has fields of types whose related values are the same
 (`eq-type`), as is a proposition's assumption: the custom equality and the
-assumption can then tell apart only values that are the same anyway. A
+assumption can then tell apart only values that are the same anyway. Sets and
+maps are not of such types, as related sets and maps may list their elements in
+another order. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
@@ -2931,7 +2933,8 @@ they capture and read checked at the types that `value-type` gives them.
     (_ false)))
 
 ;; types whose related values are the same, given the sorts `es` whose fields are of such types and
-;; the type parameters `vs` taken to be such types
+;; the type parameters `vs` taken to be such types; not sets and maps, whose related values may list
+;; their elements in another order
 (define (eq-type (ss (List Sort)) (es (List Id)) (vs (List Id)) (t Type)) Bool
   (match t
     ((IntegerType) true)
@@ -2945,9 +2948,7 @@ they capture and read checked at the types that `value-type` gives them.
     ((RoundingModeType) true)
     ((TypeParameter x) (mem-id x vs))
     ((TupleType ts) (eq-types ss es vs ts))
-    ((SetType u) (eq-type ss es vs u))
     ((BagType u) (eq-type ss es vs u))
-    ((MapType u w) (and (eq-type ss es vs u) (eq-type ss es vs w)))
     ((ADTType s tps)
       (or (sort-has-equality ss s)
         (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es vs tps))))

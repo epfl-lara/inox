@@ -3709,9 +3709,7 @@ object Semantics {
         case RoundingModeType() => true
         case TypeParameter(x) => mem_id(x, vs)
         case TupleType(ts) => eq_types(ss, es, vs, ts)
-        case SetType(u) => eq_type(ss, es, vs, u)
         case BagType(u) => eq_type(ss, es, vs, u)
-        case MapType(u, w) => (eq_type(ss, es, vs, u) && eq_type(ss, es, vs, w))
         case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, vs, tps)))
         case _ => false
       })

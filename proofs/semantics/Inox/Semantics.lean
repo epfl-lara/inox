@@ -3775,12 +3775,8 @@ def eq_type (ss : List ADTSort) (es : List Id) (vs : List Id) (t : Ty) : Bool :=
     (mem_id x vs)
   | (Ty.TupleType ts) =>
     (eq_types ss es vs ts)
-  | (Ty.SetType u) =>
-    (eq_type ss es vs u)
   | (Ty.BagType u) =>
     (eq_type ss es vs u)
-  | (Ty.MapType u w) =>
-    ((eq_type ss es vs u) && (eq_type ss es vs w))
   | (Ty.ADTType s tps) =>
     ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (eq_types ss es vs tps)))
   | _ =>
