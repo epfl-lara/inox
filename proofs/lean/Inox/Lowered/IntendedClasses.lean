@@ -492,7 +492,7 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     exact (hF.classes _ _ hj _ _ hB).1 hB2
   | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
-  | rm _ | fn _ =>
+  | rm _ | str _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' h2 r1 r2
@@ -557,7 +557,7 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
   | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
-  | rm _ | fn _ =>
+  | rm _ | str _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' _ hs r1
@@ -710,6 +710,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
   | bool b => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bool b) hk h2 r1 r2
   | bv h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bv h) hk h2 r1 r2
   | real h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.real h) hk h2 r1 r2
+  | str _ => intro hk; simp [FK] at hk
   | data hc h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.data hc h) hk h2 r1 r2
   | code hcd => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.code hcd) hk h2 r1 r2
   | tupleNil => intro _ v2 v' h2 _ _ _; cases h2; exact .refl _
@@ -810,6 +811,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
   | bool b => intro hk v2 v' h2 hs r1; exact vr_same hF (.bool b) hk h2 hs r1
   | bv h => intro hk v2 v' h2 hs r1; exact vr_same hF (.bv h) hk h2 hs r1
   | real h => intro hk v2 v' h2 hs r1; exact vr_same hF (.real h) hk h2 hs r1
+  | str _ => intro hk; simp [FK] at hk
   | data hc h => intro hk v2 v' h2 hs r1; exact vr_same hF (.data hc h) hk h2 hs r1
   | code hcd => intro hk v2 v' h2 hs r1; exact vr_same hF (.code hcd) hk h2 hs r1
   | tupleNil => intro _ v2 v' h2 _ r1; cases h2; exact r1
@@ -1007,7 +1009,7 @@ theorem ba_free : ∀ {k : LK}, BaseFree k = true → ∀ v w, BA k v w
   | .int, _, _, _ | .prim, _, _, _ | .any, _, _, _ | .data _, _, _, _ | .code _, _, _, _
   | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _
   | .bv _ _, _, _, _ | .char, _, _, _ | .real, _, _, _ | .unit, _, _, _ | .sbv _, _, _, _
-  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ => by simp [BA]
+  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ | .str, _, _, _ => by simp [BA]
 theorem bas_free : ∀ {k : List LK}, BaseFrees k = true → ∀ vs ws, BAs k vs ws
   | [], _, _, _ => by simp [BAs]
   | k :: ks, h, v :: vs, w :: ws => by

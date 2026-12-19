@@ -2099,6 +2099,7 @@ private theorem has_cd_mono
   | fn hc => exact .fn (h _ _ hc)
   | fp hf => exact .fp hf
   | rm m => exact .rm m
+  | str hs => exact .str hs
 
 private theorem envOk_cd_mono {G : Inox.Semantics.Graph} {O : Inox.Semantics.Oracle}
     {P : Inox.Semantics.Program} {K : Inox.Semantics.Id → Option Inox.Semantics.Id}
@@ -2640,7 +2641,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
           simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at this
       | code g0 => exact .inr (.inr ⟨g0, rfl⟩)
       | prim | any | data _ | wrap _ | tuple _ | set _ | mset _ | map _ _ | bv _ _
-      | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm => simp at hnd
+      | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm | str => simp at hnd
     rcases hk_cases with ⟨i, rfl, rfl, rfl⟩ | ⟨b, rfl, rfl, rfl⟩ | ⟨g0, rfl⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inl rfl))
       simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, Bool.false_and, Bool.or_false, Bool.and_true] at hr0
@@ -2696,7 +2697,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
 mutual
 private def PlainDispK : Inox.Lowered.LK → Prop
   | .int | .prim | .any | .data _ | .code _ | .bool | .wrap _ | .real | .bv _ _ | .char | .unit
-  | .sbv _ | .rm => True
+  | .sbv _ | .rm | .str => True
   | .tuple ks => PlainDispKs ks
   | _ => False
 
@@ -2710,7 +2711,7 @@ private theorem vk_not_closure {K : Inox.Semantics.Id → Option Inox.Semantics.
     {ps : List Inox.Semantics.Param} {b : Inox.Semantics.Expr} {env : Inox.Semantics.Env}
     (hk : PlainDispK k) (hv : Inox.Lowered.VK K C k x (.ClosureV ps b env)) : False := by
   cases k with
-  | int | prim | any | data _ | code _ | bool | real | bv _ _ =>
+  | int | prim | any | data _ | code _ | bool | real | bv _ _ | str =>
     cases hv with
     | prim hpr => simp [Inox.Encoded.IsPrim] at hpr
   | wrap _ => obtain ⟨_, _, _, h⟩ := hv; cases h

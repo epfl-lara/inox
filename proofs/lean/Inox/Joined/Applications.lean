@@ -234,6 +234,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | fp _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | rm _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | str _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with
@@ -678,6 +679,31 @@ theorem vrs_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor
         rw [vr_unique hK h h' (hf _ List.mem_cons_self) a b,
           vrs_unique_tys hK hr hr' (fun x hx => hf x (List.mem_cons_of_mem _ hx)) as bs]
 
+open Smtm in
+theorem pack_seq_inj {T : SmtType} : ∀ {xs ys : List SmtValue},
+    native_pack_seq T xs = native_pack_seq T ys → xs = ys
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [native_pack_seq] at h
+  | x :: xs, y :: ys, h => by
+    simp only [native_pack_seq, SmtSeq.cons.injEq] at h
+    rw [h.1, pack_seq_inj h.2]
+
+open Smtm in
+/-- Strings of characters of nonnegative codes that are the same SMT values are the same. -/
+theorem pack_string_inj : ∀ {xs ys : List Int}, (∀ c ∈ xs, 0 ≤ c) → (∀ c ∈ ys, 0 ≤ c) →
+    native_pack_string (xs.map Int.toNat) = native_pack_string (ys.map Int.toNat) → xs = ys
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
+    simp [native_pack_string, native_pack_seq] at h
+  | x :: xs, y :: ys, hx, hy, h => by
+    simp only [native_pack_string, List.map_cons, native_pack_seq, SmtSeq.cons.injEq,
+      SmtValue.Char.injEq] at h
+    have h1 := hx x (.head _)
+    have h2 := hy y (.head _)
+    have e : x.toNat = y.toNat := by simpa using h.1
+    rw [show x = y by omega, pack_string_inj (fun c hc => hx c (.tail _ hc))
+      (fun c hc => hy c (.tail _ hc)) h.2]
+
 mutual
 /-- Values of a type of `plainQField S` that are the same SMT values are the same. -/
 theorem trV_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
@@ -694,6 +720,10 @@ theorem trV_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
       obtain ⟨q', rfl, rfl⟩ := h2
       have hq : q = q' := by simpa [trV, ratOf_num_den, SmtEval.native_rat_to_real] using h
       subst hq; rfl
+    | StringType =>
+      cases v <;> cases v' <;> simp [HasV] at h1 h2
+      simp only [trV, Smtm.SmtValue.Seq.injEq] at h
+      rw [pack_string_inj (fun c hc => (h1 c hc).1) (fun c hc => (h2 c hc).1) h]
     | BVType sg w =>
       cases v <;> cases v' <;> simp [HasV] at h1 h2
       simp only [trV] at h
@@ -1023,6 +1053,7 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
       | CharType => cases h1 with | char h => exact .char h
       | UnitType => cases h1; exact .unit
       | RoundingModeType => cases h1 with | rm m => exact .rm m
+      | StringType => cases h1 with | str h => exact .str h
       | _ => simp [primArg] at hp
     have h1' : Has (L.sig R).kinds Cd (fieldKindOfTy T) v0 := by
       cases T <;> first | exact h1 | simp [plainField] at hp

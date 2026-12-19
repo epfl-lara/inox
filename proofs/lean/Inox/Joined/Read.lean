@@ -251,10 +251,10 @@ def isCurried : Ty → Bool
 
 /-- The scalar types of arguments of function variables, other than the integers, whose kinds
 carry their typing: the Booleans, the reals, the bit-vectors of a positive width, the
-characters, the unit type and the rounding modes. Floating-point numbers are left out: Inox
+characters, the unit type, the rounding modes and the strings. Floating-point numbers are left out: Inox
 also asks their bits to be canonical, which `OfTy` doesn't say. -/
 def primArg : Ty → Bool
-  | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType => true
+  | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType | .StringType => true
   | .BVType _ w => decide (0 < w)
   | _ => false
 
@@ -748,6 +748,7 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
     | .UnitType => .unit
     | .FPType e s => .fp e s
     | .RoundingModeType => .rm
+    | .StringType => .str
     | T => fieldKindOfTy T
 
 /-- The graph of `fg` that applies the function values of the type `T`, without its
@@ -886,7 +887,7 @@ mutual
 /-- A type of a field of a datatype of `S` of Logos: the integers, the Booleans, a datatype of
 `S`, or a tuple of those. -/
 def plainQField (S : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType => true
+  | .IntegerType | .BooleanType | .RealType | .StringType => true
   | .BVType false w => decide (0 < w)
   | .ADTType s [] => S.contains s
   | .TupleType Ts => plainQFields S Ts
@@ -2529,7 +2530,7 @@ invariants of type arguments without type parameters (`groundOk`) whose fields a
 `fieldOk`. -/
 def argTyOk0 (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .IntegerType | .BooleanType | .TypeParameter _ | .RealType | .CharType | .UnitType
-  | .RoundingModeType => true
+  | .RoundingModeType | .StringType => true
   | .BVType _ w => decide (0 < w)
   | .ADTType s [] => sortPlain ss s && ctorsPlain cs ss
   | .ADTType s args => groundOk ss (.ADTType s args) && ctorsPlainG cs ss
@@ -2630,6 +2631,11 @@ theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars :
   | UnitType => cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
   | RoundingModeType =>
     cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
+  | StringType =>
+    cases h with
+    | str hc =>
+    exact Oracle.Det.leaf fun _ _ => by
+      simp only [Oracle.rhsWith, prim_has_type]; exact (valid_chars_iff _).mpr hc
   | ADTType s args =>
     cases args with
     | cons a as =>

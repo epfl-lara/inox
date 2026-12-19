@@ -489,7 +489,7 @@ theorem vk_tuple {K : Id → Option Id} {C : Codes} {k : LK} {vs : List Value} {
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | set _ | map _ _ | mset _ => cases v' <;> simp [VK] at h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -511,7 +511,7 @@ theorem vk_adt {K : Id → Option Id} {C : Codes} {k : LK} {c : Id} {tps : List 
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | set _ | map _ _ | mset _ => cases v' <;> simp [VK] at h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -549,7 +549,7 @@ theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List V
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -578,7 +578,7 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp

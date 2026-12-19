@@ -647,7 +647,7 @@ end
 
 theorem noFnLK_of_plain : ∀ {k : LK}, k.plain = true → noFnLK k = true
   | .int, _ | .prim, _ | .any, _ | .data _, _ | .code _, _ | .bool, _
-  | .bv _ _, _ | .real, _ => rfl
+  | .bv _ _, _ | .real, _ | .str, _ => rfl
 
 mutual
 theorem noFnLK_of_FK : ∀ {k : LK}, FK k = true → noFnLK k = true
@@ -655,7 +655,7 @@ theorem noFnLK_of_FK : ∀ {k : LK}, FK k = true → noFnLK k = true
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .wrap _, _ | .code _, _ | .data _, _
   | .set _, _ | .map _ _, _ => by simp [noFnLK]
   | .tuple ks, h => by simpa [FK, noFnLK] using noFnLKs_of_FKs h
-  | .any, h | .mset _, h | .fn _ _, h => by simp [FK] at h
+  | .any, h | .mset _, h | .fn _ _, h | .str, h => by simp [FK] at h
 
 theorem noFnLKs_of_FKs : ∀ {ks : List LK}, FKs ks = true → noFnLKs ks = true
   | [], _ => rfl
@@ -825,6 +825,7 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .bool, _, _, _, _, hvk, hev => vr_ev hvk hev
   | .bv _ _, _, _, _, _, hvk, hev => vr_ev hvk hev
   | .real, _, _, _, _, hvk, hev => vr_ev hvk hev
+  | .str, _, _, _, _, hvk, hev => vr_ev hvk hev
   | .wrap c, _, _, w', _, ⟨i, tps, rfl, rfl⟩, hev => by
     rw [EV, eqv_iff] at hev
     obtain ⟨ws', rfl, hevs⟩ := hev

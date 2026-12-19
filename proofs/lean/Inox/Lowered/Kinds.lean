@@ -646,12 +646,14 @@ inductive LK where
   | fp (e s : Int)
   /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
   | rm
+  /-- strings, of characters of codes below `196608`, lowered to themselves -/
+  | str
 
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
   | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
-  | .real, .real => true
+  | .real, .real | .str, .str => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
@@ -674,7 +676,7 @@ theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
   | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
-  | .rm, b, h => by
+  | .rm, b, h | .str, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -737,6 +739,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
   | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
   | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
+  | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : Has T Cd .str (.StringV xs)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
@@ -761,6 +764,7 @@ def Sub : LK → LK → Bool
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .real, .real | .real, .prim | .real, .any => true
+  | .str, .str | .str, .prim | .str, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
@@ -1172,6 +1176,7 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .str, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
     (CT : DCodes := DCodes.all) : Prop :=
@@ -1433,7 +1438,7 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     cases v <;> cases v' <;> first | exact h | exact (h : False).elim
   | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
-  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h => h
+  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h | .str, _, _, h => h
 /-- `vk_all` of each value. -/
 theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
@@ -2337,6 +2342,7 @@ def lkEqB : LK → LK → Bool
   | .sbv w, .sbv w' => w == w'
   | .fp e s, .fp e' s' => e == e' && s == s'
   | .rm, .rm => true
+  | .str, .str => true
   | .wrap c, .wrap c' => c == c'
   | .code g, .code g' => g == g'
   | .fn g n, .fn g' n' => g == g' && n == n'
@@ -2368,6 +2374,7 @@ theorem lkEqB_eq : ∀ {a b : LK}, lkEqB a b = true → a = b
   | .fp e s, .fp e' s', h => by
     simp only [lkEqB, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
   | .rm, .rm, _ => rfl
+  | .str, .str, _ => rfl
   | .wrap c, .wrap c', h => by
     simp only [lkEqB, beq_iff_eq] at h; rw [h]
   | .code g, .code g', h => by
@@ -2460,6 +2467,14 @@ theorem lkEqB_eq : ∀ {a b : LK}, lkEqB a b = true → a = b
   | .map _ _, .real, h | .map _ _, .char, h | .map _ _, .unit, h | .map _ _, .sbv _, h | .map _ _, .fp _ _, h
   | .map _ _, .rm, h | .map _ _, .wrap _, h | .map _ _, .code _, h | .map _ _, .fn _ _, h | .map _ _, .data _, h
   | .map _ _, .tuple _, h | .map _ _, .set _, h | .map _ _, .mset _, h => by simp [lkEqB] at h
+  | .str, .int, h | .str, .prim, h | .str, .any, h | .str, .bool, h | .str, .bv _ _, h
+  | .str, .real, h | .str, .char, h | .str, .unit, h | .str, .sbv _, h | .str, .fp _ _, h
+  | .str, .rm, h | .str, .wrap _, h | .str, .code _, h | .str, .fn _ _, h | .str, .data _, h
+  | .str, .tuple _, h | .str, .set _, h | .str, .mset _, h | .str, .map _ _, h | .int, .str, h
+  | .prim, .str, h | .any, .str, h | .bool, .str, h | .bv _ _, .str, h | .real, .str, h
+  | .char, .str, h | .unit, .str, h | .sbv _, .str, h | .fp _ _, .str, h | .rm, .str, h
+  | .wrap _, .str, h | .code _, .str, h | .fn _ _, .str, h | .data _, .str, h | .tuple _, .str, h
+  | .set _, .str, h | .mset _, .str, h | .map _ _, .str, h => by simp [lkEqB] at h
 
 theorem lksEqB_eq : ∀ {ks ks' : List LK}, lkEqB.lksEqB ks ks' = true → ks = ks'
   | [], [], _ => rfl
