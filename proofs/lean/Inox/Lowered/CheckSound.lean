@@ -604,9 +604,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · exact .weaken (.implies (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · rw [isTrueLit_eq ht]
           exact .weaken (.implTrue (ih _ _ _ _ hb)) hs
-      · simp only [Bool.and_eq_true] at h
-        obtain ⟨hs, ha⟩ := h
-        exact .weaken (iha _ _ _ ha).1 hs
+      · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+        obtain ⟨hs, ha | ha⟩ := h
+        · exact .weaken (iha _ _ _ ha).1 hs
+        · split at ha
+          · simp only [Bool.and_eq_true] at ha
+            obtain ⟨⟨h1, h2⟩, h3⟩ := ha
+            exact .weaken (.andGuard (ih _ _ _ _ h1) (ih _ _ _ _ h2) (ih _ _ _ _ h3)) hs
+          · cases ha
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (iha _ _ _ ha).2 hs

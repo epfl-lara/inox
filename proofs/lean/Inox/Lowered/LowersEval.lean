@@ -3935,6 +3935,51 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp [feval_boolA, e1 f (by omega)]
     · cases hv
     · cases hv
+  | andGuard _ _ _ iha ihc ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihc := ihc.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    rw [feval_andA] at hv
+    split at hv
+    · next b0 hb0 =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb0)
+      rw [vr_bool r1] at e1
+      cases b0 with
+      | true =>
+        obtain ⟨_, _, rc, Nc, Uc, ec⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb0)
+        rw [vr_bool rc] at ec
+        simp only [dite_true] at hv
+        rw [feval_andA] at hv
+        split at hv
+        · next b1 hb1 =>
+          obtain ⟨_, _, r2, N2, U2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb1)
+          rw [vr_bool r2] at e2
+          have hv' : v = .BoolV b1 := by
+            cases b1 <;> simp at hv <;> first | (rw [feval_andA] at hv; cases hv; rfl) | (cases hv; rfl)
+          subst hv'
+          refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 (max Nc N2))),
+            fun hu => by have := Ue1 hu; have := Uc hu; have := U2 hu; omega, fun f hf => ?_⟩
+          simp only [fevalA]
+          rw [feval_andA]
+          simp only [feval_boolA, e1 f (by omega), dite_true]
+          rw [feval_andA]
+          simp only [feval_boolA, fevalA, ec f (by omega), e2 f (by omega)]
+          cases b1 <;> simp [feval_andA]
+        · cases hv
+        · cases hv
+      | false =>
+        simp at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
+            hf => ?_⟩
+        simp only [fevalA]
+        rw [feval_andA]
+        simp [feval_boolA, e1 f (by omega)]
+    · cases hv
+    · cases hv
   | orNil =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv

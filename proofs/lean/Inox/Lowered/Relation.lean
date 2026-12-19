@@ -681,7 +681,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Implies a b, .Implies a' b' =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any ||
       Sub .prim k && isTrueLit a' && lowersCheck S n Γ (.Implies a b) b' .any
-    | .And es, .And es' => Sub .prim k && lowersAll S n Γ es es'
+    | .And es, .And es' => Sub .prim k && (lowersAll S n Γ es es' ||
+      match es, es' with
+      | [a, b], [a', .IfExpr c' b' (.BooleanLiteral false)] =>
+        lowersCheck S n Γ a a' .any && lowersCheck S n Γ a c' .any && lowersCheck S n Γ b b' .any
+      | _, _ => false)
     | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es'
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' k &&
@@ -1285,6 +1289,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | andCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : Lowers S Γ a a' .any) (hr : Lowers S Γ (.And es) (.And es') .prim) :
       Lowers S Γ (.And (a :: es)) (.And (a' :: es')) .prim
+  /-- The second of two conjuncts, lowered under the condition that the first holds, as where
+  Logos guards a call by its path. -/
+  | andGuard {Γ : Id → Option (Expr × LK)} {a a' c' b b' : Expr}
+      (ha : Lowers S Γ a a' .any) (hc : Lowers S Γ a c' .any) (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.And [a, b]) (.And [a', .IfExpr c' b' (.BooleanLiteral false)]) .prim
   | orNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Or []) (.Or []) .prim
   | orCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : Lowers S Γ a a' .any) (hr : Lowers S Γ (.Or es) (.Or es') .prim) :
