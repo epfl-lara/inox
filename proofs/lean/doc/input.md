@@ -119,8 +119,16 @@ encoded program.
   such sets in others, and the operations of maps from these to these, which
   the encoders keep.
 - The merges of maps, which the encoder of merges makes calls of its function.
-- The divisions of reals and of bitvectors and the casts of bitvectors between
-  signed and unsigned, which the encoders keep too.
+- The operators on primitive values, which the encoders keep: the literals of
+  characters, of the unit, of floating-point numbers and of rounding modes,
+  the arithmetic and the comparisons of reals and bit-vectors, the bitwise
+  operations, shifts and casts of bit-vectors and their conversions from and
+  to integers, and all the operations, comparisons and tests of floating-point
+  numbers. `PrimOp.lean` lists them (`PrimOp`) and proves that each is a
+  function of the values of its operands alone (`primOp_cong`), of the kind
+  of its result (`primOp_has`), so that one rule of `Encodes` covers them all.
+  The divisions of reals and of bitvectors and the casts of bitvectors between
+  signed and unsigned have rules of their own.
 - Tuples, and the constructors, selectors and testers of the sorts of the
   program, at any type arguments for sorts with type parameters, whose fields
   have the kinds of these.

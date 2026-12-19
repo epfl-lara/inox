@@ -732,13 +732,17 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .UMinus a, .UMinus a', .int, u => encodesCheck N S Te g Γ a a' .int u
   | Γ, .LessThan a b, .LessThan a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .GreaterThan a b, .GreaterThan a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .LessEquals a b, .LessEquals a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .GreaterEquals a b, .GreaterEquals a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .Equals a b, .Equals a' b', .bool, u =>
     (!S.extEq || foKind (foSorts S).contains (g Γ a) && foSig S (foSorts S)) &&
       nbSig S (nbSorts S) && (!u || nbKind (nbSorts S).contains (g Γ a)) &&
@@ -868,6 +872,66 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       encodesCheck N S Te g Γ c c' .int u
   | Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
+  | _, .CharLiteral c, .CharLiteral c', .prim, _ => c == c'
+  | _, .UnitLiteral, .UnitLiteral, .prim, _ => true
+  | _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim, _ => e == e' && sg == sg' && b == b'
+  | _, .RoundNearestTiesToEven, .RoundNearestTiesToEven, .prim, _ => true
+  | _, .RoundNearestTiesToAway, .RoundNearestTiesToAway, .prim, _ => true
+  | _, .RoundTowardPositive, .RoundTowardPositive, .prim, _ => true
+  | _, .RoundTowardNegative, .RoundTowardNegative, .prim, _ => true
+  | _, .RoundTowardZero, .RoundTowardZero, .prim, _ => true
+  | Γ, .Plus a b, .Plus a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Minus a b, .Minus a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Times a b, .Times a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Remainder a b, .Remainder a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Modulo a b, .Modulo a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .UMinus a, .UMinus a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVNot a, .BVNot a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVAnd a b, .BVAnd a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVOr a b, .BVOr a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVXor a b, .BVXor a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVShiftLeft a b, .BVShiftLeft a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVAShiftRight a b, .BVAShiftRight a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVLShiftRight a b, .BVLShiftRight a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVNarrowingCast a w, .BVNarrowingCast a' w', .prim, u => w == w' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVWideningCast a w, .BVWideningCast a' w', .prim, u => w == w' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVToInt a, .BVToInt a', .int, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .IntToBV w sg a, .IntToBV w' sg' a', .prim, u => w == w' && sg == sg' && encodesCheck N S Te g Γ a a' .int u
+  | Γ, .FPEquals a b, .FPEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPAdd m a b, .FPAdd m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPSub m a b, .FPSub m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPMul m a b, .FPMul m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPDiv m a b, .FPDiv m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPFMA m a b c, .FPFMA m' a' b' c', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u && encodesCheck N S Te g Γ c c' .prim u
+  | Γ, .FPUMinus a, .FPUMinus a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPAbs a, .FPAbs a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPMax a b, .FPMax a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPMin a b, .FPMin a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPRound m a, .FPRound m' a', .prim, u => encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .Sqrt m a, .Sqrt m' a', .prim, u => encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPCast e sg m a, .FPCast e' sg' m' a', .prim, u =>
+    e == e' && sg == sg' && encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPFromBinary e sg a, .FPFromBinary e' sg' a', .prim, u =>
+    e == e' && sg == sg' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPToBV w sg m a, .FPToBV w' sg' m' a', .prim, u =>
+    w == w' && sg == sg' && encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPToReal a, .FPToReal a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPLessThan a b, .FPLessThan a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPGreaterThan a b, .FPGreaterThan a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPLessEquals a b, .FPLessEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPGreaterEquals a b, .FPGreaterEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPIsZero a, .FPIsZero a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsInfinite a, .FPIsInfinite a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNaN a, .FPIsNaN a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNegative a, .FPIsNegative a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsPositive a, .FPIsPositive a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNormal a, .FPIsNormal a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsSubnormal a, .FPIsSubnormal a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
   | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => sameTy t Te && sameTy t' Te && setKind k
   | Γ, .SetAdd a e, .SetAdd a' e', .set k, u =>
     encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
@@ -959,18 +1023,26 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .imod (iha h.1) (ihb h.2)
   · next iha => exact .uminus (iha h)
-  · next iha ihb =>
-    simp only [Bool.and_eq_true] at h
-    exact .lt (iha h.1) (ihb h.2)
-  · next iha ihb =>
-    simp only [Bool.and_eq_true] at h
-    exact .gt (iha h.1) (ihb h.2)
-  · next iha ihb =>
-    simp only [Bool.and_eq_true] at h
-    exact .le (iha h.1) (ihb h.2)
-  · next iha ihb =>
-    simp only [Bool.and_eq_true] at h
-    exact .ge (iha h.1) (ihb h.2)
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .lt (iha h.1) (ihb h.2)
+    · exact .primOp (.lt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .gt (iha h.1) (ihb h.2)
+    · exact .primOp (.gt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .le (iha h.1) (ihb h.2)
+    · exact .primOp (.le _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .ge (iha h.1) (ihb h.2)
+    · exact .primOp (.ge _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     obtain ⟨⟨⟨⟨h0, hn⟩, hu⟩, h1⟩, h2⟩ := h
@@ -1179,6 +1251,135 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .substr (iha h.1.1) (ihb h.1.2) (ihc h.2)
   · next iha => exact .toUnsigned (iha h)
+  · simp only [beq_iff_eq] at h
+    subst h
+    exact .primOp (.char _) .tupleNil rfl
+  · exact .primOp .unit .tupleNil rfl
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+    exact .primOp (.fpLit _ _ _) .tupleNil rfl
+  · exact .primOp .rne .tupleNil rfl
+  · exact .primOp .rna .tupleNil rfl
+  · exact .primOp .rtp .tupleNil rfl
+  · exact .primOp .rtn .tupleNil rfl
+  · exact .primOp .rtz .tupleNil rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.plus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.minus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.times _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.rem _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.mod _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.uminus _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.bvNot _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvAnd _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvOr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvXor _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvShl _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvAShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvLShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    exact .primOp (.narrow _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    exact .primOp (.widen _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.bvToInt _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    exact .primOp (.intToBV _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpEq _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpAdd _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpSub _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMul _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpDiv _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb ihc =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpFMA _ _ _ _ _ _ _ _) (.tupleCons (ihm h.1.1.1)
+      (.tupleCons (iha h.1.1.2) (.tupleCons (ihb h.1.2) (.tupleCons (ihc h.2) .tupleNil)))) rfl
+  · next iha => exact .primOp (.fpNeg _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpAbs _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMax _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMin _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpRound _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.sqrt _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
+    exact .primOp (.fpCast _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    exact .primOp (.fpFromBinary _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
+    exact .primOp (.fpToBV _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpToReal _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpLt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpGt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpLe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpGe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpIsZero _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsInfinite _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNaN _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNegative _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsPositive _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNormal _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsSubnormal _ _) (.tupleCons (iha h) .tupleNil) rfl
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
     cases sameTy_eq h1
@@ -1428,6 +1629,8 @@ partial def tyKind : Ty → Kind
   | .FunctionType ts t => .fn (ts.map tyKind) (tyKind t)
   | .SetType t => .set (tyKind t)
   | .MapType k v => .map (tyKind k) (tyKind v)
+  | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
+  | .RoundingModeType => .prim
   | _ => .elem
 
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
@@ -1984,13 +2187,23 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .IsConstructor _ _ | .ElementOfSet _ _ | .SubsetOf _ _ | .FPEquals _ _ | .FPLessThan _ _
+  | .FPGreaterThan _ _ | .FPLessEquals _ _ | .FPGreaterEquals _ _ | .FPIsZero _ | .FPIsInfinite _
+  | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _ | .FPIsNormal _ | .FPIsSubnormal _ => .bool
   | .Forall _ _ | .PropNot _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropEquals _ _ => .prop
   | .FiniteSet _ t => .set (tyKind t)
   | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
-  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim
-  | .StringLength _ => .int
-  | .Division a _ => kindOf S Γ a
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ | .CharLiteral _ | .UnitLiteral
+  | .FPLiteral _ _ _ | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero | .BVNot _ | .BVAnd _ _ | .BVOr _ _ | .BVXor _ _
+  | .BVShiftLeft _ _ | .BVAShiftRight _ _ | .BVLShiftRight _ _ | .BVNarrowingCast _ _
+  | .BVWideningCast _ _ | .IntToBV _ _ _ | .FPAdd _ _ _ | .FPSub _ _ _ | .FPMul _ _ _
+  | .FPDiv _ _ _ | .FPFMA _ _ _ _ | .FPUMinus _ | .FPAbs _ | .FPMax _ _ | .FPMin _ _
+  | .FPRound _ _ | .Sqrt _ _ | .FPCast _ _ _ _ | .FPFromBinary _ _ _ | .FPToBV _ _ _ _
+  | .FPToReal _ => .prim
+  | .StringLength _ | .BVToInt _ => .int
+  | .Division a _ | .Plus a _ | .Minus a _ | .Times a _ | .Remainder a _ | .Modulo a _
+  | .UMinus a => kindOf S Γ a
   | .FiniteMap _ _ kt vt => .map (tyKind kt) (tyKind vt)
   | .MapApply m _ => match kindOf S Γ m with | .map _ v => v | _ => .int
   | .MapUpdated m _ _ => kindOf S Γ m

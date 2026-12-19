@@ -4,6 +4,7 @@ import Inox.Typing
 import Inox.FSound
 import Inox.FLocal
 import Inox.CallPred
+import Inox.PrimOp
 
 /-!
 # What the encoder of bags makes of a program
@@ -135,6 +136,12 @@ same in both programs. -/
 def setKind : Kind → Bool
   | .elem | .int | .bool | .prim | .other _ => true
   | _ => false
+
+/-- The kind of the values of a kind of the operators on primitive values. -/
+def primKind : Inox.Prim.PrimK → Kind
+  | .int => .int
+  | .bool => .bool
+  | .prim => .prim
 
 /-- The signature of a program: the sort of each constructor with the names and the kinds of
 its fields, and the type parameters of each function, the type of elements in its body, the
@@ -503,6 +510,12 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | toUnsigned {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
       (ha : Encodes N S Te Γ a a' .prim u) :
       Encodes N S Te Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') .prim u
+  /-- The operators on primitive values, which the encoders keep: their operands are encoded at
+  their kinds. -/
+  | primOp {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {es es' : List Expr}
+      {ks : List Inox.Prim.PrimK} {k : Inox.Prim.PrimK} (hp : Inox.Prim.PrimOp e e' es es' ks k)
+      (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple (ks.map primKind)) u)
+      {kk : Kind} (hk : kk = primKind k) : Encodes N S Te Γ e e' kk u
   | mapEmpty {Γ : Id → Option Kind} {u : Bool} {kk kv : Kind} {d d' : Expr} {kt vt : Ty}
       (hk : setKind kk = true) (hv : setKind kv = true) (hkt : ClosedTy Te kt)
       (hvt : ClosedTy Te vt) (hd : Encodes N S Te Γ d d' kv u) :
@@ -2123,6 +2136,31 @@ theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
     · exact absurd hka hf
 
 open Classical in
+/-- Values that relate at the kinds of the operators on primitive values are equal. -/
+theorem rel_primKind {k : Inox.Prim.PrimK} {v v' : Value}
+    (h : Rel O P N K E T0 Ko S (primKind k) v v') : v' = v := by
+  cases k <;> simp only [primKind] at h <;> cases h <;> rfl
+
+theorem rel_primKinds : ∀ {ks : List Inox.Prim.PrimK} {vs vs' : List Value},
+    Rel O P N K E T0 Ko S (.tuple (ks.map primKind)) (.TupleV vs) (.TupleV vs') → vs' = vs
+  | [], _, _, h => by cases h; rfl
+  | _ :: _, _, _, h => by
+    cases h with
+    | tupleCons h hr => rw [rel_primKind h, rel_primKinds hr]
+
+/-- A value of a kind of the operators on primitive values relates to itself. -/
+theorem rel_of_has {k : Inox.Prim.PrimK} {v : Value} (h : k.Has v) :
+    Rel O P N K E T0 Ko S (primKind k) v v := by
+  cases k with
+  | int => obtain ⟨n, rfl⟩ := h; exact .int n
+  | bool => obtain ⟨b, rfl⟩ := h; exact .bool b
+  | prim => exact .prim v (by cases v <;> simp_all [Inox.Prim.PrimK.Has, IsPrim])
+
+theorem primOp_propForm {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.PrimK}
+    {k : Inox.Prim.PrimK} (hp : Inox.Prim.PrimOp e e' es es' ks k) :
+    Inox.FMono.propForm e = false := by
+  cases hp <;> rfl
+
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded
 proposition holds when the proposition does, and fails when it does. The quantifiers of the
@@ -3549,6 +3587,19 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       · cases hv
     · cases hv
     · cases hv
+  | primOp hp _ hk iha =>
+    subst hk
+    refine ⟨?_, fun h => by simp [primOp_propForm hp] at h⟩
+    replace iha := iha.1
+    intro env env' hT hΓ fuel hfn v hv
+    obtain ⟨ws, hws⟩ := Inox.Prim.primOp_args hp hv
+    obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn (.TupleV ws)
+      (by simp only [fevalA, hws])
+    obtain ⟨_, ws', h1, rfl⟩ := rel_tuple_inv hR1 rfl
+    cases h1
+    cases rel_primKinds hR1
+    exact ⟨_, n1, fun hu => by bnd hu, rel_of_has (Inox.Prim.primOp_has hp hv), fun f hf =>
+      Inox.Prim.primOp_cong hp hws (eval_tuple_inv (e1 f hf)) hv⟩
   | mapEmpty hk hv hkt hvt _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
@@ -4035,6 +4086,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
+    | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
       have r1 : O.resolve tys Te = T0 := by
         have := hT.1
