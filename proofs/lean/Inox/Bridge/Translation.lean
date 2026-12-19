@@ -251,12 +251,11 @@ def simpleNames (D : List Data) : List Id :=
       d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2).map Data.name) (D.map Data.name)
 
 /-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
-Boolean, a bit vector, a string, or a datatype or a tuple of `simpleTy` whose fields, as those of
-the datatypes they mention, are of `simpleTyN ns` for names `ns` closed under the fields of their
-datatypes (`simpleDataN`). The other datatypes of `D` may have fields of any type. -/
+Boolean, a bit vector, a string, or a type of `simpleTyN ns` (a datatype, or a tuple of these
+types) for names `ns` closed under the fields of their datatypes (`simpleDataN`). The other datatypes of `D` may have fields of any type. -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
-    (simpleTy T = true ∧ ∃ ns, simpleTyN ns T = true ∧ simpleDataN ns D = true)
+    (∃ ns, simpleTyN ns T = true ∧ simpleDataN ns D = true)
 
 /-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
 refinements of the fields of a program's constructors don't change it: `T` is built from the
@@ -282,12 +281,12 @@ theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := b
 /-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
 theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
     QPrimTy T := by
-  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨ns, hs, -⟩
   · exact .inl rfl
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
   · exact .inr (.inr (.inr rfl))
-  · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
+  · cases T <;> simp_all [simpleTyN, dataFree, QPrimTy]
 
 /-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
 types, nested to any depth. -/

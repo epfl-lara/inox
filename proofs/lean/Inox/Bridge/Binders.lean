@@ -1154,7 +1154,7 @@ bridge. -/
 theorem hasV_of_has_type_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact hasV_bv_of_has_type hO hT h
@@ -1165,7 +1165,7 @@ theorem hasV_of_has_type_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD 
 theorem has_type_of_hasV_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
     (h : HasV D u T) (env : Env) : O.has_type P env u T = true := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · exact has_type_bv_of_hasV hO h
@@ -1176,7 +1176,7 @@ theorem has_type_of_hasV_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD 
 theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
     {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) (u : Value) :
     O.WF (.has_type P env u T) := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · wf_leaf
   · wf_leaf
   · wf_leaf
@@ -1188,7 +1188,7 @@ are of such types and may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
     (hPD : ProgData D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
     (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact hasV_bv_of_has_type hO hT h
@@ -1198,7 +1198,7 @@ theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
 /-- A value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of the type. -/
 theorem value_of_typeof_base (hD : DataOk D) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T)
     {w : SmtValue} (h : __smtx_typeof_value w = trT D T) : ∃ u, trV D u = w ∧ HasV D u T := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · obtain ⟨i, rfl⟩ := int_of_typeof h
     exact ⟨.IntV i, rfl, trivial⟩
   · obtain ⟨b, rfl⟩ := bool_of_typeof h
@@ -1331,7 +1331,7 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Pro
 theorem hasV_of_has_type_w_baseC (hO : O.Sound) (hTW : O.TypingWF PW) {D : List Data}
     (hD : DataOk D) {P : Program} (hPD : ProgData D P) {env : Env} {T : Ty} (hT : FragTy D T)
     (hb : QBaseTy D T) {u : Value} (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨-, ns, hsd⟩
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact hasV_bv_of_has_type hO hT h

@@ -721,20 +721,21 @@ private theorem hasEs_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunDat
 end
 
 mutual
-private theorem noFunTy_of_simple : ∀ (T : Ty), Inox.Bridge.simpleTy T = true → noFunTy T = true
+private theorem noFunTy_of_simple {ns : List Id} :
+    ∀ (T : Ty), Inox.Bridge.simpleTyN ns T = true → noFunTy T = true
   | T, h => by
     cases T with
     | TupleType Ts =>
-      simp only [Inox.Bridge.simpleTy] at h
+      simp only [Inox.Bridge.simpleTyN] at h
       simp only [noFunTy]
       exact noFunTyList_of_simple Ts h
-    | _ => simp_all [Inox.Bridge.simpleTy, noFunTy, noFunTyList]
+    | _ => simp_all [Inox.Bridge.simpleTyN, noFunTy, noFunTyList]
 
-private theorem noFunTyList_of_simple :
-    ∀ (Ts : List Ty), Inox.Bridge.simpleTyL Ts = true → noFunTyList Ts = true
+private theorem noFunTyList_of_simple {ns : List Id} :
+    ∀ (Ts : List Ty), Inox.Bridge.simpleTyNL ns Ts = true → noFunTyList Ts = true
   | [], _ => by simp [noFunTyList]
   | T :: Ts, h => by
-    simp only [Inox.Bridge.simpleTyL, Bool.and_eq_true] at h
+    simp only [Inox.Bridge.simpleTyNL, Bool.and_eq_true] at h
     simp only [noFunTyList, Bool.and_eq_true]
     exact ⟨noFunTy_of_simple T h.1, noFunTyList_of_simple Ts h.2⟩
 end
@@ -744,7 +745,7 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     (hB : QBinder D S x T) : noFunTy T = true := by
   have base : ∀ {U}, QBaseTy D U → noFunTy U = true := by
     intro U hb
-    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨_, hs, -⟩
     · rfl
     · rfl
     · rfl

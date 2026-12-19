@@ -285,7 +285,7 @@ variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 theorem eqTy_base {A : Ty} (hE : SetEl D A) (hb : QBaseTy D A) : EqTy D A := by
   rcases hE with h | h
   · exact h
-  · cases A <;> simp_all [IsFn, QBaseTy, simpleTy]
+  · cases A <;> simp_all [IsFn, QBaseTy, simpleTyN]
 
 theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
   cases hq with
@@ -304,19 +304,19 @@ theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
 theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : NodupV D u := by
   cases u
   case SetV B xs =>
-    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨ns, hs, -⟩
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
-    · cases T <;> simp_all [HasV, simpleTy]
+    · cases T <;> simp_all [HasV, simpleTyN]
   case MapV A B es d =>
-    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨ns, hs, -⟩
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
-    · cases T <;> simp_all [HasV, simpleTy]
+    · cases T <;> simp_all [HasV, simpleTyN]
   all_goals simp [NodupV]
 
 /-- The typing of values of a type of `QPrimTy` is well-founded, whatever the program. -/
