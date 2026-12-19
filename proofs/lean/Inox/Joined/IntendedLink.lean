@@ -3178,7 +3178,7 @@ private theorem dispG_congr_el' {O : Inox.Semantics.Oracle} {Ps : Inox.Semantics
       Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs = Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs'
   | [], [], .nil => rfl
   | x :: _, _ :: _, .cons hx hr => by
-    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩
+    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, -⟩
     · cases x with
       | IntV j =>
         simp only [Inox.Lowered.dispG]
@@ -3190,6 +3190,7 @@ private theorem dispG_congr_el' {O : Inox.Semantics.Oracle} {Ps : Inox.Semantics
         · rintro ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, h6, h7, h8⟩
           exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, vks_sameEl hk h6 (sameEls_symm hr), h7, h8⟩
       | _ => simp [Inox.Lowered.dispG]
+    · simp [Inox.Lowered.dispG]
     · simp [Inox.Lowered.dispG]
 
 private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}

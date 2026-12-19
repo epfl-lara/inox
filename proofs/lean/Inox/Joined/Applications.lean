@@ -801,10 +801,62 @@ theorem trVs_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 end
 
-/-- Arguments that the graphs of function variables can't tell apart: the same value, or sets of
-the same elements, which the kind `.mset` of their parameter reads by their members. -/
+/-- Arguments that the graphs of function variables can't tell apart: the same value, sets of
+the same elements, which the kind `.mset` of their parameter reads by their members, or maps of
+the same default that look up the same values. -/
 def SameEl (v v' : Value) : Prop :=
-  v = v' ∨ ∃ A xs A' ys, v = .SetV A xs ∧ v' = .SetV A' ys ∧ ∀ y, y ∈ xs ↔ y ∈ ys
+  v = v' ∨ (∃ A xs A' ys, v = .SetV A xs ∧ v' = .SetV A' ys ∧ ∀ y, y ∈ xs ↔ y ∈ ys) ∨
+    ∃ A B xs d A' B' ys, v = .MapV A B xs d ∧ v' = .MapV A' B' ys d ∧
+      ∀ k, lookupC xs k d = lookupC ys k d
+
+/-- `getE` at keys of `plainQField` is the lookup of the first entry of the key. -/
+theorem getE_plain {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true)
+    {A : Ty} (hq : plainQField S A = true) {d k : Value} (hk : HasV D k A) :
+    ∀ xs : List MapEntry, (∀ e ∈ xs, HasV D (entKey e) A) → getE D d k xs = lookupC xs k d
+  | [], _ => rfl
+  | .MapEntry a b :: xs, h => by
+    have ha : HasV D a A := h _ List.mem_cons_self
+    simp only [getE, lookupC, entKey, entVal]
+    by_cases hab : a = k
+    · subst hab; simp
+    · have hne : trV D a ≠ trV D k := fun e => hab (trV_inj_plain hD hS a k A hq ha hk e)
+      simp only [hne, hab, if_false]
+      exact getE_plain hD hS hq hk xs fun e he => h e (List.mem_cons_of_mem _ he)
+
+theorem lookupC_not_key {κ δ : Value} : ∀ {es : List MapEntry}, (∀ e ∈ es, entKey e ≠ κ) →
+    lookupC es κ δ = δ
+  | [], _ => rfl
+  | .MapEntry k v :: es, h => by
+    have hk : k ≠ κ := h _ List.mem_cons_self
+    simp only [lookupC, hk, if_false]
+    exact lookupC_not_key fun e he => h e (List.mem_cons_of_mem _ he)
+
+/-- Maps of keys and values of `plainQField` that are the same SMT value have the same default and
+look up the same values. -/
+theorem trV_map_members {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) {A B : Ty} (hqA : plainQField S A = true)
+    (hqB : plainQField S B = true) {v v' : Value}
+    (h1 : HasV D v (.MapType A B)) (h2 : HasV D v' (.MapType A B)) (h : trV D v = trV D v') :
+    SameEl v v' := by
+  obtain ⟨A1, B1, xs, d, rfl, hA1, -, hA, -, hk, hd, hxs⟩ := hasV_map h1
+  obtain ⟨A2, B2, ys, e, rfl, hA2, -, -, -, -, he, hys⟩ := hasV_map h2
+  rw [trV_map_retag (B := B) xs d hA1 hA, trV_map_retag (B := B) ys e hA2 hA] at h
+  obtain ⟨hde, hl⟩ := (trV_map_eq hD hA hk hd he hxs hys).mp h
+  obtain rfl : d = e := trV_inj_plain hD hS d e B hqB hd he hde
+  refine .inr (.inr ⟨_, _, _, _, _, _, _, rfl, rfl, fun k => ?_⟩)
+  by_cases hm : ∃ e0 ∈ xs ++ ys, entKey e0 = k
+  · obtain ⟨e0, he0, rfl⟩ := hm
+    have hke : HasV D (entKey e0) A := by
+      rcases List.mem_append.mp he0 with h0 | h0
+      · exact (hxs e0 h0).1
+      · exact (hys e0 h0).1
+    rw [← getE_plain hD hS hqA hke xs fun e he => (hxs e he).1,
+      ← getE_plain hD hS hqA hke ys fun e he => (hys e he).1]
+    exact trV_inj_plain hD hS _ _ B hqB (getE_props hd hxs A1 B1).1 (getE_props hd hys A2 B2).1
+      (hl e0 he0)
+  · push_neg at hm
+    rw [lookupC_not_key fun e he => hm e (List.mem_append_left _ he),
+      lookupC_not_key fun e he => hm e (List.mem_append_right _ he)]
 
 /-- Sets of elements of `plainQField` that are the same SMT value have the same elements. -/
 theorem trV_set_members {D : List Data} (hD : DataOk D) {S : List Id}
@@ -820,7 +872,7 @@ theorem trV_set_members {D : List Data} (hD : DataOk D) {S : List Id}
   have hx' := hasVall_iff.mp hx
   have hy' := hasVall_iff.mp hy
   have hm := (trV_set_eq hD hA hx' hy').mp h
-  refine .inr ⟨_, _, _, _, rfl, rfl, fun y => ⟨fun hyx => ?_, fun hyy => ?_⟩⟩
+  refine .inr (.inl ⟨_, _, _, _, rfl, rfl, fun y => ⟨fun hyx => ?_, fun hyy => ?_⟩⟩)
   · obtain ⟨z, hz, hzy⟩ := List.mem_map.mp ((hm (trV D y)).mp (List.mem_map_of_mem hyx))
     rw [trV_inj_plain hD hS z y E hq (hy' z hz) (hx' y hyx) hzy] at hz
     exact hz
@@ -846,6 +898,9 @@ theorem trVs_sameEl {D : List Data} (hD : DataOk D) {S : List Id}
     · exact .inl (trV_inj_plain hD hS v v' T hq h1.1 h2.1 h.1)
     · cases T with
       | SetType E => exact trV_set_members hD hS hq h1.1 h2.1 h.1
+      | MapType A B =>
+        simp only [Bool.and_eq_true] at hq
+        exact trV_map_members hD hS hq.1 hq.2 h1.1 h2.1 h.1
       | _ => simp at hq
   | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by simp at h
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
@@ -860,11 +915,30 @@ theorem vr_not_set {K : Id → Option Id} {C : Codes} {x : Value} {A : Ty} {xs :
   cases h with
   | prim hp => simp [IsPrim] at hp
 
+theorem vr_not_map {K : Id → Option Id} {C : Codes} {x : Value} {A B : Ty} {xs : List MapEntry}
+    {d : Value} (h : VR K C x (.MapV A B xs d)) : False := by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+
 /-- A kind of an argument relates a value to sets of the same elements alike. -/
 theorem vk_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} {k : LK} (hk : ArgKind k)
     {x v v' : Value} (h : VK K C k x v CT) (hs : SameEl v v') : VK K C k x v' CT := by
-  rcases hs with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩
+  rcases hs with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, -⟩
   · exact h
+  rotate_left
+  · cases k with
+    | set _ | map _ _ | mmap _ _ => exact absurd hk id
+    | mset e => cases x <;> simp [VK] at h
+    | int | prim | any | bool | bv _ _ | real | str =>
+      exact absurd h (fun h => vr_not_map (by simpa [VK] using h))
+    | data s | code g =>
+      simp only [VK] at h
+      cases hp : CT.plain <;> simp only [hp, cond_true, cond_false] at h <;>
+        first | exact (vr_not_map h.1).elim | exact (vr_not_map h).elim
+    | wrap c => obtain ⟨_, _, _, h⟩ := h; cases h
+    | tuple _ => cases x <;> simp [VK] at h
+    | char | unit | sbv _ | fp _ _ | rm => simp [VK] at h
+    | fn g n => obtain ⟨_, _, _, h, -⟩ := h; simp [mkClo] at h
   cases k with
   | set _ | map _ _ | mmap _ _ => exact absurd hk id
   | mset e =>
@@ -897,9 +971,10 @@ theorem vks_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} :
   | [], [], _ :: _, _, _, h, _ | _ :: _, _ :: _, [], _, _, h, _ => by simp [VKs] at h
 
 theorem SameEl.symm {v v' : Value} (h : SameEl v v') : SameEl v' v := by
-  rcases h with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩
+  rcases h with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, hm⟩
   · exact .inl rfl
-  · exact .inr ⟨_, _, _, _, rfl, rfl, fun y => (hm y).symm⟩
+  · exact .inr (.inl ⟨_, _, _, _, rfl, rfl, fun y => (hm y).symm⟩)
+  · exact .inr (.inr ⟨_, _, _, _, _, _, _, rfl, rfl, fun k => (hm k).symm⟩)
 
 theorem sameEls_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameEl vs vs' →
     List.Forall₂ SameEl vs' vs
@@ -2254,10 +2329,11 @@ theorem appFun_congr_el' {O : Oracle} {R : InputRead} {K : Id → Option Id} {C 
       appFun cd O R K C τ τs μ fg cg Ts U vs = appFun cd O R K C τ τs μ fg cg Ts U vs'
   | [], [], .nil => rfl
   | x :: _, _ :: _, .cons hx hr => by
-    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩
+    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, -⟩
     · cases x with
       | IntV j => exact appFun_congr_el hr
       | _ => simp [appFun]
+    · simp [appFun]
     · simp [appFun]
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
