@@ -110,8 +110,9 @@ encoded program.
 
 **What it covers.**
 
-- Variables, literals, sums, differences, comparisons, equalities, connectives,
-  conditionals, lets, assumptions and errors.
+- Variables, literals, the arithmetic of integers (sums, differences,
+  products, quotients, remainders, moduli and negations), comparisons,
+  equalities, connectives, conditionals, lets, assumptions and errors.
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers.
 - The operations of sets of elements, integers or booleans, the inclusion of
