@@ -1313,7 +1313,9 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, (intendedGraph O Ps S Tg env0 baseG) t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
@@ -1397,7 +1399,9 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, (intendedGraph O Ps S Tg env0 baseG) t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)

@@ -5589,6 +5589,54 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     · cases ht
   · cases ht
 
+/-- The typing symbol of the integers or the Booleans that the result of an uninterpreted
+function refines (`Link.rtypOf`) holds of its results: primitive values of that type. -/
+theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) {f f' t : Id} {ps : List Param} {U : Ty}
+    (hfd : R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps U))
+    (ht : L.rtypOf R f = some t) {v : Value} (hv : OfTy R.ctors R.sorts (baseTy U) v) :
+    Inox.Encoded.IsPrim v = true ∧
+      ∃ gt, appGraph cd O R L (codesT cd) D t = some gt ∧ gt [v] = .Ok (.BoolV true) := by
+  unfold Link.rtypOf at ht
+  rw [hfd] at ht
+  simp only at ht
+  split at ht
+  · next hib =>
+    have hpv : Inox.Encoded.IsPrim v = true := by
+      have key : ∀ B, intOrBool B = true → OfTy R.ctors R.sorts B v →
+          Inox.Encoded.IsPrim v = true := by
+        intro B hb hv'
+        cases B <;> first | (cases hv'; rfl) | simp [intOrBool] at hb
+      exact key _ hib hv
+    refine ⟨hpv, ?_⟩
+    obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some ht
+    simp only at he
+    split at he
+    · next t0 k U' hf =>
+      split at he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true] at hc
+        obtain ⟨hkp, hU⟩ := hc
+        have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT cd) htys
+          _ _ _ _ hf
+        refine ⟨_, hG, ?_⟩
+        have hUe := Inox.Lowered.tyEq_eq _ _ _ hU
+        subst hUe
+        simp only [typingGS, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+        refine ⟨v, rfl, v, ?_, ?_⟩
+        · have key : ∀ B, intOrBool B = true → OfTy R.ctors R.sorts B v →
+              O.has_type R.program (.Env [] []) v B = true := by
+            intro B hb hv'
+            cases B <;> first |
+              (cases hv'; first | exact hO.int_typed | exact hO.bool_typed) |
+              simp [intOrBool] at hb
+          exact key _ hib hv
+        · cases k <;> simp [Inox.Lowered.LK.primLike] at hkp <;> exact .prim hpv
+      · cases he
+    · cases he
+  · cases ht
+
 /-- Kinds that `vkSame` accepts relate values alike. -/
 theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
     {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
@@ -9306,7 +9354,9 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
-          .Ok (.BoolV true) := by
+          .Ok (.BoolV true) ∧
+        ∀ f' ps U, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps U) →
+          OfTy R.ctors R.sorts (baseTy U) v := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
   obtain ⟨f', ps, B, hfd, rfl, hpt, hbe, hhe⟩ := refsOf_spec hr
   simp only [Link.sig] at hu
@@ -9345,7 +9395,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
             (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
           exact Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)
         unfold FunTyped at hft
-        obtain ⟨-, hty⟩ := (hft.2.2 vs (argOfs_prims hpr)).answer hTW fuel v happ
+        obtain ⟨hof, hty⟩ := (hft.2.2 vs (argOfs_prims hpr)).answer hTW fuel v happ
         obtain ⟨bs, hbs, ht⟩ := hty (pht_prims hO hTW ps vs _ hpr)
         obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
         rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
@@ -9354,8 +9404,11 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         obtain rfl := holds_bool (by
           simp only [InputRead.program] at he
           exact boolExpr_eval hO hbe he) hw0
-        refine ⟨fuel0, bs, hbs, ?_⟩
-        simpa [env_bind, append_env_nil] using hRH _ _ hhe _ _ he
+        refine ⟨fuel0, bs, hbs, by simpa [env_bind, append_env_nil] using hRH _ _ hhe _ _ he,
+          fun f'' ps'' U'' hfd'' => by
+            rw [hfd] at hfd''
+            cases hfd''
+            exact hof⟩
       · cases hv
       · cases hv
     · cases hv
@@ -12647,13 +12700,22 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
         unintEval O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
           feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
-            .Ok (.BoolV true) := by
+            .Ok (.BoolV true) ∧
+          ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+            ∃ gt, appGraph cd O R L (codesT cd) (dataOf r) t = some gt ∧
+              gt [v] = .Ok (.BoolV true) := by
       intro f xs y pred hr
       rw [show (L.sig R).urefs = L.ur from rfl] at hr
       rcases hLur with h0 | h0
       · rw [h0] at hr; cases hr
       · rw [h0] at hr
-        exact ref_holds hO hTW hRH hit hυ hψ f xs y pred hr
+        intro c g ks k hu hg fuel vs v hHas hv
+        have hr' := hr
+        obtain ⟨fuel0, bs, hbs, hp, hof⟩ := ref_holds hO hTW hRH hit hυ hψ f xs y pred hr c g ks k
+          hu hg fuel vs v hHas hv
+        refine ⟨fuel0, bs, hbs, hp, fun t ht => ?_⟩
+        obtain ⟨f', ps, B, hfd, -⟩ := refsOf_spec hr'
+        exact rtyp_graph hO htys hfd ht (hof _ _ _ hfd)
     -- where the link names lambdas, the functions of the input have no type parameters
     have hNT : Inox.Lowered.NoTP (L.sig R) R.program := by
       by_cases hnil : L.lm = [] ∧ L.lc = []

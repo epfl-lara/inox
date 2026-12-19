@@ -745,7 +745,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
@@ -4483,13 +4485,106 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         exact hggv
       have hne : S.urefs ≠ [] := by
         intro h; simp [LSig.at, h] at hr
-      obtain ⟨fuel0, bs, hbs, hpred⟩ := hRef f xs r pred hr c g ks k hu hg fuel vs v hHas hu'
+      obtain ⟨fuel0, bs, hbs, hpred, -⟩ := hRef f xs r pred hr c g ks k hu hg fuel vs v hHas hu'
       have hE := envOk_ref (B := max fuel (max Bf Ne1)) (r := r) (tys := []) hHas hvrs
         (fun f' hf' => eval_tuple_inv (e1 f' (by omega))) hbs hkr rr ecall
       obtain ⟨_, pv, rp, Bp, hp'⟩ := hBase hne m _ _ _ _ hp _ _ _ hE (.inl rfl) fuel0 _ hpred
       rw [vr_bool rp] at hp'
       refine ⟨hkr, r', rr, max (max Bf Ne1) Bp, fun hu => absurd hu hne, fun f' hf' => ?_⟩
       simp [fevalA, feval_boolA, hp' f' (by omega), ecall f' (by omega)]
+    · cases hv
+    · cases hv
+  | @unintRefTyp _ f c g r t xs ks k tps' tpc tps2 tpc2 tpt es es' es2 ps' pred m hu hg hkp hr ht
+      _ _ hp iha iha2 =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace iha2 := iha2.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hvC := Inox.FMono.fevalA_le hO hAle hv
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
+        Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
+      have hu' : unintEval O Ps fuel f vs = .Ok v := by
+        rw [← feval_unint hO hvsC]; exact hvC
+      have hpos : ¬ fuel ≤ 0 := by
+        intro h0; simp [unintEval, h0] at hu'
+      obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv, -⟩ := hUn f c g hu fuel vs v hu'
+      obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+        hApp g ks k hg _ hcd j _ hc hb vs vs' hHas hvrs fuel v hfa
+      obtain ⟨-, t2, rt2, Ne2, Ue2, e2⟩ :=
+        iha2 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs2, rfl, hvrs2⟩ := vk_tuple_inv rt2
+      obtain ⟨-, r2, rr2, gg2, hgg2, hggv2⟩ :=
+        hApp g ks k hg _ hcd j _ hc hb vs vs2 hHas hvrs2 fuel v hfa
+      have ey : ∀ f', ¬ f' ≤ 0 →
+          feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
+        intro f' hf'
+        simp only [fevalA, feval_listA]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false hf'), hgc]
+        exact hgcv
+      have ey2 : ∀ f', ¬ f' ≤ 0 →
+          feval G O P f' env' (.FunctionInvocation c tpc2 []) = .Ok (.IntV j) := by
+        intro f' hf'
+        simp only [fevalA, feval_listA]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false hf'), hgc]
+        exact hgcv
+      have ecall : ∀ f', max fuel (max Bf Ne1) ≤ f' → feval G O P f' env'
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) = .Ok r' := by
+        intro f' hf'
+        have es := eval_tuple_inv (e1 f' (by omega))
+        simp only [fevalA, feval_listA, ey f' (by omega), es]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        exact hggv
+      have ecall2 : ∀ f', max fuel (max Bf Ne2) ≤ f' → feval G O P f' env'
+          (.FunctionInvocation g tps2 (.FunctionInvocation c tpc2 [] :: es2)) = .Ok r2 := by
+        intro f' hf'
+        have es := eval_tuple_inv (e2 f' (by omega))
+        simp only [fevalA, feval_listA, ey2 f' (by omega), es]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg2]
+        exact hggv2
+      have hne : S.urefs ≠ [] := by
+        intro h; simp [LSig.at, h] at hr
+      obtain ⟨fuel0, bs, hbs, hpred, hty⟩ := hRef f xs r pred hr c g ks k hu hg fuel vs v hHas hu'
+      obtain ⟨hprim, gt, hgt, hgtv⟩ := hty t ht
+      have hr2 : r2 = v := vk_primLike_eq hkp hprim rr2
+      subst hr2
+      have etyp : ∀ f', max fuel (max Bf Ne2) ≤ f' → feval G O P f' env'
+          (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps2 (.FunctionInvocation c tpc2 [] :: es2)]) =
+            .Ok (.BoolV true) := by
+        intro f' hf'
+        simp only [fevalA, feval_listA, ecall2 f' hf']
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+        exact hgtv
+      have hE := envOk_ref (B := max fuel (max Bf Ne1)) (r := r) (tys := []) hHas hvrs
+        (fun f' hf' => eval_tuple_inv (e1 f' (by omega))) hbs hkr rr ecall
+      have hand : ∃ Bp, ∀ f', Bp ≤ f' →
+          feval_and G O P f' env' ps' = .Ok (.BoolV true) := by
+        rcases hp with hp | ⟨q', rfl, hp⟩
+        · obtain ⟨_, pv, rp, Bp, hp'⟩ := hBase hne m _ _ _ _ hp _ _ _ hE (.inl rfl) fuel0 _ hpred
+          rw [vr_bool rp] at hp'
+          exact ⟨Bp, fun f' hf' => by have := hp' f' hf'; simpa only [fevalA] using this⟩
+        · obtain ⟨_, pv, rp, Bp, hp'⟩ := hBase hne m _ _ _ _ hp _ _ _ hE (.inl rfl) fuel0 _ hpred
+          rw [vr_bool rp] at hp'
+          refine ⟨Bp, fun f' hf' => ?_⟩
+          rw [feval_andA]
+          simp only [feval_boolA, hp' f' hf', dite_true]
+          simp [feval_andA]
+      obtain ⟨Bp, hand⟩ := hand
+      refine ⟨hkr, r', rr, max (max (max Bf Ne1) Ne2) Bp, fun hu => absurd hu hne, fun f' hf' => ?_⟩
+      have hcond : feval G O P f' env' (.And (.FunctionInvocation t tpt
+          [.FunctionInvocation g tps2 (.FunctionInvocation c tpc2 [] :: es2)] :: ps')) =
+          .Ok (.BoolV true) := by
+        simp only [fevalA]
+        rw [feval_andA]
+        simp only [feval_boolA, etyp f' (by omega), dite_true]
+        exact hand f' (by omega)
+      simp [fevalA, feval_boolA, hcond, ecall f' (by omega)]
     · cases hv
     · cases hv
   | @unintTyp _ f c g t k tpt tpc es e' hu ht _ ih =>
@@ -5066,7 +5161,9 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
@@ -5165,7 +5262,9 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
@@ -5220,7 +5319,9 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
@@ -5277,7 +5378,9 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))

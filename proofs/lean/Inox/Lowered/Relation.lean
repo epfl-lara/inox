@@ -731,8 +731,20 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | some (c, g'), some (ks, k0), some (xs, r, pred) =>
           tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
             lowersArgs S n Γ es es' ks &&
-            lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
-              pred p' .any
+            (lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
+              pred p' .any ||
+            match p', S.rtyp f with
+            | .And (.FunctionInvocation t _ [.FunctionInvocation g2 _ (c2 :: es2)] :: ps'),
+                some t' =>
+              t' == t && g2 == g && nullaryOf c2 == some c && k0.primLike &&
+                lowersArgs S n Γ es es2 ks &&
+                (lowersCheck S.base n (refCtx xs ks es' r k0
+                    (.FunctionInvocation g tps' (c' :: es'))) pred (.And ps') .any ||
+                  match ps' with
+                  | [q'] => lowersCheck S.base n (refCtx xs ks es' r k0
+                      (.FunctionInvocation g tps' (c' :: es'))) pred q' .any
+                  | _ => false)
+            | _, _ => false)
         | _, _, _ => false
       | _ => false) ||
       (match p', S.unints f, S.utyp f with
@@ -1385,6 +1397,27 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred p' .any = true) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume p' (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
+  /-- A call of an uninterpreted function without type arguments whose refined result is also
+  guarded by its typing: as `unintRef`, where the lowered refinement is a conjunction of the
+  typing symbol of the integers or the Booleans that the result refines, applied to the call
+  (whose arguments are lowered again), and of the conjuncts of the lowering of the refinement, or
+  of the lowering of the refinement alone. -/
+  | unintRefTyp {Γ : Id → Option (Expr × LK)} {f c g r t : Id} {xs : List Id} {ks : List LK}
+      {k : LK} {tps' tpc tps2 tpc2 tpt : List Ty} {es es' es2 ps' : List Expr} {pred : Expr}
+      {n : Nat}
+      (hu : S.unints f = some (c, g)) (hg : S.apps g = some (ks, k)) (hkp : k.primLike = true)
+      (hr : S.urefs.lookup f = some (xs, r, pred)) (ht : S.rtyp f = some t)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (ha2 : Lowers S Γ (.Tuple es) (.Tuple es2) (.tuple ks))
+      (hp : lowersCheck S.base n (refCtx xs ks es' r k
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred (.And ps') .any
+          = true ∨
+        ∃ q', ps' = [q'] ∧ lowersCheck S.base n (refCtx xs ks es' r k
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred q' .any = true) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.Assume (.And (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps2 (.FunctionInvocation c tpc2 [] :: es2)] :: ps'))
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
   /-- A call of an uninterpreted function without type arguments under the assumption that the
   code of its interpretation, which a function of no parameters gives, has its typing: the call
   lowered as without it. -/

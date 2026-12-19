@@ -1124,6 +1124,19 @@ def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     else none
   | _ => none
 
+/-- The typing symbol of the query, of the integers or the Booleans, whose type is the one that
+the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
+the refinements of the calls of `f` assumes it of their results (`LSig.rtyp`), as Inox does. -/
+def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  match R.unintTys.find? (·.1 == f) with
+  | some (_, [], .PiType _ U) =>
+    if intOrBool (baseTy U) then
+      L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+        | some (_, k, U') => if k.primLike && tyEq 100 U' (baseTy U) then some t else none
+        | _ => none
+    else none
+  | _ => none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1173,6 +1186,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some c, some g, some θ => some (θ, c, g)
     | _, _, _ => none
   utyp f := L.utypOf R f
+  rtyp f := L.rtypOf R f
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none

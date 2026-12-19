@@ -667,7 +667,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
               obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hn⟩, hs⟩, ha⟩, hp⟩ := h
               obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
-              exact .weaken (.unintRef hu hg hr (ihs _ _ _ _ ha) hp) hs
+              rcases Bool.or_eq_true_iff.mp hp with hp | hp
+              · exact .weaken (.unintRef hu hg hr (ihs _ _ _ _ ha) hp) hs
+              · split at hp
+                · next =>
+                  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+                  obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hn2⟩, hkp⟩, ha2⟩, hq⟩ := hp
+                  obtain ⟨tpc2, rfl⟩ := nullaryOf_spec hn2
+                  rcases Bool.or_eq_true_iff.mp hq with hq | hq
+                  · exact .weaken (.unintRefTyp hu hg hkp hr ‹_› (ihs _ _ _ _ ha) (ihs _ _ _ _ ha2)
+                      (.inl hq)) hs
+                  · split at hq
+                    · exact .weaken (.unintRefTyp hu hg hkp hr ‹_› (ihs _ _ _ _ ha)
+                        (ihs _ _ _ _ ha2) (.inr ⟨_, rfl, hq⟩)) hs
+                    · cases hq
+                · cases hp
             · cases h
           · cases h
         · split at h

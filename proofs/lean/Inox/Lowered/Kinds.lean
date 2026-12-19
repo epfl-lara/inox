@@ -980,6 +980,12 @@ def LK.plain : LK → Bool
   | .fn _ _ | .fp _ _ | .rm => false
   | _ => true
 
+/-- The kinds of the integers and of the Booleans, that `VK` takes as `VR`, whose primitive
+values are lowered to themselves. -/
+def LK.primLike : LK → Bool
+  | .int | .prim | .bool => true
+  | _ => false
+
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
 of any value. -/
 def Sub : LK → LK → Bool
@@ -1072,6 +1078,10 @@ structure LSig where
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
   utyp : Id → Option Id := fun _ => none
+  /-- the uninterpreted functions of the input without type arguments whose refined results the
+  lowering also guards by their typing: the typing symbol of the query of the integers or the
+  Booleans that they refine, which holds of their results (`hRef`) -/
+  rtyp : Id → Option Id := fun _ => none
   /-- the uninterpreted functions of the input without type arguments whose results are refined,
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
@@ -1525,6 +1535,11 @@ theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : V
 
 theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
+
+/-- A primitive value of a kind of `LK.primLike` is lowered to itself. -/
+theorem vk_primLike_eq {K : Id → Option Id} {k : LK} (hk : k.primLike = true) {v v' : Value}
+    (hp : IsPrim v = true) (h : VK K C k v v' CT) : v' = v := by
+  cases k <;> simp [LK.primLike] at hk <;> exact vr_prim h hp
 
 /-- `vk_of_vr` at a plain kind of no dispatcher and no data, whatever the codes of the
 dispatchers. -/

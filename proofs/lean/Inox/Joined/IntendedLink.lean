@@ -1134,6 +1134,12 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
           Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
             Inox.Semantics.noGraph O R.program fuel w vs = .Ok r ∧
           ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j)
+  unints_rtyp : ∀ (f c g : Inox.Semantics.Id),
+      (L.sig R).unints f = some (c, g) →
+      ∀ (fuel : ℤ) (vs : List Inox.Semantics.Value) (r : Inox.Semantics.Value),
+        Inox.Lowered.unintEval O R.program fuel f vs = .Ok r →
+        ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim r = true ∧
+          ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [r] = .Ok (.BoolV true)
   lams_eval : ∀ (P : Inox.Semantics.Program) (c : Inox.Semantics.Id)
       (ps : List Inox.Semantics.Param) (b : Inox.Semantics.Expr) (h : Inox.Semantics.Id)
       (n : ℕ) (caps : List (Inox.Semantics.Id × Inox.Semantics.Id)),
@@ -1161,12 +1167,14 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
 theorem IntendedFunHyps.empty {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
     (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) :
     IntendedFunHyps O R L := by
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro c ps b h env hlc'
     simp [Link.sig, hlc] at hlc'
   · intro f c g hu
     simp [Link.sig, hυ] at hu
   · intro f θ c g hu
+    simp [Link.sig, hυ] at hu
+  · intro f c g hu
     simp [Link.sig, hυ] at hu
   · intro P c ps b h n caps hlm'
     simp [Link.sig, hlm] at hlm'
@@ -2044,6 +2052,7 @@ theorem intendedFunHyps_of_withUr {O : Inox.Semantics.Oracle} {R : InputRead} {L
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
   unintsT_eval := h.unintsT_eval
+  unints_rtyp := h.unints_rtyp
   lams_eval := h.lams_eval
 
 theorem intendedFunHyps_of_withRefs {O : Inox.Semantics.Oracle} {R : InputRead}
@@ -2052,6 +2061,7 @@ theorem intendedFunHyps_of_withRefs {O : Inox.Semantics.Oracle} {R : InputRead}
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
   unintsT_eval := h.unintsT_eval
+  unints_rtyp := h.unints_rtyp
   lams_eval := h.lams_eval
 
 theorem intendedCodeHyps_of_withUr {O : Inox.Semantics.Oracle} {R : InputRead} {L0 : Link}
@@ -4493,7 +4503,7 @@ private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : Inox.TermSteps} {L : Link}
     (hIT : InputRead.InterpsTyped O R) (hHeld : heldOk R.funs R.sorts = true)
     (hυ : unintsCheck R r L = true) (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
-    (hUr : L.ur = [] ∨ L.ur = L.refsOf R) :
+    (hUr : L.ur = [] ∨ L.ur = L.refsOf R) (hFun : IntendedFunHyps O R L) :
     ∀ f xs y pred, (L.sig R).urefs.lookup f = some (xs, y, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Inox.Lowered.Has (L.sig R).kinds
@@ -4501,12 +4511,16 @@ private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       Inox.Lowered.unintEval O R.program fuel f vs = .Ok v →
         ∃ fuel0 bs, Inox.Semantics.bind_all xs vs = .Ok bs ∧
           feval Inox.Semantics.noGraph O R.program fuel0
-            (.Env [] (.Binding y v :: bs)) pred = .Ok (.BoolV true) := by
-  intro f xs y pred hr
+            (.Env [] (.Binding y v :: bs)) pred = .Ok (.BoolV true) ∧
+          ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+            ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [v] = .Ok (.BoolV true) := by
+  intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
   rcases hUr with h0 | hrr
   · simp [Link.sig, h0] at hr
   · rw [Link.sig, hrr] at hr
-    exact Inox.Joined.ref_holds hO hTW (refsHeld_of_heldOk hHeld) hIT hυ hψ f xs y pred hr
+    obtain ⟨fuel0, bs, hbs, hp, -⟩ := Inox.Joined.ref_holds hO hTW (refsHeld_of_heldOk hHeld)
+      hIT hυ hψ f xs y pred hr c g ks k hu hg fuel vs v hHas hv
+    exact ⟨fuel0, bs, hbs, hp, hFun.unints_rtyp f c g hu fuel vs v hv⟩
 
 private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
@@ -4564,7 +4578,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
             ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
   have hLamC := hLamC_intended hO hDisp hLamsC hFun
-  have hRef := urefs_intended hO hTW hIT hLink.held hLink.unints hLink.ψ hUr
+  have hRef := urefs_intended hO hTW hIT hLink.held hLink.unints hLink.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnT hfn hLink hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
       (linkProgram R r L0) Inox.Lowered.classCodes
@@ -5855,7 +5869,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc vs = .Ok (Inox.Lowered.mkClo h ps' j) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
   have hLamC := hLamC_intended hO hDisp hLamsC hFun
-  have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr
+  have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnTL hfn hL hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
       (linkProgram R r L0) Inox.Lowered.classCodes
