@@ -827,7 +827,7 @@ theorem filter_canonPs (κ : Int) (xs : List Value) :
   simp only [canonPs_eq_map, cls, List.filter_map, Function.comp_def, eqKey_canonP]
 
 theorem canonP_set_iff {t t' : Ty} {xs ys : List Value} :
-    canonP (.SetV t xs) = canonP (.SetV t' ys) ↔ t = t' ∧ ClassEq xs ys := by
+    canonP (.SetV t xs) = canonP (.SetV t' ys) ↔ erase t = erase t' ∧ ClassEq xs ys := by
   simp only [canonP, Value.SetV.injEq, sortBy_eq_iff, filter_canonPs, ClassEq]
 
 theorem cls_cons (κ : Int) (v : Value) (xs : List Value) :
@@ -1061,7 +1061,7 @@ theorem canonPE_tail (es : List MapEntry) : canonPE es.tail = (canonPE es).tail 
 
 theorem canonP_map_iff {k t k' t' : Ty} {es fs : List MapEntry} {d e : Value} :
     canonP (.MapV k t es d) = canonP (.MapV k' t' fs e) ↔
-      k = k' ∧ t = t' ∧ MapClassEq es fs ∧ canonP d = canonP e := by
+      erase k = erase k' ∧ erase t = erase t' ∧ MapClassEq es fs ∧ canonP d = canonP e := by
   simp only [canonP, Value.MapV.injEq, sortBy_eq_iff, filter_canonPE, MapClassEq]
 
 theorem clsE_cons (κ : Int) (x : MapEntry) (es : List MapEntry) :

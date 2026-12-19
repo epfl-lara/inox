@@ -208,8 +208,8 @@ them a lookup or an insertion finds. -/
 noncomputable def canonP : Value → Value
   | .TupleV xs => .TupleV (canonPs xs)
   | .ADTV c t xs => .ADTV c t (canonPs xs)
-  | .SetV t xs => .SetV t (sortBy eqKey (canonPs xs))
-  | .MapV k t es d => .MapV k t (sortBy (fun e => eqKey (entryKey e)) (canonPE es)) (canonP d)
+  | .SetV t xs => .SetV (erase t) (sortBy eqKey (canonPs xs))
+  | .MapV k t es d => .MapV (erase k) (erase t) (sortBy (fun e => eqKey (entryKey e)) (canonPE es)) (canonP d)
   | v => v
 
 noncomputable def canonPs : List Value → List Value

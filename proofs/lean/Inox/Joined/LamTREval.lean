@@ -2312,7 +2312,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro k' hkk
               split at hv
               · rename_i kt vt xs d
-                obtain ⟨ys, d', rfl, hget⟩ := er_map_get hO (n := n) huu hkk
+                obtain ⟨_, _, ys, d', rfl, hget⟩ := er_map_get hO (n := n) huu hkk
                 refine absorbV (hget v hv) ?_
                 intro w hw
                 exact closeV 0 w (fun m _ h3 h2 h1 => by
@@ -2346,7 +2346,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 intro w' hww
                 split at hv
                 · rename_i kt vt xs d
-                  obtain ⟨ys, d', rfl, hput⟩ := er_map_put hO (n := n) huu hkk hww
+                  obtain ⟨_, _, ys, d', rfl, hput⟩ := er_map_put hO (n := n) huu hkk hww
                   split at hv
                   · rename_i zs hzs
                     cases hv
@@ -2391,7 +2391,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   by_cases hfo : foI P (.MapType (erase K2) (erase V2))
                   · split at hv
                     · rename_i kt2 vt2 ys d2
-                      obtain ⟨xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
+                      obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
                         merge_fo hO (n := n) hfo huu hmm1 hmm2
                       rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
                       exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2403,7 +2403,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                       simpa only [foI, foTy] using hfs
                     split at hv
                     · rename_i kt2 vt2 ys d2
-                      obtain ⟨xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
+                      obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
                         merge_cls hO (n := n) hK hfo huu hmm1 hmm2
                       rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
                       exact closeV 0 _ (fun m _ h3 h2 h1 => by
