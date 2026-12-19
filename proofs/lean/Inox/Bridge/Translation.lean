@@ -203,12 +203,78 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   simp only [simpleData, List.all_eq_true] at h
   exact h d hd c hc f hf
 
+mutual
+/-- `simpleTy`, where the datatypes are those named in `ns`. -/
+def simpleTyN (ns : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .ADTType s args => args.isEmpty && ns.contains s
+  | .TupleType Ts => simpleTyNL ns Ts
+  | _ => false
+
+/-- The types `Ts` are of `simpleTyN ns`. -/
+def simpleTyNL (ns : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => simpleTyN ns T && simpleTyNL ns Ts
+end
+
+theorem simpleTyNL_mem {ns : List Id} :
+    ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → ∀ T ∈ Ts, simpleTyN ns T = true
+  | [], _, _, h => by cases h
+  | U :: Us, h, T, hT => by
+    simp only [simpleTyNL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact simpleTyNL_mem h.2 T hT
+
+mutual
+theorem simpleTy_of_N {ns : List Id} : ∀ {T : Ty}, simpleTyN ns T = true → simpleTy T = true
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ _, h => by
+    simp only [simpleTyN, Bool.and_eq_true] at h
+    simpa [simpleTy] using h.1
+  | .TupleType Ts, h => by
+    simp only [simpleTyN] at h
+    simpa [simpleTy] using simpleTyL_of_N h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [simpleTyN] at h
+
+theorem simpleTyL_of_N {ns : List Id} : ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → simpleTyL Ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [simpleTyNL, Bool.and_eq_true] at h
+    simp [simpleTyL, simpleTy_of_N h.1, simpleTyL_of_N h.2]
+end
+
+/-- The fields of the datatypes of `D` named in `ns` are of the types of `simpleTyN ns`: the
+datatypes of `ns` are closed under their fields, whatever the other datatypes of `D`. -/
+def simpleDataN (ns : List Id) (D : List Data) : Bool :=
+  D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2
+
+theorem simpleTyN_field {ns : List Id} {D : List Data} (h : simpleDataN ns D = true) {d : Data}
+    (hd : d ∈ D) (hn : ns.contains d.name = true) {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors)
+    {f : Id × Ty} (hf : f ∈ c.2) : simpleTyN ns f.2 = true := by
+  simp only [simpleDataN, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h d hd with h | h
+  · rw [hn] at h; cases h
+  · exact h c hc f hf
+
+/-- The datatypes of `D` that `simpleDataN` can close over: starting from all of them, those
+some of whose fields are not of `simpleTyN` of the current names are dropped, as many times as
+`D` has datatypes. `simpleDataN` checks the result, so it needn't be the largest such set. -/
+def simpleNames (D : List Data) : List Id :=
+  (List.range (D.length + 1)).foldl (fun ns _ =>
+    (D.filter fun d => ns.contains d.name &&
+      d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2).map Data.name) (D.map Data.name)
+
 /-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
 Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
-integers, Booleans or datatypes (`simpleTy`). -/
+integers, Booleans or datatypes (`simpleTyN` of names `ns` closed under the fields of their
+datatypes, `simpleDataN`). The other datatypes of `D` may have fields of any type. -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
-    (simpleTy T = true ∧ simpleData D = true)
+    (simpleTy T = true ∧ ∃ ns, simpleTyN ns T = true ∧ simpleDataN ns D = true)
 
 /-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
 refinements of the fields of a program's constructors don't change it: `T` is built from the
