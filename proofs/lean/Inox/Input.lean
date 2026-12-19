@@ -653,6 +653,15 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .Minus a b, .Minus a' b', .int, u =>
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Times a b, .Times a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Division a b, .Division a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Remainder a b, .Remainder a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Modulo a b, .Modulo a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .UMinus a, .UMinus a', .int, u => encodesCheck N S Te g Γ a a' .int u
   | Γ, .LessThan a b, .LessThan a' b', .bool, u =>
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .GreaterThan a b, .GreaterThan a' b', .bool, u =>
@@ -868,6 +877,19 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .minus (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .times (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .idiv (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .irem (iha h.1) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .imod (iha h.1) (ihb h.2)
+  · next iha => exact .uminus (iha h)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .lt (iha h.1) (ihb h.2)

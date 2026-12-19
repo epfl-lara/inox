@@ -286,6 +286,20 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | ge {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
       (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
       Encodes N S Te Γ (.GreaterEquals a b) (.GreaterEquals a' b') .bool u
+  | times {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
+      Encodes N S Te Γ (.Times a b) (.Times a' b') .int u
+  | idiv {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
+      Encodes N S Te Γ (.Division a b) (.Division a' b') .int u
+  | irem {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
+      Encodes N S Te Γ (.Remainder a b) (.Remainder a' b') .int u
+  | imod {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
+      Encodes N S Te Γ (.Modulo a b) (.Modulo a' b') .int u
+  | uminus {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
+      (ha : Encodes N S Te Γ a a' .int u) : Encodes N S Te Γ (.UMinus a) (.UMinus a') .int u
   | eq {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {k : Kind} {A B : Id → Bool}
       (hS : S.extEq = true → S.fo A) (hk : S.extEq = false ∨ foKind A k = true)
       (hN : S.nb B) (hu : u = true → nbKind B k = true)
@@ -2291,6 +2305,121 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         · cases hv
       · cases hv
       · cases hv
+    · cases hv
+    · cases hv
+  | times _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
+        cases hR1
+        cases hR2
+        obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
+          simp only [arith_times] at hv
+          first
+            | (cases hv; exact ⟨_, rfl⟩)
+            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | idiv _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
+        cases hR1
+        cases hR2
+        obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
+          simp only [arith_div] at hv
+          first
+            | (cases hv; exact ⟨_, rfl⟩)
+            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | irem _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
+        cases hR1
+        cases hR2
+        obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
+          simp only [arith_rem] at hv
+          first
+            | (cases hv; exact ⟨_, rfl⟩)
+            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | imod _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
+        cases hR1
+        cases hR2
+        obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
+          simp only [arith_mod] at hv
+          first
+            | (cases hv; exact ⟨_, rfl⟩)
+            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | uminus _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+      cases hR1
+      simp only [arith_neg] at hv
+      cases hv
+      exact ⟨_, n1, fun hu => by bnd hu, .int _, fun f hf => by
+        simp only [fevalA, e1 f (by omega), arith_neg]⟩
     · cases hv
     · cases hv
   | eq hS hk hN hub _ _ iha ihb =>
