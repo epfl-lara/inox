@@ -3196,7 +3196,7 @@ theorem ofTy_setRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     (h : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
   cases T with
   | SetType E =>
-    obtain ⟨b, xs, rfl, he, hxs, -⟩ := (has_type_set hO hTW).mp h
+    obtain ⟨b, xs, rfl, he, hxs, fuel, hd⟩ := (has_type_set hO hTW).mp h
     have hel : ∀ x ∈ xs, OfTy R.ctors R.sorts E x := by
       intro x hx
       cases E with
@@ -3208,7 +3208,7 @@ theorem ofTy_setRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           exact ofTy_ground hO hTW hT.2 hT.1.2 (hxs x hx)
         | cons _ _ => simp [setRes] at hT
       | _ => simp [setRes] at hT
-    refine .set hel ?_
+    refine .set hel ?_ (nodup_of_distinct_values hO hd)
     simp only [he, env_types, resolve_empty hO]
   | _ => simp [setRes] at hT
 
@@ -3268,9 +3268,10 @@ theorem ofTy_mapRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   cases T with
   | MapType A B =>
     simp only [mapRes, Bool.and_eq_true] at hT
-    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, -⟩ := (has_type_map hO hTW).mp h
+    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, fuel, hn⟩ := (has_type_map hO hTW).mp h
     refine .map (fun a b hm => ofTy_elRes hO hTW hT.1.2 (hxs a b hm).1)
       (fun a b hm => ofTy_elRes hO hTW hT.2 (hxs a b hm).2) (ofTy_elRes hO hTW hT.2 hd) ?_ ?_
+      (nodup_of_distinct_values hO hn)
     · simp only [hek, env_types, resolve_empty hO]
     · simp only [hev, env_types, resolve_empty hO]
   | _ => simp [mapRes] at hT

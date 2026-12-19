@@ -85,6 +85,7 @@ theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plai
   | _, _, _, .base _, _ => rfl
   | _, _, _, .refine h, hp => tr_plain h hp
   | _, _, _, .perm .., _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | _, _, _, .mapS .., _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
   | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
@@ -143,6 +144,7 @@ theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ N
       fun hy => by rw [trm_plain h (.inr hy.1), tr_plain hd (.inr hy.2)]; exact hy⟩
   | _, _, _, .refine h => noColl_tr h
   | _, _, _, .perm .. => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | _, _, _, .mapS .. => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
   | _, _, _, .clo .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
 theorem noColls_trl : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
@@ -199,6 +201,7 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
     rw [tre_plain h (.inl hN)]
   | _, _, _, _, .bag _, _, _, _, hN => by simp [NoColl] at hN
   | _, _, _, _, .perm .., _, _, _, _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | _, _, _, _, .mapS .., _, _, _, _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
   | _, _, _, _, .map h hd, _, _, _, hN => by
     simp only [NoColl] at hN
     rw [trm_plain h (.inl hN.1), tr_plain hd (.inl hN.2)]
@@ -295,6 +298,8 @@ theorem tr_map_invM {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
   cases h with
   | base h => cases a <;> simp [baseV] at h
   | map h hd => exact ⟨_, _, _, _, _, _, rfl, rfl, h, hd⟩
+  | perm => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | mapS => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
 
 theorem trm_cons_inv {A B : Ty} {a b c d : Value} {xs ys : List MapEntry}
     (h : TRM O P A B (.MapEntry a c :: xs) (.MapEntry b d :: ys)) :

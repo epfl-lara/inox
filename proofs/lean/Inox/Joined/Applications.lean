@@ -407,6 +407,8 @@ theorem tr_cloFree_eq {O : Oracle} {P : Program} : ∀ {T : Ty} {a b : Value}, T
   | _, _, _, .clo .., hc => absurd hc not_cloFree_closure
   | _, _, _, .prop .., hc | _, _, _, .set _, hc | _, _, _, .bag _, hc | _, _, _, .map _ _, hc => by
     cases hc with | prim hp => simp [IsPrim] at hp
+  | _, _, _, .perm .., _ => sorry -- TODO(lowering): sets and maps related up to order (`TR.perm`) need the canonL rework
+  | _, _, _, .mapS .., _ => sorry -- TODO(lowering): maps related key class by key class (`TR.mapS`) need the canonL rework
 theorem trl_cloFree_eq {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs ys : List Value},
     TRL O P Ts xs ys → (∀ x ∈ xs, CloFree x) → ys = xs
   | _, _, _, .nil, _ => rfl
@@ -1178,7 +1180,7 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     obtain ⟨t, u, es, d, rfl⟩ : ∃ t u es d, r = .MapV t u es d := by
       cases hr; exact ⟨_, _, _, _, rfl⟩
     cases hr with
-    | map hk' hw' hd _ _ =>
+    | map hk' hw' hd hek' hew' hn' =>
     have fa := fun a b hm => mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEa hka hA (hk' a b hm)
     have fb := fun a b hm => mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEb hwb hB (hw' a b hm)
     have fd := mapEl_res (T := T) (Cd := Cd) (C := C) hM hC hDs hEb hwb hB hd
@@ -1202,6 +1204,10 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     · intro hDk
       rw [hR]
       exact .map (fun a b hm => (fa a b hm).1 hDk) (fun a b hm => (fb a b hm).1 hDk) (fd.1 hDk)
+        (EK.storedOk_erase (ekOf_storedOk hka) hek') (EK.storedOk_erase (ekOf_storedOk hwb) hew')
+        (EK.distinct_of_ofTy (fun a ha => by
+          obtain ⟨b, hm⟩ := entryKeys_mem ha
+          exact (fa a b hm).1 hDk) hn')
     · intro hNC CT
       rw [hR, hq]
       have hv : VEntries K C k w es (es.map (lowEntIn cs ss cd K τ A B)) ∧
