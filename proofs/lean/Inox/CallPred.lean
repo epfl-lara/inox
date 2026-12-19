@@ -46,6 +46,8 @@ inductive CallExpr (F : Calls) (X : List Id) : Expr → Prop where
       (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.FunctionInvocation f [] es)
   | and {es : List Expr} (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.And es)
   | or {es : List Expr} (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.Or es)
+  | isCtor {a : Expr} {c : Id} : CallExpr F X a → CallExpr F X (.IsConstructor a c)
+  | select {a : Expr} {sel : Id} : CallExpr F X a → CallExpr F X (.ADTSelector a sel)
 
 /-- The program defines `f`, without type parameters, with the parameters `ps` and the body
 `body`. -/
@@ -66,6 +68,11 @@ variable {O : Oracle}
 def AgreeOn (X : List Id) (vs vs' : List Binding) : Prop :=
   ∀ x ∈ X, lookup_var vs x = lookup_var vs' x
 
+/-- The programs define the constructor `c` alike. -/
+def CtorsAgree (Ps P : Program) (c : Id) : Prop :=
+  match Ps, P with
+  | .Program _ cs _ _ _ _, .Program _ cs' _ _ _ _ => lookup_ctor cs c = lookup_ctor cs' c
+
 theorem agreeOn_bind {ps : List Id} {vs : List Value} {bs : List Binding}
     (_ : bind_all ps vs = .Ok bs) : AgreeOn ps bs bs := fun _ _ => rfl
 
@@ -74,7 +81,7 @@ it alike, given that the bodies do at the fuel below. -/
 theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps : List Id}
     {body : Expr} (hf : F f = some (ps, body)) {fuel : Int} (t t' : List TypeBinding)
     (vs : List Value)
-    (ih : 0 < fuel → ∀ (t t' : List TypeBinding) (bs : List Binding),
+    (ih : 0 < fuel → ∀ (t t' : List TypeBinding) (bs : List Binding), bind_all ps vs = .Ok bs →
       eval O Ps true (fuel - 1) (.Env t bs) body = eval O P true (fuel - 1) (.Env t' bs) body) :
     call O Ps true fuel f [] t vs = call O P true fuel f [] t' vs := by
   obtain ⟨-, hs⟩ := hF.1 f ps body hf
@@ -90,146 +97,10 @@ theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps :
   · rfl
   · next hn =>
     simp only [hl, hl']
-    cases bind_all ps vs with
-    | Ok bs => exact ih (by omega) _ _ bs
+    cases hb : bind_all ps vs with
+    | Ok bs => exact ih (by omega) _ _ bs hb
     | Stuck => rfl
     | OutOfFuel => rfl
-
-set_option maxHeartbeats 4000000 in
-/-- A predicate of `CallExpr` evaluates alike in two programs that define the functions of `F`
-alike, in environments that give its variables the same values, whatever their types. -/
-theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) :
-    ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
-      ∀ (t t' : List TypeBinding) (vs vs' : List Binding), AgreeOn X vs vs' →
-        eval O Ps true fuel (.Env t vs) e = eval O P true fuel (.Env t' vs') e := by
-  intro n
-  induction n with
-  | zero =>
-    intro fuel hfuel X e he
-    induction he with
-    | var h => intro t t' vs vs' hv; simp only [eval, env_vars]; exact hv _ h
-    | int n => intro _ _ _ _ _; simp [eval]
-    | bool b => intro _ _ _ _ _; simp [eval]
-    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
-    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
-      intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
-    | uminus _ iha => intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv]
-    | implies _ _ iha ihb | assume _ _ iha ihb =>
-      intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | ite _ _ _ ihc iha ihb =>
-      intro t t' vs vs' hv
-      simp only [eval, eval_bool, ihc t t' vs vs' hv, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | @eq a b _ _ hs iha ihb =>
-      intro t t' vs vs' hv
-      simp only [eval, ← iha t t' vs vs' hv, ← ihb t t' vs vs' hv]
-      cases ha : eval O Ps true fuel (.Env t vs) a with
-      | Ok wa =>
-        cases hb : eval O Ps true fuel (.Env t vs) b with
-        | Ok wb =>
-          simp only
-          rw [value_eq_scalar hO (P' := P) (by
-            rcases hs with hs | hs
-            · exact .inl (eval_scalarOut hs ha)
-            · exact .inr (eval_scalarOut hs hb))]
-        | _ => rfl
-      | _ => rfl
-    | @and es ha iha =>
-      intro t t' vs vs' hv
-      simp only [eval]
-      induction es with
-      | nil => simp [eval_and]
-      | cons e rest ih =>
-        rw [eval_and, eval_and]
-        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
-          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-    | @or es ha iha =>
-      intro t t' vs vs' hv
-      simp only [eval]
-      induction es with
-      | nil => simp [eval_or]
-      | cons e rest ih =>
-        rw [eval_or, eval_or]
-        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
-          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-    | @call f ps body es hf ha iha =>
-      intro t t' vs vs' hv
-      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
-        clear hf
-        induction es with
-        | nil => simp [eval_list]
-        | cons e rest ih =>
-          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv,
-            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-      simp only [eval, hl, env_types]
-      cases eval_list O P true fuel (.Env t' vs') es with
-      | Ok ws => exact call_same hF hf t t' ws fun h => by omega
-      | Stuck => rfl
-      | OutOfFuel => rfl
-  | succ n ihn =>
-    intro fuel hfuel X e he
-    induction he with
-    | var h => intro t t' vs vs' hv; simp only [eval, env_vars]; exact hv _ h
-    | int n => intro _ _ _ _ _; simp [eval]
-    | bool b => intro _ _ _ _ _; simp [eval]
-    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
-    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
-      intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
-    | uminus _ iha => intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv]
-    | implies _ _ iha ihb | assume _ _ iha ihb =>
-      intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | ite _ _ _ ihc iha ihb =>
-      intro t t' vs vs' hv
-      simp only [eval, eval_bool, ihc t t' vs vs' hv, iha t t' vs vs' hv, ihb t t' vs vs' hv]
-    | @eq a b _ _ hs iha ihb =>
-      intro t t' vs vs' hv
-      simp only [eval, ← iha t t' vs vs' hv, ← ihb t t' vs vs' hv]
-      cases ha : eval O Ps true fuel (.Env t vs) a with
-      | Ok wa =>
-        cases hb : eval O Ps true fuel (.Env t vs) b with
-        | Ok wb =>
-          simp only
-          rw [value_eq_scalar hO (P' := P) (by
-            rcases hs with hs | hs
-            · exact .inl (eval_scalarOut hs ha)
-            · exact .inr (eval_scalarOut hs hb))]
-        | _ => rfl
-      | _ => rfl
-    | @and es ha iha =>
-      intro t t' vs vs' hv
-      simp only [eval]
-      induction es with
-      | nil => simp [eval_and]
-      | cons e rest ih =>
-        rw [eval_and, eval_and]
-        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
-          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-    | @or es ha iha =>
-      intro t t' vs vs' hv
-      simp only [eval]
-      induction es with
-      | nil => simp [eval_or]
-      | cons e rest ih =>
-        rw [eval_or, eval_or]
-        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
-          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-    | @call f ps body es hf ha iha =>
-      intro t t' vs vs' hv
-      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
-        clear hf
-        induction es with
-        | nil => simp [eval_list]
-        | cons e rest ih =>
-          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv,
-            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
-      simp only [eval, hl, env_types]
-      cases eval_list O P true fuel (.Env t' vs') es with
-      | Ok ws =>
-        exact call_same hF hf t t' ws fun _ u u' bs =>
-          ihn (fuel - 1) (by omega) ((hF.1 f ps body hf).1) u u' bs bs (fun _ _ => rfl)
-      | Stuck => rfl
-      | OutOfFuel => rfl
 
 /-- The variables that `bind_all` binds hold the values that it binds them to. -/
 theorem bind_np : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
@@ -380,13 +251,113 @@ theorem or_np {Q : Program} {fuel : Int} {env : Env} :
     · cases hw
     · cases hw
 
+theorem good_bool {A : Id → Prop} (b : Bool) : Good A (.BoolV b) :=
+  .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+
+theorem and_good {A : Id → Prop} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {w : Value}, eval_and O Q true fuel env es = .Ok w → Good A w
+  | [], w, hw => by simp only [eval_and] at hw; cases hw; exact good_bool _
+  | e :: es, w, hw => by
+    rw [eval_and] at hw
+    split at hw
+    · split at hw
+      · exact and_good hw
+      · cases hw; exact good_bool _
+    · cases hw
+    · cases hw
+
+theorem or_good {A : Id → Prop} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {w : Value}, eval_or O Q true fuel env es = .Ok w → Good A w
+  | [], w, hw => by simp only [eval_or] at hw; cases hw; exact good_bool _
+  | e :: es, w, hw => by
+    rw [eval_or] at hw
+    split at hw
+    · split at hw
+      · cases hw; exact good_bool _
+      · exact or_good hw
+    · cases hw
+    · cases hw
+
+theorem select_field_mem : ∀ {fields : List Param} {vs : List Value} {sel : Id} {w : Value},
+    select_field fields vs sel = .Ok w → w ∈ vs
+  | [], _, _, _, h => by simp [select_field] at h
+  | .Param _ _ :: _, [], _, _, h => by simp [select_field] at h
+  | .Param f _ :: fs, v :: vs, sel, w, h => by
+    simp only [select_field] at h
+    split at h
+    · cases h; simp
+    · exact List.mem_cons_of_mem _ (select_field_mem h)
+
+/-- A field of a value of `Good A` is of `Good A`. -/
+theorem select_good {A : Id → Prop} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {sel : Id}
+    {w : Value} (ih : ∀ v, eval O Q true fuel env a = .Ok v → Good A v)
+    (hw : eval O Q true fuel env (.ADTSelector a sel) = .Ok w) : Good A w := by
+  simp only [eval] at hw
+  cases ha : eval O Q true fuel env a with
+  | Ok v =>
+    rw [ha] at hw
+    cases hg : ih v ha with
+    | adt _ h =>
+      cases Q with
+      | Program _ cs _ _ _ _ =>
+      simp only at hw
+      split at hw
+      · next k _ =>
+        cases k with
+        | Constructor _ _ fields => exact h w (select_field_mem hw)
+      · cases hw
+      · cases hw
+    | other hn _ =>
+      cases v <;> first | (simp at hw; done) | exact absurd rfl (hn _ _ _)
+  | Stuck => rw [ha] at hw; cases hw
+  | OutOfFuel => rw [ha] at hw; cases hw
+
+theorem bind_good {A : Id → Prop} : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ps vs = .Ok bs → (∀ u ∈ vs, Good A u) →
+      ∀ x u, lookup_var bs x = .Ok u → Good A u
+  | [], [], bs, h, _, x, u, hu => by
+    simp only [bind_all] at h; cases h; simp [lookup_var] at hu
+  | [], _ :: _, _, h, _, _, _, _ => by simp [bind_all] at h
+  | _ :: _, [], _, h, _, _, _, _ => by simp [bind_all] at h
+  | y :: ps, v :: vs, bs, h, hv, x, u, hu => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hbs =>
+      cases h
+      simp only [lookup_var] at hu
+      split at hu
+      · cases hu; exact hv v (by simp)
+      · exact bind_good hbs (fun u hu => hv u (by simp [hu])) x u hu
+    · cases h
+    · cases h
+
+theorem eval_list_good {A : Id → Prop} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {ws : List Value},
+      (∀ e ∈ es, ∀ w, eval O Q true fuel env e = .Ok w → Good A w) →
+        eval_list O Q true fuel env es = .Ok ws → ∀ u ∈ ws, Good A u
+  | [], ws, _, h => by simp only [eval_list] at h; cases h; simp
+  | e :: es, ws, he, h => by
+    simp only [eval_list] at h
+    split at h
+    · next u hu =>
+      split at h
+      · next us hus =>
+        cases h
+        intro u' hu'
+        rcases List.mem_cons.1 hu' with rfl | hu'
+        · exact he e (by simp) u' hu
+        · exact eval_list_good (fun e h => he e (by simp [h])) hus u' hu'
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
 set_option maxHeartbeats 4000000 in
-/-- A predicate of `CallExpr` whose variables hold no suspended propositions evaluates to none.
--/
-theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
+/-- A predicate of `CallExpr` whose variables hold values of `Good A` evaluates to one. -/
+theorem eval_call_good {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines F Q) :
     ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
-      ∀ (env : Env), (∀ x ∈ X, ∀ w, lookup_var (env_vars env) x = .Ok w → ∀ t e, w ≠ .PropV t e) →
-        ∀ w, eval O Q true fuel env e = .Ok w → ∀ t e, w ≠ .PropV t e := by
+      ∀ (env : Env), (∀ x ∈ X, ∀ w, lookup_var (env_vars env) x = .Ok w → Good A w) →
+        ∀ w, eval O Q true fuel env e = .Ok w → Good A w := by
   intro n
   induction n with
   | zero =>
@@ -406,11 +377,11 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
     | @and es _ _ =>
       intro env _ w hw
       simp only [eval] at hw
-      exact and_np hw
+      exact and_good hw
     | @or es _ _ =>
       intro env _ w hw
       simp only [eval] at hw
-      exact or_np hw
+      exact or_good hw
     | assume _ _ _ ihb =>
       intro env hv w hw
       simp only [eval, eval_bool] at hw
@@ -424,13 +395,16 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       all_goals (try cases hw)
       · exact iha env hv w hw
       · exact ihb env hv w hw
+    | select _ iha =>
+      intro env hv w hw
+      exact select_good (fun v h => iha env hv v h) hw
     | _ =>
       intro env hv w hw
       simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
       all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
-      all_goals (intro _ _ h; cases h)
+      all_goals exact .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
   | succ n ihn =>
     intro fuel hfuel X e he
     induction he with
@@ -440,7 +414,7 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       simp only [eval] at hw
       split at hw
       · next ws hws =>
-        have hws' : ∀ u ∈ ws, ∀ t e, u ≠ .PropV t e := by
+        have hws' : ∀ u ∈ ws, Good A u := by
           clear hf hw
           induction es generalizing ws with
           | nil => simp only [eval_list] at hws; cases hws; simp
@@ -471,7 +445,7 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
           split at hw
           · next bs hbs =>
             refine ihn (fuel - 1) (by omega) hb _ (fun x _ u hu => ?_) w hw
-            exact bind_np hbs hws' x u hu
+            exact bind_good hbs hws' x u hu
           · cases hw
           · cases hw
       · cases hw
@@ -479,11 +453,11 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
     | @and es _ _ =>
       intro env _ w hw
       simp only [eval] at hw
-      exact and_np hw
+      exact and_good hw
     | @or es _ _ =>
       intro env _ w hw
       simp only [eval] at hw
-      exact or_np hw
+      exact or_good hw
     | assume _ _ _ ihb =>
       intro env hv w hw
       simp only [eval, eval_bool] at hw
@@ -497,17 +471,207 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       all_goals (try cases hw)
       · exact iha env hv w hw
       · exact ihb env hv w hw
+    | select _ iha =>
+      intro env hv w hw
+      exact select_good (fun v h => iha env hv v h) hw
     | _ =>
       intro env hv w hw
       simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
       all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
-      all_goals (intro _ _ h; cases h)
+      all_goals exact .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
 
-/-- The variables of `X` hold no suspended propositions in the bindings `vs`. -/
-def NPOn (X : List Id) (vs : List Binding) : Prop :=
-  ∀ y ∈ X, ∀ w, lookup_var vs y = .Ok w → ∀ t e, w ≠ .PropV t e
+set_option maxHeartbeats 4000000 in
+/-- A predicate of `CallExpr` evaluates alike in two programs that define the functions of `F`
+alike, in environments that give its variables the same values, whatever their types. -/
+theorem eval_same (hO : O.Sound) {A : Id → Prop} {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+    (hA : ∀ c, A c → CtorsAgree Ps P c) :
+    ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
+      ∀ (t t' : List TypeBinding) (vs vs' : List Binding), AgreeOn X vs vs' →
+        (∀ x ∈ X, ∀ w, lookup_var vs x = .Ok w → Good A w) →
+        eval O Ps true fuel (.Env t vs) e = eval O P true fuel (.Env t' vs') e := by
+  intro n
+  induction n with
+  | zero =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro t t' vs vs' hv hg; simp only [eval, env_vars]; exact hv _ h
+    | int n => intro _ _ _ _ _ _; simp [eval]
+    | isCtor _ iha => intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg]
+    | @select a sel ha0 iha =>
+      intro t t' vs vs' hv hg
+      have e1 := iha t t' vs vs' hv hg
+      simp only [eval]
+      rw [← e1]
+      cases hav : eval O Ps true fuel (.Env t vs) a with
+      | Ok v =>
+        simp only []
+        have hgv : Good A v := eval_call_good hF.1 _ fuel hfuel ha0 (.Env t vs) hg v hav
+        cases hgv with
+        | adt hc _ =>
+          have hca := hA _ hc
+          cases Ps with
+          | Program _ cs _ _ _ _ =>
+          cases P with
+          | Program _ cs' _ _ _ _ =>
+          simp only [CtorsAgree] at hca
+          simp only [hca]
+        | other hn _ => cases v <;> first | rfl | exact absurd rfl (hn _ _ _)
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    | bool b => intro _ _ _ _ _ _; simp [eval]
+    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
+    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
+      intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | not _ iha => intro t t' vs vs' hv hg; simp only [eval, eval_bool, iha t t' vs vs' hv hg]
+    | uminus _ iha => intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg]
+    | implies _ _ iha ihb | assume _ _ iha ihb =>
+      intro t t' vs vs' hv hg; simp only [eval, eval_bool, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | ite _ _ _ ihc iha ihb =>
+      intro t t' vs vs' hv hg
+      simp only [eval, eval_bool, ihc t t' vs vs' hv hg, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | @eq a b _ _ hs iha ihb =>
+      intro t t' vs vs' hv hg
+      simp only [eval, ← iha t t' vs vs' hv hg, ← ihb t t' vs vs' hv hg]
+      cases ha : eval O Ps true fuel (.Env t vs) a with
+      | Ok wa =>
+        cases hb : eval O Ps true fuel (.Env t vs) b with
+        | Ok wb =>
+          simp only
+          rw [value_eq_scalar hO (P' := P) (by
+            rcases hs with hs | hs
+            · exact .inl (eval_scalarOut hs ha)
+            · exact .inr (eval_scalarOut hs hb))]
+        | _ => rfl
+      | _ => rfl
+    | @and es ha iha =>
+      intro t t' vs vs' hv hg
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_and]
+      | cons e rest ih =>
+        rw [eval_and, eval_and]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv hg,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro t t' vs vs' hv hg
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_or]
+      | cons e rest ih =>
+        rw [eval_or, eval_or]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv hg,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @call f ps body es hf ha iha =>
+      intro t t' vs vs' hv hg
+      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list]
+        | cons e rest ih =>
+          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv hg,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval, hl, env_types]
+      cases eval_list O P true fuel (.Env t' vs') es with
+      | Ok ws => exact call_same hF hf t t' ws fun h => absurd h (by omega)
+      | Stuck => rfl
+      | OutOfFuel => rfl
+  | succ n ihn =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro t t' vs vs' hv hg; simp only [eval, env_vars]; exact hv _ h
+    | int n => intro _ _ _ _ _ _; simp [eval]
+    | isCtor _ iha => intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg]
+    | @select a sel ha0 iha =>
+      intro t t' vs vs' hv hg
+      have e1 := iha t t' vs vs' hv hg
+      simp only [eval]
+      rw [← e1]
+      cases hav : eval O Ps true fuel (.Env t vs) a with
+      | Ok v =>
+        simp only []
+        have hgv : Good A v := eval_call_good hF.1 _ fuel hfuel ha0 (.Env t vs) hg v hav
+        cases hgv with
+        | adt hc _ =>
+          have hca := hA _ hc
+          cases Ps with
+          | Program _ cs _ _ _ _ =>
+          cases P with
+          | Program _ cs' _ _ _ _ =>
+          simp only [CtorsAgree] at hca
+          simp only [hca]
+        | other hn _ => cases v <;> first | rfl | exact absurd rfl (hn _ _ _)
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    | bool b => intro _ _ _ _ _ _; simp [eval]
+    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
+    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
+      intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | not _ iha => intro t t' vs vs' hv hg; simp only [eval, eval_bool, iha t t' vs vs' hv hg]
+    | uminus _ iha => intro t t' vs vs' hv hg; simp only [eval, iha t t' vs vs' hv hg]
+    | implies _ _ iha ihb | assume _ _ iha ihb =>
+      intro t t' vs vs' hv hg; simp only [eval, eval_bool, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | ite _ _ _ ihc iha ihb =>
+      intro t t' vs vs' hv hg
+      simp only [eval, eval_bool, ihc t t' vs vs' hv hg, iha t t' vs vs' hv hg, ihb t t' vs vs' hv hg]
+    | @eq a b _ _ hs iha ihb =>
+      intro t t' vs vs' hv hg
+      simp only [eval, ← iha t t' vs vs' hv hg, ← ihb t t' vs vs' hv hg]
+      cases ha : eval O Ps true fuel (.Env t vs) a with
+      | Ok wa =>
+        cases hb : eval O Ps true fuel (.Env t vs) b with
+        | Ok wb =>
+          simp only
+          rw [value_eq_scalar hO (P' := P) (by
+            rcases hs with hs | hs
+            · exact .inl (eval_scalarOut hs ha)
+            · exact .inr (eval_scalarOut hs hb))]
+        | _ => rfl
+      | _ => rfl
+    | @and es ha iha =>
+      intro t t' vs vs' hv hg
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_and]
+      | cons e rest ih =>
+        rw [eval_and, eval_and]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv hg,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro t t' vs vs' hv hg
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_or]
+      | cons e rest ih =>
+        rw [eval_or, eval_or]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv hg,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @call f ps body es hf ha iha =>
+      intro t t' vs vs' hv hg
+      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list]
+        | cons e rest ih =>
+          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv hg,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval, hl, env_types]
+      cases hws : eval_list O P true fuel (.Env t' vs') es with
+      | Ok ws =>
+        have hgP : ∀ x ∈ X, ∀ w, lookup_var vs' x = .Ok w → Good A w :=
+          fun y hy w hw => hg y hy w ((hv y hy).trans hw)
+        have hws' : ∀ u ∈ ws, Good A u := eval_list_good
+          (fun e he w h => eval_call_good hF.2 _ fuel hfuel (ha e he) (.Env t' vs') hgP w h) hws
+        exact call_same hF hf t t' ws fun _ u u' bs hbs =>
+          ihn (fuel - 1) (by omega) ((hF.1 f ps body hf).1) u u' bs bs (fun _ _ => rfl)
+            (fun x _ w hw => bind_good hbs hws' x w hw)
+      | Stuck => rfl
+      | OutOfFuel => rfl
+
+/-- The variables of `X` hold values of `Good A` in the bindings `vs`. -/
+def NPOn (A : Id → Prop) (X : List Id) (vs : List Binding) : Prop :=
+  ∀ y ∈ X, ∀ w, lookup_var vs y = .Ok w → Good A w
 
 theorem lookup_append_of_mem {y : Id} :
     ∀ (pre vs : List Binding), y ∈ bindIds pre → lookup_var (pre ++ vs) y = lookup_var pre y
@@ -519,8 +683,8 @@ theorem lookup_append_of_mem {y : Id} :
     · simp only [bindIds, List.mem_cons] at h
       exact lookup_append_of_mem pre vs (h.resolve_left (by intro e; subst e; simp_all))
 
-theorem lookup_npl {y : Id} : ∀ (pre : List Binding), NPL pre →
-    ∀ w, lookup_var pre y = .Ok w → ∀ t e, w ≠ .PropV t e
+theorem lookup_npl {A : Id → Prop} {y : Id} : ∀ (pre : List Binding), NPL A pre →
+    ∀ w, lookup_var pre y = .Ok w → Good A w
   | [], _, w, h => by simp [lookup_var] at h
   | .Binding z v :: pre, hn, w, h => by
     simp only [lookup_var] at h
@@ -530,10 +694,10 @@ theorem lookup_npl {y : Id} : ∀ (pre : List Binding), NPL pre →
 
 /-- The variables of a predicate on `x` in scope of `pre` have the same values, which are no
 suspended propositions, in two environments that bind `x` to `v` before `pre`. -/
-theorem scope_on {x : Id} {v : Value} (hv : ∀ t e, v ≠ .PropV t e) {pre : List Binding}
-    {X : List Id} (hX : ∀ z ∈ X, z = x ∨ z ∈ bindIds pre) (hn : NPL pre) (vs vs' : List Binding) :
+theorem scope_on {A : Id → Prop} {x : Id} {v : Value} (hv : Good A v) {pre : List Binding}
+    {X : List Id} (hX : ∀ z ∈ X, z = x ∨ z ∈ bindIds pre) (hn : NPL A pre) (vs vs' : List Binding) :
     AgreeOn X (.Binding x v :: (pre ++ vs)) (.Binding x v :: (pre ++ vs')) ∧
-      NPOn X (.Binding x v :: (pre ++ vs)) := by
+      NPOn A X (.Binding x v :: (pre ++ vs)) := by
   constructor
   · intro y hy
     simp only [lookup_var]
@@ -552,9 +716,9 @@ theorem scope_on {x : Id} {v : Value} (hv : ∀ t e, v ≠ .PropV t e) {pre : Li
 open Classical in
 /-- The truth of a predicate of `CallExpr` on `X`, whose variables hold no suspended
 propositions, is well-founded. -/
-theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {X : List Id}
+theorem holds_call_wf {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines F Q) {X : List Id}
     {p : Expr} (hp : CallExpr F X p) (t : List TypeBinding) (vs : List Binding)
-    (hn : NPOn X vs) : O.WF (.holds Q (.Env t vs) p) :=
+    (hn : NPOn A X vs) : O.WF (.holds Q (.Env t vs) p) :=
   Oracle.WF.intro fun qa _ => by
     have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
         (decide (eval O Q true fuel (.Env t vs) p = .Ok w) &&
@@ -563,7 +727,8 @@ theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {X : List Id}
           value_holds O Q w) := by
       intro qa' fuel w
       by_cases he : eval O Q true fuel (.Env t vs) p = .Ok w
-      · have hnw := eval_call_np hQ fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t vs) hn w he
+      · have hnw := (eval_call_good hQ fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t vs) hn w
+          he).np
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
     have hw : ∀ (qa' : Question → Bool) (fuel : Int),
@@ -574,13 +739,14 @@ theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {X : List Id}
 /-- A predicate of `CallExpr` on `X` holds in one program where it does in the other, which
 defines the functions of `F` alike, in environments that agree on `X` and hold no suspended
 propositions there. -/
-theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+theorem holds_same (hO : O.Sound) {A : Id → Prop} {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+    (hA : ∀ c, A c → CtorsAgree Ps P c)
     {X : List Id} {p : Expr} (hp : CallExpr F X p) (t t' : List TypeBinding)
-    (vs vs' : List Binding) (ha : AgreeOn X vs vs') (hn : NPOn X vs) :
+    (vs vs' : List Binding) (ha : AgreeOn X vs vs') (hn : NPOn A X vs) :
     O.holds Ps (.Env t vs) p = O.holds P (.Env t' vs') p := by
-  have hn' : NPOn X vs' := fun y hy w hw => hn y hy w ((ha y hy).trans hw)
-  have e := fun fuel : Int => eval_same hO hF fuel.toNat fuel (Int.self_le_toNat fuel) hp t t'
-    _ _ ha
+  have hn' : NPOn A X vs' := fun y hy w hw => hn y hy w ((ha y hy).trans hw)
+  have e := fun fuel : Int => eval_same hO hF hA fuel.toNat fuel (Int.self_le_toNat fuel) hp t t'
+    _ _ ha hn
   rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_call_wf hF.1 hp t vs hn),
     hO.holds _ _ _ (holds_call_wf hF.2 hp t' vs' hn')]
   simp only [decide_eq_true_eq]
@@ -588,28 +754,41 @@ theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   rw [e fuel]
   refine and_congr_right fun hw => ?_
-  have := eval_call_np hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t' vs') hn' w hw
+  have := (eval_call_good hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t' vs') hn' w
+    hw).np
   cases w <;> simp_all [value_holds]
 
 /-- The predicates on `x` that call only the functions of `F`, whose other variables are those
 of `predVars`. -/
 def Pred (F : Calls) (x : Id) (p : Expr) : Prop := CallExpr F (x :: predVars p) p
 
-theorem pred_wf {F : Calls} {Q : Program} (hQ : Defines F Q) : PredWF O (Pred F) Q :=
+theorem pred_wf {D : Sorts} {F : Calls} {Q : Program} (hQ : Defines F Q) :
+    PredWF O D (Pred F) Q :=
   fun x _ hp _ hv _ hs hn t vs =>
     holds_call_wf hQ hp t _ (scope_on hv (pre := _) (X := x :: _)
       (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
           · exact .inl h
           · exact hs z h) hn vs vs).2
 
-theorem pred_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) :
-    PredSame O (Pred F) Ps P :=
+/-- Two programs that define the sorts of `D` define their constructors alike. -/
+theorem dctor_agree {D : Sorts} {Ps P : Program} (hS : SortsIn D Ps) (hP : SortsIn D P) :
+    ∀ c, DCtor D c → CtorsAgree Ps P c := by
+  intro c ⟨s, tps, ctors, fs, hs, hm⟩
+  cases Ps with
+  | Program _ cs _ _ _ _ =>
+  cases P with
+  | Program _ cs' _ _ _ _ =>
+  simp only [CtorsAgree]
+  rw [(hS s tps ctors hs).2.1 c fs hm, (hP s tps ctors hs).2.1 c fs hm]
+
+theorem pred_same (hO : O.Sound) {D : Sorts} {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+    (hS : SortsIn D Ps) (hP : SortsIn D P) : PredSame O D (Pred F) Ps P :=
   fun x _ hp _ hv _ hs hn t t' vs vs' =>
     have h := scope_on hv (X := x :: _)
       (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
           · exact .inl h
           · exact hs z h) hn vs vs'
-    holds_same hO hF hp t t' _ _ h.1 h.2
+    holds_same hO hF (dctor_agree hS hP) hp t t' _ _ h.1 h.2
 
 mutual
 /-- Whether `e'` is `e` and `e` is of `CallExpr F X`. -/
@@ -636,6 +815,8 @@ def callCheck (F : Calls) (X : List Id) : Expr → Expr → Bool
     f == f' && tps.isEmpty && tps'.isEmpty && (F f).isSome && callChecks F X es es'
   | .And es, .And es' => callChecks F X es es'
   | .Or es, .Or es' => callChecks F X es es'
+  | .IsConstructor a c, .IsConstructor a' c' => c == c' && callCheck F X a a'
+  | .ADTSelector a f, .ADTSelector a' f' => f == f' && callCheck F X a a'
   | _, _ => false
 def callChecks (F : Calls) (X : List Id) : List Expr → List Expr → Bool
   | [], [] => true
@@ -703,12 +884,22 @@ theorem callCheck_sound {F : Calls} {X : List Id} {e e' : Expr} :
     simp only [callCheck] at h
     obtain ⟨rfl, ha⟩ := ih h
     exact ⟨rfl, .or ha⟩
-  | case20 =>
+  | case20 a c a' c' iha =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, ha⟩ := iha h.2
+    exact ⟨h.1 ▸ rfl, .isCtor ha⟩
+  | case21 a f a' f' iha =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, ha⟩ := iha h.2
+    exact ⟨h.1 ▸ rfl, .select ha⟩
+  | case22 =>
     intro h
     unfold callCheck at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
-  | case21 => exact ⟨rfl, by simp⟩
-  | case22 e es e' es' ih ihs =>
+  | case23 => exact ⟨rfl, by simp⟩
+  | case24 e es e' es' ih ihs =>
     rename_i h
     simp only [callChecks, Bool.and_eq_true] at h
     obtain ⟨rfl, he⟩ := ih h.1
@@ -717,7 +908,7 @@ theorem callCheck_sound {F : Calls} {X : List Id} {e e' : Expr} :
     rcases List.mem_cons.1 hx with rfl | hx
     · exact he
     · exact hes x hx
-  | case23 =>
+  | case25 =>
     rename_i h
     unfold callChecks at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)

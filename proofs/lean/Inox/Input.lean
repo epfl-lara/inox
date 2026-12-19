@@ -1852,6 +1852,19 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
         pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c n)))
       else if c.table.kind f == "uninterpreted" then do
         pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
+      else if c.table.kind f == "selector" then
+        match args with
+        | [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
+        | _ => none
+      else none
+    | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom k], _], e] => do
+      pure (.IsConstructor (← readPure c n e) (c.table.id k))
+    | .expr [.expr [.atom "_", .atom "is", .atom k], e] => do
+      pure (.IsConstructor (← readPure c n e) (c.table.id k))
+    | .expr [.expr [.atom "as", .atom k, _], e] =>
+      if c.table.kind k == "selector" then do
+        pure (.ADTSelector (← readPure c n e) (c.table.field k))
+      else if k == "@" then do pure (.Application (← readPure c n e) [])
       else none
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readPure c n f) (← args.mapM (readPure c n)))

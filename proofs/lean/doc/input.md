@@ -155,7 +155,11 @@ encoded program.
   the same in both programs and call only such functions (`Sig.calls`). The
   predicates combine integer arithmetic (with negation), comparisons,
   conjunctions, disjunctions, implications, negations, conditionals,
-  assumptions and such calls (`CallExpr`).
+  assumptions, constructor tests, field selections and such calls
+  (`CallExpr`). A field selection reads the same field in both programs on
+  values whose constructors, through their fields, are those of the sorts of
+  the quantifiers (`Good`, `DCtor`), which are the values of the types of
+  these sorts in both programs (`has_type_bad_det`).
   [`CallPred.lean`](../Inox/CallPred.lean) proves that such a predicate
   evaluates alike in both programs, asking no question (`pred_wf`,
   `pred_same`), and `Typing.lean` proves that the values of the types whose
