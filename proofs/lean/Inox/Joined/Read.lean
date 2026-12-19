@@ -1188,9 +1188,11 @@ def plainQFields (S : List Id) : List Ty → Bool
   | T :: Ts => plainQField S T && plainQFields S Ts
 end
 
-/-- A type of a parameter of a dispatcher of the query: of `plainQField`, or a set of `setArg`,
-which the graph reads by its elements. -/
-def qArg (S : List Id) (T : Ty) : Bool := plainQField S T || setArg T
+/-- A type of a parameter of a dispatcher of the query: of `plainQField`, or a set of elements of
+`plainQField`, which the graph reads by its elements. -/
+def qArg (S : List Id) (T : Ty) : Bool := plainQField S T || (match T with
+  | .SetType E => plainQField S E
+  | _ => false)
 
 theorem plainQFields_iff {S : List Id} :
     ∀ {Ts : List Ty}, plainQFields S Ts = true ↔ ∀ T ∈ Ts, plainQField S T = true

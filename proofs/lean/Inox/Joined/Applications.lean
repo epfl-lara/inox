@@ -806,16 +806,11 @@ the same elements, which the kind `.mset` of their parameter reads by their memb
 def SameEl (v v' : Value) : Prop :=
   v = v' ∨ ∃ A xs A' ys, v = .SetV A xs ∧ v' = .SetV A' ys ∧ ∀ y, y ∈ xs ↔ y ∈ ys
 
-/-- Sets of `setArg` that are the same SMT value have the same elements. -/
+/-- Sets of elements of `plainQField` that are the same SMT value have the same elements. -/
 theorem trV_set_members {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) {E : Ty} (hE : setArg (.SetType E) = true) {v v' : Value}
+    (hS : S.all (plainData D S) = true) {E : Ty} (hq : plainQField S E = true) {v v' : Value}
     (h1 : HasV D v (.SetType E)) (h2 : HasV D v' (.SetType E)) (h : trV D v = trV D v') :
     SameEl v v' := by
-  have hq : plainQField S E = true := by
-    simp only [setArg] at hE
-    cases E with
-    | BVType sg w => cases sg <;> simp_all [setElArg, plainQField]
-    | _ => simp_all [setElArg, plainQField]
   cases v <;> simp only [HasV] at h1
   cases v' <;> simp only [HasV] at h2
   rename_i B xs B' ys
@@ -851,7 +846,7 @@ theorem trVs_sameEl {D : List Data} (hD : DataOk D) {S : List Id}
     · exact .inl (trV_inj_plain hD hS v v' T hq h1.1 h2.1 h.1)
     · cases T with
       | SetType E => exact trV_set_members hD hS hq h1.1 h2.1 h.1
-      | _ => simp [setArg] at hq
+      | _ => simp at hq
   | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by simp at h
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 
