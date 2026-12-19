@@ -410,7 +410,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
         rw [hfa] at hm
         cases hm)
       (env := .Env [] bs) (env' := .Env [] (encBinds L.N bs))
-      ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO⟩
+      ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO, TysRel.nil _⟩
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood

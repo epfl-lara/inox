@@ -1051,7 +1051,8 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some ([], _, ks, k2), [], [] =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _, _, _ => false)) ||
-    (!u && f == f' && tysEq tps tps' && (match S.inst f tps with
+    (!u && f == f' && tysEq tps tps' && tysEq (encTys N tps) tps && noBags N tps &&
+      (match S.inst f tps with
       | some (_, ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
@@ -1413,14 +1414,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     rcases h with h | h
     rotate_left
     · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
-      obtain ⟨⟨⟨rfl, rfl⟩, ht⟩, h⟩ := h
+      obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, he⟩, hnb⟩, h⟩ := h
       cases tysEq_eq ht
       split at h
       · next Tf ks k2 hl =>
         simp only [Bool.and_eq_true] at h
         cases kindEq_eq h.1
         exact .callAt hl
-          (ih' ks h.2)
+          (ih' ks h.2) (tysEq_eq he) hnb
       · cases h
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨hu, rfl⟩, h⟩ := h
@@ -3023,7 +3024,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
           ∀ tys, O.resolve_all (bind_types tparams tps tys) [Tf] = [T0])
     {env env' : Env}
     (hT : O.resolve_all (env_types env) [C.elem] = [T0] ∧
-      O.resolve_all (env_types env') [C.elem] = [T0])
+      O.resolve_all (env_types env') [C.elem] = [T0] ∧ TysRel C.names (env_types env) (env_types env'))
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names K E T0 Ko C.sig.sig k v v')
     (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
@@ -3103,7 +3104,8 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
           ∀ tys, O.resolve_all (bind_types tparams tps tys) [Tf] = [T0])
     {env env' : Env}
     (hT : O.resolve_all (env_types env) [(covers certificate).elem] = [T0] ∧
-      O.resolve_all (env_types env') [(covers certificate).elem] = [T0])
+      O.resolve_all (env_types env') [(covers certificate).elem] = [T0] ∧
+      TysRel (covers certificate).names (env_types env) (env_types env'))
     (hΓ : ∀ x k, (covers certificate).vars.lookup x = some k → ∃ v v',
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧
         Rel O P (covers certificate).names K E T0 Ko (covers certificate).sig.sig k v v')
