@@ -144,13 +144,20 @@ noncomputable def awVal (cd : Ty → Value → Int) (R : InputRead) (L : Link) (
 
 /-- The value that the query gives to the variable `p.2` that stands for the variable `p.1` that a
 lambda of `Link.lc` captures: the code of the function value of the input, for a variable of a
-function, and otherwise the witness of `awVal`. -/
+function, the value of the variable of the input that `p.2` stands for, as `queryVal` gives it,
+and otherwise the witness of `awVal`. -/
 noncomputable def laVal (cd : Ty → Value → Int) (R : InputRead) (L : Link) (bs : List Binding)
     (AW : List (Id × Value)) (p : Id × Id) : Value :=
   if (L.ψ.lookup p.1).isSome then match lookup_var bs p.1 with
     | .Ok v => .IntV (cd (L.xCodeTy R p.1) v)
     | _ => .IntV 0
-  else awVal cd R L AW p.2
+  else match L.pre p.2 with
+    | some x => match R.vars.lookup x, lookup_var bs x with
+      | some T, .Ok v =>
+        if isFunTy T then L.fnVal x (cd (L.xCodeTy R x) v)
+        else lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v
+      | _, _ => .UnitV
+    | none => awVal cd R L AW p.2
 
 /-- The value that the query gives to the variable `y`: that of the variable of the input that
 `y` stands for, as Logos reads it; otherwise the witness `AW` of the quantifier that is false, or
@@ -3552,17 +3559,21 @@ query has as its code. -/
 def laCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Id) : Bool :=
   match L.ψ.lookup p.1 with
   | none =>
-    (L.pre p.2).isNone && ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
+    (L.pre p.2).isNone && ((L.pre p.2).isNone && ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
-    L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)
+    L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) ||
+    L.pre p.2 == some p.1 && (R.vars.lookup p.1 matches some .IntegerType) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
   | some _ => (L.laTy R p.1).isSome && L.pre p.2 == some p.1 && (R.vars.lookup p.1).any isFunTy &&
     ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
 
 /-- `laCheck`. -/
 def LaOk (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Id) : Prop :=
-  L.ψ.lookup p.1 = none ∧ ((L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some .IntegerType ∧
+  L.ψ.lookup p.1 = none ∧ (L.pre p.2 = none ∧ ((L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some .IntegerType ∧
       ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
       (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∨
+    L.pre p.2 = some p.1 ∧ R.vars.lookup p.1 = some .IntegerType ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
   ∃ g Ts U, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some (.FunctionType Ts U) ∧
     (∀ T ∈ Ts, intOrBool T = true) ∧ intOrBool U = true ∧
     L.fnT.lookup g = none ∧ L.laTy R p.1 = some (.FunctionType Ts U) ∧ L.pre p.2 = some p.1 ∧
@@ -3573,7 +3584,17 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
     (h : laCheck R r L p = true) : LaOk R r L p := by
   unfold laCheck at h
   split at h
-  · next hn => exact .inl ⟨hn, laOk_spec h⟩
+  · next hn =>
+    rw [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨hp, h⟩ | h
+    · exact .inl ⟨hn, .inl ⟨Option.isNone_iff_eq_none.mp hp, laOk_spec h⟩⟩
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨hp, hT⟩, hT'⟩ := h
+      refine .inl ⟨hn, .inr ⟨hp, ?_, Option.isSome_iff_exists.mp hT'⟩⟩
+      revert hT
+      cases R.vars.lookup p.1 with
+      | none => simp
+      | some T => cases T <;> simp
   · next g hg =>
     simp only [Bool.and_eq_true, Option.isSome_iff_exists, beq_iff_eq, Option.any_eq_true] at h
     obtain ⟨⟨⟨⟨T0, hT0⟩, hpre⟩, T, hT, hfT⟩, T', hT'⟩ := h
@@ -3598,10 +3619,12 @@ def Link.laCtx (L : Link) (R : InputRead) (as : List (Id × Id)) : List (Id × T
 
 /-- The variables of `laCheck` that `ψ` doesn't read as codes are integer witnesses. -/
 theorem laOk_ext {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id} (h : LaOk R r L p)
-    (hψ : L.ψ.lookup p.1 = none) : L.ψ.lookup p.1 = none ∧ ((L.pre p.2 = none ∧
+    (hψ : L.ψ.lookup p.1 = none) : L.ψ.lookup p.1 = none ∧ (L.pre p.2 = none ∧ ((L.pre p.2 = none ∧
       (L.wkeys R).lookup p.2 = some .IntegerType ∧
       ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) := by
+      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∨
+    L.pre p.2 = some p.1 ∧ R.vars.lookup p.1 = some .IntegerType ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) := by
   rcases h with h | ⟨_, _, _, hg, -⟩
   · exact h
   · rw [hψ] at hg; cases hg
@@ -3632,16 +3655,16 @@ theorem laFlags_none {L : Link} {as : List (Id × Id)}
   simp [h p hp]
 
 theorem laVal_none {cd : Ty → Value → Int} {R : InputRead} {L : Link} {bs : List Binding}
-    {AW : List (Id × Value)} {p : Id × Id} (h : L.ψ.lookup p.1 = none) :
+    {AW : List (Id × Value)} {p : Id × Id} (h : L.ψ.lookup p.1 = none)
+    (hp : L.pre p.2 = none) :
     laVal cd R L bs AW p = awVal cd R L AW p.2 := by
-  simp [laVal, h]
+  simp [laVal, h, hp]
 
 theorem laVals_none {cd : Ty → Value → Int} {R : InputRead} {L : Link} {bs : List Binding}
     {AW : List (Id × Value)} {as : List (Id × Id)} (h : ∀ p ∈ as, L.ψ.lookup p.1 = none) :
     decArgs cd (L.laFlags as) (as.map fun p => laVal cd R L bs AW p) =
-      as.map fun p => awVal cd R L AW p.2 := by
-  rw [decArgs_false cd (laFlags_none h)]
-  exact List.map_congr_left fun p hp => laVal_none (h p hp)
+      as.map fun p => laVal cd R L bs AW p :=
+  decArgs_false cd (laFlags_none h)
 
 mutual
 /-- The calls of functions, at their type arguments with those of `σ` substituted, in the forms
@@ -12512,14 +12535,19 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have hgv : ∀ q ∈ (L.la.lookup c').getD [],
               lookup_var bs' q.2 = .Ok (laVal cd R L bs (AW ++ AWg) q) := by
             intro q hq
-            rcases hwit q hq with ⟨hψq, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ |
+            rcases hwit q hq with ⟨hψq, ⟨-, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ |
+                ⟨hpq, hTk, T, hTq⟩⟩ |
               ⟨g0, -, -, hψq, -, -, -, hfT0, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-              rw [hl, laVal_none hψq, hAWw q.2 _ hwq]
+              rw [hl, laVal_none hψq hpq, hAWw q.2 _ hwq]
               cases hA : AW.lookup q.2 with
               | some v => simp [g, queryVal, hpq, awVal, hA]
               | none => simp [g, queryVal, hpq, awVal, hA, hwq]
             · exact absurd hqe (hng q hq q' hq')
+            · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+              rw [hl]
+              simp only [g, queryVal, laVal, hψq, hpq, Option.isSome_none, Bool.false_eq_true,
+                if_false]
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
               obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
               rw [hl]
@@ -13269,21 +13297,29 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rw [laCtx_ints hψ] at hT0
           simp only [hla, Option.getD_some] at htyp
           rw [laCtx_ints hψ] at htyp
-          have hgv : ∀ q ∈ as, lookup_var (bs' ++ gb) q.2 = .Ok (awVal cd R L (AW ++ AWg) q.2) :=
-            hgvG as fun q hq => (laOk_ext (hwit q hq) (hψ q hq)).2
-          have hws : ∀ p ∈ as, lookup_var vars p.1 = .Ok (awVal cd R L (AW ++ AWg) p.2) ∧
-              ∃ i, awVal cd R L (AW ++ AWg) p.2 = .IntV i := by
+          have hgv : ∀ q ∈ as, lookup_var (bs' ++ gb) q.2 = .Ok (laVal cd R L bs (AW ++ AWg) q) := by
+            intro q hq
+            rcases (laOk_ext (hwit q hq) (hψ q hq)).2 with ⟨hpq, hAB⟩ | ⟨hpq, hTk, T, hTq⟩
+            · rw [laVal_none (hψ q hq) hpq]
+              exact hgvG [q] (fun p hp => by
+                obtain rfl := List.mem_singleton.mp hp; exact hAB) q (List.mem_singleton_self _)
+            · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+              rw [lookup_app_ok hl]
+              simp only [g, queryVal, laVal, hψ q hq, hpq, Option.isSome_none, Bool.false_eq_true,
+                if_false]
+          have hws : ∀ p ∈ as, lookup_var vars p.1 = .Ok (laVal cd R L bs (AW ++ AWg) p) ∧
+              ∃ i, laVal cd R L bs (AW ++ AWg) p = .IntV i := by
             intro p hp
             obtain ⟨i, h1, h2⟩ := hvals p hp
             simp only [env_vars] at h2
             rw [hgv p hp] at h2
-            have h3 : awVal cd R L (AW ++ AWg) p.2 = .IntV i := by injection h2
+            have h3 : laVal cd R L bs (AW ++ AWg) p = .IntV i := by injection h2
             rw [h3]
             exact ⟨h1, i, rfl⟩
           have hF2 := forall₂_of_map (P := fun p w => lookup_var vars p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-            (fun p => awVal cd R L (AW ++ AWg) p.2) as hws
+            (fun p => laVal cd R L bs (AW ++ AWg) p) as hws
           have hcap : capture (.Env [] vars) (.Lambda ps b) = .Env []
-              (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)) := by
+              (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)) := by
             simp only [capture, capEnv]
             congr 1
             refine Inox.Canon.sort_trim_eq fun z hz => ?_
@@ -13291,7 +13327,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
             rw [hw1, hw2]
           have hIB : IBEnv (as.map fun p => (p.1, .IntegerType))
-              (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)) := by
+              (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)) := by
             intro x T hx _ w hw
             obtain ⟨rfl, p, hp, rfl⟩ := ibVarTy_ints hx
             rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)] at hw
@@ -13306,7 +13342,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           obtain ⟨hTsI, hUI⟩ := hexc'
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
-              (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)))) :=
+              (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)))) :=
             funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
               (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB

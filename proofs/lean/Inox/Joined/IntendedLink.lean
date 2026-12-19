@@ -5277,7 +5277,16 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
           Inox.Classes.Same w (decodeT Inox.Classes.classCodeT (Inox.Classes.classCode w)))) := by
     intro p hp
     rcases hLa p hp with ⟨hψ, hno⟩ | ⟨g, Ts, U, hψ, happ, _, _, _, _, _, ⟨T, hT, hfnT0⟩, _⟩
-    · have hInt : ∃ i, awVal Inox.Classes.classCodeT R L AW p.2 = .IntV i := by
+    · have hInt : ∃ i, laVal Inox.Classes.classCodeT R L bs AW p = .IntV i := by
+        rcases hno with ⟨hpq, hno⟩ | ⟨hpq, hTk, -⟩
+        swap
+        · obtain ⟨v, hv1, hv2⟩ := hbs p.1 .IntegerType hTk
+          rcases hv2 with ⟨hv2, -⟩ | ⟨hv2, -⟩
+          · cases hv2 with
+            | int i => exact ⟨i, by simp [laVal, hψ, hpq, hTk, hv1, isFunTy, lowerQ, smKind,
+                lowerIn, wrapTy, lowerT]⟩
+          · exact hv2.2.elim
+        rw [laVal_none hψ hpq]
         cases hA : AW.lookup p.2 with
         | none => exact ⟨0, by simp [awVal, hA]⟩
         | some v =>
@@ -5302,8 +5311,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
       obtain ⟨i, hi⟩ := hInt
       refine ⟨.IntV i, ?_, ?_⟩
       · intro _
-        have hlv : laVal Inox.Classes.classCodeT R L bs AW p = .IntV i := by
-          simp [laVal, hψ, hi]
+        have hlv : laVal Inox.Classes.classCodeT R L bs AW p = .IntV i := hi
         refine ⟨hlv, by simp [decArgs, hlv], .inl ⟨by simp [Link.sig, hψ], ⟨i, rfl⟩, hlv⟩,
           Inox.Classes.Same.refl _⟩
       · intro g hg; rw [hψ] at hg; cases hg
@@ -5483,14 +5491,18 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
     have hgv : ∀ q ∈ (L.la.lookup c').getD [],
         Inox.Semantics.lookup_var bsX q.2 = .Ok (laVal Inox.Classes.classCodeT R L bs AW q) := by
       intro q hq
-      rcases hLa q hq with ⟨hψq, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ |
+      rcases hLa q hq with ⟨hψq, ⟨-, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, -⟩⟩ |
+          ⟨hpq, hTk, T, hTq⟩⟩ |
         ⟨g0, -, -, hψq, -, -, -, hfT0, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-        rw [hl, laVal_none hψq]
+        rw [hl, laVal_none hψq hpq]
         cases hA : AW.lookup q.2 with
         | some v => simp [queryVal, hpq, awVal, hA]
         | none => simp [queryVal, hpq, awVal, hA, hwq]
       · exact absurd hqe (hng q hq q' hq')
+      · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+        rw [hl]
+        simp only [queryVal, laVal, hψq, hpq, Option.isSome_none, Bool.false_eq_true, if_false]
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         obtain ⟨v', hv1, -⟩ := hbs q.1 T hT
         rw [hl]

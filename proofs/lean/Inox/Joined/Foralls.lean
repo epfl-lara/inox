@@ -3020,6 +3020,10 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   { L with
     ρ := L.ρ.filter fun (_, y) => Γt.any (·.1 == y)
+    -- the functions of the query that neither an equation defines nor are free functions with
+    -- bodies (those that only facts of evaluated calls mention) aren't linked
+    φ := L.φ.filter fun (_, g) => (sigsOf r.equations).any (·.name == g) ||
+      (freeSigs r).any fun s => s.name == g && !s.app && !s.fail
     κ := L.κ.filter fun (c, _) => match S.ctors c with
       | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
           ((dataOf r).map fun d => .Sort d.name [] none none) c c'
