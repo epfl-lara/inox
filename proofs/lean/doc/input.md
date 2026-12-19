@@ -152,7 +152,10 @@ encoded program.
   `{ x: BigInt | pre(x) }`, at the top of the type of a parameter as in the
   arguments of its sorts (`List[{ x: BigInt | pre(x) }]`), in the values of its
   maps and in the fields of the sorts, where the bodies of these functions are
-  the same in both programs and call only such functions (`Sig.calls`).
+  the same in both programs and call only such functions (`Sig.calls`). The
+  predicates combine integer arithmetic (with negation), comparisons,
+  conjunctions, disjunctions, implications, negations, conditionals,
+  assumptions and such calls (`CallExpr`).
   [`CallPred.lean`](../Inox/CallPred.lean) proves that such a predicate
   evaluates alike in both programs, asking no question (`pred_wf`,
   `pred_same`), and `Typing.lean` proves that the values of the types whose

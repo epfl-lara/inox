@@ -30,6 +30,7 @@ inductive CallExpr (F : Calls) (X : List Id) : Expr → Prop where
   | plus {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Plus a b)
   | minus {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Minus a b)
   | times {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Times a b)
+  | uminus {a : Expr} : CallExpr F X a → CallExpr F X (.UMinus a)
   | lt {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.LessThan a b)
   | gt {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.GreaterThan a b)
   | le {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.LessEquals a b)
@@ -43,6 +44,8 @@ inductive CallExpr (F : Calls) (X : List Id) : Expr → Prop where
       CallExpr F X (.IfExpr c a b)
   | call {f : Id} {ps : List Id} {body : Expr} {es : List Expr} (hf : F f = some (ps, body))
       (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.FunctionInvocation f [] es)
+  | and {es : List Expr} (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.And es)
+  | or {es : List Expr} (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.Or es)
 
 /-- The program defines `f`, without type parameters, with the parameters `ps` and the body
 `body`. -/
@@ -111,6 +114,7 @@ theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
     | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
       intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
     | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
+    | uminus _ iha => intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv]
     | implies _ _ iha ihb | assume _ _ iha ihb =>
       intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
     | ite _ _ _ ihc iha ihb =>
@@ -130,6 +134,24 @@ theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
             · exact .inr (eval_scalarOut hs hb))]
         | _ => rfl
       | _ => rfl
+    | @and es ha iha =>
+      intro t t' vs vs' hv
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_and]
+      | cons e rest ih =>
+        rw [eval_and, eval_and]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro t t' vs vs' hv
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_or]
+      | cons e rest ih =>
+        rw [eval_or, eval_or]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
     | @call f ps body es hf ha iha =>
       intro t t' vs vs' hv
       have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
@@ -154,6 +176,7 @@ theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
     | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
       intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
     | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
+    | uminus _ iha => intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv]
     | implies _ _ iha ihb | assume _ _ iha ihb =>
       intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
     | ite _ _ _ ihc iha ihb =>
@@ -173,6 +196,24 @@ theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
             · exact .inr (eval_scalarOut hs hb))]
         | _ => rfl
       | _ => rfl
+    | @and es ha iha =>
+      intro t t' vs vs' hv
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_and]
+      | cons e rest ih =>
+        rw [eval_and, eval_and]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro t t' vs vs' hv
+      simp only [eval]
+      induction es with
+      | nil => simp [eval_or]
+      | cons e rest ih =>
+        rw [eval_or, eval_or]
+        simp only [eval_bool, iha e (by simp) t t' vs vs' hv,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
     | @call f ps body es hf ha iha =>
       intro t t' vs vs' hv
       have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
@@ -221,6 +262,24 @@ theorem eval_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) (qa : Questi
   | zero =>
     intro fuel hfuel X e he
     induction he with
+    | @and es ha iha =>
+      intro env
+      simp only [eval_with, eval]
+      induction es with
+      | nil => simp [eval_and, eval_and_with]
+      | cons e rest ih =>
+        rw [eval_and, eval_and_with]
+        simp only [eval_bool, eval_bool_with, iha e (by simp) env,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro env
+      simp only [eval_with, eval]
+      induction es with
+      | nil => simp [eval_or, eval_or_with]
+      | cons e rest ih =>
+        rw [eval_or, eval_or_with]
+        simp only [eval_bool, eval_bool_with, iha e (by simp) env,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
     | @call f ps body es hf ha iha =>
       intro env
       have hl : eval_list_with O qa Q true fuel env es = eval_list O Q true fuel env es := by
@@ -246,6 +305,24 @@ theorem eval_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) (qa : Questi
   | succ n ihn =>
     intro fuel hfuel X e he
     induction he with
+    | @and es ha iha =>
+      intro env
+      simp only [eval_with, eval]
+      induction es with
+      | nil => simp [eval_and, eval_and_with]
+      | cons e rest ih =>
+        rw [eval_and, eval_and_with]
+        simp only [eval_bool, eval_bool_with, iha e (by simp) env,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+    | @or es ha iha =>
+      intro env
+      simp only [eval_with, eval]
+      induction es with
+      | nil => simp [eval_or, eval_or_with]
+      | cons e rest ih =>
+        rw [eval_or, eval_or_with]
+        simp only [eval_bool, eval_bool_with, iha e (by simp) env,
+          ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
     | @call f ps body es hf ha iha =>
       intro env
       have hl : eval_list_with O qa Q true fuel env es = eval_list O Q true fuel env es := by
@@ -277,6 +354,32 @@ theorem eval_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) (qa : Questi
       intro env
       simp only [eval_with, eval, eval_bool_with, eval_bool, *]
 
+theorem and_np {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {w : Value}, eval_and O Q true fuel env es = .Ok w →
+      ∀ t e, w ≠ .PropV t e
+  | [], w, hw, _, _ => by simp only [eval_and] at hw; cases hw; intro h; cases h
+  | e :: es, w, hw, t, x => by
+    rw [eval_and] at hw
+    split at hw
+    · split at hw
+      · exact and_np hw t x
+      · cases hw; intro h; cases h
+    · cases hw
+    · cases hw
+
+theorem or_np {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {w : Value}, eval_or O Q true fuel env es = .Ok w →
+      ∀ t e, w ≠ .PropV t e
+  | [], w, hw, _, _ => by simp only [eval_or] at hw; cases hw; intro h; cases h
+  | e :: es, w, hw, t, x => by
+    rw [eval_or] at hw
+    split at hw
+    · split at hw
+      · cases hw; intro h; cases h
+      · exact or_np hw t x
+    · cases hw
+    · cases hw
+
 set_option maxHeartbeats 4000000 in
 /-- A predicate of `CallExpr` whose variables hold no suspended propositions evaluates to none.
 -/
@@ -300,6 +403,14 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
         · omega
       · cases hw
       · cases hw
+    | @and es _ _ =>
+      intro env _ w hw
+      simp only [eval] at hw
+      exact and_np hw
+    | @or es _ _ =>
+      intro env _ w hw
+      simp only [eval] at hw
+      exact or_np hw
     | assume _ _ _ ihb =>
       intro env hv w hw
       simp only [eval, eval_bool] at hw
@@ -315,7 +426,7 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       · exact ihb env hv w hw
     | _ =>
       intro env hv w hw
-      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times] at hw
+      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
       all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
@@ -365,6 +476,14 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
           · cases hw
       · cases hw
       · cases hw
+    | @and es _ _ =>
+      intro env _ w hw
+      simp only [eval] at hw
+      exact and_np hw
+    | @or es _ _ =>
+      intro env _ w hw
+      simp only [eval] at hw
+      exact or_np hw
     | assume _ _ _ ihb =>
       intro env hv w hw
       simp only [eval, eval_bool] at hw
@@ -380,7 +499,7 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       · exact ihb env hv w hw
     | _ =>
       intro env hv w hw
-      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times] at hw
+      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
       all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
@@ -471,12 +590,15 @@ def callCheck (F : Calls) (X : List Id) : Expr → Expr → Bool
   | .Implies a b, .Implies a' b' => callCheck F X a a' && callCheck F X b b'
   | .Assume a b, .Assume a' b' => callCheck F X a a' && callCheck F X b b'
   | .Not a, .Not a' => callCheck F X a a'
+  | .UMinus a, .UMinus a' => callCheck F X a a'
   | .Equals a b, .Equals a' b' =>
     callCheck F X a a' && callCheck F X b b' && (scalarOut a || scalarOut b)
   | .IfExpr c a b, .IfExpr c' a' b' =>
     callCheck F X c c' && callCheck F X a a' && callCheck F X b b'
   | .FunctionInvocation f tps es, .FunctionInvocation f' tps' es' =>
     f == f' && tps.isEmpty && tps'.isEmpty && (F f).isSome && callChecks F X es es'
+  | .And es, .And es' => callChecks F X es es'
+  | .Or es, .Or es' => callChecks F X es es'
   | _, _ => false
 def callChecks (F : Calls) (X : List Id) : List Expr → List Expr → Bool
   | [], [] => true
@@ -509,32 +631,47 @@ theorem callCheck_sound {F : Calls} {X : List Id} {e e' : Expr} :
     simp only [callCheck] at h
     obtain ⟨rfl, ha⟩ := iha h
     exact ⟨rfl, .not ha⟩
-  | case14 a b a' b' iha ihb =>
+  | case14 a a' iha =>
+    intro h
+    simp only [callCheck] at h
+    obtain ⟨rfl, ha⟩ := iha h
+    exact ⟨rfl, .uminus ha⟩
+  | case15 a b a' b' iha ihb =>
     intro h
     simp only [callCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨rfl, ha⟩ := iha h.1.1
     obtain ⟨rfl, hb⟩ := ihb h.1.2
     exact ⟨rfl, .eq ha hb h.2⟩
-  | case15 c a b c' a' b' ihc iha ihb =>
+  | case16 c a b c' a' b' ihc iha ihb =>
     intro h
     simp only [callCheck, Bool.and_eq_true] at h
     obtain ⟨rfl, hc⟩ := ihc h.1.1
     obtain ⟨rfl, ha⟩ := iha h.1.2
     obtain ⟨rfl, hb⟩ := ihb h.2
     exact ⟨rfl, .ite hc ha hb⟩
-  | case16 f tps es f' tps' es' ih =>
+  | case17 f tps es f' tps' es' ih =>
     intro h
     simp only [callCheck, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
       Option.isSome_iff_exists] at h
     obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, ⟨⟨ps, body⟩, hf⟩⟩, hl⟩ := h
     obtain ⟨rfl, ha⟩ := ih hl
     exact ⟨rfl, .call hf ha⟩
-  | case17 =>
+  | case18 es es' ih =>
+    intro h
+    simp only [callCheck] at h
+    obtain ⟨rfl, ha⟩ := ih h
+    exact ⟨rfl, .and ha⟩
+  | case19 es es' ih =>
+    intro h
+    simp only [callCheck] at h
+    obtain ⟨rfl, ha⟩ := ih h
+    exact ⟨rfl, .or ha⟩
+  | case20 =>
     intro h
     unfold callCheck at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
-  | case18 => exact ⟨rfl, by simp⟩
-  | case19 e es e' es' ih ihs =>
+  | case21 => exact ⟨rfl, by simp⟩
+  | case22 e es e' es' ih ihs =>
     rename_i h
     simp only [callChecks, Bool.and_eq_true] at h
     obtain ⟨rfl, he⟩ := ih h.1
@@ -543,7 +680,7 @@ theorem callCheck_sound {F : Calls} {X : List Id} {e e' : Expr} :
     rcases List.mem_cons.1 hx with rfl | hx
     · exact he
     · exact hes x hx
-  | case20 =>
+  | case23 =>
     rename_i h
     unfold callChecks at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)

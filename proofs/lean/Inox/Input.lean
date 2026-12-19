@@ -1743,6 +1743,10 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
     | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
     | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
     | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "-", a] => do pure (.UMinus (← readPure c n a))
+    | .expr [.atom "*", a, b] => do pure (.Times (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "ite", a, b, d] => do
+      pure (.IfExpr (← readPure c n a) (← readPure c n b) (← readPure c n d))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c n a) (← readPure c n b))
     | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c n a) (← readPure c n b))
     | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c n a) (← readPure c n b))
