@@ -14,19 +14,51 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-/-- The elements of a set are primitive values. -/
-def PrimEls (xs : List Value) : Prop := ∀ x ∈ xs, Inox.Encoded.IsPrim x = true
+mutual
+/-- `v` holds no function value, bag nor proposition, even inside sets and maps: values related by
+`TR` to such a value are that value (`tr_plain`). -/
+def Plain : Value → Prop
+  | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => False
+  | .TupleV vs | .ADTV _ _ vs | .SetV _ vs => Plains vs
+  | .MapV _ _ es d => PlainEs es ∧ Plain d
+  | _ => True
+/-- `Plain` of each value. -/
+def Plains : List Value → Prop
+  | [] => True
+  | v :: vs => Plain v ∧ Plains vs
+/-- `Plain` of the keys and the values of the entries of a map. -/
+def PlainEs : List MapEntry → Prop
+  | [] => True
+  | .MapEntry a b :: es => Plain a ∧ Plain b ∧ PlainEs es
+end
 
-/-- The keys and the values of the entries of a map are primitive values. -/
-def PrimEnts (es : List MapEntry) : Prop :=
-  ∀ k w, MapEntry.MapEntry k w ∈ es → Inox.Encoded.IsPrim k = true ∧ Inox.Encoded.IsPrim w = true
+theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
+  | [] => by simp [Plains]
+  | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
+
+theorem plainEs_iff : ∀ {es : List MapEntry},
+    PlainEs es ↔ ∀ k w, MapEntry.MapEntry k w ∈ es → Plain k ∧ Plain w
+  | [] => by simp [PlainEs]
+  | .MapEntry a b :: es => by
+    simp only [PlainEs, List.mem_cons, MapEntry.MapEntry.injEq]
+    rw [plainEs_iff]
+    constructor
+    · rintro ⟨ha, hb, h⟩ k w (⟨rfl, rfl⟩ | hm)
+      · exact ⟨ha, hb⟩
+      · exact h k w hm
+    · intro h
+      exact ⟨(h a b (.inl ⟨rfl, rfl⟩)).1, (h a b (.inl ⟨rfl, rfl⟩)).2,
+        fun k w hm => h k w (.inr hm)⟩
+
+theorem plain_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : Plain v := by
+  cases v <;> simp_all [Inox.Encoded.IsPrim, Plain]
 
 mutual
-/-- `v` holds no bag nor proposition outside closures, and no set or map other than of primitive
-values, which `lowerT` keeps as they are. -/
+/-- `v` holds no bag nor proposition outside closures, and no set or map other than of plain
+values (`Plain`), which `lowerT` keeps as they are. -/
 def NoColl : Value → Prop
-  | .SetV _ xs => PrimEls xs
-  | .MapV _ _ es d => PrimEnts es ∧ Inox.Encoded.IsPrim d = true
+  | .SetV _ xs => Plains xs
+  | .MapV _ _ es d => PlainEs es ∧ Plain d
   | .BagV _ _ | .PropV _ _ => False
   | .TupleV vs => NoColls vs
   | .ADTV _ _ vs => NoColls vs
@@ -47,42 +79,50 @@ theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .
 
 variable {O : Oracle} {P : Program}
 
-/-- Values related by `TR`, one of them primitive, are the same value. -/
-theorem tr_prim : ∀ {T : Ty} {a b : Value}, TR O P T a b →
-    Inox.Encoded.IsPrim a = true ∨ Inox.Encoded.IsPrim b = true → a = b
+mutual
+/-- Values related by `TR`, one of them plain, are the same value. -/
+theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plain b → a = b
   | _, _, _, .base _, _ => rfl
-  | _, _, _, .refine h, hp => tr_prim h hp
+  | _, _, _, .refine h, hp => tr_plain h hp
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
-    subst hf hg; simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, .tuple _, hp | _, _, _, .adt .., hp | _, _, _, .prop .., hp | _, _, _, .set _, hp
-  | _, _, _, .bag _, hp | _, _, _, .map _ _, hp | _, _, _, .clo .., hp => by
-    simp [Inox.Encoded.IsPrim] at hp
-
-/-- Elements of sets related by `TRE`, those of one of them primitive, are the same. -/
-theorem tre_prim : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → PrimEls xs ∨ PrimEls ys →
-    xs = ys
+    subst hf hg; simp [Plain] at hp
+  | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
+  | _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
+  | _, _, _, .adt _ h _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
+  | _, _, _, .set h, hp => by simp only [Plain] at hp; rw [tre_plain h hp]
+  | _, _, _, .map h hd, hp => by
+    simp only [Plain] at hp
+    rw [trm_plain h (hp.imp (·.1) (·.1)), tr_plain hd (hp.imp (·.2) (·.2))]
+theorem trl_plain : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+    Plains xs ∨ Plains ys → xs = ys
   | _, _, _, .nil, _ => rfl
   | _, _, _, .cons h t, hp => by
-    simp only [PrimEls, List.mem_cons, forall_eq_or_imp] at hp
-    rw [tr_prim h (hp.imp (·.1) (·.1)),
-      tre_prim t (hp.imp (fun h => fun x hx => h.2 x hx) (fun h => fun x hx => h.2 x hx))]
-
-/-- Entries of maps related by `TRM`, those of one of them primitive, are the same. -/
-theorem trm_prim : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
-    PrimEnts xs ∨ PrimEnts ys → xs = ys
+    simp only [Plains] at hp
+    rw [tr_plain h (hp.imp (·.1) (·.1)), trl_plain t (hp.imp (·.2) (·.2))]
+theorem tre_plain : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    Plains xs ∨ Plains ys → xs = ys
+  | _, _, _, .nil, _ => rfl
+  | _, _, _, .cons h t, hp => by
+    simp only [Plains] at hp
+    rw [tr_plain h (hp.imp (·.1) (·.1)), tre_plain t (hp.imp (·.2) (·.2))]
+theorem trm_plain : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    PlainEs xs ∨ PlainEs ys → xs = ys
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h hv t, hp => by
-    simp only [PrimEnts, List.mem_cons, MapEntry.MapEntry.injEq] at hp
-    have h0 : ∀ {es : List MapEntry} {a c : Value}, (∀ k w, (k = a ∧ w = c) ∨
-        MapEntry.MapEntry k w ∈ es → Inox.Encoded.IsPrim k = true ∧
-          Inox.Encoded.IsPrim w = true) →
-        (Inox.Encoded.IsPrim a = true ∧ Inox.Encoded.IsPrim c = true) ∧ PrimEnts es :=
-      fun h => ⟨h _ _ (.inl ⟨rfl, rfl⟩), fun k w hm => h k w (.inr hm)⟩
-    rcases hp with hp | hp
-    · obtain ⟨⟨h1, h2⟩, h3⟩ := h0 hp
-      rw [tr_prim h (.inl h1), tr_prim hv (.inl h2), trm_prim t (.inl h3)]
-    · obtain ⟨⟨h1, h2⟩, h3⟩ := h0 hp
-      rw [tr_prim h (.inr h1), tr_prim hv (.inr h2), trm_prim t (.inr h3)]
+    simp only [PlainEs] at hp
+    rw [tr_plain h (hp.imp (·.1) (·.1)), tr_plain hv (hp.imp (·.2.1) (·.2.1)),
+      trm_plain t (hp.imp (·.2.2) (·.2.2))]
+end
+
+/-- Values of one class, one of them plain, are the same value. -/
+theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ Plain b → a = b := by
+  induction h with
+  | step h => exact tr_plain h.1
+  | symm _ ih => exact fun hp => (ih hp.symm).symm
+  | trans _ _ ih1 ih2 =>
+    rintro (hp | hp)
+    · have e1 := ih1 (.inl hp); subst e1; exact ih2 (.inl hp)
+    · have e2 := ih2 (.inr hp); subst e2; exact ih1 (.inr hp)
 
 mutual
 /-- Values related by `TR` hold collections outside closures alike. -/
@@ -94,12 +134,12 @@ theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ N
   | _, _, _, .prop .. => by simp [NoColl]
   | _, _, _, .set h => by
     simp only [NoColl]
-    exact ⟨fun hx => tre_prim h (.inl hx) ▸ hx, fun hy => (tre_prim h (.inr hy)) ▸ hy⟩
+    exact ⟨fun hx => tre_plain h (.inl hx) ▸ hx, fun hy => (tre_plain h (.inr hy)) ▸ hy⟩
   | _, _, _, .bag _ => by simp [NoColl]
   | _, _, _, .map h hd => by
     simp only [NoColl]
-    exact ⟨fun hx => by rw [← trm_prim h (.inl hx.1), ← tr_prim hd (.inl hx.2)]; exact hx,
-      fun hy => by rw [trm_prim h (.inr hy.1), tr_prim hd (.inr hy.2)]; exact hy⟩
+    exact ⟨fun hx => by rw [← trm_plain h (.inl hx.1), ← tr_plain hd (.inl hx.2)]; exact hx,
+      fun hy => by rw [trm_plain h (.inr hy.1), tr_plain hd (.inr hy.2)]; exact hy⟩
   | _, _, _, .refine h => noColl_tr h
   | _, _, _, .clo .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
@@ -154,11 +194,11 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
   | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
   | _, _, _, _, .set h, _, _, _, hN => by
     simp only [NoColl] at hN
-    rw [tre_prim h (.inl hN)]
+    rw [tre_plain h (.inl hN)]
   | _, _, _, _, .bag _, _, _, _, hN => by simp [NoColl] at hN
   | _, _, _, _, .map h hd, _, _, _, hN => by
     simp only [NoColl] at hN
-    rw [trm_prim h (.inl hN.1), tr_prim hd (.inl hN.2)]
+    rw [trm_plain h (.inl hN.1), tr_plain hd (.inl hN.2)]
 /-- `lowerT_cstepN` position by position. -/
 theorem lowerTs_cstepN : ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
     TRL O P Ts xs ys → TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys → NoColls xs →

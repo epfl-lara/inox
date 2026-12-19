@@ -870,7 +870,7 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hel := fun x hx => primEK_el (D := D) (T := T) (Cd := Cd) hp (hxs x hx)
     have hE := erase_readTy (readTy_of_primEK hU)
     have ht := primEK_ty (D := D) hp
-    refine ⟨fun x hx => (hel x hx).2.2.1, ?_, ?_, ?_⟩
+    refine ⟨plains_iff.mpr fun x hx => plain_of_prim (hel x hx).2.2.1, ?_, ?_, ?_⟩
     · simp only [lowerT]
       exact hasV_set_of' ((erase_erase _).trans (he.trans hE)) ht.1 (.inl ht.2) fun x hx => (hel x hx).2.2.2
     · simp only [resKindOfTy, hp]
@@ -890,8 +890,9 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hB := erase_readTy (readTy_of_primEK hU.2)
     have htA := primEK_ty (D := D) hp
     have htB := primEK_ty (D := D) hq
-    refine ⟨⟨fun a b hm => ⟨(hkl a b hm).2.2.1, (hwl a b hm).2.2.1⟩,
-      hdl.2.2.1⟩, ?_, ?_, ?_⟩
+    refine ⟨⟨plainEs_iff.mpr fun a b hm =>
+      ⟨plain_of_prim (hkl a b hm).2.2.1, plain_of_prim (hwl a b hm).2.2.1⟩,
+      plain_of_prim hdl.2.2.1⟩, ?_, ?_, ?_⟩
     · simp only [lowerT]
       refine hasV_map_of' ((erase_erase _).trans (hek.trans hA))
         ((erase_erase _).trans (hew.trans hB)) htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
