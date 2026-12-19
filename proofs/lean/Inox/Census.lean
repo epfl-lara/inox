@@ -556,9 +556,12 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
            ("captured fns", as.all (fun p => (L.ψ.lookup p.1).isNone) ||
               fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
               tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b),
+           ("body (lamBodyB)", Inox.Joined.lamBodyB R Γl ps Ts b U),
            ("ibTy", match Inox.Joined.ibTy (ibCtx (param_ids ps) Ts ++ Γl) b F with
               | some T => tyEq 100 T (baseTy U) | none => false),
-           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.ibGt R.program))]
+           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.ibGt R.program)),
+           ("lamTyped with the called instances",
+              Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
         | _ => [])
     some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; callable {F.map (·.1)}; instances {(Inox.Joined.ibGt R.program).length}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
