@@ -85,7 +85,8 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
         ((extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++ guardedTrueD r ++
           exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
           substClauses r cov ++ witClausesV r D S Γ true ++
-          fieldClauses r Rf typed ++ refClausesI r Ra ++ X) r.baseLits,
+          fieldClauses r Rf typed ++ refClausesI r Ra ++ asmClauses p D S Γ qs Rf.isEmpty ++ X)
+          r.baseLits,
         refClausesI r Ra)
     defs := p.defs }
 
