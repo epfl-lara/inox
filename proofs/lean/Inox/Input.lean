@@ -140,6 +140,11 @@ def exprEq : Expr → Expr → Bool
   | .LessEquals a b, .LessEquals a' b' => exprEq a a' && exprEq b b'
   | .GreaterEquals a b, .GreaterEquals a' b' => exprEq a a' && exprEq b b'
   | .Not a, .Not a' => exprEq a a'
+  | .Times a b, .Times a' b' => exprEq a a' && exprEq b b'
+  | .Implies a b, .Implies a' b' => exprEq a a' && exprEq b b'
+  | .Equals a b, .Equals a' b' => exprEq a a' && exprEq b b'
+  | .Assume a b, .Assume a' b' => exprEq a a' && exprEq b b'
+  | .IfExpr c a b, .IfExpr c' a' b' => exprEq c c' && exprEq a a' && exprEq b b'
   | _, _ => false
 end
 
@@ -185,6 +190,12 @@ theorem exprEq_eq : ∀ {a b : Expr}, exprEq a b = true → a = b
   | .GreaterEquals a b, .GreaterEquals a' b', h => by
     simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
   | .Not a, .Not a', h => by simp only [exprEq] at h; rw [exprEq_eq h]
+  | .Times a b, .Times a' b', h | .Implies a b, .Implies a' b', h | .Equals a b, .Equals a' b', h
+  | .Assume a b, .Assume a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
+  | .IfExpr c a b, .IfExpr c' a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h
+    rw [exprEq_eq h.1.1, exprEq_eq h.1.2, exprEq_eq h.2]
 end
 
 /-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
