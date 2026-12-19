@@ -148,6 +148,80 @@ def kindOfTy : Ty → LK
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
+/-- The type `T` with the variable `y` of the predicates of its refinements renamed `v`, where no
+binder of `T` shadows it, `n` deep (`alphaTy`). -/
+def renameTy (y v : Id) : Nat → Ty → Option Ty
+  | 0, _ => none
+  | n + 1, T =>
+    let rn (Ts : List Ty) : Option (List Ty) := Ts.mapM (renameTy y v n)
+    match T with
+    | .RefinementType x B p => do
+      if x == y then none
+      pure (.RefinementType x (← renameTy y v n B) (← Inox.Simplified.subst y (.Variable v) 100 p))
+    | .TupleType Ts => do pure (.TupleType (← rn Ts))
+    | .FunctionType Ts U => do pure (.FunctionType (← rn Ts) (← renameTy y v n U))
+    | .ADTType s Ts => do pure (.ADTType s (← rn Ts))
+    | .SetType A => do pure (.SetType (← renameTy y v n A))
+    | .BagType A => do pure (.BagType (← renameTy y v n A))
+    | .MapType A B => do pure (.MapType (← renameTy y v n A) (← renameTy y v n B))
+    | .PiType ps U | .SigmaType ps U =>
+      if ps.any (fun | .Param x _ => x == y) then none
+      else do
+        let ps' ← ps.mapM fun | .Param x A => do pure (Param.Param x (← renameTy y v n A))
+        let U' ← renameTy y v n U
+        pure (match T with | .PiType _ _ => .PiType ps' U' | _ => .SigmaType ps' U')
+    | T => pure T
+
+mutual
+/-- The type `T` with the variables of its refinements and of its parameters named by their depth
+from `n`, `_r0`, `_r1`, …, as the names of the typing symbols of its type name them
+(`Inox.alphaType`), `f` deep. -/
+def alphaTy : Nat → Nat → Ty → Option Ty
+  | 0, _, _ => none
+  | f + 1, n, T => match T with
+    | .RefinementType y B p => do
+      let v := s!"_r{n}"
+      pure (.RefinementType v (← alphaTy f (n + 1) B) (← Inox.Simplified.subst y (.Variable v) 100 p))
+    | .TupleType Ts => do pure (.TupleType ((← alphaSeq f n (Ts.map (none, ·))).map Prod.snd))
+    | .FunctionType Ts U => do
+      match (← alphaSeq f n ((Ts ++ [U]).map (none, ·))).map Prod.snd |>.reverse with
+      | U' :: Ts' => pure (.FunctionType Ts'.reverse U')
+      | [] => none
+    | .PiType ps U | .SigmaType ps U => do
+      let cs ← alphaSeq f n (ps.map (fun | .Param x A => (some x, A)) ++ [(none, U)])
+      match cs.reverse with
+      | (_, U') :: rest =>
+        let ps' ← rest.reverse.mapM fun | (some x, A) => some (Param.Param x A) | (none, _) => none
+        pure (match T with | .PiType _ _ => .PiType ps' U' | _ => .SigmaType ps' U')
+      | [] => none
+    | .ADTType s Ts => do pure (.ADTType s (← Ts.mapM (alphaTy f n)))
+    | .SetType A => do pure (.SetType (← alphaTy f n A))
+    | .BagType A => do pure (.BagType (← alphaTy f n A))
+    | .MapType A B => do pure (.MapType (← alphaTy f n A) (← alphaTy f n B))
+    | T => pure T
+/-- The components of a dependent type, each named or not (`alphaTy`): a named one, or a refined
+one, names the components after it by its depth `n`. -/
+def alphaSeq : Nat → Nat → List (Option Id × Ty) → Option (List (Option Id × Ty))
+  | 0, _, _ => none
+  | _ + 1, _, [] => some []
+  | f + 1, n, (x, A) :: cs => do
+    let v := s!"_r{n}"
+    let y? : Option Id := match x, A with
+      | some y, _ => some y
+      | none, .RefinementType y _ _ => some y
+      | none, _ => none
+    match y? with
+    | some y =>
+      let A' ← match A with
+        | .RefinementType y' B p =>
+          if y' == y then alphaTy f n A
+          else do pure (.RefinementType y' (← alphaTy f (n + 1) B) p)
+        | _ => alphaTy f (n + 1) A
+      let rest ← cs.mapM fun (z, C) => do pure (z, ← renameTy y v 100 C)
+      pure ((x.map fun _ => v, A') :: (← alphaSeq f (n + 1) rest))
+    | none => do pure ((none, ← alphaTy f n A) :: (← alphaSeq f n cs))
+end
+
 /-- A type of function values, not dependent and not refined. -/
 def isFunArrow : Ty → Bool
   | .FunctionType _ _ => true

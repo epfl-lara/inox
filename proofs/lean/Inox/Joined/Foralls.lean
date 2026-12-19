@@ -3474,6 +3474,11 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
     let T ← R.sortTy s
+    -- the type of a variable of the input that is the same up to the names of its refinements
+    -- and parameters (`alphaTy`), which the name of the symbol doesn't keep
+    let T := ((R.vars.filterMap fun (x, U) =>
+      let U := R.tyOf x U
+      if (alphaTy 100 0 U).any (tyEq 100 · T) then some U else none).head?).getD T
     pure (g, kindOfTy T, T)
   { L with tys := tys.filter (tysCheck R r L) }
 
@@ -3957,10 +3962,14 @@ def typedAsm (R : InputRead) (L : Link) : Expr → Bool
   | _ => false
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
-(`typedAsm`), within `n` of them. -/
+(`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
+another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
 def typedAsmsOk (R : InputRead) (L : Link) (ok : Expr → Bool) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b)
+  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b) ||
+    (match a with
+      | .And [a1, c] => typedAsm R L a1 && (ok (.Assume c b) || typedAsmsOk R L ok n (.Assume c b))
+      | _ => false)
   | _ + 1, _ => false
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:

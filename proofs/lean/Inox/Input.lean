@@ -1347,7 +1347,9 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       if !a.isEmpty && a.all Char.isDigit then some (.IntegerLiteral a.toNat!)
       else if a == "true" then some (.BooleanLiteral true)
       else if a == "false" then some (.BooleanLiteral false)
-      else if a.contains '!' then some (.Variable a)
+      -- the variables of the input, and those of the refinements of the types of typing symbols,
+      -- which their names name by their depth (`Inox.alphaType`)
+      else if a.contains '!' || a.startsWith "_r" then some (.Variable a)
       else none
     | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
     | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))

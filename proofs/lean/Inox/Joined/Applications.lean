@@ -10980,15 +10980,44 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         cases q' with
         | Assume a b =>
           simp only [typedAsmsOk, Bool.and_eq_true, Bool.or_eq_true] at h
-          obtain ⟨ha, hb⟩ := h
-          obtain ⟨Na, hNa⟩ := hAsm a ha
-          obtain ⟨Nb, hNb⟩ : ∃ N : Int, ∀ m, N ≤ m →
-              feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
-                (Env.Env [] bs') b = .Ok (.BoolV true) := hb.elim (hLowF b) (ih b)
-          refine ⟨max Na Nb, fun m hm => ?_⟩
-          have hA' := hNa m (le_trans (le_max_left _ _) hm)
-          have hB' := hNb m (le_trans (le_max_right _ _) hm)
-          simp [fevalA, hA', hB']
+          rcases h with ⟨ha, hb⟩ | h
+          · obtain ⟨Na, hNa⟩ := hAsm a ha
+            obtain ⟨Nb, hNb⟩ : ∃ N : Int, ∀ m, N ≤ m →
+                feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
+                  (Env.Env [] bs') b = .Ok (.BoolV true) := hb.elim (hLowF b) (ih b)
+            refine ⟨max Na Nb, fun m hm => ?_⟩
+            have hA' := hNa m (le_trans (le_max_left _ _) hm)
+            have hB' := hNb m (le_trans (le_max_right _ _) hm)
+            simp [fevalA, hA', hB']
+          · -- the conjunction of an assumption that holds with another one `c`
+            split at h
+            · rename_i a1 c
+              simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+              obtain ⟨ha, hb⟩ := h
+              obtain ⟨Na, hNa⟩ := hAsm a1 ha
+              obtain ⟨Nb, hNb⟩ : ∃ N : Int, ∀ m, N ≤ m →
+                  feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m
+                    (Env.Env [] bs') (.Assume c b) = .Ok (.BoolV true) :=
+                hb.elim (hLowF _) (ih _)
+              refine ⟨max Na Nb, fun m hm => ?_⟩
+              have hA' := hNa m (le_trans (le_max_left _ _) hm)
+              have hB' := hNb m (le_trans (le_max_right _ _) hm)
+              rw [fevalA] at hB'
+              split at hB'
+              · rename_i bc hc
+                split at hB'
+                · subst_vars
+                  have hand : feval_boolA (asmC (appGraph cd O R L (codesT cd) (dataOf r)) O
+                      (linkProgram R r L0)) (appGraph cd O R L (codesT cd) (dataOf r)) O
+                      (linkProgram R r L0) m (Env.Env [] bs') (.And [a1, c]) = .Ok true := by
+                    rw [feval_boolA, fevalA, feval_andA, hA']
+                    simp only [dite_true, feval_andA, hc]
+                  rw [fevalA, hand]
+                  simp [hB']
+                · cases hB'
+              · cases hB'
+              · cases hB'
+            · simp at h
         | _ => simp [typedAsmsOk] at h
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
