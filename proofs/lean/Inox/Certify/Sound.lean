@@ -204,8 +204,8 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     rcases isSome_orElse h with h | h
     · -- the others follow where the counterexamples are ones
       have hall := arm_isSome h
-      simp only [Bool.and_eq_true] at hall
-      rw [all_zip_map] at hall
+      simp only [Bool.and_eq_true, Thunk.get] at hall
+      rw [cxAll_all, all_zip_map] at hall
       refine Inox.Justified.no_input_solution_cx sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
         hapartg hplaing ?_ hall.1 hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
@@ -213,8 +213,8 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     rcases isSome_orElse h with h | h
     · -- or from the clauses of the sets of the input, with the counterexamples
       have hall := arm_isSome h
-      simp only [Bool.and_eq_true] at hall
-      rw [all_zip_map] at hall
+      simp only [Bool.and_eq_true, Thunk.get] at hall
+      rw [cxAll_set, all_zip_map] at hall
       refine Inox.SetRefs.no_input_solution_sets sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
         hapartg hplaing ?_ hall.1 hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]
@@ -230,9 +230,9 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     rcases isSome_orElse h with h | h
     · -- or from the clauses of nested sets of the input, with the counterexamples
       have hall := arm_isSome h
-      simp only [Bool.and_eq_true] at hall
+      simp only [Bool.and_eq_true, Thunk.get] at hall
       obtain ⟨⟨hcx, _⟩, hall⟩ := hall
-      rw [all_zip_map] at hall
+      rw [cxAll_setN, all_zip_map] at hall
       refine no_input_solution_setsN_linked sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
         hapartg hplaing ?_ hcx hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
       rw [hcov]

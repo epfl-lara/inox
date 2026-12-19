@@ -1894,8 +1894,10 @@ rules; the other completeness assumptions are facts, and the other source expres
 out. The fresh-symbol steps are those of the rules, a root step for each constant that only ends
 disjunctions of facts (`unconstrained`), and the definitions of the local symbols of the instances
 that can be steps (`addDefinitions`). -/
-def termStepsOf (checked : Checked) (terms : List Term)
-    (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
+def termStepsOfW (checked : Checked) (terms : List Term)
+    (tups : List SmtEval.native_String) (fns : FnHints) (equations0 : List Equation)
+    (marked0 : Thunk (Except String (List Term × CCmdList))) (given0 : List Term)
+    (lambdas0 : List Equation) :
     Except String TermSteps :=
   let typingCall := TypingCalls.ofNames (typingFunNames checked)
   let nq := checked.query.length
@@ -1959,7 +1961,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- only computed for the folded reading: it is costly on large certificates
     let cxT := if !fns.fold then [] else cxD.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
-        (unconstrainedTerms checked)) 16 u)
+        given0) 16 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
       let e1 := replaceAll cx e
       if mentionsNone fresh e1 then e1 else
@@ -1980,7 +1982,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
     let axioms := reflexivities terms fresh (withKinds counts ruleTerms)
-    let eqs := (equations checked ++ axioms).map ({ · with tuples := tups, fns := fns })
+    let eqs := (equations0 ++ axioms).map ({ · with tuples := tups, fns := fns })
     -- the definitions of the symbols that name values over the symbols of the query only, such
     -- as the typing of a set, which is true, or a constructor with an invariant: the clauses
     -- of another instance than theirs may mention them
@@ -2037,7 +2039,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- a variable of the query
     let markedNames : Std.HashSet SmtEval.native_String :=
       if checked.expressions.any hasAssume then
-        match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
+        match marked0.get with
         | .ok (ms, _) => addClauseNames {} (expressionTerms checked ms)
         | .error _ => {}
       else {}
@@ -2079,8 +2081,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
-    let given := unconstrainedTerms checked
-    let lams := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns })
+    let given := given0
+    let lams := lambdas0.map ({ · with tuples := tups, fns := fns })
     let copies := lambdaCopies base lams
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
@@ -2114,6 +2116,15 @@ def termStepsOf (checked : Checked) (terms : List Term)
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
             (c, k, q, Instantiate.unguard u) }
+
+/-- `termStepsOfW` with what it reads of the certificate (its equations, the marked reading of its
+clauses, its unconstrained symbols and the equations of its lambdas) read from `checked`. -/
+def termStepsOf (checked : Checked) (terms : List Term)
+    (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
+    Except String TermSteps :=
+  termStepsOfW checked terms tups fns (equations checked)
+    (Thunk.mk fun _ => parseProof (clauseText checked (markAssumes ∘ typingsTrue)))
+    (unconstrainedTerms checked) (lambdaEquations checked)
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
 def hasMark : Term → Bool
@@ -2242,6 +2253,96 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
                starts := startTerms checked, guards := gs }
+
+/-- What `termSteps` reads of a certificate whatever the hints: the parses of its proof and of its
+clauses, and what it reads of these, each computed where it is first needed. A certificate is read
+with several hints (`termSteps`'s `tups` and `fns`), each of which `termStepsP` reads with the same
+`Parsed`, which parses the certificate once. -/
+structure Parsed where
+  proof : Thunk (Except String (List Term × CCmdList))
+  usable : Thunk Checked
+  clauses : Thunk (Except String (List Term × CCmdList))
+  marked : Thunk (Except String (List Term × CCmdList))
+  eqs : Thunk (List Equation)
+  given : Thunk (List Term)
+  lams : Thunk (List Equation)
+  names : Thunk (Std.HashSet SmtEval.native_String)
+  sks : Thunk (Std.HashSet SmtEval.native_String)
+  trusted : Thunk (List Term)
+  starts : Thunk (List (Term × Term))
+
+/-- What `termSteps` reads of `checked` whatever the hints. -/
+def parsed (checked : Checked) : Parsed :=
+  let u : Thunk Checked := Thunk.mk fun _ => usableDefinitions checked
+  { proof := Thunk.mk fun _ => parseProof checked.proof
+    usable := u
+    clauses := Thunk.mk fun _ => parseProof (clauseText u.get)
+    marked := Thunk.mk fun _ => parseProof (clauseText u.get (markAssumes ∘ typingsTrue))
+    eqs := Thunk.mk fun _ => equations u.get
+    given := Thunk.mk fun _ => unconstrainedTerms u.get
+    lams := Thunk.mk fun _ => lambdaEquations u.get
+    names := Thunk.mk fun _ => opaqueNames u.get
+    sks := Thunk.mk fun _ => opaqueNames u.get "inox.fpsk!"
+    trusted := Thunk.mk fun _ => trustedTerms u.get
+    starts := Thunk.mk fun _ => startTerms u.get }
+
+/-- `termSteps`, with what it reads of the certificate whatever the hints from `p`. -/
+def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
+    (fns : FnHints := {}) (gs : List String := []) : Except String TermSteps :=
+  match p.proof.get with
+  | .error e => .error s!"Logos can't read the proof: {e}"
+  | .ok (assums, _) =>
+    let checked := p.usable.get
+    match p.clauses.get with
+    | .error e => .error s!"Logos can't read the clauses: {e}"
+    | .ok (terms, _) => (termStepsOfW checked terms tups fns p.eqs.get p.marked p.given.get p.lams.get).map fun r =>
+      -- the source expressions that have assumptions, each with its marked reading
+      let marked :=
+        if checked.expressions.any hasAssume then
+          match p.marked.get with
+          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
+              ((expressionTerms checked ms).map (replaceAll r.cx))
+          | .error _ => []
+        else []
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      -- the conditions of the assumptions that hold where the query does, which have no
+      -- assumption or binder and mention no constant of the steps, are base clauses too
+      let conds := ((query.flatMap condTerms).filter fun c =>
+        !hasMark c && noBinder (__eo_to_smt c) && mentionsNone r.fresh c &&
+          !r.base.contains c).eraseDups
+      -- what a trusted step concludes of the symbols that stand for what Logos doesn't read
+      -- holds where they mean what SMT-LIB says, not in every model: it is a fact
+      let names := p.names.get
+      let (opq, trusted) := p.trusted.get.zip checked.trusted |>.partition
+        fun (t, _) => !names.isEmpty && mentionsAny names t
+      -- the skolems of floating-point numbers that cvc5 prints without their terms are
+      -- constants of their own (`Inox/Opaque.lean`), of which what it concludes holds at their
+      -- values: values at which it holds, where some are (`witnessSteps`)
+      let sks := p.sks.get
+      let skFacts := if sks.isEmpty then [] else (opq.map (·.1)).filter (mentionsAny sks)
+      let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
+        | some (s, _) => sks.contains s
+        | none => false
+      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
+      -- of a function value that only the facts apply, are variables of the query, which the
+      -- link with the input chooses, as their reflexive equalities
+      let baseNames := addClauseNames {} r.base
+      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
+        match asConst (__eo_to_smt k) with
+        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
+        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
+               trusted := trusted.map (·.1), fns,
+               fresh := r.fresh ++ witnessSteps ks skFacts,
+               facts := r.facts ++ opq.map (·.1),
+               kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
+               tags := r.tags ++ opq.map fun _ => none,
+               starts := p.starts.get, guards := gs }
+
+/-- `termStepsP` with the parses of `checked` is `termSteps`. -/
+theorem termSteps_eq_P (checked : Checked) (tups : List SmtEval.native_String) (fns : FnHints)
+    (gs : List String) : termStepsP (parsed checked) tups fns gs = termSteps checked tups fns gs :=
+  rfl
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/

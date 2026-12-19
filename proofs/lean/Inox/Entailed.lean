@@ -69,11 +69,170 @@ def verifyD (eqs : List Equation) (d K : List (SmtTerm × Bool)) (m : LitMap) : 
   | φ => decide (redM m (d ++ K) φ = .Boolean true) || eqInst eqs φ ||
       mpInst eqs (d ++ K) φ || congEq (d ++ K) φ || setSplit (d ++ K) φ || clash d
 
+/-! ## A small table over a shared one
+
+`leafD` adds the literals of a leaf of a search to the table of those of the cache, which every
+leaf shares: adding them to it would copy it, and grow it, at each leaf. `LitO` keeps them in a
+table of their own, over the shared one. -/
+
+/-- The table `top` over the table `base`: a term has its value in `top`, else that in `base`. -/
+structure LitO where
+  top : LitMap
+  base : LitMap
+
+/-- The value of `t` in `m`. -/
+@[inline] def LitO.get? (m : LitO) (t : SmtTerm) : Option Bool :=
+  match m.top[t]? with
+  | some b => some b
+  | none => m.base[t]?
+
+/-- `m` with the values of the literals `L`, the first of a term winning. -/
+def LitO.ins (L : List (SmtTerm × Bool)) (m : LitO) : LitO := ⟨insertLits L m.top, m.base⟩
+
+/-- The table `mb`, with nothing over it. -/
+def LitO.over (mb : LitMap) : LitO := ⟨∅, mb⟩
+
+/-- `m` gives the values that the literals `K` give. -/
+def LitO.Of (m : LitO) (K : List (SmtTerm × Bool)) : Prop := ∀ t, m.get? t = known K t
+
+theorem known_append (L K : List (SmtTerm × Bool)) (t : SmtTerm) :
+    known (L ++ K) t = match known L t with
+      | some b => some b
+      | none => known K t := by
+  induction L with
+  | nil => rfl
+  | cons p L ih =>
+    simp only [List.cons_append, known]
+    by_cases h : p.1 = t <;> simp [h, ih]
+
+theorem insertLits_get (L : List (SmtTerm × Bool)) (m : LitMap) (t : SmtTerm) :
+    (insertLits L m)[t]? = match known L t with
+      | some b => some b
+      | none => m[t]? := by
+  induction L with
+  | nil => rfl
+  | cons p L ih =>
+    show ((insertLits L m).insert p.1 p.2)[t]? = _
+    rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _
+      (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+      (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), ih]
+    simp only [known, smtBEq_iff]
+    by_cases h : p.1 = t <;> simp [h]
+
+theorem LitO.ins_of {m : LitO} {K : List (SmtTerm × Bool)} (h : m.Of K)
+    (L : List (SmtTerm × Bool)) : (m.ins L).Of (L ++ K) := by
+  intro t
+  have ht := h t
+  simp only [LitO.get?, LitO.ins] at ht ⊢
+  rw [insertLits_get, known_append]
+  cases known L t <;> simp [ht]
+
+theorem LitO.over_of (K : List (SmtTerm × Bool)) : (LitO.over (litMap K)).Of K := by
+  intro t
+  simp only [LitO.get?, LitO.over, Std.HashMap.getElem?_empty, litMap_get]
+
+/-- `lookupOrL`, in the table `m`. -/
+@[inline] def lookupOrO (m : LitO) (t : SmtTerm) (r : Unit → SmtTerm) : SmtTerm :=
+  match m.get? t with
+  | some b => .Boolean b
+  | none => r ()
+
+theorem lookupOrO_eq {m : LitO} {K : List (SmtTerm × Bool)} (h : m.Of K) (t : SmtTerm)
+    (r : Unit → SmtTerm) : lookupOrO m t r = lookupOr K t (r ()) := by
+  unfold lookupOrO lookupOr
+  rw [h t]
+  cases known K t <;> rfl
+
+/-- `redM`, in the table `m`. -/
+def redO (m : LitO) (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrO m (.ite c a b) fun _ => (match redO m K c with
+    | .Boolean true => redO m K a
+    | .Boolean false => redO m K b
+    | c' =>
+      let ra := redO m K a
+      let rb := redO m K b
+      if ra = rb && __smtx_typeof c = .Bool then ra
+      else .ite c' ra rb)
+  | .not x => lookupOrO m (.not x) fun _ => (match redO m K x with
+    | .Boolean b => .Boolean (SmtEval.native_not b)
+    | x' => .not x')
+  | .or x y => lookupOrO m (.or x y) fun _ => (orR (redO m K x) (redO m K y))
+  | .and x y => lookupOrO m (.and x y) fun _ => (andR (redO m K x) (redO m K y))
+  | .imp x y => lookupOrO m (.imp x y) fun _ => (impR (redO m K x) (redO m K y))
+  | .eq x y =>
+    lookupOrO m (.eq x y) fun _ =>
+      (eqR (redO m K x) (redO m K y))
+  | .Apply (.DtTester s d i) x => lookupOrO m (.Apply (.DtTester s d i) x) fun _ =>
+    (if otherTesterM K s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrO m (.Apply (.Apply g y) x) fun _ =>
+    (match redO m K (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (redO m K x)
+    | _ => .Apply (.Apply g y) (redO m K x))
+  | .Apply f x => lookupOrO m (.Apply f x) fun _ => (.Apply f (redO m K x))
+  | t => lookupOrO m t fun _ => (cmpR t)
+
+theorem redO_eq {m : LitO} {K : List (SmtTerm × Bool)} (h : m.Of K) (t : SmtTerm) :
+    redO m K t = red K t := by
+  fun_induction red K t <;> simp only [redO, lookupOrO_eq h, otherTesterM_eq, *] <;> rfl
+
+theorem redO_fun {m : LitO} {K : List (SmtTerm × Bool)} (h : m.Of K) : redO m K = red K :=
+  funext (redO_eq h)
+
+theorem redO_ins {m : LitO} {K : List (SmtTerm × Bool)} (h : m.Of K) (L : List (SmtTerm × Bool)) :
+    redO (m.ins L) (L ++ K) = red (L ++ K) :=
+  redO_fun (m.ins_of h L)
+
+/-- `verifyUnderM`, in the table `m`. -/
+def verifyUnderO (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool)) (m : LitO) :
+    SmtTerm → Bool
+  | .or p1 p2 => verifyUnderO k K m p1 && verifyUnderO k K m p2
+  | p => redO m K p = .Boolean false ||
+      (let L := lits (redO m K p) true ++ lits p true
+       k (unitLitsW (redO (m.ins L) (L ++ K)) (L ++ K) ++ L))
+
+/-- `verifyUnderO` gives what `verifyUnderM` gives with the table of `K`. -/
+theorem verifyUnderO_eq (k : List (SmtTerm × Bool) → Bool) {K : List (SmtTerm × Bool)}
+    {m : LitO} (h : m.Of K) : ∀ p, verifyUnderO k K m p = verifyUnderM k K (litMap K) p := by
+  intro p
+  cases p
+  case or p1 p2 =>
+    simp only [verifyUnderO, verifyUnderM, verifyUnderO_eq k h p1, verifyUnderO_eq k h p2]
+  all_goals
+    simp only [verifyUnderO, verifyUnderM, redO_fun h, redO_ins h, redM_fun, insertLits_litMap]
+
+/-- `verifyD`, in the table `m`. -/
+def verifyDO (eqs : List Equation) (d K : List (SmtTerm × Bool)) (m : LitO) : SmtTerm → Bool
+  | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      verifyUnderO (fun pre => verifyDO eqs (pre ++ d) K (m.ins pre) q) (d ++ K) m p
+  | φ => decide (redO m (d ++ K) φ = .Boolean true) || eqInst eqs φ ||
+      mpInst eqs (d ++ K) φ || congEq (d ++ K) φ || setSplit (d ++ K) φ || clash d
+
+/-- `verifyDO` gives what `verifyD` gives with the table of `d ++ K`. -/
+theorem verifyDO_eq (eqs : List Equation) (K : List (SmtTerm × Bool)) :
+    ∀ (φ : SmtTerm) {d : List (SmtTerm × Bool)} {m : LitO}, m.Of (d ++ K) →
+      verifyDO eqs d K m φ = verifyD eqs d K (litMap (d ++ K)) φ := by
+  intro φ d m h
+  cases φ
+  case imp p q =>
+    simp only [verifyDO, verifyD]
+    rw [verifyUnderO_eq _ h]
+    congr 2
+    funext pre
+    rw [verifyDO_eq eqs K q (by simpa only [List.append_assoc] using m.ins_of h pre),
+      insertLits_litMap, List.append_assoc]
+  all_goals simp only [verifyDO, verifyD, redO_fun h, redM_fun]
+
 /-- `verifyD` accepts `φ` from the literals `Kb`, whose table is `mb`, and those of the nodes of
 `T` that have a value in `V` and none in the cache `rc`. -/
 def leafD (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool)) (mb : LitMap)
     (φ : SmtTerm) (T : Refute.Nodes) (V : Refute.Vals) : Bool :=
-  verifyD eqs (Refute.litsFrom T rc.s.V V) Kb (insertLits (Refute.litsFrom T rc.s.V V) mb) φ
+  verifyDO eqs (Refute.litsFrom T rc.s.V V) Kb ((LitO.over mb).ins (Refute.litsFrom T rc.s.V V)) φ
+
+theorem leafD_eq (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
+    (φ : SmtTerm) (T : Refute.Nodes) (V : Refute.Vals) :
+    leafD eqs rc Kb (litMap Kb) φ T V = verifyD eqs (Refute.litsFrom T rc.s.V V) Kb
+      (litMap (Refute.litsFrom T rc.s.V V ++ Kb)) φ :=
+  verifyDO_eq eqs Kb φ (LitO.ins_of (LitO.over_of Kb) _)
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
@@ -203,8 +362,8 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
   simp only [entailedBy, Bool.and_eq_true, Bool.or_eq_true] at h
   rcases h with h | h
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
-      verifyD_sound hty hM hwf φ (insertLits_litMap _ _) (Refute.litsFrom_sound hV _)
-        (Refute.litsFrom_sound (hrc hok).2.1.1 _) hl) h
+      verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
+        (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl)) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox

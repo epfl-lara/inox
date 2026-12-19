@@ -5,7 +5,7 @@ import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
 import Inox.LamClo
-import Inox.Justified
+import Inox.JustifiedOnce
 import Inox.SetRefs
 import Inox.BagInput.Check
 import Inox.Certify.NoAssume
@@ -81,7 +81,21 @@ def arm (b : Bool) (why : String) : Option String := if b then some why else non
 /-- Whether the fact `t` of `r` follows where the counterexamples of the quantifiers of the query
 are ones, as `Inox.Justified.justCovered` reads it, where `b` says whether the check covers it. -/
 def cxAt (r : TermSteps) (b : Bool) (t : Term) : Bool :=
-  b || Inox.Justified.cxCovers r (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
+  b || Inox.Justified.cxCoversI r
+    (Inox.Justified.accOf r (r.facts.takeWhile fun x => !decide (x = t))) t
+
+/-- `cxAt r b t` of each fact `t` of `r` with its flag `b` of `flags`, growing the cache of the
+clauses once for all the facts (`Inox.Justified.justFlagsOnce`, `cxAll_eq`). -/
+def cxAll (r : TermSteps) (flags : List (Term × Bool)) : List Bool :=
+  Inox.Justified.justFlagsOnce r (flags.map (·.2))
+
+theorem cxAll_eq (r : TermSteps) (f : Term → Bool) :
+    cxAll r (r.facts.zip (r.facts.map f)) =
+      (r.facts.zip (r.facts.map f)).map fun p => cxAt r p.2 p.1 := by
+  unfold cxAll
+  rw [show (r.facts.zip (r.facts.map f)).map (·.2) = r.facts.map f from
+    List.map_snd_zip (by simp), Inox.Justified.justFlagsOnce_eq]
+  rfl
 
 /-- Whether the fact `t` of `r` follows from the clauses of the sets `zs`, as
 `Inox.SetRefs.setJustCovered` reads it, where `b` says whether it is covered otherwise. -/
@@ -92,6 +106,41 @@ def setAt (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Seman
 `Inox.SetTypings.setJustCoveredN` reads it, where `b` says whether it is covered otherwise. -/
 def setNAt (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (b : Bool) (t : Term) : Bool :=
   b || Inox.SetTypings.setCoveredByN nzs (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
+
+theorem cxAll_all (r : TermSteps) (f : Term → Bool) :
+    (cxAll r (r.facts.zip (r.facts.map f))).all id =
+      (r.facts.zip (r.facts.map f)).all fun p => cxAt r p.2 p.1 := by
+  rw [cxAll_eq, List.all_map]
+  rfl
+
+/-- `setAt r zs j t` of each fact `t` of `flags` and the flag `j` of `js`. -/
+def setAllJ (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr))
+    (flags : List (Term × Bool)) (js : List Bool) : Bool :=
+  (flags.zip js).all fun x => setAt r zs x.2 x.1.1
+
+/-- `setNAt r nzs j t` of each fact `t` of `flags` and the flag `j` of `js`. -/
+def setNAllJ (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (flags : List (Term × Bool))
+    (js : List Bool) : Bool :=
+  (flags.zip js).all fun x => setNAt r nzs x.2 x.1.1
+
+theorem cxAll_set (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr))
+    (f : Term → Bool) :
+    setAllJ r zs (r.facts.zip (r.facts.map f)) (cxAll r (r.facts.zip (r.facts.map f))) =
+      (r.facts.zip (r.facts.map f)).all fun p => setAt r zs (cxAt r p.2 p.1) p.1 := by
+  rw [setAllJ, cxAll_eq]
+  generalize r.facts.zip (r.facts.map f) = l
+  induction l with
+  | nil => rfl
+  | cons p l ih => simp only [List.map_cons, List.zip_cons_cons, List.all_cons, ih]
+
+theorem cxAll_setN (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (f : Term → Bool) :
+    setNAllJ r nzs (r.facts.zip (r.facts.map f)) (cxAll r (r.facts.zip (r.facts.map f))) =
+      (r.facts.zip (r.facts.map f)).all fun p => setNAt r nzs (cxAt r p.2 p.1) p.1 := by
+  rw [setNAllJ, cxAll_eq]
+  generalize r.facts.zip (r.facts.map f) = l
+  induction l with
+  | nil => rfl
+  | cons p l ih => simp only [List.map_cons, List.zip_cons_cons, List.all_cons, ih]
 
 /-- The arms of the input `R` linked with the query of `r`: `no_input_solution` where the check
 covers every fact, `Inox.Justified.no_input_solution_cx` where the others follow where the
@@ -127,13 +176,15 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   let zs := Inox.SetRefs.setZs R Γg L
   let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γg L)
   arm (flags.all fun p => p.2) "the input has no solution" <|>
-  arm (cx && flags.all fun p => cxAt rg p.2 p.1)
+  -- `cxAt` of each fact, growing the cache of the clauses once
+  let js := Thunk.mk fun _ => cxAll rg flags
+  arm (cx && js.get.all id)
     "the input has no solution, where its counterexamples are ones" <|>
-  arm (cx && flags.all fun p => setAt rg zs (cxAt rg p.2 p.1) p.1)
+  arm (cx && setAllJ rg zs flags js.get)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
   arm (flags.all fun p => setAt rg zs p.2 p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
-  arm (cx && !nzs.isEmpty && flags.all fun p => setNAt rg nzs (cxAt rg p.2 p.1) p.1)
+  arm (cx && !nzs.isEmpty && setNAllJ rg nzs flags js.get)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
   arm (!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>

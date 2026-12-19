@@ -89,9 +89,8 @@ theorem trustedFacts_of_cxFalse (hty : LogosTyping) {G : Graph} {O : Oracle}
         have hA : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
             __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true :=
           fun a ha => hsat.2 a (hsub a ha)
-        exact cxCovers_sound hty hsat.1
-          (cxOk_of_cxFalse hty hsat.1 hcb hA (fun a ha => List.mem_append_left _ ha)) hA
-          (fun a ha => List.mem_append_left _ ha) ht)
+        exact cxCoversI_sound hty hsat.1
+          (cxOk_of_cxFalse hty hsat.1 hcb hA (fun a ha => List.mem_append_left _ ha)) hA ht)
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
 
