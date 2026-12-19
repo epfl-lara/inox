@@ -1377,7 +1377,9 @@ def sbvEq : Ty → Ty → Bool
 Logos: they are the integers, the Booleans, the reals, the strings or the unsigned bit-vectors,
 or the wrappers of a type parameter, or values of a sort that `M` matches with the datatype `T'`,
 or tuples of such values (`tupTyOk`), or characters, the value of the unit type, floating-point
-numbers or rounding modes lowered as variables are (`convEq`), or signed bit-vectors (`sbvEq`). -/
+numbers or rounding modes lowered as variables are (`convEq`), or signed bit-vectors (`sbvEq`), or
+sets and maps of integers, Booleans, reals or unsigned bit-vectors, which lower to themselves
+(`collRes`). -/
 def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : Ty) : Bool :=
   match wrapTy τ U with
   | some c => match T' with
@@ -1386,12 +1388,12 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : T
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType ||
       U matches .StringType || U matches .BVType false _) ||
     (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T' ||
-    convEq D M U T' || sbvEq U T'
+    convEq D M U T' || sbvEq U T' || tyEq 100 T' U && collRes U
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
     (h : resOk D M τ U T' = true) : baseTy U = U := by
   unfold resOk at h
-  cases U <;> simp_all [wrapTy, baseTy, tupTyOk, convEq, sbvEq]
+  cases U <;> simp_all [wrapTy, baseTy, tupTyOk, convEq, sbvEq, collRes]
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)

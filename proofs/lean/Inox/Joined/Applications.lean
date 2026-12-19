@@ -795,6 +795,113 @@ def CodeTy (O : Oracle) (R : InputRead) (L : Link) (g : Id) (w : Value) : Prop :
   ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
     ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true
 
+/-- A type of `primEK` is a type of the bridge that it compares. -/
+theorem primEK_ty {D : List Data} {E : Ty} {p : PK} (hE : primEK E = some p) :
+    FragTy D E ∧ EqTy D E := by
+  have hq : EqTy D E := by
+    cases E <;> simp [primEK] at hE <;> exact ⟨by simp [Fo], .inl (by simp [Flat])⟩
+  refine ⟨?_, hq⟩
+  cases E with
+  | BVType sg w =>
+    cases sg <;> simp only [primEK] at hE
+    · split at hE
+      · next hw => exact hw
+      · cases hE
+    · cases hE
+  | _ => first | trivial | simp [primEK] at hE
+
+/-- A value of a type of `primEK`: of its kind, of the primitive kind, primitive, and of that
+type for the bridge. -/
+theorem primEK_el {D : List Data} {cs : List Constructor} {ss : List ADTSort}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Ty} {p : PK}
+    (hE : primEK E = some p) {x : Value} (hx : OfTy cs ss E x) :
+    Has T Cd (EK.prim p).lk x ∧ p.ofV x ∧ IsPrim x = true ∧ HasV D x E := by
+  cases E with
+  | IntegerType =>
+    simp only [primEK, Option.some.injEq] at hE; subst hE
+    cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl, trivial⟩
+  | BooleanType =>
+    simp only [primEK, Option.some.injEq] at hE; subst hE
+    cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl, trivial⟩
+  | RealType =>
+    simp only [primEK, Option.some.injEq] at hE; subst hE
+    cases hx with
+    | real h =>
+    obtain ⟨q, rfl, rfl⟩ := h
+    exact ⟨.real (rat_canon q), ⟨_, _, rfl⟩, rfl, ⟨q, rfl, rfl⟩⟩
+  | BVType sg w =>
+    cases sg
+    · simp only [primEK] at hE
+      split at hE
+      · simp only [Option.some.injEq] at hE; subst hE
+        cases hx with
+        | bv h => exact ⟨.bv h, ⟨_, rfl⟩, rfl, ⟨rfl, rfl, h⟩⟩
+      · cases hE
+    · simp [primEK] at hE
+  | _ => simp [primEK] at hE
+
+theorem keyInf_keyRes {D : List Data} {A : Ty} (h : keyRes A = true) : KeyInf D A := by
+  cases A <;> simp [keyRes] at h <;> intro uc <;> simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]
+
+theorem pw_refl {R : Value → Value → Prop} : ∀ {xs : List Value}, (∀ x ∈ xs, R x x) → Pw R xs xs
+  | [], _ => trivial
+  | x :: xs, h => ⟨h x (.head _), pw_refl fun y hy => h y (.tail _ hy)⟩
+
+theorem pwE_refl {Rk Rw : Value → Value → Prop} : ∀ {es : List MapEntry},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → Rk k k ∧ Rw w w) → PwE Rk Rw es es
+  | [], _ => trivial
+  | .MapEntry k w :: es, h =>
+    ⟨(h k w (.head _)).1, (h k w (.head _)).2, pwE_refl fun a b hm => h a b (.tail _ hm)⟩
+
+/-- Sets and maps of `collRes` are lowered to themselves, values of their types for the bridge,
+related to themselves by the kind of their type, and hold no collections other than of
+primitive values. -/
+theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
+    {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {C : Codes} {U : Ty} (hU : collRes U = true) {r : Value} (hr : OfTy cs ss U r) :
+    lowerT cs ss cd K U r = r ∧ NoColl r ∧ HasV D r U ∧
+      Has T Cd (resKindOfTy U) r ∧ VK K C (resKindOfTy U) r r := by
+  cases U with
+  | SetType E =>
+    simp only [collRes] at hU
+    obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hU
+    cases hr with
+    | set hxs he =>
+    have hel := fun x hx => primEK_el (D := D) (T := T) (Cd := Cd) hp (hxs x hx)
+    have hE := erase_readTy (readTy_of_primEK hU)
+    have ht := primEK_ty (D := D) hp
+    refine ⟨by simp [lowerT, lowerV], fun x hx => (hel x hx).2.2.1, ?_, ?_, ?_⟩
+    · exact hasV_set_of' (he.trans hE) ht.1 (.inl ht.2) fun x hx => (hel x hx).2.2.2
+    · simp only [resKindOfTy, hp]
+      exact .set fun x hx => (hel x hx).1
+    · simp only [resKindOfTy, hp, VK]
+      exact pw_refl fun x hx => ⟨(hel x hx).2.1, rfl⟩
+  | MapType A B =>
+    simp only [collRes, Bool.and_eq_true] at hU
+    obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (primEK_of_keyRes hU.1)
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hU.2
+    cases hr with
+    | map hk hw hd hek hew =>
+    have hkl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hp (hk a b hm)
+    have hwl := fun a b hm => primEK_el (D := D) (T := T) (Cd := Cd) hq (hw a b hm)
+    have hdl := primEK_el (D := D) (T := T) (Cd := Cd) hq hd
+    have hA := erase_readTy (readTy_of_primEK (primEK_of_keyRes hU.1))
+    have hB := erase_readTy (readTy_of_primEK hU.2)
+    have htA := primEK_ty (D := D) hp
+    have htB := primEK_ty (D := D) hq
+    refine ⟨by simp [lowerT, lowerV], ⟨fun a b hm => ⟨(hkl a b hm).2.2.1, (hwl a b hm).2.2.1⟩,
+      hdl.2.2.1⟩, ?_, ?_, ?_⟩
+    · refine hasV_map_of' (hek.trans hA) (hew.trans hB) htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
+        htB.2 hdl.2.2.2 fun e he => ?_
+      cases e with
+      | MapEntry a b => exact ⟨(hkl a b he).2.2.2, (hwl a b he).2.2.2⟩
+    · simp only [resKindOfTy, hp, hq]
+      exact .map (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1
+    · simp only [resKindOfTy, hp, hq, VK, DCodes.all, Bool.cond_true]
+      exact ⟨pwE_refl fun a b hm => ⟨⟨(hkl a b hm).2.1, rfl⟩, ⟨(hwl a b hm).2.1, rfl⟩⟩,
+        ⟨hdl.2.1, rfl⟩⟩
+  | _ => simp [collRes] at hU
+
 /-- Characters, the value of the unit type, floating-point numbers, rounding modes and signed
 bit-vectors are lowered to values of the types that `convEq` and `sbvEq` match them with, and hold
 no collections. -/
@@ -871,10 +978,14 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
   · next hw =>
     rw [lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with ((((⟨he, hU⟩ | ⟨-, hf⟩) | hf) | hc) | hc)
+    rcases h with (((((⟨he, hU⟩ | ⟨-, hf⟩) | hf) | hc) | hc) | ⟨he, hcl⟩)
     rotate_left 3
     · exact (convRes_lower (.inl hc) hr).1
     · exact (convRes_lower (M := M) (.inr hc) hr).1
+    · rw [Inox.Lowered.tyEq_eq _ _ _ he]
+      obtain ⟨hl, -, hv, -⟩ := collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
+        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr
+      rw [hl]; exact hv
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
       rcases hU with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;>
         simp_all [lowerT, lowerV, HasV]
@@ -906,10 +1017,13 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
   · next hw =>
     simp only [resKind, hw, lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with ((((h | ⟨hU, hf⟩) | hf) | hc) | hc)
+    rcases h with (((((h | ⟨hU, hf⟩) | hf) | hc) | hc) | ⟨-, hcl⟩)
     rotate_left 3
     · exact convRes_vk (.inl hc) hr
     · exact convRes_vk (D := D) (M := M) (.inr hc) hr
+    · obtain ⟨hl, -, -, hh, hv⟩ := collRes_res (D := D) (K := K) (T := T) (Cd := Cd) (C := C)
+        hcl hr
+      rw [hl]; exact ⟨hh, hv⟩
     · have hp : IsPrim r = true := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [IsPrim]
       have hl : lowerT cs ss cd K U r = r := by
@@ -1006,10 +1120,12 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     cases U <;> simp [wrapTy] at hw
     cases hr; simp [NoColl]
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with ((((h | ⟨hU, hf⟩) | hf) | hc) | hc)
+    rcases h with (((((h | ⟨hU, hf⟩) | hf) | hc) | hc) | ⟨-, hcl⟩)
     rotate_left 3
     · exact (convRes_lower (D := D) (cd := fun _ _ => 0) (K := K) (.inl hc) hr).2
     · exact (convRes_lower (D := D) (M := M) (cd := fun _ _ => 0) (K := K) (.inr hc) hr).2
+    · exact (collRes_res (D := D) (cd := fun _ _ => 0) (K := K) (T := fun _ => none)
+        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr).2.1
     · rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
     · exact noColl_tupTy hM hr hf
@@ -4625,11 +4741,28 @@ theorem kindOfTy_simple : ∀ U : Ty,
   | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
   | .PiType _ _ | .SigmaType _ _ => by simp [kindOfTy]
 
-/-- The kinds of `resKindOfTy`: those of `kindOfTy`, and those of the values lowered to others. -/
+/-- The kinds of `resKindOfTy`: those of `kindOfTy`, those of the values lowered to others, and
+those of sets and maps of primitive values. -/
 theorem resKindOfTy_cases (U : Ty) :
     resKindOfTy U = kindOfTy U ∨ resKindOfTy U = .char ∨ resKindOfTy U = .unit ∨
-      (∃ w, resKindOfTy U = .sbv w) ∨ (∃ e s, resKindOfTy U = .fp e s) ∨ resKindOfTy U = .rm := by
-  cases U <;> (try rename_i sg _; cases sg) <;> simp [resKindOfTy]
+      (∃ w, resKindOfTy U = .sbv w) ∨ (∃ e s, resKindOfTy U = .fp e s) ∨ resKindOfTy U = .rm ∨
+      (∃ p, resKindOfTy U = .set (.prim p)) ∨
+      (∃ p q, resKindOfTy U = .map (.prim p) (.prim q)) := by
+  cases U with
+  | BVType sg w => cases sg <;> simp [resKindOfTy, kindOfTy]
+  | SetType E =>
+    simp only [resKindOfTy]
+    split <;> simp [kindOfTy]
+  | MapType A B =>
+    simp only [resKindOfTy]
+    split <;> simp [kindOfTy]
+  | _ => simp [resKindOfTy]
+
+theorem pwE_true {Rk Rw Rw' : Value → Value → Prop} (hw : ∀ a b, Rw a b → Rw' a b) :
+    ∀ {xs xs' : List MapEntry}, PwE Rk Rw xs xs' → PwE (fun _ _ => True) Rw' xs xs'
+  | [], [], _ => trivial
+  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, h => ⟨trivial, hw _ _ h.2.1, pwE_true hw h.2.2⟩
+  | [], _ :: _, h | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
 
 /-- `VK` at the kind of a result of function values holds at any codes of the dispatchers. -/
 theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)} {U : Ty}
@@ -4639,9 +4772,21 @@ theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (
   | some c => simp only [hw] at h ⊢; exact h
   | none =>
     simp only [hw] at h ⊢
-    rcases resKindOfTy_cases U with hk | hk | hk | ⟨_, hk⟩ | ⟨_, _, hk⟩ | hk
+    rcases resKindOfTy_cases U with hk | hk | hk | ⟨_, hk⟩ | ⟨_, _, hk⟩ | hk | ⟨_, hk⟩ |
+      ⟨p, q, hk⟩
     · rcases kindOfTy_simple U with hk' | hk' | hk' | hk' <;> rw [hk, hk'] at h ⊢ <;> exact h
-    all_goals rw [hk] at h ⊢; exact h
+    rotate_right
+    · rw [hk] at h ⊢
+      have hdf : ∀ a b, DF CT (EK.prim q).lk a b :=
+        fun a b => .other (by cases q <;> simp [EK.lk]) (by cases q <;> simp [EK.lk])
+          (by cases q <;> simp [EK.lk])
+      cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> try exact h
+      simp only [DCodes.all, Bool.cond_true] at h
+      cases CT.plain
+      · exact ⟨h, pwE_true (fun a b _ => hdf a b) h.1, hdf _ _⟩
+      · exact h
+    all_goals rw [hk] at h ⊢
+    all_goals first | exact h | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h)
 
 set_option maxHeartbeats 400000 in
 theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link}
@@ -6242,12 +6387,13 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
     cases B0 <;> simp only [intOrBool, Bool.false_eq_true] at hB0
     · rfl
     · simp only [resOk, wrapTy, Bool.or_eq_true, Bool.and_eq_true] at hrs
-      rcases hrs with (((⟨h1, -⟩ | ⟨h1, -⟩) | h1) | h1) | h1
+      rcases hrs with ((((⟨h1, -⟩ | ⟨h1, -⟩) | h1) | h1) | h1) | ⟨-, h1⟩
       · exact absurd (Inox.Lowered.tyEq_eq _ _ _ h1).symm (by simp)
       · simp at h1
       · simp [tupTyOk] at h1
       · simp [convEq] at h1
       · simp [sbvEq] at h1
+      · simp [collRes] at h1
   subst hB0I
   rcases hres with ⟨-, hc⟩ | ⟨-, f, xs, rfl, hf⟩
   · exact absurd hc (hAS.no_call _ _ _ _)

@@ -15,6 +15,7 @@ import Inox.TypingClass
 import Inox.PropRead
 import Inox.Extensional
 import Inox.BoundTyping
+import Inox.Lowered.TypingOf
 
 namespace Inox.Joined
 
@@ -266,6 +267,27 @@ def readTy : Ty → Bool
   | .BVType _ w => decide (0 < w)
   | _ => false
 
+/-- The primitive kinds of the elements of sets, and of the keys and the values of maps, that
+results lower to themselves: integers, Booleans, reals and unsigned bit-vectors of a positive
+width. -/
+def primEK : Ty → Option PK
+  | .IntegerType => some .int
+  | .BooleanType => some .bool
+  | .RealType => some .real
+  | .BVType false w => if 0 < w then some (.bv false w) else none
+  | _ => none
+
+/-- The keys of maps that results lower to themselves: integers and reals, of which there are
+infinitely many, as the maps of the bridge ask (`KeyInf`). -/
+def keyRes (A : Ty) : Bool := A matches .IntegerType || A matches .RealType
+
+/-- Sets of elements of `primEK`, and maps of keys of `keyRes` and values of `primEK`, which
+results lower to themselves. -/
+def collRes : Ty → Bool
+  | .SetType E => (primEK E).isSome
+  | .MapType A B => keyRes A && (primEK B).isSome
+  | _ => false
+
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
 parameter, datatype or tuple result, or curried (`isCurried`), or of such
@@ -276,7 +298,7 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ _ || U matches .TupleType _ || readTy U) ||
+        U matches .ADTType _ _ || U matches .TupleType _ || readTy U || collRes U) ||
       isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || primArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
@@ -777,6 +799,12 @@ def resKindOfTy : Ty → LK
   | .BVType true w => .sbv w
   | .FPType e s => .fp e s
   | .RoundingModeType => .rm
+  | .SetType E => match primEK E with
+    | some p => .set (.prim p)
+    | none => .any
+  | .MapType A B => match primEK A, primEK B with
+    | some p, some q => .map (.prim p) (.prim q)
+    | _, _ => .any
   | T => kindOfTy T
 
 /-- The kind of the result of the type `U` of a function value: the wrapper of a type parameter
@@ -2824,13 +2852,53 @@ theorem ofTy_tupRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     | _ => simp at h
   | _ => simp [tupRes] at hT
 
+theorem primEK_of_keyRes {A : Ty} (h : keyRes A = true) : (primEK A).isSome = true := by
+  cases A <;> simp_all [keyRes, primEK]
+
+theorem readTy_of_primEK {T : Ty} (h : (primEK T).isSome = true) : readTy T = true := by
+  cases T with
+  | BVType sg w => cases sg <;> simp_all [primEK, readTy] <;> (split at h <;> simp_all)
+  | _ => simp_all [primEK, readTy]
+
+theorem erase_collRes {T : Ty} (h : collRes T = true) : erase T = T := by
+  cases T with
+  | SetType E =>
+    simp only [collRes] at h
+    simp only [erase, erase_readTy (readTy_of_primEK h)]
+  | MapType A B =>
+    simp only [collRes, Bool.and_eq_true] at h
+    simp only [erase, erase_readTy (readTy_of_primEK (primEK_of_keyRes h.1)),
+      erase_readTy (readTy_of_primEK h.2)]
+  | _ => simp [collRes] at h
+
+/-- Inox types the values of a set or a map of `collRes` as `OfTy` does. -/
+theorem ofTy_collRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {T : Ty} (hT : collRes T = true) {v : Value}
+    (h : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
+  cases T with
+  | SetType E =>
+    simp only [collRes] at hT
+    obtain ⟨b, xs, rfl, he, hxs, -⟩ := (has_type_set hO hTW).mp h
+    refine .set (fun x hx => ofTy_readTy hO hTW (readTy_of_primEK hT) (hxs x hx)) ?_
+    simp only [he, env_types, resolve_empty hO]
+  | MapType A B =>
+    simp only [collRes, Bool.and_eq_true] at hT
+    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, -⟩ := (has_type_map hO hTW).mp h
+    refine .map
+      (fun a b hm => ofTy_readTy hO hTW (readTy_of_primEK (primEK_of_keyRes hT.1)) (hxs a b hm).1)
+      (fun a b hm => ofTy_readTy hO hTW (readTy_of_primEK hT.2) (hxs a b hm).2)
+      (ofTy_readTy hO hTW (readTy_of_primEK hT.2) hd) ?_ ?_
+    · simp only [hek, env_types, resolve_empty hO]
+    · simp only [hev, env_types, resolve_empty hO]
+  | _ => simp [collRes] at hT
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
 the scalar types, type parameters, function values, datatypes of `groundRes` and tuples of
 `tupRes`, under refinements. -/
 def resTyOk (cs : List Constructor) (ss : List ADTSort) (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | T => readTy T || groundRes cs ss T || tupRes cs ss T
+  | T => readTy T || groundRes cs ss T || tupRes cs ss T || collRes T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -3137,6 +3205,8 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     exact ofTy_ground hO hTW hg.2 hg.1.2 hb
   by_cases ht : tupRes R.ctors R.sorts (baseTy U) = true
   · exact ofTy_tupRes hO hTW ht hb
+  by_cases hc : collRes (baseTy U) = true
+  · exact ofTy_collRes hO hTW hc hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -3166,6 +3236,9 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   by_cases ht : tupRes R.ctors R.sorts (baseTy U) = true
   · rw [erase_tupRes ht] at h
     exact ofTy_tupRes hO hTW ht h
+  by_cases hc : collRes (baseTy U) = true
+  · rw [erase_collRes hc] at h
+    exact ofTy_collRes hO hTW hc h
   unfold resTyOk at hU
   split at hU
   · next he =>
