@@ -275,7 +275,7 @@ theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
       __smtx_typeof_value w = trT D T →
       __smtx_value_canonical uc w = true → ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u
   | _, .real, _, hR, _, _, _ => absurd hR (by simp [trT, smtNoReal])
-  | _, .base hb, hT, _, _, h, hc => value_of_typeof_base hD hT hb h hc
+  | _, .base hb, hT, hR, _, h, hc => value_of_typeof_base hD hT hb hR h hc
   | .SetType A, .set hq, hT, hR, w, h, hc => by
     simp only [trT] at h
     obtain ⟨m, rfl⟩ := set_value_canonical h
