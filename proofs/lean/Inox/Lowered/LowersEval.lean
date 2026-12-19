@@ -2,6 +2,7 @@
 import Inox.Lowered.Eval
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
+import Inox.Lowered.FpCanon
 import Inox.FLocal
 import Inox.Lowered.CheckSound
 
@@ -526,6 +527,18 @@ theorem fpU_range {u : FpU} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (hx : FpRa
   cases u
   · exact FpRange.fp_neg_range hes.1 hes.2 hx
   · exact FpRange.fp_abs_range hes.1 hes.2 hx
+
+theorem fpU_canon {u : FpU} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) :
+    fp_canonical e s (u.op e s x) = u.op e s x := by
+  cases u
+  · exact FpCanon.fp_neg_canon hes.1 hes.2
+  · exact FpCanon.fp_abs_canon hes.1 hes.2
+
+theorem fpRU_canon {u : FpRU} {m : RoundingMode} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) :
+    fp_canonical e s (u.op m e s x) = u.op m e s x := by
+  cases u
+  · exact FpCanon.fp_sqrt_canon hes.1 hes.2
+  · exact FpCanon.fp_round_integral_canon hes.1 hes.2
 
 theorem fpRU_range {u : FpRU} {m : RoundingMode} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s)
     (hx : FpRange.InR e s x) : FpRange.InR e s (u.op m e s x) := by
@@ -2784,7 +2797,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨.fp hb.2, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨.fp hb.2 FpCanon.canon_canonical, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
   | rmLit m =>
     refine ⟨?_, fun hp => by cases m <;> simp [Inox.FMono.propForm, rmExpr] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -2842,7 +2855,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨x', hx', rfl⟩ := ra
     cases hx'
     have hr := fp_res hes (fpU_range (u := u) hes (fp_arg hes (fp_has hka)))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
+    refine ⟨.fp hr (fpU_canon hes), _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
       fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2862,7 +2875,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     cases hy0
     have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := .RNE) hes.1 hes.2
       (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne1 Ne2) 2),
+    refine ⟨.fp hr (FpCanon.fp_op_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne1 Ne2) 2),
       fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2880,7 +2893,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨x', hx', rfl⟩ := ra
     cases hx'
     have hr := fp_res hes (fpRU_range (u := u) (m := m) hes (fp_arg hes (fp_has hka)))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.fp hr (fpRU_canon hes), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2905,7 +2918,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     cases hy0
     have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := m) hes.1 hes.2
       (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 (max Ne1 Ne2)) 2),
+    refine ⟨.fp hr (FpCanon.fp_op_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 (max Ne1 Ne2)) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2933,7 +2946,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     cases hz'
     have hr := fp_res hes (FpRange.fp_fma_range (rm := m) (x := x) (y := y) hes.1 hes.2
       (fp_arg hes (fp_has hkc)))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max (max Ne0 Ne1) (max Ne2 Ne3)) 2),
+    refine ⟨.fp hr (FpCanon.fp_fma_canon hes.1 hes.2), _, ⟨_, rfl, rfl⟩, max Bf (max (max (max Ne0 Ne1) (max Ne2 Ne3)) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
       fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega),
@@ -2953,7 +2966,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     cases hm'
     obtain ⟨y, rfl, rfl⟩ := ra
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2 (fun _ _ h => by cases h) hc)
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2973,7 +2986,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     have hva : va' = .BVV sg w y := vr_prim ra rfl
     subst hva
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2 (fun _ _ h => by cases h) hc)
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -2995,7 +3008,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     subst hva
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2
       (fun _ _ h => by cases h; omega) hc)
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+    refine ⟨.fp hr (FpCanon.fp_cast_canon hes.1 hes.2 (fun _ _ h => by cases h; omega) hc), _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
       fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
@@ -3012,7 +3025,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     have hva : va' = .BVV sg (es + ss) x := vr_prim ra rfl
     subst hva
     have hr := fp_res hes (FpRange.fp_canonical_range hes.1 hes.2 (fp_arg hes hb.2))
-    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
+    refine ⟨.fp hr FpCanon.canon_canonical, _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
       fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]

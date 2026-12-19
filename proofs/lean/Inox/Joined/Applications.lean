@@ -232,7 +232,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | real _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | unit => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
-  | fp _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | fp _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | rm _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | str _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
@@ -316,7 +316,7 @@ theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn, hp => by simp [IsPrim] at hp
   | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
   | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _
-  | _, _, .str _, _ | _, _, .fp _, _ | _, _, .rm _, _ => rfl
+  | _, _, .str _, _ | _, _, .fp _ _, _ | _, _, .rm _, _ => rfl
 
 theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
@@ -500,7 +500,7 @@ theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp
-  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _, hp | _, _, .rm _, hp
+  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp
   | _, _, .str _, hp => by simp [plainField] at hp
 /-- `valTy_plain` of the fields of a constructor. -/
 theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
@@ -614,7 +614,7 @@ theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
   | _, _, _, _, hv@(.bv _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.char _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@.unit, hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.fp _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.fp _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.rm _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.str _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.tparam _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
@@ -823,7 +823,7 @@ theorem convRes_lower {D : List Data} {M : List (Ty × Id)} {cs : List Construct
       obtain ⟨rfl, rfl⟩ := h
       refine ⟨?_, by simp [NoColl]⟩
       simp [lowerT, lowerV, HasV]; omega
-  | fp hx =>
+  | fp hx _ =>
     cases T' <;> simp [convEq, sbvEq] at h
     rcases h with ⟨⟨rfl, rfl⟩, hw⟩
     refine ⟨?_, by simp [NoColl]⟩
@@ -850,7 +850,7 @@ theorem convRes_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     cases sg
     · cases T' <;> simp [convEq, sbvEq] at h
     · exact ⟨.sbv hb, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
-  | fp hx => exact ⟨.fp hx, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | fp hx hc => exact ⟨.fp hx hc, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
   | rm m => exact ⟨.rm m, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
   | _ => first | (simp [convEq, sbvEq] at h; done) | (cases T' <;> simp [convEq, sbvEq] at h)
 
@@ -930,7 +930,7 @@ theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construc
     {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true → NoColl v
   | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
-  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _, h
+  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _, h
   | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h
   | _, _, T', .set _, h | _, _, T', .map _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
@@ -1052,6 +1052,7 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
         · cases h1 with | sbv h => exact .bv h
       | CharType => cases h1 with | char h => exact .char h
       | UnitType => cases h1; exact .unit
+      | FPType e s => cases h1 with | fp h hc => exact .fp h hc
       | RoundingModeType => cases h1 with | rm m => exact .rm m
       | StringType => cases h1 with | str h => exact .str h
       | _ => simp [primArg] at hp
@@ -5046,7 +5047,7 @@ theorem cloFree_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain 
     exact .adt (cloFrees_fp hc hvs hc')
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp | _, _, .refine _, hp
   | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp | _, _, .char _, hp
-  | _, _, .unit, hp | _, _, .fp _, hp | _, _, .rm _, hp | _, _, .str _, hp
+  | _, _, .unit, hp | _, _, .fp _ _, hp | _, _, .rm _, hp | _, _, .str _, hp
   | _, _, .tuple _, hp => by simp [fieldPlain] at hp
 theorem cloFrees_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
@@ -6422,7 +6423,7 @@ theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (progra
     simp only [lowerV]
     try simp only
     (up_typing <;> try rfl)
-  · next e s x hx =>
+  · next e s x hx _ =>
     cases T' <;> simp at h
     obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
     (rw [(hTQ.so hO).has_type] <;> try (first | twf | rfl))

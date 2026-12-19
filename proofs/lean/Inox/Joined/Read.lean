@@ -251,10 +251,10 @@ def isCurried : Ty → Bool
 
 /-- The scalar types of arguments of function variables, other than the integers, whose kinds
 carry their typing: the Booleans, the reals, the bit-vectors of a positive width, the
-characters, the unit type, the rounding modes and the strings. Floating-point numbers are left out: Inox
-also asks their bits to be canonical, which `OfTy` doesn't say. -/
+characters, the unit type, the floating-point numbers, the rounding modes and the strings. -/
 def primArg : Ty → Bool
-  | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType | .StringType => true
+  | .BooleanType | .RealType | .CharType | .UnitType | .FPType _ _ | .RoundingModeType
+  | .StringType => true
   | .BVType _ w => decide (0 < w)
   | _ => false
 
@@ -2530,7 +2530,7 @@ invariants of type arguments without type parameters (`groundOk`) whose fields a
 `fieldOk`. -/
 def argTyOk0 (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .IntegerType | .BooleanType | .TypeParameter _ | .RealType | .CharType | .UnitType
-  | .RoundingModeType | .StringType => true
+  | .FPType _ _ | .RoundingModeType | .StringType => true
   | .BVType _ w => decide (0 < w)
   | .ADTType s [] => sortPlain ss s && ctorsPlain cs ss
   | .ADTType s args => groundOk ss (.ADTType s args) && ctorsPlainG cs ss
@@ -2596,6 +2596,11 @@ theorem has_type_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
       omega
     | _ => simp [fieldPlain] at hT
 
+theorem pow2_eq_toNat (w : Int) : pow2 w = 2 ^ w.toNat := by
+  by_cases hw : 0 ≤ w
+  · exact pow2_eq hw
+  · unfold pow2; rw [dif_pos (by omega)]; simp [show w.toNat = 0 by omega]
+
 theorem rat_canon (q : ℚ) :
     0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
   have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
@@ -2629,6 +2634,11 @@ theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars :
     cases h with
     | char hc => exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]; omega
   | UnitType => cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
+  | FPType e s =>
+    cases h with
+    | fp hb hc =>
+    exact Oracle.Det.leaf fun _ _ => by
+      simp only [Oracle.rhsWith, prim_has_type, pow2_eq_toNat, hc]; simp; omega
   | RoundingModeType =>
     cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
   | StringType =>
@@ -2723,11 +2733,6 @@ theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Bindi
 theorem erase_readTy {T : Ty} (h : readTy T = true) : erase T = T := by
   cases T <;> simp_all [readTy, erase]
 
-theorem pow2_eq_toNat (w : Int) : pow2 w = 2 ^ w.toNat := by
-  by_cases hw : 0 ≤ w
-  · exact pow2_eq hw
-  · unfold pow2; rw [dif_pos (by omega)]; simp [show w.toNat = 0 by omega]
-
 /-- A real whose denominator is positive and coprime with its numerator is a rational. -/
 theorem rat_of_canon {n d : Int} (h0 : 0 < d) (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
     ∃ q : ℚ, n = q.num ∧ d = q.den := by
@@ -2752,8 +2757,8 @@ theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
   · exact .str ((valid_chars_iff _).mp h)
   · obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
     exact .bv ⟨hT, h1, by rw [← pow2_eq_toNat]; exact h2⟩
-  · obtain ⟨⟨rfl, rfl⟩, ⟨h1, h2⟩, -⟩ := h
-    exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩
+  · obtain ⟨⟨rfl, rfl⟩, ⟨h1, h2⟩, h3⟩ := h
+    exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩ h3.symm
   · exact .rm _
 
 /-- A datatype of type arguments without type parameters, of sorts without invariants

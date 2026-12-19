@@ -491,7 +491,7 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     cases hj2
     exact (hF.classes _ _ hj _ _ hB).1 hB2
   | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
-  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
@@ -556,7 +556,7 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure r1 rfl
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
   | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
-  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
@@ -759,7 +759,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     cases e1; cases e2
     simp only [Value.BVV.injEq, true_and] at e3
     rw [e3]; exact .refl _
-  | fp _ =>
+  | fp _ _ =>
     intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨x1, e1, rfl⟩ := r1
@@ -833,7 +833,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
           simpa [VK] using ihr (by simpa [FK] using hk.2) h2r (same_tuple_of hws)
             (v' := .TupleV us) (by simpa [VK] using r1.2)⟩
     | _ => simp [VK] at r1
-  | wrap _ | char _ | unit | sbv _ | fp _ | rm _ =>
+  | wrap _ | char _ | unit | sbv _ | fp _ _ | rm _ =>
     intro _ v2 v' _ hs r1
     rw [hs.scalar (by simp [scalar])]; exact r1
   | @set e A xs h =>

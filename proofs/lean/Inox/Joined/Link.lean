@@ -117,7 +117,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .bv _, _ => .prim rfl
   | _, _, .char _, _ => .prim rfl
   | _, _, .unit, _ => .prim rfl
-  | _, _, .fp _, _ => .prim rfl
+  | _, _, .fp _ _, _ => .prim rfl
   | _, _, .rm _, _ => .prim rfl
   | _, _, .str _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
@@ -135,7 +135,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
   | UnitType => cases hv; exact .unit
-  | FPType e s => cases hv with | fp h => exact .fp h
+  | FPType e s => cases hv with | fp h hc => exact .fp h hc
   | RoundingModeType => cases hv with | rm m => exact .rm m
   | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _ => exact has_of_typed hv hf
@@ -549,7 +549,7 @@ theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
     exact ⟨trivial, trivial, by decide, hc.1, by simpa using hc.2⟩
   · have := (lower_tup (K := K) hM hC (.tuple (Ts := []) .nil) h).2
     simpa [lowerV, lowerVs] using this
-  · next e s x hx =>
+  · next e s x hx _ =>
     cases T' <;> simp at h
     obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
     simp only [lowerV, HasV]

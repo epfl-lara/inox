@@ -213,11 +213,13 @@ theorem scaled_zero {n d p sn sd : Int} (h : n = 0 ∨ d = 0) (hsc : scaled n d 
   unfold scaled at hsc
   split at hsc <;> cases hsc <;> rcases h with rfl | rfl <;> simp
 
-/-- The rounding of a fraction with a denominator that is not negative is a bit-vector of the
-width of the format. -/
-theorem fp_round_range {rm : RoundingMode} {e s n d : Int} (he : 1 ≤ e) (hs : 2 ≤ s)
-    (hd : 0 ≤ d) :
-    0 ≤ fp_round rm e s (.Rat n d) ∧ fp_round rm e s (.Rat n d) < pow2 (e + s) := by
+/-- A property of the packings of the significands of `s + 1` bits at least, at exponents of
+the format, holds of the rounding of a fraction with a denominator that is not negative. -/
+theorem fp_round_by {rm : RoundingMode} {e s n d : Int} {P : Int → Prop} (he : 1 ≤ e)
+    (hs : 2 ≤ s) (hd : 0 ≤ d)
+    (hP : ∀ (neg : Bool) (qe m : Int), 2 - fp_bias e - s ≤ qe → 0 ≤ m → m ≤ pow2 s →
+      P (fp_pack rm e s neg qe m)) :
+    P (fp_round rm e s (.Rat n d)) := by
   have hS := pow2_pos s
   have hN := abs_nonneg' n
   unfold fp_round
@@ -239,7 +241,15 @@ theorem fp_round_range {rm : RoundingMode} {e s n d : Int} (he : 1 ≤ e) (hs : 
       have h := h3.ediv h2 (by omega)
       rw [show K + 1 + (0 - (K - (s - 1))) = s by omega] at h
       exact ⟨Int.ediv_nonneg h1 (Int.le_of_lt h2), h⟩
-  apply fp_pack_range he hs (by omega) <;> (repeat' split) <;> omega
+  apply hP _ _ _ (by omega) <;> (repeat' split) <;> omega
+
+/-- The rounding of a fraction with a denominator that is not negative is a bit-vector of the
+width of the format. -/
+theorem fp_round_range {rm : RoundingMode} {e s n d : Int} (he : 1 ≤ e) (hs : 2 ≤ s)
+    (hd : 0 ≤ d) :
+    0 ≤ fp_round rm e s (.Rat n d) ∧ fp_round rm e s (.Rat n d) < pow2 (e + s) :=
+  fp_round_by (P := fun r => 0 ≤ r ∧ r < pow2 (e + s)) he hs hd
+    (fun _ _ _ hqe hm0 hm => fp_pack_range he hs hqe hm0 hm)
 
 /-- The bits `x` are those of a floating-point number of the format `e`, `s`. -/
 def InR (e s x : Int) : Prop := 0 ≤ x ∧ x < pow2 (e + s)
@@ -466,15 +476,22 @@ theorem isqrt_lt {m B : Int} (hB : 0 ≤ B) (hm : m < pow2 (2 * B)) :
     have := isqrt_from_le m ((pow2 B + m / pow2 B) / 2) (by omega)
     omega
 
-theorem fp_sqrt_range {rm : RoundingMode} {e s x : Int} (he : 1 ≤ e) (hs : 2 ≤ s)
-    (hx : InR e s x) : InR e s (fp_sqrt rm e s x) := by
+/-- A property of the bits of NaN, of the number if it is not a NaN, and of the packings of the
+significands of `s + 1` bits at least, at exponents of the format, holds of a square root. -/
+theorem fp_sqrt_by {rm : RoundingMode} {e s x : Int} {P : Int → Prop} (he : 1 ≤ e) (hs : 2 ≤ s)
+    (hn : P (fp_nan_bits e s)) (hx : fp_nan e s x = false → P x)
+    (hP : ∀ (neg : Bool) (qe m : Int), 2 - fp_bias e - s ≤ qe → 0 ≤ m → m ≤ pow2 s →
+      P (fp_pack rm e s neg qe m)) :
+    P (fp_sqrt rm e s x) := by
   unfold fp_sqrt
   split
-  · exact fp_nan_bits_range he hs
+  · exact hn
+  next hnan =>
+  replace hx := hx (by simpa using hnan)
   split
   · exact hx
   split
-  · exact fp_nan_bits_range he hs
+  · exact hn
   split
   · exact hx
   have hden := fp_rat_den (e := e) (s := s) (x := x)
@@ -521,7 +538,12 @@ theorem fp_sqrt_range {rm : RoundingMode} {e s x : Int} (he : 1 ≤ e) (hs : 2 �
   obtain ⟨ht0, ht⟩ := isqrt_lt (by omega) hm
   have h2 := pow2_sub_one (n := s + 1) (by omega)
   simp only [show s + 1 - 1 = s by omega] at h2
-  apply fp_pack_range he hs (by omega) <;> (repeat' split) <;> omega
+  apply hP _ _ _ (by omega) <;> (repeat' split) <;> omega
+
+theorem fp_sqrt_range {rm : RoundingMode} {e s x : Int} (he : 1 ≤ e) (hs : 2 ≤ s)
+    (hx : InR e s x) : InR e s (fp_sqrt rm e s x) :=
+  fp_sqrt_by he hs (fp_nan_bits_range he hs) (fun _ => hx)
+    (fun _ _ _ hqe hm0 hm => fp_pack_range he hs hqe hm0 hm)
 
 theorem fp_of_rat_range {rm : RoundingMode} {e s : Int} {q : Semantics.Rat} (he : 1 ≤ e)
     (hs : 2 ≤ s) (hq : 0 ≤ ratDen q) : InR e s (fp_of_rat rm e s q) := by

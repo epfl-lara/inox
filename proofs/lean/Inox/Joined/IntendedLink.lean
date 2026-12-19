@@ -2097,7 +2097,7 @@ private theorem has_cd_mono
   | real hr => exact .real hr
   | sbv hs => exact .sbv hs
   | fn hc => exact .fn (h _ _ hc)
-  | fp hf => exact .fp hf
+  | fp hf hc => exact .fp hf hc
   | rm m => exact .rm m
   | str hs => exact .str hs
 
@@ -2697,7 +2697,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
 mutual
 private def PlainDispK : Inox.Lowered.LK → Prop
   | .int | .prim | .any | .data _ | .code _ | .bool | .wrap _ | .real | .bv _ _ | .char | .unit
-  | .sbv _ | .rm | .str => True
+  | .sbv _ | .fp _ _ | .rm | .str => True
   | .tuple ks => PlainDispKs ks
   | _ => False
 
@@ -2715,7 +2715,7 @@ private theorem vk_not_closure {K : Inox.Semantics.Id → Option Inox.Semantics.
     cases hv with
     | prim hpr => simp [Inox.Encoded.IsPrim] at hpr
   | wrap _ => obtain ⟨_, _, _, h⟩ := hv; cases h
-  | char | unit | sbv _ | rm => simp [Inox.Lowered.VK] at hv
+  | char | unit | sbv _ | fp _ _ | rm => simp [Inox.Lowered.VK] at hv
   | tuple _ => cases x <;> simp [Inox.Lowered.VK] at hv
   | _ => cases hk
 
@@ -2752,8 +2752,10 @@ private theorem argL_base_plainDispK {S : List Inox.Semantics.Id}
       obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp h
       simp [paramKind0, hc, PlainDispK]
     | _ => simp [wrapTy] at h
-  · cases T <;> (try (rename_i sg _; cases sg)) <;>
-      simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
+  · cases T with
+    | BVType sg w =>
+      cases sg <;> simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
+    | _ => simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
 
 private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semantics.Ty}
     (hArg : ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨
