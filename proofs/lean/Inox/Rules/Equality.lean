@@ -15,8 +15,7 @@ The lemmas need the arguments of the equalities to be values of their type, whic
 that gives a value has (`Called`). The blocker of a `Symmetry` rule is the start of the equality's
 template, which guards its call: where it holds, the call gives a value (`callMeans`), and
 `symmetry_fact_inv` concludes the rule from the activation literals that guard calls (`Inv`). A `Reflexivity` rule has no blocker, so it can only hold where
-its terms are values of their type: `reflexivity_eval` is that case, and the reflexivities stay
-the defining equations that `reflexivities` gives.
+its terms are values of their type: `reflexivity_eval` is that case.
 -/
 
 namespace Inox.Rules

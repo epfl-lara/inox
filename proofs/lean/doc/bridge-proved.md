@@ -864,9 +864,7 @@ body with many nested assumptions is read slowly.
   base clauses of the certificate are the translations of its bodies and of the
   query (`EqFor`, `BaseFor`). `sourceCheck` decides them for the program and
   the query read from the certificate, so `no_solution_of_check` has
-  `sourceCheck r = true` in their place. A reflexivity axiom among the
-  equations is not the translation of a body, so the check refuses a
-  certificate that has one; the programs of the fragment have none.
+  `sourceCheck r = true` in their place.
 - That the program and the query read from the certificate are those that Inox
   answered about.
 - For `no_star_model`, `model_wf M0`, a well-formed model for the sorts and the
