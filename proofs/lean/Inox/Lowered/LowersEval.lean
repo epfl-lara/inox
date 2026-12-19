@@ -4802,6 +4802,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | code _ _ => simp at hv
       | prop _ _ _ _ => simp at hv
       | set _ _ => simp at hv
+      | map _ _ _ _ => simp at hv
       | @adt d d' tps tps' ws ws' hd _ =>
         simp only at hv
         cases hv
@@ -4829,6 +4830,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | code _ _ => simp at hv
       | prop _ _ _ _ => simp at hv
       | set _ _ => simp at hv
+      | map _ _ _ _ => simp at hv
       | @adt c c' tps tps' ws ws' hc hws =>
         obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
         cases Ps with
@@ -4879,6 +4881,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | code _ _ => simp at hv
       | prop _ _ _ _ => simp at hv
       | set _ _ => simp at hv
+      | map _ _ _ _ => simp at hv
       | @adt c c' tps tps' ws ws' hc hws =>
         cases hka with
         | @data _ _ _ ks _ hck hks =>

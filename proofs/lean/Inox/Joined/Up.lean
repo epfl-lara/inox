@@ -318,13 +318,14 @@ def setElemPair : Ty → Ty → Bool
 
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
 the type `T'` of the field of Logos it is matched with: both the same primitive type, sets of the
-same primitive type (`setElemTy`), a sort of type arguments and a sort that `M` matches, or
+same primitive type (`setElemTy`), maps of the same primitive types, a sort of type arguments and a sort that `M` matches, or
 refinements of the integers or the Booleans by the same predicate on the value alone. -/
 def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
   | .RealType, .RealType | .StringType, .StringType => true
   | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
   | .SetType A, .SetType A' => setElemPair A A'
+  | .MapType A B, .MapType A' B' => setElemPair A A' && setElemPair B B'
   | .ADTType s Ts, .ADTType s' [] =>
     M.any fun (a, Us, b) => a == s && tyEq 100 (.ADTType s Ts) (.ADTType a Us) && b == s'
   | .RefinementType y T p, .RefinementType y' T' p' =>
@@ -711,6 +712,23 @@ theorem distinct_values_prims (hO : O.Sound) {P P' : Program} {fuel : Int} :
     simp only [distinct_values]
     rw [hc xs hxs, distinct_values_prims hO hxs]
 
+theorem setElemPair_spec {U U' : Ty} (h : setElemPair U U' = true) :
+    U = U' ∧ setElemTy U' = true := by
+  cases U <;> simp only [setElemPair] at h <;> cases U' <;> simp_all [setElemPair, setElemTy]
+
+theorem fieldPair_of_setElemTy {F : List FunDef} {U : Ty} (h : setElemTy U = true) :
+    fieldPair F M U U = true := by
+  cases U <;> simp_all [setElemTy, fieldPair]
+
+theorem map_keys_prims : ∀ {xs : List MapEntry},
+    (∀ a b, MapEntry.MapEntry a b ∈ xs → IsPrim a = true) → ∀ x ∈ map_keys xs, IsPrim x = true
+  | [], _, x, hx => by simp [map_keys] at hx
+  | .MapEntry a b :: xs, h, x, hx => by
+    simp only [map_keys, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact h _ b (by simp)
+    · exact map_keys_prims (fun a' b' hm => h a' b' (List.mem_cons_of_mem _ hm)) x hx
+
 theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
     ∀ (m : Nat) (T T' : Ty) (v : Value) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
       sizeOf v < n → fieldPair R.funs M (O.resolve (env_types E) T) T' = true →
@@ -766,15 +784,9 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' with
       | SetType A' =>
         simp only [fieldPair] at hp
-        have hA0 : O.resolve (env_types E) A0 = A' := by
-          revert hp
-          generalize O.resolve (env_types E) A0 = U
-          intro hp
-          cases U <;> cases A' <;> simp_all [setElemPair]
-        have hA : setElemTy A' = true := by
-          rw [hA0] at hp; cases A' <;> simp_all [setElemPair, setElemTy]
+        obtain ⟨hA0, hA⟩ := setElemPair_spec hp
         have hfp : fieldPair R.funs M (O.resolve (env_types E) A0) A' = true := by
-          rw [hA0] at hp ⊢; cases A' <;> simp_all [setElemPair, fieldPair]
+          rw [hA0]; exact fieldPair_of_setElemTy hA
         obtain ⟨b, xs, rfl, hb, hxs, hd⟩ := (Inox.Lowered.has_type_set hO hTQ).1 h
         have hA' : setElemTy A' = true := hA
         have hx : ∀ x ∈ xs, IsPrim x = true ∧ O.has_type R.program E x A0 = true := by
@@ -795,6 +807,59 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           · rw [hb, resolve_setElemTy hO _ hA', hA0]
           · obtain ⟨fuel, hf⟩ := hd
             exact ⟨fuel, by rw [distinct_values_prims hO (P' := Q) (fun x hx' => (hx x hx').1)]; exact hf⟩
+        · rw [hO.resolve]; exact .any _
+      | _ => simp [fieldPair] at hp
+    | MapType A0 B0 =>
+      simp only at hp
+      cases T' with
+      | MapType A' B' =>
+        simp only [fieldPair, Bool.and_eq_true] at hp
+        obtain ⟨hpa, hpb⟩ := hp
+        obtain ⟨hA0, hA⟩ := setElemPair_spec hpa
+        obtain ⟨hB0, hB⟩ := setElemPair_spec hpb
+        have hfa : fieldPair R.funs M (O.resolve (env_types E) A0) A' = true := by
+          rw [hA0]; exact fieldPair_of_setElemTy hA
+        have hfb : fieldPair R.funs M (O.resolve (env_types E) B0) B' = true := by
+          rw [hB0]; exact fieldPair_of_setElemTy hB
+        obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ :=
+          (Inox.Lowered.has_type_map hO hTQ).1 h
+        -- a key, a value or the default: a primitive value, typed alike in the input
+        have up1 : ∀ (U U' : Ty) (x : Value), sizeOf U < sizeOf (Ty.MapType A0 B0) →
+            sizeOf x < n → fieldPair R.funs M (O.resolve (env_types E) U) U' = true →
+            setElemTy U' = true → O.has_type Q E' x U' = true →
+            IsPrim x = true ∧ O.has_type R.program E x U = true := by
+          intro U U' x hU hx hf hs hq
+          have hpx := isPrim_of_setElemTy hO hTQ hs hq
+          obtain ⟨a, -, -, -⟩ := up_field hO hTW hTQ ih m U U' x E E' (by omega) hx hf hq
+          rw [upV_prim hpx] at a
+          exact ⟨hpx, a⟩
+        have hsA : sizeOf A0 < sizeOf (Ty.MapType A0 B0) := by
+          simp only [Ty.MapType.sizeOf_spec]; omega
+        have hsB : sizeOf B0 < sizeOf (Ty.MapType A0 B0) := by
+          simp only [Ty.MapType.sizeOf_spec]; omega
+        simp only [Value.MapV.sizeOf_spec] at hsz
+        have hx : ∀ a b, MapEntry.MapEntry a b ∈ xs →
+            (IsPrim a = true ∧ O.has_type R.program E a A0 = true) ∧
+              (IsPrim b = true ∧ O.has_type R.program E b B0 = true) := by
+          intro a b hab
+          have hs := List.sizeOf_lt_of_mem hab
+          simp only [MapEntry.MapEntry.sizeOf_spec] at hs
+          exact ⟨up1 A0 A' a hsA (by omega) hfa hA (hxs a b hab).1,
+            up1 B0 B' b hsB (by omega) hfb hB (hxs a b hab).2⟩
+        have hdd := up1 B0 B' d hsB (by omega) hfb hB hd
+        have hup : upV L (L.targs R) (.MapV kt vt xs d) = .MapV kt vt xs d := by simp [upV]
+        rw [hup]
+        refine ⟨?_, .map rfl rfl (fun a b hab => ⟨(hx a b hab).1.1, (hx a b hab).2.1⟩) hdd.1, ?_,
+          by simp [has_closure]⟩
+        · refine (Inox.Lowered.has_type_map hO hTW).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, hdd.2,
+            fun a b hab => ⟨(hx a b hab).1.2, (hx a b hab).2.2⟩, ?_⟩
+          · rw [hu, resolve_setElemTy hO _ hA, hA0]
+          · rw [hw, resolve_setElemTy hO _ hB, hB0]
+          · obtain ⟨fuel, hf⟩ := hdist
+            exact ⟨fuel, by
+              rw [distinct_values_prims hO (P' := Q)
+                (map_keys_prims fun a b hab => (hx a b hab).1.1)]
+              exact hf⟩
         · rw [hO.resolve]; exact .any _
       | _ => simp [fieldPair] at hp
     | TypeParameter a =>

@@ -560,7 +560,7 @@ theorem pwE_mono {Rk Rw Rk' Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a 
 /-- The lowering of a map is a map, whose entries and default are the lowerings of its own,
 position by position. -/
 theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : List MapEntry}
-    {d v' : Value} (h : VK K C k (.MapV kt vt xs d) v') :
+    {d v' : Value} (h : VK K C k (.MapV kt vt xs d) v') (hk : ∃ a b, k = .map a b ∨ k = .mmap a b) :
     ∃ a b kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧ v' = .MapV kt' vt' xs' d' ∧
       (∃ ys, ys ⊆ xs ∧ PwE (VK K C a.lk) (VK K C b.lk) ys xs') ∧ VK K C b.lk d d' := by
   cases k with
@@ -582,9 +582,7 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
-    simp only [VK] at h
-    cases h with
-    | prim hp => simp [IsPrim] at hp
+    obtain ⟨_, _, he | he⟩ := hk <;> cases he
 
 /-! ## One step of the typing of a lowered value -/
 
@@ -665,7 +663,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (LTyped O P K C env e.lk u) xs xs') ∨
     -- a set field of a datatype, at a kind of no sets: its typing as it is
     ((¬ ∃ e, k = .set e ∨ k = .mset e) ∧ LTyped O P K C env k (.SetType u) v v')
-  | .MapType u w, v, v' => ∃ a b kt vt xs d kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧
+  | .MapType u w, v, v' => (∃ a b kt vt xs d kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧
     v = .MapV kt vt xs d ∧ v' = .MapV kt' vt' xs' d' ∧
     erase kt = erase (O.resolve (env_types env) u) ∧
     erase vt = erase (O.resolve (env_types env) w) ∧
@@ -673,7 +671,9 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     (∀ x y, MapEntry.MapEntry x y ∈ xs →
       O.has_type P env x u = true ∧ O.has_type P env y w = true) ∧
     (∃ ys, ys ⊆ xs ∧ PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) ys xs') ∧
-    LTyped O P K C env b.lk w d d'
+    LTyped O P K C env b.lk w d d') ∨
+    -- a map field of a datatype, at a kind of no maps: its typing as it is
+    ((¬ ∃ a b, k = .map a b ∨ k = .mmap a b) ∧ LTyped O P K C env k (.MapType u w) v v')
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
     erase b = erase (O.resolve (env_types env) u) ∧
     (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type P env x u = true) ∧
@@ -736,10 +736,12 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
       exact .inl ⟨e, b, xs, b', xs', hke, rfl, rfl, he, hd, pm_typed hxs hm⟩
     · exact .inr ⟨hks, h, hk⟩
   | .MapType u w, v, v', ⟨h, hk⟩ => by
-    obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
-    obtain ⟨a, b, kt', vt', xs', d', hka, rfl, ⟨ys, hp, hes⟩, hdk⟩ := vk_map hk
-    exact ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', hka, rfl, rfl, hu, hw, hdist, hxs,
-      ⟨ys, hp, pwE_typed (fun x y hm => hxs x y (hp hm)) hes⟩, hd, hdk⟩
+    by_cases hkm : ∃ a b, k = .map a b ∨ k = .mmap a b
+    · obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
+      obtain ⟨a, b, kt', vt', xs', d', hka, rfl, ⟨ys, hp, hes⟩, hdk⟩ := vk_map hk hkm
+      exact .inl ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', hka, rfl, rfl, hu, hw, hdist, hxs,
+        ⟨ys, hp, pwE_typed (fun x y hm => hxs x y (hp hm)) hes⟩, hd, hdk⟩
+    · exact .inr ⟨hkm, h, hk⟩
   | .BagType u, v, v', ⟨h, hk⟩ => ⟨hk, (has_type_bag hO hTW).mp h⟩
   | .ADTType s args, v, v', ⟨h, hk⟩ => by
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
@@ -848,8 +850,10 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
       exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
     · exact h
   | .MapType u w, v, v', hk, h => by
-    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
-    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
+    rcases h with h | ⟨-, h⟩
+    · obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
+      exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
+    · exact h
   | .BagType u, _, _, _, ⟨hk, h⟩ => ⟨(has_type_bag hO hTW).mpr h, hk⟩
   | .ADTType s args, _, _, hk, h => by
     revert h

@@ -708,6 +708,12 @@ theorem vr_ev {K : Id → Option Id} {C : Codes} :
     obtain ⟨u, ws', rfl, hb, hevs⟩ := hev
     obtain rfl := evs_prims_eq hp hevs
     exact .set (he.trans hb) hp
+  | _, _, w', .map hA hB hp hd, hev => by
+    rw [EV, eqv_iff] at hev
+    obtain ⟨k2, t2, ys, e, rfl, hk, ht, hem, hde⟩ := hev
+    obtain rfl := Inox.Lowered.entries_same_prims hp (Inox.Lowered.em_forall₂ hem)
+    obtain rfl := ev_scalar_eq' (scalar_of_isPrim hd) hde
+    exact .map (hA.trans hk) (hB.trans ht) hp hd
 
 /-- `VRs` is stable under `EVs` on the lowered values. -/
 theorem vrs_ev {K : Id → Option Id} {C : Codes} :

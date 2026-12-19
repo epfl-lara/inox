@@ -271,22 +271,25 @@ theorem same_map_of {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
 /-- What `Same v w` says of maps, both ways. -/
 abbrev MapShape (v w : Value) : Prop :=
   (∀ A B xs d, v = .MapV A B xs d → ∃ A' B' ys e, w = .MapV A' B' ys e ∧
-    List.Forall₂ Same (flatE xs) (flatE ys) ∧ Same d e) ∧
+    erase A = erase A' ∧ erase B = erase B' ∧ List.Forall₂ Same (flatE xs) (flatE ys) ∧
+    Same d e) ∧
   (∀ A' B' ys e, w = .MapV A' B' ys e → ∃ A B xs d, v = .MapV A B xs d ∧
-    List.Forall₂ Same (flatE xs) (flatE ys) ∧ Same d e)
+    erase A = erase A' ∧ erase B = erase B' ∧ List.Forall₂ Same (flatE xs) (flatE ys) ∧
+    Same d e)
 
 theorem mapShape_ev {v w : Value} (h : EV v w) : MapShape v w := by
   apply eqv_elim (motive := MapShape) v w h <;> unfold MapShape
   · intro v _
-    exact ⟨fun A B xs d e => ⟨A, B, xs, d, e, forall₂_refl _, .refl _⟩,
-      fun A B ys d e => ⟨A, B, ys, d, e, forall₂_refl _, .refl _⟩⟩
+    exact ⟨fun A B xs d e => ⟨A, B, xs, d, e, rfl, rfl, forall₂_refl _, .refl _⟩,
+      fun A B ys d e => ⟨A, B, ys, d, e, rfl, rfl, forall₂_refl _, .refl _⟩⟩
   · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
   · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
   · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
   · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
-  · intro k t k2 t2 xs ys d1 d2 _ _ h hd
-    exact ⟨fun _ _ _ _ e => by cases e; exact ⟨k2, t2, ys, d2, rfl, em_forall₂ h, .step hd⟩,
-      fun _ _ _ _ e => by cases e; exact ⟨k, t, xs, d1, rfl, em_forall₂ h, .step hd⟩⟩
+  · intro k t k2 t2 xs ys d1 d2 hk ht h hd
+    exact ⟨fun _ _ _ _ e => by
+        cases e; exact ⟨k2, t2, ys, d2, rfl, hk, ht, em_forall₂ h, .step hd⟩,
+      fun _ _ _ _ e => by cases e; exact ⟨k, t, xs, d1, rfl, hk, ht, em_forall₂ h, .step hd⟩⟩
   all_goals (intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩)
 
 theorem mapShape {v w : Value} (h : Same v w) : MapShape v w := by
@@ -295,22 +298,24 @@ theorem mapShape {v w : Value} (h : Same v w) : MapShape v w := by
   | symm _ ih =>
     obtain ⟨h1, h2⟩ := ih
     refine ⟨fun A B xs d e => ?_, fun A B ys d e => ?_⟩
-    · obtain ⟨A', B', ys, d', e', hs, hd⟩ := h2 A B xs d e
-      exact ⟨A', B', ys, d', e', forall₂_symm (fun _ _ h => .symm h) hs, .symm hd⟩
-    · obtain ⟨A', B', xs, d', e', hs, hd⟩ := h1 A B ys d e
-      exact ⟨A', B', xs, d', e', forall₂_symm (fun _ _ h => .symm h) hs, .symm hd⟩
+    · obtain ⟨A', B', ys, d', e', ha, hb, hs, hd⟩ := h2 A B xs d e
+      exact ⟨A', B', ys, d', e', ha.symm, hb.symm, forall₂_symm (fun _ _ h => .symm h) hs,
+        .symm hd⟩
+    · obtain ⟨A', B', xs, d', e', ha, hb, hs, hd⟩ := h1 A B ys d e
+      exact ⟨A', B', xs, d', e', ha.symm, hb.symm, forall₂_symm (fun _ _ h => .symm h) hs,
+        .symm hd⟩
   | trans _ _ ih1 ih2 =>
     obtain ⟨a1, a2⟩ := ih1
     obtain ⟨b1, b2⟩ := ih2
     have tr : ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → List.Forall₂ Same ys zs →
         List.Forall₂ Same xs zs := forall₂_trans (fun _ _ _ h h' => .trans h h')
     refine ⟨fun A B xs d e => ?_, fun A B ys d e => ?_⟩
-    · obtain ⟨_, _, us, u, e1, hs1, hd1⟩ := a1 A B xs d e
-      obtain ⟨A', B', ws, w, e2, hs2, hd2⟩ := b1 _ _ us u e1
-      exact ⟨A', B', ws, w, e2, tr hs1 hs2, .trans hd1 hd2⟩
-    · obtain ⟨_, _, us, u, e1, hs1, hd1⟩ := b2 A B ys d e
-      obtain ⟨A', B', vs, w, e2, hs2, hd2⟩ := a2 _ _ us u e1
-      exact ⟨A', B', vs, w, e2, tr hs2 hs1, .trans hd2 hd1⟩
+    · obtain ⟨_, _, us, u, e1, ha1, hb1, hs1, hd1⟩ := a1 A B xs d e
+      obtain ⟨A', B', ws, w, e2, ha2, hb2, hs2, hd2⟩ := b1 _ _ us u e1
+      exact ⟨A', B', ws, w, e2, ha1.trans ha2, hb1.trans hb2, tr hs1 hs2, .trans hd1 hd2⟩
+    · obtain ⟨_, _, us, u, e1, ha1, hb1, hs1, hd1⟩ := b2 A B ys d e
+      obtain ⟨A', B', vs, w, e2, ha2, hb2, hs2, hd2⟩ := a2 _ _ us u e1
+      exact ⟨A', B', vs, w, e2, ha2.trans ha1, hb2.trans hb1, tr hs2 hs1, .trans hd2 hd1⟩
 
 mutual
 /-- The bases of the sets of the kinds of `k` in `v` and `w` have one erasure: what the
@@ -412,6 +417,21 @@ theorem forall₂_same_prims : ∀ {xs ys : List Value}, (∀ x ∈ xs, IsPrim x
     rw [forall₂_same_prims (fun z hz => hp z (by simp [hz])) hs,
       h.scalar (by cases x <;> simp_all [IsPrim, scalar])]
 
+/-- Lists of entries of primitive keys and values of one class, position by position, are equal. -/
+theorem entries_same_prims : ∀ {xs ys : List MapEntry},
+    (∀ a b, MapEntry.MapEntry a b ∈ xs → IsPrim a = true ∧ IsPrim b = true) →
+    List.Forall₂ Same (flatE xs) (flatE ys) → ys = xs
+  | [], [], _, _ => rfl
+  | [], .MapEntry _ _ :: _, _, h => by simp [flatE] at h
+  | .MapEntry _ _ :: _, [], _, h => by simp [flatE] at h
+  | .MapEntry a b :: xs, .MapEntry c d :: ys, hp, h => by
+    simp only [flatE, List.forall₂_cons] at h
+    obtain ⟨h1, h2, h3⟩ := h
+    have hab := hp a b (by simp)
+    rw [entries_same_prims (fun a' b' hm => hp a' b' (List.mem_cons_of_mem _ hm)) h3,
+      h1.scalar (by cases a <;> simp_all [IsPrim, scalar]),
+      h2.scalar (by cases b <;> simp_all [IsPrim, scalar])]
+
 theorem vr_closure {v v' : Value} (h : VR K C v v') {ps : List Param} {b : Expr} {env : Env}
     (hv : v = .ClosureV ps b env) : ∃ j B, v' = .IntV j ∧ C j = some B ∧ B v := by
   cases h with
@@ -421,6 +441,7 @@ theorem vr_closure {v v' : Value} (h : VR K C v v') {ps : List Param} {b : Expr}
   | tuple _ => cases hv
   | prop _ _ _ _ => cases hv
   | set _ _ => cases hv
+  | map _ _ _ _ => cases hv
 
 theorem vrs_forall₂ : ∀ {vs vs' : List Value}, VRs K C vs vs' → List.Forall₂ (VR K C) vs vs'
   | [], [], .nil => .nil
@@ -508,7 +529,15 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     cases r2 with
     | prim hp => simp [IsPrim] at hp
     | set he2 _ => exact same_set_of (he1.trans he2.symm) (forall₂_refl _)
-  | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
+  | map _ _ _ =>
+    intro _ v2 v' _ r1 r2
+    cases r1 with
+    | prim hp => simp [IsPrim] at hp
+    | map hA1 hB1 _ _ =>
+    cases r2 with
+    | prim hp => simp [IsPrim] at hp
+    | map hA2 hB2 _ _ =>
+      exact same_map_of (hA1.trans hA2.symm) (hB1.trans hB2.symm) (forall₂_refl _) (.refl _)
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ | mmap =>
     first
@@ -581,7 +610,15 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     | set he1 hp =>
     obtain rfl := forall₂_same_prims hp hys
     exact .set (hb.symm.trans he1) hp
-  | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
+  | @map a b A B xs d hk hw hd =>
+    intro _ v2 v' _ hs r1
+    obtain ⟨A2, B2, ys, d2, rfl, hA, hB, hys, hd'⟩ := (mapShape hs).1 A B xs d rfl
+    cases r1 with
+    | prim hp => simp [IsPrim] at hp
+    | map hA1 hB1 hp hdp =>
+    obtain rfl := entries_same_prims hp hys
+    obtain rfl := hd'.scalar (by cases d <;> simp_all [IsPrim, scalar])
+    exact .map (hA.symm.trans hA1) (hB.symm.trans hB1) hp hdp
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ | mmap =>
     first
@@ -876,7 +913,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
   | @map a b A B xs d hk hw hd =>
     intro hfk v2 v' h2 hs r1
     simp only [FK, Bool.and_eq_true] at hfk
-    obtain ⟨A', B', ys, d2, rfl, hys, hd'⟩ := (mapShape hs).1 A B xs d rfl
+    obtain ⟨A', B', ys, d2, rfl, -, -, hys, hd'⟩ := (mapShape hs).1 A B xs d rfl
     cases h2 with
     | map hk2 hw2 hd2 =>
     cases v' with

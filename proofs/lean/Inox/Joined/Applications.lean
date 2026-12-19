@@ -332,6 +332,7 @@ theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor
   | code _ _ => exact absurd (ofTy_prim_nfn hv hp) (by simp [ofTy_closure_fn hu])
   | prop _ _ _ _ => simp [IsPrim] at hp
   | set _ _ => simp [IsPrim] at hp
+  | map _ _ _ _ => simp [IsPrim] at hp
 
 /-- A value without function values in it: a primitive value, or a construction of such
 values. -/
@@ -10385,6 +10386,9 @@ theorem vr_low {K : Id → Option Id} {cd : Ty → Value → Int} (D : List Data
   | _, _, _, .prim hp, .code _ _, _ => by simp [Inox.Encoded.IsPrim] at hp
   | _, _, _, .prim hp, .prop _ _ _ _, _ => by simp [Inox.Encoded.IsPrim] at hp
   | _, _, _, .prim hp, .set _ _, _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .prim hp, .map _ _ _ _, _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .map _ _ _ _, .prim hp, _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .map hA1 _ _ _, .map hA2 _ _ _, hl => ⟨_, hl, by simp only [trV]; rw [← hA1, ← hA2]⟩
   | _, _, _, .adt hK hs, .prim hp, _ => by simp [Inox.Encoded.IsPrim] at hp
   | _, _, _, .adt hK hs, .adt _ hs', hl => by
     cases hl with
