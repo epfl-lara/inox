@@ -3119,7 +3119,8 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
     | _, _ => none
 
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
-Booleans, which no other table of the graph answers, and no function of the input or equation of
+Booleans, of the sort that lowers its type (`fieldTyOk`) or, for a type of functions, of the
+integers of their codes, which no other table of the graph answers, and no function of the input or equation of
 the query is: the graph answers it with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
@@ -3127,7 +3128,7 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
-        | [A] => fieldTyOk L.μ T A
+        | [A] => fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&

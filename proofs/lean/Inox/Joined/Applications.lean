@@ -3581,10 +3581,11 @@ theorem tysCheck_plain {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
   simp only [Bool.and_eq_true] at hc
   exact hc.1.1.1.1.1.1.1.1.1.1.1
 
-/-- The parameter sort of a typing symbol that the check accepts lowers its type. -/
+/-- The parameter sort of a typing symbol that the check accepts lowers its type, or is the
+integers of the codes of the values of a type of functions. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
-    ∃ A, s.params.map Prod.snd = [A] ∧ fieldTyOk L.μ T A = true := by
+    ∃ A, s.params.map Prod.snd = [A] ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.1.1.1.1.1.1.1.1.1.2 s hs
@@ -3593,7 +3594,13 @@ theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
   · exact absurd hn h
   · revert hm
     match s.params.map Prod.snd with
-    | [A] => exact fun hm => ⟨A, rfl, hm⟩
+    | [A] =>
+      intro hm
+      refine ⟨A, rfl, ?_⟩
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
+      rcases hm with hm | ⟨-, hm⟩
+      · exact .inl hm
+      · right; cases A <;> simp_all
     | [] => simp
     | _ :: _ :: _ => simp
 
@@ -8756,13 +8763,19 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0
   refine guardOk_typing hG ?_ env x
   intro v v' hv w hw hwT
-  obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm
-    hdm hRC hIL (tysCheck_plain hck) hf v v' hv w hw hwT
-  refine ⟨u, hu1, hu2, fun env' => ?_⟩
-  show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
-    (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
-  rw [hLrefs]
-  exact hu3 env'
+  rcases hf with hf | rfl
+  · obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _) hO hTW
+      hTQm hdm hRC hIL (tysCheck_plain hck) hf v v' hv w hw hwT
+    refine ⟨u, hu1, hu2, fun env' => ?_⟩
+    show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
+      (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
+    rw [hLrefs]
+    exact hu3 env'
+  · -- the codes of function values: every integer is of the type of integers
+    obtain ⟨i, rfl⟩ := hasV_int hwT
+    refine ⟨.IntV i, rfl, hwT, fun env' => ?_⟩
+    rw [hO.has_type _ _ _ _ (by wf_leaf)]
+    rfl
 
 end GuardTyping
 
