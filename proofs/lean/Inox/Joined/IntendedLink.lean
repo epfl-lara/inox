@@ -3168,6 +3168,30 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       · exact absurd ‹_› (no_disp' vs2 hvs2)
       · rfl
 
+/-- `dispG` answers sets of the same elements alike when its parameter kinds read them by their
+members. -/
+private theorem dispG_congr_el' {O : Inox.Semantics.Oracle} {Ps : Inox.Semantics.Program}
+    {S : Inox.Lowered.LSig} {C : Inox.Lowered.Codes} {Cd : Id → Inox.Semantics.Value → Prop}
+    {Dm : Id → List Inox.Semantics.Value → Prop} {g : Id} {ks : List Inox.Lowered.LK}
+    {k : Inox.Lowered.LK} (hk : ∀ k ∈ ks, ArgKind k) :
+    ∀ {vs vs' : List Inox.Semantics.Value}, List.Forall₂ SameEl vs vs' →
+      Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs = Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs'
+  | [], [], .nil => rfl
+  | x :: _, _ :: _, .cons hx hr => by
+    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩
+    · cases x with
+      | IntV j =>
+        simp only [Inox.Lowered.dispG]
+        refine dite_choose_congr (f := fun r => Inox.Semantics.Result.Ok r) ?_ _
+        intro r
+        constructor
+        · rintro ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, h6, h7, h8⟩
+          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, vks_sameEl hk h6 hr, h7, h8⟩
+        · rintro ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, h6, h7, h8⟩
+          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, vks_sameEl hk h6 (sameEls_symm hr), h7, h8⟩
+      | _ => simp [Inox.Lowered.dispG]
+    · simp [Inox.Lowered.dispG]
+
 private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}
     {R : InputRead} {r : Inox.TermSteps} {L : Link}
     (hO : O.Sound) (hTW : O.TypingWF R.program)
@@ -3200,7 +3224,7 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
       (plainDatas (Inox.Bridge.dataOf r)).all
         (plainData (Inox.Bridge.dataOf r) (plainDatas (Inox.Bridge.dataOf r))) = true ∧
       ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-        (∀ T ∈ Ts', plainQField (plainDatas (Inox.Bridge.dataOf r)) T = true) ∧
+        (∀ T ∈ Ts', qArg (plainDatas (Inox.Bridge.dataOf r)) T = true) ∧
       ((L.resCode s.name = none → resOk (Inox.Bridge.dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
         (∀ g0, L.resCode s.name = some g0 → s.ret = .IntegerType)) := by
     rcases linkCheckWith_appTy hp hFnE hAppT with
@@ -3220,8 +3244,14 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
     · obtain ⟨Ts0, U0, hEq, _, _, _, hFree, hnoψ, -⟩ := waCheck_spec hwa
       cases hEq
       obtain ⟨_, _, hr1, hSD, ⟨Ts', hps, hTs'⟩, _⟩ := waFree_spec (hFree s hs) rfl
-      exact ⟨hSD, Ts', hps, hTs', fun _ => hr1, fun g0 hg0 => by
+      exact ⟨hSD, Ts', hps, fun T hT => by simp [qArg, hTs' T hT], fun _ => hr1, fun g0 hg0 => by
         rw [resCode_eq_none_of_not_mem_psi hnoψ] at hg0; cases hg0⟩
+  have hks : ∀ k ∈ ks, ArgKind k := by
+    simp only [Link.sig, hAppT, Option.bind_some, funKinds, Option.some.injEq, Prod.mk.injEq] at happs
+    obtain ⟨rfl, -⟩ := happs
+    intro k hk
+    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
+    exact argKind_paramKind _ _ _ T
   have hTg : intendedTg R L s.name = some (.FunctionType Ts U) := by
     simp only [intendedTg, hAppT]
   refine ⟨Inox.Lowered.dispG O R.program (L.sig R) Inox.Lowered.classCodes
@@ -3246,11 +3276,11 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
             (@Inox.Bridge.HasV _ (Inox.Bridge.dataOf r))
             (.IntV j :: vs'0) (.IntegerType :: Ts') := .cons hv0 hvs'
         rw [hps] at hvs2
-        have hinj := trVs_inj_plain hD hSD (.IntV j :: vs'0) vs' (.IntegerType :: Ts') (fun T hT => by
+        have hinj := trVs_sameEl hD hSD (.IntV j :: vs'0) vs' (.IntegerType :: Ts') (fun T hT => by
           rcases List.mem_cons.mp hT with rfl | hT
-          · simp [plainQField]
+          · simp [qArg, plainQField]
           · exact hTs' T hT) (hasVs_of_forall₂ hvs1) (hasVs_of_forall₂ hvs2) htr
-        rw [← hinj, hgv] at hgv'
+        rw [← dispG_congr_el' hks hinj, hgv] at hgv'
         cases hgv'
         rfl
       · refine ⟨by rw [hret]; trivial, fun vs' v' hvs2 htr hgv' => ?_⟩
@@ -3258,11 +3288,11 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
             (@Inox.Bridge.HasV _ (Inox.Bridge.dataOf r))
             (.IntV j :: vs'0) (.IntegerType :: Ts') := .cons hv0 hvs'
         rw [hps] at hvs2
-        have hinj := trVs_inj_plain hD hSD (.IntV j :: vs'0) vs' (.IntegerType :: Ts') (fun T hT => by
+        have hinj := trVs_sameEl hD hSD (.IntV j :: vs'0) vs' (.IntegerType :: Ts') (fun T hT => by
           rcases List.mem_cons.mp hT with rfl | hT
-          · simp [plainQField]
+          · simp [qArg, plainQField]
           · exact hTs' T hT) (hasVs_of_forall₂ hvs1) (hasVs_of_forall₂ hvs2) htr
-        rw [← hinj, hgv] at hgv'
+        rw [← dispG_congr_el' hks hinj, hgv] at hgv'
         cases hgv'
         rfl
 

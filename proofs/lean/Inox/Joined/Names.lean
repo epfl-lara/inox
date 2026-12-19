@@ -1499,7 +1499,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
           | some _ => (s.ret matches .IntegerType)
           | none => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret) &&
         (match s.params.map Prod.snd with
-          | .IntegerType :: Ts' => Ts'.all (plainQField SD)
+          | .IntegerType :: Ts' => Ts'.all (qArg SD)
           | _ => false)) ||
         (freeSigs r).all (·.name != g) && (L.resCode g).isNone &&
           resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U U)
@@ -1623,7 +1623,7 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     SD.all (plainData (dataOf r) SD) &&
     (freeSigs r).any fun s => s.name == g && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret &&
       match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (plainQField SD)
+      | .IntegerType :: Ts' => Ts'.all (qArg SD)
       | _ => false
   | _, _ => false
 

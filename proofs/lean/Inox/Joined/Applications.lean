@@ -2252,6 +2252,19 @@ theorem appFun_congr_el {O : Oracle} {R : InputRead} {K : Id → Option Id} {C :
       fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameEl hk h1 (sameEls_symm hs), h2⟩⟩
   · rfl
 
+/-- `appFun_congr_el` at any arguments. -/
+theorem appFun_congr_el' {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
+    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} :
+    ∀ {vs vs' : List Value}, List.Forall₂ SameEl vs vs' →
+      appFun cd O R K C τ τs μ fg cg Ts U vs = appFun cd O R K C τ τs μ fg cg Ts U vs'
+  | [], [], .nil => rfl
+  | x :: _, _ :: _, .cons hx hr => by
+    rcases hx with rfl | ⟨A, xs, A', ys, rfl, rfl, -⟩
+    · cases x with
+      | IntV j => exact appFun_congr_el hr
+      | _ => simp [appFun]
+    · simp [appFun]
+
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
   ((R.unintTys.find? (·.1 == f)).map (·.2.2)).getD .UnitType
@@ -3982,7 +3995,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     (hF : FoData D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
     (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (plainData D SD) = true)
-    (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', plainQField SD T = true)
+    (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', qArg SD T = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
     (hr : resOk D L.μ L.τ L.τs (L.elemData R) U s.ret = true ∨
       (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ s.ret = .IntegerType) :
@@ -3996,12 +4009,11 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
       rw [hsr]; simp [HasV]
   · intro vs' v' hvs' he hv'
     rw [hp] at hvs hvs'
-    have := trVs_inj_plain hD hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
+    have := trVs_sameEl hD hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
       rcases List.mem_cons.mp hT' with rfl | h
       · rfl
       · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
-    subst this
-    rw [hv] at hv'
+    rw [← appFun_congr_el' this, hv] at hv'
     cases hv'
     rfl
 
@@ -4221,7 +4233,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
         (L.resCode g = none → resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
         (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType) ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', plainQField (plainDatas (dataOf r)) T = true) ∨
+          ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∨
         (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
           resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U U = true) := by
   unfold appCheck at h
@@ -4358,7 +4370,7 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       ∃ s ∈ freeSigs r, s.name = g ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', plainQField (plainDatas (dataOf r)) T = true := by
+          ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true := by
   unfold rappCheck at h
   split at h
   · next Ts0 Ts U T' hx hg =>
@@ -9577,7 +9589,8 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       subst hTU
       obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
         waFree_spec (hfw _ (List.of_mem_zip hp).1) rfl
-      exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps hTs' hdm (.inl hres)
+      exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps
+        (fun T hT0 => by simp [qArg, hTs' T hT0]) hdm (.inl hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
         (List.of_mem_zip hp).1)
