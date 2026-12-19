@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Names
+import Inox.Lowered.TypingOf
 
 namespace Inox.Joined
 
@@ -301,14 +302,29 @@ theorem normTop_pure {y : Id} : ∀ {e : Expr}, Inox.Typing.PureExpr y e →
     rw [normTop_other (fun a b h => h1 ⟨a, b, h⟩) (fun a b h => h2 ⟨a, b, h⟩)]; exact h
 termination_by e => sizeOf e
 
+/-- The types of the members of the sets of fields: primitive types, whose values the lowering
+keeps as they are. -/
+def setElemTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | _ => false
+
+/-- The types of the members of the sets of a field of the input and of the field of Logos it is
+matched with: one type of `setElemTy`. -/
+def setElemPair : Ty → Ty → Bool
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
+  | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
+  | _, _ => false
+
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
-the type `T'` of the field of Logos it is matched with: both the integers or the Booleans, a sort
-of type arguments and a sort that `M` matches, or refinements of the integers or the Booleans by
-the same predicate on the value alone. -/
+the type `T'` of the field of Logos it is matched with: both the same primitive type, sets of the
+same primitive type (`setElemTy`), a sort of type arguments and a sort that `M` matches, or
+refinements of the integers or the Booleans by the same predicate on the value alone. -/
 def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
   | .RealType, .RealType | .StringType, .StringType => true
   | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
+  | .SetType A, .SetType A' => setElemPair A A'
   | .ADTType s Ts, .ADTType s' [] =>
     M.any fun (a, Us, b) => a == s && tyEq 100 (.ADTType s Ts) (.ADTType a Us) && b == s'
   | .RefinementType y T p, .RefinementType y' T' p' =>
@@ -664,6 +680,37 @@ def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)
       Has (L.sig R).kinds Cd (fieldKindOfTy (.ADTType s args)) (upV L (L.targs R) v) ∧
       has_closure (upV L (L.targs R) v) = false
 
+theorem resolve_setElemTy (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {T : Ty}, setElemTy T = true → O.resolve tenv T = T := by
+  intro T hT
+  cases T <;> simp [setElemTy] at hT <;> rw [hO.resolve]
+
+theorem isPrim_of_setElemTy (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q) {E : Env} {v : Value}
+    {T : Ty} (hT : setElemTy T = true) (h : O.has_type Q E v T = true) : IsPrim v = true := by
+  cases T <;> simp [setElemTy] at hT <;> (rw [(hTQ.so hO).has_type] at h <;> try twf) <;>
+    cases v <;> simp_all [IsPrim]
+
+/-- The distinctness of primitive values is that of any program. -/
+theorem distinct_values_prims (hO : O.Sound) {P P' : Program} {fuel : Int} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, IsPrim x = true) →
+      distinct_values O P fuel xs = distinct_values O P' fuel xs
+  | [], _ => by simp [distinct_values]
+  | x :: xs, h => by
+    have hc : ∀ ys : List Value, (∀ y ∈ ys, IsPrim y = true) →
+        O.set_contains P fuel ys x = O.set_contains P' fuel ys x := by
+      intro ys hys
+      induction ys with
+      | nil => rw [hO.set_contains, hO.set_contains]
+      | cons y ys ih =>
+        have hy : Inox.Typing.ScalarV y := by
+          have := hys y (by simp); cases y <;> simp_all [IsPrim, Inox.Typing.ScalarV]
+        rw [hO.set_contains, hO.set_contains]
+        simp only [Inox.Typing.value_eq_scalar hO (P := P) (P' := P') (a := y) (b := x) (.inl hy),
+          ih (fun z hz => hys z (List.mem_cons_of_mem _ hz))]
+    have hxs : ∀ z ∈ xs, IsPrim z = true := fun z hz => h z (List.mem_cons_of_mem _ hz)
+    simp only [distinct_values]
+    rw [hc xs hxs, distinct_values_prims hO hxs]
+
 theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
     ∀ (m : Nat) (T T' : Ty) (v : Value) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
       sizeOf v < n → fieldPair R.funs M (O.resolve (env_types E) T) T' = true →
@@ -714,6 +761,42 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         simpa [upV] using h
       · rw [hO.resolve]
         exact .any _
+    | SetType A0 =>
+      simp only at hp
+      cases T' with
+      | SetType A' =>
+        simp only [fieldPair] at hp
+        have hA0 : O.resolve (env_types E) A0 = A' := by
+          revert hp
+          generalize O.resolve (env_types E) A0 = U
+          intro hp
+          cases U <;> cases A' <;> simp_all [setElemPair]
+        have hA : setElemTy A' = true := by
+          rw [hA0] at hp; cases A' <;> simp_all [setElemPair, setElemTy]
+        have hfp : fieldPair R.funs M (O.resolve (env_types E) A0) A' = true := by
+          rw [hA0] at hp ⊢; cases A' <;> simp_all [setElemPair, fieldPair]
+        obtain ⟨b, xs, rfl, hb, hxs, hd⟩ := (Inox.Lowered.has_type_set hO hTQ).1 h
+        have hA' : setElemTy A' = true := hA
+        have hx : ∀ x ∈ xs, IsPrim x = true ∧ O.has_type R.program E x A0 = true := by
+          intro x hx'
+          have hq := hxs x hx'
+          have hpx := isPrim_of_setElemTy hO hTQ hA' hq
+          have hsx : sizeOf x < sizeOf xs := List.sizeOf_lt_of_mem hx'
+          obtain ⟨a, -, -, -⟩ := up_field hO hTW hTQ ih m A0 A' x E E'
+            (by simp only [Ty.SetType.sizeOf_spec] at hm; omega)
+            (by simp only [Value.SetV.sizeOf_spec] at hsz; omega)
+            hfp hq
+          rw [upV_prim hpx] at a
+          exact ⟨hpx, a⟩
+        have hup : upV L (L.targs R) (.SetV b xs) = .SetV b xs := by simp [upV]
+        rw [hup]
+        refine ⟨?_, .set rfl (fun x hx' => (hx x hx').1), ?_, by simp [has_closure]⟩
+        · refine (Inox.Lowered.has_type_set hO hTW).2 ⟨b, xs, rfl, ?_, fun x hx' => (hx x hx').2, ?_⟩
+          · rw [hb, resolve_setElemTy hO _ hA', hA0]
+          · obtain ⟨fuel, hf⟩ := hd
+            exact ⟨fuel, by rw [distinct_values_prims hO (P' := Q) (fun x hx' => (hx x hx').1)]; exact hf⟩
+        · rw [hO.resolve]; exact .any _
+      | _ => simp [fieldPair] at hp
     | TypeParameter a =>
       simp only at hp
       split at hp
@@ -836,7 +919,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
               ((U0 matches .IntegerType) = true ∨ (U0 matches .BooleanType) = true) →
               fieldPair R.funs M U0 T0 = true → T0 = .IntegerType ∨ T0 = .BooleanType := by
             intro U0 T0 hU hp
-            cases U0 <;> cases T0 <;> simp_all [fieldPair]
+            cases U0 <;> simp at hU <;> cases T0 <;> simp_all [fieldPair]
           (rw [(hTW.so hO).has_type] at h1 <;> try twf)
           rcases key _ _ hU hp with rfl | rfl <;> cases v <;> simp_all [IsPrim]
         rw [upV_prim hprim] at a c d ⊢
