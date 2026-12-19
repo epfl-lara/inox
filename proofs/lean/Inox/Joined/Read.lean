@@ -288,6 +288,12 @@ def collRes : Ty → Bool
   | .MapType A B => keyRes A && (primEK B).isSome
   | _ => false
 
+/-- The element types of the sets of type parameters and datatypes that results of function values
+may be (`resOk`). -/
+def smElTy : Ty → Bool
+  | .TypeParameter _ | .ADTType _ [] => true
+  | _ => false
+
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
 parameter, datatype or tuple result, or curried (`isCurried`), or of such
@@ -298,7 +304,8 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ _ || U matches .TupleType _ || readTy U || collRes U) ||
+        U matches .ADTType _ _ || U matches .TupleType _ || readTy U || collRes U ||
+        (match U with | .SetType E => smElTy E | _ => false)) ||
       isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || primArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
@@ -949,12 +956,6 @@ theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wr
   rw [hw]
   cases U <;> simp only [true_or]
   split <;> simp
-
-/-- The element types of the sets of type parameters and datatypes that results of function values
-may be (`resOk`). -/
-def smElTy : Ty → Bool
-  | .TypeParameter _ | .ADTType _ [] => true
-  | _ => false
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
@@ -3035,13 +3036,55 @@ theorem ofTy_collRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     · simp only [hev, env_types, resolve_empty hO]
   | _ => simp [collRes] at hT
 
+/-- The sets of type parameters and of datatypes of `groundRes` without type arguments: Inox types
+their values as `OfTy` does (`ofTy_setRes`). -/
+def setRes (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .SetType (.TypeParameter _) => true
+  | .SetType (.ADTType s []) => groundRes cs ss (.ADTType s [])
+  | _ => false
+
+theorem erase_setRes {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : setRes cs ss T = true) : erase T = T := by
+  cases T with
+  | SetType E =>
+    cases E with
+    | TypeParameter a => simp [erase]
+    | ADTType s args =>
+      cases args with
+      | nil => simp [erase, erase_all]
+      | cons _ _ => simp [setRes] at h
+    | _ => simp [setRes] at h
+  | _ => simp [setRes] at h
+
+/-- Inox types the values of a set of `setRes` as `OfTy` does. -/
+theorem ofTy_setRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {T : Ty} (hT : setRes R.ctors R.sorts T = true) {v : Value}
+    (h : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
+  cases T with
+  | SetType E =>
+    obtain ⟨b, xs, rfl, he, hxs, -⟩ := (has_type_set hO hTW).mp h
+    have hel : ∀ x ∈ xs, OfTy R.ctors R.sorts E x := by
+      intro x hx
+      cases E with
+      | TypeParameter a => exact ofTy_tparam hO (hxs x hx)
+      | ADTType s args =>
+        cases args with
+        | nil =>
+          simp only [setRes, groundRes, Bool.and_eq_true] at hT
+          exact ofTy_ground hO hTW hT.2 hT.1.2 (hxs x hx)
+        | cons _ _ => simp [setRes] at hT
+      | _ => simp [setRes] at hT
+    refine .set hel ?_
+    simp only [he, env_types, resolve_empty hO]
+  | _ => simp [setRes] at hT
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
 the scalar types, type parameters, function values, datatypes of `groundRes` and tuples of
 `tupRes`, under refinements. -/
 def resTyOk (cs : List Constructor) (ss : List ADTSort) (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | T => readTy T || groundRes cs ss T || tupRes cs ss T || collRes T
+  | T => readTy T || groundRes cs ss T || tupRes cs ss T || collRes T || setRes cs ss T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -3350,6 +3393,8 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   · exact ofTy_tupRes hO hTW ht hb
   by_cases hc : collRes (baseTy U) = true
   · exact ofTy_collRes hO hTW hc hb
+  by_cases hsr : setRes R.ctors R.sorts (baseTy U) = true
+  · exact ofTy_setRes hO hTW hsr hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -3382,6 +3427,9 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   by_cases hc : collRes (baseTy U) = true
   · rw [erase_collRes hc] at h
     exact ofTy_collRes hO hTW hc h
+  by_cases hsr : setRes R.ctors R.sorts (baseTy U) = true
+  · rw [erase_setRes hsr] at h
+    exact ofTy_setRes hO hTW hsr h
   unfold resTyOk at hU
   split at hU
   · next he =>
