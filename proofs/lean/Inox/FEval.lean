@@ -159,7 +159,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>

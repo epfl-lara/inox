@@ -909,8 +909,9 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
                 cases he
                 obtain ⟨i, rfl⟩ := hU.wrap _ a c s0 E' hW ht
                 refine ⟨.IntV i, by simp [pick, hv, hl, unwrapV], ?_, fun y' k' h => ?_⟩
-                · exact hO.has_type_of_det (Oracle.Det.leaf fun _ _ => by
-                    simp [Oracle.rhsWith, hty, lookup_type])
+                · have hl : lookup_type (env_types E) a = none := by rw [hty]; rfl
+                  exact hO.has_type_of_det (Oracle.Det.leaf fun qa _ => by
+                    rw [Oracle.rhsWith_tparam_none qa hl])
                 · simp only [Option.some.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, rfl⟩ := h
                   exact ⟨.wrap i, _, ⟨i, [], rfl, rfl⟩, hl⟩

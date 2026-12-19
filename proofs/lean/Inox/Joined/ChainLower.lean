@@ -290,7 +290,7 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
       TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U))

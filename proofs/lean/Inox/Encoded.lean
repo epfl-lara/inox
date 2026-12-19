@@ -637,10 +637,9 @@ theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (
 theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
     (bs : List Binding) (v : Value) :
     O.WF (.has_type P (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
-  have w := simple_leaf_wf (O := O) (P := P) hs v
-  exact Oracle.WF.intro fun qa hqa => by
-    simp only [Oracle.rhsWith, bind_types, env_types, lookup_type, beq_self_eq_true, ite_true, ↓reduceDIte]
-    rw [w.agree hqa Oracle.consistent_detAnswer]
+  obtain ⟨β, d⟩ := simple_leaf_wf (O := O) (P := P) hs v
+  exact ⟨β, Oracle.Det.tparam (env := .Env (bind_types [N.T] [T0] []) bs) (y := N.T)
+    (by simp [bind_types, env_types, lookup_type]) d⟩
 
 theorem params_tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
     (bs : List Binding) (vs : List Value) :
@@ -1565,7 +1564,7 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
 
 theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
-    (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {v : Value}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr} {v : Value}
     (hc : fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
     ∃ vs, feval_listA A noGraph O Q fuel env es = .Ok vs ∧ 0 < fuel ∧
       ∃ bs, bind_all params vs = .Ok bs ∧
@@ -1590,7 +1589,7 @@ theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
 
 theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
-    (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {vs : List Value}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr} {vs : List Value}
     (hvs : feval_listA A noGraph O Q fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
     fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) =
@@ -1630,16 +1629,17 @@ theorem has_type_simple_wf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy
     cases T <;> simp only [] at h
     case TypeParameter x =>
       cases hl : lookup_type tenv x with
-      | none => exact Oracle.WF.intro fun qa hqa => by simp only [Oracle.rhsWith, env_types, hl]
+      | none =>
+        have hl' : lookup_type (env_types (.Env tenv vars)) x = none := hl
+        exact Oracle.WF.intro fun qa hqa => by
+          rw [Oracle.rhsWith_tparam_none _ hl', Oracle.rhsWith_tparam_none _ hl']
       | some b =>
         cases b with
         | TypeBinding y u uenv =>
         rw [hl] at h
         have := lookup_type_size hl
-        have w := has_type_simple_wf hO Q hs v uenv [] u h
-        exact Oracle.WF.intro fun qa hqa => by
-          simp only [Oracle.rhsWith, env_types, hl]
-          rw [w.agree hqa Oracle.consistent_detAnswer]
+        obtain ⟨β, d⟩ := has_type_simple_wf hO Q hs v uenv [] u h
+        exact ⟨β, Oracle.Det.tparam (env := .Env tenv vars) hl d⟩
     all_goals first
       | (subst h; simp [SimpleTy] at hs; done)
       | wf_leaf
@@ -1979,7 +1979,8 @@ theorem hs_valOf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
       cases hl : lookup_type tenv x with
       | none =>
         rw [hl] at h; subst h
-        exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, env_types, hl, valOf]
+        have hl' : lookup_type (env_types (.Env tenv vars)) x = none := hl
+        exact Oracle.Det.leaf fun _ _ => by rw [Oracle.rhsWith_hs_tparam_none _ hl']; simp [valOf]
       | some b =>
         cases b with
         | TypeBinding y u uenv =>
@@ -3106,7 +3107,14 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       cases p
       · simp [hO.resolve_all]
       · exact h
-    obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS (hr _ hT.1) hv
+    have hr' : ∀ tys, O.resolve_all tys [Te] = [T0] →
+        erase_all (O.resolve_all tys (if p then [Te] else [])) = if p then [T0] else [] := by
+      intro tys h
+      rw [hr tys h]
+      cases p
+      · simp [erase_all]
+      · exact SimpleTy.erase_all hB.simple
+    obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
     obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
@@ -3120,7 +3128,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
     refine ⟨v', max (max n1 (m2 + 1)) 1,
       fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-    rw [uninterp_fun hIP (hr _ hT.2) (eval_tuple_inv (e1 f' (by omega))) (by omega) hbs']
+    rw [uninterp_fun hIP (hr' _ hT.2) (eval_tuple_inv (e1 f' (by omega))) (by omega) hbs']
     exact e2 (f' - 1) (by omega)
   | error k =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩

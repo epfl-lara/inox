@@ -57,27 +57,139 @@ theorem lkS_of_lk {x y : Id} {r s : Result Value} (h : lk x y r s = true) : LkS 
 /-- `v` is a closure. -/
 def IsClo (v : Value) : Prop := ∃ ps b env, v = .ClosureV ps b env
 
-/-- Two closures, in environments of the same types, whose lambdas match, with values of one
-class at the variables that the match pairs. -/
+/-! ### A term matches itself only pairing variables with themselves
+
+Unlike `refl_expr`, this needs nothing of the two type environments: where the match of a term
+with itself succeeds, it pairs each variable with itself. -/
+
+section WRefl
+variable {tys1 tys2 : List TypeBinding}
+
+/-- A match that, where it succeeds, pairs variables with themselves. -/
+def WRefl (a : Option (List IdPair)) : Prop := ∀ ps, a = some ps → Diag ps
+
+theorem WRefl.of_refl {a : Option (List IdPair)} (h : Refl a) : WRefl a := by
+  obtain ⟨ps, rfl, hd⟩ := h
+  intro qs hq; cases hq; exact hd
+
+theorem WRefl.flat {a : Option (List IdPair)} (h : Flat a) : WRefl a := by
+  rcases h with rfl | rfl
+  · intro ps h; cases h
+  · intro ps h; cases h; exact Diag.nil
+
+theorem WRefl.join {a b : Option (List IdPair)} (ha : WRefl a) (hb : WRefl b) :
+    WRefl (join_pairs a b) := by
+  intro ps h
+  obtain ⟨xs, ys, rfl, rfl, rfl⟩ := join_some h
+  intro x y hm
+  rcases List.mem_append.1 hm with hm | hm
+  · exact ha xs rfl x y hm
+  · exact hb ys rfl x y hm
+
+theorem wrefl_exprs : ∀ (es : List Expr) (rho : List IdPair), Diag rho →
+    (∀ e ∈ es, ∀ rho, Diag rho → WRefl (pair_expr tys1 tys2 rho e e)) →
+    WRefl (pair_exprs tys1 tys2 rho es es)
+  | [], _, _, _ => by simp only [pair_exprs]; exact WRefl.of_refl Refl.nil
+  | e :: es, rho, hd, h => by
+    simp only [pair_exprs]
+    exact WRefl.join (h e List.mem_cons_self rho hd)
+      (wrefl_exprs es rho hd fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem wrefl_entries : ∀ (es : List ExprPair) (rho : List IdPair), Diag rho →
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (∀ rho, Diag rho → WRefl (pair_expr tys1 tys2 rho a a)) ∧
+        (∀ rho, Diag rho → WRefl (pair_expr tys1 tys2 rho b b))) →
+    WRefl (pair_entries tys1 tys2 rho es es)
+  | [], _, _, _ => by simp only [pair_entries]; exact WRefl.of_refl Refl.nil
+  | .ExprPair a b :: es, rho, hd, h => by
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    exact WRefl.join (WRefl.join (h1.1 rho hd) (h1.2 rho hd))
+      (wrefl_entries es rho hd fun a b ha => h a b (List.mem_cons_of_mem _ ha))
+
+theorem wrefl_types : ∀ (ts : List Ty) (rho : List IdPair), Diag rho →
+    (∀ t ∈ ts, ∀ rho, Diag rho → WRefl (pair_type tys1 tys2 rho t t)) →
+    WRefl (pair_types tys1 tys2 rho ts ts)
+  | [], _, _, _ => by simp only [pair_types]; exact WRefl.of_refl Refl.nil
+  | t :: ts, rho, hd, h => by
+    simp only [pair_types]
+    exact WRefl.join (h t List.mem_cons_self rho hd)
+      (wrefl_types ts rho hd fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem wrefl_params : ∀ (ps : List Param) (rho : List IdPair), Diag rho →
+    (∀ x t, Param.Param x t ∈ ps → ∀ rho, Diag rho → WRefl (pair_type tys1 tys2 rho t t)) →
+    WRefl (pair_params tys1 tys2 rho ps ps)
+  | [], _, _, _ => by simp only [pair_params]; exact WRefl.of_refl Refl.nil
+  | .Param x t :: ps, rho, hd, h => by
+    simp only [pair_params]
+    exact WRefl.join (h x t List.mem_cons_self rho hd)
+      (wrefl_params ps _ (Diag.cons x hd) fun x t ha => h x t (List.mem_cons_of_mem _ ha))
+
+set_option hygiene false in
+/-- One step of `wrefl_all`: the subterms are smaller than `s`. -/
+macro "wrefl_auto" : tactic => `(tactic| repeat' (first
+  | exact WRefl.of_refl Refl.nil
+  | exact WRefl.of_refl (Refl.pairs_if _)
+  | (simp only [eq_self, decide_true, pairs_if_true]; exact WRefl.of_refl Refl.nil)
+  | exact WRefl.of_refl (Refl.var hd _)
+  | exact ih.1 _ (by omega) _ hd
+  | exact ih.2 _ (by omega) _ hd
+  | exact ih.1 _ (by omega) _ (Diag.cons _ hd)
+  | exact ih.1 _ (by omega) _ (Diag.bind hd _)
+  | exact ih.2 _ (by omega) _ (Diag.bind hd _)
+  | exact ih.2 _ (by omega) _ (Diag.seq _ hd)
+  | exact wrefl_exprs _ _ hd fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact wrefl_types _ _ hd fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact wrefl_params _ _ hd fun x t ha => ih.2 t (by have := param_size ha; omega)
+  | exact wrefl_entries _ _ hd fun a b ha =>
+      ⟨ih.1 a (by have := pair_size_left ha; omega), ih.1 b (by have := pair_size_left ha; omega)⟩
+  | apply WRefl.join))
+
+theorem wrefl_all : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → ∀ rho, Diag rho → WRefl (pair_expr tys1 tys2 rho e e)) ∧
+    (∀ t : Ty, sizeOf t < s → ∀ rho, Diag rho → WRefl (pair_type tys1 tys2 rho t t)) := by
+  intro s
+  induction s with
+  | zero => exact ⟨fun e hs => by omega, fun t hs => by omega⟩
+  | succ s ih =>
+    constructor
+    · intro e hs rho hd
+      cases e <;> (try simp at hs) <;> unfold pair_expr <;> wrefl_auto
+    · intro t hs rho hd
+      by_cases ht : ∃ x, t = .TypeParameter x
+      · obtain ⟨x, rfl⟩ := ht; exact WRefl.flat (Flat.tp_left _ _ _ _ _)
+      rw [pair_type_shape (fun x h => ht ⟨x, h⟩) (not_bound (fun x h => ht ⟨x, h⟩))]
+      cases t <;> (try simp at hs) <;>
+        first | exact absurd ⟨_, rfl⟩ ht | (unfold pair_shape; wrefl_auto)
+
+/-- Where an expression matches itself, it pairs variables with themselves. -/
+theorem wrefl_expr {rho : List IdPair} (hd : Diag rho) (e : Expr) :
+    WRefl (pair_expr tys1 tys2 rho e e) :=
+  (wrefl_all _).1 e (Nat.lt_succ_self _) rho hd
+
+end WRefl
+
+/-- Two closures whose lambdas match, each in its own type environment, with values of one class
+at the variables that the match pairs. -/
 def CloM (v w : Value) : Prop :=
-  ∃ ps b tys vars qs c vars2 pairs, v = .ClosureV ps b (.Env tys vars) ∧
-    w = .ClosureV qs c (.Env tys vars2) ∧
-    pair_expr [] (.Lambda ps b) (.Lambda qs c) = some pairs ∧
+  ∃ ps b tys vars qs c tys2 vars2 pairs, v = .ClosureV ps b (.Env tys vars) ∧
+    w = .ClosureV qs c (.Env tys2 vars2) ∧
+    pair_expr tys tys2 [] (.Lambda ps b) (.Lambda qs c) = some pairs ∧
     ∀ x y, IdPair.IdPair x y ∈ pairs → LkS (lookup_var vars x) (lookup_var vars2 y)
 
 theorem CloM.isClo_left {v w : Value} (h : CloM v w) : IsClo v := by
-  obtain ⟨ps, b, tys, vars, -, -, -, -, rfl, -⟩ := h
+  obtain ⟨ps, b, tys, vars, -, -, -, -, -, rfl, -⟩ := h
   exact ⟨_, _, _, rfl⟩
 
 theorem CloM.isClo_right {v w : Value} (h : CloM v w) : IsClo w := by
-  obtain ⟨-, -, tys, -, qs, c, vars2, -, -, rfl, -⟩ := h
+  obtain ⟨-, -, -, -, qs, c, tys2, vars2, -, -, rfl, -⟩ := h
   exact ⟨_, _, _, rfl⟩
 
 theorem cloM_of_inv {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding}
     {w : Value} (h : Inv (.ClosureV ps b (.Env tys vars)) w) :
     CloM (.ClosureV ps b (.Env tys vars)) w := by
-  obtain ⟨qs, c, vars2, pairs, rfl, hj, hc⟩ := h
-  refine ⟨ps, b, tys, vars, qs, c, vars2, pairs, rfl, rfl, by unfold pair_expr; exact hj, ?_⟩
+  obtain ⟨qs, c, tys2, vars2, pairs, rfl, hj, hc⟩ := h
+  refine ⟨ps, b, tys, vars, qs, c, tys2, vars2, pairs, rfl, rfl, by unfold pair_expr; exact hj, ?_⟩
   intro x y hm
   have h1 := (captures_iff _ _ _).1 hc x y hm
   rw [lookup_eq] at h1
@@ -89,22 +201,22 @@ theorem cloM_of_ev {v w : Value} (h : EV v w) (hc : IsClo v ∨ IsClo w) : CloM 
   · obtain ⟨tys, vars⟩ := env
     exact cloM_of_inv ((eqv_iff _ _).1 h)
   · obtain ⟨tys, vars2⟩ := env
-    obtain ⟨ps, b, vars, pairs, rfl, hj, hcap⟩ := ev_closure_r h
-    exact cloM_of_inv ⟨qs, c, vars2, pairs, rfl, hj, hcap⟩
+    obtain ⟨ps, b, tys1, vars, pairs, rfl, hj, hcap⟩ := ev_closure_r h
+    exact cloM_of_inv ⟨qs, c, tys, vars2, pairs, rfl, hj, hcap⟩
 
 theorem CloM.symm {v w : Value} (h : CloM v w) : CloM w v := by
-  obtain ⟨ps, b, tys, vars, qs, c, vars2, pairs, rfl, rfl, hm, hl⟩ := h
+  obtain ⟨ps, b, tys, vars, qs, c, tys2, vars2, pairs, rfl, rfl, hm, hl⟩ := h
   obtain ⟨p', hp', hsw⟩ := sw_expr [] (.Lambda ps b) (.Lambda qs c) pairs hm
-  exact ⟨qs, c, tys, vars2, ps, b, vars, p', rfl, rfl, hp',
+  exact ⟨qs, c, tys2, vars2, ps, b, tys, vars, p', rfl, rfl, hp',
     fun x y hxy => (hl y x (hsw x y hxy)).symm⟩
 
 theorem CloM.trans {u v w : Value} (h1 : CloM u v) (h2 : CloM v w) : CloM u w := by
-  obtain ⟨ps, b, tys, vars, qs, c, vars2, p1, rfl, rfl, hm1, hl1⟩ := h1
-  obtain ⟨qs', c', tys', vars2', ws, d, vars3, p2, he, rfl, hm2, hl2⟩ := h2
+  obtain ⟨ps, b, tys, vars, qs, c, tys2, vars2, p1, rfl, rfl, hm1, hl1⟩ := h1
+  obtain ⟨qs', c', tys', vars2', ws, d, tys3, vars3, p2, he, rfl, hm2, hl2⟩ := h2
   simp only [Value.ClosureV.injEq, Env.Env.injEq] at he
   obtain ⟨rfl, rfl, rfl, rfl⟩ := he
   obtain ⟨p3, hp3, hcomp⟩ := tr_expr Comp.nil (.Lambda ps b) (.Lambda qs c) (.Lambda ws d) p1 p2 hm1 hm2
-  refine ⟨ps, b, tys, vars, ws, d, vars3, p3, rfl, rfl, hp3, fun x z hxz => ?_⟩
+  refine ⟨ps, b, tys, vars, ws, d, tys3, vars3, p3, rfl, rfl, hp3, fun x z hxz => ?_⟩
   obtain ⟨y, hxy, hyz⟩ := hcomp x z hxz
   exact (hl1 x y hxy).trans (hl2 y z hyz)
 
@@ -128,22 +240,21 @@ theorem same_clo_captures {ps : List Param} {b : Expr} {tys tys' : List TypeBind
     (h : Same (.ClosureV ps b (.Env tys vars1)) (.ClosureV ps b (.Env tys' vars2)))
     {z : Id} (hz : z ∉ param_ids ps) (hocc : occursFree z b = true) :
     LkS (lookup_var vars1 z) (lookup_var vars2 z) := by
-  obtain ⟨ps1, b1, tys1, v1, qs, c, v2, pairs, he1, he2, hm, hl⟩ :=
+  obtain ⟨ps1, b1, tys1, v1, qs, c, tys2, v2, pairs, he1, he2, hm, hl⟩ :=
     cloM_of_same h (.inl ⟨_, _, _, rfl⟩)
   simp only [Value.ClosureV.injEq, Env.Env.injEq] at he1 he2
   obtain ⟨rfl, rfl, rfl, rfl⟩ := he1
-  obtain ⟨rfl, rfl, -, rfl⟩ := he2
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he2
   -- the match of the lambda with itself pairs each variable with itself
-  obtain ⟨p0, hp0, hd⟩ := refl_expr Diag.nil (.Lambda ps b)
-  rw [hp0] at hm
-  obtain rfl : p0 = pairs := Option.some.inj hm
-  have hj : join_pairs (pair_params [] ps ps) (pair_expr (bind_pairs ps ps []) b b) = some p0 := by
-    have h' := hp0
+  have hd := wrefl_expr Diag.nil (.Lambda ps b) pairs hm
+  have hj : join_pairs (pair_params tys tys' [] ps ps)
+      (pair_expr tys tys' (bind_pairs ps ps []) b b) = some pairs := by
+    have h' := hm
     unfold pair_expr at h'
     exact h'
   obtain ⟨xs, ys, -, hys, rfl⟩ := join_some hj
   have hlf : LFree (bind_pairs ps ps []) z := fun a _ hm e => hz (e ▸ (bind_pairs_mem hm).1)
-  obtain ⟨z', ⟨hm', -⟩, -⟩ := reach_fwd_all _ z hlf _ b (Nat.lt_succ_self _) b ys hys hocc
+  obtain ⟨z', ⟨hm', -⟩, -⟩ := reach_fwd_all _ _ _ z hlf _ b (Nat.lt_succ_self _) b ys hys hocc
   have hzz : z = z' := hd z z' (List.mem_append_right _ hm')
   subst hzz
   exact hl z z (List.mem_append_right _ hm')
@@ -189,8 +300,8 @@ theorem lam_ne_int (hcode : CodeSame D) {M : SmtModel}
     (hL1 : LamAt D S Γ1 (.Env tys1 vars1) M e1) (hL2 : LamAt D S Γ2 (.Env tys2 vars2) M e2)
     {c1 c2 : Id} {C : Ty} {xs ys : List (Id × Ty)}
     (hps1 : (sigOf e1).params = (c1, C) :: xs) (hps2 : (sigOf e2).params = (c2, C) :: ys)
-    (hno : pair_expr [] (.Lambda (lamParams xs) (bodyOf e1)) (.Lambda (lamParams ys) (bodyOf e2)) =
-      none) :
+    (hno : pair_expr tys1 tys2 [] (.Lambda (lamParams xs) (bodyOf e1))
+      (.Lambda (lamParams ys) (bodyOf e2)) = none) :
     __smtx_model_eval M (.UConst (nm c1) (trT D C)) ≠
       __smtx_model_eval M (.UConst (nm c2) (trT D C)) := by
   intro heq
@@ -203,11 +314,11 @@ theorem lam_ne_int (hcode : CodeSame D) {M : SmtModel}
   simp only [List.cons.injEq, Prod.mk.injEq] at hps0'
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0'
   rw [hcM1, hcM2] at heq
-  obtain ⟨_, _, _, _, _, _, _, _, he1, he2, hm, -⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, he1, he2, hm, -⟩ :=
     cloM_of_same (hcode _ _ ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ heq) (.inl ⟨_, _, _, rfl⟩)
   simp only [Value.ClosureV.injEq, Env.Env.injEq] at he1 he2
-  obtain ⟨rfl, rfl, -, -⟩ := he1
-  obtain ⟨rfl, rfl, -, -⟩ := he2
+  obtain ⟨rfl, rfl, rfl, -⟩ := he1
+  obtain ⟨rfl, rfl, rfl, -⟩ := he2
   rw [hno] at hm
   cases hm
 

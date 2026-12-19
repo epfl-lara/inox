@@ -28,7 +28,7 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
     (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
     feval noGraph O Ps fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
   rw [fevalA, h]
-  simp only [hO.resolve_all, unintEval]
+  simp only [hO.resolve_all, unintEval, erase_all]
   by_cases hf : fuel ≤ 0
   · simp [hf]
   · simp only [hf, dite_false, if_false]
@@ -60,7 +60,7 @@ theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : Lis
 
 theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
-    (ht : O.resolve_all (env_types env) tps = θ)
+    (ht : erase_all (O.resolve_all (env_types env) tps) = θ)
     (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
     feval noGraph O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
   rw [fevalA, h]
@@ -1018,9 +1018,8 @@ theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
       have hsz := lookup_type_size hl
       have ih := has_type_resolve (Q := Q) hO hT' uenv u' [] w h
       have hw : O.WF (.has_type Q (.Env tenv vars) w (.TypeParameter a)) :=
-        Oracle.WF.intro fun qa hqa => by
-          simp only [Oracle.rhsWith, env_types, hl]
-          rw [ih.1.agree hqa Oracle.consistent_detAnswer]
+        let ⟨β, d⟩ := ih.1
+        ⟨β, d.of_rhs fun qa => Oracle.rhsWith_tparam qa (env := .Env tenv vars) hl⟩
       refine ⟨hw, ?_⟩
       rw [hO.has_type _ _ _ _ hw]
       simp only [env_types, hl]

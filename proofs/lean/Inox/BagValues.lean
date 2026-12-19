@@ -266,7 +266,8 @@ theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') 
 /-- The entries of a bag of its type are canonical: of elements of `K`, distinct, and with
 positive multiplicities. -/
 theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : KeyEq O P K E)
-    {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v) :
+    {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v)
+    (hnc : ∀ v, K v → has_closure v = false) :
     ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
       distinct_values O P fuel (bag_elems xs) = .Ok true → Canon E K xs
   | [], _, _ => trivial
@@ -276,7 +277,7 @@ theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hx := hK _ h.1.2
     simp only [bag_elems] at hd
-    rw [distinct_values] at hd
+    rw [distinct_values, dif_neg (by simp [hnc _ hx])] at hd
     split at hd
     · next c hc =>
       split at hd
@@ -284,7 +285,7 @@ theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : 
       · next hcf =>
         have hc' : c = false := by simpa using hcf
         subst hc'
-        refine ⟨hx, h.1.1, ?_, canon_of_typed hO hT hE hK h.2 hd⟩
+        refine ⟨hx, h.1.1, ?_, canon_of_typed hO hT hE hK hnc h.2 hd⟩
         exact mult_zero_of_contains hO hE hx
           (fun y m hy => hks y m (List.mem_cons_of_mem _ hy)) hc
     · cases hd

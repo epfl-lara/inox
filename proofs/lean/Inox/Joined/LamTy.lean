@@ -595,7 +595,7 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List P
   have hty' : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps)) C) b =
       some (erase U) := by
     rw [← hty]
-    refine Inox.QEquiv.type_of_ctx_congr hO.toSoundRest P gt [] b _ _ fun x hx => ?_
+    refine Inox.QEquiv.type_of_ctx_congr P gt hO.toSoundRest [] b _ _ fun x hx => ?_
     rw [ctx_type_append', ctx_type_append']
     by_cases hxp : x ∈ param_ids ps
     · obtain ⟨t, ht⟩ := ctx_type_zip_some x (param_ids ps) (param_types ps) hxp
@@ -615,10 +615,10 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List P
   simp only [decide_eq_true_eq]
   refine ⟨gt, ?_⟩
   simp only [hgt, Bool.true_and]
-  simp only [erase, value_checks, value_type, env_subst, hC, subst_types_nil_ib _ hpi, hty', hck]
+  simp only [erase, value_checks, value_type, env_subst, hC, subst_types_nil_ib _ hpi, erase_all_ib' _ hpi, hty', hck]
   simp only [Bool.and_true]
   refine @decide_eq_true _ (Classical.propDecidable _) ?_
-  rw [hpe]
+  rw [hpe, erase_all_erase_all]
 
 /-- The closure of a lambda of integer and Boolean parameters whose body type checks, without
 instances, at the erased result type, where the variables that it captures have the types of

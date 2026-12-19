@@ -38,6 +38,21 @@ theorem all_ext_equal_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') 
     simp only [all_ext_equal_with, Bool.and_eq_true] at hr ⊢
     exact ⟨h.2 _ _ _ hr.1, all_ext_equal_with_mono h P xs ys hr.2⟩
 
+theorem ext_member_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program)
+    (v : Value) : ∀ xs, ext_member_with O qa P xs v = true → ext_member_with O qa' P xs v = true
+  | [], hr => by simp [ext_member_with] at hr
+  | x :: xs, hr => by
+    simp only [ext_member_with, Bool.or_eq_true] at hr ⊢
+    exact hr.imp (h.2 _ _ _) (ext_member_with_mono h P v xs)
+
+theorem ext_subset_with_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program)
+    (ys : List Value) :
+    ∀ xs, ext_subset_with O qa P xs ys = true → ext_subset_with O qa' P xs ys = true
+  | [], _ => by simp [ext_subset_with]
+  | x :: xs, hr => by
+    simp only [ext_subset_with, Bool.and_eq_true] at hr ⊢
+    exact ⟨ext_member_with_mono h P x ys hr.1, ext_subset_with_mono h P ys xs hr.2⟩
+
 /-- The definition of an extensional equality reads the answers to extensional equalities only
 positively, and evaluation reads none of them. -/
 theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Program) (a b : Value)
@@ -60,6 +75,9 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
       · exact .inr (.inr ⟨n, x, y, ⟨h2, h3⟩,
           h.2 _ _ _ h4⟩)
   case TupleV.TupleV => exact all_ext_equal_with_mono h _ _ _ hr
+  case SetV.SetV =>
+    simp only [Bool.and_eq_true] at hr ⊢
+    exact ⟨ext_subset_with_mono h _ _ _ hr.1, ext_subset_with_mono h _ _ _ hr.2⟩
   all_goals
     split at hr
     · exact hr
@@ -237,6 +255,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
 
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
+  admits t v := by rw [Oracle.extVariant]; exact hT.admits t v
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by
@@ -264,7 +283,8 @@ theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := 
     fun P env p => Oracle.extVariant_answer (q := .assumption_holds P env p) (by simp [Question.IsExt])
   have hf : ∀ P env p, O.extVariant.assumption_fails P env p = O.assumption_fails P env p :=
     fun P env p => Oracle.extVariant_answer (q := .assumption_fails P env p) (by simp [Question.IsExt])
-  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, fun P env p env2 q => ?_⟩
+  refine ⟨hR.value_eq, hR.set_contains, hR.subset, hR.bag_get, hR.map_get, hR.resolve, hR.resolve_all, fun P env p env2 q => ?_,
+    hR.admits⟩
   have := hR.assumption P env p env2 q
   simp only [respects_assumption] at this ⊢
   rw [hh, hh, hf, hf]

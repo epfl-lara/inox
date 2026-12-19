@@ -1779,8 +1779,9 @@ empty string when `start` is out of bounds or `end` isn't after it.
 Elements and keys are compared with `value-eq`, so a bag or a map of closures
 gets stuck as soon as two of them are compared. A set doesn't compare an
 element that contains a closure with the others when it is built: it keeps
-it, even if an equal one is already in, and checking whether such an element
-is in a set is the proposition `ExtElementOfSet`, and whether a set of such
+it, even if an equal one is already in, so the elements of a set must be
+distinct only among those without closures (`distinct-values`). Checking
+whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
 elements is a subset of another the proposition `ExtSubsetOf` (see below). The
 other set operations still compare such elements with `value-eq`, and get
 stuck on them. The arguments of an operation are
@@ -2123,7 +2124,8 @@ others, and the default, from the second.
 
 A model gives each instantiation of an uninterpreted function as a function of
 its arguments, whose body is evaluated in an environment that binds only its
-parameters. Calling one doesn't consume fuel, as its body is fixed by the
+parameters. An instantiation is given by its resolved type arguments without
+their refinements, which the sorts of a model don't have. Calling one doesn't consume fuel, as its body is fixed by the
 model rather than by the program.
 
 ```inox-sem
@@ -2217,7 +2219,7 @@ model rather than by the program.
       (OutOfFuel)
       (match P
         ((Program _ _ _ is _ _)
-          (let! ((i (lookup-interpretation is f (resolve-all (env-types env) tps))))
+          (let! ((i (lookup-interpretation is f (erase-all (resolve-all (env-types env) tps)))))
             (match i
               ((Interpretation _ _ params body)
                 (let! ((bs (bind-all params vs)))
@@ -2244,7 +2246,12 @@ parameters of each replaced by what they stand for where it was written
 input of these types, where it has one, is of its result type. Outside of
 these types, its value on an input of the parameter types without their
 refinements (`erase`), where it has one, is of the result type without its
-refinements: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
+refinements. These types are erased once their type parameters are replaced by
+what they stand for, so that a type parameter bound to a refinement loses it as
+the refinement written out would, and are read without type bindings, where the
+type parameters that are bound to nothing stand for the integers they stand for
+everywhere: the erased types read neither variables nor bound type parameters,
+and mean the same wherever they are read: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
 its result whatever the refinements say. The same goes for the refinements
 inside the types, those of the fields of constructors and the invariants of
@@ -2270,8 +2277,9 @@ value where it has no value has no value either.
 A value of a function type or of a dependent function type is also a closure
 whose body type checks (`admissible`, under "Type-checked closures"), at the
 type with its type parameters resolved, as do the closures it captures and
-reads: quantifiers and free variables range over the closures that a program
-can write, at their types without refinements.
+reads, and that the users of the semantics admit there (`admitted`, under
+"Admissible programs"): quantifiers and free variables range over the closures
+that a program can write, at their types without refinements.
 
 Under `TotalFunctions`, termination is part of the type: a value of a function
 type also has a value, for some fuel, on every input of its parameter types,
@@ -2325,6 +2333,18 @@ not hold. Inox treats the first two alike: it finds the first satisfiable with
 `h(g)` true, and the second unsatisfiable with `h(g)` asserted as well as with
 its negation.
 
+A closure whose behaviour hangs on such a proposition can then have a
+function type and not have it: with `Q = exists g: Unit => Bool. g == f` and
+`f = (u => assume(Q) 0)`, `f` returns `0` and is not of `Unit => Bool` where
+`Q` holds, which makes `Q` fail, and gets stuck and is of it where `Q` fails,
+which makes `Q` hold. As a function type is contravariant, the type of a
+closure on inputs of a function type then can't be decided either, which is
+no closure of an actual program's concern. So the values of a function type
+are the closures that are admitted (`admitted`, see Admissible programs):
+the semantics declares the predicate and doesn't define it, and the proofs
+assume of it only that the questions that admitted closures make are
+well-founded.
+
 ```inox-sem
 ;; the values of the types without parameters, predicates or functions
 (define (prim-has-type (v Value) (t Type)) Bool
@@ -2373,7 +2393,7 @@ its negation.
 
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (has-type P (Env uenv (Nil)) v u))
+    ((Some (TypeBinding _ u uenv)) (transparent (has-type P (Env uenv (Nil)) v u)))
     ((None) (match v ((IntV _) true) (_ false)))))
 
 (case has-type (TupleType ts)
@@ -2406,7 +2426,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
                 (function-has-type P env v from to))
-        (and (function-terminates P env v from) (admissible P (resolve (env-types env) t) v))))
+        (and (function-terminates P env v from) (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (PiType ps to)
@@ -2414,7 +2434,7 @@ its negation.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
                 (pi-has-type P env v ps to))
-        (and (pi-terminates P env v ps) (admissible P (resolve (env-types env) t) v))))
+        (and (pi-terminates P env v ps) (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2455,17 +2475,21 @@ its negation.
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P true fuel f vs) (Ok r)))
       (and
-        (or (not (have-shapes P env vs (erase-all from))) (has-shape P env r (erase to)))
-        (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
+        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
+          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
+        (and (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
+               (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
           (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P true fuel f vs) (Ok r))))
       (and
-        (or (not (have-shapes P env vs (erase-params ps))) (has-shape P env r (erase to)))
+        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
+          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
         (and
-          (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
+          (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
+            (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
           (or (not (params-have-types P env vs ps))
             (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))))
 
@@ -2542,8 +2566,10 @@ its negation.
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (let! ((in (set-contains P fuel rest x)))
-        (if in (Ok false) (distinct-values P fuel rest))))))
+      (if (has-closure x)
+        (distinct-values P fuel rest)
+        (let! ((in (set-contains P fuel rest x)))
+          (if in (Ok false) (distinct-values P fuel rest)))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)
   (match xs
@@ -2588,7 +2614,7 @@ of itself, negatively.
 
 (case has-shape (TypeParameter x)
   (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (has-shape P (Env uenv (Nil)) v u))
+    ((Some (TypeBinding _ u uenv)) (transparent (has-shape P (Env uenv (Nil)) v u)))
     ((None) (match v ((IntV _) true) (_ false)))))
 
 (case has-shape (TupleType ts)
@@ -2614,20 +2640,25 @@ of itself, negatively.
 (case has-shape (FunctionType from to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
-        (function-has-shape P env v from to)))
+      (and (admitted P (resolve (env-types env) t) v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+          (function-has-shape P env v from to))))
     (_ false)))
 
 (case has-shape (PiType ps to)
   (match v
     ((ClosureV params _ cenv)
-      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-        (function-has-shape P env v (erase-params ps) (erase to))))
+      (and (admitted P (resolve (env-types env) t) v)
+        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+          (function-has-shape P (Env (Nil) (env-vars env)) v (erase-params (resolve-params (env-types env) ps))
+            (erase (resolve (env-types env) to))))))
     (_ false)))
 
 (case has-shape (SigmaType ps to)
   (match v
-    ((TupleV vs) (have-shapes P env vs (append-types (erase-params ps) (Cons (erase to) (Nil)))))
+    ((TupleV vs)
+      (have-shapes P (Env (Nil) (env-vars env)) vs
+        (append-types (erase-params (resolve-params (env-types env) ps)) (Cons (erase (resolve (env-types env) to)) (Nil)))))
     (_ false)))
 
 (case has-shape (ADTType s args)
@@ -2776,21 +2807,51 @@ they capture and read checked at the types that `value-type` gives them.
     ((Cons p rest) (Cons p (append-params rest qs)))))
 
 (define (subst-type (s (List Param)) (t Type)) Type
-  (match t
-    ((TypeParameter x)
-      (match (ctx-type s x)
-        ((Some u) u)
-        ((None) t)))
-    ((TupleType ts) (TupleType (subst-types s ts)))
-    ((SetType u) (SetType (subst-type s u)))
-    ((BagType u) (BagType (subst-type s u)))
-    ((MapType u w) (MapType (subst-type s u) (subst-type s w)))
-    ((FunctionType ts u) (FunctionType (subst-types s ts) (subst-type s u)))
-    ((ADTType srt ts) (ADTType srt (subst-types s ts)))
-    ((RefinementType _ u _) (subst-type s u))
-    ((PiType ps u) (FunctionType (subst-params s ps) (subst-type s u)))
-    ((SigmaType ps u) (TupleType (append-types (subst-params s ps) (Cons (subst-type s u) (Nil)))))
-    (_ t)))
+  :cases t)
+
+(case subst-type (TypeParameter x)
+  (match (ctx-type s x)
+    ((Some u) u)
+    ((None) (TypeParameter x))))
+
+(case subst-type (TupleType ts) (TupleType (subst-types s ts)))
+
+(case subst-type (SetType u) (SetType (subst-type s u)))
+
+(case subst-type (BagType u) (BagType (subst-type s u)))
+
+(case subst-type (MapType u w) (MapType (subst-type s u) (subst-type s w)))
+
+(case subst-type (FunctionType ts u) (FunctionType (subst-types s ts) (subst-type s u)))
+
+(case subst-type (ADTType srt ts) (ADTType srt (subst-types s ts)))
+
+(case subst-type (RefinementType _ u _) (subst-type s u))
+
+(case subst-type (PiType ps u) (FunctionType (subst-params s ps) (subst-type s u)))
+
+(case subst-type (SigmaType ps u)
+  (TupleType (append-types (subst-params s ps) (Cons (subst-type s u) (Nil)))))
+
+(case subst-type (IntegerType) (IntegerType))
+
+(case subst-type (BooleanType) (BooleanType))
+
+(case subst-type (UnitType) (UnitType))
+
+(case subst-type (CharType) (CharType))
+
+(case subst-type (RealType) (RealType))
+
+(case subst-type (StringType) (StringType))
+
+(case subst-type (BVType sg w) (BVType sg w))
+
+(case subst-type (FPType ex m) (FPType ex m))
+
+(case subst-type (RoundingModeType) (RoundingModeType))
+
+(case subst-type (PropType) (PropType))
 
 (define (subst-types (s (List Param)) (ts (List Type))) (List Type)
   (match ts
@@ -3188,7 +3249,7 @@ they capture and read checked at the types that `value-type` gives them.
             (_ (None))))
         ((Lambda ps b)
           (let ((ts (subst-types sub (param-types ps))))
-            (match (type-of P gt sub (append-params (zip-params (param-ids ps) ts) ctx) b)
+            (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
               ((Some u) (Some (FunctionType (erase-all ts) u)))
               ((None) (None)))))
         ((Application f args)
@@ -3374,36 +3435,54 @@ they capture and read checked at the types that `value-type` gives them.
 ;; the type of a value as far as the check goes, without refinements: of a closure, its parameter
 ;; types and the type of its body, in the context of the types of the captured values that it reads
 (define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
-  (match v
-    ((IntV _) (Some (IntegerType)))
-    ((BoolV _) (Some (BooleanType)))
-    ((UnitV) (Some (UnitType)))
-    ((CharV _) (Some (CharType)))
-    ((RealV _ _) (Some (RealType)))
-    ((StringV _) (Some (StringType)))
-    ((BVV sg w _) (Some (BVType sg w)))
-    ((FPV ex m _) (Some (FPType ex m)))
-    ((RoundingModeV _) (Some (RoundingModeType)))
-    ((TupleV xs) (map-tuple-type (value-types P gt xs)))
-    ((ClosureV ps b (Env tys vars))
+  :cases v)
+
+(case value-type (IntV _) (Some (IntegerType)))
+
+(case value-type (BoolV _) (Some (BooleanType)))
+
+(case value-type (UnitV) (Some (UnitType)))
+
+(case value-type (CharV _) (Some (CharType)))
+
+(case value-type (RealV _ _) (Some (RealType)))
+
+(case value-type (StringV _) (Some (StringType)))
+
+(case value-type (BVV sg w _) (Some (BVType sg w)))
+
+(case value-type (FPV ex m _) (Some (FPType ex m)))
+
+(case value-type (RoundingModeV _) (Some (RoundingModeType)))
+
+(case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
+
+(case value-type (ClosureV ps b env)
+  (match env
+    ((Env tys vars)
       (let ((sub (env-subst tys)))
         (let ((ts (subst-types sub (param-types ps))))
           (match (captured-ctx P gt (Lambda ps b) (Nil) vars)
             ((Some ctx)
-              (match (type-of P gt sub (append-params (zip-params (param-ids ps) ts) ctx) b)
+              (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
                 ((Some u) (Some (FunctionType (erase-all ts) u)))
                 ((None) (None))))
-            ((None) (None))))))
-    ((SetV t _) (Some (SetType (erase t))))
-    ((BagV t _) (Some (BagType (erase t))))
-    ((MapV k t _ _) (Some (MapType (erase k) (erase t))))
-    ((ADTV c tps _)
-      (match P
-        ((Program _ cs _ _ _ _)
-          (match (ctor-sort cs c)
-            ((Some s) (Some (ADTType s tps)))
-            ((None) (None))))))
-    ((PropV _ _) (Some (PropType)))))
+            ((None) (None))))))))
+
+(case value-type (SetV t _) (Some (SetType (erase t))))
+
+(case value-type (BagV t _) (Some (BagType (erase t))))
+
+(case value-type (MapV k t _ _) (Some (MapType (erase k) (erase t))))
+
+(case value-type (ADTV c tps _)
+  (match P
+    ((Program _ cs _ _ _ _)
+      (match (ctor-sort cs c)
+        ((Some s) (Some (ADTType s tps)))
+        ((None) (None))))))
+
+(case value-type (PropV _ _) (Some (PropType)))
 
 (define (value-types (P Program) (gt (List Instance)) (vs (List Value))) (Option (List Type))
   (match vs
@@ -3744,7 +3823,8 @@ value, whatever the fuel, or both have equal values, for some fuel. They
 differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
 values of sorts without an equality of their own, are equal when their parts
-are, and other values when `value-eq` says so.
+are, sets when each is `ext-subset` of the other (see below), and other values
+when `value-eq` says so.
 
 ```inox-sem
 (case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
@@ -3770,6 +3850,7 @@ are, and other values when `value-eq` says so.
                             (ext-equal P x y)))))))))))
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
+    ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
     ((ADTV c _ xs)
       (match (sort-equality P c)
         ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
@@ -4300,13 +4381,16 @@ doesn't compare them, and their propositional equality compares them on their
 inputs.
 
 Two expressions match when they are the same up to the names of their bound
-variables. Matching them gives the pairs of their free variables, which no
-binder of theirs pairs, at the positions where they occur. The types that an
-expression gives to a call, a constructor, a set, a bag or a map are also the
-same texts, as values and the environments of calls hold them, and so are the
-type arguments of an ADT type, which the typing of its values binds for the
-fields and gives to the invariant: only the types of parameters, in lambdas,
-quantifiers and types, are matched up to names.
+variables and the instantiation of their type parameters. Matching them gives
+the pairs of their free variables, which no binder of theirs pairs, at the
+positions where they occur. Each side's types are read in its own type
+environment: two bound type parameters match when the types they are bound to
+do, a bound type parameter matches another type when the type it is bound to
+does without pairing any variable, and an unbound one matches only itself. The
+variables of type arguments have no values, so the pairs of two bound type
+parameters don't matter. The type arguments of calls and constructors and the types of
+sets, bags and maps are matched in the same way: the environments of calls bind
+them, and values hold them resolved and without refinements.
 
 ```inox-sem
 (datatype IdPair
@@ -4352,86 +4436,138 @@ quantifiers and types, are matched up to names.
         ((Nil) rho)
         ((Cons (Param y _) qs2) (bind-pairs-seq ps2 qs2 (Cons (IdPair x y) rho)))))))
 
-(define (pair-expr (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
+;; the variables of type arguments have no values: their pairs don't matter
+(define (forget-pairs (p (Option (List IdPair)))) (Option (List IdPair))
+  (match p
+    ((None) (None))
+    ((Some _) (Some (Nil)))))
+
+(define (bound (tys (List TypeBinding)) (t Type)) Bool
+  (match t
+    ((TypeParameter x)
+      (match (lookup-type tys x)
+        ((None) false)
+        (_ true)))
+    (_ false)))
+
+;; a match that pairs no variable
+(define (closed-pairs (p (Option (List IdPair)))) (Option (List IdPair))
+  (match p
+    ((Some (Nil)) (Some (Nil)))
+    (_ (None))))
+
+(define (pair-expr (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
 
-(define (pair-type (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
+;; two bound type parameters match when the types they are bound to do, each in its own
+;; environment; a bound type parameter matches another type when the type it is bound to does
+;; without pairing any variable, as the variables of type arguments have no values
+(define (pair-type (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
+  (if (bound tys1 t)
+    (if (bound tys2 u) (pair-bound-left tys1 tys2 t u) (pair-unfold-left tys1 tys2 t u))
+    (if (bound tys2 u) (pair-unfold-right tys1 tys2 t u) (pair-shape tys1 tys2 rho t u))))
+
+(define (pair-unfold-left (bs (List TypeBinding)) (tys2 (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
+  (match bs
+    ((Nil) (None))
+    ((Cons (TypeBinding x t1 tenv) rest)
+      (if (= (TypeParameter x) t) (closed-pairs (pair-type tenv tys2 (Nil) t1 u)) (pair-unfold-left rest tys2 t u)))))
+
+(define (pair-unfold-right (tys1 (List TypeBinding)) (bs (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
+  (match bs
+    ((Nil) (None))
+    ((Cons (TypeBinding y u1 uenv) rest)
+      (if (= (TypeParameter y) u) (closed-pairs (pair-type tys1 uenv (Nil) t u1)) (pair-unfold-right tys1 rest t u)))))
+
+(define (pair-bound-left (bs (List TypeBinding)) (tys2 (List TypeBinding)) (t Type) (u Type)) (Option (List IdPair))
+  (match bs
+    ((Nil) (None))
+    ((Cons (TypeBinding x t1 tenv) rest)
+      (if (= (TypeParameter x) t) (pair-bound-right tenv t1 tys2 u) (pair-bound-left rest tys2 t u)))))
+
+(define (pair-bound-right (tenv (List TypeBinding)) (t Type) (bs (List TypeBinding)) (u Type)) (Option (List IdPair))
+  (match bs
+    ((Nil) (None))
+    ((Cons (TypeBinding y u1 uenv) rest)
+      (if (= (TypeParameter y) u) (forget-pairs (pair-type tenv uenv (Nil) t u1)) (pair-bound-right tenv t rest u)))))
+
+(define (pair-shape (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
   :cases t)
 
 ;; each parameter is bound for the types of the next ones
-(define (pair-params (rho (List IdPair)) (ps (List Param)) (qs (List Param))) (Option (List IdPair))
+(define (pair-params (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (ps (List Param)) (qs (List Param))) (Option (List IdPair))
   (match ps
     ((Nil) (match qs ((Nil) (Some (Nil))) (_ (None))))
     ((Cons (Param x t) ps2)
       (match qs
         ((Cons (Param y u) qs2)
-          (join-pairs (pair-type rho t u) (pair-params (Cons (IdPair x y) rho) ps2 qs2)))
+          (join-pairs (pair-type tys1 tys2 rho t u) (pair-params tys1 tys2 (Cons (IdPair x y) rho) ps2 qs2)))
         (_ (None))))))
 
-(define (pair-exprs (rho (List IdPair)) (es (List Expr)) (fs (List Expr))) (Option (List IdPair))
+(define (pair-exprs (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (es (List Expr)) (fs (List Expr))) (Option (List IdPair))
   (match es
     ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
     ((Cons e es2)
       (match fs
-        ((Cons f fs2) (join-pairs (pair-expr rho e f) (pair-exprs rho es2 fs2)))
+        ((Cons f fs2) (join-pairs (pair-expr tys1 tys2 rho e f) (pair-exprs tys1 tys2 rho es2 fs2)))
         (_ (None))))))
 
-(define (pair-entries (rho (List IdPair)) (es (List ExprPair)) (fs (List ExprPair))) (Option (List IdPair))
+(define (pair-entries (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (es (List ExprPair)) (fs (List ExprPair))) (Option (List IdPair))
   (match es
     ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
     ((Cons (ExprPair a b) es2)
       (match fs
         ((Cons (ExprPair c d) fs2)
-          (join-pairs (join-pairs (pair-expr rho a c) (pair-expr rho b d)) (pair-entries rho es2 fs2)))
+          (join-pairs (join-pairs (pair-expr tys1 tys2 rho a c) (pair-expr tys1 tys2 rho b d)) (pair-entries tys1 tys2 rho es2 fs2)))
         (_ (None))))))
 
-(define (pair-types (rho (List IdPair)) (ts (List Type)) (us (List Type))) (Option (List IdPair))
+(define (pair-types (tys1 (List TypeBinding)) (tys2 (List TypeBinding)) (rho (List IdPair)) (ts (List Type)) (us (List Type))) (Option (List IdPair))
   (match ts
     ((Nil) (match us ((Nil) (Some (Nil))) (_ (None))))
     ((Cons t ts2)
       (match us
-        ((Cons u us2) (join-pairs (pair-type rho t u) (pair-types rho ts2 us2)))
+        ((Cons u us2) (join-pairs (pair-type tys1 tys2 rho t u) (pair-types tys1 tys2 rho ts2 us2)))
         (_ (None))))))
 
 (case pair-expr (Assume pred1 body1)
-  (match f ((Assume pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+  (match f ((Assume pred2 body2) (join-pairs (pair-expr tys1 tys2 rho pred1 pred2) (pair-expr tys1 tys2 rho body1 body2))) (_ (None))))
 
 (case pair-expr (Variable id1)
   (match f ((Variable id2) (pair-var rho id1 id2)) (_ (None))))
 
 (case pair-expr (Let id1 value1 body1)
-  (match f ((Let id2 value2 body2) (join-pairs (pair-expr rho value1 value2) (pair-expr (Cons (IdPair id1 id2) rho) body1 body2))) (_ (None))))
+  (match f ((Let id2 value2 body2) (join-pairs (pair-expr tys1 tys2 rho value1 value2) (pair-expr tys1 tys2 (Cons (IdPair id1 id2) rho) body1 body2))) (_ (None))))
 
 (case pair-expr (Application callee1 args1)
-  (match f ((Application callee2 args2) (join-pairs (pair-expr rho callee1 callee2) (pair-exprs rho args1 args2))) (_ (None))))
+  (match f ((Application callee2 args2) (join-pairs (pair-expr tys1 tys2 rho callee1 callee2) (pair-exprs tys1 tys2 rho args1 args2))) (_ (None))))
 
 (case pair-expr (Lambda params1 body1)
-  (match f ((Lambda params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
+  (match f ((Lambda params2 body2) (join-pairs (pair-params tys1 tys2 rho params1 params2) (pair-expr tys1 tys2 (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
 
 (case pair-expr (Forall params1 body1)
-  (match f ((Forall params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
+  (match f ((Forall params2 body2) (join-pairs (pair-params tys1 tys2 rho params1 params2) (pair-expr tys1 tys2 (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
 
 (case pair-expr (ExtEquals lhs1 rhs1)
-  (match f ((ExtEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((ExtEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (ExtElementOfSet elem1 set1)
-  (match f ((ExtElementOfSet elem2 set2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho set1 set2))) (_ (None))))
+  (match f ((ExtElementOfSet elem2 set2) (join-pairs (pair-expr tys1 tys2 rho elem1 elem2) (pair-expr tys1 tys2 rho set1 set2))) (_ (None))))
 
 (case pair-expr (ExtSubsetOf lhs1 rhs1)
-  (match f ((ExtSubsetOf lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((ExtSubsetOf lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 
 (case pair-expr (UninterpretedCall id1 tps1 args1)
-  (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types tys1 tys2 rho tps1 tps2) (pair-exprs tys1 tys2 rho args1 args2)))) (_ (None))))
 
 (case pair-expr (Error)
   (match f ((Error) (Some (Nil))) (_ (None))))
 
 (case pair-expr (FunctionInvocation id1 tps1 args1)
-  (match f ((FunctionInvocation id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((FunctionInvocation id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types tys1 tys2 rho tps1 tps2) (pair-exprs tys1 tys2 rho args1 args2)))) (_ (None))))
 
 (case pair-expr (IfExpr cond1 thenn1 elze1)
-  (match f ((IfExpr cond2 thenn2 elze2) (join-pairs (pair-expr rho cond1 cond2) (join-pairs (pair-expr rho thenn1 thenn2) (pair-expr rho elze1 elze2)))) (_ (None))))
+  (match f ((IfExpr cond2 thenn2 elze2) (join-pairs (pair-expr tys1 tys2 rho cond1 cond2) (join-pairs (pair-expr tys1 tys2 rho thenn1 thenn2) (pair-expr tys1 tys2 rho elze1 elze2)))) (_ (None))))
 
 (case pair-expr (CharLiteral code1)
   (match f ((CharLiteral code2) (pairs-if (= code1 code2))) (_ (None))))
@@ -4473,336 +4609,341 @@ quantifiers and types, are matched up to names.
   (match f ((RoundTowardZero) (Some (Nil))) (_ (None))))
 
 (case pair-expr (ADT id1 tps1 args1)
-  (match f ((ADT id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((ADT id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types tys1 tys2 rho tps1 tps2) (pair-exprs tys1 tys2 rho args1 args2)))) (_ (None))))
 
 (case pair-expr (IsConstructor expr1 id1)
-  (match f ((IsConstructor expr2 id2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= id1 id2)))) (_ (None))))
+  (match f ((IsConstructor expr2 id2) (join-pairs (pair-expr tys1 tys2 rho expr1 expr2) (pairs-if (= id1 id2)))) (_ (None))))
 
 (case pair-expr (ADTSelector adt1 selector1)
-  (match f ((ADTSelector adt2 selector2) (join-pairs (pair-expr rho adt1 adt2) (pairs-if (= selector1 selector2)))) (_ (None))))
+  (match f ((ADTSelector adt2 selector2) (join-pairs (pair-expr tys1 tys2 rho adt1 adt2) (pairs-if (= selector1 selector2)))) (_ (None))))
 
 (case pair-expr (Equals lhs1 rhs1)
-  (match f ((Equals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Equals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (And exprs1)
-  (match f ((And exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((And exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (Or exprs1)
-  (match f ((Or exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((Or exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (Implies lhs1 rhs1)
-  (match f ((Implies lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Implies lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (Not expr1)
-  (match f ((Not expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((Not expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (StringConcat lhs1 rhs1)
-  (match f ((StringConcat lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((StringConcat lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (SubString expr1 start1 end1)
-  (match f ((SubString expr2 start2 end2) (join-pairs (pair-expr rho expr1 expr2) (join-pairs (pair-expr rho start1 start2) (pair-expr rho end1 end2)))) (_ (None))))
+  (match f ((SubString expr2 start2 end2) (join-pairs (pair-expr tys1 tys2 rho expr1 expr2) (join-pairs (pair-expr tys1 tys2 rho start1 start2) (pair-expr tys1 tys2 rho end1 end2)))) (_ (None))))
 
 (case pair-expr (StringLength expr1)
-  (match f ((StringLength expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((StringLength expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (Plus lhs1 rhs1)
-  (match f ((Plus lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Plus lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (Minus lhs1 rhs1)
-  (match f ((Minus lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Minus lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (UMinus expr1)
-  (match f ((UMinus expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((UMinus expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (Times lhs1 rhs1)
-  (match f ((Times lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Times lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (Division lhs1 rhs1)
-  (match f ((Division lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Division lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (Remainder lhs1 rhs1)
-  (match f ((Remainder lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Remainder lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (Modulo lhs1 rhs1)
-  (match f ((Modulo lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((Modulo lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (LessThan lhs1 rhs1)
-  (match f ((LessThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((LessThan lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (GreaterThan lhs1 rhs1)
-  (match f ((GreaterThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((GreaterThan lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (LessEquals lhs1 rhs1)
-  (match f ((LessEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((LessEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (GreaterEquals lhs1 rhs1)
-  (match f ((GreaterEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((GreaterEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVNot expr1)
-  (match f ((BVNot expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((BVNot expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (BVAnd lhs1 rhs1)
-  (match f ((BVAnd lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVAnd lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVOr lhs1 rhs1)
-  (match f ((BVOr lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVOr lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVXor lhs1 rhs1)
-  (match f ((BVXor lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVXor lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVShiftLeft lhs1 rhs1)
-  (match f ((BVShiftLeft lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVShiftLeft lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVAShiftRight lhs1 rhs1)
-  (match f ((BVAShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVAShiftRight lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVLShiftRight lhs1 rhs1)
-  (match f ((BVLShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BVLShiftRight lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BVNarrowingCast expr1 width1)
-  (match f ((BVNarrowingCast expr2 width2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
+  (match f ((BVNarrowingCast expr2 width2) (join-pairs (pair-expr tys1 tys2 rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
 
 (case pair-expr (BVWideningCast expr1 width1)
-  (match f ((BVWideningCast expr2 width2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
+  (match f ((BVWideningCast expr2 width2) (join-pairs (pair-expr tys1 tys2 rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
 
 (case pair-expr (BVUnsignedToSigned expr1)
-  (match f ((BVUnsignedToSigned expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((BVUnsignedToSigned expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (BVSignedToUnsigned expr1)
-  (match f ((BVSignedToUnsigned expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((BVSignedToUnsigned expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (BVToInt expr1)
-  (match f ((BVToInt expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((BVToInt expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (IntToBV width1 signed1 expr1)
-  (match f ((IntToBV width2 signed2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (pair-expr rho expr1 expr2)))) (_ (None))))
+  (match f ((IntToBV width2 signed2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (pair-expr tys1 tys2 rho expr1 expr2)))) (_ (None))))
 
 (case pair-expr (FPEquals lhs1 rhs1)
-  (match f ((FPEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPAdd rm1 lhs1 rhs1)
-  (match f ((FPAdd rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+  (match f ((FPAdd rm2 lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2)))) (_ (None))))
 
 (case pair-expr (FPSub rm1 lhs1 rhs1)
-  (match f ((FPSub rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+  (match f ((FPSub rm2 lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2)))) (_ (None))))
 
 (case pair-expr (FPUMinus expr1)
-  (match f ((FPUMinus expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPUMinus expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPFMA rm1 e11 e21 e31)
-  (match f ((FPFMA rm2 e12 e22 e32) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho e11 e12) (join-pairs (pair-expr rho e21 e22) (pair-expr rho e31 e32))))) (_ (None))))
+  (match f ((FPFMA rm2 e12 e22 e32) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (join-pairs (pair-expr tys1 tys2 rho e11 e12) (join-pairs (pair-expr tys1 tys2 rho e21 e22) (pair-expr tys1 tys2 rho e31 e32))))) (_ (None))))
 
 (case pair-expr (FPMul rm1 lhs1 rhs1)
-  (match f ((FPMul rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+  (match f ((FPMul rm2 lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2)))) (_ (None))))
 
 (case pair-expr (FPDiv rm1 lhs1 rhs1)
-  (match f ((FPDiv rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+  (match f ((FPDiv rm2 lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2)))) (_ (None))))
 
 (case pair-expr (FPAbs expr1)
-  (match f ((FPAbs expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPAbs expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPMax lhs1 rhs1)
-  (match f ((FPMax lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPMax lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPMin lhs1 rhs1)
-  (match f ((FPMin lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPMin lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPRound rm1 expr1)
-  (match f ((FPRound rm2 expr2) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))) (_ (None))))
+  (match f ((FPRound rm2 expr2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (pair-expr tys1 tys2 rho expr1 expr2))) (_ (None))))
 
 (case pair-expr (Sqrt rm1 expr1)
-  (match f ((Sqrt rm2 expr2) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))) (_ (None))))
+  (match f ((Sqrt rm2 expr2) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (pair-expr tys1 tys2 rho expr1 expr2))) (_ (None))))
 
 (case pair-expr (FPCast exponent1 significand1 rm1 expr1)
-  (match f ((FPCast exponent2 significand2 rm2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))))) (_ (None))))
+  (match f ((FPCast exponent2 significand2 rm2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (pair-expr tys1 tys2 rho expr1 expr2))))) (_ (None))))
 
 (case pair-expr (FPFromBinary exponent1 significand1 expr1)
-  (match f ((FPFromBinary exponent2 significand2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (pair-expr rho expr1 expr2)))) (_ (None))))
+  (match f ((FPFromBinary exponent2 significand2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (pair-expr tys1 tys2 rho expr1 expr2)))) (_ (None))))
 
 (case pair-expr (FPToBV width1 signed1 rm1 expr1)
-  (match f ((FPToBV width2 signed2 rm2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))))) (_ (None))))
+  (match f ((FPToBV width2 signed2 rm2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (join-pairs (pair-expr tys1 tys2 rho rm1 rm2) (pair-expr tys1 tys2 rho expr1 expr2))))) (_ (None))))
 
 (case pair-expr (FPToReal expr1)
-  (match f ((FPToReal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPToReal expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPLessThan lhs1 rhs1)
-  (match f ((FPLessThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPLessThan lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPGreaterThan lhs1 rhs1)
-  (match f ((FPGreaterThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPGreaterThan lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPLessEquals lhs1 rhs1)
-  (match f ((FPLessEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPLessEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPGreaterEquals lhs1 rhs1)
-  (match f ((FPGreaterEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((FPGreaterEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FPIsZero expr1)
-  (match f ((FPIsZero expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsZero expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsInfinite expr1)
-  (match f ((FPIsInfinite expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsInfinite expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsNaN expr1)
-  (match f ((FPIsNaN expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsNaN expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsNegative expr1)
-  (match f ((FPIsNegative expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsNegative expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsPositive expr1)
-  (match f ((FPIsPositive expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsPositive expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsNormal expr1)
-  (match f ((FPIsNormal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsNormal expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (FPIsSubnormal expr1)
-  (match f ((FPIsSubnormal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((FPIsSubnormal expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (Tuple exprs1)
-  (match f ((Tuple exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((Tuple exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (TupleSelect tuple1 index1)
-  (match f ((TupleSelect tuple2 index2) (join-pairs (pair-expr rho tuple1 tuple2) (pairs-if (= index1 index2)))) (_ (None))))
+  (match f ((TupleSelect tuple2 index2) (join-pairs (pair-expr tys1 tys2 rho tuple1 tuple2) (pairs-if (= index1 index2)))) (_ (None))))
 
 (case pair-expr (FiniteSet elems1 base1)
-  (match f ((FiniteSet elems2 base2) (join-pairs (pair-exprs rho elems1 elems2) (join-pairs (pairs-if (= base1 base2)) (pair-type rho base1 base2)))) (_ (None))))
+  (match f ((FiniteSet elems2 base2) (join-pairs (pair-exprs tys1 tys2 rho elems1 elems2) (pair-type tys1 tys2 rho base1 base2))) (_ (None))))
 
 (case pair-expr (SetAdd set1 elem1)
-  (match f ((SetAdd set2 elem2) (join-pairs (pair-expr rho set1 set2) (pair-expr rho elem1 elem2))) (_ (None))))
+  (match f ((SetAdd set2 elem2) (join-pairs (pair-expr tys1 tys2 rho set1 set2) (pair-expr tys1 tys2 rho elem1 elem2))) (_ (None))))
 
 (case pair-expr (ElementOfSet elem1 set1)
-  (match f ((ElementOfSet elem2 set2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho set1 set2))) (_ (None))))
+  (match f ((ElementOfSet elem2 set2) (join-pairs (pair-expr tys1 tys2 rho elem1 elem2) (pair-expr tys1 tys2 rho set1 set2))) (_ (None))))
 
 (case pair-expr (SubsetOf lhs1 rhs1)
-  (match f ((SubsetOf lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((SubsetOf lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (SetIntersection lhs1 rhs1)
-  (match f ((SetIntersection lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((SetIntersection lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (SetUnion lhs1 rhs1)
-  (match f ((SetUnion lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((SetUnion lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (SetDifference lhs1 rhs1)
-  (match f ((SetDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((SetDifference lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FiniteBag elems1 base1)
-  (match f ((FiniteBag elems2 base2) (join-pairs (pair-entries rho elems1 elems2) (join-pairs (pairs-if (= base1 base2)) (pair-type rho base1 base2)))) (_ (None))))
+  (match f ((FiniteBag elems2 base2) (join-pairs (pair-entries tys1 tys2 rho elems1 elems2) (pair-type tys1 tys2 rho base1 base2))) (_ (None))))
 
 (case pair-expr (BagAdd bag1 elem1)
-  (match f ((BagAdd bag2 elem2) (join-pairs (pair-expr rho bag1 bag2) (pair-expr rho elem1 elem2))) (_ (None))))
+  (match f ((BagAdd bag2 elem2) (join-pairs (pair-expr tys1 tys2 rho bag1 bag2) (pair-expr tys1 tys2 rho elem1 elem2))) (_ (None))))
 
 (case pair-expr (MultiplicityInBag elem1 bag1)
-  (match f ((MultiplicityInBag elem2 bag2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho bag1 bag2))) (_ (None))))
+  (match f ((MultiplicityInBag elem2 bag2) (join-pairs (pair-expr tys1 tys2 rho elem1 elem2) (pair-expr tys1 tys2 rho bag1 bag2))) (_ (None))))
 
 (case pair-expr (BagIntersection lhs1 rhs1)
-  (match f ((BagIntersection lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BagIntersection lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BagUnion lhs1 rhs1)
-  (match f ((BagUnion lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BagUnion lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (BagDifference lhs1 rhs1)
-  (match f ((BagDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((BagDifference lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FiniteMap pairs1 default1 keys1 values1)
-  (match f ((FiniteMap pairs2 default2 keys2 values2) (join-pairs (pair-entries rho pairs1 pairs2) (join-pairs (pair-expr rho default1 default2) (join-pairs (join-pairs (pairs-if (= keys1 keys2)) (pair-type rho keys1 keys2)) (join-pairs (pairs-if (= values1 values2)) (pair-type rho values1 values2)))))) (_ (None))))
+  (match f ((FiniteMap pairs2 default2 keys2 values2) (join-pairs (pair-entries tys1 tys2 rho pairs1 pairs2) (join-pairs (pair-expr tys1 tys2 rho default1 default2) (join-pairs (pair-type tys1 tys2 rho keys1 keys2) (pair-type tys1 tys2 rho values1 values2))))) (_ (None))))
 
 (case pair-expr (MapApply map1 key1)
-  (match f ((MapApply map2 key2) (join-pairs (pair-expr rho map1 map2) (pair-expr rho key1 key2))) (_ (None))))
+  (match f ((MapApply map2 key2) (join-pairs (pair-expr tys1 tys2 rho map1 map2) (pair-expr tys1 tys2 rho key1 key2))) (_ (None))))
 
 (case pair-expr (MapUpdated map1 key1 value1)
-  (match f ((MapUpdated map2 key2 value2) (join-pairs (pair-expr rho map1 map2) (join-pairs (pair-expr rho key1 key2) (pair-expr rho value1 value2)))) (_ (None))))
+  (match f ((MapUpdated map2 key2 value2) (join-pairs (pair-expr tys1 tys2 rho map1 map2) (join-pairs (pair-expr tys1 tys2 rho key1 key2) (pair-expr tys1 tys2 rho value1 value2)))) (_ (None))))
 
 (case pair-expr (MapMerge mask1 map11 map21)
-  (match f ((MapMerge mask2 map12 map22) (join-pairs (pair-expr rho mask1 mask2) (join-pairs (pair-expr rho map11 map12) (pair-expr rho map21 map22)))) (_ (None))))
+  (match f ((MapMerge mask2 map12 map22) (join-pairs (pair-expr tys1 tys2 rho mask1 mask2) (join-pairs (pair-expr tys1 tys2 rho map11 map12) (pair-expr tys1 tys2 rho map21 map22)))) (_ (None))))
 
 (case pair-expr (PropAnd exprs1)
-  (match f ((PropAnd exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((PropAnd exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (PropOr exprs1)
-  (match f ((PropOr exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+  (match f ((PropOr exprs2) (pair-exprs tys1 tys2 rho exprs1 exprs2)) (_ (None))))
 
 (case pair-expr (PropImplies lhs1 rhs1)
-  (match f ((PropImplies lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((PropImplies lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (PropNot expr1)
-  (match f ((PropNot expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+  (match f ((PropNot expr2) (pair-expr tys1 tys2 rho expr1 expr2)) (_ (None))))
 
 (case pair-expr (PropEquals lhs1 rhs1)
-  (match f ((PropEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+  (match f ((PropEquals lhs2 rhs2) (join-pairs (pair-expr tys1 tys2 rho lhs1 lhs2) (pair-expr tys1 tys2 rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (PropIf cond1 thenn1 elze1)
-  (match f ((PropIf cond2 thenn2 elze2) (join-pairs (pair-expr rho cond1 cond2) (join-pairs (pair-expr rho thenn1 thenn2) (pair-expr rho elze1 elze2)))) (_ (None))))
+  (match f ((PropIf cond2 thenn2 elze2) (join-pairs (pair-expr tys1 tys2 rho cond1 cond2) (join-pairs (pair-expr tys1 tys2 rho thenn1 thenn2) (pair-expr tys1 tys2 rho elze1 elze2)))) (_ (None))))
 
 (case pair-expr (PropAssume pred1 body1)
-  (match f ((PropAssume pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+  (match f ((PropAssume pred2 body2) (join-pairs (pair-expr tys1 tys2 rho pred1 pred2) (pair-expr tys1 tys2 rho body1 body2))) (_ (None))))
 
-(case pair-type (IntegerType)
+(case pair-shape (IntegerType)
   (match u ((IntegerType) (Some (Nil))) (_ (None))))
 
-(case pair-type (BooleanType)
+(case pair-shape (BooleanType)
   (match u ((BooleanType) (Some (Nil))) (_ (None))))
 
-(case pair-type (UnitType)
+(case pair-shape (UnitType)
   (match u ((UnitType) (Some (Nil))) (_ (None))))
 
-(case pair-type (CharType)
+(case pair-shape (CharType)
   (match u ((CharType) (Some (Nil))) (_ (None))))
 
-(case pair-type (RealType)
+(case pair-shape (RealType)
   (match u ((RealType) (Some (Nil))) (_ (None))))
 
-(case pair-type (StringType)
+(case pair-shape (StringType)
   (match u ((StringType) (Some (Nil))) (_ (None))))
 
-(case pair-type (BVType signed1 width1)
+(case pair-shape (BVType signed1 width1)
   (match u ((BVType signed2 width2) (join-pairs (pairs-if (= signed1 signed2)) (pairs-if (= width1 width2)))) (_ (None))))
 
-(case pair-type (FPType exponent1 significand1)
+(case pair-shape (FPType exponent1 significand1)
   (match u ((FPType exponent2 significand2) (join-pairs (pairs-if (= exponent1 exponent2)) (pairs-if (= significand1 significand2)))) (_ (None))))
 
-(case pair-type (RoundingModeType)
+(case pair-shape (RoundingModeType)
   (match u ((RoundingModeType) (Some (Nil))) (_ (None))))
 
-(case pair-type (TypeParameter id1)
-  (match u ((TypeParameter id2) (pairs-if (= id1 id2))) (_ (None))))
+(case pair-shape (TypeParameter id1)
+  (match u
+    ((TypeParameter id2)
+      (pairs-if (= id1 id2)))
+    (_ (None))))
 
-(case pair-type (TupleType elems1)
-  (match u ((TupleType elems2) (pair-types rho elems1 elems2)) (_ (None))))
+(case pair-shape (TupleType elems1)
+  (match u ((TupleType elems2) (pair-types tys1 tys2 rho elems1 elems2)) (_ (None))))
 
-(case pair-type (SetType elem1)
-  (match u ((SetType elem2) (pair-type rho elem1 elem2)) (_ (None))))
+(case pair-shape (SetType elem1)
+  (match u ((SetType elem2) (pair-type tys1 tys2 rho elem1 elem2)) (_ (None))))
 
-(case pair-type (BagType elem1)
-  (match u ((BagType elem2) (pair-type rho elem1 elem2)) (_ (None))))
+(case pair-shape (BagType elem1)
+  (match u ((BagType elem2) (pair-type tys1 tys2 rho elem1 elem2)) (_ (None))))
 
-(case pair-type (MapType from1 to1)
-  (match u ((MapType from2 to2) (join-pairs (pair-type rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
+(case pair-shape (MapType from1 to1)
+  (match u ((MapType from2 to2) (join-pairs (pair-type tys1 tys2 rho from1 from2) (pair-type tys1 tys2 rho to1 to2))) (_ (None))))
 
-(case pair-type (FunctionType from1 to1)
-  (match u ((FunctionType from2 to2) (join-pairs (pair-types rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
+(case pair-shape (FunctionType from1 to1)
+  (match u ((FunctionType from2 to2) (join-pairs (pair-types tys1 tys2 rho from1 from2) (pair-type tys1 tys2 rho to1 to2))) (_ (None))))
 
-(case pair-type (ADTType sort1 args1)
-  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (join-pairs (pairs-if (= args1 args2)) (pair-types rho args1 args2)))) (_ (None))))
+(case pair-shape (ADTType sort1 args1)
+  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (pair-types tys1 tys2 rho args1 args2))) (_ (None))))
 
-(case pair-type (RefinementType id1 base1 prop1)
-  (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type rho base1 base2) (pair-expr (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))
+(case pair-shape (RefinementType id1 base1 prop1)
+  (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type tys1 tys2 rho base1 base2) (pair-expr tys1 tys2 (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))
 
-(case pair-type (PropType)
+(case pair-shape (PropType)
   (match u ((PropType) (Some (Nil))) (_ (None))))
 
-(case pair-type (PiType params1 to1)
-  (match u ((PiType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
+(case pair-shape (PiType params1 to1)
+  (match u ((PiType params2 to2) (join-pairs (pair-params tys1 tys2 rho params1 params2) (pair-type tys1 tys2 (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
 
-(case pair-type (SigmaType params1 to1)
-  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs-seq params1 params2 rho) to1 to2))) (_ (None))))
+(case pair-shape (SigmaType params1 to1)
+  (match u ((SigmaType params2 to2) (join-pairs (pair-params tys1 tys2 rho params1 params2) (pair-type tys1 tys2 (bind-pairs-seq params1 params2 rho) to1 to2))) (_ (None))))
 ```
 
 Two values are equivalent when they are the same up to the closures and the
 propositions in them, and two closures are, when their lambdas match and the
 variables that their bodies pair have equivalent values in their
-environments, or are bound in neither and are the same. Two propositions are
+environments, or are bound in neither: reading an unbound variable is stuck,
+whatever its name. Two propositions are
 equivalent in the same way, when their terms match. The variables that a body doesn't use don't matter.
-The type parameters in scope are the same for both. The types of the elements of sets, bags and
+Their types are compared up to the instantiation of their type parameters, each in the type
+environment of its side, so that a closure and its instances are equivalent. The types of the elements of sets, bags and
 maps are compared without their refinements, which neither equality nor the types of values
 read.
 
@@ -4827,10 +4968,9 @@ read.
     ((Env tys vars)
       (match w
         ((ClosureV qs c (Env tys2 vars2))
-          (and (= tys tys2)
-            (match (join-pairs (pair-params (Nil) ps qs) (pair-expr (bind-pairs ps qs (Nil)) b c))
-              ((Some pairs) (equiv-captures pairs vars vars2))
-              ((None) false))))
+          (match (join-pairs (pair-params tys tys2 (Nil) ps qs) (pair-expr tys tys2 (bind-pairs ps qs (Nil)) b c))
+            ((Some pairs) (equiv-captures pairs vars vars2))
+            ((None) false)))
         (_ false)))))
 
 (case equiv-value (PropV t env)
@@ -4838,10 +4978,9 @@ read.
     ((Env tys vars)
       (match w
         ((PropV u (Env tys2 vars2))
-          (and (= tys tys2)
-            (match (pair-expr (Nil) t u)
-              ((Some pairs) (equiv-captures pairs vars vars2))
-              ((None) false))))
+          (match (pair-expr tys tys2 (Nil) t u)
+            ((Some pairs) (equiv-captures pairs vars vars2))
+            ((None) false)))
         (_ false)))))
 
 (case equiv-value (SetV t xs) (match w ((SetV u ys) (and (= (erase t) (erase u)) (equiv-values xs ys))) (_ false)))
@@ -4886,7 +5025,7 @@ read.
 
 (define (equiv-lookup (x Id) (vars1 (List Binding)) (y Id) (vars2 (List Binding))) Bool
   (match vars1
-    ((Nil) (and (= x y) (unbound y vars2)))
+    ((Nil) (unbound y vars2))
     ((Cons (Binding z v) rest) (if (= x z) (equiv-found v y vars2) (equiv-lookup x rest y vars2)))))
 
 (define (equiv-found (v Value) (y Id) (vars2 (List Binding))) Bool
@@ -4908,7 +5047,9 @@ satisfies them where the definitions have one solution, as these never tell
 equivalent values apart; where they have several, as for a refinement that
 quantifies over itself, they keep those that don't either. Guarded evaluation
 asks whether the assumptions of propositions hold, so one of them is about
-these questions; it asks nothing of the types, so none of them is about types.
+these questions; it asks nothing of the types, so none of them is about types. The closures that the users of the
+semantics admit as values of function types are also admitted alike when they
+are equivalent.
 
 ```inox-sem
 (define (equiv-result (r (Result Value)) (s (Result Value))) Bool
@@ -4938,12 +5079,103 @@ these questions; it asks nothing of the types, so none of them is about types.
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
     (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
 
+;; types that match up to the instantiation of their type parameters resolve to
+;; the same types, up to their refinements
+(define (respects-resolve (tys1 (List TypeBinding)) (t Type) (tys2 (List TypeBinding)) (u Type)) Bool
+  (match (pair-type tys1 tys2 (Nil) t u)
+    ((None) true)
+    ((Some _) (= (erase (resolve tys1 t)) (erase (resolve tys2 u))))))
+
+(define (respects-resolve-all (tys1 (List TypeBinding)) (ts (List Type)) (tys2 (List TypeBinding)) (us (List Type))) Bool
+  (match (pair-types tys1 tys2 (Nil) ts us)
+    ((None) true)
+    ((Some _) (= (erase-all (resolve-all tys1 ts)) (erase-all (resolve-all tys2 us))))))
+
 ;; guarded evaluation decides the assumption of a proposition as it decides
 ;; the proposition that evaluating it gives
 (define (respects-assumption (P Program) (env Env) (p Expr) (env2 Env) (q Expr)) Bool
   (or (not (equiv-value (PropV p env) (PropV q env2)))
     (and (= (assumption-holds P env p) (assumption-holds P env2 q))
       (= (assumption-fails P env p) (assumption-fails P env2 q)))))
+
+;; equivalent closures are admitted alike, as nothing tells them apart
+(define (respects-admits (P Program) (t Type) (v Value) (w Value)) Bool
+  (or (not (equiv-value v w)) (= (admits P t v) (admits P t w))))
+```
+
+## Admissible programs
+
+`admitted P t v` says that the closure `v` may be a value of the function type
+`t` in `P`: a closure whose body type checks, and that `admits P t v` admits,
+at the erasure of `t`: the closures of the programs `Q` such that `P` merged
+with `Q` is admissible, for a predicate `Admissible` on programs that their
+merging keeps. A closure whose body is a literal or an error needs only type
+check, so that every function type has values.
+The semantics declares it and leaves it to its users: whether the questions of
+a program are well-founded is a matter of termination, which no check
+decides, so Inox checks nothing, and the proofs assume of `Admissible` the one
+property that its users establish.
+
+The proofs assume of `admits` that equivalent closures are admitted alike
+(`respects-admits`), as nothing tells them apart, and that the reads of
+assumptions are well-founded in an admissible program. Inox's own proofs admit
+every closure that type checks, as Inox's solver quantifies over all of them.
+
+That the reads of assumptions are well-founded in an admissible program means
+that deciding whether a proposition that an assumption assumes holds, by evaluating it, the bodies of its quantifiers on the values of their
+types, and the closures that it applies, never leads back to the same
+assumption, nor down an infinite chain of other ones. A program whose
+evaluation diverges may well be admissible: a loop that assumes nothing reads
+no assumption. From the property follows that every question about the values
+of an admissible program is determined (`Oracle.Det`), the types of functions
+included, so that a closure of a type of functions has a value of the result
+type on every input of the parameter types where it has a value at all.
+
+A witness of `Admissible` is the measured programs, as Stainless checks them:
+
+- every function has a measure that decreases on each call within the
+  functions that call each other, those that the evaluation of an assumed
+  proposition makes included, such as that of `f(x - 1)` in the assumption of
+  `f`'s postcondition at a recursive call;
+- a lambda counts as a member of the functions in which it is written, and an
+  application of a value of a function type in an assumed proposition as a
+  call of every group whose lambdas it may be given, so that `h(x) = m(h)`,
+  with `m(f) = assume(forall x: Int. f(x) > 0) 0`, must decrease;
+- the sorts are strictly positive, so that a closure can't be applied to
+  itself.
+
+Its proof is by induction on the types and the measures.
+
+Open: a second witness that admits programs that don't terminate, to show that
+admissibility is not termination in disguise. Only the reads of assumptions
+need be well-founded, not evaluation: candidates are measures only on the
+calls that deciding an assumption makes, or programs in which no call cycle
+goes through an assumption, with an application of a function value or a
+quantifier over a type of functions in an assumed proposition read as a call
+of every function.
+
+```inox-sem
+;; whether the closure `v` may be a value of the type of functions `t` in `P`:
+;; a closure whose body type checks, and that the users of the semantics admit
+;; at the erasure of `t`, unless its body is a literal or an error, which reads
+;; no assumption, whatever its program
+(define (admitted (P Program) (t Type) (v Value)) Bool
+  (and (admissible P t v)
+    (match v
+      ((ClosureV _ body _) (or (inert-expr body) (admits P (erase t) v)))
+      (_ false))))
+
+(define (inert-expr (e Expr)) Bool
+  (match e
+    ((IntegerLiteral _) true)
+    ((BooleanLiteral _) true)
+    ((UnitLiteral) true)
+    ((Error) true)
+    (_ false)))
+
+;; the closures of the programs that, merged with `P`, are admissible, at the
+;; erased type `t`
+(declare (admits (P Program) (t Type) (v Value)) Bool)
 ```
 
 ## The language of the blocks
@@ -4951,13 +5183,16 @@ these questions; it asks nothing of the types, so none of them is about types.
 Every backend translates each construct below, so the language stays small,
 and the meaning of a generated definition should be plain from its text here.
 
-A block holds S-expressions of three kinds:
+A block holds S-expressions of four kinds:
 
 - `(datatype Name (Ctor (field Type) ...) ...)` declares an algebraic datatype,
   and `(datatype (Name T ...) ...)` one with type parameters. Constructor and
   type names start with a capital letter.
 - `(define (name (x Type) ...) Type body)` declares a function. Functions may
   call each other recursively, in any order.
+- `(declare (name (x Type) ...) Type)` declares a function that the semantics
+  doesn't define: a parameter, which its users give, and of which the proofs
+  assume only what they state.
 - `(define (name (x Type) ...) Type :cases x)` declares a function defined by
   one `(case name (Ctor y ...) body)` per constructor of the type of `x`, which
   binds the constructor's fields to `y ...`. Every constructor needs exactly
@@ -4969,9 +5204,9 @@ path relative to it, and may then use two more forms:
 
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
-  needs a case for each of them too. `eval` on expressions, `value-eq` on values
-  and `has-type`, `has-shape`, `erase` and `pair-type` on types are defined by `:cases`, so
-  that an extension can add expressions, values and types.
+  needs a case for each of them too. `eval` on expressions, `value-eq` and `value-type` on
+  values and `has-type`, `has-shape`, `resolve`, `erase`, `subst-type` and `pair-type` on types
+  are defined by `:cases`, so that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.
 

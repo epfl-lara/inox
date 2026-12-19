@@ -39,7 +39,7 @@ section
 variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
   (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-    ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
+    (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
 
 include hGT hb
 

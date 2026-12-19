@@ -29,8 +29,9 @@ final case class Spec(datatypes: Seq[Spec.Datatype], functions: Seq[Spec.Functio
     def terms(f: Function): Seq[Term] = f.body match {
       case Body.Term(t) => Seq(t)
       case Body.Cases(_, cs) => cs.map(_._2)
+      case Body.Abstract => Seq()
     }
-    functions.filter(f => terms(f).exists(quantifies)).map(_.name).toSet
+    functions.filter(f => f.body == Body.Abstract || terms(f).exists(quantifies)).map(_.name).toSet
   }
 }
 
@@ -48,6 +49,8 @@ object Spec {
     case Term(term: Spec.Term)
     /** One case per constructor of the type of `param`, in the order of the datatype. */
     case Cases(param: String, cases: Seq[(Pattern.Ctor, Spec.Term)])
+    /** A parameter of the semantics: a function that it declares without defining it. */
+    case Abstract
   }
 
   final case class Function(name: String, params: Seq[(String, Type)], result: Type, body: Body)
@@ -77,7 +80,10 @@ object Spec {
   /** The built-in operations and their arities. */
   val builtins: Map[String, Int] = Map(
     "+" -> 2, "-" -> 2, "*" -> 2, "<" -> 2, "<=" -> 2, "div" -> 2, "mod" -> 2,
-    "and" -> 2, "or" -> 2, "not" -> 1, "=" -> 2)
+    "and" -> 2, "or" -> 2, "not" -> 1, "=" -> 2,
+    // `(transparent (q args))`: a question `q` that the definition of another question reads
+    // through, as the definition of `q`, rather than asking it
+    "transparent" -> 1)
 
   val builtinTypes: Map[String, Int] = Map("Int" -> 0, "Bool" -> 0, "Id" -> 0)
 
@@ -188,7 +194,8 @@ object Spec {
     val ctors = datatypes.flatMap(_.ctors.map(c => c.name -> c)).toMap
 
     val defines = forms.collect { case Lst(Atom("define") +: rest) => rest }
-    val defNames = defines.map {
+    val declares = forms.collect { case Lst(Atom("declare") +: rest) => rest }
+    val defNames = (defines ++ declares).map {
       case Lst(Atom(f) +: _) +: _ => f
       case d => fail(s"not a definition: $d")
     }
@@ -292,15 +299,21 @@ object Spec {
         }
       case d => fail(s"not a definition: $d")
     }
+    val declaredFunctions = declares.map {
+      case Seq(Lst(Atom(name) +: ps), res) => Function(name, ps.map(param(_, Set())), typeOf(res, Set()), Body.Abstract)
+      case d => fail(s"not a declaration: $d")
+    }
+    val allFunctions = functions ++ declaredFunctions
+
     caseForms.map(_._1).find(f => !functions.exists(fn => fn.name == f && fn.body.isInstanceOf[Body.Cases]))
       .foreach(f => fail(s"case of $f, which isn't defined by cases"))
 
     forms.foreach {
-      case Lst(Atom("datatype" | "extend-datatype" | "define" | "case") +: _) =>
-      case f => fail(s"not a datatype, an extension, a definition or a case: $f")
+      case Lst(Atom("datatype" | "extend-datatype" | "define" | "declare" | "case") +: _) =>
+      case f => fail(s"not a datatype, an extension, a definition, a declaration or a case: $f")
     }
 
-    val spec = Spec(datatypes, functions)
+    val spec = Spec(datatypes, allFunctions)
     checkTypes(spec)
     spec
   }
@@ -337,6 +350,7 @@ object Spec {
       f.body match {
         case Body.Term(t) => checkTerm(t)
         case Body.Cases(_, cs) => cs.foreach(c => checkTerm(c._2))
+        case Body.Abstract =>
       }
     }
     // A semantics that extends Inox's may give evaluation other outcomes, such as a failure that

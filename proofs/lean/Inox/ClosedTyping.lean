@@ -9,7 +9,7 @@ types, and its datatypes have no type arguments. Typing at such a type reads nei
 nor the types that its environment binds: the questions it consults are at closed types too, in
 the same environment, and those that read the types of the environment only resolve closed types
 or call invariants without type arguments. So a typing at a closed type is determined alike in
-any two environments (`det_has_type_closed`), which `det_rel` gives from the agreement of the
+any two environments, from one with type bindings (`det_has_type_closed`), which `det_rel` gives from the agreement of the
 definitions of the questions with their types moved to other bindings (`rel_comm_tys`).
 -/
 
@@ -220,18 +220,25 @@ def retys (t2 : List TypeBinding) : Question → Question
   | .invariant_holds P f args _ v => .invariant_holds P f args t2 v
   | q => q
 
-/-- Questions at closed types with their types moved to other bindings. -/
-def TRel (q q' : Question) : Prop := q' = q ∨ ∃ t2, CQ q = true ∧ q' = retys t2 q
+/-- Questions at closed types, with type bindings, with their types moved to other bindings.
+Without type bindings, the erased typing of the results of functions and their typing are the
+same question, which they are not elsewhere. -/
+def TRel (q q' : Question) : Prop :=
+  q' = q ∨ ∃ t2, CQ q = true ∧ tysOf q ≠ some [] ∧ q' = retys t2 q
 
 /-- The questions at closed types that read the types `t`, moved to `t2`. -/
 noncomputable def gt (t t2 : List TypeBinding) (r : Question) : Question :=
   open Classical in if CQ r = true ∧ tysOf r = some t then retys t2 r else r
 
-theorem gt_rel (t t2 : List TypeBinding) (r : Question) : TRel r (gt t t2 r) := by
+theorem gt_rel (t t2 : List TypeBinding) (ht : t ≠ []) (r : Question) : TRel r (gt t t2 r) := by
   unfold gt
   split
-  · next h => exact .inr ⟨t2, h.1, rfl⟩
+  · next h => exact .inr ⟨t2, h.1, by rw [h.2]; simpa using ht, rfl⟩
   · exact .inl rfl
+
+theorem gt_off {t t2 : List TypeBinding} {r : Question} (ht : tysOf r ≠ some t) :
+    gt t t2 r = r := by
+  simp [gt, ht]
 
 theorem gt_of {t t2 : List TypeBinding} {r : Question} (hc : CQ r = true)
     (ht : tysOf r = some t) : gt t t2 r = retys t2 r := by
@@ -275,13 +282,13 @@ set_option maxHeartbeats 4000000 in
 theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     ∃ g : Question → Question, (∀ r, TRel r (g r)) ∧
       ∀ qa, O.rhsWith qa q' = O.rhsWith (qa ∘ g) q := by
-  rintro q q' (rfl | ⟨t2, hc, rfl⟩)
+  rintro q q' (rfl | ⟨t2, hc, hne, rfl⟩)
   · exact ⟨id, fun r => .inl rfl, fun qa => rfl⟩
   have hid : ∀ r, TRel r (id r) := fun r => .inl rfl
   cases q with
   | has_type P env v T =>
     obtain ⟨t, w⟩ := env
-    have hg := gt_rel t t2
+    have hg := gt_rel t t2 (by simpa [tysOf, env_types] using hne)
     simp only [CQ] at hc
     simp only [retys, reT]
     cases T with
@@ -347,7 +354,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp [tyClosed] at hc
   | has_shape P env v T =>
     obtain ⟨t, w⟩ := env
-    have hg := gt_rel t t2
+    have hg := gt_rel t t2 (by simpa [tysOf, env_types] using hne)
     simp only [CQ] at hc
     simp only [retys, reT]
     cases T with
@@ -382,7 +389,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
-      all_goals (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1])
+      all_goals (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
+        resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
+        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])])
     | ADTType s args =>
       simp only [tyClosed, List.isEmpty_iff] at hc
       subst hc
@@ -394,7 +403,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp [tyClosed] at hc
   | have_types P env vs ts =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases vs with
     | nil => rfl
@@ -410,7 +419,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | have_shapes P env vs ts =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases vs with
     | nil => rfl
@@ -426,7 +435,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | all_have_type P env vs T =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases vs with
     | nil => rfl
@@ -439,7 +448,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | all_have_shape P env vs T =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases vs with
     | nil => rfl
@@ -452,7 +461,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | bag_has_type P env xs T =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases xs with
     | nil => rfl
@@ -466,7 +475,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | bag_has_shape P env xs T =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases xs with
     | nil => rfl
@@ -480,7 +489,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | map_has_type P env xs T U =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases xs with
     | nil => rfl
@@ -496,7 +505,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | map_has_shape P env xs T U =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     cases xs with
     | nil => rfl
@@ -512,7 +521,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | function_has_type P env f ts u =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ, Bool.and_eq_true] at hc
     have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
@@ -525,13 +534,24 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
     have eu : ∀ r, gt t t2 (.has_type P (.Env t w) r u) = .has_type P (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
+    have htn : t ≠ [] := by simpa [tysOf, env_types] using hne
+    have off : ∀ r, tysOf r = some [] → gt t t2 r = r := fun r hr =>
+      gt_off (by rw [hr]; simpa using fun h => htn h)
+    have z1 : ∀ vs Us, gt t t2 (.have_shapes P (.Env [] w) vs Us) = .have_shapes P (.Env [] w) vs Us :=
+      fun _ _ => off _ rfl
+    have z2 : ∀ r U, gt t t2 (.has_shape P (.Env [] w) r U) = .has_shape P (.Env [] w) r U :=
+      fun _ _ => off _ rfl
+    have z3 : ∀ vs Us, gt t t2 (.have_types P (.Env [] w) vs Us) = .have_types P (.Env [] w) vs Us :=
+      fun _ _ => off _ rfl
+    have z4 : ∀ r U, gt t t2 (.has_type P (.Env [] w) r U) = .has_type P (.Env [] w) r U :=
+      fun _ _ => off _ rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
-    simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
-      et, eu]
+    simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, resolve_all_closed hO _ hc.1,
+      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, es, eh, et, eu, z1, z2, z3, z4]
     simp only [ea]
   | function_has_shape P env f ts u =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ, Bool.and_eq_true] at hc
     have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
@@ -544,7 +564,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     simp only [ea]
   | function_terminates P env f ts =>
     obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
+    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ] at hc
     have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
@@ -567,16 +587,17 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
 
 /-- A question at closed types is determined alike with its types moved to other bindings. -/
 theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : CQ q = true)
-    (h : O.Det q β) (t2 : List TypeBinding) : O.Det (retys t2 q) β :=
-  det_rel TRel (rel_comm_tys hO) h _ (.inr ⟨t2, hc, rfl⟩)
+    (hn : tysOf q ≠ some []) (h : O.Det q β) (t2 : List TypeBinding) : O.Det (retys t2 q) β :=
+  det_rel TRel (rel_comm_tys hO) h _ (.inr ⟨t2, hc, hn, rfl⟩)
 
 /-- Typing at a closed type is determined alike in any two environments. -/
 theorem det_has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} {env env' : Env}
-    {v : Value} {T : Ty} {β : Bool} (hT : tyClosed T = true)
+    {v : Value} {T : Ty} {β : Bool} (hT : tyClosed T = true) (he : env_types env ≠ [])
     (h : O.Det (.has_type P env v T) β) : O.Det (.has_type P env' v T) β := by
   obtain ⟨t, w⟩ := env
   obtain ⟨t2, w2⟩ := env'
-  have h1 := det_retys hO (q := .has_type P (.Env t w) v T) (by simp [CQ, hT]) h t2
+  have h1 := det_retys hO (q := .has_type P (.Env t w) v T) (by simp [CQ, hT])
+    (by simpa [tysOf] using he) h t2
   simp only [retys, reT] at h1
   exact det_has_type_agree (fun z hz => by simp [fv_closed z hT] at hz) h1
 

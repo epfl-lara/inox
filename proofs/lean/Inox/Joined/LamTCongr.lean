@@ -74,9 +74,9 @@ theorem lam_tc_has (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
     {a : Value} (ha : Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs1)) xs a) :
     Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs2)) xs a := by
   obtain ⟨n, ha⟩ := ha
-  have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip ((param_types ps).map
-      (esubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
-    rw [esubsts_ib _ hpi]; exact hb
+  have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all ((param_types ps).map
+      (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ Γ) b = some U := by
+    rw [esubsts_ib _ hpi, erase_all_ibs hpi]; exact hb
   have hcl := TR.clo (O := O) (tys := []) (vs1 := vs1) (vs2 := vs2) GT hGT [] Γ hb' h12.1 h12.2.1
     h12.2.2
   have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
@@ -101,9 +101,9 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
       TR O P (.FunctionType (param_types ps) U) (.ClosureV ps b (.Env [] vs))
         (.ClosureV ps b (.Env [] vs')) := by
     intro vs vs' h
-    have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip ((param_types ps).map
-        (esubst fun x => ([] : List (Id × Ty)).lookup x)) ++ Γ) b = some U := by
-      rw [esubsts_ib _ hpi]; exact hb
+    have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all ((param_types ps).map
+        (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ Γ) b = some U := by
+      rw [esubsts_ib _ hpi, erase_all_ibs hpi]; exact hb
     have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2
     have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
     rwa [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at this

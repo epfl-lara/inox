@@ -78,6 +78,7 @@ object ScalaBackend {
     case Term.BoolLit(v) => v.toString
     case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"$c(", ", ", ")")
     case Term.Call(f, args) => args.map(term(_, d)).mkString(s"${name(f)}(", ", ", ")")
+    case Term.Builtin("transparent", Seq(a)) => term(a, d)
     case Term.Builtin(op, Seq(a)) =>
       assert(op == "not")
       s"!(${term(a, d)})"
@@ -115,7 +116,8 @@ object ScalaBackend {
   private def function(f: Function, noncomputable: Boolean): String = {
     val ps = f.params.map { case (x, t) => s"${name(x)}: ${tpe(t)}" }.mkString(", ")
     if (noncomputable)
-      return s"  /** `${f.name}` in the semantics, which quantifies over values: an oracle gives it. */\n" +
+      return (if (f.body == Body.Abstract) s"  /** `${f.name}` in the semantics, which declares it without defining it: its user gives it. */\n"
+        else s"  /** `${f.name}` in the semantics, which quantifies over values: an oracle gives it. */\n") +
         s"  def ${name(f.name)}($ps): ${tpe(f.result)}\n"
     val head = s"  def ${name(f.name)}($ps): ${tpe(f.result)} ="
     f.body match {
@@ -123,6 +125,7 @@ object ScalaBackend {
       case Body.Cases(x, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(2)}case ${pattern(p)} =>\n${ind(3)}${term(b, 3)}\n" }.mkString
         s"$head ${name(x)} match {\n$cs  }\n"
+      case Body.Abstract => throw SpecError(s"${f.name} is declared, not defined")
     }
   }
 

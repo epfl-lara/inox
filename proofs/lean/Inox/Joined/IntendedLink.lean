@@ -3819,16 +3819,16 @@ private theorem same_int_eq {v : Inox.Semantics.Value} {m : ℤ}
       refine ⟨?_, ?_⟩
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, u = .IntV m → w = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .IntV m → u = .IntV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
     | symm _ ih => exact ⟨ih.2, ih.1⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
@@ -5001,6 +5001,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
               rw [hLrefs]
               refine sm_has_type hO hTW hTQm hwr'' hDH (E := (L.sig R).eqSorts) ?_
                 (fun h => hP ▸ Inox.Lowered.vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
+                (fun h => Inox.Lowered.vh_no_closure hC.eqKinds h)
                 (fun s hs => (elemData_spec hs).2.1) hT ho ht
               intro s hs x hx htx
               exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL

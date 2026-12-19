@@ -1409,7 +1409,7 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
       M ⟨hI, hSV⟩ hsat
   · exact Inox.Rules.holds_lamEqExtCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
   · exact Inox.Rules.holds_lamEqIntCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
-  · exact Inox.Rules.holds_lamNeIntB hty hnd hbase hE halls h hsub M hI hsat
+  · exact Inox.Rules.holds_lamNeIntB hty hnd hbase hE halls hSiteTys h hsub M hI hsat
 
 theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping)

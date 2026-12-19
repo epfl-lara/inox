@@ -28,6 +28,7 @@ theorem Oracle.intended_answer :
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
 theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
+  admits _ _ := by simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]
@@ -66,18 +67,22 @@ theorem Oracle.intended_respects_assumption : ∀ P env p env2 q,
 /-- The oracle of the semantics answers alike on equivalent values. -/
 theorem Oracle.intended_respects : Oracle.intended.Respects :=
   ⟨Oracle.base_respects.value_eq, Oracle.base_respects.set_contains, Oracle.base_respects.subset,
-    Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.intended_respects_assumption⟩
+    Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.base_respects.resolve,
+    Oracle.base_respects.resolve_all, Oracle.intended_respects_assumption,
+    fun _ _ _ _ => by simp [respects_admits, Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]⟩
 
 /-- An oracle has the three properties that the theorems take of theirs. -/
 theorem Oracle.exists_sound_respects :
     ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
   ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
 
-/-- A sound oracle gives each well-founded question the answer of the oracle of the semantics. -/
-theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound) {q : Question} (hq : O.WF q) :
+/-- A sound oracle that admits the closures that the oracle of the semantics admits gives each
+well-founded question the answer of the oracle of the semantics. -/
+theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound)
+    (ha : O.admits = Oracle.base.admits) {q : Question} (hq : O.WF q) :
     O.answer q = Oracle.intended.answer q := by
   have e : O.rhsWith = Oracle.intended.rhsWith := by
-    rw [hO.toSoundRest.eq_base, Oracle.intended, Oracle.rhsWith_withAnswers,
+    rw [hO.toSoundRest.eq_base ha, Oracle.intended, Oracle.rhsWith_withAnswers,
       Oracle.rhsWith_withAnswers]
   exact hO.unique Oracle.intended_sound e.symm hq
 

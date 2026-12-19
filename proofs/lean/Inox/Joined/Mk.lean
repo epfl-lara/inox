@@ -4,7 +4,7 @@ import Inox.Joined.Codes
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
+variable [Inox.Bridge.FunTyping] {ta tb : List TypeBinding}
 
 open Inox.Semantics Inox.Bridge
 open Inox.Lowered (mkClo)
@@ -54,7 +54,7 @@ theorem pairs_if_some {c : Bool} {xs : List IdPair} (h : pairs_if c = some xs) :
   · cases h
 
 theorem litOf_pair {rho : List IdPair} {a a' : Expr} {xs : List IdPair}
-    (h : pair_expr rho a a' = some xs) : litOf a = litOf a' := by
+    (h : pair_expr ta tb rho a a' = some xs) : litOf a = litOf a' := by
   cases ha : litOf a with
   | some j =>
     obtain rfl : a = .IntegerLiteral j := by cases a <;> simp [litOf] at ha ⊢; exact ha
@@ -75,7 +75,7 @@ theorem fi_of_bodyLit {b : Expr} {j : Id × Option Int} (h : bodyLit b = some j)
   cases b <;> simp [bodyLit] at h ⊢
 
 theorem fi_pair_left {rho : List IdPair} {f : Id} {tps : List Ty} {args : List Expr} {c : Expr}
-    {xs : List IdPair} (h : pair_expr rho (.FunctionInvocation f tps args) c = some xs) :
+    {xs : List IdPair} (h : pair_expr ta tb rho (.FunctionInvocation f tps args) c = some xs) :
     ∃ f' tps' args', c = .FunctionInvocation f' tps' args' := by
   unfold pair_expr at h
   split at h
@@ -83,14 +83,14 @@ theorem fi_pair_left {rho : List IdPair} {f : Id} {tps : List Ty} {args : List E
   · cases h
 
 theorem fi_pair_right {rho : List IdPair} {f : Id} {tps : List Ty} {args : List Expr} {b : Expr}
-    {xs : List IdPair} (h : pair_expr rho b (.FunctionInvocation f tps args) = some xs) :
+    {xs : List IdPair} (h : pair_expr ta tb rho b (.FunctionInvocation f tps args) = some xs) :
     ∃ f' tps' args', b = .FunctionInvocation f' tps' args' := by
   cases b <;> simp only [pair_expr, reduceCtorEq] at h
   exact ⟨_, _, _, rfl⟩
 
 theorem bodyLit_fi {rho : List IdPair} {f f' : Id} {tps tps' : List Ty} {args args' : List Expr}
     {xs : List IdPair}
-    (h : pair_expr rho (.FunctionInvocation f tps args) (.FunctionInvocation f' tps' args') = some xs) :
+    (h : pair_expr ta tb rho (.FunctionInvocation f tps args) (.FunctionInvocation f' tps' args') = some xs) :
     bodyLit (.FunctionInvocation f tps args) = bodyLit (.FunctionInvocation f' tps' args') := by
   rw [pair_expr] at h
   obtain ⟨⟨_, h1⟩, _, h2⟩ := join_some h
@@ -110,7 +110,7 @@ theorem bodyLit_fi {rho : List IdPair} {f f' : Id} {tps tps' : List Ty} {args ar
 
 /-- Matching bodies pass the same literal first. -/
 theorem bodyLit_pair {rho : List IdPair} {b c : Expr} {xs : List IdPair}
-    (h : pair_expr rho b c = some xs) : bodyLit b = bodyLit c := by
+    (h : pair_expr ta tb rho b c = some xs) : bodyLit b = bodyLit c := by
   cases hb : bodyLit b with
   | some j =>
     obtain ⟨f, tps, args, rfl⟩ := fi_of_bodyLit hb
@@ -129,8 +129,8 @@ theorem bodyLit_pair {rho : List IdPair} {b c : Expr} {xs : List IdPair}
 theorem cloLit_ev {v w : Value} (h : EV v w) : cloLit v = cloLit w := by
   refine eqv_elim (motive := fun v w => cloLit v = cloLit w) v w h (fun _ _ => rfl)
     (fun _ _ _ => rfl) ?_ (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl)
-    (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ => rfl)
-  intro ps b tys vars qs c vars2 pairs hj _
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ => rfl)
+  intro ps b tys vars qs c tys2 vars2 pairs hj _
   exact bodyLit_pair (join_some hj).2.choose_spec
 
 /-- Values of one class have the same literal. -/

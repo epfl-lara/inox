@@ -22,11 +22,10 @@ open Inox.Semantics
 open Inox.Simplified (OfTy)
 
 /-- Typings at an erased type are equivalent questions in all environments of the same types. -/
-theorem sq_has_type_erase {P : Program} {T : Ty} {tys : List TypeBinding} {E E' : List Binding}
-    {v : Value} :
-    QEquiv.SQ (.has_type P (.Env tys E) v (erase T)) (.has_type P (.Env tys E') v (erase T)) := by
+theorem sq_has_type_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Value} :
+    QEquiv.SQ (.has_type P (.Env [] E) v (erase T)) (.has_type P (.Env [] E') v (erase T)) := by
   refine .inr (.step (.has_type (Equivalent.eqv_refl v)
-    ⟨tys, E, E', [], rfl, rfl, [], Inox.QEquiv.closed_erase T [], ?_⟩))
+    ⟨[], [], E, E', [], rfl, rfl, [], Inox.QEquiv.closedN_erase T [], ?_⟩))
   intro x y qs h hm
   simp only [pair_var, Option.some.injEq] at h
   subst h
@@ -34,10 +33,10 @@ theorem sq_has_type_erase {P : Program} {T : Ty} {tys : List TypeBinding} {E E' 
 
 /-- A value of an erased type in an environment is of it in any environment of the same types. -/
 theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
-    {T : Ty} {tys : List TypeBinding} {E E' : List Binding} {v : Value}
-    (h : O.has_type P (.Env tys E) v (erase T) = true) :
-    O.has_type P (.Env tys E') v (erase T) = true := by
-  have := hT.respecting _ _ (sq_has_type_erase (P := P) (T := T) (tys := tys) (E := E) (E' := E')
+    {T : Ty} {E E' : List Binding} {v : Value}
+    (h : O.has_type P (.Env [] E) v (erase T) = true) :
+    O.has_type P (.Env [] E') v (erase T) = true := by
+  have := hT.respecting _ _ (sq_has_type_erase (P := P) (T := T) (E := E) (E' := E')
     (v := v))
   simp only [Oracle.answer] at this
   rw [← this]; exact h
@@ -63,15 +62,17 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Oracle.rhsWith, decide_eq_true_eq] at hr ⊢
       intro vs fuel r
       have := hr vs fuel r
+      simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
+        Inox.Bridge.resolve_empty hO] at this ⊢
       rw [erase_all_erase_all, erase_erase]
       by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
       · simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this ⊢
         exact ⟨this.1, this.2.1, this.2.1⟩
       · simp [ha]
-    have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType As W)))
+    have hadm' : admitted O R.program (O.resolve [] (erase (.FunctionType As W)))
         (.ClosureV ps b e) = true := by
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-      rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]
+      rw [Inox.Bridge.resolve_empty hO, admitted_erase (erase_erase _)]
       exact hadm
     simp only [erase] at hadm' ⊢
     exact hTW.up_has_type hO fun qa hqa => by
@@ -133,16 +134,18 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
       · obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) vs (by
           rw [apply_with_length ha, hl, Inox.Simplified.param_ids_length])
         have := hr vs fuel r bs
+        simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
+          Inox.Bridge.resolve_params_empty hO, Inox.Bridge.resolve_empty hO] at this ⊢
         rw [erase_params_types, erase_all_erase_all, erase_erase]
         rw [erase_params_types] at this
         simp only [ha, hbs, and_self, decide_true, Bool.and_true, Bool.not_true,
           Bool.false_or, Bool.and_eq_true] at this ⊢
         exact ⟨this.1, this.2.1⟩
       · simp [ha]
-    have hadm' : admissible O R.program (O.resolve [] (erase (.PiType qs W)))
+    have hadm' : admitted O R.program (O.resolve [] (erase (.PiType qs W)))
         (.ClosureV ps b e) = true := by
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-      rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]
+      rw [Inox.Bridge.resolve_empty hO, admitted_erase (erase_erase _)]
       exact hadm
     simp only [erase] at hadm' ⊢
     exact hTW.up_has_type hO fun qa hqa => by

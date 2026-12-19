@@ -189,7 +189,7 @@ theorem ev_clo_agree {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars1 vars2 : List Binding}
     (hag : ∀ z, occurs_free z (.Lambda ps b) = true → lookup_var vars1 z = lookup_var vars2 z) :
     Inox.Equivalent.EV (.ClosureV ps b (.Env tys vars1)) (.ClosureV ps b (.Env tys vars2)) := by
-  obtain ⟨xs, hx, hd⟩ := Inox.Equivalent.refl_expr Inox.Equivalent.Diag.nil (.Lambda ps b)
+  obtain ⟨xs, hx, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil (Expr.Lambda ps b)
   refine Inox.Equivalent.ev_closure (pairs := xs) (by have h := hx; unfold pair_expr at h; exact h) ?_
   rw [Inox.Equivalent.captures_iff]
   intro x y hm
