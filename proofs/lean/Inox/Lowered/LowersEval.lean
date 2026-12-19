@@ -4967,13 +4967,17 @@ parameters (`inlineCtx`). -/
 theorem inline_env
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr}
+    (hO : O.Sound) (hNT : NoTP S Ps) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
     {ps tparams : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
-    (ht : S.inlT f = some tparams) (hp : Inox.FMono.propForm body = true)
+    (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env)
     {fuel : Int} (hr : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
     ∃ bs m, EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
         (.Env (bind_types tparams tps (env_types env)) bs) env' CT ∧
+      (TyOk O (tparams.zip θ) (.Env (bind_types tparams tps (env_types env)) bs) ∧
+        LamTy S (.Env (bind_types tparams tps (env_types env)) bs)) ∧
       ftruth noGraph O Ps m (.Env (bind_types tparams tps (env_types env)) bs) body = .Ok true := by
   obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
   have htp' : tparams = tparams' := htp tparams ht
@@ -4990,7 +4994,8 @@ theorem inline_env
       cases hbody
       simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
-      exact ⟨bs, _, envOk_inline hΓ hvs hbs, hr⟩
+      exact ⟨bs, _, envOk_inline hΓ hvs hbs,
+        ⟨tyOk_bind hO (tysAt_resolve hO hTy hθ), lamTy_bind hNT hFS _ _ _⟩, hr⟩
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
     | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr

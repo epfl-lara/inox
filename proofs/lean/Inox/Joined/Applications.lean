@@ -10864,62 +10864,63 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
         have hIn : ∀ f tps es ps qs b tparams fuel, (L.sig R).inl f = some (ps, .Forall qs b) →
-            (L.sig R).inlT f = some tparams → ((L.sig R).at (tparams.zip tps)).tenv = [] →
-            ftruth noGraph O R.program fuel (Env.Env [] bs) (.FunctionInvocation f tps es) =
-              .Ok true →
+            (L.sig R).inlT f = some tparams → TysAt (L.sig R).tenv tps tps →
+            ftruth noGraph O R.program fuel (Env.Env [] bs) (.FunctionInvocation f tps es) = .Ok true →
             ∃ E m, ftruth noGraph O R.program m E (.Forall qs b) = .Ok true ∧
               Inox.Lowered.TruthSound ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
                 R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') ∧
-              Inox.Lowered.DataTruthSound ((L.sig R).at (tparams.zip tps)) (lowM R r L)
-                (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0)
-                (Env.Env [] bs') ∧
-              Inox.Lowered.RefTruthSound (lowerForallR ((L.sig R).at (tparams.zip tps)) L.lamCode 1000)
-                (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0)
-                (Env.Env [] bs') ∧
+              (((L.sig R).at (tparams.zip tps)).tenv = [] →
+                Inox.Lowered.DataTruthSound ((L.sig R).at (tparams.zip tps)) (lowM R r L)
+                  (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') ∧
+                Inox.Lowered.RefTruthSound (lowerForallR ((L.sig R).at (tparams.zip tps)) L.lamCode 1000)
+                  (inlineCtx (L.ctx R) ps es) O R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs')) ∧
               Inox.Lowered.LowSound ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
                 R.program E (appGraph cd O R L (codesT cd) (dataOf r)) (linkProgram R r L0) (Env.Env [] bs') ∧
               (∀ e, boolExpr R.funs e = true → ∀ fuel,
                 ftruth noGraph O R.program fuel E e = .Ok true →
                 feval noGraph O R.program fuel E e = .Ok (.BoolV true)) := by
-          intro f tps es ps qs b tparams fuel hf ht hte he
-          obtain ⟨bs2, m, hE2, hb⟩ := Inox.Lowered.inline_env hInl hf ht
-            (by simp [Inox.FMono.propForm]) hEnv he
-          have hz : tparams.zip tps = [] := hte
-          have hbt : bind_types tparams tps (env_types (Env.Env [] bs)) = [] := by
-            cases tparams with
-            | nil => simp [bind_types]
-            | cons _ _ => cases tps with
+          intro f tps es ps qs b tparams fuel hf ht hθ he
+          obtain ⟨bs2, m, hE2, hTy2, hb⟩ := Inox.Lowered.inline_env hInl hO hNT hf ht hθ
+            (by simp [Inox.FMono.propForm]) hEnv (tyOk_nil _ _) he
+          refine ⟨_, m, hb, ?_, ?_, ?_, ?_⟩
+          · exact Inox.Lowered.truthSound_at hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
+              hInl hRef hMerge hBase hNT (fun _ _ => rfl) hE2 hTy2
+          · intro hz
+            have hz' : tparams.zip tps = [] := hz
+            have hbt : bind_types tparams tps (env_types (Env.Env [] bs)) = [] := by
+              cases tparams with
               | nil => simp [bind_types]
-              | cons _ _ => simp at hz
-          rw [hbt] at hE2 hb
-          rw [hz, Inox.Lowered.LSig.at_self _ rfl]
-          refine ⟨_, m, hb, ?_, ?_, ?_, ?_, ?_⟩
-          · exact Inox.Lowered.truthSound_of_truth hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef
-              hMerge hBase hNT (fun _ _ => rfl) hE2 ⟨tyOk_nil _ _, .inl rfl⟩
-          · exact dataTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
-              (fun _ _ => rfl) rfl (upOk_sub hUp (M' := lowM R r L) fun m hm => by
-                unfold lowM at hm
-                rw [← hLp0] at hm
-                exact (List.mem_filter.mp hm).1)
-              (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check (by
-                simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
-                (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
-              rfl hE2
-          · exact refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
-              (fun _ _ => rfl) rfl hE2
-          · intro e e' h fuel b hv
-            obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl
-              hRef hMerge hBase hNT (fun _ _ => rfl) rfl fuel.toNat h _ _ _ hE2 (.inl rfl) fuel
-              (Int.self_le_toNat fuel) _ hv
-            rw [show v' = .BoolV b from vr_bool hvk] at hev
+              | cons _ _ => cases tps with
+                | nil => simp [bind_types]
+                | cons _ _ => simp at hz'
+            rw [hbt] at hE2 ⊢
+            rw [hz', Inox.Lowered.LSig.at_self _ rfl]
+            refine ⟨?_, ?_⟩
+            · have hUp' := (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+                  unfold lowM at hm
+                  rw [← hLp0] at hm
+                  exact (List.mem_filter.mp hm).1)
+              have hQd : ∀ s Ts s', (s, Ts, s') ∈ lowM R r L → ∀ E v,
+                  O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])) := (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check (by
+                  simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
+                  (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+              exact dataTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
+                hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hUp' hQd rfl hE2
+            · exact refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
+                hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hE2
+          · intro e e' h fuel b0 hv
+            obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval hO hTW hF hC hGf hApp hUn
+              hUnT hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) fuel.toNat h _ _ _ hE2 hTy2
+              fuel (Int.self_le_toNat fuel) _ hv
+            rw [show v' = .BoolV b0 from Inox.Lowered.vr_bool hvk] at hev
             exact ⟨max fuel B', hev⟩
           · exact fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
               boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
         obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS
-          (Inox.Lowered.splitRf_sound hO hCS hDS
+          (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS)
             (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
               (fun _ _ => rfl) rfl hEnv) hLow hTW hbl)
-          (Inox.Lowered.callRc_sound hO hTW hCS hIn)
+          (Inox.Lowered.callRc_sound hO hTW hIn)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
