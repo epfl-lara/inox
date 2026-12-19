@@ -123,12 +123,12 @@ def RefTruthSound (rf : (Id → Option (Expr × LK)) → List Param → Expr →
 /-- What the truth of the calls that the link lowers (`rc`) takes: where a call of a function
 whose body is a quantifier holds, what `rc` lowers the quantifier to, at the instance of the type
 arguments of the call and in the environment of its arguments, holds, with enough fuel. -/
-def CallRefSound (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+def CallRefSound (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : Program) (env : Env) (G : Graph)
     (P : Program) (env' : Env) : Prop :=
-  ∀ f tps es ps qs b tparams q, S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams →
+  ∀ f tps es ps qs b tparams xs q, S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams →
     TysAt S.tenv tps tps →
-    rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b = some q →
+    rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b xs = some q →
     ∀ fuel, ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true
 
@@ -320,7 +320,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
   {wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK)} {X : List Expr}
   {M : List (Id × List Ty × Id)}
   {rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
-  {rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr}
+  {rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr}
 
 /-- The lowering of a quantifier is related to it. -/
 theorem lowerForall_lowers {n : Nat} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr}
@@ -449,7 +449,7 @@ theorem lowerPropPos_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
         · exact assumeQ_true (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)
-        · exact assumeQ_true (hRC f tps es ps qs b tparams q hf ht (tysAt_of hc.1) hq fuel he)
+        · exact assumeQ_true (hRC f tps es ps qs b tparams xs q hf ht (tysAt_of hc.1) hq fuel he)
       · cases h
     · exact lowerBool_true hL hbl h he
   | PropAnd es =>
@@ -563,7 +563,7 @@ theorem lowerHolds_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
         · exact assumeQ_true (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)
-        · exact assumeQ_true (hRC f tps es ps qs b tparams q hf ht (tysAt_of hc.1) hq fuel he)
+        · exact assumeQ_true (hRC f tps es ps qs b tparams xs q hf ht (tysAt_of hc.1) hq fuel he)
       · cases h
     · exact lowerBool_true hL hbl h he
   · next qs b =>
@@ -791,7 +791,7 @@ theorem lowerHoldsEx_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
         · exact assumeQ_true (hCS.2 f tps es ps (.Forall qs b) (.Forall qs b) q tparams hf ht
             (tysAt_of hc.1) (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
             (fun fuel _ h => ⟨fuel, h⟩) (lowerForall_lowers hq) fuel he)
-        · exact assumeQ_true (hRC f tps es ps qs b tparams q hf ht (tysAt_of hc.1) hq fuel he)
+        · exact assumeQ_true (hRC f tps es ps qs b tparams xs q hf ht (tysAt_of hc.1) hq fuel he)
       · cases h
     · exact lowerBool_true hL hbl h he
   | PropNot a =>

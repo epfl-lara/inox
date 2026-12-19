@@ -128,12 +128,26 @@ conjuncts of `b`, as `splitRf` lowers the quantifiers, at the instance `S` and i
 `Γ` of the call (`callConj`). -/
 def splitCall (lc : List Param → Expr → Option Id) (n : Nat) (hint : Expr → Option Expr)
     (mt : Expr → Expr → Bool) (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr)
-    (ps : List Param) (b : Expr) : Option Expr :=
+    (ps : List Param) (b : Expr) (_ : List Id) : Option Expr :=
   match hint e, b with
   | some (.And qs), .And _ =>
     if 2 ≤ qs.length then
       (splitConjs (callConj S lc n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else none
   | _, _ => none
+
+/-- The calls `e` of functions whose body is a quantifier `∀ ps. b`, at the instance `S` and in the
+environment `Γ` of the call: where no type parameter is in scope, as `lowerHolds` lowers a
+quantifier, over datatypes (`lowerForallD`), or as `splitRf` does with the quantifiers that `rfm S`
+lowers and those that the query splits; otherwise as `splitCall` does. -/
+def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
+    (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) (ps : List Param) (b : Expr)
+    (xs : List Id) : Option Expr :=
+  if S.tenv.isEmpty then
+    (lowerForallD S lc M n Γ ps b xs).or
+      (splitRf S lc M (rfm S) bl n (fun _ => hint e) mt Γ ps b xs)
+  else splitCall lc n hint mt S Γ e ps b xs
 
 end Inox.Lowered

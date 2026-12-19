@@ -4960,6 +4960,42 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
   · simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr
 
+/-- Where a call of a function of the input whose body is a proposition holds, the body holds in
+the environment of the call, which binds its parameters to the values of the arguments and its
+type parameters to the type arguments, and where the lowering of the arguments are those of the
+parameters (`inlineCtx`). -/
+theorem inline_env
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr}
+    {ps tparams : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
+    (ht : S.inlT f = some tparams) (hp : Inox.FMono.propForm body = true)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    {fuel : Int} (hr : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
+    ∃ bs m, EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
+        (.Env (bind_types tparams tps (env_types env)) bs) env' CT ∧
+      ftruth noGraph O Ps m (.Env (bind_types tparams tps (env_types env)) bs) body = .Ok true := by
+  obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
+  have htp' : tparams = tparams' := htp tparams ht
+  subst htp'
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hr
+  simp only [fevalA] at hr
+  split at hr
+  · next vs hvs =>
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
+    | Ok v =>
+      rw [hc] at hr
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
+      rw [Inox.FMono.feval_propForm hp] at hbody
+      cases hbody
+      simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
+      exact ⟨bs, _, envOk_inline hΓ hvs hbs, hr⟩
+    | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+    | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+
 end Evaluation
 
 end Inox.Lowered

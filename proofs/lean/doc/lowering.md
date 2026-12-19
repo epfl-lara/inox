@@ -291,6 +291,15 @@ is lowered over integers and Booleans at the instance and in the environment of 
 the body implies in every environment (`inline_truth_imp`), as the guarded conjuncts are
 (`splitCall_sound`).
 
+Where the function has no type parameters, the link lowers the call as it lowers a quantifier
+(`callRc`): over datatypes (`lowerForallD`), over refinements, or split with `splitRf`, parameterless
+conjuncts included, all at the inline context `inlineCtx Γ ps es`. `inline_env` gives, where the
+call holds, the environment of the call, where its body holds and whose lowering context is
+`EnvOk`; the link derives there the soundness that these lowerings take (`TruthSound`,
+`DataTruthSound`, `RefTruthSound`, `LowSound`), as it does at the top (`callRc_sound`'s `hIn`).
+Functions with type parameters stay with `splitCall`, since `DataTruthSound` and the soundness of
+the refinements are proved where no type parameter is in scope.
+
 A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
 is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its
 parameters (`lowerFails`, with `wctx` naming the query's variables). What it takes is

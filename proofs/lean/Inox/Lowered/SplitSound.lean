@@ -276,7 +276,7 @@ theorem splitCall_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n :
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} (hCS : TruthSound S Γ O Ps env G P env') :
     CallRefSound (splitCall lc n hint mt) S Γ O Ps env G P env' := by
-  intro f tps es ps qs b tparams q hf ht hθ h fuel he
+  intro f tps es ps qs b tparams _ q hf ht hθ h fuel he
   unfold splitCall at h
   split at h
   · next qs' es' _ =>
@@ -313,6 +313,46 @@ theorem splitCall_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n :
       exact ⟨m, fun f hf => Inox.FMono.ftruth_of_bool (by rw [fevalA]; exact feval_and_true (hm f hf))⟩
     · cases h
   · cases h
+
+/-- `CallRefSound` of `callRc`, given that, where such a call holds and no type parameter is in
+scope, its body holds in an environment where the lowerings of the body are sound (`hIn`), as in
+the environment of the call (`inline_env`). -/
+theorem callRc_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
+    {mt : Expr → Expr → Bool} {bl : Expr → Bool}
+    {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
+    (hCS : TruthSound S Γ O Ps env G P env')
+    (hIn : ∀ f tps es ps qs b tparams fuel, S.inl f = some (ps, .Forall qs b) →
+      S.inlT f = some tparams → (S.at (tparams.zip tps)).tenv = [] →
+      ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
+      ∃ E m, ftruth noGraph O Ps m E (.Forall qs b) = .Ok true ∧
+        TruthSound (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env' ∧
+        DataTruthSound (S.at (tparams.zip tps)) M (inlineCtx Γ ps es) O Ps E G P env' ∧
+        RefTruthSound (rfm (S.at (tparams.zip tps))) (inlineCtx Γ ps es) O Ps E G P env' ∧
+        LowSound (S.at (tparams.zip tps)) (inlineCtx Γ ps es) O Ps E G P env' ∧
+        (∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel E e = .Ok true →
+          feval noGraph O Ps fuel E e = .Ok (.BoolV true))) :
+    CallRefSound (callRc lc M rfm bl n hint mt) S Γ O Ps env G P env' := by
+  intro f tps es ps qs b tparams xs q hf ht hθ h fuel he
+  unfold callRc at h
+  split at h
+  · next hte =>
+    obtain ⟨E, m, hb, hCS', hDS', hRS', hL', hbl'⟩ :=
+      hIn f tps es ps qs b tparams fuel hf ht (List.isEmpty_iff.mp hte) he
+    rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · unfold lowerForallD at h
+      split at h
+      · next hnr =>
+        simp only [Bool.and_eq_true, List.isEmpty_iff] at hnr
+        split at h
+        · next ps' ks hdp =>
+          obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
+          exact hDS' qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+            (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
+        · cases h
+      · cases h
+    · exact splitRf_sound hO hCS' hDS' hRS' hL' hTW hbl' qs b xs q h m hb
+  · exact splitCall_sound hO hTW hCS f tps es ps qs b tparams xs q hf ht hθ h fuel he
 
 end
 

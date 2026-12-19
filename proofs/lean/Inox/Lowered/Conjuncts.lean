@@ -115,7 +115,7 @@ with flattened nested `.PropAnd`, `.Assume`/`.PropAssume` assumptions, and Boole
 negated quantifier witnesses (`lowerFails`). -/
 def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
@@ -128,7 +128,7 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
         let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b)
+          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -147,7 +147,7 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
 enclosing `.And` argument list. -/
 def lowerPropPosList (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (n : Nat)
     (Γ : Id → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
@@ -168,7 +168,7 @@ Booleans at the instance of its type arguments, its body at the witnesses of its
 positive lowering (`lowerPropPos`); for a Boolean (`bl`), its lowering. -/
 def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
@@ -181,7 +181,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
         let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b)
+          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -203,7 +203,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
 operands into the enclosing `.And` argument list while preserving 1-level operands verbatim. -/
 def lowerPropHoldsList (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
@@ -217,7 +217,7 @@ propositions is the conjunction of what it has for each (`lowerHolds`), flatteni
 `.PropAnd` operands into `.And`. -/
 def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
   | .PropAnd es => (lowerPropHoldsList S lc M rf rc bn bl wx n Γ es).map .And
@@ -228,7 +228,7 @@ typings `guards`: the first constraint (`lowerProp`) under the assumptions of th
 the other constraints. -/
 def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id))
     (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
@@ -243,7 +243,7 @@ mutual
 arbitrarily nested `.PropAnd`, `.Assume`, and `.PropAssume` expressions. -/
 def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
@@ -256,7 +256,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
         let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b)
+          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -283,7 +283,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
 /-- Lowers the operands of `.PropAnd` under `lowerHoldsEx`, flattening nested `.PropAnd` lists. -/
 def lowerPropExList (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
@@ -300,7 +300,7 @@ abbrev lowerPropEx := lowerHoldsEx
 /-- Full conjunct lowering using `lowerPropEx` for the first constraint. -/
 def lowerCEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr)
+    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id))
     (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
