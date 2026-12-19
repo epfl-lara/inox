@@ -445,6 +445,16 @@ theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P
   have := eval_call_np hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp _ (np_cons hv t' vs') w hw
   cases w <;> simp_all [value_holds]
 
+/-- The predicates on one variable that call only the functions of `F`. -/
+def Pred (F : Calls) (x : Id) (p : Expr) : Prop := CallExpr F [x] p
+
+theorem pred_wf {F : Calls} {Q : Program} (hQ : Defines F Q) : PredWF O (Pred F) Q :=
+  fun _ _ hp _ hv t vs => holds_call_wf hQ hp hv t vs
+
+theorem pred_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) :
+    PredSame O (Pred F) Ps P :=
+  fun _ _ hp _ hv t t' vs vs' => holds_same hO hF hp hv t t' vs vs'
+
 mutual
 /-- Whether `e'` is `e` and `e` is of `CallExpr F X`. -/
 def callCheck (F : Calls) (X : List Id) : Expr → Expr → Bool

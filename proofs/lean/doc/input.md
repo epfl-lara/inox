@@ -133,12 +133,16 @@ encoded program.
   these or refinements of these by predicates on integers, which both programs
   define as the input does. [`Typing.lean`](../Inox/Typing.lean) proves that
   their values are typed alike in both.
-- Quantifiers over refinements of these types by predicates that call
-  functions of the program, such as `{ x: BigInt | pre(x) }`, where the bodies
-  of these functions are the same in both programs and call only such
-  functions (`Sig.calls`). [`CallPred.lean`](../Inox/CallPred.lean) proves
-  that such a predicate evaluates alike in both programs, asking no question,
-  so that the values of these types are typed alike in both.
+- Refinements whose predicates call functions of the program, such as
+  `{ x: BigInt | pre(x) }`, at the top of the type of a parameter as in the
+  arguments of its sorts (`List[{ x: BigInt | pre(x) }]`), in the values of its
+  maps and in the fields of the sorts, where the bodies of these functions are
+  the same in both programs and call only such functions (`Sig.calls`).
+  [`CallPred.lean`](../Inox/CallPred.lean) proves that such a predicate
+  evaluates alike in both programs, asking no question (`pred_wf`,
+  `pred_same`), and `Typing.lean` proves that the values of the types whose
+  refinements have predicates of a class with these two properties are typed
+  alike in both (`PureTy`, `PredWF`, `PredSame`).
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose

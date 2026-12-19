@@ -287,23 +287,23 @@ inductive FlatTy : Ty → Prop where
 /-- The types of integers, booleans, the type parameters `B`, sorts of `D` with arguments of
 these that satisfy `ok`, maps from integers to integers or booleans, and refinements of these
 by predicates on integers and booleans. -/
-inductive PureTy (D : Sorts) (ok : Ty → Prop) : List Id → Ty → Prop where
-  | int (B : List Id) : PureTy D ok B .IntegerType
-  | bool (B : List Id) : PureTy D ok B .BooleanType
-  | tparam {B : List Id} {a : Id} (h : a ∈ B) : PureTy D ok B (.TypeParameter a)
+inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : List Id → Ty → Prop where
+  | int (B : List Id) : PureTy D ok R B .IntegerType
+  | bool (B : List Id) : PureTy D ok R B .BooleanType
+  | tparam {B : List Id} {a : Id} (h : a ∈ B) : PureTy D ok R B (.TypeParameter a)
   | adt {B : List Id} {s : Id} {args : List Ty} {tps : List Id}
       {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
-      (hl : args.length = tps.length) (ha : ∀ t ∈ args, PureTy D ok B t)
-      (hok : ∀ t ∈ args, ok t) : PureTy D ok B (.ADTType s args)
-  | refine {B : List Id} {x : Id} {t : Ty} {p : Expr} (ht : PureTy D ok B t)
-      (hp : PureExpr x p) : PureTy D ok B (.RefinementType x t p)
-  | map {B : List Id} {t : Ty} (ht : PureTy D ok B t) (hf : FlatTy t) :
-      PureTy D ok B (.MapType .IntegerType t)
+      (hl : args.length = tps.length) (ha : ∀ t ∈ args, PureTy D ok R B t)
+      (hok : ∀ t ∈ args, ok t) : PureTy D ok R B (.ADTType s args)
+  | refine {B : List Id} {x : Id} {t : Ty} {p : Expr} (ht : PureTy D ok R B t)
+      (hp : R x p) : PureTy D ok R B (.RefinementType x t p)
+  | map {B : List Id} {t : Ty} (ht : PureTy D ok R B t) (hf : FlatTy t) :
+      PureTy D ok R B (.MapType .IntegerType t)
 
 /-- The fields of the sorts are of these types, of their type parameters. -/
-def SortsWF (D : Sorts) (ok : Ty → Prop) : Prop :=
+def SortsWF (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Prop :=
   ∀ s tps ctors, D s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors → ∀ p ∈ ps,
-    PureTy D ok tps (paramTy p)
+    PureTy D ok R tps (paramTy p)
 
 /-- The program defines the sorts as `D` does, without invariants nor equalities. -/
 def SortsIn (D : Sorts) : Program → Prop
@@ -314,12 +314,12 @@ def SortsIn (D : Sorts) : Program → Prop
 
 /-- The type parameters `B` are bound alike in `tenv` and `tenv'`, to types of `PureTy`, up to
 `n` bindings deep. -/
-def Cond (D : Sorts) (ok : Ty → Prop) : Nat → List Id → List TypeBinding → List TypeBinding →
+def Cond (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Nat → List Id → List TypeBinding → List TypeBinding →
     Prop
   | 0, B, _, _ => B = []
   | n + 1, B, tenv, tenv' => ∀ a ∈ B, ∃ y u uenv uenv' B', lookup_type tenv a =
       some (.TypeBinding y u uenv) ∧ lookup_type tenv' a = some (.TypeBinding y u uenv') ∧
-      PureTy D ok B' u ∧ ok u ∧ Cond D ok n B' uenv uenv'
+      PureTy D ok R B' u ∧ ok u ∧ Cond D ok R n B' uenv uenv'
 
 theorem lookup_bind : ∀ (tps : List Id) (args : List Ty) (a : Id),
     a ∈ tps → args.length = tps.length →
@@ -335,18 +335,18 @@ theorem lookup_bind : ∀ (tps : List Id) (args : List Ty) (a : Id),
       obtain ⟨t', ht', e⟩ := lookup_bind tps args a h' (by simpa using hl)
       exact ⟨t', by simp [ht'], fun tenv' => by simp [bind_types, lookup_type, hab, e tenv']⟩
 
-theorem cond_bind {D : Sorts} {ok : Ty → Prop} {n : Nat} {B tps : List Id} {args : List Ty}
-    {tenv tenv' : List TypeBinding} (ha : ∀ t ∈ args, PureTy D ok B t) (hok : ∀ t ∈ args, ok t)
-    (hl : args.length = tps.length) (hC : Cond D ok n B tenv tenv') :
-    Cond D ok (n + 1) tps (bind_types tps args tenv) (bind_types tps args tenv') := by
+theorem cond_bind {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {n : Nat} {B tps : List Id} {args : List Ty}
+    {tenv tenv' : List TypeBinding} (ha : ∀ t ∈ args, PureTy D ok R B t) (hok : ∀ t ∈ args, ok t)
+    (hl : args.length = tps.length) (hC : Cond D ok R n B tenv tenv') :
+    Cond D ok R (n + 1) tps (bind_types tps args tenv) (bind_types tps args tenv') := by
   intro a hab
   obtain ⟨t, ht, e⟩ := lookup_bind tps args a hab hl
   exact ⟨a, t, tenv, tenv', B, e tenv, e tenv', ha t ht, hok t ht, hC⟩
 
 /-- Types of `PureTy` resolve alike where their type parameters are bound alike. -/
-theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} :
-    ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}, PureTy D ok B T →
-      Cond D ok n B tenv tenv' → O.resolve tenv T = O.resolve tenv' T := by
+theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} :
+    ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}, PureTy D ok R B T →
+      Cond D ok R n B tenv tenv' → O.resolve tenv T = O.resolve tenv' T := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -510,17 +510,17 @@ theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
       exact ⟨_, rfl⟩
     · exact map_keys_int hO hwr hr w hw
 
-theorem Cond.symm {D : Sorts} {ok : Ty → Prop} : ∀ {n : Nat} {B : List Id}
-    {tenv tenv' : List TypeBinding}, Cond D ok n B tenv tenv' → Cond D ok n B tenv' tenv
+theorem Cond.symm {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} : ∀ {n : Nat} {B : List Id}
+    {tenv tenv' : List TypeBinding}, Cond D ok R n B tenv tenv' → Cond D ok R n B tenv' tenv
   | 0, _, _, _, h => h
   | _ + 1, _, _, _, h => fun a ha =>
     let ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC⟩ := h a ha
     ⟨y, u, uenv', uenv, B', h2, h1, hu, hok, Cond.symm hC⟩
 
 /-- A suspended proposition has no type of `PureTy`. -/
-theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr)
+theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program} (t : Expr)
     (e : Env) : ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}
-      (vars : List Binding), PureTy D ok B T → Cond D ok n B tenv tenv' →
+      (vars : List Binding), PureTy D ok R B T → Cond D ok R n B tenv tenv' →
         O.Det (.has_type Q (.Env tenv vars) (.PropV t e) T) false := by
   intro n
   induction n using Nat.strongRecOn with
@@ -542,9 +542,9 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr
     rfl
   | _ => intro _; exact Oracle.Det.step fun qa _ => rfl
 
-theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr)
+theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program} (t : Expr)
     (e : Env) (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}
-    (vars : List Binding) (hT : PureTy D ok B T) (hC : Cond D ok n B tenv tenv') :
+    (vars : List Binding) (hT : PureTy D ok R B T) (hC : Cond D ok R n B tenv tenv') :
     O.has_type Q (.Env tenv vars) (.PropV t e) T = false ∧
       O.has_type Q (.Env tenv' vars) (.PropV t e) T = false :=
   ⟨hO.det (has_type_prop_det t e n vars hT hC), hO.det (has_type_prop_det t e n vars hT hC.symm)⟩
@@ -569,12 +569,29 @@ theorem holds_pure_wf (_hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Ex
       · simp [he]
     simp only [Oracle.rhsWith, eval_with_pure hp, key]
 
+/-- The predicates of `R` on `x`, of values that are not suspended propositions, have a
+well-founded truth in `Q`. -/
+def PredWF (O : Oracle) (R : Id → Expr → Prop) (Q : Program) : Prop :=
+  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (t : List TypeBinding) (vs : List Binding),
+    O.WF (.holds Q (.Env t (.Binding x v :: vs)) p)
+
+/-- The predicates of `R` on `x`, of values that are not suspended propositions, hold alike in
+`Ps` and `P`, whatever the other variables. -/
+def PredSame (O : Oracle) (R : Id → Expr → Prop) (Ps P : Program) : Prop :=
+  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (t t' : List TypeBinding)
+    (vs vs' : List Binding),
+      O.holds Ps (.Env t (.Binding x v :: vs)) p = O.holds P (.Env t' (.Binding x v :: vs')) p
+
+/-- The predicates of `PureExpr` have a well-founded truth in any program. -/
+theorem pureExpr_wf (hO : O.Sound) (Q : Program) : PredWF O PureExpr Q :=
+  fun _ _ hp _ hv t vs => holds_pure_wf hO hp hv t vs
+
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
-theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok) :
+theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
-      {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok B T →
-        Cond D ok n B tenv tenv' → O.WF (.has_type Q (.Env tenv vars) v T) := by
+      {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok R B T →
+        Cond D ok R n B tenv tenv' → O.WF (.has_type Q (.Env tenv vars) v T) := by
   intro sz
   induction sz using Nat.strongRecOn with
   | _ sz ihs =>
@@ -605,7 +622,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
         simp only [Value.ADTV.sizeOf_spec] at hv
         omega
       have hfields : ∀ (fs : List Param) (vars0 : List Binding),
-          (∀ p ∈ fs, PureTy D ok tps (paramTy p)) →
+          (∀ p ∈ fs, PureTy D ok R tps (paramTy p)) →
           O.WF (.params_have_types Q (.Env (bind_types tps args tenv) vars0) vs fs) := by
         intro fs vars0 hfs
         clear hv ihn iha
@@ -635,7 +652,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
   | @refine x t p ht hp ih =>
     intro hC
     obtain ⟨β, d⟩ := ih vars hC
-    refine wf_refinement d fun hβ => holds_pure_wf hO hp (fun t' e' e => ?_) tenv vars
+    refine wf_refinement d fun hβ => hR _ _ hp _ (fun t' e' e => ?_) tenv vars
     subst e hβ
     cases Oracle.Det.functional _ _ _ d (has_type_prop_det t' e' n vars ht hC)
   | @map t ht hf ih =>
@@ -666,18 +683,18 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     all_goals wf_leaf
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
-theorem pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok) {n : Nat} {B : List Id} {T : Ty}
-    {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok B T)
-    (hC : Cond D ok n B tenv tenv') (v : Value) : O.WF (.has_type Q (.Env tenv vars) v T) :=
-  pure_wf_k hO hQ hW _ v (Nat.le_refl _) n vars hT hC
+theorem pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat} {B : List Id}
+    {T : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok R B T)
+    (hC : Cond D ok R n B tenv tenv') (v : Value) : O.WF (.has_type Q (.Env tenv vars) v T) :=
+  pure_wf_k hO hQ hW hR _ v (Nat.le_refl _) n vars hT hC
 
 /-- The typing of values of parameters of types of `PureTy` is well-founded. -/
-theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok) {n : Nat} {B : List Id}
-    {tenv tenv' : List TypeBinding} (hC : Cond D ok n B tenv tenv') :
+theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat} {B : List Id}
+    {tenv tenv' : List TypeBinding} (hC : Cond D ok R n B tenv tenv') :
     ∀ (vs : List Value) (fs : List Param) (vars : List Binding),
-      (∀ p ∈ fs, PureTy D ok B (paramTy p)) →
+      (∀ p ∈ fs, PureTy D ok R B (paramTy p)) →
         O.WF (.params_have_types Q (.Env tenv vars) vs fs) := by
   intro vs
   induction vs with
@@ -690,15 +707,15 @@ theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Progra
       cases p with
       | Param x t =>
       exact Oracle.WF.params_cons
-        (pure_wf hO hQ hW vars (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC w)
+        (pure_wf hO hQ hW hR vars (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC w)
         (ih fs (.Binding x w :: vars) (fun p hp => hfs p (by simp [hp])))
 
 /-- The typing of the entries of maps from integers to values of a type of `PureTy` is
 well-founded. -/
-theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok) {n : Nat} {B : List Id} {t : Ty}
-    {tenv tenv' : List TypeBinding} (vars : List Binding) (ht : PureTy D ok B t)
-    (hC : Cond D ok n B tenv tenv') (xs : List MapEntry) :
+theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat} {B : List Id} {t : Ty}
+    {tenv tenv' : List TypeBinding} (vars : List Binding) (ht : PureTy D ok R B t)
+    (hC : Cond D ok R n B tenv tenv') (xs : List MapEntry) :
     O.WF (.map_has_type Q (.Env tenv vars) xs .IntegerType t) := by
   induction xs with
   | nil => wf_leaf
@@ -706,7 +723,7 @@ theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     cases e with
     | MapEntry k w =>
     have wk : O.WF (.has_type Q (.Env tenv vars) k .IntegerType) := by wf_leaf
-    have ww := pure_wf hO hQ hW vars ht hC w
+    have ww := pure_wf hO hQ hW hR vars ht hC w
     wf_of [wk, ww, ihy]
 
 macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_›)
@@ -714,15 +731,16 @@ macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› |
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
 /-- Discharges the well-foundedness of a question of the typing of `PureTy` types. -/
-macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _)
+macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _)
 
 /-- Values of types of `PureTy` are typed alike in two programs that define the sorts alike,
 where the type parameters are bound alike, whatever the values of the variables. -/
-theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Program}
-    (hS : SortsIn D Ps) (hP : SortsIn D P) (hW : SortsWF D ok) :
+theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Ps P : Program}
+    (hS : SortsIn D Ps) (hP : SortsIn D P) (hW : SortsWF D ok R) (hRs : PredWF O R Ps)
+    (hRp : PredWF O R P) (hR : PredSame O R Ps P) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
-      {tenv tenv' : List TypeBinding} (vars vars' : List Binding), PureTy D ok B T →
-        Cond D ok n B tenv tenv' →
+      {tenv tenv' : List TypeBinding} (vars vars' : List Binding), PureTy D ok R B T →
+        Cond D ok R n B tenv tenv' →
           O.has_type Ps (.Env tenv vars) v T = O.has_type P (.Env tenv' vars') v T := by
   intro sz
   induction sz using Nat.strongRecOn with
@@ -740,7 +758,8 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     | zero => simp only [Cond] at hC; subst hC; simp at h
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-      rw [hO.has_type _ _ _ _ (pure_wf hO hS hW _ (.tparam h) hC _), hO.has_type _ _ _ _ (pure_wf hO hP hW _ (.tparam h) hC.symm _)]
+      rw [hO.has_type _ _ _ _ (pure_wf hO hS hW hRs _ (.tparam h) hC _),
+        hO.has_type _ _ _ _ (pure_wf hO hP hW hRp _ (.tparam h) hC.symm _)]
       simp only [env_types]
       rw [h1, h2]
       exact ihn m (Nat.lt_succ_self m) [] [] hu hC'
@@ -749,7 +768,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     cases v
     case ADTV c vtps vs =>
       have hres : O.resolve_all tenv args = O.resolve_all tenv' args := by
-        have : ∀ ts : List Ty, (∀ t ∈ ts, PureTy D ok B t) →
+        have : ∀ ts : List Ty, (∀ t ∈ ts, PureTy D ok R B t) →
             O.resolve_all tenv ts = O.resolve_all tenv' ts := by
           intro ts h
           induction ts with
@@ -769,7 +788,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
           O.params_have_types Ps (.Env (bind_types tps args tenv) []) vs fs =
             O.params_have_types P (.Env (bind_types tps args tenv') []) vs fs := by
         intro fs hlc
-        have hfs : ∀ p ∈ fs, PureTy D ok tps (paramTy p) :=
+        have hfs : ∀ p ∈ fs, PureTy D ok R tps (paramTy p) :=
           hW s tps ctors hs c fs (mem_of_lookup' hlc)
         generalize ([] : List Binding) = vars0
         clear hlc hv ihn iha
@@ -839,8 +858,6 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @refine x t p ht hp ih =>
     intro hC
-    have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
-      vars vars'
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]
     cases hvt : O.has_type P (.Env tenv' vars') v t
@@ -849,17 +866,22 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
       rintro t' e' rfl
       rw [(has_type_prop hO t' e' n vars' ht hC).2] at hvt
       cases hvt
-    have hh : O.holds Ps (.Env tenv (.Binding x v :: vars)) p =
-        O.holds P (.Env tenv' (.Binding x v :: vars')) p := by
-      (rw [Bool.eq_iff_iff, hO.holds, hO.holds] <;> try pwf)
-      simp only [decide_eq_true_eq, e]
-      refine exists_congr fun fuel => exists_congr fun w => ?_
-      simp only [Bool.and_eq_true, decide_eq_true_eq]
-      rw [e fuel]
-      refine and_congr_right fun hw => ?_
-      have := eval_pure_np hp hnp hw
-      cases w <;> simp_all [value_holds]
-    simp only [hh]
+    simp only [hR x p hp v hnp tenv tenv' vars vars']
+
+/-- The predicates of `PureExpr` hold alike in any two programs. -/
+theorem pureExpr_same (hO : O.Sound) (Ps P : Program) : PredSame O PureExpr Ps P := by
+  intro x p hp v hnp tenv tenv' vars vars'
+  have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
+    vars vars'
+  rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _),
+    hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _)]
+  simp only [decide_eq_true_eq]
+  refine exists_congr fun fuel => exists_congr fun w => ?_
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  rw [e fuel]
+  refine and_congr_right fun hw => ?_
+  have := eval_pure_np hp hnp hw
+  cases w <;> simp_all [value_holds]
 
 /-! The termination that `TotalFunctions` puts in the types of functions. -/
 
