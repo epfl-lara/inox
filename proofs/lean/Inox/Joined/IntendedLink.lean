@@ -5284,7 +5284,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
           rcases hv2 with ⟨hv2, -⟩ | ⟨hv2, -⟩
           · cases hv2 with
             | int i => exact ⟨i, by simp [laVal, hψ, hpq, hTk, hv1, isFunTy, lowerQ, smKind,
-                lowerIn, wrapTy, lowerT]⟩
+                lowerIn, wrapTy, lowerT, lowerV]⟩
           · exact hv2.2.elim
         rw [laVal_none hψ hpq]
         cases hA : AW.lookup p.2 with
