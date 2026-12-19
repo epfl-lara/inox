@@ -194,10 +194,9 @@ end
 /-- Computable check that `q'` is lowered from `R.final` via `Inox.Lowered.lowerCEx`, supporting
 nested `PropAnd`, `Assume`, and `PropAssume` around negated quantifiers. -/
 def lowerExOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
-  R.final.tail.all (boolExpr R.funs) &&
-    match lowerCEx (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
+  match lowerCEx (L.sig R) L.lamCode M (lowerRf R L M q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => exprEq 1000 c' (lamSub L q')
     | none => false
 
@@ -5738,16 +5737,16 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     unfold lowerExLit at hqa
     simp only [Bool.or_eq_true, Bool.and_eq_true] at hqa
     rcases hqa with (hlowC | ⟨hph, hlowEx⟩) | hlit
-    · simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
-      obtain ⟨hbool, hlowC⟩ := hlowC
+    · simp only [lowerOk] at hlowC
       split at hlowC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
+        have hX : ∀ c ∈ (lowerInputs R).head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
             Inox.Lowered.NegIn (Link.exs R) e := by
           intro c hc e he
+          rw [lowerInputs_head] at hc
           have hcR := List.mem_of_mem_head? hc
           refine ⟨fun qs b h => ?_, fun f tps es h => ?_⟩ <;>
           · subst h
@@ -5756,27 +5755,29 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        exact Inox.Lowered.lowerC_eval hLow hCS hDS hRS hbl hFS hX hc'
-          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
+        exact Inox.Lowered.lowerC_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS)
+          hbl hFS hX hc'
+          (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hp)
-            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
+          · obtain ⟨hpt, hpb⟩ := lowerInputs_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hpt)
+            exact ⟨f0, hbl p hpb f0 hf0⟩
       · cases hlowC
-    · simp only [lowerExOk, Bool.and_eq_true, List.all_eq_true] at hlowEx
-      obtain ⟨hbool, hlowEx⟩ := hlowEx
+    · simp only [lowerExOk] at hlowEx
       split at hlowEx
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowEx
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS hRS hbl hFS
-          (propInHeadCheck_sound hph) hc'
-          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
+        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS)
+          hbl hFS (by rw [lowerInputs_head]; exact propInHeadCheck_sound hph) hc'
+          (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hp)
-            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
+          · obtain ⟨hpt, hpb⟩ := lowerInputs_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hpt)
+            exact ⟨f0, hbl p hpb f0 hf0⟩
       · cases hlowEx
     · have hlv : ∀ y, (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns)
           (Inox.Bridge.sigsR r) r.query).any (·.1 == y) = true →

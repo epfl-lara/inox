@@ -8,6 +8,7 @@ import Inox.Joined.Fails
 import Inox.Joined.ForallData
 import Inox.Joined.ForallRef
 import Inox.Lowered.ConjunctsSound
+import Inox.Lowered.SplitSound
 import Inox.Joined.InvLow
 import Inox.Joined.Held
 import Inox.Joined.Mk
@@ -10819,8 +10820,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
           .Ok (.BoolV true) := by
       intro q' hlowC
-      simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
-      obtain ⟨hbool, hlowC⟩ := hlowC
+      simp only [lowerOk] at hlowC
       split at hlowC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
@@ -10842,9 +10842,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
         have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
           (fun _ _ => rfl) rfl hCgW (X := Link.exs R) rfl hEnv hW (keysIn_link hwkN)
-        have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
+        have hX : ∀ c ∈ (lowerInputs R).head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
             Inox.Lowered.NegIn (Link.exs R) e := by
           intro c hc e he
+          rw [lowerInputs_head] at hc
           have hcR := List.mem_of_mem_head? hc
           refine ⟨fun qs b h => ?_, fun f tps es h => ?_⟩ <;>
           · subst h
@@ -10863,14 +10864,16 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
         obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS
-          (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hEnv)
+          (Inox.Lowered.splitRf_sound hO hCS hDS
+            (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
+              (fun _ _ => rfl) rfl hEnv))
           hbl hFS hX hc'
-          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
+          (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · have hpR := List.mem_of_mem_tail hp
-            obtain ⟨f0, hf0⟩ := hFin p hpR
-            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
+          · obtain ⟨hpt, hpb⟩ := lowerInputs_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hpt)
+            exact ⟨f0, hbl p hpb f0 hf0⟩
         exact ⟨m, hm⟩
       · cases hlowC
     -- the assumptions of the typings of the variables hold

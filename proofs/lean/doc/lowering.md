@@ -243,7 +243,10 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage.
+quantifier stage. The other constraints that aren't Booleans, such as the quantifier
+`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
+left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
+fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
@@ -258,6 +261,20 @@ function), and the certificate gives them in its `names` records, so `lower` tak
 from the certificate, as it takes the codes of lambdas (`lc`): any choice is sound, since
 `Lowers` relates a binder to any name (`forallCtx`). Only the direction that a solution needs is
 proved: the quantifier of the query holds where the one of the input does.
+
+Inox splits a quantifier that holds, `∀ ps. c1 ∧ … ∧ cn`, at the conjuncts of its body (the
+`Forall` case of `TemplateGenerator`): the query has `(and (passume (forall ps' g1') true) …)`,
+where `gi` is the conjunct `ci` guarded by the conjuncts before it that may fail,
+`(=> (and cj …) ci)`, since `ci` is only evaluated where they hold. Which conjuncts may fail is the
+simplifier's decision, so `splitRf` (`Lowered/Split`) reads the guards off the query: the
+operand of the query at the quantifier is a conjunction (`Link.operand`), and for each conjunct it
+tries whether the one before it guards those after it, keeping the guards whose lowering is the
+query's. Each guarded conjunct is lowered as a quantifier like any other (`lowerQuant`), and
+`assumeQ` leaves the conjunction of their assumptions as it is. Any guards are sound: where the
+quantifier holds, each conjunct is `true` at each instance, and so is each guarded conjunct
+(`forall_guarded_true`, `splitRf_sound` in `Lowered/SplitSound`). The quantifiers whose conjuncts
+don't all keep every parameter, and the conjuncts without parameters, which Inox states without a
+quantifier, are not lowered yet.
 
 A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
 is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its

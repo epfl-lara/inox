@@ -9,6 +9,7 @@ import Inox.Joined.FalseProps
 import Inox.Joined.WitDefs
 import Inox.Truth
 import Inox.Lowered.Conjuncts
+import Inox.Lowered.Split
 
 namespace Inox.Joined
 
@@ -3846,19 +3847,27 @@ def assumedBody : Expr → Expr
   | e => e
 
 /-- The names of the parameters of a quantifier that an expression of the query assumes
-(`passume (forall …) true`). -/
+(`passume (forall …) true`). A conjunction stands for a quantifier that the query splits at its
+conjuncts, whose names `splitRf` reads off each of them: no names are given to the lowerings of
+`lowerHolds`, which then don't apply. -/
 def quantNames : Expr → Option (List Id)
   | .PropAssume (.Forall ps _) _ => some (param_ids ps)
+  | .And _ => some []
   | _ => none
+
+/-- The expression of the query `q'` at the position of the operand `e` of the constraint `c` of
+the input. -/
+def Link.operand (c q' : Expr) (e : Expr) : Option Expr :=
+  let pairs := match c, assumedBody q' with
+    | .PropAnd es, .And qs => es.zip qs
+    | c, q => [(c, q)]
+  (pairs.find? fun p => Inox.Lowered.exprEq 1000 p.1 e).map Prod.snd
 
 /-- The names that the expression `q'` of the query gives to the parameters of the quantifiers
 of the operands of the constraint `c` of the input, at the same positions: the certificate's
 names, which the lowering takes as data, since any names do. -/
 def Link.binders (c q' : Expr) (e : Expr) : Option (List Id) :=
-  let pairs := match c, assumedBody q' with
-    | .PropAnd es, .And qs => es.zip qs
-    | c, q => [(c, q)]
-  (pairs.find? fun p => Inox.Lowered.exprEq 1000 p.1 e).bind fun p => quantNames p.2
+  (Link.operand c q' e).bind quantNames
 
 /-- The predicate `p` of a refinement, whose variables are of the kinds `kd`, where the predicates
 `as` hold, lowered to a guard: where it has a value (`evalsB`), its lowering, and an assumption
@@ -3905,15 +3914,41 @@ def lowM (R : InputRead) (r : TermSteps) (L : Link) : List (Id × List Ty × Id)
   (if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []).filter
     fun (_, _, s') => qdOf R r L s'
 
+/-- The constraints of the input that the query assumes: the first, and the others that are
+Booleans. The query needn't assume the others, such as the quantifier that a variable of a set of
+refined elements gives (`refinedVars`), for which it has the typing of the variable instead. -/
+def lowerInputs (R : InputRead) : List Expr :=
+  match R.final with
+  | [] => []
+  | c :: cs => c :: cs.filter (boolExpr R.funs)
+
+theorem lowerInputs_head (R : InputRead) : (lowerInputs R).head? = R.final.head? := by
+  unfold lowerInputs; split <;> simp_all
+
+theorem lowerInputs_tail {R : InputRead} {p : Expr} (h : p ∈ (lowerInputs R).tail) :
+    p ∈ R.final.tail ∧ boolExpr R.funs p = true := by
+  unfold lowerInputs at h
+  split at h
+  · simp at h
+  · next c cs hf => rw [hf]; simpa using List.mem_filter.mp h
+
+/-- The quantifiers that the lowering of the constraints lowers besides those of `lowerHolds`:
+those over chains of refinements (`lowerForallR`), and those that the query `q'` splits at their
+conjuncts (`splitRf`), whose guards are those that `q'` has. -/
+def lowerRf (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) :
+    (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr :=
+  splitRf (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000) 1000
+    (Link.operand (R.final.headD (.BooleanLiteral true)) q')
+    (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
+
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
-lowered to, under the typings of its variables (`lowerC`), where the constraints but the first
-are Booleans, and the operands of the first are Booleans or calls of functions whose bodies are
-quantifiers. -/
+lowered to, under the typings of its variables (`lowerC`), where the operands of the first
+constraint are Booleans or calls of functions whose bodies are quantifiers, and the other
+constraints that are Booleans are assumptions (`lowerInputs`). -/
 def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
-  R.final.tail.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerRf R L M q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 

@@ -344,6 +344,47 @@ private theorem propAssume_true_true {env' : Env} {q : Expr}
   simp only [↓reduceDIte]
   rw [fevalA]
 
+/-- A conjunction evaluates to a Boolean, if to anything. -/
+theorem feval_andA_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {v : Value}, feval_andA A G O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], v, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
+  | a :: es, v, h => by
+    rw [feval_andA] at h
+    unfold feval_boolA at h
+    cases ha : fevalA A G O P fuel env a with
+    | Ok va =>
+      rw [ha] at h
+      cases va with
+      | BoolV ba =>
+        cases ba with
+        | true => simp only [↓reduceDIte] at h; exact feval_andA_bool h
+        | false => simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at h; exact ⟨_, h.symm⟩
+      | _ => simp at h
+    | Stuck => rw [ha] at h; cases h
+    | OutOfFuel => rw [ha] at h; cases h
+
+/-- What the query has for a quantifier that holds (`assumeQ`) is `true`, with enough fuel,
+where what the quantifier is lowered to holds. -/
+theorem assumeQ_true {env' : Env} {q : Expr}
+    (hq : ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' (assumeQ q) = .Ok (.BoolV true) := by
+  cases q with
+  | And qs =>
+    obtain ⟨m, hm⟩ := hq
+    refine ⟨m, fun f hf => ?_⟩
+    have h := hm f hf
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at h
+    simp only [assumeQ]
+    cases hv : fevalA (asmC G O P) G O P f env' (.And qs) with
+    | Ok v =>
+      rw [hv] at h
+      obtain ⟨b, rfl⟩ := feval_andA_bool (by rw [fevalA] at hv; exact hv)
+      simp only [Inox.FMono.leafT, Result.Ok.injEq] at h
+      rw [h]
+    | Stuck => rw [hv] at h; simp [Inox.FMono.leafT] at h
+    | OutOfFuel => rw [hv] at h; simp [Inox.FMono.leafT] at h
+  | _ => exact propAssume_true_true hq
+
 mutual
 /-- `lowerPropPos` produces an expression that evaluates to `true` when the input holds under
 `ftruth`, without requiring `FalseSound` / `NegIn`. -/
@@ -363,7 +404,7 @@ theorem lowerPropPos_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
     obtain ⟨xs, -, q, hq, rfl⟩ := h
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
-      · exact propAssume_true_true
+      · exact assumeQ_true
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
@@ -372,11 +413,11 @@ theorem lowerPropPos_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
           split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact propAssume_true_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+            exact assumeQ_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq
-    · exact propAssume_true_true (hRS qs b xs q hq fuel he)
+    · exact assumeQ_true (hRS qs b xs q hq fuel he)
   | FunctionInvocation f tps es =>
     simp only [lowerPropPos] at h
     split at h
@@ -473,7 +514,7 @@ theorem lowerHolds_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     obtain ⟨xs, -, q, hq, rfl⟩ := h
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
-      · exact propAssume_true_true
+      · exact assumeQ_true
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
@@ -482,11 +523,11 @@ theorem lowerHolds_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
           split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact propAssume_true_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+            exact assumeQ_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq
-    · exact propAssume_true_true (hRS qs b xs q hq fuel he)
+    · exact assumeQ_true (hRS qs b xs q hq fuel he)
   · next f tps es =>
     split at h
     · next ps qs b tparams hf ht =>
@@ -693,7 +734,7 @@ theorem lowerHoldsEx_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
     obtain ⟨xs, -, q, hq, rfl⟩ := h
     rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
     · rcases Option.or_eq_some_iff.mp hq with hq | ⟨-, hq⟩
-      · exact propAssume_true_true
+      · exact assumeQ_true
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
@@ -702,11 +743,11 @@ theorem lowerHoldsEx_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' 
           split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact propAssume_true_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+            exact assumeQ_true (hDS qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq
-    · exact propAssume_true_true (hRS qs b xs q hq fuel he)
+    · exact assumeQ_true (hRS qs b xs q hq fuel he)
   | FunctionInvocation f tps es =>
     simp only [lowerHoldsEx] at h
     split at h

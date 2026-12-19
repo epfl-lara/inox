@@ -96,6 +96,13 @@ def lowerFails (S : LSig) (lc : List Param → Expr → Option Id)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) : Option Expr :=
   (atK (lower S lc n (wx ps Γ) b) .prim).map fun b' => .Not (.Implies (.BooleanLiteral true) b')
 
+/-- What the query has for a quantifier that holds, lowered to `q`: its assumption,
+`(passume q true)`, or, where `q` is a conjunction, as for a quantifier that the query splits at its
+conjuncts (`splitRf`), the conjunction of their assumptions, `q` itself. -/
+def assumeQ : Expr → Expr
+  | .And qs => .And qs
+  | q => .PropAssume q (.BooleanLiteral true)
+
 /-- Flattens a lowered nested `.PropAnd` operand into the enclosing `.And` list while keeping
 non-`.PropAnd` operands (such as Boolean `.And` expressions) unflattened. -/
 def flatPropAnd : Expr → Expr → List Expr
@@ -114,7 +121,7 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   | .Forall qs b => do
     let xs ← bn e
     let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
-    pure (.PropAssume q (.BooleanLiteral true))
+    pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
@@ -163,7 +170,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
   | .Forall qs b => do
     let xs ← bn e
     let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
-    pure (.PropAssume q (.BooleanLiteral true))
+    pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
@@ -233,7 +240,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   | .Forall qs b => do
     let xs ← bn e
     let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
-    pure (.PropAssume q (.BooleanLiteral true))
+    pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
