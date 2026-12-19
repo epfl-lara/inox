@@ -325,9 +325,15 @@ accepts:
   (`(dynLambda!2 |eqBag[BigInt]!0| a b)`). They are not valid in every model:
   the equality symbol is a variable of the query, which its template defines as
   the closure of the type's equality function (`(@ eqBag e1 e2)` is
-  `(equals e1 e2)`). The checker doesn't assume them: they remain facts, and
-  hold where the equality symbol is that closure and the equality function is
-  reflexive on the values of its type.
+  `(equals e1 e2)`). The checker doesn't assume them. It covers one where the
+  lambda's body calls a function that `reflFns` (`Inox/Reached/ReflCheck.lean`)
+  shows true at two equal arguments, and `a` is a term of the type of the
+  lambda's parameters (`reflClauses`, proved by `reflFact_sound` in
+  `Inox/Reached/Steps.lean`). `reflFns` accepts a function whose body is true
+  wherever two of its parameters have the same value, given the functions whose
+  calls give values (`totalStrata`, recursive on their first parameter) and the
+  functions it accepted before; `reflE_eval` and `refl_call`
+  (`Inox/Reached/Refl.lean`) prove it, for any function and any type.
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the

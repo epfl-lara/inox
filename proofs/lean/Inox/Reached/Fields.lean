@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Lambdas
+import Inox.Reached.ReflCheck
 
 namespace Inox.Bridge
 
@@ -314,7 +315,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     valueClauses r ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
     (substClauses r covered ++ (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-      (fieldClauses r R typed ++ X)))
+      (fieldClauses r R typed ++ (X ++ reflClauses r Lc))))
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
       (typedFn r.fresh (pathsOf r).defs r.baseLits
@@ -488,7 +489,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-          (fieldClauses r R typed ++ X)))) r.baseLits
+          (fieldClauses r R typed ++ (X ++ reflClauses r Lc))))) r.baseLits
     K := r.baseLits
     defs := (pathsOf r).defs
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }

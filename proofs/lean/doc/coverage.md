@@ -149,7 +149,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 | `Outside` | checked | `smtlib3/quantifiers/quantified-collection-instances.smt3` | Introduces its element, an integer, real or string that none of the sets contains, as these sorts are infinite and the sets of Logos are finite (`outside_extends`, `no_good_model_of_accept`). |
 | `Congruence` | checked | `tip/UNSAT/STLCTerms.scala-3.tip` | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
 | `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `Reflexivity` | checked | `smtlib3/bags/split-preserves-content.smt3` | A fact that holds in the models where the declared equalities are reflexive ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
+| `Reflexivity` | checked | `smtlib3/bags/split-preserves-content.smt3` | Covered where the closure of the equality calls a function that `reflFns` shows reflexive ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
 | `Symmetry` | checked | `smtlib3/bags/split-preserves-content.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
 | `Transitivity` | checked | `tip/UNSAT/MergeSort2.scala-0.tip` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
 | `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |

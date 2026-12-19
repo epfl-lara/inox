@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
 import Inox.Reached.Total
+import Inox.Reached.Refl
 import Inox.Reached.PredSound
 import Inox.Reached.BodyInst2Sound
 
@@ -1925,6 +1926,182 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [hx]
       rfl
 
+theorem eval_eq_true_eq' {M : SmtModel} {x y : SmtTerm}
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
+    (hx : ∀ r, __smtx_model_eval M x ≠ .RegLan r) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · exfalso; apply hx; assumption
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h
+
+theorem eval_imp_of_bool (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {p q : SmtTerm}
+    (hbool : __smtx_typeof (.imp p q) = SmtType.Bool)
+    (hpq : __smtx_model_eval M p = SmtValue.Boolean true →
+      __smtx_model_eval M q = SmtValue.Boolean true) :
+    __smtx_model_eval M (.imp p q) = SmtValue.Boolean true := by
+  have ⟨hp, hq⟩ := typeof_imp_bool hbool
+  obtain ⟨bp, hbp⟩ := eval_bool hty hwf hp
+  cases bp
+  · obtain ⟨bq, hbq⟩ := eval_bool hty hwf hq
+    cases bq <;> simp [__smtx_model_eval, hbp, hbq, __smtx_model_eval_imp, __smtx_model_eval_or,
+      __smtx_model_eval_not, SmtEval.native_not, SmtEval.native_or]
+  · rw [__smtx_model_eval, hpq hbp]
+    exact eval_imp_true hty hwf hp
+
+theorem strataOk_name {eqs : List Equation} : ∀ {fs : List Id}, strataOk D S eqs fs = true →
+    ∀ f ∈ fs, ∃ e ∈ eqs, (sigOf e).name = f
+  | [], _, _, h => by cases h
+  | g :: fs, hok, f, hf => by
+    simp only [strataOk, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hok
+    rcases List.mem_cons.mp hf with rfl | hf
+    · obtain ⟨e, he, hn, -⟩ := hok.2
+      exact ⟨e, he, hn⟩
+    · exact strataOk_name hok.1 f hf
+
+theorem reflPrem_true {M : SmtModel} {p a b : SmtTerm} (h : reflPrem p = some (a, b))
+    (hp : __smtx_model_eval M p = SmtValue.Boolean true) :
+    __smtx_model_eval M (.eq a b) = SmtValue.Boolean true := by
+  have hand : ∀ {x y : SmtValue}, __smtx_model_eval_and x y = SmtValue.Boolean true →
+      x = SmtValue.Boolean true ∧ y = SmtValue.Boolean true := by
+    intro x y h
+    unfold __smtx_model_eval_and at h
+    split at h <;> simp_all [SmtEval.native_and]
+  unfold reflPrem at h
+  split at h
+  · cases h; exact hp
+  · cases h
+    simp only [__smtx_model_eval] at hp
+    exact (hand (hand hp).2).1
+  · cases h
+
+/-- A `Reflexivity` fact that `reflFact` accepts holds where the calls agree and the lambdas are
+the closures of their bodies: where its two terms are equal, the closure applied to their value
+calls a function that `reflFns` accepts at two equal arguments, which gives `true`. -/
+theorem reflFact_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hR : realFreeB D = true) (hF : FoData D) {eqs : List Equation}
+    (hE : ∀ e ∈ eqs, EqBody G P D S e) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
+    (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {Lc : List Equation}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) {φ : SmtTerm}
+    (h : reflFact D S (reflFns D S eqs) Lc φ = true) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  unfold reflFact at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hbool, h⟩ := h
+  split at h
+  swap
+  · cases h
+  next prem dn dT code a' b' =>
+  split at h
+  · cases h
+  next a b hpr =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+  obtain ⟨⟨⟨ha', hb'⟩, hne⟩, e, he, h⟩ := h
+  subst a' b'
+  split at h
+  swap
+  · cases h
+  next c C p1 T1 p2 T2 f q1 q2 hpar hbody =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hdn, hdT⟩, hcode⟩, hT12⟩, hnr⟩, hat⟩, hq1⟩, hq2⟩, hmem⟩, hsig⟩ := h
+  subst q1
+  rw [hpar] at hq2
+  simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
+    Option.getD_some] at hq2
+  subst q2
+  have hT12 := tyBeq_eq _ _ hT12
+  subst hT12
+  split at hsig
+  swap
+  · cases hsig
+  next sf hfind =>
+  split at hsig
+  swap
+  · cases hsig
+  next A1 A2 hsp =>
+  simp only [Bool.and_eq_true] at hsig
+  rw [tyBeq_eq _ _ hsig.1, tyBeq_eq _ _ hsig.2] at hsp
+  obtain ⟨hsf, hsfn⟩ := findSig_spec hfind
+  -- the value of `a`, a value of the type of the parameters
+  have hfA : FragTy D T1 := by
+    have : T1 ∈ sf.params.map Prod.snd := by rw [hsp]; exact List.mem_cons_self
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
+    exact hS.params sf hsf p hp
+  have hT := hty.1 M a hw hne
+  rw [hat] at hT
+  obtain ⟨w, hwT, hwa⟩ := typed_inv1 hS.data (realFree_of hR) hfA (noRealB_sound hnr) hT.1 hT.2
+  -- the lambda is the closure of its body
+  obtain ⟨Γe, enve, hq⟩ := mem_lamEnvs (Γ := Γ) (env := env) he
+  obtain ⟨⟨c', C', xs, s0, hps, hs0, happ, hs0n, hs0p, hs0r, -, -, -, -, -, -, hclo, hcM, -⟩, -⟩ :=
+    hL _ hq
+  rw [hpar] at hps
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps
+  -- the call of the body at two equal arguments gives `true`
+  have hdn' := strataOk_name (D := D) (S := S) (totalStrata_ok D S eqs)
+  cases enve with
+  | Env tys vars =>
+  obtain ⟨n0, hn0⟩ := refl_call (G := G) hO hS hP.2.1 hF hE (totalStrata_ok D S eqs)
+    (reflFns D S eqs) (reflFns_ok D S eqs) f 0 1 hmem sf hsf hsfn [w, w]
+    (by rw [hsp]; exact .cons hwT (.cons hwT .nil)) ⟨w, rfl, rfl⟩ tys
+  have hG : ∀ g ∈ totalStrata D S eqs, G g = none := fun g hg => by
+    obtain ⟨e', he', rfl⟩ := hdn' g hg
+    exact (hE e' he').2.1.1
+  have hcall := hn0 G hG
+  -- the application of the closure
+  have hbs : bind_all ([(p1, T1), (p2, T1)].map Prod.fst) [w, w] =
+      .Ok [.Binding p1 w, .Binding p2 w] := by simp [bind_all]
+  have hl1 : lookup_var (append_env [.Binding p1 w, .Binding p2 w] vars) p1 = .Ok w := by
+    simp [append_env, lookup_var]
+  have hl2 : lookup_var (append_env [.Binding p1 w, .Binding p2 w] vars) p2 = .Ok w := by
+    by_cases hp : p2 = p1 <;> simp [append_env, lookup_var, hp]
+  have hap : fapply G O P (max n0 0 + 1)
+      (.ClosureV (lamParams [(p1, T1), (p2, T1)]) (bodyOf e) (.Env tys vars)) [w, w] =
+        .Ok (.BoolV true) := by
+    rw [fapply_closure hbs (by omega), hbody, fevalA]
+    rw [feval_listA.eq_def]
+    simp only [fevalA, env_vars, hl1]
+    rw [feval_listA.eq_def]
+    simp only [fevalA, env_vars, hl2]
+    rw [feval_listA.eq_def]
+    simp only
+    rw [← hsfn]
+    exact (Inox.FMono.fcall_mono_all hO (by omega) sf.name [] _ [w, w]).ok hcall
+  have hcA := (hA.1 (max n0 0 + 1)).2.1 s0 hs0 happ _ [w, w] (.BoolV true)
+    (by rw [hs0p, hpar]; exact .cons hclo (.cons hwT (.cons hwT .nil))) hap
+  refine eval_imp_of_bool hty hw hbool fun hprem => ?_
+  have hab := eval_eq_true_eq' (reflPrem_true hpr hprem) (by rw [hwa]; exact trV_ne_regLanV D w)
+  have hhd : SmtTerm.UConst dn dT = .UConst (nm s0.name) (s0.toDef D).ty := by
+    rw [hdn, hdT, hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+  show __smtx_model_eval M (spine (.UConst dn dT) [code, a, b]) = _
+  rw [eval_spine M _ _ rfl, hhd]
+  simp only [List.map_cons, List.map_nil]
+  rw [← hab, hwa, hcode, hcM]
+  simpa [trV] using hcA
+
+/-- The clauses of `reflClauses` hold. -/
+theorem reflClauses_sound {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hA : Agrees G O P (dataOf r) (sigsR r) Γ env M) (hw : model_wf M)
+    {Lc : List Equation}
+    (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos (dataOf r) (sigsR r) Γ env M q.2.1 q.2.2 q.1)
+    {c : SmtTerm} (hc : c ∈ reflClauses r Lc) : __smtx_model_eval M c = SmtValue.Boolean true := by
+  unfold reflClauses at hc
+  split at hc
+  · cases hc
+  split at hc
+  · next hcond =>
+    simp only [Bool.and_eq_true] at hcond
+    dsimp only at hc
+    split at hc
+    · cases hc
+    · exact reflFact_sound hO hty hS hP hcond.1 (foData_of_check hcond.2) hE hA hw hL
+        (List.mem_filter.mp hc).2
+  · cases hc
+
 /-- A value of a function type is a closure. -/
 theorem closure_of_hasV {v : Value} {As : List Ty} {B : Ty} (h : HasV D v (.FunctionType As B)) :
     ∃ ps b e, v = .ClosureV ps b e := by
@@ -3587,7 +3764,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-            (fieldClauses r R typed ++ X))),
+            (fieldClauses r R typed ++ (X ++ reflClauses r Lc)))),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3607,7 +3784,10 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · subst hDr hΓr
             subst hSr
             exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
-          · exact hXc M hG.1 c hc
+          · rcases List.mem_append.mp hc with hc | hc
+            · exact hXc M hG.1 c hc
+            · subst hDr hSr hΓr
+              exact reflClauses_sound hO hty hS hP hE hG.1 hsat.1 hLcM hc
         · unfold refClauses at hc
           split at hc
           · cases hc
