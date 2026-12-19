@@ -808,4 +808,303 @@ end
 theorem canonD_of_canonP {a b : Value} (h : canonP a = canonP b) : canonD a = canonD b := by
   rw [← canonD_canonP a, h, canonD_canonP]
 
+/-! ## Closures -/
+
+mutual
+theorem has_closure_canonP : ∀ v : Value, has_closure (canonP v) = has_closure v
+  | .TupleV xs => by simp only [canonP, has_closure, any_has_closure_canonPs]
+  | .ADTV c t xs => by simp only [canonP, has_closure, any_has_closure_canonPs]
+  | .SetV _ _ | .MapV _ _ _ _ => by simp [canonP, has_closure]
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP]
+
+theorem any_has_closure_canonPs : ∀ xs : List Value,
+    any_has_closure (canonPs xs) = any_has_closure xs
+  | [] => rfl
+  | x :: xs => by
+    simp only [canonPs, any_has_closure, has_closure_canonP x, any_has_closure_canonPs xs]
+end
+
+theorem has_closure_of_canonP {a b : Value} (h : canonP a = canonP b) :
+    has_closure a = has_closure b := by
+  rw [← has_closure_canonP a, h, has_closure_canonP]
+
+section NoClosure
+variable {cs : List Constructor} {ss : List ADTSort}
+
+theorem any_no_closure {s : Nat}
+    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
+      has_closure v = false) :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ x ∈ xs, sizeOf x < s) →
+      foTys ss (foSorts cs ss) Ts = true → valTys cs ss Ts xs = true → any_has_closure xs = false
+  | [], [], _, _, _ => rfl
+  | U :: Us, x :: xs, hsz, hT, hv => by
+    simp only [foTys, valTys, Bool.and_eq_true] at hT hv
+    simp only [any_has_closure, Bool.or_eq_false_iff]
+    exact ⟨IH U x (hsz x List.mem_cons_self) hT.1 hv.1,
+      any_no_closure IH (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hT.2 hv.2⟩
+  | [], _ :: _, _, _, hv | _ :: _, [], _, _, hv => by simp [valTys] at hv
+
+theorem no_closure_step {s : Nat}
+    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
+      has_closure v = false) :
+    ∀ T v, sizeOf v < s + 1 → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
+      has_closure v = false
+  | .RefinementType _ U _, v, hs, hT, hv => by
+    simp only [foTy] at hT; rw [valTy_refine] at hv
+    exact no_closure_step IH U v hs hT hv
+  | .TupleType Ts, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv <;> try rfl
+    rename_i xs
+    simp only [foTy] at hT
+    simp only [Value.TupleV.sizeOf_spec] at hs
+    simp only [has_closure]
+    exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT hv
+  | .ADTType sn tps, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv <;> try rfl
+    rename_i c t xs
+    split at hv
+    · rename_i Fs hF
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      simp only [has_closure]
+      exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+        (ctorTys_foTys hF hT) hv
+    · cases hv
+  | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
+  | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
+  | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
+  | .TypeParameter _, v, _, _, hv | .SetType _, v, _, _, hv | .MapType _ _, v, _, _, hv => by
+    cases v <;> simp_all [valTy, baseV, has_closure]
+  | .BagType _, _, _, hT, _ | .FunctionType _ _, _, _, hT, _ | .PropType, _, _, hT, _
+  | .PiType _ _, _, _, hT, _ | .SigmaType _ _, _, _, hT, _ => by simp [foTy] at hT
+
+/-- Values of first-order types hold no closures. -/
+theorem fo_no_closure {T : Ty} {v : Value} (hT : foTy ss (foSorts cs ss) T = true)
+    (hv : valTy cs ss T v = true) : has_closure v = false := by
+  suffices h : ∀ s T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true →
+      valTy cs ss T v = true → has_closure v = false from h _ T v (Nat.lt_succ_self _) hT hv
+  intro s
+  induction s with
+  | zero => intro T v h; omega
+  | succ s ih => exact no_closure_step ih
+
+end NoClosure
+
+/-! ## Sets up to the order of the classes of their elements -/
+
+/-- The elements of the class `κ` of the equality. -/
+noncomputable def cls (κ : Int) (xs : List Value) : List Value :=
+  xs.filter fun x => decide (eqKey x = κ)
+
+/-- Lists with the same elements of each class of the equality, in the same order, up to order. -/
+def ClassEq (xs ys : List Value) : Prop := ∀ κ, canonPs (cls κ xs) = canonPs (cls κ ys)
+
+theorem canonPs_eq_map : ∀ xs : List Value, canonPs xs = xs.map canonP
+  | [] => rfl
+  | x :: xs => by simp [canonPs, canonPs_eq_map xs]
+
+theorem eqKey_canonP (v : Value) : eqKey (canonP v) = eqKey v := by
+  simp [eqKey, canonD_canonP]
+
+theorem eqKey_of_canonP {a b : Value} (h : canonP a = canonP b) : eqKey a = eqKey b := by
+  rw [← eqKey_canonP a, h, eqKey_canonP]
+
+theorem filter_canonPs (κ : Int) (xs : List Value) :
+    (canonPs xs).filter (fun y => decide (eqKey y = κ)) = canonPs (cls κ xs) := by
+  simp only [canonPs_eq_map, cls, List.filter_map, Function.comp_def, eqKey_canonP]
+
+theorem canonP_set_iff {t t' : Ty} {xs ys : List Value} :
+    canonP (.SetV t xs) = canonP (.SetV t' ys) ↔ t = t' ∧ ClassEq xs ys := by
+  simp only [canonP, Value.SetV.injEq, sortBy_eq_iff, filter_canonPs, ClassEq]
+
+theorem cls_cons (κ : Int) (v : Value) (xs : List Value) :
+    cls κ (v :: xs) = if eqKey v = κ then v :: cls κ xs else cls κ xs := by
+  simp only [cls, List.filter_cons, decide_eq_true_eq]
+
+theorem classEq_refl (xs : List Value) : ClassEq xs xs := fun _ => rfl
+
+theorem classEq_symm {xs ys : List Value} (h : ClassEq xs ys) : ClassEq ys xs := fun κ => (h κ).symm
+
+/-- Lists of values with the same normal forms up to order, position by position, have the same
+classes. -/
+theorem classEq_of_forall2 : ∀ {xs ys : List Value},
+    List.Forall₂ (fun x y => canonP x = canonP y) xs ys → ClassEq xs ys
+  | [], [], .nil => classEq_refl []
+  | x :: xs, y :: ys, .cons h t => fun κ => by
+    rw [cls_cons, cls_cons, eqKey_of_canonP h]
+    split
+    · simp only [canonPs, h, classEq_of_forall2 t κ]
+    · exact classEq_of_forall2 t κ
+
+theorem exists_iff_cls {xs : List Value} {v : Value} :
+    (∃ x ∈ xs, canonD x = canonD v) ↔ cls (eqKey v) xs ≠ [] := by
+  simp only [cls, ne_eq, List.filter_eq_nil_iff, decide_eq_true_eq, not_forall, not_not,
+    eqKey_eq_iff]
+  exact ⟨fun ⟨x, hx, h⟩ => ⟨x, hx, h⟩, fun ⟨x, hx, h⟩ => ⟨x, hx, h⟩⟩
+
+theorem cls_nil_iff {xs ys : List Value} (h : ClassEq xs ys) (κ : Int) :
+    cls κ xs = [] ↔ cls κ ys = [] := by
+  have := congrArg List.length (h κ)
+  rw [canonPs_eq_map, canonPs_eq_map, List.length_map, List.length_map] at this
+  rw [← List.length_eq_zero_iff, ← List.length_eq_zero_iff, this]
+
+theorem classEq_exists {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
+    (hv : eqKey v = eqKey v') :
+    (∃ x ∈ xs, canonD x = canonD v) ↔ (∃ y ∈ ys, canonD y = canonD v') := by
+  rw [exists_iff_cls, exists_iff_cls, hv]; exact not_congr (cls_nil_iff h _)
+
+theorem classEq_cons {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
+    (hv : canonP v = canonP v') : ClassEq (v :: xs) (v' :: ys) := fun κ => by
+  rw [cls_cons, cls_cons, eqKey_of_canonP hv]
+  split
+  · simp only [canonPs, hv, h κ]
+  · exact h κ
+
+theorem classEq_perm_of {xs ys : List Value} (h : ClassEq xs ys) :
+    (canonPs xs).Perm (canonPs ys) := by
+  have h1 := (sortBy_perm eqKey (canonPs xs)).symm
+  have h2 := sortBy_perm eqKey (canonPs ys)
+  have he : sortBy eqKey (canonPs xs) = sortBy eqKey (canonPs ys) :=
+    ((sortBy_eq_iff eqKey).mpr fun κ => by rw [filter_canonPs, filter_canonPs, h κ])
+  rw [he] at h1
+  exact h1.trans h2
+
+theorem classEq_mem {xs ys : List Value} (h : ClassEq xs ys) {x : Value} (hx : x ∈ xs) :
+    ∃ y ∈ ys, canonP y = canonP x := by
+  have hm : canonP x ∈ canonPs ys := (classEq_perm_of h).mem_iff.mp
+    (by rw [canonPs_eq_map]; exact List.mem_map_of_mem hx)
+  rw [canonPs_eq_map] at hm
+  obtain ⟨y, hy, he⟩ := List.mem_map.mp hm
+  exact ⟨y, hy, he⟩
+
+section FoSets
+variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {T : Ty}
+  (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+include hO hT
+
+theorem set_contains_fo {xs : List Value} {v : Value}
+    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
+    O.set_contains P n xs v = .Ok (decide (∃ x ∈ xs, canonD x = canonD v)) :=
+  set_contains_c hO fun x hx' => value_eq_canonD hO hT (hx x hx') hv
+
+theorem subset_fo {xs ys : List Value}
+    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true)
+    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) :
+    O.subset P n xs ys = .Ok (decide (∀ x ∈ xs, ∃ y ∈ ys, canonD y = canonD x)) :=
+  subset_c hO fun x hx' y hy' => value_eq_canonD hO hT (hy y hy') (hx x hx')
+
+theorem set_insert_fo {xs : List Value} {v : Value}
+    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
+    set_insert O P n xs v = .Ok (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs) := by
+  unfold set_insert
+  rw [dif_neg (by rw [fo_no_closure hT hv]; simp), set_contains_fo hO hT hx hv]
+  dsimp only
+  by_cases h : ∃ x ∈ xs, canonD x = canonD v
+  · rw [dif_pos (decide_eq_true h), if_pos h]
+  · rw [dif_neg (by simpa only [decide_eq_true_eq] using h), if_neg h]
+
+theorem set_insert_all_fo : ∀ {vs xs : List Value},
+    (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) → (∀ v ∈ vs, valTy (pCs P) (pSs P) T v = true) →
+    ∃ r, set_insert_all O P n xs vs = .Ok r ∧ (∀ z ∈ r, valTy (pCs P) (pSs P) T z = true) ∧
+      ∀ κ, cls κ r = if cls κ xs = [] then (cls κ vs).take 1 else cls κ xs
+  | [], xs, hx, _ => ⟨xs, by unfold set_insert_all; rfl, hx, fun κ => by
+      by_cases h : cls κ xs = [] <;> simp [h, cls]⟩
+  | v :: vs, xs, hx, hv => by
+    have hv0 := hv v List.mem_cons_self
+    have hx1 : ∀ z ∈ (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs),
+        valTy (pCs P) (pSs P) T z = true := by
+      split
+      · exact hx
+      · intro z hz; rcases List.mem_cons.mp hz with rfl | hz
+        · exact hv0
+        · exact hx z hz
+    obtain ⟨r, hr, hrv, hrc⟩ := set_insert_all_fo (vs := vs) hx1
+      (fun z hz => hv z (List.mem_cons_of_mem _ hz))
+    refine ⟨r, ?_, hrv, fun κ => ?_⟩
+    · unfold set_insert_all; rw [set_insert_fo hO hT hx hv0]; exact hr
+    · rw [hrc κ, cls_cons]
+      by_cases he : ∃ x ∈ xs, canonD x = canonD v
+      · rw [if_pos he]
+        by_cases hk : eqKey v = κ
+        · subst hk
+          have hne := exists_iff_cls.mp he
+          simp [hne]
+        · simp [hk]
+      · rw [if_neg he, cls_cons]
+        by_cases hk : eqKey v = κ
+        · subst hk
+          have hn : cls (eqKey v) xs = [] := by simpa using (not_congr exists_iff_cls).mp he
+          simp [hn]
+        · simp [hk]
+
+theorem classEq_insert_all {xs ys vs ws r r' : List Value} (hxy : ClassEq xs ys) (hvw : ClassEq vs ws)
+    (hr : ∀ κ, cls κ r = if cls κ xs = [] then (cls κ vs).take 1 else cls κ xs)
+    (hr' : ∀ κ, cls κ r' = if cls κ ys = [] then (cls κ ws).take 1 else cls κ ys) :
+    ClassEq r r' := fun κ => by
+  rw [hr κ, hr' κ]
+  by_cases h : cls κ xs = []
+  · rw [if_pos h, if_pos ((cls_nil_iff hxy κ).mp h), canonPs_eq_map, canonPs_eq_map,
+      List.map_take, List.map_take, ← canonPs_eq_map, ← canonPs_eq_map, hvw κ]
+  · rw [if_neg h, if_neg (fun h' => h ((cls_nil_iff hxy κ).mpr h')), hxy κ]
+
+theorem set_filter_fo {ys : List Value} (keep : Bool)
+    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) : ∀ {xs : List Value},
+    (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
+    set_filter O P n xs ys keep =
+      .Ok (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep)
+  | [], _ => by unfold set_filter; rfl
+  | x :: xs, hx => by
+    unfold set_filter
+    rw [set_contains_fo hO hT hy (hx x List.mem_cons_self)]
+    dsimp only
+    rw [set_filter_fo keep hy (fun z hz => hx z (List.mem_cons_of_mem _ hz))]
+    dsimp only
+    rw [List.filter_cons]
+    by_cases h : decide (∃ y ∈ ys, canonD y = canonD x) = keep
+    · rw [dif_pos h]; simp [h]
+    · rw [dif_neg h]; simp [h]
+
+end FoSets
+
+theorem canonPs_eq_iff : ∀ {xs ys : List Value},
+    canonPs xs = canonPs ys ↔ List.Forall₂ (fun x y => canonP x = canonP y) xs ys
+  | [], [] => by simp [canonPs]
+  | [], _ :: _ | _ :: _, [] => by simp [canonPs]
+  | x :: xs, y :: ys => by
+    simp only [canonPs, List.cons.injEq, List.forall₂_cons, canonPs_eq_iff (xs := xs)]
+
+theorem forall2_filter {R : Value → Value → Prop} {p p' : Value → Bool} :
+    ∀ {l l' : List Value}, List.Forall₂ R l l' → (∀ a ∈ l, ∀ b ∈ l', p a = p' b) →
+      List.Forall₂ R (l.filter p) (l'.filter p')
+  | [], [], .nil, _ => .nil
+  | a :: l, b :: l', .cons h t, hp => by
+    have ht := forall2_filter t fun x hx y hy =>
+      hp x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy)
+    rw [List.filter_cons, List.filter_cons, hp a List.mem_cons_self b List.mem_cons_self]
+    split
+    · exact .cons h ht
+    · exact ht
+
+theorem cls_filter (κ : Int) (xs : List Value) (p : Value → Bool) :
+    cls κ (xs.filter p) = (cls κ xs).filter p := by
+  simp only [cls, List.filter_filter, Bool.and_comm]
+
+theorem mem_cls {κ : Int} {xs : List Value} {x : Value} : x ∈ cls κ xs ↔ x ∈ xs ∧ eqKey x = κ := by
+  simp [cls]
+
+theorem classEq_filter {xs xs' ys ys' : List Value} (keep : Bool) (hx : ClassEq xs xs')
+    (hy : ClassEq ys ys') :
+    ClassEq (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep)
+      (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) := fun κ => by
+  rw [cls_filter, cls_filter]
+  refine canonPs_eq_iff.mpr (forall2_filter (canonPs_eq_iff.mp (hx κ)) fun a ha b hb => ?_)
+  have hab : eqKey a = eqKey b := (mem_cls.mp ha).2.trans (mem_cls.mp hb).2.symm
+  have he : (∃ y ∈ ys, canonD y = canonD a) ↔ (∃ y ∈ ys', canonD y = canonD b) := by
+    have h1 := classEq_exists hy hab
+    exact h1
+  by_cases h : ∃ y ∈ ys, canonD y = canonD a
+  · simp [h, he.mp h]
+  · have h' : ¬∃ y ∈ ys', canonD y = canonD b := fun h' => h (he.mpr h')
+    simp only [h, h', decide_false]
+
 end Inox.Joined
