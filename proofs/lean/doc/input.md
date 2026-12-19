@@ -165,6 +165,15 @@ encoded program.
   `pred_same`), and `Typing.lean` proves that the values of the types whose
   refinements have predicates of a class with these two properties are typed
   alike in both (`PureTy`, `PredWF`, `PredSame`).
+- Quantifiers over sorts without type parameters that have invariants, where
+  the invariant is a function of the program that the certificate gives as
+  the invariant of the sort (`datatype-invariant`, `invs`), whose body is what
+  the encoder makes of the body in the input, and which calls functions of the
+  program such as recursive ones. Its calls then hold alike of the values of
+  the sort in both programs (`InvCalls`, `inv_wf`, `inv_same`), and
+  `Typing.lean` proves that the values of such sorts are typed alike in both
+  (the second part of `PredWF` and `PredSame`). The fields of such a sort may
+  be of sorts applied to the elements.
 - Quantifiers over the other primitive types (units, characters, reals,
   strings, bit-vectors, floating-point numbers and rounding modes), as
   parameters and as fields of sorts (`PrimTy`), whose values are typed alike
@@ -206,7 +215,8 @@ functions whose bodies are of these.
 **What it assumes.**
 
 - The invariant of the datatype as the encoder defines it.
-- Sorts of the program without invariants nor equalities.
+- Sorts of the program without equalities, and without invariants other than
+  those the certificate gives.
 - An input without equality on functions when the certificate says so.
 - Values of other type parameters than that of the elements on which both
   programs have the same equality.

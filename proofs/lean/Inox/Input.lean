@@ -115,6 +115,8 @@ structure CSig where
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and their bodies, the same on both sides of the encoders. -/
   calls : List (Id × List Id × Expr) := []
+  /-- The invariants of the sorts: the sort and the function of `calls`. -/
+  invs : List (Id × Id) := []
 
 mutual
 /-- The equality of types of `PureTy`. -/
@@ -226,6 +228,7 @@ def CSig.sig (S : CSig) : Sig where
   pctors c := S.pctors.lookup c
   merge := S.merge
   calls f := S.calls.lookup f
+  invs s := S.invs.lookup s
 
 
 /-- Whether an expression is a predicate on `x` of `PureExpr`. -/
@@ -491,7 +494,8 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
           fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
       | none => false
 
-def sigOk (S : CSig) : Bool := S.sorts.all (sortOk S)
+def sigOk (S : CSig) : Bool :=
+  S.sorts.all (sortOk S) && S.invs.all fun (_, f) => (S.calls.lookup f).isSome
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -501,9 +505,17 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
             fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
         | none => false) = true := by
     intro s tps ctors hs c ps hc
-    have h1 := List.all_eq_true.1 h _ (mem_of_lookup (by simpa [CSig.sig] using hs))
+    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1) _
+      (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
-  refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_⟩
+  refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
+    fun s f hf => ?_⟩
+  rotate_left 2
+  · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
+    have := h.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
+    simp only [Option.isSome_iff_exists] at this
+    obtain ⟨⟨ps, body⟩, hb⟩ := this
+    exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
   · have h2 := get s tps ctors hs c ps hc
     simp only [Bool.and_eq_true, List.all_eq_true] at h2
     exact pureCheck_sound (h2.1 p hp)
@@ -2483,7 +2495,8 @@ def ctorsOf (t : Table) (ints : Bool) (definitions : List Sexp) (poly : Bool := 
           if poly then ("", [a], ctors) else (a, [], ctors)
         | .expr [.atom "par", .expr tps, .expr ctors] =>
           ("", tps.filterMap (fun | .atom a => some a | _ => none), ctors)
-        | .expr ctors => ("", [], if poly then [] else ctors)
+        -- where the elements are integers, a sort applied to integers is one of elements
+        | .expr ctors => (if ints then "Int" else "", [], if poly then [] else ctors)
         | _ => ("", [], [])
       ctors.filterMap fun
         | .expr (.atom k :: fields) =>
@@ -2666,7 +2679,7 @@ theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kin
     exact hm
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
-  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none, []⟩, defs := [],
+  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none, [], []⟩, defs := [],
     elem := .UnitType, vars := [],
     covered := [], constraints := n, first := some why }
 
@@ -2730,7 +2743,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
       List (Id × List Id × List (Id × List Param))
     | 0, ss => ss
     | n + 1, ss =>
-      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none, []⟩)
+      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none, [], []⟩)
       if kept.length == ss.length then ss else okSorts n kept
   let sorts := okSorts (definitions.length + 1) (sortsOf tin ints top definitions)
   let bodies := encodedBodies input
@@ -2748,8 +2761,27 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr [.atom a],
         .expr [.atom f, .expr params, ret]]] => unint true a f params ret
     | _ => none
+  -- the invariants of the datatypes, by the names of their functions after the encoders
+  let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
+    | .expr (.atom "invariants" :: rows) => rows.filterMap fun
+      | .expr [.atom sort, .atom g] => some (sort, g)
+      | _ => none
+    | _ => []
+  -- their functions, of one parameter of the sort, read on both sides
+  let invFuns := definitions.filterMap fun
+    | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => do
+      let g ← invNames.lookup sort
+      let c : Ctx := ⟨{ tin with sorts := [(p, .atom sort)] ++ tin.sorts }, top, ints, []⟩
+      let k ← (kindOfSort c 100 (.atom sort)).toOption
+      let body' ← bodies.lookup g
+      let f : Fun := ⟨tout.id g, [], readTy (.atom top), [k], .bool, [p], body, c, [.atom sort],
+        .atom "Bool"⟩
+      match readExpr c 1000 body, readExpr ⟨tout, top, ints, []⟩ 1000 body' with
+      | .ok b, .ok b' => some (f, b, b')
+      | _, _ => none
+    | _ => none
   -- the functions whose bodies are read on both sides
-  let read := (funsOf tin ints top definitions).filterMap fun f =>
+  let read := invFuns ++ (funsOf tin ints top definitions).filterMap fun f =>
     let symbol := (tin.rows.find? fun (_, k, ds) => k == "function" && ds.head? == some f.name)
     match symbol.bind fun (a, _, _) => bodies.lookup a, readExpr f.ctx 1000 f.body with
     | some body', .ok body =>
@@ -2764,7 +2796,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | 0, fs, flat => (fs, flat)
     | n + 1, fs, flat =>
       let S : CSig :=
-        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, []⟩
+        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, [], []⟩
       let check (u : Bool) : Fun × Expr × Expr → Bool := fun (f, body, body') =>
         encodesCheck N S f.elem (kindOf S) (f.params.zip f.kinds) body body' f.kind u
       let flat' := unints.map (·.1) ++ (fs.filter (check true)).map (·.1.name)
@@ -2774,7 +2806,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let (funs, flat) := keep (2 * read.length + 2) read
     (unints.map (·.1) ++ read.map fun (f, _, _) => f.name)
   let S0 : CSig :=
-    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, []⟩
+    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, [], []⟩
   let cin : Ctx := ⟨tin, top, ints, []⟩
   let Te := readTy (.atom top)
   -- the functions with a type parameter that the constraints call at other types than the
@@ -2810,7 +2842,10 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let calls := keepCalls (funs.length + 1) (funs.filterMap fun (f, body, body') =>
     if f.tparams.isEmpty && Inox.CallPred.callCheck (fun _ => some ([], body)) f.params body body'
     then some (f.name, f.params, body) else none)
-  let S : CSig := { S0 with funsAt := insts.map (·.1), calls := calls }
+  -- the invariants of the sorts whose functions predicates may call
+  let invs := invNames.filterMap fun (sort, g) =>
+    if calls.any (·.1 == tout.id g) then some (tin.id sort, tout.id g) else none
+  let S : CSig := { S0 with funsAt := insts.map (·.1), calls := calls, invs := invs }
   let defs := funs.map (fun (f, body, body') => (f.name, f.params, body, body')) ++
     (insts.filter fun ((f, _), _) => !(funs.any fun (g, _, _) => g.name == f)).map
       fun ((f, _), params, body, body') => (f, params, body, body')

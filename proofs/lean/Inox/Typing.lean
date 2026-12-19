@@ -191,7 +191,7 @@ inductive PureExpr (x : Id) : Expr → Prop where
       PureExpr x (.Equals a b)
   | assume {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.Assume a b)
 
-variable {O : Oracle}
+variable {O : Oracle} {I : Id → Option Id}
 
 /-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
 theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
@@ -381,12 +381,26 @@ def SortsWF (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Prop :=
   ∀ s tps ctors, D s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors → ∀ p ∈ ps,
     PureTy D ok R tps (paramTy p)
 
-/-- The program defines the sorts as `D` does, without invariants nor equalities. -/
-def SortsIn (D : Sorts) : Program → Prop
+/-- The program defines the sorts as `D` does, with the invariants `I` and without equalities.
+-/
+def SortsIn (D : Sorts) (I : Id → Option Id) : Program → Prop
   | .Program _ cs ss _ _ _ => ∀ s tps ctors, D s = some (tps, ctors) →
-      lookup_sort ss s = .Ok (.Sort s tps none none) ∧
+      lookup_sort ss s = .Ok (.Sort s tps (I s) none) ∧
       (∀ c ps, (c, ps) ∈ ctors → lookup_ctor cs c = .Ok (.Constructor c s ps)) ∧
       (∀ c c' ps, lookup_ctor cs c = .Ok (.Constructor c' s ps) → (c, ps) ∈ ctors)
+
+/-- The invariant of a sort of the program. -/
+def sortInv : Program → Id → Option Id
+  | .Program _ _ ss _ _ _, s =>
+    match lookup_sort ss s with
+    | .Ok (.Sort _ _ inv _) => inv
+    | _ => none
+
+theorem sortInv_of {D : Sorts} {I : Id → Option Id} {Q : Program} (hQ : SortsIn D I Q) {s : Id}
+    {tps : List Id} {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors)) :
+    sortInv Q s = I s := by
+  cases Q with
+  | Program _ _ ss _ _ _ => simp [sortInv, (hQ s tps ctors hs).1]
 
 /-- The constructors of the sorts of `D`. -/
 def DCtor (D : Sorts) (c : Id) : Prop :=
@@ -533,15 +547,17 @@ theorem lookup_of_mem' {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β}
       have hb : (c == d) = false := by simpa using hcd
       exact ⟨w', by simp only [List.lookup, hb, e]⟩
 
+open Classical in
 /-- How a value of a sort of `D` is typed in a program that defines the sorts of `D`. -/
-theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q) {s : Id}
+theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D I Q) {s : Id}
     {tps : List Id} {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
     (tenv : List TypeBinding) (vars : List Binding) (c : Id) (vtps : List Ty)
     (vs : List Value) (args : List Ty)
     (hw : O.WF (.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args))) :
     O.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args) = true ↔
       ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
-        O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
+        O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true ∧
+        ∀ f, I s = some f → O.invariant_holds Q f args tenv (.ADTV c vtps vs) = true := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨hsort, hctor, hcompl⟩ := hQ s tps ctors hs
@@ -549,8 +565,13 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
   cases hl : ctors.lookup c with
   | some fs =>
     have hc := hctor c fs (mem_of_lookup' hl)
-    simp [hc, hsort]
-    exact Iff.rfl
+    cases hI : I s with
+    | none =>
+      simp [hc, hsort, hI, env_types]
+      intros; exact decide_eq_true_iff
+    | some f =>
+      simp [hc, hsort, hI, env_types]
+      intros; exact decide_eq_true_iff
   | none =>
     cases hc : lookup_ctor cs c with
     | Ok k =>
@@ -691,7 +712,7 @@ theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
 open Classical in
 /-- A value that is not of `Good (DCtor D)` has no type of `PureTy`. -/
 theorem has_type_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) :
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ¬ Good (DCtor D) v → ∀ (n : Nat) {B : List Id}
       {T : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok R B T →
         Cond D ok R n B tenv tenv' → O.Det (.has_type Q (.Env tenv vars) v T) false := by
@@ -795,7 +816,7 @@ theorem has_type_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pro
   | _ => exact absurd (.other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)) hg
 
 theorem has_type_bad {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hO : O.Sound) (hQ : SortsIn D Q) (hW : SortsWF D ok R) {v : Value} (n : Nat) {B : List Id}
+    (hO : O.Sound) (hQ : SortsIn D I Q) (hW : SortsWF D ok R) {v : Value} (n : Nat) {B : List Id}
     {T : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok R B T)
     (hC : Cond D ok R n B tenv tenv') (h : O.has_type Q (.Env tenv vars) v T = true) :
     Good (DCtor D) v :=
@@ -804,6 +825,50 @@ theorem has_type_bad {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {
       hO.det (has_type_bad_det hQ hW _ v (Nat.le_refl _) hg n vars hT hC)
     rw [h0] at h
     cases h
+
+/-- Values one of which is not of `Good (DCtor D)` have no types of fields of `PureTy`. -/
+theorem params_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (n : Nat) {B : List Id}
+    {tenv tenv' : List TypeBinding} (hC : Cond D ok R n B tenv tenv') :
+    ∀ (vs : List Value) (fs : List Param) (vars : List Binding),
+      (∃ w ∈ vs, ¬ Good (DCtor D) w) → (∀ p ∈ fs, PureTy D ok R B (paramTy p)) →
+        O.Det (.params_have_types Q (.Env tenv vars) vs fs) false
+  | [], _, _, hb, _ => by obtain ⟨w, hw, _⟩ := hb; cases hw
+  | _ :: _, [], _, _, _ => Oracle.Det.step fun qa _ => rfl
+  | w :: rest, .Param x t :: more, vars, hb, hfs => by
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith, env_bind]
+    by_cases hw : Good (DCtor D) w
+    · have hr : ∃ w' ∈ rest, ¬ Good (DCtor D) w' := by
+        obtain ⟨w', hw', hn⟩ := hb
+        rcases List.mem_cons.1 hw' with rfl | hw'
+        · exact absurd hw hn
+        · exact ⟨w', hw', hn⟩
+      rw [hqa _ _ (params_bad_det hQ hW n hC rest more _ hr (fun p hp => hfs p (by simp [hp])))]
+      simp
+    · rw [hqa _ _ (has_type_bad_det hQ hW _ w (Nat.le_refl _) hw n vars
+        (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC)]
+      simp
+
+/-- Values with types of fields of `PureTy` are of `Good (DCtor D)`. -/
+theorem params_good {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hO : O.Sound) (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (n : Nat) {B : List Id}
+    {tenv tenv' : List TypeBinding} (hC : Cond D ok R n B tenv tenv') {vs : List Value}
+    {fs : List Param} {vars : List Binding} (hfs : ∀ p ∈ fs, PureTy D ok R B (paramTy p))
+    (h : O.params_have_types Q (.Env tenv vars) vs fs = true) : ∀ w ∈ vs, Good (DCtor D) w :=
+  fun w hw => Classical.byContradiction fun hg => by
+    have h0 : O.params_have_types Q (.Env tenv vars) vs fs = false :=
+      hO.det (params_bad_det hQ hW n hC vs fs vars ⟨w, hw, hg⟩ hfs)
+    rw [h0] at h
+    cases h
+
+theorem params_good_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (n : Nat) {B : List Id}
+    {tenv tenv' : List TypeBinding} (hC : Cond D ok R n B tenv tenv') {vs : List Value}
+    {fs : List Param} {vars : List Binding} (hfs : ∀ p ∈ fs, PureTy D ok R B (paramTy p))
+    (h : O.Det (.params_have_types Q (.Env tenv vars) vs fs) true) : ∀ w ∈ vs, Good (DCtor D) w :=
+  fun w hw => Classical.byContradiction fun hg => by
+    cases Oracle.Det.functional _ _ _ h (params_bad_det hQ hW n hC vs fs vars ⟨w, hw, hg⟩ hfs)
 
 open Classical in
 /-- The truth of a predicate on `x`, of a value that is not a suspended proposition, is
@@ -827,23 +892,32 @@ theorem holds_pure_wf (_hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Ex
 /-- The predicates of `R` on `x`, of values that are not suspended propositions, have a
 well-founded truth in `Q`. -/
 def PredWF (O : Oracle) (D : Sorts) (R : Id → Expr → Prop) (Q : Program) : Prop :=
-  ∀ x p, R x p → ∀ v, Good (DCtor D) v → ∀ (pre : List Binding),
+  (∀ x p, R x p → ∀ v, Good (DCtor D) v → ∀ (pre : List Binding),
     (∀ z ∈ predVars p, z = x ∨ z ∈ bindIds pre) → NPL (DCtor D) pre →
     ∀ (t : List TypeBinding) (vs : List Binding),
-      O.WF (.holds Q (.Env t (.Binding x v :: (pre ++ vs))) p)
+      O.WF (.holds Q (.Env t (.Binding x v :: (pre ++ vs))) p)) ∧
+  -- the invariants of the sorts of `D` have a well-founded truth on these values
+  ∀ s tps ctors, D s = some (tps, ctors) → ∀ f, sortInv Q s = some f →
+    ∀ args tenv v, Good (DCtor D) v → O.WF (.invariant_holds Q f args tenv v)
 
 /-- The predicates of `R` on `x`, of values that are not suspended propositions, hold alike in
 `Ps` and `P`, whatever the other variables. -/
 def PredSame (O : Oracle) (D : Sorts) (R : Id → Expr → Prop) (Ps P : Program) : Prop :=
-  ∀ x p, R x p → ∀ v, Good (DCtor D) v → ∀ (pre : List Binding),
+  (∀ x p, R x p → ∀ v, Good (DCtor D) v → ∀ (pre : List Binding),
     (∀ z ∈ predVars p, z = x ∨ z ∈ bindIds pre) → NPL (DCtor D) pre →
     ∀ (t t' : List TypeBinding) (vs vs' : List Binding),
       O.holds Ps (.Env t (.Binding x v :: (pre ++ vs))) p =
-        O.holds P (.Env t' (.Binding x v :: (pre ++ vs'))) p
+        O.holds P (.Env t' (.Binding x v :: (pre ++ vs'))) p) ∧
+  -- the invariants of the sorts of `D` hold alike on these values
+  ∀ s tps ctors, D s = some (tps, ctors) → ∀ f, sortInv Ps s = some f → sortInv P s = some f →
+    ∀ args t t' v, Good (DCtor D) v →
+      O.invariant_holds Ps f args t v = O.invariant_holds P f args t' v
 
 /-- The predicates of `PureExpr` have a well-founded truth in any program. -/
-theorem pureExpr_wf (hO : O.Sound) (D : Sorts) (Q : Program) : PredWF O D PureExpr Q :=
-  fun _ _ hp _ hv pre _ _ t vs => holds_pure_wf hO hp hv.np t (pre ++ vs)
+theorem pureExpr_wf (hO : O.Sound) (D : Sorts) (Q : Program)
+    (hI : ∀ s tps ctors, D s = some (tps, ctors) → sortInv Q s = none) : PredWF O D PureExpr Q :=
+  ⟨fun _ _ hp _ hv pre _ _ t vs => holds_pure_wf hO hp hv.np t (pre ++ vs),
+    fun s tps ctors hs f h => by rw [hI s tps ctors hs] at h; cases h⟩
 
 /-- A suspended proposition has no type whose base is of `PureTy`. -/
 theorem comp_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
@@ -864,7 +938,7 @@ theorem comp_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} 
 
 /-- A value that is not of `Good (DCtor D)` has no type whose base is of `PureTy`. -/
 theorem comp_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) {v : Value} (hv : ¬ Good (DCtor D) v) (n : Nat)
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) {v : Value} (hv : ¬ Good (DCtor D) v) (n : Nat)
     {B : List Id} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (hC : Cond D ok R n B tenv tenv') :
     ∀ {t : Ty}, PureTy D ok R B (baseTy t) →
@@ -883,7 +957,7 @@ theorem comp_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {
 
 /-- The typing of a component of a dependent tuple is well-founded where that of its base is. -/
 theorem comp_wf {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R)
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R)
     (hR : PredWF O D R Q) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
     (hC : Cond D ok R n B tenv tenv') (pre vars : List Binding) (hN : NPL (DCtor D) pre) (w : Value)
     {t : Ty} (hb : PureTy D ok R B (baseTy t)) (hs : SigPred R (bindIds pre) t)
@@ -893,7 +967,7 @@ theorem comp_wf {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : P
   | RefinementType y t0 q =>
     obtain ⟨β, d⟩ := hw
     simp only [SigPred] at hs
-    refine wf_refinement d fun hβ => hR y q hs.1 w (Classical.byContradiction fun hg => ?_) pre
+    refine wf_refinement d fun hβ => hR.1 y q hs.1 w (Classical.byContradiction fun hg => ?_) pre
       hs.2 hN tenv vars
     subst hβ
     cases Oracle.Det.functional _ _ _ d
@@ -902,7 +976,7 @@ theorem comp_wf {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : P
 
 /-- The typing of the components of a dependent tuple is well-founded. -/
 theorem sigma_wf_of {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
     (hC : Cond D ok R n B tenv tenv') (good : Value → Prop)
     (hw : ∀ w, good w → ∀ t, PureTy D ok R B (baseTy t) → ∀ vars,
       O.WF (.has_type Q (.Env tenv vars) w (baseTy t)))
@@ -942,7 +1016,7 @@ theorem sigma_wf_of {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
 theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) :
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok R B T →
         Cond D ok R n B tenv tenv' → O.WF (.has_type Q (.Env tenv vars) v T) := by
@@ -1001,8 +1075,12 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
       rw [hss] at hs'
       cases hs'
       subst hss2
-      obtain ⟨β, hβ⟩ := hfields fields [] (fun p hp => hW s tps ctors hs c fields (hcs' c c1 fields hc) p hp)
-      exact ⟨β, hβ, fun _ f hf => by cases hf⟩
+      have hfs' := fun p hp => hW s tps ctors hs c fields (hcs' c c1 fields hc) p hp
+      obtain ⟨β, hβ⟩ := hfields fields [] hfs'
+      refine ⟨β, hβ, fun hβt f hf => hR.2 s tps ctors hs f (by simp [sortInv, hss, hf]) args _ _
+        (.adt ⟨s, tps, ctors, fields, hs, hcs' c c1 fields hc⟩ ?_)⟩
+      subst hβt
+      exact params_good_det hQ hW (n + 1) hC2 hfs' hβ
     all_goals wf_leaf
   | @tuple ts ht iht =>
     intro hC
@@ -1055,7 +1133,7 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
   | @refine x t p ht hp hc ih =>
     intro hC
     obtain ⟨β, d⟩ := ih vars hC
-    refine wf_refinement d fun hβ => hR _ _ hp _ (Classical.byContradiction fun hg => ?_) []
+    refine wf_refinement d fun hβ => hR.1 _ _ hp _ (Classical.byContradiction fun hg => ?_) []
       (fun z hz => .inl (hc z hz)) (fun _ _ h => by cases h) tenv vars
     subst hβ
     cases Oracle.Det.functional _ _ _ d (has_type_bad_det hQ hW _ v (Nat.le_refl _) hg n vars ht hC)
@@ -1104,14 +1182,14 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
 theorem pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id}
     {T : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok R B T)
     (hC : Cond D ok R n B tenv tenv') (v : Value) : O.WF (.has_type Q (.Env tenv vars) v T) :=
   pure_wf_k hO hQ hW hR _ v (Nat.le_refl _) n vars hT hC
 
 /-- The values of a type of `FlatTy` are of `ScalarV`. -/
 theorem flat_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
-    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
+    {Q : Program} (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
     {B : List Id} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (hC : Cond D ok R n B tenv tenv') {t : Ty} (hf : FlatTy t) :
     PureTy D ok R B t → ∀ v, O.has_type Q (.Env tenv vars) v t = true → ScalarV v := by
@@ -1139,7 +1217,7 @@ theorem flat_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Ex
 
 /-- The typing of values of parameters of types of `PureTy` is well-founded. -/
 theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id}
     {tenv tenv' : List TypeBinding} (hC : Cond D ok R n B tenv tenv') :
     ∀ (vs : List Value) (fs : List Param) (vars : List Binding),
       (∀ p ∈ fs, PureTy D ok R B (paramTy p)) →
@@ -1161,7 +1239,7 @@ theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id →
 /-- The typing of the entries of maps from integers to values of a type of `PureTy` is
 well-founded. -/
 theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id} {kt t : Ty}
+    (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat} {B : List Id} {kt t : Ty}
     {tenv tenv' : List TypeBinding} (vars : List Binding) (hk : PureTy D ok R B kt)
     (ht : PureTy D ok R B t) (hC : Cond D ok R n B tenv tenv') (xs : List MapEntry) :
     O.WF (.map_has_type Q (.Env tenv vars) xs kt t) := by
@@ -1176,7 +1254,7 @@ theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Ex
 
 /-- The typing of values of a list of types of `PureTy` is well-founded. -/
 theorem have_types_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
-    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
+    {Q : Program} (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
     {B : List Id} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (hC : Cond D ok R n B tenv tenv') :
     ∀ (us : List Ty) (ws : List Value), (∀ t ∈ us, PureTy D ok R B t) →
@@ -1193,7 +1271,7 @@ theorem have_types_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id
 
 /-- The typing of the elements of sets of values of a type of `PureTy` is well-founded. -/
 theorem all_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
-    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
+    {Q : Program} (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
     {B : List Id} {t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (ht : PureTy D ok R B t) (hC : Cond D ok R n B tenv tenv') (xs : List Value) :
     O.WF (.all_have_type Q (.Env tenv vars) xs t) := by
@@ -1205,7 +1283,7 @@ theorem all_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Ex
 
 /-- The elements of a set of values of a type of `FlatTy` are of `ScalarV`. -/
 theorem all_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
-    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
+    {Q : Program} (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
     {B : List Id} {t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (ht : PureTy D ok R B t) (hf : FlatTy t) (hC : Cond D ok R n B tenv tenv') :
     ∀ (xs : List Value), O.all_have_type Q (.Env tenv vars) xs t = true → ∀ x ∈ xs, ScalarV x
@@ -1220,7 +1298,7 @@ theorem all_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Exp
 
 /-- The keys of a map from values of a type of `FlatTy` are of `ScalarV`. -/
 theorem map_keys_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
-    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
+    {Q : Program} (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) {n : Nat}
     {B : List Id} {kt t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
     (hk : PureTy D ok R B kt) (hkf : FlatTy kt) (ht : PureTy D ok R B t)
     (hC : Cond D ok R n B tenv tenv') :
@@ -1242,12 +1320,12 @@ macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› |
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
 /-- Discharges the well-foundedness of a question of the typing of `PureTy` types. -/
-macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _ | exact all_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _)
+macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _ _›.1 _ _ ‹_› _ ‹_› _ ‹_› ‹_› _ _ | exact all_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _)
 
 /-- Values of types of `PureTy` are typed alike in two programs that define the sorts alike,
 where the type parameters are bound alike, whatever the values of the variables. -/
 theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Ps P : Program}
-    (hS : SortsIn D Ps) (hP : SortsIn D P) (hW : SortsWF D ok R) (hRs : PredWF O D R Ps)
+    (hS : SortsIn D I Ps) (hP : SortsIn D I P) (hW : SortsWF D ok R) (hRs : PredWF O D R Ps)
     (hRp : PredWF O D R P) (hR : PredSame O D R Ps P) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv tenv' : List TypeBinding} (vars vars' : List Binding), PureTy D ok R B T →
@@ -1319,11 +1397,23 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
                 (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC2,
               ih (fun w hw => hsz w (by simp [hw])) fs (fun p hp => hfs p (by simp [hp]))]
       rw [Bool.eq_iff_iff, has_type_adt hO hS hs _ _ _ _ _ _ (by pwf), has_type_adt hO hP hs _ _ _ _ _ _ (by pwf)]
+      have hinv : ∀ fs, ctors.lookup c = some fs → ∀ f, I s = some f →
+          (∀ w ∈ vs, Good (DCtor D) w) →
+          O.invariant_holds Ps f args tenv (.ADTV c vtps vs) =
+            O.invariant_holds P f args tenv' (.ADTV c vtps vs) := by
+        intro fs h1 f hf hg
+        exact hR.2 s tps ctors hs f ((sortInv_of hS hs).trans hf) ((sortInv_of hP hs).trans hf)
+          args tenv tenv' _ (.adt ⟨s, tps, ctors, fs, hs, mem_of_lookup' h1⟩ hg)
       constructor
-      · rintro ⟨fs, h1, h2, h3⟩
-        exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3⟩
-      · rintro ⟨fs, h1, h2, h3⟩
-        exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3⟩
+      · rintro ⟨fs, h1, h2, h3, h4⟩
+        have hg := params_good hO hS hW (n + 1) hC2 (hW s tps ctors hs c fs (mem_of_lookup' h1)) h3
+        exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3,
+          fun f hf => (hinv fs h1 f hf hg) ▸ h4 f hf⟩
+      · rintro ⟨fs, h1, h2, h3, h4⟩
+        have hg := params_good hO hP hW (n + 1) hC2.symm
+          (hW s tps ctors hs c fs (mem_of_lookup' h1)) h3
+        exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3,
+          fun f hf => (hinv fs h1 f hf hg) ▸ h4 f hf⟩
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @map kt0 t hk hkf ht hf ihk ih =>
     intro hC
@@ -1461,7 +1551,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
           cases hvt : O.has_type P (.Env tenv' (pre ++ vars')) w t0
           · simp
           have hnp : Good (DCtor D) w := has_type_bad hO hP hW n (pre ++ vars') hb hC.symm hvt
-          have h := hR y q hsp.1 w hnp pre hsp.2 hN tenv tenv' vars vars'
+          have h := hR.1 y q hsp.1 w hnp pre hsp.2 hN tenv tenv' vars vars'
           simp only [h]
         | _ => exact hbase
       have wS : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
@@ -1534,13 +1624,16 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
     cases hvt : O.has_type P (.Env tenv' vars') v t
     · simp
     have hnp : Good (DCtor D) v := has_type_bad hO hP hW n vars' ht hC.symm hvt
-    have h := hR x p hp v hnp [] (fun z hz => .inl (hc z hz)) (fun _ _ h => by cases h) tenv tenv'
+    have h := hR.1 x p hp v hnp [] (fun z hz => .inl (hc z hz)) (fun _ _ h => by cases h) tenv tenv'
       vars vars'
     simp only [List.nil_append] at h
     simp only [h]
 
 /-- The predicates of `PureExpr` hold alike in any two programs. -/
-theorem pureExpr_same (hO : O.Sound) (D : Sorts) (Ps P : Program) : PredSame O D PureExpr Ps P := by
+theorem pureExpr_same (hO : O.Sound) (D : Sorts) (Ps P : Program)
+    (hI : ∀ s tps ctors, D s = some (tps, ctors) → sortInv Ps s = none) :
+    PredSame O D PureExpr Ps P := by
+  refine ⟨?_, fun s tps ctors hs f h => by rw [hI s tps ctors hs] at h; cases h⟩
   intro x p hp v hg pre _ _ tenv tenv' vars vars'
   have hnp := hg.np
   have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'

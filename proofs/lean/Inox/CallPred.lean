@@ -62,7 +62,7 @@ def Defines (F : Calls) (Q : Program) : Prop :=
 /-- Both programs define the functions of `F` as `F` gives them. -/
 def Same (F : Calls) (Ps P : Program) : Prop := Defines F Ps ∧ Defines F P
 
-variable {O : Oracle}
+variable {O : Oracle} {I : Id → Option Id}
 
 /-- The variables of `X` have the same values in both lists of bindings. -/
 def AgreeOn (X : List Id) (vs vs' : List Binding) : Prop :=
@@ -80,10 +80,10 @@ theorem agreeOn_bind {ps : List Id} {vs : List Value} {bs : List Binding}
 it alike, given that the bodies do at the fuel below. -/
 theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps : List Id}
     {body : Expr} (hf : F f = some (ps, body)) {fuel : Int} (t t' : List TypeBinding)
-    (vs : List Value)
+    (vs : List Value) {tps : List Ty}
     (ih : 0 < fuel → ∀ (t t' : List TypeBinding) (bs : List Binding), bind_all ps vs = .Ok bs →
       eval O Ps true (fuel - 1) (.Env t bs) body = eval O P true (fuel - 1) (.Env t' bs) body) :
-    call O Ps true fuel f [] t vs = call O P true fuel f [] t' vs := by
+    call O Ps true fuel f tps t vs = call O P true fuel f tps t' vs := by
   obtain ⟨-, hs⟩ := hF.1 f ps body hf
   obtain ⟨-, hp⟩ := hF.2 f ps body hf
   cases Ps with
@@ -758,20 +758,106 @@ theorem holds_same (hO : O.Sound) {A : Id → Prop} {F : Calls} {Ps P : Program}
     hw).np
   cases w <;> simp_all [value_holds]
 
+/-- A call of a function of `F` asks no question. -/
+theorem call_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) {f : Id} {ps : List Id}
+    {body : Expr} (hf : F f = some (ps, body)) (qa : Question → Bool) (fuel : Int)
+    (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
+    call_with O qa Q true fuel f tps tenv vs = call O Q true fuel f tps tenv vs := by
+  obtain ⟨hb, hd⟩ := hQ f ps body hf
+  cases Q with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨pts, r, hl⟩ := hd
+  rw [call_with, call]
+  split
+  · rfl
+  · simp only [hl]
+    cases bind_all ps vs with
+    | Ok bs =>
+      exact eval_with_call hQ qa (fuel - 1).toNat (fuel - 1) (Int.self_le_toNat _) hb _
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+/-- A call of a function of `F` on values of `Good A` gives one. -/
+theorem call_good {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines F Q) {f : Id}
+    {ps : List Id} {body : Expr} (hf : F f = some (ps, body)) {fuel : Int} {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} (hvs : ∀ u ∈ vs, Good A u) {r : Value}
+    (h : call O Q true fuel f tps tenv vs = .Ok r) : Good A r := by
+  obtain ⟨hb, hd⟩ := hQ f ps body hf
+  cases Q with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨pts, r', hl⟩ := hd
+  rw [call] at h
+  split at h
+  · cases h
+  · simp only [hl] at h
+    split at h
+    · next bs hbs =>
+      exact eval_call_good (Q := .Program fs _ _ _ _ _) hQ (fuel - 1).toNat (fuel - 1)
+        (Int.self_le_toNat _) hb (.Env _ bs) (fun x _ u hu => bind_good hbs hvs x u hu) r h
+    · cases h
+    · cases h
+
+open Classical in
+/-- The truth of an invariant of `F`, of a value of `Good A`, is well-founded. -/
+theorem inv_wf {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines F Q) {f : Id}
+    {ps : List Id} {body : Expr} (hf : F f = some (ps, body)) (tps : List Ty)
+    (tenv : List TypeBinding) {v : Value} (hv : Good A v) :
+    O.WF (.invariant_holds Q f tps tenv v) :=
+  Oracle.WF.intro fun qa _ => by
+    have key : ∀ (qa' : Question → Bool) (fuel : Int) (r : Value),
+        (decide (call O Q true fuel f tps tenv [v] = .Ok r) && value_holds_with O qa' Q r) =
+        (decide (call O Q true fuel f tps tenv [v] = .Ok r) && value_holds O Q r) := by
+      intro qa' fuel r
+      by_cases he : call O Q true fuel f tps tenv [v] = .Ok r
+      · have hnw := (call_good hQ hf (by simpa using hv) he).np
+        cases r <;> first | rfl | exact absurd rfl (hnw _ _)
+      · simp [he]
+    simp only [Oracle.rhsWith, call_with_call hQ hf, key]
+
+/-- An invariant of `F` holds of a value of `Good A` in one program where it does in the other,
+which defines the functions of `F` alike. -/
+theorem inv_same (hO : O.Sound) {A : Id → Prop} {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+    (hA : ∀ c, A c → CtorsAgree Ps P c) {f : Id} {ps : List Id} {body : Expr}
+    (hf : F f = some (ps, body)) (tps : List Ty) (t t' : List TypeBinding) {v : Value}
+    (hv : Good A v) :
+    O.invariant_holds Ps f tps t v = O.invariant_holds P f tps t' v := by
+  have hvs : ∀ u ∈ [v], Good A u := by simpa using hv
+  have e : ∀ fuel : Int, call O Ps true fuel f tps t [v] = call O P true fuel f tps t' [v] :=
+    fun fuel => call_same hF hf t t' [v] fun _ u u' bs hbs =>
+      eval_same hO hF hA (fuel - 1).toNat (fuel - 1) (Int.self_le_toNat _)
+        (hF.1 f ps body hf).1 u u' bs bs (fun _ _ => rfl) (fun x _ w hw => bind_good hbs hvs x w hw)
+  rw [Bool.eq_iff_iff, hO.invariant_holds _ _ _ _ _ (inv_wf hF.1 hf tps t hv),
+    hO.invariant_holds _ _ _ _ _ (inv_wf hF.2 hf tps t' hv)]
+  simp only [decide_eq_true_eq]
+  refine exists_congr fun fuel => exists_congr fun r => ?_
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  rw [e fuel]
+  refine and_congr_right fun hr => ?_
+  have := (call_good hF.2 hf hvs hr).np
+  cases r <;> simp_all [value_holds]
+
 /-- The predicates on `x` that call only the functions of `F`, whose other variables are those
 of `predVars`. -/
 def Pred (F : Calls) (x : Id) (p : Expr) : Prop := CallExpr F (x :: predVars p) p
 
-theorem pred_wf {D : Sorts} {F : Calls} {Q : Program} (hQ : Defines F Q) :
+/-- The invariants of the sorts of `D` in `Q` are functions of `F`. -/
+def InvCalls (D : Sorts) (F : Calls) (Q : Program) : Prop :=
+  ∀ s tps ctors, D s = some (tps, ctors) → ∀ f, sortInv Q s = some f →
+    ∃ ps body, F f = some (ps, body)
+
+theorem pred_wf {D : Sorts} {F : Calls} {Q : Program} (hQ : Defines F Q) (hI : InvCalls D F Q) :
     PredWF O D (Pred F) Q :=
-  fun x _ hp _ hv _ hs hn t vs =>
+  ⟨fun x _ hp _ hv _ hs hn t vs =>
     holds_call_wf hQ hp t _ (scope_on hv (pre := _) (X := x :: _)
       (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
           · exact .inl h
-          · exact hs z h) hn vs vs).2
+          · exact hs z h) hn vs vs).2,
+   fun s tps ctors hs f hf args tenv v hv => by
+    obtain ⟨ps, body, hfb⟩ := hI s tps ctors hs f hf
+    exact inv_wf hQ hfb args tenv hv⟩
 
 /-- Two programs that define the sorts of `D` define their constructors alike. -/
-theorem dctor_agree {D : Sorts} {Ps P : Program} (hS : SortsIn D Ps) (hP : SortsIn D P) :
+theorem dctor_agree {D : Sorts} {Ps P : Program} (hS : SortsIn D I Ps) (hP : SortsIn D I P) :
     ∀ c, DCtor D c → CtorsAgree Ps P c := by
   intro c ⟨s, tps, ctors, fs, hs, hm⟩
   cases Ps with
@@ -782,13 +868,17 @@ theorem dctor_agree {D : Sorts} {Ps P : Program} (hS : SortsIn D Ps) (hP : Sorts
   rw [(hS s tps ctors hs).2.1 c fs hm, (hP s tps ctors hs).2.1 c fs hm]
 
 theorem pred_same (hO : O.Sound) {D : Sorts} {F : Calls} {Ps P : Program} (hF : Same F Ps P)
-    (hS : SortsIn D Ps) (hP : SortsIn D P) : PredSame O D (Pred F) Ps P :=
-  fun x _ hp _ hv _ hs hn t t' vs vs' =>
+    (hS : SortsIn D I Ps) (hP : SortsIn D I P) (hI : InvCalls D F Ps) :
+    PredSame O D (Pred F) Ps P :=
+  ⟨fun x _ hp _ hv _ hs hn t t' vs vs' =>
     have h := scope_on hv (X := x :: _)
       (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
           · exact .inl h
           · exact hs z h) hn vs vs'
-    holds_same hO hF (dctor_agree hS hP) hp t t' _ _ h.1 h.2
+    holds_same hO hF (dctor_agree hS hP) hp t t' _ _ h.1 h.2,
+   fun s tps ctors hs f hf _ args t t' v hv => by
+    obtain ⟨ps, body, hfb⟩ := hI s tps ctors hs f hf
+    exact inv_same hO hF (dctor_agree hS hP) hfb args t t' hv⟩
 
 mutual
 /-- Whether `e'` is `e` and `e` is of `CallExpr F X`. -/

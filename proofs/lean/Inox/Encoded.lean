@@ -170,6 +170,8 @@ structure Sig where
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and bodies, which are the same in both programs. -/
   calls : Inox.CallPred.Calls := fun _ => none
+  /-- The invariants of the sorts, which are functions of `calls`. -/
+  invs : Id → Option Id := fun _ => none
 
 mutual
 /-- Whether a kind has no functions in it, given the sorts `A` that have none. -/
@@ -247,9 +249,10 @@ def paramId : Param → Id
 /-- The sorts of the signature are well formed, and their constructors have fields of the
 kinds of their types. -/
 def Sig.Ok (S : Sig) : Prop :=
-  SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls) ∧ ∀ s tps ctors, S.sorts s = some (tps, ctors) → ∀ c ps,
+  SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls) ∧ (∀ s tps ctors, S.sorts s = some (tps, ctors) → ∀ c ps,
     (c, ps) ∈ ctors → S.ctors c = some (s, ps.map fun p => (paramId p, pureKind S.elemKind
-      (paramTy p)))
+      (paramTy p)))) ∧
+  ∀ s f, S.invs s = some f → ∃ ps body, S.calls f = some (ps, body)
 
 /-- A parameter of a quantifier, of the type of elements `Te` or of a type of `PureTy`, whose
 refinements have predicates that call only the functions of `S.calls`. -/
@@ -689,8 +692,8 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   elemsS : ∀ v, O.has_type Ps (.Env [] []) v T0 = true ↔ K v
   ints : S.elemKind = .int → T0 = .IntegerType
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
-  sortsS : SortsIn S.sorts Ps
-  sortsP : SortsIn S.sorts P
+  sortsS : SortsIn S.sorts S.invs Ps
+  sortsP : SortsIn S.sorts S.invs P
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := by
@@ -1803,8 +1806,14 @@ theorem flat_setKind {κ : Kind} : ∀ {t : Ty}, FlatTy t → setKind (pureKind 
   | _, .prim h => by cases h <;> rfl
   | .RefinementType _ _ _, .refine h => by simpa [pureKind] using flat_setKind (κ := κ) h
 
+theorem invCalls (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts S.invs Q) :
+    Inox.CallPred.InvCalls S.sorts S.calls Q := by
+  intro s tps ctors hs f hf
+  rw [sortInv_of hQ hs] at hf
+  exact hSo.2.2 s f hf
+
 /-- Values of types of `PureTy` relate to themselves. -/
-theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts Q)
+theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
     (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv : List TypeBinding} (vars : List Binding),
@@ -1853,8 +1862,8 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     intro hC hty
     cases v
     case ADTV c vtps vs =>
-      obtain ⟨fs, hlc, _, hps⟩ := (has_type_adt hO hQ hs tenv vars c vtps vs args (by pwf)).1 hty
-      have hc := hSo.2 s tps ctors hs c fs (mem_of_lookup' hlc)
+      obtain ⟨fs, hlc, _, hps, -⟩ := (has_type_adt hO hQ hs tenv vars c vtps vs args (by pwf)).1 hty
+      have hc := hSo.2.1 s tps ctors hs c fs (mem_of_lookup' hlc)
       have hC2 := cond_bind (tenv := tenv) (tenv' := tenv) ha hok hl hC
       have hfs := hSo.1 s tps ctors hs c fs (mem_of_lookup' hlc)
       have hsz : ∀ w ∈ vs, sizeOf w < sz := by
@@ -2057,10 +2066,10 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
 
 /-- The typing of the parameters of a quantifier is well-founded. -/
-theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
+theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
     (hW : SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls))
-    (hD : Inox.CallPred.Defines S.calls Q) {Te T0 : Ty}
-    (hs : SimpleTy T0) :
+    (hD : Inox.CallPred.Defines S.calls Q) (hI : Inox.CallPred.InvCalls S.sorts S.calls Q)
+    {Te T0 : Ty} (hs : SimpleTy T0) :
     ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
       ∀ (tys : List TypeBinding) (vars : List Binding), O.resolve_all tys [Te] = [T0] →
         ∀ vs, O.WF (.params_have_types Q (.Env tys vars) vs ps) := by
@@ -2080,7 +2089,7 @@ theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
             simp only [hO.resolve_all, List.cons.injEq] at hT
             exact hT.1)
         | pure h =>
-          exact pure_wf hO hQ hW (Inox.CallPred.pred_wf hD) (n := 0) (tenv' := tys) vars h
+          exact pure_wf hO hQ hW (Inox.CallPred.pred_wf hD hI) (n := 0) (tenv' := tys) vars h
             (by simp [Cond]) v
       exact wf_params_cons (hO.det_answer hw) fun _ => ih tys _ hT rest
 
@@ -2114,9 +2123,9 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp
     | cons v rest =>
-      have hw1 := params_ok_wf hO hB.sortsS hSo.1 hC.1 hB.simple (.cons (x := x) hk hr) tys vars hT
+      have hw1 := params_ok_wf hO hB.sortsS hSo.1 hC.1 (invCalls hSo hB.sortsS) hB.simple (.cons (x := x) hk hr) tys vars hT
         (v :: rest)
-      have hw2 := params_ok_wf hO hB.sortsP hSo.1 hC.2 hB.simple (.cons (x := x) hk hr) tys' vars' hT'
+      have hw2 := params_ok_wf hO hB.sortsP hSo.1 hC.2 (invCalls hSo hB.sortsP) hB.simple (.cons (x := x) hk hr) tys' vars' hT'
         (v :: rest)
       (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp only [env_bind]
@@ -2137,11 +2146,14 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨Bool.eq_iff_iff.2 ((hB.elemsS v).trans (elems_typed hB v).symm),
             fun h => .elem v ((hB.elemsS v).1 h)⟩
         | pure h =>
-          exact ⟨has_type_same hO hB.sortsS hB.sortsP hSo.1 (Inox.CallPred.pred_wf hC.1)
-              (Inox.CallPred.pred_wf hC.2) (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP) (sizeOf v) v
+          exact ⟨has_type_same hO hB.sortsS hB.sortsP hSo.1
+              (Inox.CallPred.pred_wf hC.1 (invCalls hSo hB.sortsS))
+              (Inox.CallPred.pred_wf hC.2 (invCalls hSo hB.sortsP))
+              (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
               (Nat.le_refl _) 0
               vars vars' h (by simp [Cond]),
-            fun hty => rel_pure hO hSo hB.sortsS (Inox.CallPred.pred_wf hC.1) (sizeOf v) v
+            fun hty => rel_pure hO hSo hB.sortsS
+              (Inox.CallPred.pred_wf hC.1 (invCalls hSo hB.sortsS)) (sizeOf v) v
               (Nat.le_refl _) 0 vars h
               (by simp [Cond]) hty⟩
       refine ⟨by rw [h1.1, e2], fun h => ?_⟩
@@ -4318,7 +4330,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     | @forall_ _ _ _ _ _ ks kb hk hkb hb =>
       have g' := params_same hB hSo hF.2.2.2 hk tys tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) hT.1 hT.2
-      have hwP := params_ok_wf hO hB.sortsP hSo.1 hF.2.2.2.2 hB.simple hk tys'
+      have hwP := params_ok_wf hO hB.sortsP hSo.1 hF.2.2.2.2 (invCalls hSo hB.sortsP) hB.simple hk tys'
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) hT.2
       have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
           ∀ (c : Bool) (m : Int),
