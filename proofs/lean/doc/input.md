@@ -157,6 +157,10 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
+- Quantifiers over sets of integers, booleans, primitive values and their
+  refinements (`FlatTy`), whose elements are pairwise distinct scalar values
+  in any program, so that a set is typed alike in both; and maps whose values
+  are primitive values.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose

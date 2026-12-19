@@ -280,13 +280,21 @@ theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true 
 
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .RefinementType _ t _ => flatCheck t
   | _ => false
 
 theorem flatCheck_sound : ∀ {t : Ty}, flatCheck t = true → FlatTy t
   | .IntegerType, _ => .int
   | .BooleanType, _ => .bool
+  | .UnitType, _ => .prim .unit
+  | .CharType, _ => .prim .char
+  | .RealType, _ => .prim .real
+  | .StringType, _ => .prim .string
+  | .BVType _ _, _ => .prim (.bv _ _)
+  | .FPType _ _, _ => .prim (.fp _ _)
+  | .RoundingModeType, _ => .prim .rm
   | .RefinementType _ t _, h => .refine (flatCheck_sound (by simpa [flatCheck] using h))
 
 mutual
@@ -302,6 +310,7 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
   | .RefinementType x t p => pureCheck S B t && Inox.CallPred.callCheck S.sig.calls [x] p p
   | .MapType .IntegerType t => pureCheck S B t && flatCheck t
   | .TupleType ts => pureAll S B ts
+  | .SetType t => pureCheck S B t && flatCheck t
   | _ => false
 def pureAll (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
@@ -342,6 +351,9 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
   | .TupleType ts, h => by
     simp only [pureCheck] at h
     exact .tuple (pureAll_sound h)
+  | .SetType t, h => by
+    simp only [pureCheck, Bool.and_eq_true] at h
+    exact .set (pureCheck_sound h.1) (flatCheck_sound h.2)
 termination_by t _ => sizeOf t
 decreasing_by
   all_goals simp_wf
@@ -504,6 +516,7 @@ def paramTyEq (S : CSig) : Ty → Ty → Bool
   | .ADTType s as, .ADTType s' bs => s == s' && paramTysEq S as bs
   | .MapType k v, .MapType k' v' => paramTyEq S k k' && paramTyEq S v v'
   | .TupleType as, .TupleType bs => paramTysEq S as bs
+  | .SetType a, .SetType b => paramTyEq S a b
   | t, t' => tyEq t t'
 def paramTysEq (S : CSig) : List Ty → List Ty → Bool
   | [], [] => true
@@ -534,16 +547,20 @@ theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t'
     intro h
     simp only [paramTyEq] at h
     rw [ih h]
-  | case5 =>
+  | case5 a b ih =>
+    intro h
+    simp only [paramTyEq] at h
+    rw [ih h]
+  | case6 =>
     intro h
     unfold paramTyEq at h
     split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim) | (simp at h; done)
-  | case6 => rfl
-  | case7 t ts t' ts' ih ihs =>
+  | case7 => rfl
+  | case8 t ts t' ts' ih ihs =>
     rename_i h
     simp only [paramTysEq, Bool.and_eq_true] at h
     rw [ih h.1, ihs h.2]
-  | case8 =>
+  | case9 =>
     rename_i h
     unfold paramTysEq at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)

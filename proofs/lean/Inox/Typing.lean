@@ -278,12 +278,6 @@ abbrev Sorts := Id → Option (List Id × List (Id × List Param))
 def paramTy : Param → Ty
   | .Param _ t => t
 
-/-- The types of integers, booleans and refinements of these. -/
-inductive FlatTy : Ty → Prop where
-  | int : FlatTy .IntegerType
-  | bool : FlatTy .BooleanType
-  | refine {x : Id} {t : Ty} {p : Expr} (ht : FlatTy t) : FlatTy (.RefinementType x t p)
-
 /-- The types of primitive values other than integers and booleans, whose values are typed
 alike in any program. -/
 inductive PrimTy : Ty → Prop where
@@ -295,6 +289,13 @@ inductive PrimTy : Ty → Prop where
   | fp (e s : Int) : PrimTy (.FPType e s)
   | rm : PrimTy .RoundingModeType
 
+/-- The types of integers, booleans, other primitive values and refinements of these. -/
+inductive FlatTy : Ty → Prop where
+  | int : FlatTy .IntegerType
+  | bool : FlatTy .BooleanType
+  | prim {t : Ty} (h : PrimTy t) : FlatTy t
+  | refine {x : Id} {t : Ty} {p : Expr} (ht : FlatTy t) : FlatTy (.RefinementType x t p)
+
 /-- The types of integers, booleans, the other primitive values, the type parameters `B`, sorts of `D` with arguments of
 these that satisfy `ok`, maps from integers to integers or booleans, and refinements of these
 by predicates on integers and booleans. -/
@@ -304,6 +305,8 @@ inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Lis
   | prim (B : List Id) {t : Ty} (h : PrimTy t) : PureTy D ok R B t
   | tuple {B : List Id} {ts : List Ty} (ht : ∀ t ∈ ts, PureTy D ok R B t) :
       PureTy D ok R B (.TupleType ts)
+  | set {B : List Id} {t : Ty} (ht : PureTy D ok R B t) (hf : FlatTy t) :
+      PureTy D ok R B (.SetType t)
   | tparam {B : List Id} {a : Id} (h : a ∈ B) : PureTy D ok R B (.TypeParameter a)
   | adt {B : List Id} {s : Id} {args : List Ty} {tps : List Id}
       {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
@@ -393,6 +396,10 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
         simp only [h t (by simp), ih (fun t' ht' => h t' (by simp [ht']))]
     exact this args (fun t ht => iha t ht hC)
   | refine _ _ ih =>
+    intro hC
+    rw [hO.resolve, hO.resolve]
+    simp only [ih hC]
+  | set _ _ ih =>
     intro hC
     rw [hO.resolve, hO.resolve]
     simp only [ih hC]
@@ -517,6 +524,25 @@ theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
     obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
     simp only [distinct_values, has_closure, Bool.false_eq_true, dite_false, hb, hb']
     cases b <;> simp
+
+/-- Lists of values of `ScalarV` have distinct values alike in any program. -/
+theorem distinct_scalars (hO : O.Sound) {Q Q' : Program} {f : Int} :
+    ∀ {ks : List Value}, (∀ k ∈ ks, ScalarV k) →
+      distinct_values O Q f ks = distinct_values O Q' f ks
+  | [], _ => by simp [distinct_values]
+  | k :: ks, h => by
+    have hk := h k List.mem_cons_self
+    have hc : ∀ (rest : List Value),
+        O.set_contains Q f rest k = O.set_contains Q' f rest k := by
+      intro rest
+      induction rest with
+      | nil => rw [hO.set_contains, hO.set_contains]
+      | cons x rest ih =>
+        rw [hO.set_contains, hO.set_contains (P := Q')]
+        simp only [value_eq_scalar hO (P := Q) (P' := Q') (Or.inr hk), ih]
+    have hks : ∀ k ∈ ks, ScalarV k := fun k hk => h k (List.mem_cons_of_mem _ hk)
+    simp only [distinct_values]
+    rw [hc ks, distinct_scalars hO hks]
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs .IntegerType t) →
@@ -706,6 +732,27 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
         simp only [Oracle.rhsWith]
         exact w.agree hqa Oracle.consistent_detAnswer
     all_goals wf_leaf
+  | @set t ht hf ih =>
+    intro hC
+    cases v
+    case SetV base xs =>
+      have hsz : ∀ w ∈ xs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.SetV.sizeOf_spec] at hv
+        omega
+      have hm : ∀ ys : List Value, (∀ w ∈ ys, sizeOf w < sz) →
+          O.WF (.all_have_type Q (.Env tenv vars) ys t) := by
+        intro ys hys
+        induction ys with
+        | nil => wf_leaf
+        | cons w ys ihy =>
+          have ww := ihs (sizeOf w) (hys w (by simp)) w (Nat.le_refl _) n vars ht hC
+          have wr := ihy (fun w hw => hys w (by simp [hw]))
+          wf_of [ww, wr]
+      have wm := hm xs hsz
+      wf_of [wm]
+    all_goals wf_leaf
   | @refine x t p ht hp ih =>
     intro hC
     obtain ⟨β, d⟩ := ih vars hC
@@ -745,6 +792,34 @@ theorem pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr �
     {T : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding) (hT : PureTy D ok R B T)
     (hC : Cond D ok R n B tenv tenv') (v : Value) : O.WF (.has_type Q (.Env tenv vars) v T) :=
   pure_wf_k hO hQ hW hR _ v (Nat.le_refl _) n vars hT hC
+
+/-- The values of a type of `FlatTy` are of `ScalarV`. -/
+theorem flat_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
+    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat}
+    {B : List Id} {tenv tenv' : List TypeBinding} (vars : List Binding)
+    (hC : Cond D ok R n B tenv tenv') {t : Ty} (hf : FlatTy t) :
+    PureTy D ok R B t → ∀ v, O.has_type Q (.Env tenv vars) v t = true → ScalarV v := by
+  induction hf with
+  | int =>
+    intro _ v h
+    rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+    cases v <;> simp_all [ScalarV, prim_has_type]
+  | bool =>
+    intro _ v h
+    rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+    cases v <;> simp_all [ScalarV, prim_has_type]
+  | prim hp =>
+    intro _ v h
+    cases hp <;> (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h) <;>
+      (cases v <;> simp_all [ScalarV, prim_has_type])
+  | refine _ ih =>
+    intro ht v h
+    cases ht with
+    | refine ht hp =>
+      rw [hO.has_type _ _ _ _ (pure_wf hO hQ hW hR vars (.refine ht hp) hC v)] at h
+      simp only [Bool.and_eq_true] at h
+      exact ih ht v h.1
+    | prim h => cases h
 
 /-- The typing of values of parameters of types of `PureTy` is well-founded. -/
 theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
@@ -800,12 +875,39 @@ theorem have_types_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id
       exact Oracle.WF.have_types_cons (pure_wf hO hQ hW hR vars (hus u (by simp)) hC w)
         (ih us (fun t h => hus t (by simp [h])))
 
-macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_›)
+/-- The typing of the elements of sets of values of a type of `PureTy` is well-founded. -/
+theorem all_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
+    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat}
+    {B : List Id} {t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
+    (ht : PureTy D ok R B t) (hC : Cond D ok R n B tenv tenv') (xs : List Value) :
+    O.WF (.all_have_type Q (.Env tenv vars) xs t) := by
+  induction xs with
+  | nil => wf_leaf
+  | cons w ys ihy =>
+    have ww := pure_wf hO hQ hW hR vars ht hC w
+    wf_of [ww, ihy]
+
+/-- The elements of a set of values of a type of `FlatTy` are of `ScalarV`. -/
+theorem all_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
+    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat}
+    {B : List Id} {t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
+    (ht : PureTy D ok R B t) (hf : FlatTy t) (hC : Cond D ok R n B tenv tenv') :
+    ∀ (xs : List Value), O.all_have_type Q (.Env tenv vars) xs t = true → ∀ x ∈ xs, ScalarV x
+  | [], _ => by simp
+  | x :: xs, h => by
+    rw [hO.all_have_type _ _ _ _ (all_pure_wf hO hQ hW hR vars ht hC _)] at h
+    simp only [Bool.and_eq_true] at h
+    intro y hy
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact flat_scalar hO hQ hW hR vars hC hf ht y h.1
+    · exact all_scalar hO hQ hW hR vars ht hf hC xs h.2 y hy
+
+macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
 
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
 /-- Discharges the well-foundedness of a question of the typing of `PureTy` types. -/
-macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _)
+macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _ | exact all_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _)
 
 /-- Values of types of `PureTy` are typed alike in two programs that define the sorts alike,
 where the type parameters are bound alike, whatever the values of the variables. -/
@@ -963,6 +1065,40 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
       (rw [hO.has_type, hO.has_type] <;> pwf)
       simp only []
       exact hall ts vs (fun _ h => h) hsz
+    all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
+  | @set t ht hf ih =>
+    intro hC
+    cases v
+    case SetV base xs =>
+      have hsz : ∀ w ∈ xs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.SetV.sizeOf_spec] at hv
+        omega
+      have hm : ∀ ys : List Value, (∀ w ∈ ys, sizeOf w < sz) →
+          O.all_have_type Ps (.Env tenv vars) ys t = O.all_have_type P (.Env tenv' vars') ys t := by
+        intro ys hys
+        induction ys with
+        | nil => (rw [hO.all_have_type, hO.all_have_type] <;> pwf)
+        | cons w ys ihy =>
+          (rw [hO.all_have_type, hO.all_have_type (P := P)] <;> pwf)
+          simp only [ihs (sizeOf w) (hys w (by simp)) w (Nat.le_refl _) n vars vars' ht hC,
+            ihy (fun w hw => hys w (by simp [hw]))]
+      (rw [hO.has_type, hO.has_type (P := P)] <;> pwf)
+      have e2 : O.resolve (env_types (.Env tenv vars)) t =
+          O.resolve (env_types (.Env tenv' vars')) t := resolve_same hO n ht hC
+      simp only [hm xs hsz]
+      rw [e2]
+      cases hmt : O.all_have_type P (.Env tenv' vars') xs t
+      · simp
+      · have hs := all_scalar hO hP hW hRp vars' ht hf hC.symm xs hmt
+        have hd : ∀ f, distinct_values O Ps f xs = distinct_values O P f xs :=
+          fun f => distinct_scalars hO hs
+        classical
+        have he : (∃ f, decide (distinct_values O Ps f xs = .Ok true) = true) ↔
+            (∃ f, decide (distinct_values O P f xs = .Ok true) = true) := by
+          simp only [hd]
+        simp only [Bool.true_and, decide_eq_decide.mpr he]
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @refine x t p ht hp ih =>
     intro hC

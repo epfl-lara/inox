@@ -226,6 +226,7 @@ def pureKind (κ : Kind) : Ty → Kind
   | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
   | .RoundingModeType => .prim
   | .TupleType ts => .tuple (pureKinds κ ts)
+  | .SetType t => .set (pureKind κ t)
   | _ => κ
 def pureKinds (κ : Kind) : List Ty → List Kind
   | [] => []
@@ -1743,6 +1744,7 @@ theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
 theorem flat_setKind {κ : Kind} : ∀ {t : Ty}, FlatTy t → setKind (pureKind κ t) = true
   | _, .int => rfl
   | _, .bool => rfl
+  | _, .prim h => by cases h <;> rfl
   | .RefinementType _ _ _, .refine h => by simpa [pureKind] using flat_setKind (κ := κ) h
 
 /-- Values of types of `PureTy` relate to themselves. -/
@@ -1862,6 +1864,32 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     (rw [hO.has_type] at hty <;> try (first | pwf))
     simp only [Bool.and_eq_true] at hty
     exact ih vars hC hty.1
+  | @set t ht hf ih =>
+    intro hC hty
+    cases v
+    case SetV base xs =>
+      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      simp only [Bool.and_eq_true] at hty
+      obtain ⟨_h1, hall, _h3⟩ := hty
+      have hsz : ∀ w ∈ xs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.SetV.sizeOf_spec] at hv
+        omega
+      simp only [pureKind]
+      refine .set base xs (flat_setKind hf) fun x hx => ?_
+      have hx' : O.has_type Q (.Env tenv vars) x t = true := by
+        clear ihn ih hv _h1 _h3
+        induction xs with
+        | nil => simp at hx
+        | cons y ys ihy =>
+          rw [hO.all_have_type _ _ _ _ (all_pure_wf hO hQ hW hR vars ht hC _)] at hall
+          simp only [Bool.and_eq_true] at hall
+          rcases List.mem_cons.1 hx with rfl | hx
+          · exact hall.1
+          · exact ihy hall.2 (fun w hw => hsz w (by simp [hw])) hx
+      exact ihs (sizeOf x) (hsz x hx) x (Nat.le_refl _) n vars ht hC hx'
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
   | @tuple ts ht iht =>
     intro hC hty
     cases v
