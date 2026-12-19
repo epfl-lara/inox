@@ -3463,13 +3463,18 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- the lambdas that capture parameters of false quantifiers, which the call of their variable
   -- takes the witnesses of
   -- the lambdas named by integers are compared through the graph of a function variable of
-  -- their parameters' types that the query has as integers
+  -- their parameters' types that the query has as integers, or, where the input has none, as
+  -- where the lambda is only passed to a function, through a function that the certificate
+  -- states applies function values of their parameters' types
   let lc := lamsC.foldl (fun acc (y, ps, b) =>
     if L.lc.any (·.1 == y) || acc.any (·.1 == y) then acc
     else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
         (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
       | some (_, g) => acc ++ [(y, ps, b, g)]
-      | none => acc) []
+      | none => match wa.find? (fun (_, U) =>
+          tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
+        | some (g, _) => acc ++ [(y, ps, b, g)]
+        | none => acc) []
   let la := (L.lm ++ lm ++ L.lc ++ lc).filterMap fun (y, ps, b, _) =>
     let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)

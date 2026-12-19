@@ -951,7 +951,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       fpArm S (lowersCheck S n) Γ e e' k ||
       (match e with
         | .Plus a (.IntegerLiteral 0) => Sub .int k && lowersCheck S n Γ a e' .any
-        | _ => false)
+        | _ => false) ||
+      (match e, e' with
+        | .Minus (.IntegerLiteral 0) a, .UMinus a' => Sub .int k && lowersCheck S n Γ a a' .int
+        | _, _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1122,6 +1125,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Times a b) (.Times a' b') .prim
   | uminusInt {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
       Lowers S Γ (.UMinus a) (.UMinus a') .int
+  /-- The difference of zero and an integer, as its negation, which Logos prints it as. -/
+  | minusZeroNeg {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
+      Lowers S Γ (.Minus (.IntegerLiteral 0) a) (.UMinus a') .int
   /-- The integer of a bit-vector, which is that of the bit-vector it is lowered to, the same
   value. -/
   | bv2int {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :

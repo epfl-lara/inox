@@ -915,7 +915,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             · cases h1
         · cases h
       · simp only [Bool.or_eq_true] at h
-        rcases h with ((h | h) | h) | h
+        rcases h with (((h | h) | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           exact .weaken (bvArm_sound ih h.2) h.1
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
@@ -923,6 +923,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · split at h
           · simp only [Bool.and_eq_true] at h
             exact .weaken (.plusZeroId (ih _ _ _ _ h.2)) h.1
+          · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            exact .weaken (.minusZeroNeg (ih _ _ _ _ h.2)) h.1
           · cases h
     · cases es with
       | nil =>
