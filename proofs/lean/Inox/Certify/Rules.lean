@@ -380,90 +380,18 @@ structure TagCheck where
   check : TermSteps → Term → Bool
   sound : TagSound check
 
-/-- The terms of where the expressions of the query fail (`failT`), negated: each expression of the
+/-- The terms of where the expressions of the query fail (`failO`), negated: each expression of the
 query has a value in a solution, so the term of where it has none is false. -/
 def noFailClauses (r : TermSteps) : List SmtTerm :=
-  (queryEv r).filterMap fun q =>
-    (failT (dataOf r) (sigsR r) (fun _ _ => none) (fun _ _ => none)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q).map SmtTerm.not
+  (queryEv r).map fun q =>
+    .not (failO (dataOf r) (sigsR r) (fun _ _ => .Boolean false)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q)
 
 /-- A fact that follows from the clauses of the steps and of the base, and from the expressions of
 the query having values (`noFailClauses`): such as the fact of the template of an expression of the
 query that its failure literal is false (the tag `(root no-failure)`). -/
 def noFailCheck (r : TermSteps) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ noFailClauses r) [] (__eo_to_smt t)
-
-theorem failAnd_some_mem {D : List Data} {S : List Sig} {call app : Id → List SmtTerm → Option SmtTerm}
-    {Γ : List (Id × Ty)} : ∀ {es : List Expr} {t : SmtTerm}, failAnd D S call app Γ es = some t →
-    ∀ e ∈ es, ∃ x, failT D S call app Γ e = some x
-  | [], _, _, e, he => absurd he (List.not_mem_nil)
-  | e0 :: es, t, h, e, he => by
-    simp only [failAnd, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, y, hy, -⟩ := h
-    rcases List.mem_cons.mp he with rfl | he
-    · exact ⟨x, hx⟩
-    · exact failAnd_some_mem hy e he
-
-theorem failOr_some_mem {D : List Data} {S : List Sig} {call app : Id → List SmtTerm → Option SmtTerm}
-    {Γ : List (Id × Ty)} : ∀ {es : List Expr} {t : SmtTerm}, failOr D S call app Γ es = some t →
-    ∀ e ∈ es, ∃ x, failT D S call app Γ e = some x
-  | [], _, _, e, he => absurd he (List.not_mem_nil)
-  | e0 :: es, t, h, e, he => by
-    simp only [failOr, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, y, hy, -⟩ := h
-    rcases List.mem_cons.mp he with rfl | he
-    · exact ⟨x, hx⟩
-    · exact failOr_some_mem hy e he
-
-theorem exists_zip_left {α β : Type} :
-    ∀ {l : List α} {m : List β}, l.length = m.length → ∀ {a : α}, a ∈ l → ∃ b, (a, b) ∈ l.zip m
-  | [], [], _, _, ha => by simp at ha
-  | [], _ :: _, hl, _, _ => by simp at hl
-  | _ :: _, [], hl, _, _ => by simp at hl
-  | a' :: l, b :: m, hl, a, ha => by
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨b, by simp⟩
-    · obtain ⟨b', hb'⟩ := exists_zip_left (l := l) (m := m) (by simpa using hl) ha
-      exact ⟨b', by simp [hb']⟩
-
-/-- An expression of the query whose failure term exists is a Boolean of the fragment, with its
-assumptions: a quantified assumption has no failure term. -/
-theorem hasTy_of_failT_q {D : List Data} {S : List Sig} {call app : Id → List SmtTerm → Option SmtTerm}
-    {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
-    ∀ {t : SmtTerm}, failT D S call app Γ e = some t → HasTy D S Γ e .BooleanType := by
-  induction h with
-  | leaf h => exact fun _ => h
-  | assume hp _ ih =>
-    intro t ht
-    simp only [failT, Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
-    obtain ⟨_, _, y, hy, -⟩ := ht
-    exact .assume hp (ih hy)
-  | assumeQ _ _ _ =>
-    intro t ht
-    simp [failT] at ht
-  | ite hc _ _ iha ihb =>
-    intro t ht
-    simp only [failT, Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
-    obtain ⟨_, _, y, hy, z, hz, -⟩ := ht
-    exact .ite hc (iha hy) (ihb hz)
-  | and hl _ ih =>
-    intro t ht
-    simp only [failT] at ht
-    exact .and fun e he => by
-      obtain ⟨x, hx⟩ := failAnd_some_mem ht e he
-      obtain ⟨b, hb⟩ := exists_zip_left hl he
-      exact ih _ hb hx
-  | or hl _ ih =>
-    intro t ht
-    simp only [failT] at ht
-    exact .or fun e he => by
-      obtain ⟨x, hx⟩ := failOr_some_mem ht e he
-      obtain ⟨b, hb⟩ := exists_zip_left hl he
-      exact ih _ hb hx
-  | not _ ih =>
-    intro t ht
-    simp only [failT] at ht
-    exact .not (ih ht)
 
 theorem holds_noFailCheck : TagSound noFailCheck := by
   intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ _ _ _ _ _ hqs htot t ht assums hsub M hM hsat
@@ -472,16 +400,11 @@ theorem holds_noFailCheck : TagSound noFailCheck := by
   intro u hu
   rcases List.mem_append.mp hu with hu | hu
   · exact Inox.Rules.eval_baseCtx hsat hsub u hu
-  · obtain ⟨q, hq, hqu⟩ := List.mem_filterMap.mp hu
-    obtain ⟨φ, hφ, rfl⟩ := Option.map_eq_some_iff.mp hqu
+  · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hu
     obtain ⟨⟨q', hqq⟩, hval⟩ := hqs q hq
-    have hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (fun _ _ => none) :=
-      fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
-    obtain ⟨b, hb, hiff⟩ := failT_spec hO hty hS_sig hP hcall (hasTy_of_failT_q hqq hφ) hEnv htot
-      hsat.1 hM.1.1 hM.1.2.1 appSpec_none hφ
-    have hb' : b = false := hiff.mpr hval
-    subst hb'
-    simp [__smtx_model_eval, hb]; rfl
+    have hb := failO_q hO hty hS_sig hP callOk_false hqq hEnv htot hsat.1 hM.1.1 hM.1.2.1 hval
+    simp only [__smtx_model_eval, hb]
+    rfl
 
 /-- The clause that the start `q.1` of an instance of the call `q.2` makes known, of the defining
 equation `e` of the function of the call: where the start holds, the call gives a value, so the

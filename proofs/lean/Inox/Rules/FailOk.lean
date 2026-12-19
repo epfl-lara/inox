@@ -52,6 +52,8 @@ def failO (D : List Data) (S : List Sig) (call : Id → List SmtTerm → SmtTerm
   | .Division a b | .Remainder a b | .Modulo a b => match tyE D S Γ a with
     | .IntegerType =>
       .or (failO D S call Γ a) (.or (failO D S call Γ b) (.eq (tr D S Γ b) (.Numeral 0)))
+    | .RealType =>
+      .or (failO D S call Γ a) (.or (failO D S call Γ b) (.eq (tr D S Γ b) (.qdiv (.Numeral 0) (.Numeral 1))))
     | _ => .or (failO D S call Γ a) (failO D S call Γ b)
   | .SubString a b c | .MapUpdated a b c =>
     .or (failO D S call Γ a) (.or (failO D S call Γ b) (failO D S call Γ c))
@@ -235,7 +237,7 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D 
 
 include hO hty hS hP in
 /-- `failO_ok`, of a conjunction. -/
-theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
+theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
     (∀ e ∈ es, FailO G O P D S call Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -243,12 +245,14 @@ theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
     Val G O P env (.And es) → __smtx_model_eval M (failAndO D S call Γ es) = .Boolean false
   | [], _, _, _, _, _, _, _, _, _, _ => rfl
   | e :: es, hes, ih, env, M, hE, hV, hwf, hC, hVars, ⟨n, v, hv⟩ => by
-    have he := hes e List.mem_cons_self
+    obtain ⟨e', he⟩ := hes e List.mem_cons_self
     rw [fevalA, feval_andA] at hv
     ok_split hv
     rename_i b' hb'
     have h1 := eval_bool_ok hb'
-    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars he h1
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars (hasTy_of_q he)
+      (eval_of_q he _ _ h1)
+    rw [← tr_of_q he] at hbc
     cases hbv
     have hf := ih e List.mem_cons_self hE hV hwf hC hVars ⟨n, _, h1⟩
     rw [failAndO]
@@ -262,7 +266,7 @@ theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
 
 include hO hty hS hP in
 /-- `failO_ok`, of a disjunction. -/
-theorem failOrO_ok : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
+theorem failOrO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
     (∀ e ∈ es, FailO G O P D S call Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -270,12 +274,14 @@ theorem failOrO_ok : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boolea
     Val G O P env (.Or es) → __smtx_model_eval M (failOrO D S call Γ es) = .Boolean false
   | [], _, _, _, _, _, _, _, _, _, _ => rfl
   | e :: es, hes, ih, env, M, hE, hV, hwf, hC, hVars, ⟨n, v, hv⟩ => by
-    have he := hes e List.mem_cons_self
+    obtain ⟨e', he⟩ := hes e List.mem_cons_self
     rw [fevalA, feval_orA] at hv
     ok_split hv
     rename_i b' hb'
     have h1 := eval_bool_ok hb'
-    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars he h1
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars (hasTy_of_q he)
+      (eval_of_q he _ _ h1)
+    rw [← tr_of_q he] at hbc
     cases hbv
     have hf := ih e List.mem_cons_self hE hV hwf hC hVars ⟨n, _, h1⟩
     rw [failOrO]
@@ -342,7 +348,32 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
   | rPlus ha _ iha ihb => binop_ok ha iha ihb
   | rMinus ha _ iha ihb => binop_ok ha iha ihb
   | rTimes ha _ iha ihb => binop_ok ha iha ihb
-  | rDiv ha _ iha ihb => binop_ok ha iha ihb
+  | rDiv ha hb iha ihb =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i va h1
+    ok_split hv
+    rename_i vb h2
+    obtain ⟨p, rfl⟩ := hasV_real (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
+    obtain ⟨q, rfl⟩ := hasV_real (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
+    have hq : q ≠ 0 := by
+      intro h0
+      subst h0
+      simp [arith_div] at hv
+    have hbM := (val_ty hO hty hS hP hE hwf hC hVars hb h2).2
+    simp only [failO, tyE_eq ha]
+    refine eval_or_ff (iha hE hV hwf hC hVars ⟨n, _, h1⟩)
+      (eval_or_ff (ihb hE hV hwf hC hVars ⟨n, _, h2⟩) ?_)
+    have hz : __smtx_model_eval M (.qdiv (.Numeral 0) (.Numeral 1)) =
+        .Real (native_rat_to_real 0) := by
+      simp [__smtx_model_eval, __smtx_to_real_coerce, __smtx_model_eval_qdiv_total,
+        native_rdiv_total, native_rat_to_real, native_mk_real, native_int_to_real,
+        __smtx_model_eval_ite, __smtx_model_eval_eq, native_veq]
+    rw [eval_eq_term, hbM, hz]
+    simp only [trV, ratOf_num_den, __smtx_model_eval_eq, native_veq, native_rat_to_real]
+    simp [hq]
   | rLt ha _ iha ihb => binop_ok ha iha ihb
   | rGt ha _ iha ihb => binop_ok ha iha ihb
   | rLe ha _ iha ihb => binop_ok ha iha ihb
@@ -472,11 +503,11 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
   | and hes ih =>
     intro env M hE hV hwf hC hVars hval
     rw [failO]
-    exact failAndO_ok hO hty hS hP _ hes ih hE hV hwf hC hVars hval
+    exact failAndO_ok hO hty hS hP _ (fun e he => ⟨e, .leaf (hes e he)⟩) ih hE hV hwf hC hVars hval
   | or hes ih =>
     intro env M hE hV hwf hC hVars hval
     rw [failO]
-    exact failOrO_ok hO hty hS hP _ hes ih hE hV hwf hC hVars hval
+    exact failOrO_ok hO hty hS hP _ (fun e he => ⟨e, .leaf (hes e he)⟩) ih hE hV hwf hC hVars hval
   | @letIn Γ x a b T U hx hu ha hb iha ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
@@ -581,6 +612,93 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
   | _ =>
     intro env M hE hV hwf hC hVars hval
     rfl
+
+theorem mem_zip_left_ex {α β : Type} :
+    ∀ {l : List α} {m : List β}, l.length = m.length → ∀ {a : α}, a ∈ l → ∃ b, (a, b) ∈ l.zip m
+  | [], [], _, _, ha => by simp at ha
+  | [], _ :: _, hl, _, _ => by simp at hl
+  | _ :: _, [], hl, _, _ => by simp at hl
+  | a' :: l, b :: m, hl, a, ha => by
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact ⟨b, by simp⟩
+    · obtain ⟨b', hb'⟩ := mem_zip_left_ex (l := l) (m := m) (by simpa using hl) ha
+      exact ⟨b', by simp [hb']⟩
+
+include hO hty hS hP in
+/-- `failO_ok`, of an expression of the query: a Boolean of the fragment under assumptions, some
+of them quantified (`QTy`). -/
+theorem failO_q (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : Expr}
+    (h : QTy D S Γ e e') : FailO G O P D S call Γ e := by
+  induction h with
+  | leaf h => exact failO_ok hO hty hS hP hcall h
+  | @assume p b b' hp _ ih =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i b0 hb0
+    have h1 := eval_bool_ok hb0
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars hp h1
+    cases hbv
+    cases b0
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at hv
+      cases hv
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hv
+      simp only [failO]
+      refine eval_or_ff (failO_ok hO hty hS hP hcall hp hE hV hwf hC hVars ⟨n, _, h1⟩)
+        (eval_or_ff ?_ (ih hE hV hwf hC hVars ⟨n, v, hv⟩))
+      simp only [__smtx_model_eval, hbc]
+      rfl
+  | assumeQ _ _ ih =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    simp only [failO]
+    exact ih hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hv).2⟩
+  | @ite c a a' b b' hc _ _ iha ihb =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i b0 hb0
+    have h1 := eval_bool_ok hb0
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars hc h1
+    cases hbv
+    have hf := failO_ok hO hty hS hP hcall hc hE hV hwf hC hVars ⟨n, _, h1⟩
+    simp only [failO]
+    cases b0
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at hv
+      exact eval_or_ff hf (eval_ite_ff hbc (ihb hE hV hwf hC hVars ⟨n, v, hv⟩))
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hv
+      exact eval_or_ff hf (eval_ite_tf hbc (iha hE hV hwf hC hVars ⟨n, v, hv⟩))
+  | @and es es' hl hq ih =>
+    intro env M hE hV hwf hC hVars hval
+    rw [failO]
+    refine failAndO_ok hO hty hS hP es ?_ ?_ hE hV hwf hC hVars hval
+    · intro e he
+      obtain ⟨e', he'⟩ := mem_zip_left_ex hl he
+      exact ⟨e', hq _ he'⟩
+    · intro e he
+      obtain ⟨e', he'⟩ := mem_zip_left_ex hl he
+      exact ih _ he'
+  | @or es es' hl hq ih =>
+    intro env M hE hV hwf hC hVars hval
+    rw [failO]
+    refine failOrO_ok hO hty hS hP es ?_ ?_ hE hV hwf hC hVars hval
+    · intro e he
+      obtain ⟨e', he'⟩ := mem_zip_left_ex hl he
+      exact ⟨e', hq _ he'⟩
+    · intro e he
+      obtain ⟨e', he'⟩ := mem_zip_left_ex hl he
+      exact ih _ he'
+  | not _ ih =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    simp only [failO]
+    refine ih hE hV hwf hC hVars ?_
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i b0 hb0
+    exact ⟨n, _, eval_bool_ok hb0⟩
 
 end Ok
 
