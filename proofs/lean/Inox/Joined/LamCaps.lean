@@ -73,8 +73,10 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
        ((∃ As B, p.2 = .FunctionType As B) ∧ (∃ qs bq e, v = .ClosureV qs bq e) ∧
         ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
           value_checks O P gt (erase p.2) v = true)))
-    (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
-      (cs.map fun p => .Param p.1 (erase p.2))) b = some (erase U)) :
+    {gt0 : List Instance}
+    (hty : type_of P gt0 [] (append_params (zip_params (param_ids ps) (param_types ps))
+      (cs.map fun p => .Param p.1 (erase p.2))) b = some (erase U))
+    (hgt0 : instances_ok P gt0 gt0 = true := by simp [instances_ok]) :
     admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   let valOf : Id → Value := fun x => match lookup_var vs x with
     | .Ok v => v
@@ -83,7 +85,7 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
     intro p hp
     obtain ⟨v, hl, -⟩ := hcap p hp
     exact ⟨v, hl, by simp only [valOf, hl]⟩
-  obtain ⟨G, hG, -, hcG⟩ := combine_checks (O := O) (P := P) (cs.map fun p => (p.2, valOf p.1))
+  obtain ⟨G0, hG0, fG0, hcG0⟩ := combine_checks (O := O) (P := P) (cs.map fun p => (p.2, valOf p.1))
     (by
       intro q hq
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
@@ -94,16 +96,21 @@ theorem admissible_lam_caps {O : Oracle} (hO : O.Sound) {P : Program} {ps : List
       rcases hv with ⟨hT, i, rfl⟩ | ⟨-, -, h⟩
       · rw [hT]; exact int_checks i
       · exact h)
+  have hG : instances_ok P (G0 ++ gt0) (G0 ++ gt0) = true := instances_ok_append hG0 hgt0 fG0
+  have hcG : ∀ q ∈ cs.map fun p => (p.2, valOf p.1),
+      value_checks O P (G0 ++ gt0) (erase q.1) q.2 = true := fun q hq =>
+    value_checks_mono (by rw [instL_append]; exact instAgree_append _ _) _ _
+      (Nat.lt_succ_self _) _ (hcG0 q hq)
   refine admissible_lam_gt hO hG hpi hpe (Γ := cs.map fun p => .Param p.1 (erase p.2))
-    (fun x hxp hxb => ?_) (type_of_mono (fun _ _ _ _ h => by simp [instL, findInst] at h) hty)
+    (fun x hxp hxb => ?_) (type_of_mono (instAgree_shadow hG0 hgt0 fG0) hty)
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (hfree x hxp hxb)
   obtain ⟨v, hl, hv⟩ := hcap p hp
-  have hc : value_checks O P G (erase p.2) v = true := by
+  have hc : value_checks O P (G0 ++ gt0) (erase p.2) v = true := by
     have := hcG (p.2, valOf p.1) (List.mem_map.mpr ⟨p, hp, rfl⟩)
     obtain ⟨v', hl', hv'⟩ := hval p hp
     rw [hl] at hl'; cases hl'
     simpa only [hv'] using this
-  have hvt : value_type O P G v = some (erase p.2) := by
+  have hvt : value_type O P (G0 ++ gt0) v = some (erase p.2) := by
     rcases hv with ⟨hT, i, rfl⟩ | ⟨⟨As, B, hAB⟩, ⟨qs, bq, ⟨tys, ws⟩, rfl⟩, -⟩
     · rw [hT]; simp [value_type, erase]
     · rw [hAB] at hc ⊢

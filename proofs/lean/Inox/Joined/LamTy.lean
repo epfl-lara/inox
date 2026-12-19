@@ -43,8 +43,11 @@ def ibAtoms (Γ : List (Id × Ty)) : List Expr → List Ty → Bool
   | .BooleanLiteral _ :: as, .BooleanType :: Ts => ibAtoms Γ as Ts
   | _, _ => false
 
-/-- The type, integer or Boolean, of an expression of integer and Boolean operations. -/
-def ibTy (Γ : List (Id × Ty)) : Expr → Option Ty
+mutual
+/-- The type, integer or Boolean, of an expression of integer and Boolean operations, where the
+functions of `F` are called at their integer and Boolean types (`ibFunsOk`). -/
+def ibTy (Γ : List (Id × Ty)) (e : Expr) (F : List (Id × List Ty × Ty) := []) : Option Ty :=
+  match e with
   | .IntegerLiteral _ => some .IntegerType
   | .BooleanLiteral _ => some .BooleanType
   | .Variable x => match ibVarTy Γ x with
@@ -52,25 +55,37 @@ def ibTy (Γ : List (Id × Ty)) : Expr → Option Ty
     | some .BooleanType => some .BooleanType
     | _ => none
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b =>
-    match ibTy Γ a, ibTy Γ b with
+    match ibTy Γ a F, ibTy Γ b F with
     | some .IntegerType, some .IntegerType => some .IntegerType
     | _, _ => none
-  | .UMinus a => match ibTy Γ a with
+  | .UMinus a => match ibTy Γ a F with
     | some .IntegerType => some .IntegerType
     | _ => none
   | .LessThan _ _ | .LessEquals _ _ | .GreaterThan _ _ | .GreaterEquals _ _ | .Equals _ _
   | .And _ | .Or _ | .Not _ | .Implies _ _ => some .BooleanType
-  | .IfExpr _ t e => match ibTy Γ t, ibTy Γ e with
+  | .IfExpr _ t e => match ibTy Γ t F, ibTy Γ e F with
     | some .IntegerType, some .IntegerType => some .IntegerType
     | some .BooleanType, some .BooleanType => some .BooleanType
     | _, _ => none
-  | .Let y v b => match ibTy Γ v with
-    | some T => ibTy ((y, T) :: Γ) b
+  | .Let y v b => match ibTy Γ v F with
+    | some T => ibTy ((y, T) :: Γ) b F
     | none => none
   | .Application (.Variable f) as => match ibVarTy Γ f with
     | some (.FunctionType Ts U) => if intOrBool U && ibAtoms Γ as Ts then some U else none
     | _ => none
+  | .FunctionInvocation f [] as => match F.lookup f with
+    | some (Ts, U) => if intOrBool U && ibArgsTy Γ as Ts F then some U else none
+    | none => none
   | _ => none
+
+/-- The arguments `as` are of the integer and Boolean types `Ts` (`ibTy`). -/
+def ibArgsTy (Γ : List (Id × Ty)) (as : List Expr) (Ts : List Ty)
+    (F : List (Id × List Ty × Ty)) : Bool :=
+  match as, Ts with
+  | [], [] => true
+  | a :: as, T :: Ts => ibSame (ibTy Γ a F) T && ibArgsTy Γ as Ts F
+  | _, _ => false
+end
 
 /-- The value `v` is of the integer or Boolean type `T`. -/
 def IBV : Ty → Value → Prop
@@ -185,8 +200,8 @@ theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 /-- The types that `ibTy` gives are the integer and the Boolean types. -/
-theorem ibTy_ib_s : ∀ s, ∀ (Γ : List (Id × Ty)) (e : Expr), sizeOf e < s → ∀ T,
-    ibTy Γ e = some T → intOrBool T = true := by
+theorem ibTy_ib_s {F : List (Id × List Ty × Ty)} : ∀ s, ∀ (Γ : List (Id × Ty)) (e : Expr),
+    sizeOf e < s → ∀ T, ibTy Γ e F = some T → intOrBool T = true := by
   intro s
   induction s with
   | zero => intro _ _ hs; omega
@@ -198,7 +213,8 @@ theorem ibTy_ib_s : ∀ s, ∀ (Γ : List (Id × Ty)) (e : Expr), sizeOf e < s �
       | exact ih _ _ (by simp at hs; omega) _ h
       | (rename_i hc; cases h; simp only [Bool.and_eq_true] at hc; exact hc.1)
 
-theorem ibTy_ib {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : ibTy Γ e = some T) :
+theorem ibTy_ib {F : List (Id × List Ty × Ty)} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : ibTy Γ e F = some T) :
     intOrBool T = true :=
   ibTy_ib_s _ Γ e (Nat.lt_succ_self _) T h
 
@@ -245,9 +261,46 @@ theorem ibAtoms_eval {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List 
       all_goals cases h
     all_goals cases h
 
+/-- The calls of the functions of `F` without type arguments, with the fuel `n`, on values of
+the types of their parameters, give values of the types of their results. -/
+def IBCalls (O : Oracle) (qa : Question → Bool) (P : Program) (F : List (Id × List Ty × Ty))
+    (n : Int) : Prop :=
+  ∀ f Ts U, F.lookup f = some (Ts, U) → ∀ tenv xs r, List.Forall₂ IBV Ts xs →
+    call_with O qa P true n f [] tenv xs = .Ok r → IBV U r
+
+theorem ibCalls_nil : IBCalls O qa P [] n := fun _ _ _ h => by simp at h
+
+/-- Arguments of the types `Ts` (`ibArgsTy`), each of which has, where it has a value, a value
+of its type, evaluate to values of these types. -/
+theorem ibArgs_eval {Γ : List (Id × Ty)} {F : List (Id × List Ty × Ty)} {tys : List TypeBinding}
+    {vs : List Binding} : ∀ {as : List Expr} {Ts : List Ty} {xs : List Value},
+      (∀ a ∈ as, ∀ T, ibTy Γ a F = some T → ∀ v,
+        eval_with O qa P true n (.Env tys vs) a = .Ok v → IBV T v) →
+      ibArgsTy Γ as Ts F = true → eval_list_with O qa P true n (.Env tys vs) as = .Ok xs →
+        List.Forall₂ IBV Ts xs
+  | [], [], xs, _, _, h => by rw [eval_list_with] at h; cases h; exact .nil
+  | [], _ :: _, _, _, ha, _ => by simp [ibArgsTy] at ha
+  | _ :: _, [], _, _, ha, _ => by simp [ibArgsTy] at ha
+  | a :: as, T :: Ts, xs, ih, ha, h => by
+    simp only [ibArgsTy, Bool.and_eq_true] at ha
+    obtain ⟨ha1, ha2⟩ := ha
+    obtain ⟨hs, -⟩ := ibSame_spec ha1
+    rw [eval_list_with] at h
+    split at h
+    · rename_i v hv
+      split at h
+      · rename_i ws hws
+        cases h
+        exact .cons (ih a (.head _) T hs v hv)
+          (ibArgs_eval (fun b hb => ih b (.tail _ hb)) ha2 hws)
+      all_goals cases h
+    all_goals cases h
+
 set_option maxHeartbeats 1000000 in
-/-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`. -/
-theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ e = some T →
+/-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`, where
+the calls of the functions of `F` do (`IBCalls`). -/
+theorem eval_primTy_s (F : List (Id × List Ty × Ty)) (hC : IBCalls O qa P F n) :
+    ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ e F = some T →
     ∀ tys vs, IBEnv Γ vs → IBFEnv O qa P Γ vs →
       ∀ v, eval_with O qa P true n (.Env tys vs) e = .Ok v → IBV T v := by
   intro s
@@ -334,12 +387,38 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
           all_goals cases hv
         · cases hT
       · cases hT
+    case succ.FunctionInvocation f tps as =>
+      cases tps with
+      | cons _ _ => simp [ibTy] at hT
+      | nil =>
+        simp only [ibTy] at hT
+        split at hT
+        · rename_i Ts U hl
+          split at hT
+          · rename_i hc
+            cases hT
+            simp only [Bool.and_eq_true] at hc
+            split at hv
+            · rename_i xs hxs
+              exact hC f Ts T hl _ xs v (ibArgs_eval (fun a ha T' hT' v' hv' =>
+                ih _ (by have := List.sizeOf_lt_of_mem ha; omega) Γ T' hT' tys vs hE hF v' hv')
+                hc.2 hxs) hv
+            all_goals cases hv
+          · cases hT
+        · cases hT
 /-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`, in
 environments whose variables of `Γ` have values of their types. -/
 theorem eval_primTy {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (hT : ibTy Γ e = some T)
     {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) (hF : IBFEnv O qa P Γ vs)
     {v : Value} (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : IBV T v :=
-  eval_primTy_s _ e (Nat.lt_succ_self _) Γ T hT tys vs hE hF v hv
+  eval_primTy_s [] ibCalls_nil _ e (Nat.lt_succ_self _) Γ T hT tys vs hE hF v hv
+
+/-- `eval_primTy`, where the calls of the functions of `F` give values of their types. -/
+theorem eval_primTyF {F : List (Id × List Ty × Ty)} (hC : IBCalls O qa P F n) {Γ : List (Id × Ty)}
+    {e : Expr} {T : Ty} (hT : ibTy Γ e F = some T)
+    {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) (hF : IBFEnv O qa P Γ vs)
+    {v : Value} (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : IBV T v :=
+  eval_primTy_s F hC _ e (Nat.lt_succ_self _) Γ T hT tys vs hE hF v hv
 end
 
 /-- The context of the parameters `ids` of the types `Ts`, without their refinements. -/
@@ -421,6 +500,130 @@ theorem ibfEnv_ints {O : Oracle} {qa : Question → Bool} {P : Program} (as : Li
     · cases hx; exact noFnTy_ib rfl
     · exact ih hx
 
+/-- The functions of the program. -/
+def ibProgFuns : Program → List FunDef
+  | .Program fs _ _ _ _ _ => fs
+
+/-- The functions of `F` are functions of `P` without type parameters, of the integer and
+Boolean parameter and result types that `F` gives them, whose bodies are of the types of their
+results (`ibTy`), where the functions of `F` are called at their types. -/
+def ibFunsOk (P : Program) (F : List (Id × List Ty × Ty)) : Bool :=
+  F.all fun (f, Ts, U) => intOrBool U && Ts.all intOrBool &&
+    match lookup_fun (ibProgFuns P) f with
+    | .Ok (.FunDef _ [] ids _ _ body) => ids.length == Ts.length &&
+      ibSame (ibTy (ibCtx ids Ts) body F) U
+    | _ => false
+
+theorem ibMem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
+    l.lookup c = some v → (c, v) ∈ l
+  | [], _, _, h => by simp at h
+  | (a, b) :: l, c, v, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i hc; cases h; simp only [beq_iff_eq] at hc; subst hc; exact .head _
+    · exact .tail _ (ibMem_of_lookup h)
+
+theorem ibAppend_env_nil : ∀ bs : List Binding, append_env bs [] = bs
+  | [] => rfl
+  | b :: bs => by simp only [append_env, ibAppend_env_nil bs]
+
+theorem ibVarTy_ibCtx_noFn : ∀ {ids : List Id} {Ts : List Ty}, Ts.all intOrBool = true →
+    ∀ x T, ibVarTy (ibCtx ids Ts) x = some T → NoFnTy T
+  | [], _, _, _, _, h => by simp [ibCtx, ibVarTy] at h
+  | _ :: _, [], _, _, _, h => by simp [ibCtx, ibVarTy] at h
+  | y :: ids, U :: Ts, hT, x, T, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hT
+    simp only [ibCtx, ibVarTy] at h
+    split at h
+    · cases h
+      have hU := hT.1
+      have : baseTy U = U := by cases U <;> simp_all [intOrBool, baseTy]
+      rw [this]; exact noFnTy_ib hU
+    · exact ibVarTy_ibCtx_noFn hT.2 x T h
+
+/-- The calls of the functions of `ibFunsOk` give values of their types. -/
+theorem ibCalls_of_ok {O : Oracle} {qa : Question → Bool} {P : Program}
+    {F : List (Id × List Ty × Ty)} (h : ibFunsOk P F = true) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → IBCalls O qa P F n := by
+  intro k
+  induction k with
+  | zero =>
+    intro n hn f Ts U hl tenv xs r hxs hr
+    rw [call_with, dif_pos (by omega)] at hr
+    cases hr
+  | succ k ih =>
+    intro n hn f Ts U hl tenv xs r hxs hr
+    rw [call_with] at hr
+    split at hr
+    · cases hr
+    have hc := List.all_eq_true.mp h _ (ibMem_of_lookup hl)
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨⟨hU, hTs⟩, hb⟩ := hc
+    obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
+    simp only [ibProgFuns] at hb
+    simp only at hr
+    cases hfd : lookup_fun fs f with
+    | Stuck => simp [hfd] at hr
+    | OutOfFuel => simp [hfd] at hr
+    | Ok fd =>
+      rw [hfd] at hr hb
+      obtain ⟨nm, tparams, ids, pts, rt, body⟩ := fd
+      cases tparams with
+      | cons _ _ => simp at hb
+      | nil =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hb
+        obtain ⟨-, hs⟩ := hb
+        obtain ⟨hs, -⟩ := ibSame_spec hs
+        simp only at hr
+        cases hbs : bind_all ids xs with
+        | Stuck => simp [hbs] at hr
+        | OutOfFuel => simp [hbs] at hr
+        | Ok bs =>
+          rw [hbs] at hr
+          simp only at hr
+          have hE : IBEnv (ibCtx ids Ts) bs := by
+            have := ibEnv_bind (cs := []) (ss := []) (Γ := []) (vs := [])
+              (fun x T hx => by simp [ibVarTy] at hx)
+              (List.Forall₂.imp (fun _ _ hv => ofTy_of_ibv hv) (List.forall₂_iff_get.mpr
+                ⟨(List.Forall₂.length_eq hxs).symm, fun i h1 h2 => ?_⟩)) hbs
+            · simpa [ibAppend_env_nil] using this
+            · exact (List.forall₂_iff_get.mp hxs).2 i h2 h1
+          exact eval_primTyF (ih (n - 1) (by omega)) hs hE
+            (ibfEnv_of _ (ibVarTy_ibCtx_noFn hTs)) hr
+
+/-- The functions of the program without type parameters, of integer and Boolean parameters and
+result. -/
+def ibCands (fs : List FunDef) : List (Id × List Ty × Ty) :=
+  fs.filterMap fun
+    | .FunDef f [] ids pts r _ =>
+      if intOrBool r && pts.all intOrBool && ids.length == pts.length then some (f, pts, r)
+      else none
+    | _ => none
+
+/-- Drops the functions of `F` whose bodies are not of the types of their results (`ibTy`), where
+the functions of `F` are called at their types, until none is dropped. -/
+def ibPrune (fs : List FunDef) : Nat → List (Id × List Ty × Ty) → List (Id × List Ty × Ty)
+  | 0, F => F
+  | k + 1, F =>
+    let F' := F.filter fun (f, Ts, U) => match lookup_fun fs f with
+      | .Ok (.FunDef _ [] ids _ _ body) => ibSame (ibTy (ibCtx ids Ts) body F) U
+      | _ => false
+    if F'.length == F.length then F else ibPrune fs k F'
+
+/-- The functions of the program that lambdas of integer and Boolean operations may call: those
+of `ibFunsOk`. -/
+def ibFuns (P : Program) : List (Id × List Ty × Ty) :=
+  let fs := ibProgFuns P
+  let F := ibPrune fs (fs.length + 1) (ibCands fs)
+  if ibFunsOk P F then F else []
+
+theorem ibFuns_ok (P : Program) : ibFunsOk P (ibFuns P) = true := by
+  unfold ibFuns
+  dsimp only
+  split
+  · assumption
+  · simp [ibFunsOk]
+
 /-- The types whose erasures are those of parameters of integers and Booleans aren't types of
 functions, without their refinements. -/
 theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true) →
@@ -443,10 +646,12 @@ where its parameters have the types of the parameters of that type and the varia
 have values of their types, is a function value of that type. -/
 theorem funPlain_lam {O : Oracle} (_hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
-    (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs)
+    {vs : List Binding} {F : List (Id × List Ty × Ty)}
+    (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
+    (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b F = some (baseTy U)) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true) :
+    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
+    (hFk : ibFunsOk R.program F = true := by first | exact ibFuns_ok _ | rfl) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
   refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
   rw [apply_with] at hr
@@ -454,7 +659,7 @@ theorem funPlain_lam {O : Oracle} (_hO : O.Sound) {R : InputRead} {Γ : List (Id
   · cases hr
   split at hr
   · rename_i bs hbs
-    have hpv := eval_primTy hU (ibEnv_bind hE (args_ofTy hxs) hbs)
+    have hpv := eval_primTyF (ibCalls_of_ok hFk _ _ le_rfl) hU (ibEnv_bind hE (args_ofTy hxs) hbs)
       (ibfEnv_bind (hF qa hqa) hTs (List.Forall₂.length_eq hxs) hbs) hr
     refine ⟨ofTy_of_ibv hpv, fun _ => ?_⟩
     cases U <;> simp_all [FunInner, baseTy, IBV]
@@ -664,5 +869,26 @@ theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List 
   obtain ⟨i, hi⟩ := hb x hx hxp hxb
   refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
   simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+
+theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+    {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {xs : List Id} {gt : List Instance}
+    (hgt : instances_ok P gt gt = true)
+    (hpi : (param_types ps).all intOrBool = true)
+    (hsc : Inox.Scoped.inScope (param_ids ps ++ xs) b = true)
+    (hpe : erase_all (param_types ps) = erase_all Ts)
+    (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
+      ∃ i, lookup_var vs x = .Ok (.IntV i))
+    (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps))
+      (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
+    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+  refine admissible_lam_gt hO hgt hpi hpe (fun x hxp hxb => ?_) hty
+  have hx : x ∈ xs := by
+    have := Inox.Scoped.free_of_inScope hsc hxb
+    simp only [List.mem_append] at this
+    exact this.resolve_left hxp
+  obtain ⟨i, hi⟩ := hb x hx hxp hxb
+  refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+
 
 end Inox.Joined
