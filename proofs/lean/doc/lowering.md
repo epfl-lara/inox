@@ -284,6 +284,13 @@ Boolean: `lowerConj` lowers a conjunct of Boolean shape (`Simplified.boolShaped`
 `LowSound` gives its value, `true`, from the instance of the quantifier without parameters
 (`forall_nil_true`).
 
+A call of a function whose body is such a quantifier is split the same way (`splitCall`, which
+the link gives the lowering as `rc`): each guarded conjunct, without the parameters it leaves out,
+is lowered over integers and Booleans at the instance and in the environment of the call
+(`callConj`). What it takes is `TruthSound`'s clause for calls, which holds of any proposition that
+the body implies in every environment (`inline_truth_imp`), as the guarded conjuncts are
+(`splitCall_sound`).
+
 A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
 is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its
 parameters (`lowerFails`, with `wctx` naming the query's variables). What it takes is

@@ -10867,6 +10867,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (Inox.Lowered.splitRf_sound hO hCS hDS
             (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
               (fun _ _ => rfl) rfl hEnv) hLow hTW)
+          (Inox.Lowered.splitCall_sound hO hTW hCS)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp

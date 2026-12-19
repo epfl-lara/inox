@@ -108,4 +108,30 @@ def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id ×
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs
 
+/-- The conjunct `g` of the quantifier over `ps` that is the body of a function, guarded, lowered
+at the instance `S` and in the environment `Γ` of a call to what the query `q` has for it, as
+`lowerConj` lowers a quantifier over integers and Booleans (`lowerForall`). -/
+def callConj (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (ps : List Param) (g q : Expr) : Option Expr :=
+  match q with
+  | .PropAssume (.Forall qs _) _ => do
+    let ks ← if qs.length == ps.length then some ps
+      else Inox.Steps.DropPart.dropNames g (unread ps g) ps
+    let r ← lowerForall S lc n Γ ks g (param_ids qs)
+    pure (.PropAssume r (.BooleanLiteral true))
+  | _ => none
+
+/-- The calls `e` of functions whose body is a quantifier `∀ ps. b` that the query splits at the
+conjuncts of `b`, as `splitRf` lowers the quantifiers, at the instance `S` and in the environment
+`Γ` of the call (`callConj`). -/
+def splitCall (lc : List Param → Expr → Option Id) (n : Nat) (hint : Expr → Option Expr)
+    (mt : Expr → Expr → Bool) (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr)
+    (ps : List Param) (b : Expr) : Option Expr :=
+  match hint e, b with
+  | some (.And qs), .And _ =>
+    if 2 ≤ qs.length then
+      (splitConjs (callConj S lc n Γ ps) mt [] none (topAnds 100 b) qs).map .And
+    else none
+  | _, _ => none
+
 end Inox.Lowered

@@ -263,6 +263,51 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
     · exact hRS _ _ _ _ h fuel hb
   · exact hRS _ _ _ _ h fuel hb
 
+/-- `CallRefSound` of `splitCall`: where a call of a function whose body is a quantifier holds,
+so does each conjunct of the quantifier, guarded, without the parameters it leaves out, and so
+does its lowering at the instance and in the environment of the call (`TruthSound`). -/
+theorem splitCall_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
+    {mt : Expr → Expr → Bool} (hCS : TruthSound S Γ O Ps env G P env') :
+    CallRefSound (splitCall lc n hint mt) S Γ O Ps env G P env' := by
+  intro f tps es ps qs b tparams q hf ht hθ h fuel he
+  unfold splitCall at h
+  split at h
+  · next qs' es' _ =>
+    split at h
+    · obtain ⟨rs, hrs, rfl⟩ := Option.map_eq_some_iff.mp h
+      have hall := splitConjs_spec (C := topAnds 100 (.And es')) hrs (by simp) (by simp)
+        (fun c hc => hc)
+      obtain ⟨m, hm⟩ := from_some_fuel (Q := fun f r => feval G O P f env' r = .Ok (.BoolV true))
+        (rs := rs) fun r hr => by
+          obtain ⟨bs', c, q0, hbs', hc, hlow⟩ := hall r hr
+          unfold callConj at hlow
+          split at hlow
+          · next zs _ _ =>
+            have key : ∀ ks : List Param, (∀ fuel E,
+                ftruth noGraph O Ps fuel E (.Forall qs (.And es')) = .Ok true →
+                  ∃ m, ftruth noGraph O Ps m E (.Forall ks (guarded bs' c)) = .Ok true) →
+                ((lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) ks (guarded bs' c)
+                  (param_ids zs)).bind
+                  fun r => some (Expr.PropAssume r (.BooleanLiteral true))) = some r →
+                ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
+              intro ks himp h
+              obtain ⟨r', hr', h⟩ := Option.bind_eq_some_iff.mp h
+              cases h
+              exact passume_true (hCS.2 f tps es ps (.Forall qs (.And es')) (.Forall ks (guarded bs' c))
+                r' tparams hf ht hθ (by simp [Inox.FMono.propForm]) (by simp [Inox.FMono.propForm])
+                himp (lowerForall_lowers hr') fuel he)
+            simp only [Option.bind_eq_bind, Option.pure_def] at hlow
+            split at hlow
+            · exact key qs (fun fuel E h => ⟨fuel, forall_guarded_true hO hbs' hc h⟩) hlow
+            · obtain ⟨ks, hks, hlow⟩ := Option.bind_eq_some_iff.mp hlow
+              exact key ks (fun fuel E h => Inox.Steps.DropPart.dropNames_sound hO hTW _ qs ks hks
+                fuel E true (forall_guarded_true (fuel' := fuel) hO hbs' hc h)) hlow
+          · cases hlow
+      exact ⟨m, fun f hf => Inox.FMono.ftruth_of_bool (by rw [fevalA]; exact feval_and_true (hm f hf))⟩
+    · cases h
+  · cases h
+
 end
 
 end Inox.Lowered

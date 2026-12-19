@@ -3941,12 +3941,19 @@ def lowerRf (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     (Link.operand (R.final.headD (.BooleanLiteral true)) q')
     (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
 
+/-- The calls of functions whose body is a quantifier that the query splits at its conjuncts
+(`splitCall`), read off the operand of the query at the call. -/
+def lowerRc (R : InputRead) (L : Link) (q' : Expr) :
+    LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → Option Expr :=
+  splitCall L.lamCode 1000 (Link.operand (R.final.headD (.BooleanLiteral true)) q')
+    (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
+
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
 lowered to, under the typings of its variables (`lowerC`), where the operands of the first
 constraint are Booleans or calls of functions whose bodies are quantifiers, and the other
 constraints that are Booleans are assumptions (`lowerInputs`). -/
 def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
-  match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerRf R L M q')
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerRf R L M q') (lowerRc R L q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
