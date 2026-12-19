@@ -128,6 +128,18 @@ object LeanBackend {
       "eval-and" -> ("sizeOf es", 0), "eval-map-entries" -> ("sizeOf es", 0),
       "eval-bag-entries" -> ("sizeOf es", 0), "call" -> ("0", 0), "apply" -> ("0", 0), "construct" -> ("0", 1))
     evalRank.map { case (f, (size, rank)) => f -> s"termination_by (fuel.toNat, $size, $rank)" }.toMap ++ Map(
+      // matching types unfolds the type parameters bound in their environments
+      "pair-expr" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-exprs" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-entries" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-params" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-types" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)\ndecreasing_by all_goals pair_decreasing",
+      "pair-type" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)\ndecreasing_by all_goals pair_decreasing",
+      "pair-shape" -> "termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 1)\ndecreasing_by all_goals pair_decreasing",
+      "pair-unfold-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-unfold-right" -> "termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-bound-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
+      "pair-bound-right" -> "termination_by (sizeOf tenv + sizeOf bs, 0, 0)\ndecreasing_by all_goals pair_decreasing",
       "equiv-value" -> "termination_by (sizeOf v + sizeOf w, 0, 0)",
       "equiv-values" -> "termination_by (sizeOf vs + sizeOf ws, 0, 0)",
       "equiv-bag" -> "termination_by (sizeOf xs + sizeOf ys, 0, 0)",
@@ -177,8 +189,12 @@ object LeanBackend {
     val oracle: Set[String] = {
       val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
       val recursive = groups.filter(g => g.size > 1 || calls(g.head).contains(g.head.name)).flatten.map(_.name).toSet
-      (spec.noncomputable & recursive) ++ assumed
+      (spec.noncomputable & recursive) ++ assumed ++ declared
     }
+
+    /** The parameters of the semantics: the functions that it declares without defining them. The
+      * oracle gives them too, and `Oracle.Sound` states nothing of them. */
+    def declared: Set[String] = spec.functions.filter(_.body == Body.Abstract).map(_.name).toSet
 
     /** The functions that depend on the oracle, which they take as their first parameter. */
     val relative: Set[String] = {
@@ -275,6 +291,9 @@ object LeanBackend {
         val head = if (oracle(f)) s"O.${name(f)}" else name(f)
         val all = (if (relative(f)) Seq("O") else Seq()) ++ args.map(term(_, d))
         if (all.isEmpty) head else all.mkString(s"($head ", " ", ")")
+      case Term.Builtin("transparent", Seq(Term.Call(f, args))) if withAnswers && questions(f) =>
+        (s"O.rhs_${name(f)}" +: ("qa" +: args.map(term(_, d)))).mkString("(", " ", ")")
+      case Term.Builtin("transparent", Seq(a)) => term(a, d)
       case Term.Builtin("not", Seq(a)) => s"(!${term(a, d)})"
       case Term.Builtin(op, Seq(a, b)) =>
         val (x, y) = (term(a, d), term(b, d))
@@ -310,7 +329,32 @@ object LeanBackend {
         s"(decide (${if (forall) "∀" else "∃"} $bs, ${term(body, d + 1)} = true))"
       case Term.Match(s, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}" }
-        s"(match ${term(s, d + 1)} with\n${cs.mkString("\n")})"
+        // a case that reads a question through needs the scrutinee's value to show that it ends
+        val h = if (withAnswers && cases.exists(c => transparent(c._2))) "hm : " else ""
+        s"(match $h${term(s, d + 1)} with\n${cs.mkString("\n")})"
+    }
+
+    /** Whether the definition of the question `f` reads a question through. */
+    private def readsThrough(f: Function): Boolean = f.body match {
+      case Body.Cases(_, cs) => cs.exists(c => transparent(c._2))
+      case Body.Term(t) => transparent(t)
+      case Body.Abstract => false
+    }
+
+    private def readsThrough: Boolean = questionFunctions.exists(readsThrough)
+
+    /** Whether `t` reads a question through (`transparent`). */
+    private def transparent(t: Term): Boolean = t match {
+      case Term.Builtin("transparent", _) => true
+      case Term.Call(_, args) => args.exists(transparent)
+      case Term.Ctor(_, args) => args.exists(transparent)
+      case Term.Builtin(_, args) => args.exists(transparent)
+      case Term.Let(bs, b) => bs.exists(b => transparent(b._2)) || transparent(b)
+      case Term.LetBang(bs, b) => bs.exists(b => transparent(b._2)) || transparent(b)
+      case Term.If(c, a, b) => transparent(c) || transparent(a) || transparent(b)
+      case Term.Match(sc, cs) => transparent(sc) || cs.exists(c => transparent(c._2))
+      case Term.Quant(_, _, b) => transparent(b)
+      case _ => false
     }
 
     /** Whether `t` asks a question. */
@@ -367,6 +411,42 @@ object LeanBackend {
         val args = f.params.map(p => " " + name(p._1)).mkString
         b ++= s"  | Question.${name(f.name)}$args => O.${name(f.name)}$args\n"
       }
+      if (readsThrough) {
+        b ++= "\n/-- A type bound in an environment is smaller than the environment. -/\n"
+        b ++= "theorem lookup_type_sizeOf : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},\n"
+        b ++= "    lookup_type tys x = Option.some (TypeBinding.TypeBinding a u uenv) →\n"
+        b ++= "      sizeOf u + sizeOf uenv < sizeOf tys\n"
+        b ++= "  | [], _, _, _, _, h => by simp [lookup_type] at h\n"
+        b ++= "  | TypeBinding.TypeBinding y t tenv :: rest, x, a, u, uenv, h => by\n"
+        b ++= "    simp only [lookup_type] at h\n"
+        b ++= "    split at h\n"
+        b ++= "    · simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq] at h\n"
+        b ++= "      obtain ⟨-, rfl, rfl⟩ := h\n"
+        b ++= "      simp\n"
+        b ++= "      omega\n"
+        b ++= "    · have := lookup_type_sizeOf h\n"
+        b ++= "      simp\n"
+        b ++= "      omega\n"
+        b ++= "\ntheorem env_types_sizeOf (env : Env) : sizeOf (env_types env) < sizeOf env := by\n"
+        b ++= "  cases env; simp [env_types]; omega\n"
+        answered {
+          for (f <- questionFunctions if readsThrough(f)) {
+            val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+            val env = f.params.collectFirst { case (x, Type.Named("Env", _)) => name(x) }.get
+            val ty = f.body match { case Body.Cases(x, _) => name(x); case _ => throw SpecError(s"${f.name} reads through, not by cases") }
+            b ++= s"\n/-- The definition of `${name(f.name)}`, which reads a type parameter bound in the environment\n"
+            b ++= "through, as the definition of the question about the type it stands for. -/\n"
+            b ++= s"def Oracle.rhs_${name(f.name)} (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n"
+            b ++= body(f, 1)
+            b ++= s"termination_by sizeOf $env + sizeOf $ty\n"
+            b ++= "decreasing_by\n"
+            b ++= "  have h1 := lookup_type_sizeOf hm\n"
+            b ++= s"  have h2 := env_types_sizeOf $env\n"
+            b ++= "  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]\n"
+            b ++= "  omega\n"
+          }
+        }
+      }
       b ++= "\n/-- The answer that the definition of a question gives where the questions it asks have the\n"
       b ++= "answers `qa`, and evaluation is that of the oracle, which asks no question. -/\n"
       b ++= "def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=\n"
@@ -376,6 +456,13 @@ object LeanBackend {
           val args = f.params.map(p => " " + name(p._1)).mkString
           b ++= s"  | Question.${name(f.name)}$args =>\n${body(f, 2)}"
         }
+      }
+      for (f <- questionFunctions if readsThrough(f)) {
+        val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+        val args = f.params.map(p => " " + name(p._1)).mkString
+        b ++= s"\ntheorem Oracle.rhs_${name(f.name)}_eq (O : Oracle) (qa : Question → Bool)$ps :\n"
+        b ++= s"    O.rhs_${name(f.name)} qa$args = O.rhsWith qa (Question.${name(f.name)}$args) := by\n"
+        b ++= s"  rw [Oracle.rhs_${name(f.name)}.eq_def]; rfl\n"
       }
       b ++= "\n/-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions\n"
       b ++= "that `D` doesn't answer, where the others have the answers that `D` gives them. -/\n"
@@ -421,6 +508,7 @@ object LeanBackend {
       (f.body match {
         case Body.Term(t) => go(t)
         case Body.Cases(_, cs) => cs.flatMap(c => go(c._2))
+        case Body.Abstract => Seq()
       }).distinct
     }
 
@@ -429,6 +517,7 @@ object LeanBackend {
       case Body.Cases(x, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}\n" }.mkString
         s"${ind(d)}match ${name(x)} with\n$cs"
+      case Body.Abstract => throw SpecError(s"${f.name} is declared, not defined")
     }
 
     def function(f: Function): String = {
@@ -469,7 +558,7 @@ object LeanBackend {
       }
       b ++= "/-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundRest (O : Oracle) : Prop where\n"
-      oracleFunctions.filterNot(f => questions(f.name)).foreach(field)
+      oracleFunctions.filterNot(f => questions(f.name) || declared(f.name)).foreach(field)
       b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
       b ++= "question of `W` as the semantics defines it. -/\n"
       b ++= "structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Oracle.SoundRest O where\n"
@@ -542,6 +631,14 @@ object LeanBackend {
       b ++= "\n"
     }
 
+    if (measures.values.exists(_.contains("pair_decreasing"))) {
+      b ++= "/-- Proves that a call of a function that matches types decreases its measure. -/\n"
+      b ++= "macro \"pair_lt\" : tactic => `(tactic| first | omega | (simp; done) | (simp; omega))\n\n"
+      b ++= "macro \"pair_decreasing\" : tactic => `(tactic| first\n"
+      b ++= "  | (apply Prod.Lex.right; apply Prod.Lex.right; decide)\n"
+      b ++= "  | (apply Prod.Lex.right; apply Prod.Lex.left; pair_lt)\n"
+      b ++= "  | (apply Prod.Lex.left; pair_lt))\n\n"
+    }
     b ++= "noncomputable section\n\n"
     b ++= "open Classical\n\n"
     if (w.questions.nonEmpty) b ++= w.questionType + "\n"

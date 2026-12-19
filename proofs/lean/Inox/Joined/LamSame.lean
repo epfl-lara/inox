@@ -19,7 +19,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Scoped Inox.Equivalent
 
 set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
+variable [Inox.Bridge.FunTyping] {T : List TypeBinding}
 
 /-- Each pair of `o`, where it has some, is a variable of `X` with itself, that `rho` doesn't
 bind. -/
@@ -100,8 +100,8 @@ theorem PO.cons {X : List Id} {rho : List IdPair} {y : Id} {o : Option (List IdP
     fun a b hab => hr a b (List.mem_cons_of_mem _ hab)⟩
 
 theorem PO.exprs {X : List Id} {rho : List IdPair} :
-    ∀ (es : List Expr), (∀ e ∈ es, inScope X e = true → PO X rho (pair_expr rho e e)) →
-      inScopeL X es = true → PO X rho (pair_exprs rho es es)
+    ∀ (es : List Expr), (∀ e ∈ es, inScope X e = true → PO X rho (pair_expr T T rho e e)) →
+      inScopeL X es = true → PO X rho (pair_exprs T T rho es es)
   | [], _, _ => by simp only [pair_exprs]; exact PO.nil
   | e :: es, h, hs => by
     simp only [inScopeL, Bool.and_eq_true] at hs
@@ -109,7 +109,7 @@ theorem PO.exprs {X : List Id} {rho : List IdPair} :
     exact PO.join (h e List.mem_cons_self hs.1)
       (PO.exprs es (fun a ha => h a (List.mem_cons_of_mem _ ha)) hs.2)
 
-theorem pair_types_nil (rho : List IdPair) : pair_types rho [] [] = some [] := by
+theorem pair_types_nil (rho : List IdPair) : pair_types T T rho [] [] = some [] := by
   simp [pair_types]
 
 set_option hygiene false in
@@ -129,7 +129,7 @@ macro "po_auto" : tactic => `(tactic| repeat' (first
 /-- A body in scope of `X` matches itself pairing only variables of `X` that the match doesn't
 bind, each with itself. -/
 theorem pairs_scoped : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ X rho,
-    inScope X e = true → PO X rho (pair_expr rho e e) := by
+    inScope X e = true → PO X rho (pair_expr T T rho e e) := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -141,13 +141,15 @@ theorem pairs_scoped : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ X rho,
 
 /-- Parameters of integers and Booleans match themselves with no pairs. -/
 theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
-    (∀ T ∈ param_types ps, Inox.Joined.intOrBool T = true) → pair_params rho ps ps = some []
+    (∀ U ∈ param_types ps, Inox.Joined.intOrBool U = true) → pair_params T T rho ps ps = some []
   | [], _, _ => by simp [pair_params]
-  | .Param x T :: ps, rho, h => by
+  | Param.Param x U :: ps, rho, h => by
     simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
     simp only [pair_params]
     rw [pair_params_prim ps _ h.2]
-    cases T <;> simp_all [Inox.Joined.intOrBool, pair_type, join_pairs]
+    cases U <;> simp only [Inox.Joined.intOrBool] at h <;> (try simp at h) <;>
+      rw [pair_type_shape (fun _ h => Ty.noConfusion h) (not_bound fun _ h => Ty.noConfusion h)] <;>
+      simp [pair_shape, join_pairs]
 
 theorem bind_pairs_self_mem : ∀ (ps : List Param) {a b : Id},
     IdPair.IdPair a b ∈ bind_pairs ps ps [] → a ∈ param_ids ps
@@ -176,11 +178,11 @@ theorem ev_scoped_clo {ps : List Param} {b : Expr}
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
     equiv_value (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs')) = true := by
-  obtain ⟨qs, hq, -⟩ := refl_expr (rho := bind_pairs ps ps []) (fun x y h => by
+  obtain ⟨qs, hq, -⟩ := refl_expr (TEq.self tys) (rho := bind_pairs ps ps []) (fun x y h => by
     exact (bind_pairs_diag ps h)) b
-  have hpo := pairs_scoped _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
+  have hpo := pairs_scoped (T := tys) _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
   unfold equiv_value
-  simp only [decide_true, Bool.true_and, pair_params_prim ps [] hp, hq, join_some_some,
+  simp only [decide_true, Bool.true_and, pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
     List.nil_append]
   rw [captures_iff]
   intro x y hm

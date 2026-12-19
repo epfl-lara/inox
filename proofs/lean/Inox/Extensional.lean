@@ -3,6 +3,7 @@ import Inox.Applied
 import Inox.Typing
 import Inox.MonoWith
 import Inox.ExtCoherent
+import Inox.Intended
 
 /-!
 # Function values, where the program compares them by their values
@@ -96,66 +97,6 @@ theorem resolve_params_empty (hO : O.Sound) : ∀ ps : List Param, O.resolve_par
   | .Param _ T :: ps => by
     rw [hO.resolve_params]; simp only [resolve_empty hO T, resolve_params_empty hO ps]
 end
-
-/-- Types that equivalence pairs resolve, in a type environment, to types that erase to the same
-type, where one of these is of `BaseTy`. -/
-theorem pair_type_base (hO : O.Sound) (tenv : List TypeBinding) (t : Ty) :
-    ∀ (u : Ty) (rho : List IdPair) (ps : List IdPair), pair_type rho t u = some ps →
-      (BaseTy (erase (O.resolve tenv t)) ∨ BaseTy (erase (O.resolve tenv u))) →
-      erase (O.resolve tenv t) = erase (O.resolve tenv u) := by
-  induction hn : sizeOf t using Nat.strong_induction_on generalizing t with
-  | _ n ih =>
-    intro u rho ps h hb
-    cases t <;> cases u <;>
-      first
-      | (simp [pair_type] at h; done)
-      | rfl
-      | skip
-    case BVType.BVType s w s' w' =>
-      simp only [pair_type, join_pairs, pairs_if] at h
-      by_cases h1 : s = s' <;> by_cases h2 : w = w' <;> simp [h1, h2] at h ⊢
-    case TypeParameter.TypeParameter x y =>
-      simp only [pair_type, pairs_if] at h
-      by_cases h1 : x = y <;> simp [h1] at h ⊢
-    case RefinementType.RefinementType x b p y c q =>
-      simp only [pair_type] at h
-      rw [resolve_refinement hO, resolve_refinement hO] at hb ⊢
-      simp only [erase] at hb ⊢
-      cases h1 : pair_type rho b c with
-      | none => simp [h1, join_pairs] at h
-      | some l =>
-        exact ih (sizeOf b) (by subst hn; simp only [Ty.RefinementType.sizeOf_spec]; omega) b rfl
-          c rho l h1 hb
-    all_goals
-      rw [hO.resolve, hO.resolve] at hb
-      simp [BaseTy, erase] at hb
-
-/-- Parameters that equivalence pairs resolve to the same erased types, where the types of one
-resolve and erase to types of `BaseTy`. -/
-theorem pair_params_base (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ (ps qs : List Param) (rho : List IdPair) (l : List IdPair),
-    pair_params rho ps qs = some l →
-    ((∀ T ∈ erase_all (O.resolve_all tenv (param_types ps)), BaseTy T) ∨
-      (∀ T ∈ erase_all (O.resolve_all tenv (param_types qs)), BaseTy T)) →
-    erase_all (O.resolve_all tenv (param_types ps)) =
-      erase_all (O.resolve_all tenv (param_types qs))
-  | [], [], _, _, _, _ => rfl
-  | [], _ :: _, _, _, h, _ => by simp [pair_params] at h
-  | .Param _ _ :: _, [], _, _, h, _ => by simp [pair_params] at h
-  | .Param x t :: ps, .Param y u :: qs, rho, l, h, hb => by
-    simp only [pair_params] at h
-    cases h1 : pair_type rho t u with
-    | none => simp [h1, join_pairs] at h
-    | some l1 =>
-      cases h2 : pair_params (.IdPair x y :: rho) ps qs with
-      | none => simp [h1, h2, join_pairs] at h
-      | some l2 =>
-        simp only [param_types, resolve_cons hO, erase_all, List.mem_cons,
-          forall_eq_or_imp] at hb ⊢
-        rw [pair_type_base hO tenv t u rho l1 h1 (hb.imp (·.1) (·.1)),
-          pair_params_base hO tenv ps qs _ l2 h2 (hb.imp (·.2) (·.2))]
-
-variable {O : Oracle} {P : Program}
 
 /-- The values of the types of `BaseTy`. -/
 def BaseV : Value → Prop
@@ -436,17 +377,12 @@ theorem ev_ptypes (hO : O.Sound) {h h' : Value} (hev : EV h h') {As : List Ty}
     (fun _ _ => Iff.rfl) (fun _ _ _ => by simp [ptypes]) ?_ (fun _ _ _ _ => by simp [ptypes])
     (fun _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
     (fun _ _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
-  intro ps b tys vars qs c vars2 pairs h1 _
-  cases hp : pair_params [] ps qs with
+  intro ps b tys vars qs c tys2 vars2 pairs h1 _
+  cases hp : pair_params tys tys2 [] ps qs with
   | none => simp [hp, join_pairs] at h1
   | some l =>
-    have := pair_params_base hO tys ps qs [] l hp
     simp only [ptypes, env_types, Option.some.injEq]
-    constructor
-    · intro e
-      rw [← this (.inl (e ▸ hAs))]; exact e
-    · intro e
-      rw [this (.inr (e ▸ hAs))]; exact e
+    rw [Intended.resolve_params_pair hO.toSoundRest hp]
 
 /-- The function value `h` has parameters of the erased types `As` and the values of `f` at the
 arguments of these types. -/

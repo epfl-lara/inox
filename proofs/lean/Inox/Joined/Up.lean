@@ -695,8 +695,8 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
             show sizeOf uenv + sizeOf u < m
             omega) hsz hp h
         refine ⟨?_, h2, (by rw [hO.resolve]; simp only [hl]; exact h3), h4⟩
-        exact hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => by
-          simp only [Oracle.rhsWith, hl, hqa.2 _ _ (hTW.det_has_type hO h1)])
+        exact hTW.detC _ _ ((hTW.det_has_type hO h1).of_rhs fun qa =>
+          Oracle.rhsWith_tparam qa (env := E) hl)
       · cases T' <;> simp [fieldPair] at hp
     | ADTType s args =>
       simp only at hp

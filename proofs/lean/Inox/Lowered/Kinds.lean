@@ -953,6 +953,13 @@ theorem tysAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : 
     · rw [hT a u ha]
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
+/-- Type arguments of their types erase to them. -/
+theorem tysAt_erase {Θ : List (Id × Ty)} : ∀ {tps θ : List Ty}, TysAt Θ tps θ → erase_all θ = θ
+  | [], [], _ => by simp [erase_all]
+  | _ :: _, u :: _, ⟨⟨hu, _⟩, hs⟩ => by
+    cases u <;> simp [atomTy] at hu <;> simp [erase_all, erase, tysAt_erase hs]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
 /-- The type parameters of a function, where its type arguments resolve to `θ`, have the types
 of `θ` in the type environment of its body. -/
 theorem tyOk_bind {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {bs : List Binding} :

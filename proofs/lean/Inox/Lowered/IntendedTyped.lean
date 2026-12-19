@@ -599,7 +599,7 @@ theorem typed_tparam {env : Env} {r : Value} {x y : Id} {t : Ty} {uenv : List Ty
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
   simp only [hl] at ht'
-  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, hl, ht', ht]), ht'⟩
+  exact ⟨let ⟨β, d⟩ := hw; ⟨β, d.of_rhs fun qa => (Oracle.rhsWith_tparam qa hl).symm⟩, ht'⟩
 
 mutual
 /-- A typed value of a type of the kind `k` of `KP` is of that kind and has a lowering, whatever

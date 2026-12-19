@@ -415,6 +415,10 @@ object Embedding {
       case S.Ok(v) => value_holds(P, v)
       case _ => false
     }
+    /** Every closure is taken to be admissible: the evaluator decides no question that only an
+      * inadmissible closure would make undetermined. */
+    def admits(P: S.Program, t: S.Type, v: S.Value): Boolean = true
+
     def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
     def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)
     def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =

@@ -1606,6 +1606,10 @@ private theorem joinPairsM_eq {a b : Option (Option (List IdPair))} {A B : Optio
           cases h
           simp [ha (some xs) rfl, hb (some ys) rfl, join_pairs, appendPairs_eq]
 
+section PairEnv
+/-! The computable match is that of two lambdas read in one type environment `T`, any one. -/
+variable {T : List TypeBinding}
+
 /-- Computes `pairs_if` lifted to `Option (Option (List IdPair))`. -/
 def pairsIfB (c : Bool) : Option (Option (List IdPair)) :=
   some (if c then some [] else none)
@@ -1689,8 +1693,8 @@ def pairTypesWith (tyP : List IdPair → Ty → Ty → Option (Option (List IdPa
   | _, _ => some none
 
 private theorem pairTypesWith_eq {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
-    (hty : ∀ rho t u res, tyP rho t u = some res → pair_type rho t u = res)
-    (rho : List IdPair) : ∀ ts us res, pairTypesWith tyP rho ts us = some res → pair_types rho ts us = res
+    (hty : ∀ rho t u res, tyP rho t u = some res → pair_type T T rho t u = res)
+    (rho : List IdPair) : ∀ ts us res, pairTypesWith tyP rho ts us = some res → pair_types T T rho ts us = res
   | [], [], res, h => by rw [pair_types.eq_def]; cases h; rfl
   | [], _ :: _, res, h => by rw [pair_types.eq_def]; cases h; rfl
   | _ :: _, [], res, h => by rw [pair_types.eq_def]; cases h; rfl
@@ -1707,8 +1711,8 @@ def pairParamsWith (tyP : List IdPair → Ty → Ty → Option (Option (List IdP
   | _, _ => some none
 
 private theorem pairParamsWith_eq {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
-    (hty : ∀ rho t u res, tyP rho t u = some res → pair_type rho t u = res) :
-    ∀ rho ps qs res, pairParamsWith tyP rho ps qs = some res → pair_params rho ps qs = res
+    (hty : ∀ rho t u res, tyP rho t u = some res → pair_type T T rho t u = res) :
+    ∀ rho ps qs res, pairParamsWith tyP rho ps qs = some res → pair_params T T rho ps qs = res
   | _, [], [], res, h => by rw [pair_params.eq_def]; cases h; rfl
   | _, [], _ :: _, res, h => by rw [pair_params.eq_def]; cases h; rfl
   | _, .Param _ _ :: _, [], res, h => by rw [pair_params.eq_def]; cases h; rfl
@@ -1725,8 +1729,8 @@ def pairExprsWith (exP : List IdPair → Expr → Expr → Option (Option (List 
   | _, _ => some none
 
 private theorem pairExprsWith_eq {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
-    (hex : ∀ rho e f res, exP rho e f = some res → pair_expr rho e f = res)
-    (rho : List IdPair) : ∀ es fs res, pairExprsWith exP rho es fs = some res → pair_exprs rho es fs = res
+    (hex : ∀ rho e f res, exP rho e f = some res → pair_expr T T rho e f = res)
+    (rho : List IdPair) : ∀ es fs res, pairExprsWith exP rho es fs = some res → pair_exprs T T rho es fs = res
   | [], [], res, h => by rw [pair_exprs.eq_def]; cases h; rfl
   | [], _ :: _, res, h => by rw [pair_exprs.eq_def]; cases h; rfl
   | _ :: _, [], res, h => by rw [pair_exprs.eq_def]; cases h; rfl
@@ -1743,8 +1747,8 @@ def pairEntriesWith (exP : List IdPair → Expr → Expr → Option (Option (Lis
   | _, _ => some none
 
 private theorem pairEntriesWith_eq {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
-    (hex : ∀ rho e f res, exP rho e f = some res → pair_expr rho e f = res)
-    (rho : List IdPair) : ∀ es fs res, pairEntriesWith exP rho es fs = some res → pair_entries rho es fs = res
+    (hex : ∀ rho e f res, exP rho e f = some res → pair_expr T T rho e f = res)
+    (rho : List IdPair) : ∀ es fs res, pairEntriesWith exP rho es fs = some res → pair_entries T T rho es fs = res
   | [], [], res, h => by rw [pair_entries.eq_def]; cases h; rfl
   | [], _ :: _, res, h => by rw [pair_entries.eq_def]; cases h; rfl
   | .ExprPair _ _ :: _, [], res, h => by rw [pair_entries.eq_def]; cases h; rfl
@@ -1754,8 +1758,8 @@ private theorem pairEntriesWith_eq {exP : List IdPair → Expr → Expr → Opti
       (fun _ hr => joinPairsM_eq (fun r1 hr1 => hex rho a c r1 hr1) (fun r2 hr2 => hex rho b d r2 hr2) hr)
       (fun r hr => pairEntriesWith_eq hex rho es2 fs2 r hr) h
 
-/-- One step of computable `pair_type`. -/
-def pairTypeStep (tyEq : Ty → Ty → Option Bool)
+/-- One step of computable `pair_shape`. -/
+def pairShapeStep (tyEq : Ty → Ty → Option Bool)
     (tyP : List IdPair → Ty → Ty → Option (Option (List IdPair)))
     (exP : List IdPair → Expr → Expr → Option (Option (List IdPair)))
     (rho : List IdPair) (t u : Ty) : Option (Option (List IdPair)) :=
@@ -1775,127 +1779,156 @@ def pairTypeStep (tyEq : Ty → Ty → Option Bool)
   | .BagType t1 => match u with | .BagType t2 => tyP rho t1 t2 | _ => some none
   | .MapType f1 t1 => match u with | .MapType f2 t2 => joinPairsM (tyP rho f1 f2) (tyP rho t1 t2) | _ => some none
   | .FunctionType f1 t1 => match u with | .FunctionType f2 t2 => joinPairsM (pairTypesWith tyP rho f1 f2) (tyP rho t1 t2) | _ => some none
-  | .ADTType s1 ts1 => match u with | .ADTType s2 ts2 => joinPairsM (pairsIfB (s1 == s2)) (joinPairsM (pairsIfOpt (listEqM tyEq ts1 ts2)) (pairTypesWith tyP rho ts1 ts2)) | _ => some none
+  | .ADTType s1 ts1 => match u with | .ADTType s2 ts2 => joinPairsM (pairsIfB (s1 == s2)) (pairTypesWith tyP rho ts1 ts2) | _ => some none
   | .RefinementType x1 b1 p1 => match u with | .RefinementType x2 b2 p2 => joinPairsM (tyP rho b1 b2) (exP (.IdPair x1 x2 :: rho) p1 p2) | _ => some none
   | .PropType => match u with | .PropType => some (some []) | _ => some none
   | .PiType ps1 t1 => match u with | .PiType ps2 t2 => joinPairsM (pairParamsWith tyP rho ps1 ps2) (tyP (bindPairs ps1 ps2 rho) t1 t2) | _ => some none
   | .SigmaType ps1 t1 => match u with | .SigmaType ps2 t2 => joinPairsM (pairParamsWith tyP rho ps1 ps2) (tyP (bindPairsSeq ps1 ps2 rho) t1 t2) | _ => some none
 
-private theorem pairTypeStep_eq {tyEq : Ty → Ty → Option Bool}
+private theorem pairShapeStep_eq {tyEq : Ty → Ty → Option Bool}
     (htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
     {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
-    (hty : ∀ rho a b res, tyP rho a b = some res → pair_type rho a b = res)
+    (hty : ∀ rho a b res, tyP rho a b = some res → pair_type T T rho a b = res)
     {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
-    (hex : ∀ rho a b res, exP rho a b = some res → pair_expr rho a b = res)
+    (hex : ∀ rho a b res, exP rho a b = some res → pair_expr T T rho a b = res)
     (rho : List IdPair) (t u : Ty) {res : Option (List IdPair)}
-    (h : pairTypeStep tyEq tyP exP rho t u = some res) : pair_type rho t u = res := by
+    (h : pairShapeStep tyEq tyP exP rho t u = some res) : pair_shape T T rho t u = res := by
   cases t
   · -- IntegerType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- BooleanType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- UnitType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- CharType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- RealType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- StringType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- BVType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- FPType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- RoundingModeType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- TypeParameter
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact pairsIfB_eq beq_iff_eq h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
   · -- TupleType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact pairTypesWith_eq hty rho _ _ _ h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
   · -- SetType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact hty rho _ _ _ h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
   · -- BagType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact hty rho _ _ _ h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
   · -- MapType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hty rho _ _ _ hb) (fun _ hb => hty rho _ _ _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- FunctionType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairTypesWith_eq hty rho _ _ _ hb) (fun _ hb => hty rho _ _ _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- ADTType
     rename_i s1 ts1
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · next s2 ts2 =>
       exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
-        (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfOpt_eq (listEqM_spec htEq ts1 ts2) hc)
-          (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc) hb) h
+        (fun _ hb => pairTypesWith_eq hty rho ts1 ts2 _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- RefinementType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hty rho _ _ _ hb) (fun _ hb => hex _ _ _ _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
   · -- PropType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
   · -- PiType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairs_eq] at hb; exact hty _ _ _ _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   · -- SigmaType
-    dsimp only [pairTypeStep] at h; rw [pair_type.eq_def]; dsimp only
+    dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairsSeq_eq] at hb; exact hty _ _ _ _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+
+/-- Whether a type is a type parameter. -/
+def isTyParam : Ty → Bool
+  | .TypeParameter _ => true
+  | _ => false
+
+/-- One step of computable `pair_type`: type parameters, which the environment may bind, are left
+undecided. -/
+def pairTypeStep (tyEq : Ty → Ty → Option Bool)
+    (tyP : List IdPair → Ty → Ty → Option (Option (List IdPair)))
+    (exP : List IdPair → Expr → Expr → Option (Option (List IdPair)))
+    (rho : List IdPair) (t u : Ty) : Option (Option (List IdPair)) :=
+  if isTyParam t || isTyParam u then none else pairShapeStep tyEq tyP exP rho t u
+
+private theorem pairTypeStep_eq {tyEq : Ty → Ty → Option Bool}
+    (htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
+    {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
+    (hty : ∀ rho a b res, tyP rho a b = some res → pair_type T T rho a b = res)
+    {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
+    (hex : ∀ rho a b res, exP rho a b = some res → pair_expr T T rho a b = res)
+    (rho : List IdPair) (t u : Ty) {res : Option (List IdPair)}
+    (h : pairTypeStep tyEq tyP exP rho t u = some res) : pair_type T T rho t u = res := by
+  unfold pairTypeStep at h
+  split at h
+  · cases h
+  · rename_i hc
+    have ht : ∀ x, t ≠ .TypeParameter x := by rintro x rfl; simp [isTyParam] at hc
+    have hu : ∀ x, u ≠ .TypeParameter x := by rintro x rfl; simp [isTyParam] at hc
+    rw [Inox.Equivalent.pair_type_shape ht (Inox.Equivalent.not_bound hu)]
+    exact pairShapeStep_eq htEq hty hex rho t u h
 
 /-- One step of computable `pair_expr`. -/
 def pairExprStep (tyEq : Ty → Ty → Option Bool)
@@ -1909,9 +1942,9 @@ def pairExprStep (tyEq : Ty → Ty → Option Bool)
   | .Application fn1 as1 => match f with | .Application fn2 as2 => joinPairsM (exP rho fn1 fn2) (pairExprsWith exP rho as1 as2) | _ => some none
   | .Lambda ps1 b1 => match f with | .Lambda ps2 b2 => joinPairsM (pairParamsWith tyP rho ps1 ps2) (exP (bindPairs ps1 ps2 rho) b1 b2) | _ => some none
   | .Forall ps1 b1 => match f with | .Forall ps2 b2 => joinPairsM (pairParamsWith tyP rho ps1 ps2) (exP (bindPairs ps1 ps2 rho) b1 b2) | _ => some none
-  | .UninterpretedCall x1 ts1 as1 => match f with | .UninterpretedCall x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (joinPairsM (pairsIfOpt (listEqM tyEq ts1 ts2)) (pairTypesWith tyP rho ts1 ts2)) (pairExprsWith exP rho as1 as2)) | _ => some none
+  | .UninterpretedCall x1 ts1 as1 => match f with | .UninterpretedCall x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (pairTypesWith tyP rho ts1 ts2) (pairExprsWith exP rho as1 as2)) | _ => some none
   | .Error => match f with | .Error => some (some []) | _ => some none
-  | .FunctionInvocation x1 ts1 as1 => match f with | .FunctionInvocation x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (joinPairsM (pairsIfOpt (listEqM tyEq ts1 ts2)) (pairTypesWith tyP rho ts1 ts2)) (pairExprsWith exP rho as1 as2)) | _ => some none
+  | .FunctionInvocation x1 ts1 as1 => match f with | .FunctionInvocation x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (pairTypesWith tyP rho ts1 ts2) (pairExprsWith exP rho as1 as2)) | _ => some none
   | .IfExpr c1 t1 e1 => match f with | .IfExpr c2 t2 e2 => joinPairsM (exP rho c1 c2) (joinPairsM (exP rho t1 t2) (exP rho e1 e2)) | _ => some none
   | .CharLiteral c1 => match f with | .CharLiteral c2 => pairsIfB (c1 == c2) | _ => some none
   | .BVLiteral s1 w1 b1 => match f with | .BVLiteral s2 w2 b2 => joinPairsM (pairsIfB (s1 == s2)) (joinPairsM (pairsIfB (w1 == w2)) (pairsIfB (b1 == b2))) | _ => some none
@@ -1926,7 +1959,7 @@ def pairExprStep (tyEq : Ty → Ty → Option Bool)
   | .RoundTowardPositive => match f with | .RoundTowardPositive => some (some []) | _ => some none
   | .RoundTowardNegative => match f with | .RoundTowardNegative => some (some []) | _ => some none
   | .RoundTowardZero => match f with | .RoundTowardZero => some (some []) | _ => some none
-  | .ADT x1 ts1 as1 => match f with | .ADT x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (joinPairsM (pairsIfOpt (listEqM tyEq ts1 ts2)) (pairTypesWith tyP rho ts1 ts2)) (pairExprsWith exP rho as1 as2)) | _ => some none
+  | .ADT x1 ts1 as1 => match f with | .ADT x2 ts2 as2 => joinPairsM (pairsIfB (x1 == x2)) (joinPairsM (pairTypesWith tyP rho ts1 ts2) (pairExprsWith exP rho as1 as2)) | _ => some none
   | .IsConstructor e1 x1 => match f with | .IsConstructor e2 x2 => joinPairsM (exP rho e1 e2) (pairsIfB (x1 == x2)) | _ => some none
   | .ADTSelector e1 x1 => match f with | .ADTSelector e2 x2 => joinPairsM (exP rho e1 e2) (pairsIfB (x1 == x2)) | _ => some none
   | .Equals l1 r1 => match f with | .Equals l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
@@ -1990,20 +2023,20 @@ def pairExprStep (tyEq : Ty → Ty → Option Bool)
   | .FPIsSubnormal e1 => match f with | .FPIsSubnormal e2 => exP rho e1 e2 | _ => some none
   | .Tuple es1 => match f with | .Tuple es2 => pairExprsWith exP rho es1 es2 | _ => some none
   | .TupleSelect e1 i1 => match f with | .TupleSelect e2 i2 => joinPairsM (exP rho e1 e2) (pairsIfB (i1 == i2)) | _ => some none
-  | .FiniteSet es1 t1 => match f with | .FiniteSet es2 t2 => joinPairsM (pairExprsWith exP rho es1 es2) (joinPairsM (pairsIfOpt (tyEq t1 t2)) (tyP rho t1 t2)) | _ => some none
+  | .FiniteSet es1 t1 => match f with | .FiniteSet es2 t2 => joinPairsM (pairExprsWith exP rho es1 es2) (tyP rho t1 t2) | _ => some none
   | .SetAdd s1 e1 => match f with | .SetAdd s2 e2 => joinPairsM (exP rho s1 s2) (exP rho e1 e2) | _ => some none
   | .ElementOfSet e1 s1 => match f with | .ElementOfSet e2 s2 => joinPairsM (exP rho e1 e2) (exP rho s1 s2) | _ => some none
   | .SubsetOf l1 r1 => match f with | .SubsetOf l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
   | .SetIntersection l1 r1 => match f with | .SetIntersection l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
   | .SetUnion l1 r1 => match f with | .SetUnion l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
   | .SetDifference l1 r1 => match f with | .SetDifference l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
-  | .FiniteBag ps1 t1 => match f with | .FiniteBag ps2 t2 => joinPairsM (pairEntriesWith exP rho ps1 ps2) (joinPairsM (pairsIfOpt (tyEq t1 t2)) (tyP rho t1 t2)) | _ => some none
+  | .FiniteBag ps1 t1 => match f with | .FiniteBag ps2 t2 => joinPairsM (pairEntriesWith exP rho ps1 ps2) (tyP rho t1 t2) | _ => some none
   | .BagAdd b1 e1 => match f with | .BagAdd b2 e2 => joinPairsM (exP rho b1 b2) (exP rho e1 e2) | _ => some none
   | .MultiplicityInBag e1 b1 => match f with | .MultiplicityInBag e2 b2 => joinPairsM (exP rho e1 e2) (exP rho b1 b2) | _ => some none
   | .BagIntersection l1 r1 => match f with | .BagIntersection l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
   | .BagUnion l1 r1 => match f with | .BagUnion l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
   | .BagDifference l1 r1 => match f with | .BagDifference l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
-  | .FiniteMap ps1 d1 k1 v1 => match f with | .FiniteMap ps2 d2 k2 v2 => joinPairsM (pairEntriesWith exP rho ps1 ps2) (joinPairsM (exP rho d1 d2) (joinPairsM (joinPairsM (pairsIfOpt (tyEq k1 k2)) (tyP rho k1 k2)) (joinPairsM (pairsIfOpt (tyEq v1 v2)) (tyP rho v1 v2)))) | _ => some none
+  | .FiniteMap ps1 d1 k1 v1 => match f with | .FiniteMap ps2 d2 k2 v2 => joinPairsM (pairEntriesWith exP rho ps1 ps2) (joinPairsM (exP rho d1 d2) (joinPairsM (tyP rho k1 k2) (tyP rho v1 v2))) | _ => some none
   | .MapApply m1 k1 => match f with | .MapApply m2 k2 => joinPairsM (exP rho m1 m2) (exP rho k1 k2) | _ => some none
   | .MapUpdated m1 k1 v1 => match f with | .MapUpdated m2 k2 v2 => joinPairsM (exP rho m1 m2) (joinPairsM (exP rho k1 k2) (exP rho v1 v2)) | _ => some none
   | .MapMerge m1 a1 b1 => match f with | .MapMerge m2 a2 b2 => joinPairsM (exP rho m1 m2) (joinPairsM (exP rho a1 a2) (exP rho b1 b2)) | _ => some none
@@ -2021,11 +2054,11 @@ def pairExprStep (tyEq : Ty → Ty → Option Bool)
 private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     (htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
     {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
-    (hty : ∀ rho a b res, tyP rho a b = some res → pair_type rho a b = res)
+    (hty : ∀ rho a b res, tyP rho a b = some res → pair_type T T rho a b = res)
     {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
-    (hex : ∀ rho a b res, exP rho a b = some res → pair_expr rho a b = res)
+    (hex : ∀ rho a b res, exP rho a b = some res → pair_expr T T rho a b = res)
     (rho : List IdPair) (e f : Expr) {res : Option (List IdPair)}
-    (h : pairExprStep tyEq tyP exP rho e f = some res) : pair_expr rho e f = res := by
+    (h : pairExprStep tyEq tyP exP rho e f = some res) : pair_expr T T rho e f = res := by
   cases e with
   | Assume p1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
@@ -2065,8 +2098,7 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     · next x2 ts2 as2 =>
       exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq
-          (fun _ hc => joinPairsM_eq (fun _ hd => pairsIfOpt_eq (listEqM_spec htEq ts1 ts2) hd)
-            (fun _ hd => pairTypesWith_eq hty rho ts1 ts2 _ hd) hc)
+          (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
   | Error =>
@@ -2080,8 +2112,7 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     · next x2 ts2 as2 =>
       exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq
-          (fun _ hc => joinPairsM_eq (fun _ hd => pairsIfOpt_eq (listEqM_spec htEq ts1 ts2) hd)
-            (fun _ hd => pairTypesWith_eq hty rho ts1 ts2 _ hd) hc)
+          (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
   | IfExpr c1 t1 e1 =>
@@ -2163,8 +2194,7 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     · next x2 ts2 as2 =>
       exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq
-          (fun _ hc => joinPairsM_eq (fun _ hd => pairsIfOpt_eq (listEqM_spec htEq ts1 ts2) hd)
-            (fun _ hd => pairTypesWith_eq hty rho ts1 ts2 _ hd) hc)
+          (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
   | IsConstructor e1 x1 =>
@@ -2500,8 +2530,7 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     split at h
     · next es2 t2 =>
       exact joinPairsM_eq (fun _ hb => pairExprsWith_eq hex rho es1 es2 _ hb)
-        (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfOpt_eq (htEq t1 t2) hc)
-          (fun _ hc => hty rho t1 t2 _ hc) hb) h
+        (fun _ hb => hty rho t1 t2 _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   | SetAdd s1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
@@ -2538,8 +2567,7 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     split at h
     · next ps2 t2 =>
       exact joinPairsM_eq (fun _ hb => pairEntriesWith_eq hex rho ps1 ps2 _ hb)
-        (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfOpt_eq (htEq t1 t2) hc)
-          (fun _ hc => hty rho t1 t2 _ hc) hb) h
+        (fun _ hb => hty rho t1 t2 _ hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
   | BagAdd b1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
@@ -2572,11 +2600,8 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     · next ps2 d2 k2 v2 =>
       exact joinPairsM_eq (fun _ hb => pairEntriesWith_eq hex rho ps1 ps2 _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho d1 d2 _ hc)
-          (fun _ hc => joinPairsM_eq
-            (fun _ hd => joinPairsM_eq (fun _ he => pairsIfOpt_eq (htEq k1 k2) he)
-              (fun _ he => hty rho k1 k2 _ he) hd)
-            (fun _ hd => joinPairsM_eq (fun _ he => pairsIfOpt_eq (htEq v1 v2) he)
-              (fun _ he => hty rho v1 v2 _ he) hd) hc) hb) h
+          (fun _ hc => joinPairsM_eq (fun _ hd => hty rho k1 k2 _ hd)
+            (fun _ hd => hty rho v1 v2 _ hd) hc) hb) h
     · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _) | exact absurd (by assumption) (hne _ _ _ _))
   | MapApply m1 k1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
@@ -2660,28 +2685,30 @@ def pairExprFuel : Nat → List IdPair → Expr → Expr → Option (Option (Lis
 end
 
 private theorem pairFuel_eq : ∀ n : Nat,
-    (∀ rho t u res, pairTypeFuel n rho t u = some res → pair_type rho t u = res) ∧
-    (∀ rho e f res, pairExprFuel n rho e f = some res → pair_expr rho e f = res)
+    (∀ rho t u res, pairTypeFuel n rho t u = some res → pair_type T T rho t u = res) ∧
+    (∀ rho e f res, pairExprFuel n rho e f = some res → pair_expr T T rho e f = res)
   | 0 => ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ h => by cases h)⟩
   | n + 1 =>
     let ⟨ht, he⟩ := pairFuel_eq n
     ⟨fun rho t u _ h => pairTypeStep_eq (fullEqFuel_spec n).1 ht he rho t u h,
      fun rho e f _ h => pairExprStep_eq (fullEqFuel_spec n).1 ht he rho e f h⟩
 
-/-- Computable test that `pair_expr rho e f = none`. -/
+/-- Computable test that `pair_expr T T rho e f = none`. -/
 def pairExprIsNone (rho : List IdPair) (e f : Expr) : Bool :=
   match pairExprFuel (exprDepth e + 1) rho e f with
   | some none => true
   | _ => false
 
 theorem pairExprIsNone_eq (rho : List IdPair) (e f : Expr)
-    (h : pairExprIsNone rho e f = true) : pair_expr rho e f = none := by
+    (h : pairExprIsNone rho e f = true) : pair_expr T T rho e f = none := by
   unfold pairExprIsNone at h
   split at h
   · next heq => exact (pairFuel_eq (exprDepth e + 1)).2 rho e f none heq
   · cases h
 
 
+
+end PairEnv
 
 /-! ## Lambda sites and capture maps -/
 
@@ -3547,6 +3574,7 @@ theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 private theorem holds_lamNeIntSiteB (hty : LogosTyping)
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {sites : List LamSite} {M : SmtModel}
+    (hSiteTys : SiteTysOk sites)
     {q1 q2 : LamSite} (hq1 : q1 ∈ sites) (hq2 : q2 ∈ sites)
     (hI : (letI := FunCodes.classes; IntendedL G O P D S Γ env r sites M))
     (hctx : (letI := FunCodes.classes; Ctx G O P D S Γ env (pathsI r) M))
@@ -3597,6 +3625,11 @@ private theorem holds_lamNeIntSiteB (hty : LogosTyping)
         rw [hcM2]; exact trV_ne_regLanV D _
       have hlhsEq := eval_eq_of_termEqIn_left hK hlhs hne1
       have hrhsEq := eval_eq_of_termEqIn_left hK hrhs hne2
+      have htys : tys1 = tys2 := by
+        have := hSiteTys q1 hq1 q2 hq2
+        rw [hqe1, hqe2] at this
+        simpa [env_types] using this
+      subst htys
       have hdiff := lam_ne_int (codeSame_classes D) hL1 hL2 hps1 hps2 (pairExprIsNone_eq _ _ _ hno)
       refine eval_not_eq_of (by rw [hrhsEq]; exact hne2) ?_
       rw [hlhsEq, hrhsEq]
@@ -3613,7 +3646,8 @@ theorem holds_lamNeIntB (hty : LogosTyping)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {sites : List LamSite} {t : Term} (h : lamNeIntB r D sites t = true) {assums : List Term}
+    {sites : List LamSite} (hSiteTys : SiteTysOk sites) {t : Term} (h : lamNeIntB r D sites t = true)
+    {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     (letI := FunCodes.classes;
      Holds (IntendedL G O P D S Γ env r sites) assums t) := by
@@ -3637,7 +3671,7 @@ theorem holds_lamNeIntB (hty : LogosTyping)
         simp only [heq, List.any_eq_true] at h
         obtain ⟨q1, hq1, q2, hq2, hsiteB⟩ := h
         rw [asImp_eq himp, asNot_eq hnot, asEq_eq heq] at hbool ⊢
-        exact holds_lamNeIntSiteB hty hq1 hq2 hI
+        exact holds_lamNeIntSiteB hty hSiteTys hq1 hq2 hI
           (ctx_intended hI.1 hnd hsub hsat hbase hE halls) hbool hsiteB
 
 private theorem holds_lamEqIntCapSiteB (hty : LogosTyping)
@@ -3869,7 +3903,7 @@ theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   · exact holds_lamFailsB hO hty hS hP hnd hbase hE hEB halls hSiteEnv h hsub M ⟨hI, hSV⟩ hsat
   · exact holds_lamEqExtCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
   · exact holds_lamEqIntCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
-  · exact holds_lamNeIntB hty hnd hbase hE halls h hsub M hI hsat
+  · exact holds_lamNeIntB hty hnd hbase hE halls hSiteTys h hsub M hI hsat
 
 /-- Combined soundness for `lamI` in the intended models for `FunCodes.classes`. -/
 theorem holds_lamI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)

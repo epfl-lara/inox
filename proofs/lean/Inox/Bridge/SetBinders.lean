@@ -32,10 +32,11 @@ variable [FunTyping] [FunCodes]
 when their values of `κ` are. -/
 theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {β : Type} [DecidableEq β]
     {κ : Value → β} :
-    ∀ {xs : List Value}, (∀ a ∈ xs, ∀ b ∈ xs, O.value_eq P fuel a b = .Ok (decide (κ a = κ b))) →
+    ∀ {xs : List Value}, (∀ a ∈ xs, has_closure a = false) →
+      (∀ a ∈ xs, ∀ b ∈ xs, O.value_eq P fuel a b = .Ok (decide (κ a = κ b))) →
       distinct_values O P fuel xs = .Ok (decide ((xs.map κ).Nodup))
-  | [], _ => by simp [distinct_values]
-  | x :: xs, h => by
+  | [], _, _ => by simp [distinct_values]
+  | x :: xs, hnc, h => by
     have hc : ∀ (ys : List Value), (∀ y ∈ ys, y ∈ xs) →
         O.set_contains P fuel ys x = .Ok (decide (∃ y ∈ ys, κ y = κ x)) := by
       intro ys hys
@@ -50,8 +51,9 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {�
         · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
           rw [ih (fun z hz => hys z (.tail _ hz))]
           simp [hy]
-    simp only [distinct_values, hc xs (fun _ h => h),
-      distinct_of_eq hO (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
+    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false, hc xs (fun _ h => h),
+      distinct_of_eq hO (fun a ha => hnc a (.tail _ ha))
+        (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
       List.nodup_cons, List.mem_map]
     by_cases hx : ∃ y ∈ xs, κ y = κ x
     · simp [hx]
@@ -410,6 +412,7 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
       constructor
       · rintro ⟨hB, hxs, fuel, hd⟩
         have hd' := distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+          (fun a ha => no_closure_hasV (eqTy_qty hT.2 hq) (hxs a ha).1)
           fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha).1 (hxs b hb').1
         rw [hd'] at hd
         simp only [Result.Ok.injEq, decide_eq_true_eq] at hd
@@ -419,6 +422,7 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
         cases he
         refine ⟨hB, fun x hx => ⟨hxs x hx, hns x hx⟩, 0, ?_⟩
         rw [distinct_of_eq (κ := trV D) hO
+          (fun a ha => no_closure_hasV (eqTy_qty hT.2 hq) (hxs a ha))
           fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
         exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
     all_goals simp [HasV]
@@ -443,6 +447,7 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
           fun e he => ⟨(hes e he).1.1, (hes e he).2.1⟩
         have hk := keys_hasV hes'
         rw [distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+          (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
           fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')] at hdist
         simp only [Result.Ok.injEq, decide_eq_true_eq] at hdist
         exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hd hes', hdist, hdn,
@@ -454,6 +459,7 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
         refine ⟨⟨hA', hB'⟩, ⟨hd, hdn⟩, fun e he => ⟨⟨(hes e he).1, (hns e he).1⟩,
           ⟨(hes e he).2, (hns e he).2⟩⟩, 0, ?_⟩
         rw [distinct_of_eq (κ := trV D) hO
+          (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
           fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')]
         exact congrArg _ (decide_eq_true hn)
     all_goals simp [HasV]
@@ -476,6 +482,7 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
     rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs']
     refine ⟨hB, fun x hx => QBindTy.typed_free hO hD hPD hq hT.1 hfA env x (hxs x hx) (hn.2 x hx), 0, ?_⟩
     rw [distinct_of_eq (κ := trV D) hO
+      (fun a ha => no_closure_hasV (eqTy_qty hT.2 hq) (hxs a ha))
       fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
     exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn.1)
   | _, .real, _, _, env, _, hv, _ => (real_has_type_iff hO).mpr hv
@@ -494,6 +501,7 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
       fun e he => ⟨QBindTy.typed_free hO hD hPD ha hT.1 hf.1 env _ (hes e he).1 (hn.2.2 e he).1,
         QBindTy.typed_free hO hD hPD hb hT.2.1 hf.2 env _ (hes e he).2 (hn.2.2 e he).2⟩, 0, ?_⟩
     rw [distinct_of_eq (κ := trV D) hO
+      (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
       fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')]
     exact congrArg _ (decide_eq_true hn.1)
 

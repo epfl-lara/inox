@@ -151,10 +151,10 @@ theorem reach_var_bwd {rho : List IdPair} {y : Id} (hr : RFree rho y) (x x2 : Id
   obtain ⟨rfl, hl⟩ := var_bwd hr h
   exact ⟨x, ⟨List.mem_cons_self, hl⟩, by simp⟩
 
-theorem reach_exprs_fwd {R : Id → List IdPair → Prop} (hR : Mono R) {rho : List IdPair}
+theorem reach_exprs_fwd {A B : List TypeBinding} {R : Id → List IdPair → Prop} (hR : Mono R) {rho : List IdPair}
     {y : Id} : ∀ (es fs : List Expr),
-    (∀ e ∈ es, ∀ f, Reach R (pair_expr rho e f) (occursFree y e) (fun z => occursFree z f)) →
-    Reach R (pair_exprs rho es fs) (occursFreeL y es) (fun z => occursFreeL z fs)
+    (∀ e ∈ es, ∀ f, Reach R (pair_expr A B rho e f) (occursFree y e) (fun z => occursFree z f)) →
+    Reach R (pair_exprs A B rho es fs) (occursFreeL y es) (fun z => occursFreeL z fs)
   | [], _, _ => by simp only [occursFreeL]; exact reach_false
   | _ :: _, [], _ => by simp only [pair_exprs]; exact reach_none
   | e :: es, f :: fs, h => by
@@ -164,10 +164,10 @@ theorem reach_exprs_fwd {R : Id → List IdPair → Prop} (hR : Mono R) {rho : L
     · exact reach_mono (reach_exprs_fwd hR es fs fun a ha => h a (List.mem_cons_of_mem _ ha))
         (fun z hz => by simp [hz])
 
-theorem reach_exprs_bwd {R : Id → List IdPair → Prop} (hR : Mono R) {rho : List IdPair}
+theorem reach_exprs_bwd {A B : List TypeBinding} {R : Id → List IdPair → Prop} (hR : Mono R) {rho : List IdPair}
     {y : Id} : ∀ (es fs : List Expr),
-    (∀ e ∈ es, ∀ f, Reach R (pair_expr rho e f) (occursFree y f) (fun z => occursFree z e)) →
-    Reach R (pair_exprs rho es fs) (occursFreeL y fs) (fun z => occursFreeL z es)
+    (∀ e ∈ es, ∀ f, Reach R (pair_expr A B rho e f) (occursFree y f) (fun z => occursFree z e)) →
+    Reach R (pair_exprs A B rho es fs) (occursFreeL y fs) (fun z => occursFreeL z es)
   | _, [], _ => by simp only [occursFreeL]; exact reach_false
   | [], _ :: _, _ => by simp only [pair_exprs]; exact reach_none
   | e :: es, f :: fs, h => by
@@ -195,12 +195,12 @@ macro_rules
 
 /-- A variable that occurs free in an expression, and that `rho` doesn't bind on the left, is
 paired with one that occurs free in the expression it matches. -/
-theorem reach_fwd_all (rho : List IdPair) (y : Id) (hl : LFree rho y) : ∀ s : Nat,
+theorem reach_fwd_all (A B : List TypeBinding) (rho : List IdPair) (y : Id) (hl : LFree rho y) : ∀ s : Nat,
     ∀ e : Expr, sizeOf e < s → ∀ f,
-      Reach (FwdR rho y) (pair_expr rho e f) (occursFree y e) (fun z => occursFree z f) := by
+      Reach (FwdR rho y) (pair_expr A B rho e f) (occursFree y e) (fun z => occursFree z f) := by
   have hR := fwdR_mono rho y
   have reach_var := reach_var_fwd hl
-  have reach_exprs := @reach_exprs_fwd _ hR rho y
+  have reach_exprs := @reach_exprs_fwd A B _ hR rho y
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -211,12 +211,12 @@ theorem reach_fwd_all (rho : List IdPair) (y : Id) (hl : LFree rho y) : ∀ s : 
 
 /-- A variable that occurs free in an expression, and that `rho` doesn't bind on the right, is
 paired with one that occurs free in the expression that it matches. -/
-theorem reach_bwd_all (rho : List IdPair) (y : Id) (hr : RFree rho y) : ∀ s : Nat,
+theorem reach_bwd_all (A B : List TypeBinding) (rho : List IdPair) (y : Id) (hr : RFree rho y) : ∀ s : Nat,
     ∀ e : Expr, sizeOf e < s → ∀ f,
-      Reach (BwdR rho y) (pair_expr rho e f) (occursFree y f) (fun z => occursFree z e) := by
+      Reach (BwdR rho y) (pair_expr A B rho e f) (occursFree y f) (fun z => occursFree z e) := by
   have hR := bwdR_mono rho y
   have reach_var := reach_var_bwd hr
-  have reach_exprs := @reach_exprs_bwd _ hR rho y
+  have reach_exprs := @reach_exprs_bwd A B _ hR rho y
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -257,8 +257,8 @@ theorem bind_pairs_left : ∀ {ps qs : List Param}, ps.length = qs.length → �
     · obtain ⟨b, hb⟩ := bind_pairs_left (ps := ps) (by simpa using hl) h
       exact ⟨b, by simp [bind_pairs, hb]⟩
 
-theorem pair_params_len : ∀ {rho : List IdPair} {ps qs : List Param} {xs : List IdPair},
-    pair_params rho ps qs = some xs → ps.length = qs.length
+theorem pair_params_len {A B : List TypeBinding} : ∀ {rho : List IdPair} {ps qs : List Param}
+    {xs : List IdPair}, pair_params A B rho ps qs = some xs → ps.length = qs.length
   | _, [], [], _, _ => rfl
   | _, [], _ :: _, _, h => by simp [pair_params] at h
   | _, .Param _ _ :: _, [], _, h => by simp [pair_params] at h
@@ -270,18 +270,18 @@ theorem pair_params_len : ∀ {rho : List IdPair} {ps qs : List Param} {xs : Lis
 /-- The value equivalent to a closure on the right is a closure whose lambda matches. -/
 theorem ev_closure_r {v : Value} {qs : List Param} {c : Expr} {tys : List TypeBinding}
     {vars2 : List Binding} (h : EV v (.ClosureV qs c (.Env tys vars2))) :
-    ∃ ps b vars pairs, v = .ClosureV ps b (.Env tys vars) ∧
-      join_pairs (pair_params [] ps qs) (pair_expr (bind_pairs ps qs []) b c) = some pairs ∧
+    ∃ ps b tys1 vars pairs, v = .ClosureV ps b (.Env tys1 vars) ∧
+      join_pairs (pair_params tys1 tys [] ps qs) (pair_expr tys1 tys (bind_pairs ps qs []) b c) = some pairs ∧
       equiv_captures pairs vars vars2 = true := by
   revert h
-  suffices ∀ v w, EV v w → w = .ClosureV qs c (.Env tys vars2) → ∃ ps b vars pairs,
-      v = .ClosureV ps b (.Env tys vars) ∧
-      join_pairs (pair_params [] ps qs) (pair_expr (bind_pairs ps qs []) b c) = some pairs ∧
+  suffices ∀ v w, EV v w → w = .ClosureV qs c (.Env tys vars2) → ∃ ps b tys1 vars pairs,
+      v = .ClosureV ps b (.Env tys1 vars) ∧
+      join_pairs (pair_params tys1 tys [] ps qs) (pair_expr tys1 tys (bind_pairs ps qs []) b c) = some pairs ∧
       equiv_captures pairs vars vars2 = true from fun h => this _ _ h rfl
   intro v w h
-  apply eqv_elim (motive := fun v w => w = .ClosureV qs c (.Env tys vars2) → ∃ ps b vars pairs,
-      v = .ClosureV ps b (.Env tys vars) ∧
-      join_pairs (pair_params [] ps qs) (pair_expr (bind_pairs ps qs []) b c) = some pairs ∧
+  apply eqv_elim (motive := fun v w => w = .ClosureV qs c (.Env tys vars2) → ∃ ps b tys1 vars pairs,
+      v = .ClosureV ps b (.Env tys1 vars) ∧
+      join_pairs (pair_params tys1 tys [] ps qs) (pair_expr tys1 tys (bind_pairs ps qs []) b c) = some pairs ∧
       equiv_captures pairs vars vars2 = true) v w h <;> intros <;> simp_all [scalar]
 
 theorem lk_ok_l {x y : Id} {w : Value} {r : Result Value} (h : lk x y (.Ok w) r = true) :
@@ -296,37 +296,37 @@ theorem lk_ok_r {x y : Id} {w : Value} {r : Result Value} (h : lk x y r (.Ok w) 
 theorem captures_fwd {c c' w : Value} (hc : Captures c w) (he : EV c c') :
     ∃ w', Captures c' w' ∧ EV w w' := by
   obtain ⟨ps, b, tys, vars, y, rfl, hy, hocc, hlk⟩ := hc
-  obtain ⟨qs, c2, vars2, pairs, rfl, hj, hcap⟩ := (eqv_iff _ _).1 he
+  obtain ⟨qs, c2, tys2, vars2, pairs, rfl, hj, hcap⟩ := (eqv_iff _ _).1 he
   obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
   have hlen := pair_params_len hxs
   have hl : LFree (bind_pairs ps qs []) y := fun a b hm e => hy (e ▸ (bind_pairs_mem hm).1)
   obtain ⟨y', ⟨hm, hr⟩, hocc'⟩ :=
-    reach_fwd_all _ y hl _ b (Nat.lt_succ_self _) c2 ys hys hocc
+    reach_fwd_all _ _ _ y hl _ b (Nat.lt_succ_self _) c2 ys hys hocc
   have hy' : y' ∉ param_ids qs := fun hq => by
     obtain ⟨a, ha⟩ := bind_pairs_right hlen hq
     exact hr a y' ha rfl
   have h1 := (captures_iff _ _ _).1 hcap y y' (List.mem_append_right _ hm)
   rw [lookup_eq, hlk] at h1
   obtain ⟨w', h2, h3⟩ := lk_ok_l h1
-  exact ⟨w', ⟨qs, c2, tys, vars2, y', rfl, hy', hocc', h2⟩, h3⟩
+  exact ⟨w', ⟨qs, c2, tys2, vars2, y', rfl, hy', hocc', h2⟩, h3⟩
 
 /-- A closure equivalent to one that captures `w'` captures a value equivalent to `w'`. -/
 theorem captures_bwd {c c' w' : Value} (hc : Captures c' w') (he : EV c c') :
     ∃ w, Captures c w ∧ EV w w' := by
   obtain ⟨qs, c2, tys, vars2, y', rfl, hy', hocc', hlk⟩ := hc
-  obtain ⟨ps, b, vars, pairs, rfl, hj, hcap⟩ := ev_closure_r he
+  obtain ⟨ps, b, tys1, vars, pairs, rfl, hj, hcap⟩ := ev_closure_r he
   obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
   have hlen := pair_params_len hxs
   have hr : RFree (bind_pairs ps qs []) y' := fun a b hm e => hy' (e ▸ (bind_pairs_mem hm).2)
   obtain ⟨y, ⟨hm, hl⟩, hocc⟩ :=
-    reach_bwd_all _ y' hr _ b (Nat.lt_succ_self _) c2 ys hys hocc'
+    reach_bwd_all _ _ _ y' hr _ b (Nat.lt_succ_self _) c2 ys hys hocc'
   have hy : y ∉ param_ids ps := fun hp => by
     obtain ⟨b', hb⟩ := bind_pairs_left hlen hp
     exact hl y b' hb rfl
   have h1 := (captures_iff _ _ _).1 hcap y y' (List.mem_append_right _ hm)
   rw [lookup_eq, hlk] at h1
   obtain ⟨w, h2, h3⟩ := lk_ok_r h1
-  exact ⟨w, ⟨ps, b, tys, vars, y, rfl, hy, hocc, h2⟩, h3⟩
+  exact ⟨w, ⟨ps, b, tys1, vars, y, rfl, hy, hocc, h2⟩, h3⟩
 
 /-! ## Equivalent values hold equivalent values -/
 

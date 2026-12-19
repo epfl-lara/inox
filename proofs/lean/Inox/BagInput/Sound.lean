@@ -127,7 +127,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
     exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
-      ht.2.1 hf
+      (fun w ⟨n, hn⟩ => by subst hn; rfl) ht.2.1 hf
   · trivial
 
 /-- A value of a variable of the input with bags relates to its encoding. -/

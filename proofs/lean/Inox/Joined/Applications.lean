@@ -6370,12 +6370,12 @@ theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → Option (Id × List Ty × Lis
 /-- Values related one by one by a relation that the equality of the semantics follows are
 distinct where they are related to distinct values. -/
 theorem distinct_pw {O : Oracle} (hO : O.Sound) {Ps P : Program} {Rr : Value → Value → Prop}
-    (hq : EqOn O Ps P Rr) : ∀ {xs xs' : List Value}, Pw Rr xs xs' →
+    (hq : EqOn O Ps P Rr) (hn : Inox.Lowered.NoClo Rr) : ∀ {xs xs' : List Value}, Pw Rr xs xs' →
       distinct_values O Ps fuel xs = distinct_values O P fuel xs'
   | [], [], _ => by simp only [distinct_values]
   | x :: xs, x' :: xs', ⟨hx, hr⟩ => by
-    simp only [distinct_values]
-    rw [Inox.Lowered.set_contains_pw hO hq hx hr, distinct_pw hO hq hr]
+    simp only [distinct_values, (hn hx).1, (hn hx).2, Bool.false_eq_true, dite_false]
+    rw [Inox.Lowered.set_contains_pw hO hq hx hr, distinct_pw hO hq hn hr]
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
 
 theorem map_keys_low {cd : Value → Int} (K : Id → Option Id) (k w : EK) : ∀ es : List MapEntry,
@@ -6416,6 +6416,7 @@ theorem ek_has_type {cd : Value → Int} {O : Oracle} (hO : O.Sound) {D : List D
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV cd K x)
         (.ADTType (lowData M s) []) = true)
     (hQ : ∀ {e : EK}, e.ok E = true → EqOn O P (programWithR D Rf eqs extra fe) (VH Tk Cd K C e))
+    (hNC : ∀ {e : EK}, e.ok E = true → Inox.Lowered.NoClo (VH Tk Cd K C e))
     (hdE : ∀ s, ds s = true → E s = true) :
     ∀ {A : Ty} {e : EK}, ekTyOk D τ τs M A = true → ekOf τ ds A = some e →
     ∀ {x : Value}, OfTy cs ss A x → O.has_type P (.Env [] []) x A = true →
@@ -6456,12 +6457,15 @@ theorem ek_has_type {cd : Value → Int} {O : Oracle} (hO : O.Sound) {D : List D
       simp only [Bool.and_eq_true] at ht ⊢
       refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-        exact ek_has_type hO hTW hTQ hR hD hDt hQ hdE (A := A) hok he' (h z hz)
+        exact ek_has_type hO hTW hTQ hR hD hDt hQ hNC hdE (A := A) hok he' (h z hz)
           (all_have_type_mem hO hTW ht.2.1 z hz)
       · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
-        exact ⟨f, by rw [← distinct_pw hO (hQ (ekOf_ok hdE he')) (ekOf_vhsT hD he' h)]; exact hf⟩
+        exact ⟨f, by
+          rw [← distinct_pw hO (hQ (ekOf_ok hdE he')) (hNC (ekOf_ok hdE he'))
+            (ekOf_vhsT hD he' h)]
+          exact hf⟩
   | .UnitType, _, _, he, _, _, _ | .CharType, _, _, he, _, _, _ | .RealType, _, _, he, _, _, _
   | .StringType, _, _, he, _, _, _ | .BVType _ _, _, _, he, _, _, _ | .FPType _ _, _, _, he, _, _, _
   | .RoundingModeType, _, _, he, _, _, _ | .TupleType _, _, _, he, _, _, _
@@ -6485,6 +6489,7 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV (cd T') K x)
         (.ADTType (lowData M s) []) = true)
     (hQ : ∀ {e : EK}, e.ok E = true → EqOn O P (programWithR D Rf eqs extra fe) (VH Tk Cd K C e))
+    (hNC : ∀ {e : EK}, e.ok E = true → Inox.Lowered.NoClo (VH Tk Cd K C e))
     (hdE : ∀ s, ds s = true → E s = true)
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v)
     (ht : O.has_type P (.Env [] []) v T' = true) :
@@ -6506,12 +6511,15 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
       simp only [smTy, Bool.and_eq_true] at ht ⊢
       refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
-        exact ek_has_type hO hTW hTQ hR hD hDt hQ hdE hel he (h x hx)
+        exact ek_has_type hO hTW hTQ hR hD hDt hQ hNC hdE hel he (h x hx)
           (all_have_type_mem hO hTW ht.2.1 x hx)
       · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
-        exact ⟨f, by rw [← distinct_pw hO (hQ (ekOf_ok hdE he)) (ekOf_vhsT hD he h)]; exact hf⟩
+        exact ⟨f, by
+          rw [← distinct_pw hO (hQ (ekOf_ok hdE he)) (hNC (ekOf_ok hdE he))
+            (ekOf_vhsT hD he h)]
+          exact hf⟩
   | MapType A B =>
     simp only [Bool.and_eq_true] at hel
     obtain ⟨⟨hA, hB⟩, -⟩ := hel
@@ -6530,7 +6538,7 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
         simp only [smTy, Bool.and_eq_true] at ht ⊢
         obtain ⟨_, htd, htm, htk⟩ := ht
         refine ⟨⟨by simp [env_types, resolve_empty hO], by simp [env_types, resolve_empty hO]⟩,
-          ek_has_type hO hTW hTQ hR hD hDt hQ hdE hB hwb hd htd,
+          ek_has_type hO hTW hTQ hR hD hDt hQ hNC hdE hB hwb hd htd,
           map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
         · obtain ⟨en, hab, he⟩ := List.mem_map.mp hm
           cases en with
@@ -6538,13 +6546,13 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
           simp only [lowEntryT, MapEntry.MapEntry.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
           have := map_has_type_mem hO hTW htm a' b' hab
-          exact ⟨ek_has_type hO hTW hTQ hR hD hDt hQ hdE hA hka (h1 a' b' hab) this.1,
-            ek_has_type hO hTW hTQ hR hD hDt hQ hdE hB hwb (h2 a' b' hab) this.2⟩
+          exact ⟨ek_has_type hO hTW hTQ hR hD hDt hQ hNC hdE hA hka (h1 a' b' hab) this.1,
+            ek_has_type hO hTW hTQ hR hD hDt hQ hNC hdE hB hwb (h2 a' b' hab) this.2⟩
         · rw [map_keys_lowT]
           simp only [decide_eq_true_eq] at htk ⊢
           obtain ⟨f, hf⟩ := htk
           exact ⟨f, by
-            rw [← distinct_pw hO (hQ (ekOf_ok hdE hka))
+            rw [← distinct_pw hO (hQ (ekOf_ok hdE hka)) (hNC (ekOf_ok hdE hka))
               (ekOf_vhsT hD hka fun x hx => by
                 obtain ⟨b, hb⟩ := mem_map_keys hx
                 exact h1 x b hb)]
@@ -8255,6 +8263,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           refine sm_has_type hO hTW hTQm (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) (hDH _)
             (E := (L.sig R).eqSorts) ?_
             (fun h => hP ▸ Inox.Lowered.vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
+            (fun h => Inox.Lowered.vh_no_closure hC.eqKinds h)
             (fun s hs => (elemData_spec hs).2.1) hT ho ht
           intro s hs x hx htx
           exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL

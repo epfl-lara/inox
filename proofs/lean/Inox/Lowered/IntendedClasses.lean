@@ -110,7 +110,7 @@ theorem shapeSame_ev {v w : Value} (h : EV v w) : ShapeSame v w := by
     · cases e; exact ⟨ws, rfl, evs_forall₂ h⟩
     · cases e; exact ⟨vs, rfl, evs_forall₂ h⟩
     · simp
-  · intro ps b tys vars qs c vars2 pairs _ _
+  · intro ps b tys vars qs c tys2 vars2 pairs _ _
     refine ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), ?_⟩
     exact ⟨fun _ => ⟨_, _, _, rfl⟩, fun _ => ⟨_, _, _, rfl⟩⟩
@@ -128,7 +128,7 @@ theorem shapeSame_ev {v w : Value} (h : EV v w) : ShapeSame v w := by
       fun c' tps' ws' e => ?_, by simp⟩
     · cases e; exact ⟨ws, rfl, evs_forall₂ h⟩
     · cases e; exact ⟨vs, rfl, evs_forall₂ h⟩
-  · intro t tys vars u vars2 pairs _ _
+  · intro t tys vars u tys2 vars2 pairs _ _
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), by simp⟩
 

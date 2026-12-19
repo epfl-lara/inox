@@ -102,7 +102,7 @@ theorem value_type_mono (hA : InstAgree (instL gt) (instL gt')) :
         rw [hc] at h
         simp only at h ⊢
         cases ht : type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
-            (subst_types (env_subst O tys) (param_types ps))) ctx) b with
+            (erase_all (subst_types (env_subst O tys) (param_types ps)))) ctx) b with
         | none => simp [ht] at h
         | some u => rw [type_of_mono hA ht]; rw [ht] at h; exact h
     | _ => simp only [value_type] at h ⊢; exact h

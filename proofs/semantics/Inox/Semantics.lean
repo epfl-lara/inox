@@ -271,6 +271,14 @@ inductive Instance : Type where
 inductive IdPair : Type where
   | IdPair (fst : Id) (snd : Id) : IdPair
 
+/-- Proves that a call of a function that matches types decreases its measure. -/
+macro "pair_lt" : tactic => `(tactic| first | omega | (simp; done) | (simp; omega))
+
+macro "pair_decreasing" : tactic => `(tactic| first
+  | (apply Prod.Lex.right; apply Prod.Lex.right; decide)
+  | (apply Prod.Lex.right; apply Prod.Lex.left; pair_lt)
+  | (apply Prod.Lex.left; pair_lt))
+
 noncomputable section
 
 open Classical
@@ -344,6 +352,7 @@ structure Oracle : Type where
   prop_fails : Program → Env → Expr → Bool
   fails : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
+  admits : Program → Ty → Value → Bool
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -835,69 +844,6 @@ def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : 
       else
         (lookup_interpretation rest f tps))))
 
-def gcd (a : Int) (b : Int) : Int :=
-  (if _h : b = (0 : Int) then
-    a
-  else
-    (gcd b (a % b)))
-termination_by b.natAbs
-decreasing_by
-  have := Int.emod_nonneg a _h
-  have := Int.emod_lt a _h
-  omega
-
-def abs (a : Int) : Int :=
-  (if _h : a < (0 : Int) then
-    ((0 : Int) - a)
-  else
-    a)
-
-def real (n : Int) (d : Int) : Result Value :=
-  (if _h : d = (0 : Int) then
-    Result.Stuck
-  else
-    (let g := (gcd (abs n) (abs d))
-    (let s := (if _h : d < (0 : Int) then
-        ((0 : Int) - (1 : Int))
-      else
-        (1 : Int))
-    (Result.Ok (Value.RealV (s * (n / g)) (s * (d / g)))))))
-
-def pow2 (n : Int) : Int :=
-  (if _h : n ≤ (0 : Int) then
-    (1 : Int)
-  else
-    ((2 : Int) * (pow2 (n - (1 : Int)))))
-termination_by n.toNat
-decreasing_by omega
-
-def fp_exp (e : Int) (s : Int) (x : Int) : Int :=
-  ((x / (pow2 (s - (1 : Int)))) % (pow2 e))
-
-def fp_max_exp (e : Int) : Int :=
-  ((pow2 e) - (1 : Int))
-
-def fp_frac (s : Int) (x : Int) : Int :=
-  (x % (pow2 (s - (1 : Int))))
-
-def fp_nan (e : Int) (s : Int) (x : Int) : Bool :=
-  ((decide ((fp_exp e s x) = (fp_max_exp e))) && (!(decide ((fp_frac s x) = (0 : Int)))))
-
-def fp_bits (e : Int) (s : Int) (neg : Bool) (be : Int) (f : Int) : Int :=
-  ((if _h : neg = true then
-    (pow2 ((e + s) - (1 : Int)))
-  else
-    (0 : Int)) + ((be * (pow2 (s - (1 : Int)))) + f))
-
-def fp_nan_bits (e : Int) (s : Int) : Int :=
-  (fp_bits e s false (fp_max_exp e) (pow2 (s - (2 : Int))))
-
-def fp_canonical (e : Int) (s : Int) (x : Int) : Int :=
-  (if _h : (fp_nan e s x) = true then
-    (fp_nan_bits e s)
-  else
-    x)
-
 def append_types (ts : List Ty) (us : List Ty) : List Ty :=
   (match ts with
   | List.nil =>
@@ -963,6 +909,69 @@ def erase_params (ps : List Param) : List Ty :=
   | (List.cons (Param.Param _ t) rest) =>
     (List.cons (erase t) (erase_params rest)))
 end
+
+def gcd (a : Int) (b : Int) : Int :=
+  (if _h : b = (0 : Int) then
+    a
+  else
+    (gcd b (a % b)))
+termination_by b.natAbs
+decreasing_by
+  have := Int.emod_nonneg a _h
+  have := Int.emod_lt a _h
+  omega
+
+def abs (a : Int) : Int :=
+  (if _h : a < (0 : Int) then
+    ((0 : Int) - a)
+  else
+    a)
+
+def real (n : Int) (d : Int) : Result Value :=
+  (if _h : d = (0 : Int) then
+    Result.Stuck
+  else
+    (let g := (gcd (abs n) (abs d))
+    (let s := (if _h : d < (0 : Int) then
+        ((0 : Int) - (1 : Int))
+      else
+        (1 : Int))
+    (Result.Ok (Value.RealV (s * (n / g)) (s * (d / g)))))))
+
+def pow2 (n : Int) : Int :=
+  (if _h : n ≤ (0 : Int) then
+    (1 : Int)
+  else
+    ((2 : Int) * (pow2 (n - (1 : Int)))))
+termination_by n.toNat
+decreasing_by omega
+
+def fp_exp (e : Int) (s : Int) (x : Int) : Int :=
+  ((x / (pow2 (s - (1 : Int)))) % (pow2 e))
+
+def fp_max_exp (e : Int) : Int :=
+  ((pow2 e) - (1 : Int))
+
+def fp_frac (s : Int) (x : Int) : Int :=
+  (x % (pow2 (s - (1 : Int))))
+
+def fp_nan (e : Int) (s : Int) (x : Int) : Bool :=
+  ((decide ((fp_exp e s x) = (fp_max_exp e))) && (!(decide ((fp_frac s x) = (0 : Int)))))
+
+def fp_bits (e : Int) (s : Int) (neg : Bool) (be : Int) (f : Int) : Int :=
+  ((if _h : neg = true then
+    (pow2 ((e + s) - (1 : Int)))
+  else
+    (0 : Int)) + ((be * (pow2 (s - (1 : Int)))) + f))
+
+def fp_nan_bits (e : Int) (s : Int) : Int :=
+  (fp_bits e s false (fp_max_exp e) (pow2 (s - (2 : Int))))
+
+def fp_canonical (e : Int) (s : Int) (x : Int) : Int :=
+  (if _h : (fp_nan e s x) = true then
+    (fp_nan_bits e s)
+  else
+    x)
 
 def append_chars (xs : List Int) (ys : List Int) : List Int :=
   (match xs with
@@ -2156,7 +2165,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
@@ -3461,14 +3470,17 @@ def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : 
   | List.nil =>
     (Result.Ok true)
   | (List.cons x rest) =>
-    (match (O.set_contains P fuel rest x) with
-    | Result.Ok in_ =>
-      (if _h : in_ = true then
-        (Result.Ok false)
-      else
-        (distinct_values O P fuel rest))
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel))
+    (if _h : (has_closure x) = true then
+      (distinct_values O P fuel rest)
+    else
+      (match (O.set_contains P fuel rest x) with
+      | Result.Ok in_ =>
+        (if _h : in_ = true then
+          (Result.Ok false)
+        else
+          (distinct_values O P fuel rest))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
 
 def bag_elems (xs : List BagEntry) : List Value :=
   (match xs with
@@ -3582,13 +3594,31 @@ def append_params (ps : List Param) (qs : List Param) : List Param :=
 
 mutual
 def subst_type (s : List Param) (t : Ty) : Ty :=
-  (match t with
+  match t with
+  | Ty.IntegerType =>
+    Ty.IntegerType
+  | Ty.BooleanType =>
+    Ty.BooleanType
+  | Ty.UnitType =>
+    Ty.UnitType
+  | Ty.CharType =>
+    Ty.CharType
+  | Ty.RealType =>
+    Ty.RealType
+  | Ty.StringType =>
+    Ty.StringType
+  | (Ty.BVType sg w) =>
+    (Ty.BVType sg w)
+  | (Ty.FPType ex m) =>
+    (Ty.FPType ex m)
+  | Ty.RoundingModeType =>
+    Ty.RoundingModeType
   | (Ty.TypeParameter x) =>
     (match (ctx_type s x) with
     | (Option.some u) =>
       u
     | Option.none =>
-      t)
+      (Ty.TypeParameter x))
   | (Ty.TupleType ts) =>
     (Ty.TupleType (subst_types s ts))
   | (Ty.SetType u) =>
@@ -3603,12 +3633,12 @@ def subst_type (s : List Param) (t : Ty) : Ty :=
     (Ty.ADTType srt (subst_types s ts))
   | (Ty.RefinementType _ u _) =>
     (subst_type s u)
+  | Ty.PropType =>
+    Ty.PropType
   | (Ty.PiType ps u) =>
     (Ty.FunctionType (subst_params s ps) (subst_type s u))
   | (Ty.SigmaType ps u) =>
     (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
-  | _ =>
-    t)
 
 def subst_types (s : List Param) (ts : List Ty) : List Ty :=
   (match ts with
@@ -4254,7 +4284,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         Option.none)
     | (Expr.Lambda ps b) =>
       (let ts := (subst_types sub (param_types ps))
-      (match (type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b) with
+      (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
       | (Option.some u) =>
         (Option.some (Ty.FunctionType (erase_all ts) u))
       | Option.none =>
@@ -4555,7 +4585,7 @@ def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
 
 mutual
 def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Option Ty :=
-  (match v with
+  match v with
   | (Value.IntV _) =>
     (Option.some Ty.IntegerType)
   | (Value.BoolV _) =>
@@ -4576,18 +4606,20 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
     (Option.some Ty.RoundingModeType)
   | (Value.TupleV xs) =>
     (map_tuple_type (value_types O P gt xs))
-  | (Value.ClosureV ps b (Env.Env tys vars)) =>
-    (let sub := (env_subst O tys)
-    (let ts := (subst_types sub (param_types ps))
-    (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
-    | (Option.some ctx) =>
-      (match (type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b) with
-      | (Option.some u) =>
-        (Option.some (Ty.FunctionType (erase_all ts) u))
+  | (Value.ClosureV ps b env) =>
+    (match env with
+    | (Env.Env tys vars) =>
+      (let sub := (env_subst O tys)
+      (let ts := (subst_types sub (param_types ps))
+      (match (captured_ctx O P gt (Expr.Lambda ps b) List.nil vars) with
+      | (Option.some ctx) =>
+        (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
+        | (Option.some u) =>
+          (Option.some (Ty.FunctionType (erase_all ts) u))
+        | Option.none =>
+          Option.none)
       | Option.none =>
-        Option.none)
-    | Option.none =>
-      Option.none)))
+        Option.none))))
   | (Value.SetV t _) =>
     (Option.some (Ty.SetType (erase t)))
   | (Value.BagV t _) =>
@@ -4603,7 +4635,7 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
       | Option.none =>
         Option.none))
   | (Value.PropV _ _) =>
-    (Option.some Ty.PropType))
+    (Option.some Ty.PropType)
 
 def value_types (O : Oracle) (P : Program) (gt : List Instance) (vs : List Value) : Option (List Ty) :=
   (match vs with
@@ -4846,6 +4878,31 @@ def join_pairs (a : Option (List IdPair)) (b : Option (List IdPair)) : Option (L
     | (Option.some ys) =>
       (Option.some (append_pairs xs ys))))
 
+def bound (tys : List TypeBinding) (t : Ty) : Bool :=
+  (match t with
+  | (Ty.TypeParameter x) =>
+    (match (lookup_type tys x) with
+    | Option.none =>
+      false
+    | _ =>
+      true)
+  | _ =>
+    false)
+
+def forget_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
+  (match p with
+  | Option.none =>
+    Option.none
+  | (Option.some _) =>
+    (Option.some List.nil))
+
+def closed_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
+  (match p with
+  | (Option.some List.nil) =>
+    (Option.some List.nil)
+  | _ =>
+    Option.none)
+
 def pairs_if (c : Bool) : Option (List IdPair) :=
   (if _h : c = true then
     (Option.some List.nil)
@@ -4888,12 +4945,12 @@ def bind_pairs_seq (ps : List Param) (qs : List Param) (rho : List IdPair) : Lis
       (bind_pairs_seq ps2 qs2 (List.cons (IdPair.IdPair x y) rho))))
 
 mutual
-def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :=
+def pair_expr (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :=
   match e with
   | (Expr.Assume pred1 body1) =>
     (match f with
     | (Expr.Assume pred2 body2) =>
-      (join_pairs (pair_expr rho pred1 pred2) (pair_expr rho body1 body2))
+      (join_pairs (pair_expr tys1 tys2 rho pred1 pred2) (pair_expr tys1 tys2 rho body1 body2))
     | _ =>
       Option.none)
   | (Expr.Variable id1) =>
@@ -4905,31 +4962,31 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.Let id1 value1 body1) =>
     (match f with
     | (Expr.Let id2 value2 body2) =>
-      (join_pairs (pair_expr rho value1 value2) (pair_expr (List.cons (IdPair.IdPair id1 id2) rho) body1 body2))
+      (join_pairs (pair_expr tys1 tys2 rho value1 value2) (pair_expr tys1 tys2 (List.cons (IdPair.IdPair id1 id2) rho) body1 body2))
     | _ =>
       Option.none)
   | (Expr.Application callee1 args1) =>
     (match f with
     | (Expr.Application callee2 args2) =>
-      (join_pairs (pair_expr rho callee1 callee2) (pair_exprs rho args1 args2))
+      (join_pairs (pair_expr tys1 tys2 rho callee1 callee2) (pair_exprs tys1 tys2 rho args1 args2))
     | _ =>
       Option.none)
   | (Expr.Lambda params1 body1) =>
     (match f with
     | (Expr.Lambda params2 body2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_expr (bind_pairs params1 params2 rho) body1 body2))
+      (join_pairs (pair_params tys1 tys2 rho params1 params2) (pair_expr tys1 tys2 (bind_pairs params1 params2 rho) body1 body2))
     | _ =>
       Option.none)
   | (Expr.Forall params1 body1) =>
     (match f with
     | (Expr.Forall params2 body2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_expr (bind_pairs params1 params2 rho) body1 body2))
+      (join_pairs (pair_params tys1 tys2 rho params1 params2) (pair_expr tys1 tys2 (bind_pairs params1 params2 rho) body1 body2))
     | _ =>
       Option.none)
   | (Expr.UninterpretedCall id1 tps1 args1) =>
     (match f with
     | (Expr.UninterpretedCall id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types tys1 tys2 rho tps1 tps2) (pair_exprs tys1 tys2 rho args1 args2)))
     | _ =>
       Option.none)
   | Expr.Error =>
@@ -4941,13 +4998,13 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.FunctionInvocation id1 tps1 args1) =>
     (match f with
     | (Expr.FunctionInvocation id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types tys1 tys2 rho tps1 tps2) (pair_exprs tys1 tys2 rho args1 args2)))
     | _ =>
       Option.none)
   | (Expr.IfExpr cond1 thenn1 elze1) =>
     (match f with
     | (Expr.IfExpr cond2 thenn2 elze2) =>
-      (join_pairs (pair_expr rho cond1 cond2) (join_pairs (pair_expr rho thenn1 thenn2) (pair_expr rho elze1 elze2)))
+      (join_pairs (pair_expr tys1 tys2 rho cond1 cond2) (join_pairs (pair_expr tys1 tys2 rho thenn1 thenn2) (pair_expr tys1 tys2 rho elze1 elze2)))
     | _ =>
       Option.none)
   | (Expr.CharLiteral code1) =>
@@ -5031,551 +5088,615 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.ADT id1 tps1 args1) =>
     (match f with
     | (Expr.ADT id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types tys1 tys2 rho tps1 tps2) (pair_exprs tys1 tys2 rho args1 args2)))
     | _ =>
       Option.none)
   | (Expr.IsConstructor expr1 id1) =>
     (match f with
     | (Expr.IsConstructor expr2 id2) =>
-      (join_pairs (pair_expr rho expr1 expr2) (pairs_if (decide (id1 = id2))))
+      (join_pairs (pair_expr tys1 tys2 rho expr1 expr2) (pairs_if (decide (id1 = id2))))
     | _ =>
       Option.none)
   | (Expr.ADTSelector adt1 selector1) =>
     (match f with
     | (Expr.ADTSelector adt2 selector2) =>
-      (join_pairs (pair_expr rho adt1 adt2) (pairs_if (decide (selector1 = selector2))))
+      (join_pairs (pair_expr tys1 tys2 rho adt1 adt2) (pairs_if (decide (selector1 = selector2))))
     | _ =>
       Option.none)
   | (Expr.Equals lhs1 rhs1) =>
     (match f with
     | (Expr.Equals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.And exprs1) =>
     (match f with
     | (Expr.And exprs2) =>
-      (pair_exprs rho exprs1 exprs2)
+      (pair_exprs tys1 tys2 rho exprs1 exprs2)
     | _ =>
       Option.none)
   | (Expr.Or exprs1) =>
     (match f with
     | (Expr.Or exprs2) =>
-      (pair_exprs rho exprs1 exprs2)
+      (pair_exprs tys1 tys2 rho exprs1 exprs2)
     | _ =>
       Option.none)
   | (Expr.Implies lhs1 rhs1) =>
     (match f with
     | (Expr.Implies lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.Not expr1) =>
     (match f with
     | (Expr.Not expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.StringConcat lhs1 rhs1) =>
     (match f with
     | (Expr.StringConcat lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.SubString expr1 start1 end1) =>
     (match f with
     | (Expr.SubString expr2 start2 end2) =>
-      (join_pairs (pair_expr rho expr1 expr2) (join_pairs (pair_expr rho start1 start2) (pair_expr rho end1 end2)))
+      (join_pairs (pair_expr tys1 tys2 rho expr1 expr2) (join_pairs (pair_expr tys1 tys2 rho start1 start2) (pair_expr tys1 tys2 rho end1 end2)))
     | _ =>
       Option.none)
   | (Expr.StringLength expr1) =>
     (match f with
     | (Expr.StringLength expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.Plus lhs1 rhs1) =>
     (match f with
     | (Expr.Plus lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.Minus lhs1 rhs1) =>
     (match f with
     | (Expr.Minus lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.UMinus expr1) =>
     (match f with
     | (Expr.UMinus expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.Times lhs1 rhs1) =>
     (match f with
     | (Expr.Times lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.Division lhs1 rhs1) =>
     (match f with
     | (Expr.Division lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.Remainder lhs1 rhs1) =>
     (match f with
     | (Expr.Remainder lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.Modulo lhs1 rhs1) =>
     (match f with
     | (Expr.Modulo lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.LessThan lhs1 rhs1) =>
     (match f with
     | (Expr.LessThan lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.GreaterThan lhs1 rhs1) =>
     (match f with
     | (Expr.GreaterThan lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.LessEquals lhs1 rhs1) =>
     (match f with
     | (Expr.LessEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.GreaterEquals lhs1 rhs1) =>
     (match f with
     | (Expr.GreaterEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVNot expr1) =>
     (match f with
     | (Expr.BVNot expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.BVAnd lhs1 rhs1) =>
     (match f with
     | (Expr.BVAnd lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVOr lhs1 rhs1) =>
     (match f with
     | (Expr.BVOr lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVXor lhs1 rhs1) =>
     (match f with
     | (Expr.BVXor lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVShiftLeft lhs1 rhs1) =>
     (match f with
     | (Expr.BVShiftLeft lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVAShiftRight lhs1 rhs1) =>
     (match f with
     | (Expr.BVAShiftRight lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVLShiftRight lhs1 rhs1) =>
     (match f with
     | (Expr.BVLShiftRight lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BVNarrowingCast expr1 width1) =>
     (match f with
     | (Expr.BVNarrowingCast expr2 width2) =>
-      (join_pairs (pair_expr rho expr1 expr2) (pairs_if (decide (width1 = width2))))
+      (join_pairs (pair_expr tys1 tys2 rho expr1 expr2) (pairs_if (decide (width1 = width2))))
     | _ =>
       Option.none)
   | (Expr.BVWideningCast expr1 width1) =>
     (match f with
     | (Expr.BVWideningCast expr2 width2) =>
-      (join_pairs (pair_expr rho expr1 expr2) (pairs_if (decide (width1 = width2))))
+      (join_pairs (pair_expr tys1 tys2 rho expr1 expr2) (pairs_if (decide (width1 = width2))))
     | _ =>
       Option.none)
   | (Expr.BVUnsignedToSigned expr1) =>
     (match f with
     | (Expr.BVUnsignedToSigned expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.BVSignedToUnsigned expr1) =>
     (match f with
     | (Expr.BVSignedToUnsigned expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.BVToInt expr1) =>
     (match f with
     | (Expr.BVToInt expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.IntToBV width1 signed1 expr1) =>
     (match f with
     | (Expr.IntToBV width2 signed2 expr2) =>
-      (join_pairs (pairs_if (decide (width1 = width2))) (join_pairs (pairs_if (decide (signed1 = signed2))) (pair_expr rho expr1 expr2)))
+      (join_pairs (pairs_if (decide (width1 = width2))) (join_pairs (pairs_if (decide (signed1 = signed2))) (pair_expr tys1 tys2 rho expr1 expr2)))
     | _ =>
       Option.none)
   | (Expr.FPEquals lhs1 rhs1) =>
     (match f with
     | (Expr.FPEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPAdd rm1 lhs1 rhs1) =>
     (match f with
     | (Expr.FPAdd rm2 lhs2 rhs2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2)))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2)))
     | _ =>
       Option.none)
   | (Expr.FPSub rm1 lhs1 rhs1) =>
     (match f with
     | (Expr.FPSub rm2 lhs2 rhs2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2)))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2)))
     | _ =>
       Option.none)
   | (Expr.FPUMinus expr1) =>
     (match f with
     | (Expr.FPUMinus expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPFMA rm1 e11 e21 e31) =>
     (match f with
     | (Expr.FPFMA rm2 e12 e22 e32) =>
-      (join_pairs (pair_expr rho rm1 rm2) (join_pairs (pair_expr rho e11 e12) (join_pairs (pair_expr rho e21 e22) (pair_expr rho e31 e32))))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (join_pairs (pair_expr tys1 tys2 rho e11 e12) (join_pairs (pair_expr tys1 tys2 rho e21 e22) (pair_expr tys1 tys2 rho e31 e32))))
     | _ =>
       Option.none)
   | (Expr.FPMul rm1 lhs1 rhs1) =>
     (match f with
     | (Expr.FPMul rm2 lhs2 rhs2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2)))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2)))
     | _ =>
       Option.none)
   | (Expr.FPDiv rm1 lhs1 rhs1) =>
     (match f with
     | (Expr.FPDiv rm2 lhs2 rhs2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2)))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2)))
     | _ =>
       Option.none)
   | (Expr.FPAbs expr1) =>
     (match f with
     | (Expr.FPAbs expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPMax lhs1 rhs1) =>
     (match f with
     | (Expr.FPMax lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPMin lhs1 rhs1) =>
     (match f with
     | (Expr.FPMin lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPRound rm1 expr1) =>
     (match f with
     | (Expr.FPRound rm2 expr2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (pair_expr rho expr1 expr2))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (pair_expr tys1 tys2 rho expr1 expr2))
     | _ =>
       Option.none)
   | (Expr.Sqrt rm1 expr1) =>
     (match f with
     | (Expr.Sqrt rm2 expr2) =>
-      (join_pairs (pair_expr rho rm1 rm2) (pair_expr rho expr1 expr2))
+      (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (pair_expr tys1 tys2 rho expr1 expr2))
     | _ =>
       Option.none)
   | (Expr.FPCast exponent1 significand1 rm1 expr1) =>
     (match f with
     | (Expr.FPCast exponent2 significand2 rm2 expr2) =>
-      (join_pairs (pairs_if (decide (exponent1 = exponent2))) (join_pairs (pairs_if (decide (significand1 = significand2))) (join_pairs (pair_expr rho rm1 rm2) (pair_expr rho expr1 expr2))))
+      (join_pairs (pairs_if (decide (exponent1 = exponent2))) (join_pairs (pairs_if (decide (significand1 = significand2))) (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (pair_expr tys1 tys2 rho expr1 expr2))))
     | _ =>
       Option.none)
   | (Expr.FPFromBinary exponent1 significand1 expr1) =>
     (match f with
     | (Expr.FPFromBinary exponent2 significand2 expr2) =>
-      (join_pairs (pairs_if (decide (exponent1 = exponent2))) (join_pairs (pairs_if (decide (significand1 = significand2))) (pair_expr rho expr1 expr2)))
+      (join_pairs (pairs_if (decide (exponent1 = exponent2))) (join_pairs (pairs_if (decide (significand1 = significand2))) (pair_expr tys1 tys2 rho expr1 expr2)))
     | _ =>
       Option.none)
   | (Expr.FPToBV width1 signed1 rm1 expr1) =>
     (match f with
     | (Expr.FPToBV width2 signed2 rm2 expr2) =>
-      (join_pairs (pairs_if (decide (width1 = width2))) (join_pairs (pairs_if (decide (signed1 = signed2))) (join_pairs (pair_expr rho rm1 rm2) (pair_expr rho expr1 expr2))))
+      (join_pairs (pairs_if (decide (width1 = width2))) (join_pairs (pairs_if (decide (signed1 = signed2))) (join_pairs (pair_expr tys1 tys2 rho rm1 rm2) (pair_expr tys1 tys2 rho expr1 expr2))))
     | _ =>
       Option.none)
   | (Expr.FPToReal expr1) =>
     (match f with
     | (Expr.FPToReal expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPLessThan lhs1 rhs1) =>
     (match f with
     | (Expr.FPLessThan lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPGreaterThan lhs1 rhs1) =>
     (match f with
     | (Expr.FPGreaterThan lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPLessEquals lhs1 rhs1) =>
     (match f with
     | (Expr.FPLessEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPGreaterEquals lhs1 rhs1) =>
     (match f with
     | (Expr.FPGreaterEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FPIsZero expr1) =>
     (match f with
     | (Expr.FPIsZero expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsInfinite expr1) =>
     (match f with
     | (Expr.FPIsInfinite expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsNaN expr1) =>
     (match f with
     | (Expr.FPIsNaN expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsNegative expr1) =>
     (match f with
     | (Expr.FPIsNegative expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsPositive expr1) =>
     (match f with
     | (Expr.FPIsPositive expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsNormal expr1) =>
     (match f with
     | (Expr.FPIsNormal expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.FPIsSubnormal expr1) =>
     (match f with
     | (Expr.FPIsSubnormal expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.Tuple exprs1) =>
     (match f with
     | (Expr.Tuple exprs2) =>
-      (pair_exprs rho exprs1 exprs2)
+      (pair_exprs tys1 tys2 rho exprs1 exprs2)
     | _ =>
       Option.none)
   | (Expr.TupleSelect tuple1 index1) =>
     (match f with
     | (Expr.TupleSelect tuple2 index2) =>
-      (join_pairs (pair_expr rho tuple1 tuple2) (pairs_if (decide (index1 = index2))))
+      (join_pairs (pair_expr tys1 tys2 rho tuple1 tuple2) (pairs_if (decide (index1 = index2))))
     | _ =>
       Option.none)
   | (Expr.FiniteSet elems1 base1) =>
     (match f with
     | (Expr.FiniteSet elems2 base2) =>
-      (join_pairs (pair_exprs rho elems1 elems2) (join_pairs (pairs_if (decide (base1 = base2))) (pair_type rho base1 base2)))
+      (join_pairs (pair_exprs tys1 tys2 rho elems1 elems2) (pair_type tys1 tys2 rho base1 base2))
     | _ =>
       Option.none)
   | (Expr.SetAdd set1 elem1) =>
     (match f with
     | (Expr.SetAdd set2 elem2) =>
-      (join_pairs (pair_expr rho set1 set2) (pair_expr rho elem1 elem2))
+      (join_pairs (pair_expr tys1 tys2 rho set1 set2) (pair_expr tys1 tys2 rho elem1 elem2))
     | _ =>
       Option.none)
   | (Expr.ElementOfSet elem1 set1) =>
     (match f with
     | (Expr.ElementOfSet elem2 set2) =>
-      (join_pairs (pair_expr rho elem1 elem2) (pair_expr rho set1 set2))
+      (join_pairs (pair_expr tys1 tys2 rho elem1 elem2) (pair_expr tys1 tys2 rho set1 set2))
     | _ =>
       Option.none)
   | (Expr.SubsetOf lhs1 rhs1) =>
     (match f with
     | (Expr.SubsetOf lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.SetIntersection lhs1 rhs1) =>
     (match f with
     | (Expr.SetIntersection lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.SetUnion lhs1 rhs1) =>
     (match f with
     | (Expr.SetUnion lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.SetDifference lhs1 rhs1) =>
     (match f with
     | (Expr.SetDifference lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FiniteBag elems1 base1) =>
     (match f with
     | (Expr.FiniteBag elems2 base2) =>
-      (join_pairs (pair_entries rho elems1 elems2) (join_pairs (pairs_if (decide (base1 = base2))) (pair_type rho base1 base2)))
+      (join_pairs (pair_entries tys1 tys2 rho elems1 elems2) (pair_type tys1 tys2 rho base1 base2))
     | _ =>
       Option.none)
   | (Expr.BagAdd bag1 elem1) =>
     (match f with
     | (Expr.BagAdd bag2 elem2) =>
-      (join_pairs (pair_expr rho bag1 bag2) (pair_expr rho elem1 elem2))
+      (join_pairs (pair_expr tys1 tys2 rho bag1 bag2) (pair_expr tys1 tys2 rho elem1 elem2))
     | _ =>
       Option.none)
   | (Expr.MultiplicityInBag elem1 bag1) =>
     (match f with
     | (Expr.MultiplicityInBag elem2 bag2) =>
-      (join_pairs (pair_expr rho elem1 elem2) (pair_expr rho bag1 bag2))
+      (join_pairs (pair_expr tys1 tys2 rho elem1 elem2) (pair_expr tys1 tys2 rho bag1 bag2))
     | _ =>
       Option.none)
   | (Expr.BagIntersection lhs1 rhs1) =>
     (match f with
     | (Expr.BagIntersection lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BagUnion lhs1 rhs1) =>
     (match f with
     | (Expr.BagUnion lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.BagDifference lhs1 rhs1) =>
     (match f with
     | (Expr.BagDifference lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.FiniteMap pairs1 default1 keys1 values1) =>
     (match f with
     | (Expr.FiniteMap pairs2 default2 keys2 values2) =>
-      (join_pairs (pair_entries rho pairs1 pairs2) (join_pairs (pair_expr rho default1 default2) (join_pairs (join_pairs (pairs_if (decide (keys1 = keys2))) (pair_type rho keys1 keys2)) (join_pairs (pairs_if (decide (values1 = values2))) (pair_type rho values1 values2)))))
+      (join_pairs (pair_entries tys1 tys2 rho pairs1 pairs2) (join_pairs (pair_expr tys1 tys2 rho default1 default2) (join_pairs (pair_type tys1 tys2 rho keys1 keys2) (pair_type tys1 tys2 rho values1 values2))))
     | _ =>
       Option.none)
   | (Expr.MapApply map1 key1) =>
     (match f with
     | (Expr.MapApply map2 key2) =>
-      (join_pairs (pair_expr rho map1 map2) (pair_expr rho key1 key2))
+      (join_pairs (pair_expr tys1 tys2 rho map1 map2) (pair_expr tys1 tys2 rho key1 key2))
     | _ =>
       Option.none)
   | (Expr.MapUpdated map1 key1 value1) =>
     (match f with
     | (Expr.MapUpdated map2 key2 value2) =>
-      (join_pairs (pair_expr rho map1 map2) (join_pairs (pair_expr rho key1 key2) (pair_expr rho value1 value2)))
+      (join_pairs (pair_expr tys1 tys2 rho map1 map2) (join_pairs (pair_expr tys1 tys2 rho key1 key2) (pair_expr tys1 tys2 rho value1 value2)))
     | _ =>
       Option.none)
   | (Expr.MapMerge mask1 map11 map21) =>
     (match f with
     | (Expr.MapMerge mask2 map12 map22) =>
-      (join_pairs (pair_expr rho mask1 mask2) (join_pairs (pair_expr rho map11 map12) (pair_expr rho map21 map22)))
+      (join_pairs (pair_expr tys1 tys2 rho mask1 mask2) (join_pairs (pair_expr tys1 tys2 rho map11 map12) (pair_expr tys1 tys2 rho map21 map22)))
     | _ =>
       Option.none)
   | (Expr.PropAnd exprs1) =>
     (match f with
     | (Expr.PropAnd exprs2) =>
-      (pair_exprs rho exprs1 exprs2)
+      (pair_exprs tys1 tys2 rho exprs1 exprs2)
     | _ =>
       Option.none)
   | (Expr.PropOr exprs1) =>
     (match f with
     | (Expr.PropOr exprs2) =>
-      (pair_exprs rho exprs1 exprs2)
+      (pair_exprs tys1 tys2 rho exprs1 exprs2)
     | _ =>
       Option.none)
   | (Expr.PropImplies lhs1 rhs1) =>
     (match f with
     | (Expr.PropImplies lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.PropNot expr1) =>
     (match f with
     | (Expr.PropNot expr2) =>
-      (pair_expr rho expr1 expr2)
+      (pair_expr tys1 tys2 rho expr1 expr2)
     | _ =>
       Option.none)
   | (Expr.PropEquals lhs1 rhs1) =>
     (match f with
     | (Expr.PropEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.PropIf cond1 thenn1 elze1) =>
     (match f with
     | (Expr.PropIf cond2 thenn2 elze2) =>
-      (join_pairs (pair_expr rho cond1 cond2) (join_pairs (pair_expr rho thenn1 thenn2) (pair_expr rho elze1 elze2)))
+      (join_pairs (pair_expr tys1 tys2 rho cond1 cond2) (join_pairs (pair_expr tys1 tys2 rho thenn1 thenn2) (pair_expr tys1 tys2 rho elze1 elze2)))
     | _ =>
       Option.none)
   | (Expr.PropAssume pred1 body1) =>
     (match f with
     | (Expr.PropAssume pred2 body2) =>
-      (join_pairs (pair_expr rho pred1 pred2) (pair_expr rho body1 body2))
+      (join_pairs (pair_expr tys1 tys2 rho pred1 pred2) (pair_expr tys1 tys2 rho body1 body2))
     | _ =>
       Option.none)
   | (Expr.ExtEquals lhs1 rhs1) =>
     (match f with
     | (Expr.ExtEquals lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
   | (Expr.ExtElementOfSet elem1 set1) =>
     (match f with
     | (Expr.ExtElementOfSet elem2 set2) =>
-      (join_pairs (pair_expr rho elem1 elem2) (pair_expr rho set1 set2))
+      (join_pairs (pair_expr tys1 tys2 rho elem1 elem2) (pair_expr tys1 tys2 rho set1 set2))
     | _ =>
       Option.none)
   | (Expr.ExtSubsetOf lhs1 rhs1) =>
     (match f with
     | (Expr.ExtSubsetOf lhs2 rhs2) =>
-      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+      (join_pairs (pair_expr tys1 tys2 rho lhs1 lhs2) (pair_expr tys1 tys2 rho rhs1 rhs2))
     | _ =>
       Option.none)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf e, 4)
+decreasing_by all_goals pair_decreasing
 
-def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
+def pair_type (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
+  (if _h : (bound tys1 t) = true then
+    (if _h : (bound tys2 u) = true then
+      (pair_bound_left tys1 tys2 t u)
+    else
+      (pair_unfold_left tys1 tys2 t u))
+  else
+    (if _h : (bound tys2 u) = true then
+      (pair_unfold_right tys1 tys2 t u)
+    else
+      (pair_shape tys1 tys2 rho t u)))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 2)
+decreasing_by all_goals pair_decreasing
+
+def pair_unfold_left (bs : List TypeBinding) (tys2 : List TypeBinding) (t : Ty) (u : Ty) : Option (List IdPair) :=
+  (match bs with
+  | List.nil =>
+    Option.none
+  | (List.cons (TypeBinding.TypeBinding x t1 tenv) rest) =>
+    (if _h : (Ty.TypeParameter x) = t then
+      (closed_pairs (pair_type tenv tys2 List.nil t1 u))
+    else
+      (pair_unfold_left rest tys2 t u)))
+termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)
+decreasing_by all_goals pair_decreasing
+
+def pair_unfold_right (tys1 : List TypeBinding) (bs : List TypeBinding) (t : Ty) (u : Ty) : Option (List IdPair) :=
+  (match bs with
+  | List.nil =>
+    Option.none
+  | (List.cons (TypeBinding.TypeBinding y u1 uenv) rest) =>
+    (if _h : (Ty.TypeParameter y) = u then
+      (closed_pairs (pair_type tys1 uenv List.nil t u1))
+    else
+      (pair_unfold_right tys1 rest t u)))
+termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)
+decreasing_by all_goals pair_decreasing
+
+def pair_bound_left (bs : List TypeBinding) (tys2 : List TypeBinding) (t : Ty) (u : Ty) : Option (List IdPair) :=
+  (match bs with
+  | List.nil =>
+    Option.none
+  | (List.cons (TypeBinding.TypeBinding x t1 tenv) rest) =>
+    (if _h : (Ty.TypeParameter x) = t then
+      (pair_bound_right tenv t1 tys2 u)
+    else
+      (pair_bound_left rest tys2 t u)))
+termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)
+decreasing_by all_goals pair_decreasing
+
+def pair_bound_right (tenv : List TypeBinding) (t : Ty) (bs : List TypeBinding) (u : Ty) : Option (List IdPair) :=
+  (match bs with
+  | List.nil =>
+    Option.none
+  | (List.cons (TypeBinding.TypeBinding y u1 uenv) rest) =>
+    (if _h : (Ty.TypeParameter y) = u then
+      (forget_pairs (pair_type tenv uenv List.nil t u1))
+    else
+      (pair_bound_right tenv t rest u)))
+termination_by (sizeOf tenv + sizeOf bs, 0, 0)
+decreasing_by all_goals pair_decreasing
+
+def pair_shape (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   match t with
   | Ty.IntegerType =>
     (match u with
@@ -5640,43 +5761,43 @@ def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   | (Ty.TupleType elems1) =>
     (match u with
     | (Ty.TupleType elems2) =>
-      (pair_types rho elems1 elems2)
+      (pair_types tys1 tys2 rho elems1 elems2)
     | _ =>
       Option.none)
   | (Ty.SetType elem1) =>
     (match u with
     | (Ty.SetType elem2) =>
-      (pair_type rho elem1 elem2)
+      (pair_type tys1 tys2 rho elem1 elem2)
     | _ =>
       Option.none)
   | (Ty.BagType elem1) =>
     (match u with
     | (Ty.BagType elem2) =>
-      (pair_type rho elem1 elem2)
+      (pair_type tys1 tys2 rho elem1 elem2)
     | _ =>
       Option.none)
   | (Ty.MapType from1 to1) =>
     (match u with
     | (Ty.MapType from2 to2) =>
-      (join_pairs (pair_type rho from1 from2) (pair_type rho to1 to2))
+      (join_pairs (pair_type tys1 tys2 rho from1 from2) (pair_type tys1 tys2 rho to1 to2))
     | _ =>
       Option.none)
   | (Ty.FunctionType from1 to1) =>
     (match u with
     | (Ty.FunctionType from2 to2) =>
-      (join_pairs (pair_types rho from1 from2) (pair_type rho to1 to2))
+      (join_pairs (pair_types tys1 tys2 rho from1 from2) (pair_type tys1 tys2 rho to1 to2))
     | _ =>
       Option.none)
   | (Ty.ADTType sort1 args1) =>
     (match u with
     | (Ty.ADTType sort2 args2) =>
-      (join_pairs (pairs_if (decide (sort1 = sort2))) (join_pairs (pairs_if (decide (args1 = args2))) (pair_types rho args1 args2)))
+      (join_pairs (pairs_if (decide (sort1 = sort2))) (pair_types tys1 tys2 rho args1 args2))
     | _ =>
       Option.none)
   | (Ty.RefinementType id1 base1 prop1) =>
     (match u with
     | (Ty.RefinementType id2 base2 prop2) =>
-      (join_pairs (pair_type rho base1 base2) (pair_expr (List.cons (IdPair.IdPair id1 id2) rho) prop1 prop2))
+      (join_pairs (pair_type tys1 tys2 rho base1 base2) (pair_expr tys1 tys2 (List.cons (IdPair.IdPair id1 id2) rho) prop1 prop2))
     | _ =>
       Option.none)
   | Ty.PropType =>
@@ -5688,17 +5809,19 @@ def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   | (Ty.PiType params1 to1) =>
     (match u with
     | (Ty.PiType params2 to2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_type (bind_pairs params1 params2 rho) to1 to2))
+      (join_pairs (pair_params tys1 tys2 rho params1 params2) (pair_type tys1 tys2 (bind_pairs params1 params2 rho) to1 to2))
     | _ =>
       Option.none)
   | (Ty.SigmaType params1 to1) =>
     (match u with
     | (Ty.SigmaType params2 to2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_type (bind_pairs_seq params1 params2 rho) to1 to2))
+      (join_pairs (pair_params tys1 tys2 rho params1 params2) (pair_type tys1 tys2 (bind_pairs_seq params1 params2 rho) to1 to2))
     | _ =>
       Option.none)
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf t, 1)
+decreasing_by all_goals pair_decreasing
 
-def pair_params (rho : List IdPair) (ps : List Param) (qs : List Param) : Option (List IdPair) :=
+def pair_params (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (ps : List Param) (qs : List Param) : Option (List IdPair) :=
   (match ps with
   | List.nil =>
     (match qs with
@@ -5709,11 +5832,13 @@ def pair_params (rho : List IdPair) (ps : List Param) (qs : List Param) : Option
   | (List.cons (Param.Param x t) ps2) =>
     (match qs with
     | (List.cons (Param.Param y u) qs2) =>
-      (join_pairs (pair_type rho t u) (pair_params (List.cons (IdPair.IdPair x y) rho) ps2 qs2))
+      (join_pairs (pair_type tys1 tys2 rho t u) (pair_params tys1 tys2 (List.cons (IdPair.IdPair x y) rho) ps2 qs2))
     | _ =>
       Option.none))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ps, 4)
+decreasing_by all_goals pair_decreasing
 
-def pair_exprs (rho : List IdPair) (es : List Expr) (fs : List Expr) : Option (List IdPair) :=
+def pair_exprs (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (es : List Expr) (fs : List Expr) : Option (List IdPair) :=
   (match es with
   | List.nil =>
     (match fs with
@@ -5724,11 +5849,13 @@ def pair_exprs (rho : List IdPair) (es : List Expr) (fs : List Expr) : Option (L
   | (List.cons e es2) =>
     (match fs with
     | (List.cons f fs2) =>
-      (join_pairs (pair_expr rho e f) (pair_exprs rho es2 fs2))
+      (join_pairs (pair_expr tys1 tys2 rho e f) (pair_exprs tys1 tys2 rho es2 fs2))
     | _ =>
       Option.none))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)
+decreasing_by all_goals pair_decreasing
 
-def pair_entries (rho : List IdPair) (es : List ExprPair) (fs : List ExprPair) : Option (List IdPair) :=
+def pair_entries (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (es : List ExprPair) (fs : List ExprPair) : Option (List IdPair) :=
   (match es with
   | List.nil =>
     (match fs with
@@ -5739,11 +5866,13 @@ def pair_entries (rho : List IdPair) (es : List ExprPair) (fs : List ExprPair) :
   | (List.cons (ExprPair.ExprPair a b) es2) =>
     (match fs with
     | (List.cons (ExprPair.ExprPair c d) fs2) =>
-      (join_pairs (join_pairs (pair_expr rho a c) (pair_expr rho b d)) (pair_entries rho es2 fs2))
+      (join_pairs (join_pairs (pair_expr tys1 tys2 rho a c) (pair_expr tys1 tys2 rho b d)) (pair_entries tys1 tys2 rho es2 fs2))
     | _ =>
       Option.none))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf es, 4)
+decreasing_by all_goals pair_decreasing
 
-def pair_types (rho : List IdPair) (ts : List Ty) (us : List Ty) : Option (List IdPair) :=
+def pair_types (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List IdPair) (ts : List Ty) (us : List Ty) : Option (List IdPair) :=
   (match ts with
   | List.nil =>
     (match us with
@@ -5754,9 +5883,11 @@ def pair_types (rho : List IdPair) (ts : List Ty) (us : List Ty) : Option (List 
   | (List.cons t ts2) =>
     (match us with
     | (List.cons u us2) =>
-      (join_pairs (pair_type rho t u) (pair_types rho ts2 us2))
+      (join_pairs (pair_type tys1 tys2 rho t u) (pair_types tys1 tys2 rho ts2 us2))
     | _ =>
       Option.none))
+termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)
+decreasing_by all_goals pair_decreasing
 end
 
 def unbound (y : Id) (vars : List Binding) : Bool :=
@@ -5798,11 +5929,11 @@ def equiv_value (v : Value) (w : Value) : Bool :=
     | (Env.Env tys vars) =>
       (match w with
       | (Value.ClosureV qs c (Env.Env tys2 vars2)) =>
-        ((decide (tys = tys2)) && (match (join_pairs (pair_params List.nil ps qs) (pair_expr (bind_pairs ps qs List.nil) b c)) with
+        (match (join_pairs (pair_params tys tys2 List.nil ps qs) (pair_expr tys tys2 (bind_pairs ps qs List.nil) b c)) with
         | (Option.some pairs) =>
           (equiv_captures pairs vars vars2)
         | Option.none =>
-          false))
+          false)
       | _ =>
         false))
   | (Value.SetV t xs) =>
@@ -5834,11 +5965,11 @@ def equiv_value (v : Value) (w : Value) : Bool :=
     | (Env.Env tys vars) =>
       (match w with
       | (Value.PropV u (Env.Env tys2 vars2)) =>
-        ((decide (tys = tys2)) && (match (pair_expr List.nil t u) with
+        (match (pair_expr tys tys2 List.nil t u) with
         | (Option.some pairs) =>
           (equiv_captures pairs vars vars2)
         | Option.none =>
-          false))
+          false)
       | _ =>
         false))
 termination_by (sizeOf v + sizeOf w, 0, 0)
@@ -5902,7 +6033,7 @@ termination_by (sizeOf vars1 + sizeOf vars2, 2, sizeOf pairs)
 def equiv_lookup (x : Id) (vars1 : List Binding) (y : Id) (vars2 : List Binding) : Bool :=
   (match vars1 with
   | List.nil =>
-    ((decide (x = y)) && (unbound y vars2))
+    (unbound y vars2)
   | (List.cons (Binding.Binding z v) rest) =>
     (if _h : x = z then
       (equiv_found v y vars2)
@@ -6040,8 +6171,45 @@ def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry
 def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
   ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
 
+def respects_resolve (O : Oracle) (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty) : Bool :=
+  (match (pair_type tys1 tys2 List.nil t u) with
+  | Option.none =>
+    true
+  | (Option.some _) =>
+    (decide ((erase (O.resolve tys1 t)) = (erase (O.resolve tys2 u)))))
+
+def respects_resolve_all (O : Oracle) (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty) : Bool :=
+  (match (pair_types tys1 tys2 List.nil ts us) with
+  | Option.none =>
+    true
+  | (Option.some _) =>
+    (decide ((erase_all (O.resolve_all tys1 ts)) = (erase_all (O.resolve_all tys2 us)))))
+
 def respects_assumption (O : Oracle) (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr) : Bool :=
   ((!(equiv_value (Value.PropV p env) (Value.PropV q env2))) || ((decide ((O.assumption_holds P env p) = (O.assumption_holds P env2 q))) && (decide ((O.assumption_fails P env p) = (O.assumption_fails P env2 q)))))
+
+def respects_admits (O : Oracle) (P : Program) (t : Ty) (v : Value) (w : Value) : Bool :=
+  ((!(equiv_value v w)) || (decide ((O.admits P t v) = (O.admits P t w))))
+
+def inert_expr (e : Expr) : Bool :=
+  (match e with
+  | (Expr.IntegerLiteral _) =>
+    true
+  | (Expr.BooleanLiteral _) =>
+    true
+  | Expr.UnitLiteral =>
+    true
+  | Expr.Error =>
+    true
+  | _ =>
+    false)
+
+def admitted (O : Oracle) (P : Program) (t : Ty) (v : Value) : Bool :=
+  ((admissible O P t v) && (match v with
+  | (Value.ClosureV _ body _) =>
+    ((inert_expr body) || (O.admits P (erase t) v))
+  | _ =>
+    false))
 
 mutual
 def call_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
@@ -6104,7 +6272,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
+          (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
@@ -7424,6 +7592,243 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.fails P env prop => O.fails P env prop
   | Question.ext_equal P a b => O.ext_equal P a b
 
+/-- A type bound in an environment is smaller than the environment. -/
+theorem lookup_type_sizeOf : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},
+    lookup_type tys x = Option.some (TypeBinding.TypeBinding a u uenv) →
+      sizeOf u + sizeOf uenv < sizeOf tys
+  | [], _, _, _, _, h => by simp [lookup_type] at h
+  | TypeBinding.TypeBinding y t tenv :: rest, x, a, u, uenv, h => by
+    simp only [lookup_type] at h
+    split at h
+    · simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq] at h
+      obtain ⟨-, rfl, rfl⟩ := h
+      simp
+      omega
+    · have := lookup_type_sizeOf h
+      simp
+      omega
+
+theorem env_types_sizeOf (env : Env) : sizeOf (env_types env) < sizeOf env := by
+  cases env; simp [env_types]; omega
+
+/-- The definition of `has_type`, which reads a type parameter bound in the environment
+through, as the definition of the question about the type it stands for. -/
+def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) : Bool :=
+  match t with
+  | Ty.IntegerType =>
+    (prim_has_type v t)
+  | Ty.BooleanType =>
+    (prim_has_type v t)
+  | Ty.UnitType =>
+    (prim_has_type v t)
+  | Ty.CharType =>
+    (prim_has_type v t)
+  | Ty.RealType =>
+    (prim_has_type v t)
+  | Ty.StringType =>
+    (prim_has_type v t)
+  | (Ty.BVType s w) =>
+    (prim_has_type v t)
+  | (Ty.FPType e s) =>
+    (prim_has_type v t)
+  | Ty.RoundingModeType =>
+    (prim_has_type v t)
+  | (Ty.TypeParameter x) =>
+    (match hm : (lookup_type (env_types env) x) with
+    | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
+      (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
+    | Option.none =>
+      (match v with
+      | (Value.IntV _) =>
+        true
+      | _ =>
+        false))
+  | (Ty.TupleType ts) =>
+    (match v with
+    | (Value.TupleV vs) =>
+      (qa (Question.have_types P env vs ts))
+    | _ =>
+      false)
+  | (Ty.SetType u) =>
+    (match v with
+    | (Value.SetV base xs) =>
+      ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true))))
+    | _ =>
+      false)
+  | (Ty.BagType u) =>
+    (match v with
+    | (Value.BagV base xs) =>
+      ((decide ((erase base) = (erase (O.resolve (env_types env) u)))) && ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true))))
+    | _ =>
+      false)
+  | (Ty.MapType u w) =>
+    (match v with
+    | (Value.MapV kt vt xs d) =>
+      (((decide ((erase kt) = (erase (O.resolve (env_types env) u)))) && (decide ((erase vt) = (erase (O.resolve (env_types env) w))))) && ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))))
+    | _ =>
+      false)
+  | (Ty.FunctionType from_ to) =>
+    (match v with
+    | (Value.ClosureV params _ cenv) =>
+      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
+    | _ =>
+      false)
+  | (Ty.ADTType s args) =>
+    (match v with
+    | (Value.ADTV c tps vs) =>
+      (match P with
+      | (Program.Program _ cs ss _ _ _) =>
+        (match (lookup_ctor cs c) with
+        | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
+          (match (lookup_sort ss s) with
+          | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
+            (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && ((qa (Question.params_have_types P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields)) && (match inv with
+            | Option.none =>
+              true
+            | (Option.some f) =>
+              (qa (Question.invariant_holds P f args (env_types env) v)))))
+          | _ =>
+            false)
+        | _ =>
+          false))
+    | _ =>
+      false)
+  | (Ty.RefinementType x u prop) =>
+    ((qa (Question.has_type P env v u)) && (qa (Question.holds P (env_bind env x v) prop)))
+  | Ty.PropType =>
+    (match v with
+    | (Value.BoolV _) =>
+      true
+    | (Value.PropV _ _) =>
+      true
+    | _ =>
+      false)
+  | (Ty.PiType ps to) =>
+    (match v with
+    | (Value.ClosureV params _ cenv) =>
+      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
+    | _ =>
+      false)
+  | (Ty.SigmaType ps to) =>
+    (match v with
+    | (Value.TupleV vs) =>
+      (qa (Question.sigma_has_type P env vs ps to))
+    | _ =>
+      false)
+termination_by sizeOf env + sizeOf t
+decreasing_by
+  have h1 := lookup_type_sizeOf hm
+  have h2 := env_types_sizeOf env
+  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
+  omega
+
+/-- The definition of `has_shape`, which reads a type parameter bound in the environment
+through, as the definition of the question about the type it stands for. -/
+def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) : Bool :=
+  match t with
+  | Ty.IntegerType =>
+    (prim_has_type v t)
+  | Ty.BooleanType =>
+    (prim_has_type v t)
+  | Ty.UnitType =>
+    (prim_has_type v t)
+  | Ty.CharType =>
+    (prim_has_type v t)
+  | Ty.RealType =>
+    (prim_has_type v t)
+  | Ty.StringType =>
+    (prim_has_type v t)
+  | (Ty.BVType s w) =>
+    (prim_has_type v t)
+  | (Ty.FPType e s) =>
+    (prim_has_type v t)
+  | Ty.RoundingModeType =>
+    (prim_has_type v t)
+  | (Ty.TypeParameter x) =>
+    (match hm : (lookup_type (env_types env) x) with
+    | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
+      (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
+    | Option.none =>
+      (match v with
+      | (Value.IntV _) =>
+        true
+      | _ =>
+        false))
+  | (Ty.TupleType ts) =>
+    (match v with
+    | (Value.TupleV vs) =>
+      (qa (Question.have_shapes P env vs ts))
+    | _ =>
+      false)
+  | (Ty.SetType u) =>
+    (match v with
+    | (Value.SetV _ xs) =>
+      ((qa (Question.all_have_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+    | _ =>
+      false)
+  | (Ty.BagType u) =>
+    (match v with
+    | (Value.BagV _ xs) =>
+      ((qa (Question.bag_has_shape P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+    | _ =>
+      false)
+  | (Ty.MapType u w) =>
+    (match v with
+    | (Value.MapV _ _ xs d) =>
+      ((qa (Question.has_shape P env d w)) && ((qa (Question.map_has_shape P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
+    | _ =>
+      false)
+  | (Ty.FunctionType from_ to) =>
+    (match v with
+    | (Value.ClosureV params _ cenv) =>
+      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
+    | _ =>
+      false)
+  | (Ty.ADTType s args) =>
+    (match v with
+    | (Value.ADTV c tps vs) =>
+      (match P with
+      | (Program.Program _ cs ss _ _ _) =>
+        (match (lookup_ctor cs c) with
+        | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
+          (match (lookup_sort ss s) with
+          | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
+            (((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args))))) && (qa (Question.have_shapes P (Env.Env (bind_types tparams args (env_types env)) List.nil) vs (param_types fields))))
+          | _ =>
+            false)
+        | _ =>
+          false))
+    | _ =>
+      false)
+  | (Ty.RefinementType x u prop) =>
+    (qa (Question.has_shape P env v u))
+  | Ty.PropType =>
+    (match v with
+    | (Value.BoolV _) =>
+      true
+    | (Value.PropV _ _) =>
+      true
+    | _ =>
+      false)
+  | (Ty.PiType ps to) =>
+    (match v with
+    | (Value.ClosureV params _ cenv) =>
+      ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
+    | _ =>
+      false)
+  | (Ty.SigmaType ps to) =>
+    (match v with
+    | (Value.TupleV vs) =>
+      (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
+    | _ =>
+      false)
+termination_by sizeOf env + sizeOf t
+decreasing_by
+  have h1 := lookup_type_sizeOf hm
+  have h2 := env_types_sizeOf env
+  simp only [Env.Env.sizeOf_spec, Ty.TypeParameter.sizeOf_spec, List.nil.sizeOf_spec]
+  omega
+
 /-- The answer that the definition of a question gives where the questions it asks have the
 answers `qa`, and evaluation is that of the oracle, which asks no question. -/
 def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=
@@ -7449,9 +7854,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | Ty.RoundingModeType =>
       (prim_has_type v t)
     | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
+      (match hm : (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_type P (Env.Env uenv List.nil) v u))
+        (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -7485,7 +7890,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admissible O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7521,7 +7926,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admissible O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -7535,9 +7940,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
   | Question.invariant_holds P f args tenv v =>
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call_with O qa P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds_with O qa P r)) = true))
   | Question.function_has_type P env f from_ to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P env vs (erase_all from_)))) || (qa (Question.has_shape P env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_all from_)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok r)))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.have_types P env vs from_))) || (qa (Question.has_type P env r to)))))) = true))
   | Question.pi_has_type P env f ps to =>
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P env vs (erase_params ps)))) || (qa (Question.has_shape P env r (erase to)))) && (((!(qa (Question.have_types P env vs (erase_params ps)))) || (qa (Question.has_type P env r (erase to)))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))))) || (((!(qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && (((!(qa (Question.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps))))) || (qa (Question.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to))))) && ((!(qa (Question.params_have_types P env vs ps))) || (qa (Question.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))))) = true))
   | Question.function_terminates P env f from_ =>
     (match P with
     | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
@@ -7631,9 +8036,9 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | Ty.RoundingModeType =>
       (prim_has_type v t)
     | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
+      (match hm : (lookup_type (env_types env) x) with
       | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (qa (Question.has_shape P (Env.Env uenv List.nil) v u))
+        (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
         | (Value.IntV _) =>
@@ -7667,7 +8072,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to)))
+        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_shape P env v from_ to))))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7699,13 +8104,13 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (erase_params ps) (erase to))))
+        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to))))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil))))
+        (qa (Question.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil))))
       | _ =>
         false)
   | Question.function_has_shape P env f from_ to =>
@@ -7834,6 +8239,12 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         (all_ext_equal_with O qa P xs ys)
       | _ =>
         false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((ext_subset_with O qa P xs ys) && (ext_subset_with O qa P ys xs))
+      | _ =>
+        false)
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
@@ -7846,6 +8257,14 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           false))
     | _ =>
       (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)))
+
+theorem Oracle.rhs_has_type_eq (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) :
+    O.rhs_has_type qa P env v t = O.rhsWith qa (Question.has_type P env v t) := by
+  rw [Oracle.rhs_has_type.eq_def]; rfl
+
+theorem Oracle.rhs_has_shape_eq (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (v : Value) (t : Ty) :
+    O.rhs_has_shape qa P env v t = O.rhsWith qa (Question.has_shape P env v t) := by
+  rw [Oracle.rhs_has_shape.eq_def]; rfl
 
 /-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions
 that `D` doesn't answer, where the others have the answers that `D` gives them. -/
@@ -8265,7 +8684,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && ((O.function_terminates P env v from_) && (admissible O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && ((O.function_terminates P env v from_) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -8301,7 +8720,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && ((O.pi_terminates P env v ps) && (admissible O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && ((O.pi_terminates P env v ps) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -8318,10 +8737,10 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     (decide (∃ (fuel : Int) (r : Value), ((decide ((call O P true fuel f args tenv (List.cons v List.nil)) = (Result.Ok r))) && (value_holds O P r)) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), W (Question.function_has_type P env f from_ to) → O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P env vs (erase_all from_))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok r)))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_all (O.resolve_all (env_types env) from_)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to))))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), W (Question.pi_has_type P env f ps to) → O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P env vs (erase_params ps))) || (O.has_shape P env r (erase to))) && (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P true fuel f vs) = (Result.Ok r))))) || (((!(O.have_shapes P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_shape P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && (((!(O.have_types P (Env.Env List.nil (env_vars env)) vs (erase_params (O.resolve_params (env_types env) ps)))) || (O.has_type P (Env.Env List.nil (env_vars env)) r (erase (O.resolve (env_types env) to)))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))))) = true))
     )
   function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), W (Question.function_terminates P env f from_) → O.function_terminates P env f from_ = (
     (match P with
@@ -8460,7 +8879,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to))
+        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_shape P env v from_ to)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -8492,13 +8911,13 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (erase_params ps) (erase to)))
+        ((admitted O P (O.resolve (env_types env) t) v) && ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P (Env.Env List.nil (env_vars env)) v (erase_params (O.resolve_params (env_types env) ps)) (erase (O.resolve (env_types env) to)))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil)))
+        (O.have_shapes P (Env.Env List.nil (env_vars env)) vs (append_types (erase_params (O.resolve_params (env_types env) ps)) (List.cons (erase (O.resolve (env_types env) to)) List.nil)))
       | _ =>
         false)
     )
@@ -8638,6 +9057,12 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         (all_ext_equal O P xs ys)
       | _ =>
         false)
+    | (Value.SetV _ xs) =>
+      (match b with
+      | (Value.SetV _ ys) =>
+        ((ext_subset O P xs ys) && (ext_subset O P ys xs))
+      | _ =>
+        false)
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
@@ -8663,7 +9088,10 @@ structure Oracle.Respects (O : Oracle) : Prop where
   subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
+  resolve : ∀ (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty), respects_resolve O tys1 t tys2 u = true
+  resolve_all : ∀ (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty), respects_resolve_all O tys1 ts tys2 us = true
   assumption : ∀ (P : Program) (env : Env) (p : Expr) (env2 : Env) (q : Expr), respects_assumption O P env p env2 q = true
+  admits : ∀ (P : Program) (t : Ty) (v : Value) (w : Value), respects_admits O P t v w = true
 
 end
 

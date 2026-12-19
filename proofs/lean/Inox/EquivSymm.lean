@@ -81,14 +81,15 @@ theorem eqv_symm_k : ∀ (s : Nat) (v w : Value), sizeOf v < s → equiv_value v
       cases env with
       | Env tys vars =>
         simp only [Inv] at h
-        obtain ⟨qs, c, vars2, pairs, rfl, hj, hc⟩ := h
+        obtain ⟨qs, c, tys2, vars2, pairs, rfl, hj, hc⟩ := h
         obtain ⟨xs, ys, h1, h2, rfl⟩ := join_some hj
         obtain ⟨xs', h1', hxsub⟩ := sw_params ps qs []
-          (fun _ t _ rho u => (sw_all _).2 t (Nat.lt_succ_self _) rho u) xs h1
+          (fun _ t _ rho u => (sw_all _ tys tys2 (Nat.lt_succ_self _) _).2 t (Nat.lt_succ_self _)
+            rho u) xs h1
         obtain ⟨ys', h2', hysub⟩ := sw_expr (bind_pairs ps qs []) b c ys h2
         rw [swap_bind] at h2'
         simp only [Inv]
-        refine ⟨ps, b, vars, xs' ++ ys', rfl, ?_, ?_⟩
+        refine ⟨ps, b, tys, vars, xs' ++ ys', rfl, ?_, ?_⟩
         · simp only [swapAll, List.map_nil] at h1' h2'
           rw [h1', h2']
           simp [join_pairs]
@@ -103,11 +104,11 @@ theorem eqv_symm_k : ∀ (s : Nat) (v w : Value), sizeOf v < s → equiv_value v
       cases env with
       | Env tys vars =>
         simp only [Inv] at h
-        obtain ⟨u, vars2, pairs, rfl, hj, hc⟩ := h
+        obtain ⟨u, tys2, vars2, pairs, rfl, hj, hc⟩ := h
         obtain ⟨p', hp', hsub⟩ := sw_expr [] t u pairs hj
         simp only [swapAll, List.map_nil] at hp'
         simp only [Inv]
-        refine ⟨t, vars, p', rfl, hp', ?_⟩
+        refine ⟨t, tys, vars, p', rfl, hp', ?_⟩
         refine captures_symm hsub (fun x v hl w hvw => ih v w ?_ hvw) hc
         have := lookup_size hl
         simp at hs

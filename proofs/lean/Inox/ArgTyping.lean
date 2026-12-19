@@ -17,8 +17,8 @@ Two types in two environments are related (`TS`) where they are the same in the 
 the same primitive type or datatype without type arguments, a type parameter and what its binding
 is related to (`TS.left`), two type parameters bound to related types (`TS.both`), or the same
 constructor of related parts. Typings at related types are determined alike (`det_has_type_ts`):
-the questions they consult are related, or the typing at a type parameter only asks the typing at
-its binding (`det_rel_st'`). The questions consulted at related types consult answers only
+the questions they consult are related, the typing at a bound type parameter being that at its
+binding (`has_type_comm`). The questions consulted at related types consult answers only
 positively, but for invariants, which ask the same of both sides, so the same holds of
 determination by answers that respect equivalent questions (`detC_arel`), which is what an oracle
 of `Oracle.TypingWF` gives its true answers. A field of a datatype of a plain type `F`, in the
@@ -285,8 +285,120 @@ theorem det_rel_st' {O : Oracle} (R : Question → Question → Prop)
       exact absurd (h1.trans h2.symm) (by simp)
 
 set_option maxHeartbeats 1000000 in
-/-- The definitions of questions at related types agree, with the questions they consult related,
-but at a type parameter related by `TS.left`, which only asks the typing at its binding. -/
+mutual
+/-- The typings at related types agree, with the questions they consult related. At a bound type
+parameter, the typing is that at the type it is bound to, related in turn. -/
+theorem has_type_comm {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
+    (hP : PlainSorts P ok) : ∀ {e1 e2 : List TypeBinding} {w1 w2 : List Binding} {T1 T2 : Ty}
+    (v : Value), TS ok e1 w1 T1 e2 w2 T2 → ∀ qa : Question → Bool,
+    ∃ g : Question → Question, (∀ r, ARel ok P r (g r)) ∧
+      O.rhsWith qa (.has_type P (.Env e2 w2) v T2) =
+        O.rhsWith (qa ∘ g) (.has_type P (.Env e1 w1) v T1)
+  | _, _, _, _, _, _, _, .refl, qa => ⟨id, arel_id, rfl⟩
+  | _, _, _, _, _, _, _, .prim (T := T1) hp, qa => by
+    exact ⟨id, arel_id, by cases T1 <;> simp [primTy] at hp <;> rfl⟩
+  | e1, e2, _, _, _, _, v, .adt0 (s := s), qa => by
+    cases v with
+    | ADTV c tps vs =>
+      obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+      cases hc : lookup_ctor cs c with
+      | Ok ctor =>
+        obtain ⟨c', s2, fields⟩ := ctor
+        cases hsr : lookup_sort ss s with
+        | Ok sort =>
+          obtain ⟨s0, tparams, inv, eq⟩ := sort
+          cases inv with
+          | none =>
+            exact ⟨id, arel_id, by
+              simp [Oracle.rhsWith, env_types, hc, hsr, bind_types_nil, hO.resolve_all]⟩
+          | some f =>
+            refine ⟨upd
+              (.invariant_holds (.Program fns cs ss is eqs ft) f [] e1 (.ADTV c tps vs))
+              (.invariant_holds (.Program fns cs ss is eqs ft) f [] e2 (.ADTV c tps vs)) id,
+              upd_rel (.inr .inv) arel_id, ?_⟩
+            simp [Oracle.rhsWith, upd, env_types, hc, hsr, bind_types_nil, hO.resolve_all]
+        | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr]⟩
+      | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | e1, _, w1, _, _, _, v, .left hl h, qa => by
+    obtain ⟨g, hg, e⟩ := has_type_comm hO hP v h qa
+    exact ⟨g, hg, by rw [e, Oracle.rhsWith_tparam (qa ∘ g) (env := .Env e1 w1) hl]⟩
+  | e1, e2, w1, w2, _, _, v, .both hl hl' h, qa => by
+    obtain ⟨g, hg, e⟩ := has_type_comm hO hP v h qa
+    exact ⟨g, hg, by
+      rw [Oracle.rhsWith_tparam qa (env := .Env e2 w2) hl', e,
+        Oracle.rhsWith_tparam (qa ∘ g) (env := .Env e1 w1) hl]⟩
+  | e1, e2, w1, w2, _, _, v, .unbound hl hl', qa => by
+    exact ⟨id, arel_id, by
+      rw [Oracle.rhsWith_tparam_none qa (env := .Env e2 w2) hl',
+        Oracle.rhsWith_tparam_none (qa ∘ id) (env := .Env e1 w1) hl]⟩
+  | e1, e2, w1, w2, _, _, v, .tuple (ts1 := ts1) (ts2 := ts2) h, qa => by
+    cases v with
+    | TupleV vs =>
+      refine ⟨upd (.have_types P (.Env e1 w1) vs ts1) (.have_types P (.Env e2 w2) vs ts2)
+        id, upd_rel (.inr (.have_types h)) arel_id, ?_⟩
+      simp [Oracle.rhsWith, upd]
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | e1, e2, w1, w2, _, _, v, .set (u1 := u1) (u2 := u2) h, qa => by
+    cases v with
+    | SetV base xs =>
+      refine ⟨upd (.all_have_type P (.Env e1 w1) xs u1)
+        (.all_have_type P (.Env e2 w2) xs u2) id,
+        upd_rel (.inr (.all_have_type h)) arel_id, ?_⟩
+      simp [Oracle.rhsWith, upd, env_types, ts_resolve hO h]; rfl
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | e1, e2, w1, w2, _, _, v, .bag (u1 := u1) (u2 := u2) h, qa => by
+    cases v with
+    | BagV base xs =>
+      refine ⟨upd (.bag_has_type P (.Env e1 w1) xs u1)
+        (.bag_has_type P (.Env e2 w2) xs u2) id,
+        upd_rel (.inr (.bag_has_type h)) arel_id, ?_⟩
+      simp [Oracle.rhsWith, upd, env_types, ts_resolve hO h]; rfl
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | e1, e2, w1, w2, _, _, v, .map (k1 := k1) (k2 := k2) (v1 := v1) (v2 := v2) hk hv, qa => by
+    cases v with
+    | MapV kt vt xs d =>
+      refine ⟨upd (.has_type P (.Env e1 w1) d v1) (.has_type P (.Env e2 w2) d v2)
+        (upd (.map_has_type P (.Env e1 w1) xs k1 v1) (.map_has_type P (.Env e2 w2) xs k2 v2)
+          id), upd_rel (.inr (.has_type hv)) (upd_rel (.inr (.map_has_type hk hv)) arel_id), ?_⟩
+      simp [Oracle.rhsWith, upd, env_types, ts_resolve hO hk, ts_resolve hO hv]; rfl
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | e1, e2, w1, w2, _, _, v, .adt (s := s) (ts1 := ts1) (ts2 := ts2) hok h, qa => by
+    cases v with
+    | ADTV c tps vs =>
+      obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+      obtain ⟨hinv, hfs⟩ := hP
+      cases hc : lookup_ctor cs c with
+      | Ok ctor =>
+        obtain ⟨c', s2, fields⟩ := ctor
+        cases hsr : lookup_sort ss s with
+        | Ok sort =>
+          obtain ⟨s0, tparams, inv, eq⟩ := sort
+          by_cases hs2 : s = s2
+          · subst hs2
+            have hi := hinv s s0 tparams inv eq hok hsr
+            subst hi
+            refine ⟨upd
+              (.params_have_types (.Program fns cs ss is eqs ft)
+                (.Env (bind_types tparams ts1 e1) []) vs fields)
+              (.params_have_types (.Program fns cs ss is eqs ft)
+                (.Env (bind_types tparams ts2 e2) []) vs fields) id,
+              upd_rel (.inr (.params (es_bind ok tparams h) (hfs c c' s fields hok hc)))
+                arel_id, ?_⟩
+            simp [Oracle.rhsWith, upd, env_types, hc, hsr, tss_resolve hO h]; rfl
+          · exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr, hs2]⟩
+        | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr]⟩
+      | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
+    | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+/-- The companion of `has_type_comm` over lists of related types, for the recursion. -/
+theorem has_types_comm {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
+    (hP : PlainSorts P ok) : ∀ {e1 e2 : List TypeBinding} {w1 w2 : List Binding}
+    {ts1 ts2 : List Ty}, TSs ok e1 w1 ts1 e2 w2 ts2 → True
+  | _, _, _, _, _, _, _ => trivial
+end
+
+set_option maxHeartbeats 1000000 in
+/-- The definitions of questions at related types agree, with the questions they consult related. -/
 theorem rel_comm_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
     (hP : PlainSorts P ok) : ∀ q q', ARel ok P q q' →
     (∀ qa : Question → Bool, ∃ g : Question → Question, (∀ r, ARel ok P r (g r)) ∧
@@ -295,102 +407,7 @@ theorem rel_comm_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
   rintro q q' (rfl | hs)
   · exact .inl fun _ => ⟨id, arel_id, rfl⟩
   cases hs with
-  | @has_type e1 e2 w1 w2 v T1 T2 h =>
-    cases h with
-    | refl => exact .inl fun _ => ⟨id, arel_id, rfl⟩
-    | prim hp =>
-      exact .inl fun qa => ⟨id, arel_id, by cases T1 <;> simp [primTy] at hp <;> rfl⟩
-    | @adt0 _ _ _ _ s =>
-      cases v with
-      | ADTV c tps vs =>
-        obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
-        cases hc : lookup_ctor cs c with
-        | Ok ctor =>
-          obtain ⟨c', s2, fields⟩ := ctor
-          cases hsr : lookup_sort ss s with
-          | Ok sort =>
-            obtain ⟨s0, tparams, inv, eq⟩ := sort
-            cases inv with
-            | none =>
-              exact .inl fun qa => ⟨id, arel_id, by
-                simp [Oracle.rhsWith, env_types, hc, hsr, bind_types_nil, hO.resolve_all]⟩
-            | some f =>
-              refine .inl fun qa => ⟨upd
-                (.invariant_holds (.Program fns cs ss is eqs ft) f [] e1 (.ADTV c tps vs))
-                (.invariant_holds (.Program fns cs ss is eqs ft) f [] e2 (.ADTV c tps vs)) id,
-                upd_rel (.inr .inv) arel_id, ?_⟩
-              simp [Oracle.rhsWith, upd, env_types, hc, hsr, bind_types_nil, hO.resolve_all]
-          | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr]⟩
-        | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
-    | @left _ _ u _ _ x y t _ hl h =>
-      exact .inr ⟨.has_type P (.Env u []) v t, fun qa => by simp [Oracle.rhsWith, env_types, hl],
-        .inr (.has_type h)⟩
-    | @both _ _ u u' _ _ x y x' y' t t' hl hl' h =>
-      refine .inl fun qa => ⟨upd (.has_type P (.Env u []) v t) (.has_type P (.Env u' []) v t') id,
-        upd_rel (.inr (.has_type h)) arel_id, ?_⟩
-      simp [Oracle.rhsWith, env_types, hl, hl', upd]
-    | unbound hl hl' =>
-      refine .inl fun qa => ⟨id, arel_id, ?_⟩
-      simp [Oracle.rhsWith, env_types, hl, hl']
-    | @tuple _ _ _ _ ts1 ts2 h =>
-      cases v with
-      | TupleV vs =>
-        refine .inl fun qa => ⟨upd (.have_types P (.Env e1 w1) vs ts1) (.have_types P (.Env e2 w2) vs ts2)
-          id, upd_rel (.inr (.have_types h)) arel_id, ?_⟩
-        simp [Oracle.rhsWith, upd]
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
-    | @set _ _ _ _ u1 u2 h =>
-      cases v with
-      | SetV base xs =>
-        refine .inl fun qa => ⟨upd (.all_have_type P (.Env e1 w1) xs u1)
-          (.all_have_type P (.Env e2 w2) xs u2) id,
-          upd_rel (.inr (.all_have_type h)) arel_id, ?_⟩
-        simp [Oracle.rhsWith, upd, env_types, ts_resolve hO h]; rfl
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
-    | @bag _ _ _ _ u1 u2 h =>
-      cases v with
-      | BagV base xs =>
-        refine .inl fun qa => ⟨upd (.bag_has_type P (.Env e1 w1) xs u1)
-          (.bag_has_type P (.Env e2 w2) xs u2) id,
-          upd_rel (.inr (.bag_has_type h)) arel_id, ?_⟩
-        simp [Oracle.rhsWith, upd, env_types, ts_resolve hO h]; rfl
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
-    | @map _ _ _ _ k1 k2 v1 v2 hk hv =>
-      cases v with
-      | MapV kt vt xs d =>
-        refine .inl fun qa => ⟨upd (.has_type P (.Env e1 w1) d v1) (.has_type P (.Env e2 w2) d v2)
-          (upd (.map_has_type P (.Env e1 w1) xs k1 v1) (.map_has_type P (.Env e2 w2) xs k2 v2)
-            id), upd_rel (.inr (.has_type hv)) (upd_rel (.inr (.map_has_type hk hv)) arel_id), ?_⟩
-        simp [Oracle.rhsWith, upd, env_types, ts_resolve hO hk, ts_resolve hO hv]; rfl
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
-    | @adt _ _ _ _ s ts1 ts2 hok h =>
-      cases v with
-      | ADTV c tps vs =>
-        obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
-        obtain ⟨hinv, hfs⟩ := hP
-        cases hc : lookup_ctor cs c with
-        | Ok ctor =>
-          obtain ⟨c', s2, fields⟩ := ctor
-          cases hsr : lookup_sort ss s with
-          | Ok sort =>
-            obtain ⟨s0, tparams, inv, eq⟩ := sort
-            by_cases hs2 : s = s2
-            · subst hs2
-              have hi := hinv s s0 tparams inv eq hok hsr
-              subst hi
-              refine .inl fun qa => ⟨upd
-                (.params_have_types (.Program fns cs ss is eqs ft)
-                  (.Env (bind_types tparams ts1 e1) []) vs fields)
-                (.params_have_types (.Program fns cs ss is eqs ft)
-                  (.Env (bind_types tparams ts2 e2) []) vs fields) id,
-                upd_rel (.inr (.params (es_bind ok tparams h) (hfs c c' s fields hok hc)))
-                  arel_id, ?_⟩
-              simp [Oracle.rhsWith, upd, env_types, hc, hsr, tss_resolve hO h]; rfl
-            · exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr, hs2]⟩
-          | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc, hsr]⟩
-        | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
-      | _ => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
+  | @has_type e1 e2 w1 w2 v T1 T2 h => exact .inl (has_type_comm hO hP v h)
   | @have_types e1 e2 w1 w2 vs ts1 ts2 h =>
     cases h with
     | nil => exact .inl fun qa => ⟨id, arel_id, by cases vs <;> simp [Oracle.rhsWith]⟩

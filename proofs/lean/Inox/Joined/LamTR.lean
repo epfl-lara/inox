@@ -452,7 +452,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _ => none
   | .Lambda ps b =>
     let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
-    (tcE cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b).map (.FunctionType (erase_all Ts))
+    (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
   | .Application f args => match tcE cs ss GT σ Γ f, tcL cs ss GT σ Γ args with
     | some (.FunctionType Ts U), some As => if tysSame As Ts then some U else none
     | _, _ => none
@@ -607,7 +607,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
@@ -705,7 +705,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-        ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
@@ -1162,7 +1162,8 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
     · rename_i hn
       split at hr
       · rename_i bs hbs
-        obtain ⟨bs', hbs', hE⟩ := tenv_bind ⟨hdom, hval, hstk⟩ hxy hbs
+        obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
+          (by rwa [erase_all_erase_all]) hbs
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only

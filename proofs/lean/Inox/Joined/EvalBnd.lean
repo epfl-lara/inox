@@ -53,7 +53,7 @@ theorem eval_bnd_UninterpretedCall (O : Oracle) (P : Program) (guarded : Bool) (
       else
         (match P with
         | (Program.Program _ _ _ is _ _) =>
-          (bnd (lookup_interpretation is f (O.resolve_all (env_types env) tps)) (fun i =>
+          (bnd (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) (fun i =>
             (match i with
             | (Interpretation.Interpretation _ _ params body) =>
               (bnd (bind_all params vs) (fun bs =>

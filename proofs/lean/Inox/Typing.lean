@@ -73,6 +73,13 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     show erase (erase t) :: erase_all (erase_params ps) = _
     rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
 end
+/-- The closures admitted at a type, under a well-founded typing, are those that type check
+there. -/
+theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
+    (ps : List Param) (b : Expr) (e : Env) :
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+  simp [Inox.Semantics.admitted, hT.admits]
+
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/
@@ -479,7 +486,7 @@ theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
     obtain ⟨b, hb⟩ := hc ks hks n
     obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
-    simp only [distinct_values, hb, hb']
+    simp only [distinct_values, has_closure, Bool.false_eq_true, dite_false, hb, hb']
     cases b <;> simp
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
@@ -525,10 +532,7 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {Q : Program} (t : Expr
     | zero => simp only [Cond] at hC; subst hC; simp at h
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-      apply Oracle.Det.step; intro qa hqa
-      simp only [Oracle.rhsWith, env_types]
-      rw [h1]
-      exact hqa _ _ (ihn m (Nat.lt_succ_self m) [] hu hC')
+      exact Oracle.Det.tparam (env := .Env tenv vars) h1 (ihn m (Nat.lt_succ_self m) [] hu hC')
   | refine ht hp ih =>
     intro hC
     apply Oracle.Det.step; intro qa hqa
@@ -587,10 +591,8 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program}
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, _, hu, _, hC'⟩ := hC a h
       have w := ihn m (Nat.lt_succ_self m) (tenv := uenv) [] hu hC'
-      exact Oracle.WF.intro fun qa hqa => by
-        simp only [Oracle.rhsWith, env_types]
-        rw [h1]
-        exact w.agree hqa Oracle.consistent_detAnswer
+      obtain ⟨β, d⟩ := w
+      exact ⟨β, Oracle.Det.tparam (env := .Env tenv vars) h1 d⟩
   | @adt s args tps ctors hs hl ha hok iha =>
     intro hC
     cases v

@@ -567,8 +567,8 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
     · cases h
   | .Lambda ps b, Γ, T, h => by
     simp only [tcE] at h ⊢
-    rcases hx : tcE cs ss GT σ ((param_ids ps).zip ((param_types ps).map
-      (esubst fun x => σ.lookup x)) ++ Γ) b with _ | X
+    rcases hx : tcE cs ss GT σ ((param_ids ps).zip (erase_all ((param_types ps).map
+      (esubst fun x => σ.lookup x))) ++ Γ) b with _ | X
     · simp [hx] at h
     · rw [tcE_mono hA b _ X hx]; rw [hx] at h; exact h
   | .ADT c tps args, Γ, T, h => by

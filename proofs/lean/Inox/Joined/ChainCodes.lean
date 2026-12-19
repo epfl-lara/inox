@@ -175,7 +175,7 @@ theorem cstep_clo {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-      ((param_types ps).map (esubst fun x => σ.lookup x)) ++ Γ) b = some U)
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (h12 : TEnv O P Γ vs1 vs2) (h21 : TEnv O P Γ vs2 vs1) (h11 : TEnv O P Γ vs1 vs1)
     (h22 : TEnv O P Γ vs2 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))

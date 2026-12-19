@@ -37,11 +37,11 @@ theorem ev_closure_zip (ps : List Param) (b : Expr) (tys : List TypeBinding) (xs
     {ws ws' : List Value} (h : List.Forall₂ EV ws ws') :
     EV (.ClosureV ps b (.Env tys (sort_bindings (trim_vars (.Lambda ps b) [] (zipBind xs ws)))))
       (.ClosureV ps b (.Env tys (sort_bindings (trim_vars (.Lambda ps b) [] (zipBind xs ws'))))) := by
-  obtain ⟨pairs, hp, hd⟩ : Refl (join_pairs (pair_params [] ps ps)
-      (pair_expr (bind_pairs ps ps []) b b)) :=
-    Refl.join (refl_params ps [] Diag.nil fun _ t _ rho hr => refl_type hr t)
-      (refl_expr (Diag.bind Diag.nil ps) b)
-  have hm : pair_expr [] (.Lambda ps b) (.Lambda ps b) = some pairs := by
+  obtain ⟨pairs, hp, hd⟩ : Refl (join_pairs (pair_params tys tys [] ps ps)
+      (pair_expr tys tys (bind_pairs ps ps []) b b)) :=
+    Refl.join (refl_params ps [] Diag.nil fun _ t _ rho hr => refl_type (TEq.self tys) hr t)
+      (refl_expr (TEq.self tys) (Diag.bind Diag.nil ps) b)
+  have hm : pair_expr tys tys [] (.Lambda ps b) (.Lambda ps b) = some pairs := by
     unfold pair_expr; exact hp
   refine ev_closure hp (captures_trim hm ?_)
   rw [captures_iff]

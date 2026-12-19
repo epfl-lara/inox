@@ -790,6 +790,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve := resolveT
   resolve_params := resolveP
   resolve_all := resolveA
+  admits := fun _ _ _ => true
   has_type := fun _ _ _ _ => false
   holds := fun _ _ _ => false
   assumption_holds := fun _ _ _ => false
@@ -1144,6 +1145,165 @@ theorem mk_respects_assumption (C : Program → Int → Id → List Ty → List 
     respects_assumption (mkOracle C) P env p env2 q = true := by
   simp [respects_assumption, mkOracle]
 
+/-! ### Matching types resolve to the same erased types -/
+
+theorem resolveT_tp_some {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding}
+    (h : lookup_type tys x = some (.TypeBinding a u uenv)) :
+    resolveT tys (.TypeParameter x) = resolveT uenv u := by
+  rw [resolveT]
+  split
+  next _ _ _ h' => rw [h] at h'; cases h'; rfl
+  next h' => rw [h] at h'; cases h'
+
+theorem resolveT_tp_none {tys : List TypeBinding} {x : Id} (h : lookup_type tys x = none) :
+    resolveT tys (.TypeParameter x) = .TypeParameter x := by
+  rw [resolveT]
+  split
+  next _ _ _ h' => rw [h] at h'; cases h'
+  next => rfl
+
+theorem pairs_if_some {c : Bool} {ps : List IdPair} (h : pairs_if c = some ps) : c = true := by
+  unfold pairs_if at h; split at h
+  · assumption
+  · cases h
+
+theorem lookup_none_of_not_bound {tys : List TypeBinding} {x : Id}
+    (h : ¬bound tys (.TypeParameter x) = true) : lookup_type tys x = none := by
+  cases hl : lookup_type tys x with
+  | none => rfl
+  | some b => exact absurd (by simp [bound, hl]) h
+
+/-- Matching types, lists of types and parameters resolve to the same erased types. -/
+theorem pair_resolve_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding),
+    sizeOf tys1 + sizeOf tys2 < n → ∀ m : Nat,
+    (∀ (t u : Ty) rho ps, sizeOf t < m → pair_type tys1 tys2 rho t u = some ps →
+      erase (resolveT tys1 t) = erase (resolveT tys2 u)) ∧
+    (∀ (ts us : List Ty) rho ps, sizeOf ts < m → pair_types tys1 tys2 rho ts us = some ps →
+      erase_all (resolveA tys1 ts) = erase_all (resolveA tys2 us)) ∧
+    (∀ (ps qs : List Param) rho xs, sizeOf ps < m → pair_params tys1 tys2 rho ps qs = some xs →
+      erase_params (resolveP tys1 ps) = erase_params (resolveP tys2 qs))
+  | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, _, 0 =>
+    ⟨fun _ _ _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1, tys1, tys2, hn, m + 1 => by
+    have ihO : ∀ a b, sizeOf a + sizeOf b < n → ∀ t u ps, pair_type a b [] t u = some ps →
+        erase (resolveT a t) = erase (resolveT b u) := fun a b h t u ps hp =>
+      (pair_resolve_k n a b h (sizeOf t + 1)).1 t u [] ps (Nat.lt_succ_self _) hp
+    have ihI := pair_resolve_k (n + 1) tys1 tys2 hn m
+    refine ⟨?_, ?_, ?_⟩
+    · intro t u rho ps ht hp
+      rw [pair_type_unfold] at hp
+      by_cases h1 : bound tys1 t = true
+      · obtain ⟨x, rfl⟩ := bound_tp h1
+        obtain ⟨a, t1, tenv, hl1⟩ := bound_iff.1 h1
+        rw [if_pos h1] at hp
+        rw [resolveT_tp_some hl1]
+        have s1 := Inox.Equivalent.lookup_type_size hl1
+        by_cases h2 : bound tys2 u = true
+        · obtain ⟨y, rfl⟩ := bound_tp h2
+          obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
+          have s2 := Inox.Equivalent.lookup_type_size hl2
+          rw [if_pos h2, bound_left_eq, hl1] at hp
+          dsimp only at hp
+          rw [bound_right_eq, hl2] at hp
+          dsimp only at hp
+          rw [resolveT_tp_some hl2]
+          cases hq : pair_type tenv uenv [] t1 u1 with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+        · rw [if_neg h2, unfold_left_eq, hl1] at hp
+          dsimp only at hp
+          cases hq : pair_type tenv tys2 [] t1 u with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+      · rw [if_neg h1] at hp
+        by_cases h2 : bound tys2 u = true
+        · obtain ⟨y, rfl⟩ := bound_tp h2
+          obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
+          have s2 := Inox.Equivalent.lookup_type_size hl2
+          rw [if_pos h2, unfold_right_eq, hl2] at hp
+          dsimp only at hp
+          rw [resolveT_tp_some hl2]
+          cases hq : pair_type tys1 uenv [] t u1 with
+          | none => rw [hq] at hp; cases hp
+          | some qs => exact ihO _ _ (by omega) _ _ _ hq
+        · rw [if_neg h2] at hp
+          cases t <;> cases u <;> simp only [pair_shape, reduceCtorEq] at hp
+          case TypeParameter.TypeParameter x y =>
+            have e := pairs_if_some hp
+            simp only [decide_eq_true_eq] at e
+            subst e
+            rw [resolveT_tp_none (lookup_none_of_not_bound h1),
+              resolveT_tp_none (lookup_none_of_not_bound h2)]
+          all_goals simp only [resolveT, erase]
+          all_goals (try simp only [Ty.TupleType.sizeOf_spec, Ty.SetType.sizeOf_spec,
+            Ty.BagType.sizeOf_spec, Ty.MapType.sizeOf_spec, Ty.FunctionType.sizeOf_spec,
+            Ty.ADTType.sizeOf_spec, Ty.RefinementType.sizeOf_spec, Ty.PiType.sizeOf_spec,
+            Ty.SigmaType.sizeOf_spec] at ht)
+          all_goals first
+            | rfl
+            | rw [ihI.1 _ _ _ _ (by omega) hp]
+            | rw [ihI.2.1 _ _ _ _ (by omega) hp]
+            | (obtain ⟨xs, ys, h1', h2', -⟩ := join_some hp
+               first
+               | (have e1 := pairs_if_some h1'; have e2 := pairs_if_some h2'
+                  simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2; rfl)
+               | (have e1 := pairs_if_some h1'; simp only [decide_eq_true_eq] at e1; subst e1
+                  rw [ihI.2.1 _ _ _ _ (by omega) h2'])
+               | rw [ihI.1 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.2.1 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.2.2 _ _ _ _ (by omega) h1', ihI.1 _ _ _ _ (by omega) h2']
+               | rw [ihI.1 _ _ _ _ (by omega) h1'])
+    · intro ts us rho ps ht hp
+      cases ts with
+      | nil => cases us with
+        | nil => simp only [resolveA, erase_all]
+        | cons _ _ => simp [pair_types] at hp
+      | cons t ts => cases us with
+        | nil => simp [pair_types] at hp
+        | cons u us =>
+          simp only [pair_types] at hp
+          obtain ⟨xs, ys, h1, h2, -⟩ := join_some hp
+          simp only [List.cons.sizeOf_spec] at ht
+          simp only [resolveA, erase_all]
+          rw [ihI.1 t u rho xs (by omega) h1, ihI.2.1 ts us rho ys (by omega) h2]
+    · intro ps qs rho xs ht hp
+      cases ps with
+      | nil => cases qs with
+        | nil => simp only [resolveP, erase_params]
+        | cons _ _ => simp [pair_params] at hp
+      | cons p ps => cases qs with
+        | nil => obtain ⟨_, _⟩ := p; simp [pair_params] at hp
+        | cons q qs =>
+          obtain ⟨x, t⟩ := p
+          obtain ⟨y, u⟩ := q
+          simp only [pair_params] at hp
+          obtain ⟨as, bs, h1, h2, -⟩ := join_some hp
+          simp only [List.cons.sizeOf_spec, Param.Param.sizeOf_spec] at ht
+          simp only [resolveP, erase_params]
+          rw [ihI.1 t u rho as (by omega) h1, ihI.2.2 ps qs _ bs (by omega) h2]
+
+theorem mk_respects_resolve (C : Program → Int → Id → List Ty → List Value → Result Value)
+    (tys1 : List TypeBinding) (t : Ty) (tys2 : List TypeBinding) (u : Ty) :
+    respects_resolve (mkOracle C) tys1 t tys2 u = true := by
+  simp only [respects_resolve]
+  split
+  · rfl
+  · next ps hp =>
+    simp only [decide_eq_true_eq]
+    exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).1 t u [] ps (Nat.lt_succ_self _) hp
+
+theorem mk_respects_resolve_all (C : Program → Int → Id → List Ty → List Value → Result Value)
+    (tys1 : List TypeBinding) (ts : List Ty) (tys2 : List TypeBinding) (us : List Ty) :
+    respects_resolve_all (mkOracle C) tys1 ts tys2 us = true := by
+  simp only [respects_resolve_all]
+  split
+  · rfl
+  · next ps hp =>
+    simp only [decide_eq_true_eq]
+    exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).2.1 ts us [] ps (Nat.lt_succ_self _) hp
+
 /-- The oracle of the semantics with custom equalities `C` answers alike on equivalent values at
 a fuel where its custom equalities do. -/
 theorem mk_respects_at (C : Program → Int → Id → List Ty → List Value → Result Value) (P : Program)
@@ -1213,7 +1373,10 @@ theorem baseCall_resp : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P f tps vs 
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.1,
         fun P m => (mk_respects_at _ P m fun f tps vs ws h =>
           ih (Min.min m (j - 1)).toNat (hlt m) _ rfl P f tps vs ws h).2.2.2.2,
-        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+        fun _ _ _ _ => mk_respects_resolve _ _ _ _ _,
+        fun _ _ _ _ => mk_respects_resolve_all _ _ _ _ _,
+        fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+        fun _ _ _ _ => by simp [respects_admits, clamped, mkOracle]⟩
     have hA : (clamped (j - 1)).AgreeTo Oracle.base (j - 1) :=
       mk_agree fun P m hm => by funext f tps vs; simp only [Int.min_eq_left hm]
     have e : ∀ vs, baseCall P j f tps vs = call (clamped (j - 1)) P false j f tps [] vs := fun vs => by
@@ -1230,7 +1393,10 @@ theorem Oracle.base_respects : Oracle.base.Respects :=
   have h := fun P j => mk_respects_at baseCall P j (baseCall_resp _ j rfl P)
   ⟨fun P j => (h P j).1, fun P j => (h P j).2.1, fun P j => (h P j).2.2.1,
     fun P j => (h P j).2.2.2.1, fun P j => (h P j).2.2.2.2,
-    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _⟩
+    fun _ _ _ _ => mk_respects_resolve _ _ _ _ _,
+    fun _ _ _ _ => mk_respects_resolve_all _ _ _ _ _,
+    fun _ _ _ _ _ => mk_respects_assumption _ _ _ _ _ _,
+    fun _ _ _ _ => by simp [respects_admits, Oracle.base, mkOracle]⟩
 
 /-! ## The oracle of the semantics -/
 
@@ -1363,6 +1529,21 @@ theorem soundRest_resolve_all_eq : O.resolve_all = resolveA := by
   | nil => rw [hO.resolve_all, resolveA]
   | cons t ts ih => rw [hO.resolve_all, resolveA]; simp only [ih, soundRest_resolve_eq hO]
 
+theorem erase_resolveA_param_types (tys : List TypeBinding) : ∀ ps : List Param,
+    erase_all (resolveA tys (param_types ps)) = erase_params (resolveP tys ps)
+  | [] => by simp [param_types, resolveA, resolveP, erase_all, erase_params]
+  | .Param _ t :: ps => by
+    simp only [param_types, resolveA, resolveP, erase_all, erase_params,
+      erase_resolveA_param_types tys ps]
+
+/-- Matching parameters resolve to the same erased types. -/
+theorem resolve_params_pair {tys1 tys2 : List TypeBinding} {rho l : List IdPair}
+    {ps qs : List Param} (h : pair_params tys1 tys2 rho ps qs = some l) :
+    erase_all (O.resolve_all tys1 (param_types ps)) =
+      erase_all (O.resolve_all tys2 (param_types qs)) := by
+  rw [soundRest_resolve_all_eq hO, erase_resolveA_param_types hO, erase_resolveA_param_types hO]
+  exact (pair_resolve_k _ tys1 tys2 (Nat.lt_succ_self _) _).2.2 ps qs rho l (Nat.lt_succ_self _) h
+
 theorem soundRest_resolve_params_eq : O.resolve_params = resolveP := by
   funext tenv ps
   induction ps with
@@ -1450,9 +1631,10 @@ end Intended
 
 open Intended
 
-/-- An oracle that gives the functions that aren't questions as the semantics defines them is the
-oracle of the semantics with answers to the questions. -/
-theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
+/-- An oracle that gives the functions that aren't questions as the semantics defines them, and
+admits the closures that the oracle of the semantics admits, is the oracle of the semantics with
+answers to the questions. -/
+theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits) :
     O = Oracle.base.withAnswers O.answer := by
   have hv := fun P j => soundRest_value_eq hO _ j rfl P
   have hl := soundRest_lists hO
@@ -1461,6 +1643,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
   have hrp := soundRest_resolve_params_eq hO
   cases O
   simp only [Oracle.withAnswers, Oracle.mk.injEq]
+  simp only at ha
   refine ⟨funext fun P => funext fun j => hv P j,
     funext fun P => funext fun j => (hl P j).1.trans (congrArg valuesEq (hv P j)),
     funext fun P => funext fun j => (hl P j).2.1.trans (congrArg contains (hv P j)),
@@ -1470,7 +1653,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) :
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
 
 namespace Intended
 

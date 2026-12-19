@@ -442,7 +442,7 @@ object Semantics {
             OutOfFuel()
           } else {
             ((v_P) match {
-              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, erase_all(resolve_all(env_types(env), tps))) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(Nil(), bs), body)
@@ -3410,15 +3410,19 @@ object Semantics {
     def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Result[Boolean] =
       ((xs) match {
         case Nil() => Ok(true)
-        case Cons(x, rest) => set_contains(v_P, fuel, rest, x) match {
-            case Ok(in) => (if (in) {
-              Ok(false)
-            } else {
-              distinct_values(v_P, fuel, rest)
-            })
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
+        case Cons(x, rest) => (if (has_closure(x)) {
+            distinct_values(v_P, fuel, rest)
+          } else {
+            set_contains(v_P, fuel, rest, x) match {
+              case Ok(in) => (if (in) {
+                Ok(false)
+              } else {
+                distinct_values(v_P, fuel, rest)
+              })
+              case Stuck() => Stuck()
+              case OutOfFuel() => OutOfFuel()
+            }
+          })
       })
 
     def bag_elems(xs: List[BagEntry]): List[Value] =
@@ -3549,23 +3553,51 @@ object Semantics {
         case Cons(p, rest) => Cons(p, append_params(rest, qs))
       })
 
-    def subst_type(s: List[Param], t: Type): Type =
-      ((t) match {
-        case TypeParameter(x) => ((ctx_type(s, x)) match {
-            case Some(u) => u
-            case None() => t
-          })
-        case TupleType(ts) => TupleType(subst_types(s, ts))
-        case SetType(u) => SetType(subst_type(s, u))
-        case BagType(u) => BagType(subst_type(s, u))
-        case MapType(u, w) => MapType(subst_type(s, u), subst_type(s, w))
-        case FunctionType(ts, u) => FunctionType(subst_types(s, ts), subst_type(s, u))
-        case ADTType(srt, ts) => ADTType(srt, subst_types(s, ts))
-        case RefinementType(_, u, _) => subst_type(s, u)
-        case PiType(ps, u) => FunctionType(subst_params(s, ps), subst_type(s, u))
-        case SigmaType(ps, u) => TupleType(append_types(subst_params(s, ps), Cons(subst_type(s, u), Nil())))
-        case _ => t
-      })
+    def subst_type(s: List[Param], t: Type): Type = t match {
+      case IntegerType() =>
+        IntegerType()
+      case BooleanType() =>
+        BooleanType()
+      case UnitType() =>
+        UnitType()
+      case CharType() =>
+        CharType()
+      case RealType() =>
+        RealType()
+      case StringType() =>
+        StringType()
+      case BVType(sg, w) =>
+        BVType(sg, w)
+      case FPType(ex, m) =>
+        FPType(ex, m)
+      case RoundingModeType() =>
+        RoundingModeType()
+      case TypeParameter(x) =>
+        ((ctx_type(s, x)) match {
+          case Some(u) => u
+          case None() => TypeParameter(x)
+        })
+      case TupleType(ts) =>
+        TupleType(subst_types(s, ts))
+      case SetType(u) =>
+        SetType(subst_type(s, u))
+      case BagType(u) =>
+        BagType(subst_type(s, u))
+      case MapType(u, w) =>
+        MapType(subst_type(s, u), subst_type(s, w))
+      case FunctionType(ts, u) =>
+        FunctionType(subst_types(s, ts), subst_type(s, u))
+      case ADTType(srt, ts) =>
+        ADTType(srt, subst_types(s, ts))
+      case RefinementType(_, u, _) =>
+        subst_type(s, u)
+      case PropType() =>
+        PropType()
+      case PiType(ps, u) =>
+        FunctionType(subst_params(s, ps), subst_type(s, u))
+      case SigmaType(ps, u) =>
+        TupleType(append_types(subst_params(s, ps), Cons(subst_type(s, u), Nil())))
+    }
 
     def subst_types(s: List[Param], ts: List[Type]): List[Type] =
       ((ts) match {
@@ -4064,7 +4096,7 @@ object Semantics {
               })
             case Lambda(ps, b) => {
                 val ts = subst_types(sub, param_types(ps))
-                ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), ts), ctx), b)) match {
+                ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
                   case Some(u) => Some(FunctionType(erase_all(ts), u))
                   case None() => None()
                 })
@@ -4357,42 +4389,59 @@ object Semantics {
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
       })
 
-    def value_type(v_P: Program, gt: List[Instance], v: Value): Option[Type] =
-      ((v) match {
-        case IntV(_) => Some(IntegerType())
-        case BoolV(_) => Some(BooleanType())
-        case UnitV() => Some(UnitType())
-        case CharV(_) => Some(CharType())
-        case RealV(_, _) => Some(RealType())
-        case StringV(_) => Some(StringType())
-        case BVV(sg, w, _) => Some(BVType(sg, w))
-        case FPV(ex, m, _) => Some(FPType(ex, m))
-        case RoundingModeV(_) => Some(RoundingModeType())
-        case TupleV(xs) => map_tuple_type(value_types(v_P, gt, xs))
-        case ClosureV(ps, b, Env(tys, vars)) => {
-            val sub = env_subst(tys)
-            {
-              val ts = subst_types(sub, param_types(ps))
-              ((captured_ctx(v_P, gt, Lambda(ps, b), Nil(), vars)) match {
-                case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), ts), ctx), b)) match {
-                    case Some(u) => Some(FunctionType(erase_all(ts), u))
-                    case None() => None()
-                  })
-                case None() => None()
-              })
+    def value_type(v_P: Program, gt: List[Instance], v: Value): Option[Type] = v match {
+      case IntV(_) =>
+        Some(IntegerType())
+      case BoolV(_) =>
+        Some(BooleanType())
+      case UnitV() =>
+        Some(UnitType())
+      case CharV(_) =>
+        Some(CharType())
+      case RealV(_, _) =>
+        Some(RealType())
+      case StringV(_) =>
+        Some(StringType())
+      case BVV(sg, w, _) =>
+        Some(BVType(sg, w))
+      case FPV(ex, m, _) =>
+        Some(FPType(ex, m))
+      case RoundingModeV(_) =>
+        Some(RoundingModeType())
+      case TupleV(xs) =>
+        map_tuple_type(value_types(v_P, gt, xs))
+      case ClosureV(ps, b, env) =>
+        ((env) match {
+          case Env(tys, vars) => {
+              val sub = env_subst(tys)
+              {
+                val ts = subst_types(sub, param_types(ps))
+                ((captured_ctx(v_P, gt, Lambda(ps, b), Nil(), vars)) match {
+                  case Some(ctx) => ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
+                      case Some(u) => Some(FunctionType(erase_all(ts), u))
+                      case None() => None()
+                    })
+                  case None() => None()
+                })
+              }
             }
-          }
-        case SetV(t, _) => Some(SetType(erase(t)))
-        case BagV(t, _) => Some(BagType(erase(t)))
-        case MapV(k, t, _, _) => Some(MapType(erase(k), erase(t)))
-        case ADTV(c, tps, _) => ((v_P) match {
-            case Program(_, cs, _, _, _, _) => ((ctor_sort(cs, c)) match {
-                case Some(s) => Some(ADTType(s, tps))
-                case None() => None()
-              })
-          })
-        case PropV(_, _) => Some(PropType())
-      })
+        })
+      case SetV(t, _) =>
+        Some(SetType(erase(t)))
+      case BagV(t, _) =>
+        Some(BagType(erase(t)))
+      case MapV(k, t, _, _) =>
+        Some(MapType(erase(k), erase(t)))
+      case ADTV(c, tps, _) =>
+        ((v_P) match {
+          case Program(_, cs, _, _, _, _) => ((ctor_sort(cs, c)) match {
+              case Some(s) => Some(ADTType(s, tps))
+              case None() => None()
+            })
+        })
+      case PropV(_, _) =>
+        Some(PropType())
+    }
 
     def value_types(v_P: Program, gt: List[Instance], vs: List[Value]): Option[List[Type]] =
       ((vs) match {
@@ -5037,10 +5086,31 @@ object Semantics {
           })
       })
 
-    def pair_expr(rho: List[IdPair], e: Expr, f: Expr): Option[List[IdPair]] = e match {
+    def forget_pairs(p: Option[List[IdPair]]): Option[List[IdPair]] =
+      ((p) match {
+        case None() => None()
+        case Some(_) => Some(Nil())
+      })
+
+    def bound(tys: List[TypeBinding], t: Type): Boolean =
+      ((t) match {
+        case TypeParameter(x) => ((lookup_type(tys, x)) match {
+            case None() => false
+            case _ => true
+          })
+        case _ => false
+      })
+
+    def closed_pairs(p: Option[List[IdPair]]): Option[List[IdPair]] =
+      ((p) match {
+        case Some(Nil()) => Some(Nil())
+        case _ => None()
+      })
+
+    def pair_expr(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], e: Expr, f: Expr): Option[List[IdPair]] = e match {
       case Assume(pred1, body1) =>
         ((f) match {
-          case Assume(pred2, body2) => join_pairs(pair_expr(rho, pred1, pred2), pair_expr(rho, body1, body2))
+          case Assume(pred2, body2) => join_pairs(pair_expr(tys1, tys2, rho, pred1, pred2), pair_expr(tys1, tys2, rho, body1, body2))
           case _ => None()
         })
       case Variable(id1) =>
@@ -5050,27 +5120,27 @@ object Semantics {
         })
       case Let(id1, value1, body1) =>
         ((f) match {
-          case Let(id2, value2, body2) => join_pairs(pair_expr(rho, value1, value2), pair_expr(Cons(IdPair(id1, id2), rho), body1, body2))
+          case Let(id2, value2, body2) => join_pairs(pair_expr(tys1, tys2, rho, value1, value2), pair_expr(tys1, tys2, Cons(IdPair(id1, id2), rho), body1, body2))
           case _ => None()
         })
       case Application(callee1, args1) =>
         ((f) match {
-          case Application(callee2, args2) => join_pairs(pair_expr(rho, callee1, callee2), pair_exprs(rho, args1, args2))
+          case Application(callee2, args2) => join_pairs(pair_expr(tys1, tys2, rho, callee1, callee2), pair_exprs(tys1, tys2, rho, args1, args2))
           case _ => None()
         })
       case Lambda(params1, body1) =>
         ((f) match {
-          case Lambda(params2, body2) => join_pairs(pair_params(rho, params1, params2), pair_expr(bind_pairs(params1, params2, rho), body1, body2))
+          case Lambda(params2, body2) => join_pairs(pair_params(tys1, tys2, rho, params1, params2), pair_expr(tys1, tys2, bind_pairs(params1, params2, rho), body1, body2))
           case _ => None()
         })
       case Forall(params1, body1) =>
         ((f) match {
-          case Forall(params2, body2) => join_pairs(pair_params(rho, params1, params2), pair_expr(bind_pairs(params1, params2, rho), body1, body2))
+          case Forall(params2, body2) => join_pairs(pair_params(tys1, tys2, rho, params1, params2), pair_expr(tys1, tys2, bind_pairs(params1, params2, rho), body1, body2))
           case _ => None()
         })
       case UninterpretedCall(id1, tps1, args1) =>
         ((f) match {
-          case UninterpretedCall(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
+          case UninterpretedCall(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(tys1, tys2, rho, tps1, tps2), pair_exprs(tys1, tys2, rho, args1, args2)))
           case _ => None()
         })
       case Error() =>
@@ -5080,12 +5150,12 @@ object Semantics {
         })
       case FunctionInvocation(id1, tps1, args1) =>
         ((f) match {
-          case FunctionInvocation(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
+          case FunctionInvocation(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(tys1, tys2, rho, tps1, tps2), pair_exprs(tys1, tys2, rho, args1, args2)))
           case _ => None()
         })
       case IfExpr(cond1, thenn1, elze1) =>
         ((f) match {
-          case IfExpr(cond2, thenn2, elze2) => join_pairs(pair_expr(rho, cond1, cond2), join_pairs(pair_expr(rho, thenn1, thenn2), pair_expr(rho, elze1, elze2)))
+          case IfExpr(cond2, thenn2, elze2) => join_pairs(pair_expr(tys1, tys2, rho, cond1, cond2), join_pairs(pair_expr(tys1, tys2, rho, thenn1, thenn2), pair_expr(tys1, tys2, rho, elze1, elze2)))
           case _ => None()
         })
       case CharLiteral(code1) =>
@@ -5155,462 +5225,517 @@ object Semantics {
         })
       case ADT(id1, tps1, args1) =>
         ((f) match {
-          case ADT(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
+          case ADT(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(tys1, tys2, rho, tps1, tps2), pair_exprs(tys1, tys2, rho, args1, args2)))
           case _ => None()
         })
       case IsConstructor(expr1, id1) =>
         ((f) match {
-          case IsConstructor(expr2, id2) => join_pairs(pair_expr(rho, expr1, expr2), pairs_if((id1 == id2)))
+          case IsConstructor(expr2, id2) => join_pairs(pair_expr(tys1, tys2, rho, expr1, expr2), pairs_if((id1 == id2)))
           case _ => None()
         })
       case ADTSelector(adt1, selector1) =>
         ((f) match {
-          case ADTSelector(adt2, selector2) => join_pairs(pair_expr(rho, adt1, adt2), pairs_if((selector1 == selector2)))
+          case ADTSelector(adt2, selector2) => join_pairs(pair_expr(tys1, tys2, rho, adt1, adt2), pairs_if((selector1 == selector2)))
           case _ => None()
         })
       case Equals(lhs1, rhs1) =>
         ((f) match {
-          case Equals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Equals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case And(exprs1) =>
         ((f) match {
-          case And(exprs2) => pair_exprs(rho, exprs1, exprs2)
+          case And(exprs2) => pair_exprs(tys1, tys2, rho, exprs1, exprs2)
           case _ => None()
         })
       case Or(exprs1) =>
         ((f) match {
-          case Or(exprs2) => pair_exprs(rho, exprs1, exprs2)
+          case Or(exprs2) => pair_exprs(tys1, tys2, rho, exprs1, exprs2)
           case _ => None()
         })
       case Implies(lhs1, rhs1) =>
         ((f) match {
-          case Implies(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Implies(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case Not(expr1) =>
         ((f) match {
-          case Not(expr2) => pair_expr(rho, expr1, expr2)
+          case Not(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case StringConcat(lhs1, rhs1) =>
         ((f) match {
-          case StringConcat(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case StringConcat(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case SubString(expr1, start1, end1) =>
         ((f) match {
-          case SubString(expr2, start2, end2) => join_pairs(pair_expr(rho, expr1, expr2), join_pairs(pair_expr(rho, start1, start2), pair_expr(rho, end1, end2)))
+          case SubString(expr2, start2, end2) => join_pairs(pair_expr(tys1, tys2, rho, expr1, expr2), join_pairs(pair_expr(tys1, tys2, rho, start1, start2), pair_expr(tys1, tys2, rho, end1, end2)))
           case _ => None()
         })
       case StringLength(expr1) =>
         ((f) match {
-          case StringLength(expr2) => pair_expr(rho, expr1, expr2)
+          case StringLength(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case Plus(lhs1, rhs1) =>
         ((f) match {
-          case Plus(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Plus(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case Minus(lhs1, rhs1) =>
         ((f) match {
-          case Minus(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Minus(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case UMinus(expr1) =>
         ((f) match {
-          case UMinus(expr2) => pair_expr(rho, expr1, expr2)
+          case UMinus(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case Times(lhs1, rhs1) =>
         ((f) match {
-          case Times(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Times(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case Division(lhs1, rhs1) =>
         ((f) match {
-          case Division(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Division(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case Remainder(lhs1, rhs1) =>
         ((f) match {
-          case Remainder(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Remainder(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case Modulo(lhs1, rhs1) =>
         ((f) match {
-          case Modulo(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case Modulo(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case LessThan(lhs1, rhs1) =>
         ((f) match {
-          case LessThan(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case LessThan(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case GreaterThan(lhs1, rhs1) =>
         ((f) match {
-          case GreaterThan(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case GreaterThan(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case LessEquals(lhs1, rhs1) =>
         ((f) match {
-          case LessEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case LessEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case GreaterEquals(lhs1, rhs1) =>
         ((f) match {
-          case GreaterEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case GreaterEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVNot(expr1) =>
         ((f) match {
-          case BVNot(expr2) => pair_expr(rho, expr1, expr2)
+          case BVNot(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case BVAnd(lhs1, rhs1) =>
         ((f) match {
-          case BVAnd(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVAnd(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVOr(lhs1, rhs1) =>
         ((f) match {
-          case BVOr(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVOr(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVXor(lhs1, rhs1) =>
         ((f) match {
-          case BVXor(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVXor(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVShiftLeft(lhs1, rhs1) =>
         ((f) match {
-          case BVShiftLeft(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVShiftLeft(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVAShiftRight(lhs1, rhs1) =>
         ((f) match {
-          case BVAShiftRight(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVAShiftRight(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVLShiftRight(lhs1, rhs1) =>
         ((f) match {
-          case BVLShiftRight(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BVLShiftRight(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BVNarrowingCast(expr1, width1) =>
         ((f) match {
-          case BVNarrowingCast(expr2, width2) => join_pairs(pair_expr(rho, expr1, expr2), pairs_if((width1 == width2)))
+          case BVNarrowingCast(expr2, width2) => join_pairs(pair_expr(tys1, tys2, rho, expr1, expr2), pairs_if((width1 == width2)))
           case _ => None()
         })
       case BVWideningCast(expr1, width1) =>
         ((f) match {
-          case BVWideningCast(expr2, width2) => join_pairs(pair_expr(rho, expr1, expr2), pairs_if((width1 == width2)))
+          case BVWideningCast(expr2, width2) => join_pairs(pair_expr(tys1, tys2, rho, expr1, expr2), pairs_if((width1 == width2)))
           case _ => None()
         })
       case BVUnsignedToSigned(expr1) =>
         ((f) match {
-          case BVUnsignedToSigned(expr2) => pair_expr(rho, expr1, expr2)
+          case BVUnsignedToSigned(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case BVSignedToUnsigned(expr1) =>
         ((f) match {
-          case BVSignedToUnsigned(expr2) => pair_expr(rho, expr1, expr2)
+          case BVSignedToUnsigned(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case BVToInt(expr1) =>
         ((f) match {
-          case BVToInt(expr2) => pair_expr(rho, expr1, expr2)
+          case BVToInt(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case IntToBV(width1, signed1, expr1) =>
         ((f) match {
-          case IntToBV(width2, signed2, expr2) => join_pairs(pairs_if((width1 == width2)), join_pairs(pairs_if((signed1 == signed2)), pair_expr(rho, expr1, expr2)))
+          case IntToBV(width2, signed2, expr2) => join_pairs(pairs_if((width1 == width2)), join_pairs(pairs_if((signed1 == signed2)), pair_expr(tys1, tys2, rho, expr1, expr2)))
           case _ => None()
         })
       case FPEquals(lhs1, rhs1) =>
         ((f) match {
-          case FPEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPAdd(rm1, lhs1, rhs1) =>
         ((f) match {
-          case FPAdd(rm2, lhs2, rhs2) => join_pairs(pair_expr(rho, rm1, rm2), join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2)))
+          case FPAdd(rm2, lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2)))
           case _ => None()
         })
       case FPSub(rm1, lhs1, rhs1) =>
         ((f) match {
-          case FPSub(rm2, lhs2, rhs2) => join_pairs(pair_expr(rho, rm1, rm2), join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2)))
+          case FPSub(rm2, lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2)))
           case _ => None()
         })
       case FPUMinus(expr1) =>
         ((f) match {
-          case FPUMinus(expr2) => pair_expr(rho, expr1, expr2)
+          case FPUMinus(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPFMA(rm1, e11, e21, e31) =>
         ((f) match {
-          case FPFMA(rm2, e12, e22, e32) => join_pairs(pair_expr(rho, rm1, rm2), join_pairs(pair_expr(rho, e11, e12), join_pairs(pair_expr(rho, e21, e22), pair_expr(rho, e31, e32))))
+          case FPFMA(rm2, e12, e22, e32) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), join_pairs(pair_expr(tys1, tys2, rho, e11, e12), join_pairs(pair_expr(tys1, tys2, rho, e21, e22), pair_expr(tys1, tys2, rho, e31, e32))))
           case _ => None()
         })
       case FPMul(rm1, lhs1, rhs1) =>
         ((f) match {
-          case FPMul(rm2, lhs2, rhs2) => join_pairs(pair_expr(rho, rm1, rm2), join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2)))
+          case FPMul(rm2, lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2)))
           case _ => None()
         })
       case FPDiv(rm1, lhs1, rhs1) =>
         ((f) match {
-          case FPDiv(rm2, lhs2, rhs2) => join_pairs(pair_expr(rho, rm1, rm2), join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2)))
+          case FPDiv(rm2, lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2)))
           case _ => None()
         })
       case FPAbs(expr1) =>
         ((f) match {
-          case FPAbs(expr2) => pair_expr(rho, expr1, expr2)
+          case FPAbs(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPMax(lhs1, rhs1) =>
         ((f) match {
-          case FPMax(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPMax(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPMin(lhs1, rhs1) =>
         ((f) match {
-          case FPMin(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPMin(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPRound(rm1, expr1) =>
         ((f) match {
-          case FPRound(rm2, expr2) => join_pairs(pair_expr(rho, rm1, rm2), pair_expr(rho, expr1, expr2))
+          case FPRound(rm2, expr2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), pair_expr(tys1, tys2, rho, expr1, expr2))
           case _ => None()
         })
       case Sqrt(rm1, expr1) =>
         ((f) match {
-          case Sqrt(rm2, expr2) => join_pairs(pair_expr(rho, rm1, rm2), pair_expr(rho, expr1, expr2))
+          case Sqrt(rm2, expr2) => join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), pair_expr(tys1, tys2, rho, expr1, expr2))
           case _ => None()
         })
       case FPCast(exponent1, significand1, rm1, expr1) =>
         ((f) match {
-          case FPCast(exponent2, significand2, rm2, expr2) => join_pairs(pairs_if((exponent1 == exponent2)), join_pairs(pairs_if((significand1 == significand2)), join_pairs(pair_expr(rho, rm1, rm2), pair_expr(rho, expr1, expr2))))
+          case FPCast(exponent2, significand2, rm2, expr2) => join_pairs(pairs_if((exponent1 == exponent2)), join_pairs(pairs_if((significand1 == significand2)), join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), pair_expr(tys1, tys2, rho, expr1, expr2))))
           case _ => None()
         })
       case FPFromBinary(exponent1, significand1, expr1) =>
         ((f) match {
-          case FPFromBinary(exponent2, significand2, expr2) => join_pairs(pairs_if((exponent1 == exponent2)), join_pairs(pairs_if((significand1 == significand2)), pair_expr(rho, expr1, expr2)))
+          case FPFromBinary(exponent2, significand2, expr2) => join_pairs(pairs_if((exponent1 == exponent2)), join_pairs(pairs_if((significand1 == significand2)), pair_expr(tys1, tys2, rho, expr1, expr2)))
           case _ => None()
         })
       case FPToBV(width1, signed1, rm1, expr1) =>
         ((f) match {
-          case FPToBV(width2, signed2, rm2, expr2) => join_pairs(pairs_if((width1 == width2)), join_pairs(pairs_if((signed1 == signed2)), join_pairs(pair_expr(rho, rm1, rm2), pair_expr(rho, expr1, expr2))))
+          case FPToBV(width2, signed2, rm2, expr2) => join_pairs(pairs_if((width1 == width2)), join_pairs(pairs_if((signed1 == signed2)), join_pairs(pair_expr(tys1, tys2, rho, rm1, rm2), pair_expr(tys1, tys2, rho, expr1, expr2))))
           case _ => None()
         })
       case FPToReal(expr1) =>
         ((f) match {
-          case FPToReal(expr2) => pair_expr(rho, expr1, expr2)
+          case FPToReal(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPLessThan(lhs1, rhs1) =>
         ((f) match {
-          case FPLessThan(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPLessThan(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPGreaterThan(lhs1, rhs1) =>
         ((f) match {
-          case FPGreaterThan(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPGreaterThan(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPLessEquals(lhs1, rhs1) =>
         ((f) match {
-          case FPLessEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPLessEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPGreaterEquals(lhs1, rhs1) =>
         ((f) match {
-          case FPGreaterEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case FPGreaterEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FPIsZero(expr1) =>
         ((f) match {
-          case FPIsZero(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsZero(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsInfinite(expr1) =>
         ((f) match {
-          case FPIsInfinite(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsInfinite(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsNaN(expr1) =>
         ((f) match {
-          case FPIsNaN(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsNaN(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsNegative(expr1) =>
         ((f) match {
-          case FPIsNegative(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsNegative(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsPositive(expr1) =>
         ((f) match {
-          case FPIsPositive(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsPositive(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsNormal(expr1) =>
         ((f) match {
-          case FPIsNormal(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsNormal(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case FPIsSubnormal(expr1) =>
         ((f) match {
-          case FPIsSubnormal(expr2) => pair_expr(rho, expr1, expr2)
+          case FPIsSubnormal(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case Tuple(exprs1) =>
         ((f) match {
-          case Tuple(exprs2) => pair_exprs(rho, exprs1, exprs2)
+          case Tuple(exprs2) => pair_exprs(tys1, tys2, rho, exprs1, exprs2)
           case _ => None()
         })
       case TupleSelect(tuple1, index1) =>
         ((f) match {
-          case TupleSelect(tuple2, index2) => join_pairs(pair_expr(rho, tuple1, tuple2), pairs_if((index1 == index2)))
+          case TupleSelect(tuple2, index2) => join_pairs(pair_expr(tys1, tys2, rho, tuple1, tuple2), pairs_if((index1 == index2)))
           case _ => None()
         })
       case FiniteSet(elems1, base1) =>
         ((f) match {
-          case FiniteSet(elems2, base2) => join_pairs(pair_exprs(rho, elems1, elems2), join_pairs(pairs_if((base1 == base2)), pair_type(rho, base1, base2)))
+          case FiniteSet(elems2, base2) => join_pairs(pair_exprs(tys1, tys2, rho, elems1, elems2), pair_type(tys1, tys2, rho, base1, base2))
           case _ => None()
         })
       case SetAdd(set1, elem1) =>
         ((f) match {
-          case SetAdd(set2, elem2) => join_pairs(pair_expr(rho, set1, set2), pair_expr(rho, elem1, elem2))
+          case SetAdd(set2, elem2) => join_pairs(pair_expr(tys1, tys2, rho, set1, set2), pair_expr(tys1, tys2, rho, elem1, elem2))
           case _ => None()
         })
       case ElementOfSet(elem1, set1) =>
         ((f) match {
-          case ElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
+          case ElementOfSet(elem2, set2) => join_pairs(pair_expr(tys1, tys2, rho, elem1, elem2), pair_expr(tys1, tys2, rho, set1, set2))
           case _ => None()
         })
       case SubsetOf(lhs1, rhs1) =>
         ((f) match {
-          case SubsetOf(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case SubsetOf(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case SetIntersection(lhs1, rhs1) =>
         ((f) match {
-          case SetIntersection(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case SetIntersection(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case SetUnion(lhs1, rhs1) =>
         ((f) match {
-          case SetUnion(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case SetUnion(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case SetDifference(lhs1, rhs1) =>
         ((f) match {
-          case SetDifference(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case SetDifference(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FiniteBag(elems1, base1) =>
         ((f) match {
-          case FiniteBag(elems2, base2) => join_pairs(pair_entries(rho, elems1, elems2), join_pairs(pairs_if((base1 == base2)), pair_type(rho, base1, base2)))
+          case FiniteBag(elems2, base2) => join_pairs(pair_entries(tys1, tys2, rho, elems1, elems2), pair_type(tys1, tys2, rho, base1, base2))
           case _ => None()
         })
       case BagAdd(bag1, elem1) =>
         ((f) match {
-          case BagAdd(bag2, elem2) => join_pairs(pair_expr(rho, bag1, bag2), pair_expr(rho, elem1, elem2))
+          case BagAdd(bag2, elem2) => join_pairs(pair_expr(tys1, tys2, rho, bag1, bag2), pair_expr(tys1, tys2, rho, elem1, elem2))
           case _ => None()
         })
       case MultiplicityInBag(elem1, bag1) =>
         ((f) match {
-          case MultiplicityInBag(elem2, bag2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, bag1, bag2))
+          case MultiplicityInBag(elem2, bag2) => join_pairs(pair_expr(tys1, tys2, rho, elem1, elem2), pair_expr(tys1, tys2, rho, bag1, bag2))
           case _ => None()
         })
       case BagIntersection(lhs1, rhs1) =>
         ((f) match {
-          case BagIntersection(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BagIntersection(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BagUnion(lhs1, rhs1) =>
         ((f) match {
-          case BagUnion(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BagUnion(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case BagDifference(lhs1, rhs1) =>
         ((f) match {
-          case BagDifference(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case BagDifference(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case FiniteMap(pairs1, default1, keys1, values1) =>
         ((f) match {
-          case FiniteMap(pairs2, default2, keys2, values2) => join_pairs(pair_entries(rho, pairs1, pairs2), join_pairs(pair_expr(rho, default1, default2), join_pairs(join_pairs(pairs_if((keys1 == keys2)), pair_type(rho, keys1, keys2)), join_pairs(pairs_if((values1 == values2)), pair_type(rho, values1, values2)))))
+          case FiniteMap(pairs2, default2, keys2, values2) => join_pairs(pair_entries(tys1, tys2, rho, pairs1, pairs2), join_pairs(pair_expr(tys1, tys2, rho, default1, default2), join_pairs(pair_type(tys1, tys2, rho, keys1, keys2), pair_type(tys1, tys2, rho, values1, values2))))
           case _ => None()
         })
       case MapApply(map1, key1) =>
         ((f) match {
-          case MapApply(map2, key2) => join_pairs(pair_expr(rho, map1, map2), pair_expr(rho, key1, key2))
+          case MapApply(map2, key2) => join_pairs(pair_expr(tys1, tys2, rho, map1, map2), pair_expr(tys1, tys2, rho, key1, key2))
           case _ => None()
         })
       case MapUpdated(map1, key1, value1) =>
         ((f) match {
-          case MapUpdated(map2, key2, value2) => join_pairs(pair_expr(rho, map1, map2), join_pairs(pair_expr(rho, key1, key2), pair_expr(rho, value1, value2)))
+          case MapUpdated(map2, key2, value2) => join_pairs(pair_expr(tys1, tys2, rho, map1, map2), join_pairs(pair_expr(tys1, tys2, rho, key1, key2), pair_expr(tys1, tys2, rho, value1, value2)))
           case _ => None()
         })
       case MapMerge(mask1, map11, map21) =>
         ((f) match {
-          case MapMerge(mask2, map12, map22) => join_pairs(pair_expr(rho, mask1, mask2), join_pairs(pair_expr(rho, map11, map12), pair_expr(rho, map21, map22)))
+          case MapMerge(mask2, map12, map22) => join_pairs(pair_expr(tys1, tys2, rho, mask1, mask2), join_pairs(pair_expr(tys1, tys2, rho, map11, map12), pair_expr(tys1, tys2, rho, map21, map22)))
           case _ => None()
         })
       case PropAnd(exprs1) =>
         ((f) match {
-          case PropAnd(exprs2) => pair_exprs(rho, exprs1, exprs2)
+          case PropAnd(exprs2) => pair_exprs(tys1, tys2, rho, exprs1, exprs2)
           case _ => None()
         })
       case PropOr(exprs1) =>
         ((f) match {
-          case PropOr(exprs2) => pair_exprs(rho, exprs1, exprs2)
+          case PropOr(exprs2) => pair_exprs(tys1, tys2, rho, exprs1, exprs2)
           case _ => None()
         })
       case PropImplies(lhs1, rhs1) =>
         ((f) match {
-          case PropImplies(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case PropImplies(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case PropNot(expr1) =>
         ((f) match {
-          case PropNot(expr2) => pair_expr(rho, expr1, expr2)
+          case PropNot(expr2) => pair_expr(tys1, tys2, rho, expr1, expr2)
           case _ => None()
         })
       case PropEquals(lhs1, rhs1) =>
         ((f) match {
-          case PropEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case PropEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case PropIf(cond1, thenn1, elze1) =>
         ((f) match {
-          case PropIf(cond2, thenn2, elze2) => join_pairs(pair_expr(rho, cond1, cond2), join_pairs(pair_expr(rho, thenn1, thenn2), pair_expr(rho, elze1, elze2)))
+          case PropIf(cond2, thenn2, elze2) => join_pairs(pair_expr(tys1, tys2, rho, cond1, cond2), join_pairs(pair_expr(tys1, tys2, rho, thenn1, thenn2), pair_expr(tys1, tys2, rho, elze1, elze2)))
           case _ => None()
         })
       case PropAssume(pred1, body1) =>
         ((f) match {
-          case PropAssume(pred2, body2) => join_pairs(pair_expr(rho, pred1, pred2), pair_expr(rho, body1, body2))
+          case PropAssume(pred2, body2) => join_pairs(pair_expr(tys1, tys2, rho, pred1, pred2), pair_expr(tys1, tys2, rho, body1, body2))
           case _ => None()
         })
       case ExtEquals(lhs1, rhs1) =>
         ((f) match {
-          case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
       case ExtElementOfSet(elem1, set1) =>
         ((f) match {
-          case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
+          case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(tys1, tys2, rho, elem1, elem2), pair_expr(tys1, tys2, rho, set1, set2))
           case _ => None()
         })
       case ExtSubsetOf(lhs1, rhs1) =>
         ((f) match {
-          case ExtSubsetOf(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
+          case ExtSubsetOf(lhs2, rhs2) => join_pairs(pair_expr(tys1, tys2, rho, lhs1, lhs2), pair_expr(tys1, tys2, rho, rhs1, rhs2))
           case _ => None()
         })
     }
 
-    def pair_type(rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] = t match {
+    def pair_type(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] =
+      (if (bound(tys1, t)) {
+        (if (bound(tys2, u)) {
+          pair_bound_left(tys1, tys2, t, u)
+        } else {
+          pair_unfold_left(tys1, tys2, t, u)
+        })
+      } else {
+        (if (bound(tys2, u)) {
+          pair_unfold_right(tys1, tys2, t, u)
+        } else {
+          pair_shape(tys1, tys2, rho, t, u)
+        })
+      })
+
+    def pair_unfold_left(bs: List[TypeBinding], tys2: List[TypeBinding], t: Type, u: Type): Option[List[IdPair]] =
+      ((bs) match {
+        case Nil() => None()
+        case Cons(TypeBinding(x, t1, tenv), rest) => (if ((TypeParameter(x) == t)) {
+            closed_pairs(pair_type(tenv, tys2, Nil(), t1, u))
+          } else {
+            pair_unfold_left(rest, tys2, t, u)
+          })
+      })
+
+    def pair_unfold_right(tys1: List[TypeBinding], bs: List[TypeBinding], t: Type, u: Type): Option[List[IdPair]] =
+      ((bs) match {
+        case Nil() => None()
+        case Cons(TypeBinding(y, u1, uenv), rest) => (if ((TypeParameter(y) == u)) {
+            closed_pairs(pair_type(tys1, uenv, Nil(), t, u1))
+          } else {
+            pair_unfold_right(tys1, rest, t, u)
+          })
+      })
+
+    def pair_bound_left(bs: List[TypeBinding], tys2: List[TypeBinding], t: Type, u: Type): Option[List[IdPair]] =
+      ((bs) match {
+        case Nil() => None()
+        case Cons(TypeBinding(x, t1, tenv), rest) => (if ((TypeParameter(x) == t)) {
+            pair_bound_right(tenv, t1, tys2, u)
+          } else {
+            pair_bound_left(rest, tys2, t, u)
+          })
+      })
+
+    def pair_bound_right(tenv: List[TypeBinding], t: Type, bs: List[TypeBinding], u: Type): Option[List[IdPair]] =
+      ((bs) match {
+        case Nil() => None()
+        case Cons(TypeBinding(y, u1, uenv), rest) => (if ((TypeParameter(y) == u)) {
+            forget_pairs(pair_type(tenv, uenv, Nil(), t, u1))
+          } else {
+            pair_bound_right(tenv, t, rest, u)
+          })
+      })
+
+    def pair_shape(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], t: Type, u: Type): Option[List[IdPair]] = t match {
       case IntegerType() =>
         ((u) match {
           case IntegerType() => Some(Nil())
@@ -5663,37 +5788,37 @@ object Semantics {
         })
       case TupleType(elems1) =>
         ((u) match {
-          case TupleType(elems2) => pair_types(rho, elems1, elems2)
+          case TupleType(elems2) => pair_types(tys1, tys2, rho, elems1, elems2)
           case _ => None()
         })
       case SetType(elem1) =>
         ((u) match {
-          case SetType(elem2) => pair_type(rho, elem1, elem2)
+          case SetType(elem2) => pair_type(tys1, tys2, rho, elem1, elem2)
           case _ => None()
         })
       case BagType(elem1) =>
         ((u) match {
-          case BagType(elem2) => pair_type(rho, elem1, elem2)
+          case BagType(elem2) => pair_type(tys1, tys2, rho, elem1, elem2)
           case _ => None()
         })
       case MapType(from1, to1) =>
         ((u) match {
-          case MapType(from2, to2) => join_pairs(pair_type(rho, from1, from2), pair_type(rho, to1, to2))
+          case MapType(from2, to2) => join_pairs(pair_type(tys1, tys2, rho, from1, from2), pair_type(tys1, tys2, rho, to1, to2))
           case _ => None()
         })
       case FunctionType(from1, to1) =>
         ((u) match {
-          case FunctionType(from2, to2) => join_pairs(pair_types(rho, from1, from2), pair_type(rho, to1, to2))
+          case FunctionType(from2, to2) => join_pairs(pair_types(tys1, tys2, rho, from1, from2), pair_type(tys1, tys2, rho, to1, to2))
           case _ => None()
         })
       case ADTType(sort1, args1) =>
         ((u) match {
-          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), join_pairs(pairs_if((args1 == args2)), pair_types(rho, args1, args2)))
+          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), pair_types(tys1, tys2, rho, args1, args2))
           case _ => None()
         })
       case RefinementType(id1, base1, prop1) =>
         ((u) match {
-          case RefinementType(id2, base2, prop2) => join_pairs(pair_type(rho, base1, base2), pair_expr(Cons(IdPair(id1, id2), rho), prop1, prop2))
+          case RefinementType(id2, base2, prop2) => join_pairs(pair_type(tys1, tys2, rho, base1, base2), pair_expr(tys1, tys2, Cons(IdPair(id1, id2), rho), prop1, prop2))
           case _ => None()
         })
       case PropType() =>
@@ -5703,60 +5828,60 @@ object Semantics {
         })
       case PiType(params1, to1) =>
         ((u) match {
-          case PiType(params2, to2) => join_pairs(pair_params(rho, params1, params2), pair_type(bind_pairs(params1, params2, rho), to1, to2))
+          case PiType(params2, to2) => join_pairs(pair_params(tys1, tys2, rho, params1, params2), pair_type(tys1, tys2, bind_pairs(params1, params2, rho), to1, to2))
           case _ => None()
         })
       case SigmaType(params1, to1) =>
         ((u) match {
-          case SigmaType(params2, to2) => join_pairs(pair_params(rho, params1, params2), pair_type(bind_pairs_seq(params1, params2, rho), to1, to2))
+          case SigmaType(params2, to2) => join_pairs(pair_params(tys1, tys2, rho, params1, params2), pair_type(tys1, tys2, bind_pairs_seq(params1, params2, rho), to1, to2))
           case _ => None()
         })
     }
 
-    def pair_params(rho: List[IdPair], ps: List[Param], qs: List[Param]): Option[List[IdPair]] =
+    def pair_params(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], ps: List[Param], qs: List[Param]): Option[List[IdPair]] =
       ((ps) match {
         case Nil() => ((qs) match {
             case Nil() => Some(Nil())
             case _ => None()
           })
         case Cons(Param(x, t), ps2) => ((qs) match {
-            case Cons(Param(y, u), qs2) => join_pairs(pair_type(rho, t, u), pair_params(Cons(IdPair(x, y), rho), ps2, qs2))
+            case Cons(Param(y, u), qs2) => join_pairs(pair_type(tys1, tys2, rho, t, u), pair_params(tys1, tys2, Cons(IdPair(x, y), rho), ps2, qs2))
             case _ => None()
           })
       })
 
-    def pair_exprs(rho: List[IdPair], es: List[Expr], fs: List[Expr]): Option[List[IdPair]] =
+    def pair_exprs(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], es: List[Expr], fs: List[Expr]): Option[List[IdPair]] =
       ((es) match {
         case Nil() => ((fs) match {
             case Nil() => Some(Nil())
             case _ => None()
           })
         case Cons(e, es2) => ((fs) match {
-            case Cons(f, fs2) => join_pairs(pair_expr(rho, e, f), pair_exprs(rho, es2, fs2))
+            case Cons(f, fs2) => join_pairs(pair_expr(tys1, tys2, rho, e, f), pair_exprs(tys1, tys2, rho, es2, fs2))
             case _ => None()
           })
       })
 
-    def pair_entries(rho: List[IdPair], es: List[ExprPair], fs: List[ExprPair]): Option[List[IdPair]] =
+    def pair_entries(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], es: List[ExprPair], fs: List[ExprPair]): Option[List[IdPair]] =
       ((es) match {
         case Nil() => ((fs) match {
             case Nil() => Some(Nil())
             case _ => None()
           })
         case Cons(ExprPair(a, b), es2) => ((fs) match {
-            case Cons(ExprPair(c, d), fs2) => join_pairs(join_pairs(pair_expr(rho, a, c), pair_expr(rho, b, d)), pair_entries(rho, es2, fs2))
+            case Cons(ExprPair(c, d), fs2) => join_pairs(join_pairs(pair_expr(tys1, tys2, rho, a, c), pair_expr(tys1, tys2, rho, b, d)), pair_entries(tys1, tys2, rho, es2, fs2))
             case _ => None()
           })
       })
 
-    def pair_types(rho: List[IdPair], ts: List[Type], us: List[Type]): Option[List[IdPair]] =
+    def pair_types(tys1: List[TypeBinding], tys2: List[TypeBinding], rho: List[IdPair], ts: List[Type], us: List[Type]): Option[List[IdPair]] =
       ((ts) match {
         case Nil() => ((us) match {
             case Nil() => Some(Nil())
             case _ => None()
           })
         case Cons(t, ts2) => ((us) match {
-            case Cons(u, us2) => join_pairs(pair_type(rho, t, u), pair_types(rho, ts2, us2))
+            case Cons(u, us2) => join_pairs(pair_type(tys1, tys2, rho, t, u), pair_types(tys1, tys2, rho, ts2, us2))
             case _ => None()
           })
       })
@@ -5788,10 +5913,10 @@ object Semantics {
       case ClosureV(ps, b, env) =>
         ((env) match {
           case Env(tys, vars) => ((w) match {
-              case ClosureV(qs, c, Env(tys2, vars2)) => ((tys == tys2) && ((join_pairs(pair_params(Nil(), ps, qs), pair_expr(bind_pairs(ps, qs, Nil()), b, c))) match {
+              case ClosureV(qs, c, Env(tys2, vars2)) => ((join_pairs(pair_params(tys, tys2, Nil(), ps, qs), pair_expr(tys, tys2, bind_pairs(ps, qs, Nil()), b, c))) match {
                   case Some(pairs) => equiv_captures(pairs, vars, vars2)
                   case None() => false
-                }))
+                })
               case _ => false
             })
         })
@@ -5818,10 +5943,10 @@ object Semantics {
       case PropV(t, env) =>
         ((env) match {
           case Env(tys, vars) => ((w) match {
-              case PropV(u, Env(tys2, vars2)) => ((tys == tys2) && ((pair_expr(Nil(), t, u)) match {
+              case PropV(u, Env(tys2, vars2)) => ((pair_expr(tys, tys2, Nil(), t, u)) match {
                   case Some(pairs) => equiv_captures(pairs, vars, vars2)
                   case None() => false
-                }))
+                })
               case _ => false
             })
         })
@@ -5871,7 +5996,7 @@ object Semantics {
 
     def equiv_lookup(x: Id, vars1: List[Binding], y: Id, vars2: List[Binding]): Boolean =
       ((vars1) match {
-        case Nil() => ((x == y) && unbound(y, vars2))
+        case Nil() => unbound(y, vars2)
         case Cons(Binding(z, v), rest) => (if ((x == z)) {
             equiv_found(v, y, vars2)
           } else {
@@ -5926,7 +6051,40 @@ object Semantics {
     def respects_map_get(v_P: Program, fuel: BigInt, xs: List[MapEntry], k: Value, d: Value, ys: List[MapEntry], l: Value, e: Value): Boolean =
       (!((equiv_map(xs, ys) && (equiv_value(k, l) && equiv_value(d, e)))) || equiv_result(map_get(v_P, fuel, xs, k, d), map_get(v_P, fuel, ys, l, e)))
 
+    def respects_resolve(tys1: List[TypeBinding], t: Type, tys2: List[TypeBinding], u: Type): Boolean =
+      ((pair_type(tys1, tys2, Nil(), t, u)) match {
+        case None() => true
+        case Some(_) => (erase(resolve(tys1, t)) == erase(resolve(tys2, u)))
+      })
+
+    def respects_resolve_all(tys1: List[TypeBinding], ts: List[Type], tys2: List[TypeBinding], us: List[Type]): Boolean =
+      ((pair_types(tys1, tys2, Nil(), ts, us)) match {
+        case None() => true
+        case Some(_) => (erase_all(resolve_all(tys1, ts)) == erase_all(resolve_all(tys2, us)))
+      })
+
     def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
       (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))
+
+    def respects_admits(v_P: Program, t: Type, v: Value, w: Value): Boolean =
+      (!(equiv_value(v, w)) || (admits(v_P, t, v) == admits(v_P, t, w)))
+
+    def admitted(v_P: Program, t: Type, v: Value): Boolean =
+      (admissible(v_P, t, v) && ((v) match {
+        case ClosureV(_, body, _) => (inert_expr(body) || admits(v_P, erase(t), v))
+        case _ => false
+      }))
+
+    def inert_expr(e: Expr): Boolean =
+      ((e) match {
+        case IntegerLiteral(_) => true
+        case BooleanLiteral(_) => true
+        case UnitLiteral() => true
+        case Error() => true
+        case _ => false
+      })
+
+    /** `admits` in the semantics, which declares it without defining it: its user gives it. */
+    def admits(v_P: Program, t: Type, v: Value): Boolean
   }
 }

@@ -821,8 +821,8 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
               show sizeOf uenv + sizeOf u < m
               omega) hsz (.inr (.inl ⟨y, B, q, hU, hB, hq, hfp, fuel, hev⟩)) h
           refine ⟨?_, h2, (by rw [hO.resolve]; simp only [hl]; exact h3), h4⟩
-          exact hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => by
-          simp only [Oracle.rhsWith, hl, hqa.2 _ _ (hTW.det_has_type hO h1)])
+          exact hTW.detC _ _ ((hTW.det_has_type hO h1).of_rhs fun qa =>
+            Oracle.rhsWith_tparam qa hl)
         · cases hU
       | RefinementType y0 U p =>
         simp only [Ty.RefinementType.injEq] at hU
@@ -876,8 +876,8 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
               have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
               show sizeOf uenv + sizeOf u < m
               omega) hsz (.inr (.inr ⟨g, s', hg, rfl, hf⟩)) h
-          exact ⟨hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => by
-          simp only [Oracle.rhsWith, hl, hqa.2 _ _ (hTW.det_has_type hO h1)]), h2, h3, h4⟩
+          exact ⟨hTW.detC _ _ ((hTW.det_has_type hO h1).of_rhs fun qa =>
+            Oracle.rhsWith_tparam qa hl), h2, h3, h4⟩
       | ADTType s args =>
         obtain ⟨a, c, d, e⟩ := ihg v hsz s _ g s' E E' args hmem rfl h hf
         exact ⟨a, c, (by simpa only [fieldKindOfTy] using d), e⟩
