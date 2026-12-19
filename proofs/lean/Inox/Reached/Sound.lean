@@ -153,6 +153,10 @@ theorem peval_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env 
       cases h
       rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
       simp [hO.value_eq]
+    · next m k ha hb =>
+      cases h
+      rw [eval, peval_sound hO hy a ha, peval_sound hO hy b hb]
+      cases m <;> cases k <;> simp [hO.value_eq]
     · cases h
   case Implies a b =>
     simp only [peval] at h
@@ -166,6 +170,21 @@ theorem peval_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env 
     simp only [peval] at h
     rw [eval]
     exact pevalAnd_sound hO hy es h
+  case Or es =>
+    simp only [peval] at h
+    rw [eval]
+    exact pevalOr_sound hO hy es h
+  case IfExpr c a b =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [eval, Semantics.eval_bool, peval_sound hO hy c hc]; simpa using peval_sound hO hy a h
+    · next hc => rw [eval, Semantics.eval_bool, peval_sound hO hy c hc]; simpa using peval_sound hO hy b h
+    · cases h
+  case Assume c a =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [eval, Semantics.eval_bool, peval_sound hO hy c hc]; simpa using peval_sound hO hy a h
+    · cases h
   all_goals simp [peval] at h
 termination_by structural e
 
@@ -183,6 +202,23 @@ theorem pevalAnd_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {e
       cases c
       · simp
       · simpa using pevalAnd_sound hO hy es hb
+    · cases h
+termination_by structural es
+
+theorem pevalOr_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
+    (h : pevalOrV y w es = some v) : eval_or O P true fuel env es = .Ok v := by
+  cases es with
+  | nil => simp only [pevalOrV, Option.some.injEq] at h; subst h; rw [eval_or]
+  | cons e es =>
+    simp only [pevalOrV] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_or, Semantics.eval_bool, peval_sound hO hy e ha]
+      cases c
+      · simpa using pevalOr_sound hO hy es hb
+      · simp
     · cases h
 termination_by structural es
 end
@@ -253,6 +289,10 @@ theorem peval_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P
       cases h
       rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
       simp [hO.value_eq]
+    · next m k ha hb =>
+      cases h
+      rw [eval_with, peval_with_sound hO hy a ha, peval_with_sound hO hy b hb]
+      cases m <;> cases k <;> simp [hO.value_eq]
     · cases h
   case Implies a b =>
     simp only [peval] at h
@@ -266,6 +306,21 @@ theorem peval_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P
     simp only [peval] at h
     rw [eval_with]
     exact pevalAnd_with_sound hO hy es h
+  case Or es =>
+    simp only [peval] at h
+    rw [eval_with]
+    exact pevalOr_with_sound hO hy es h
+  case IfExpr c a b =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [eval_with, Semantics.eval_bool_with, peval_with_sound hO hy c hc]; simpa using peval_with_sound hO hy a h
+    · next hc => rw [eval_with, Semantics.eval_bool_with, peval_with_sound hO hy c hc]; simpa using peval_with_sound hO hy b h
+    · cases h
+  case Assume c a =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [eval_with, Semantics.eval_bool_with, peval_with_sound hO hy c hc]; simpa using peval_with_sound hO hy a h
+    · cases h
   all_goals simp [peval] at h
 termination_by structural e
 
@@ -283,6 +338,23 @@ theorem pevalAnd_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound)
       cases c
       · simp
       · simpa using pevalAnd_with_sound hO hy es hb
+    · cases h
+termination_by structural es
+
+theorem pevalOr_with_sound {O : Oracle} {qa : Question → Bool} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {y : Id}
+    {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr) {v : Value}
+    (h : pevalOrV y w es = some v) : eval_or_with O qa P true fuel env es = .Ok v := by
+  cases es with
+  | nil => simp only [pevalOrV, Option.some.injEq] at h; subst h; rw [eval_or_with]
+  | cons e es =>
+    simp only [pevalOrV] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [eval_or_with, Semantics.eval_bool_with, peval_with_sound hO hy e ha]
+      cases c
+      · simpa using pevalOr_with_sound hO hy es hb
+      · simp
     · cases h
 termination_by structural es
 end
@@ -353,6 +425,10 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
       cases h
       rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
       simp [hO.value_eq]
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hO hy a ha, fpeval_sound hO hy b hb]
+      cases m <;> cases k <;> simp [hO.value_eq]
     · cases h
   case Implies a b =>
     simp only [peval] at h
@@ -366,6 +442,21 @@ theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
     simp only [peval] at h
     rw [fevalA]
     exact fpevalAnd_sound hO hy es h
+  case Or es =>
+    simp only [peval] at h
+    rw [fevalA]
+    exact fpevalOr_sound hO hy es h
+  case IfExpr c a b =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [fevalA, feval_boolA, fpeval_sound hO hy c hc]; simpa using fpeval_sound hO hy a h
+    · next hc => rw [fevalA, feval_boolA, fpeval_sound hO hy c hc]; simpa using fpeval_sound hO hy b h
+    · cases h
+  case Assume c a =>
+    simp only [peval] at h
+    split at h
+    · next hc => rw [fevalA, feval_boolA, fpeval_sound hO hy c hc]; simpa using fpeval_sound hO hy a h
+    · cases h
   all_goals simp [peval] at h
 termination_by structural e
 
@@ -383,6 +474,23 @@ theorem fpevalAnd_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : P
       cases c
       · simp
       · simpa using fpevalAnd_sound hO hy es hb
+    · cases h
+termination_by structural es
+
+theorem fpevalOr_sound {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {env : Env} {y : Id} {w : Value} (hy : lookup_var (env_vars env) y = .Ok w) (es : List Expr)
+    {v : Value} (h : pevalOrV y w es = some v) : feval_orA A G O P fuel env es = .Ok v := by
+  cases es with
+  | nil => simp only [pevalOrV, Option.some.injEq] at h; subst h; rw [feval_orA]
+  | cons e es =>
+    simp only [pevalOrV] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      rw [feval_orA, feval_boolA, fpeval_sound hO hy e ha]
+      cases c
+      · simpa using fpevalOr_sound hO hy es hb
+      · simp
     · cases h
 termination_by structural es
 end
@@ -2254,6 +2362,10 @@ theorem eval_trP {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
       cases h
       simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
         __smtx_model_eval_eq, native_veq]
+    · next m k ha hb =>
+      cases h
+      cases m <;> cases k <;> simp [trP, __smtx_model_eval, eval_trP hσ a ha, eval_trP hσ b hb, trV,
+        __smtx_model_eval_eq, native_veq]
     · cases h
   | .Implies a b, v, h => by
     simp only [pevalE] at h
@@ -2268,6 +2380,41 @@ theorem eval_trP {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
     simp only [pevalE] at h
     simp only [trP]
     exact eval_trPAnd hσ es h
+  | .Or es, v, h => by
+    simp only [pevalE] at h
+    simp only [trP]
+    exact eval_trPOr hσ es h
+  | .IfExpr c a b, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · next hc =>
+      simp [trP, __smtx_model_eval, eval_trP hσ c hc, eval_trP hσ a h, trV, __smtx_model_eval_ite]
+    · next hc =>
+      simp [trP, __smtx_model_eval, eval_trP hσ c hc, eval_trP hσ b h, trV, __smtx_model_eval_ite]
+    · cases h
+  | .Assume c a, v, h => by
+    simp only [pevalE] at h
+    split at h
+    · simp only [trP]
+      exact eval_trP hσ a h
+    · cases h
+
+theorem eval_trPOr {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
+    {σ : List (Id × SmtTerm)}
+    (hσ : ∀ x w, ρ.lookup x = some w → ∃ u, σ.lookup x = some u ∧
+      __smtx_model_eval M u = trV D w) :
+    ∀ (es : List Expr) {v : Value}, pevalOr ρ es = some v →
+      __smtx_model_eval M (trPOr σ es) = trV D v
+  | [], v, h => by
+    simp only [pevalOr, Option.some.injEq] at h; subst h; simp [trPOr, __smtx_model_eval, trV]
+  | e :: es, v, h => by
+    simp only [pevalOr] at h
+    split at h
+    · next c d ha hb =>
+      cases h
+      simp only [trPOr, __smtx_model_eval, eval_trP hσ e ha, eval_trPOr hσ es hb, trV]
+      cases c <;> cases d <;> rfl
+    · cases h
 
 theorem eval_trPAnd {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
     {σ : List (Id × SmtTerm)}
@@ -3492,6 +3639,10 @@ theorem peval_eq_pevalE (y : Id) (w : Value) (e : Expr) : peval y w e = pevalE [
   case Plus a b | Minus a b | Times a b | Equals a b | Implies a b =>
     simp only [peval, pevalE, peval_eq_pevalE y w a, peval_eq_pevalE y w b]
   case And es => simp only [peval, pevalE, pevalAnd_eq y w es]
+  case Or es => simp only [peval, pevalE, pevalOr_eq y w es]
+  case IfExpr c a b =>
+    simp only [peval, pevalE, peval_eq_pevalE y w c, peval_eq_pevalE y w a, peval_eq_pevalE y w b]
+  case Assume c a => simp only [peval, pevalE, peval_eq_pevalE y w c, peval_eq_pevalE y w a]
   all_goals rfl
 termination_by structural e
 
@@ -3499,6 +3650,12 @@ theorem pevalAnd_eq (y : Id) (w : Value) : ∀ es : List Expr,
     pevalAndV y w es = pevalAnd [(y, w)] es
   | [] => rfl
   | e :: es => by simp only [pevalAndV, pevalAnd, peval_eq_pevalE y w e, pevalAnd_eq y w es]
+termination_by structural es => es
+
+theorem pevalOr_eq (y : Id) (w : Value) : ∀ es : List Expr,
+    pevalOrV y w es = pevalOr [(y, w)] es
+  | [] => rfl
+  | e :: es => by simp only [pevalOrV, pevalOr, peval_eq_pevalE y w e, pevalOr_eq y w es]
 termination_by structural es => es
 end
 
