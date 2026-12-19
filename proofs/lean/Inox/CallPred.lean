@@ -505,74 +505,111 @@ theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
       all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
       all_goals (intro _ _ h; cases h)
 
-theorem agreeOn_cons {x : Id} {v : Value} (vs vs' : List Binding) :
-    AgreeOn [x] (.Binding x v :: vs) (.Binding x v :: vs') := by
-  intro y hy
-  simp only [List.mem_singleton] at hy
-  subst hy
-  simp [lookup_var]
+/-- The variables of `X` hold no suspended propositions in the bindings `vs`. -/
+def NPOn (X : List Id) (vs : List Binding) : Prop :=
+  ∀ y ∈ X, ∀ w, lookup_var vs y = .Ok w → ∀ t e, w ≠ .PropV t e
 
-theorem np_cons {x : Id} {v : Value} (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
-    (vs : List Binding) : ∀ y ∈ [x], ∀ w, lookup_var (env_vars (.Env t (.Binding x v :: vs))) y =
-      .Ok w → ∀ t e, w ≠ .PropV t e := by
-  intro y hy w hw
-  simp only [List.mem_singleton] at hy
-  subst hy
-  simp only [env_vars, lookup_var, ↓reduceDIte] at hw
-  cases hw
-  exact hv
+theorem lookup_append_of_mem {y : Id} :
+    ∀ (pre vs : List Binding), y ∈ bindIds pre → lookup_var (pre ++ vs) y = lookup_var pre y
+  | [], _, h => by simp [bindIds] at h
+  | .Binding z w :: pre, vs, h => by
+    simp only [List.cons_append, lookup_var]
+    split
+    · rfl
+    · simp only [bindIds, List.mem_cons] at h
+      exact lookup_append_of_mem pre vs (h.resolve_left (by intro e; subst e; simp_all))
+
+theorem lookup_npl {y : Id} : ∀ (pre : List Binding), NPL pre →
+    ∀ w, lookup_var pre y = .Ok w → ∀ t e, w ≠ .PropV t e
+  | [], _, w, h => by simp [lookup_var] at h
+  | .Binding z v :: pre, hn, w, h => by
+    simp only [lookup_var] at h
+    split at h
+    · cases h; exact hn z v (by simp)
+    · exact lookup_npl pre (fun a b hb => hn a b (List.mem_cons_of_mem _ hb)) w h
+
+/-- The variables of a predicate on `x` in scope of `pre` have the same values, which are no
+suspended propositions, in two environments that bind `x` to `v` before `pre`. -/
+theorem scope_on {x : Id} {v : Value} (hv : ∀ t e, v ≠ .PropV t e) {pre : List Binding}
+    {X : List Id} (hX : ∀ z ∈ X, z = x ∨ z ∈ bindIds pre) (hn : NPL pre) (vs vs' : List Binding) :
+    AgreeOn X (.Binding x v :: (pre ++ vs)) (.Binding x v :: (pre ++ vs')) ∧
+      NPOn X (.Binding x v :: (pre ++ vs)) := by
+  constructor
+  · intro y hy
+    simp only [lookup_var]
+    split
+    · rfl
+    · have hy' : y ∈ bindIds pre := (hX y hy).resolve_left (by intro e; subst e; simp_all)
+      rw [lookup_append_of_mem pre vs hy', lookup_append_of_mem pre vs' hy']
+  · intro y hy w hw
+    simp only [lookup_var] at hw
+    split at hw
+    · cases hw; exact hv
+    · have hy' : y ∈ bindIds pre := (hX y hy).resolve_left (by intro e; subst e; simp_all)
+      rw [lookup_append_of_mem pre vs hy'] at hw
+      exact lookup_npl pre hn w hw
 
 open Classical in
-/-- The truth of a predicate of `CallExpr` on `x`, of a value that is no suspended proposition,
-is well-founded. -/
-theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {x : Id} {v : Value}
-    {p : Expr} (hp : CallExpr F [x] p) (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
-    (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
+/-- The truth of a predicate of `CallExpr` on `X`, whose variables hold no suspended
+propositions, is well-founded. -/
+theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {X : List Id}
+    {p : Expr} (hp : CallExpr F X p) (t : List TypeBinding) (vs : List Binding)
+    (hn : NPOn X vs) : O.WF (.holds Q (.Env t vs) p) :=
   Oracle.WF.intro fun qa _ => by
     have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
-        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t vs) p = .Ok w) &&
           value_holds_with O qa' Q w) =
-        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+        (decide (eval O Q true fuel (.Env t vs) p = .Ok w) &&
           value_holds O Q w) := by
       intro qa' fuel w
-      by_cases he : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w
-      · have hnw := eval_call_np hQ fuel.toNat fuel (Int.self_le_toNat fuel) hp _
-          (np_cons hv t vs) w he
+      by_cases he : eval O Q true fuel (.Env t vs) p = .Ok w
+      · have hnw := eval_call_np hQ fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t vs) hn w he
         cases w <;> first | rfl | exact absurd rfl (hnw _ _)
       · simp [he]
     have hw : ∀ (qa' : Question → Bool) (fuel : Int),
-        eval_with O qa' Q true fuel (.Env t (.Binding x v :: vs)) p =
-          eval O Q true fuel (.Env t (.Binding x v :: vs)) p :=
+        eval_with O qa' Q true fuel (.Env t vs) p = eval O Q true fuel (.Env t vs) p :=
       fun qa' fuel => eval_with_call hQ qa' fuel.toNat fuel (Int.self_le_toNat fuel) hp _
     simp only [Oracle.rhsWith, hw, key]
 
-/-- A predicate of `CallExpr` on `x` holds of a value that is no suspended proposition in one
-program where it does in the other, which defines the functions of `F` alike. -/
-theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) {x : Id}
-    {v : Value} {p : Expr} (hp : CallExpr F [x] p) (hv : ∀ t e, v ≠ .PropV t e)
-    (t t' : List TypeBinding) (vs vs' : List Binding) :
-    O.holds Ps (.Env t (.Binding x v :: vs)) p = O.holds P (.Env t' (.Binding x v :: vs')) p := by
+/-- A predicate of `CallExpr` on `X` holds in one program where it does in the other, which
+defines the functions of `F` alike, in environments that agree on `X` and hold no suspended
+propositions there. -/
+theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P)
+    {X : List Id} {p : Expr} (hp : CallExpr F X p) (t t' : List TypeBinding)
+    (vs vs' : List Binding) (ha : AgreeOn X vs vs') (hn : NPOn X vs) :
+    O.holds Ps (.Env t vs) p = O.holds P (.Env t' vs') p := by
+  have hn' : NPOn X vs' := fun y hy w hw => hn y hy w ((ha y hy).trans hw)
   have e := fun fuel : Int => eval_same hO hF fuel.toNat fuel (Int.self_le_toNat fuel) hp t t'
-    _ _ (agreeOn_cons (v := v) vs vs')
-  rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_call_wf hF.1 hp hv t vs),
-    hO.holds _ _ _ (holds_call_wf hF.2 hp hv t' vs')]
+    _ _ ha
+  rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_call_wf hF.1 hp t vs hn),
+    hO.holds _ _ _ (holds_call_wf hF.2 hp t' vs' hn')]
   simp only [decide_eq_true_eq]
   refine exists_congr fun fuel => exists_congr fun w => ?_
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   rw [e fuel]
   refine and_congr_right fun hw => ?_
-  have := eval_call_np hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp _ (np_cons hv t' vs') w hw
+  have := eval_call_np hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp (.Env t' vs') hn' w hw
   cases w <;> simp_all [value_holds]
 
-/-- The predicates on one variable that call only the functions of `F`. -/
-def Pred (F : Calls) (x : Id) (p : Expr) : Prop := CallExpr F [x] p
+/-- The predicates on `x` that call only the functions of `F`, whose other variables are those
+of `predVars`. -/
+def Pred (F : Calls) (x : Id) (p : Expr) : Prop := CallExpr F (x :: predVars p) p
 
 theorem pred_wf {F : Calls} {Q : Program} (hQ : Defines F Q) : PredWF O (Pred F) Q :=
-  fun _ _ hp _ hv t vs => holds_call_wf hQ hp hv t vs
+  fun x _ hp _ hv _ hs hn t vs =>
+    holds_call_wf hQ hp t _ (scope_on hv (pre := _) (X := x :: _)
+      (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
+          · exact .inl h
+          · exact hs z h) hn vs vs).2
 
 theorem pred_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) :
     PredSame O (Pred F) Ps P :=
-  fun _ _ hp _ hv t t' vs vs' => holds_same hO hF hp hv t t' vs vs'
+  fun x _ hp _ hv _ hs hn t t' vs vs' =>
+    have h := scope_on hv (X := x :: _)
+      (by intro z hz; simp only [List.mem_cons] at hz; rcases hz with h | h
+          · exact .inl h
+          · exact hs z h) hn vs vs'
+    holds_same hO hF hp t t' _ _ h.1 h.2
 
 mutual
 /-- Whether `e'` is `e` and `e` is of `CallExpr F X`. -/

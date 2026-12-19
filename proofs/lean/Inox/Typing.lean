@@ -296,6 +296,47 @@ inductive FlatTy : Ty → Prop where
   | prim {t : Ty} (h : PrimTy t) : FlatTy t
   | refine {x : Id} {t : Ty} {p : Expr} (ht : FlatTy t) : FlatTy (.RefinementType x t p)
 
+mutual
+/-- The variables that a predicate mentions, for the shapes of the predicates that the checker
+accepts. -/
+def predVars : Expr → List Id
+  | .Variable x => [x]
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .Implies a b | .Equals a b | .Assume a b => predVars a ++ predVars b
+  | .Not a | .UMinus a => predVars a
+  | .IfExpr c a b => predVars c ++ predVars a ++ predVars b
+  | .FunctionInvocation _ _ es | .And es | .Or es => predVarsList es
+  | _ => []
+def predVarsList : List Expr → List Id
+  | [] => []
+  | e :: es => predVars e ++ predVarsList es
+end
+
+/-- The variables that bindings bind. -/
+def bindIds : List Binding → List Id
+  | [] => []
+  | .Binding x _ :: bs => x :: bindIds bs
+
+/-- The values of the bindings are no suspended propositions. -/
+def NPL (bs : List Binding) : Prop := ∀ y v, Binding.Binding y v ∈ bs → ∀ t e, v ≠ .PropV t e
+
+/-- A type without its refinement at the top, if it has one. -/
+def baseTy : Ty → Ty
+  | .RefinementType _ t _ => t
+  | t => t
+
+/-- The predicate of the refinement at the top of a component of a dependent tuple is of `R`, on
+the component and the components before it, `X`. -/
+def SigPred (R : Id → Expr → Prop) (X : List Id) : Ty → Prop
+  | .RefinementType y _ p => R y p ∧ ∀ z ∈ predVars p, z = y ∨ z ∈ X
+  | _ => True
+
+/-- The predicates at the top of the components of a dependent tuple `ps` and `u`, after the
+components `X`. -/
+def SigOk (R : Id → Expr → Prop) : List Id → List Param → Ty → Prop
+  | X, [], u => SigPred R X u
+  | X, .Param x t :: ps, u => SigPred R X t ∧ SigOk R (x :: X) ps u
+
 /-- The types of integers, booleans, the other primitive values, the type parameters `B`, sorts of `D` with arguments of
 these that satisfy `ok`, maps from integers to integers or booleans, and refinements of these
 by predicates on integers and booleans. -/
@@ -313,7 +354,12 @@ inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Lis
       (hl : args.length = tps.length) (ha : ∀ t ∈ args, PureTy D ok R B t)
       (hok : ∀ t ∈ args, ok t) : PureTy D ok R B (.ADTType s args)
   | refine {B : List Id} {x : Id} {t : Ty} {p : Expr} (ht : PureTy D ok R B t)
-      (hp : R x p) : PureTy D ok R B (.RefinementType x t p)
+      (hp : R x p) (hc : ∀ z ∈ predVars p, z = x) : PureTy D ok R B (.RefinementType x t p)
+  /-- Dependent tuples, whose components, but for the predicates at their tops, are of these
+  types, and whose predicates may mention the components before them. -/
+  | sigma {B : List Id} {ps : List Param} {u : Ty}
+      (hps : ∀ p ∈ ps, PureTy D ok R B (baseTy (paramTy p))) (hu : PureTy D ok R B (baseTy u))
+      (hs : SigOk R [] ps u) : PureTy D ok R B (.SigmaType ps u)
   | map {B : List Id} {k t : Ty} (hk : PureTy D ok R B k) (hkf : FlatTy k)
       (ht : PureTy D ok R B t) (hf : FlatTy t) : PureTy D ok R B (.MapType k t)
 
@@ -395,10 +441,31 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
         rw [hO.resolve_all, hO.resolve_all (ts := t :: ts)]
         simp only [h t (by simp), ih (fun t' ht' => h t' (by simp [ht']))]
     exact this args (fun t ht => iha t ht hC)
-  | refine _ _ ih =>
+  | refine _ _ _ ih =>
     intro hC
     rw [hO.resolve, hO.resolve]
     simp only [ih hC]
+  | @sigma ps u hps hu hs ihps ihu =>
+    intro hC
+    have hb : ∀ t, O.resolve tenv (baseTy t) = O.resolve tenv' (baseTy t) →
+        O.resolve tenv t = O.resolve tenv' t := by
+      intro t h
+      cases t <;> simp only [baseTy] at h <;>
+        first | exact h | (rw [hO.resolve, hO.resolve (tenv := tenv')]; simp only [h])
+    have hp : ∀ qs : List Param, (∀ p ∈ qs, p ∈ ps) →
+        O.resolve_params tenv qs = O.resolve_params tenv' qs := by
+      intro qs h
+      induction qs with
+      | nil => rw [hO.resolve_params, hO.resolve_params]
+      | cons q qs ih =>
+        cases q with
+        | Param x t =>
+        rw [hO.resolve_params, hO.resolve_params (ps := _ :: qs)]
+        have h1 := hb t (by simpa [paramTy] using ihps (.Param x t) (h _ (by simp)) hC)
+        simp only []
+        rw [h1, ih (fun p hp => h p (by simp [hp]))]
+    rw [hO.resolve, hO.resolve]
+    simp only [hp ps (fun _ h => h), hb u (ihu hC)]
   | set _ _ ih =>
     intro hC
     rw [hO.resolve, hO.resolve]
@@ -587,7 +654,7 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pr
     | succ m =>
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
       exact Oracle.Det.tparam (env := .Env tenv vars) h1 (ihn m (Nat.lt_succ_self m) [] hu hC')
-  | refine ht hp ih =>
+  | refine ht hp _ ih =>
     intro hC
     apply Oracle.Det.step; intro qa hqa
     simp only [Oracle.rhsWith]
@@ -626,19 +693,97 @@ theorem holds_pure_wf (_hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Ex
 /-- The predicates of `R` on `x`, of values that are not suspended propositions, have a
 well-founded truth in `Q`. -/
 def PredWF (O : Oracle) (R : Id → Expr → Prop) (Q : Program) : Prop :=
-  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (t : List TypeBinding) (vs : List Binding),
-    O.WF (.holds Q (.Env t (.Binding x v :: vs)) p)
+  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (pre : List Binding),
+    (∀ z ∈ predVars p, z = x ∨ z ∈ bindIds pre) → NPL pre →
+    ∀ (t : List TypeBinding) (vs : List Binding),
+      O.WF (.holds Q (.Env t (.Binding x v :: (pre ++ vs))) p)
 
 /-- The predicates of `R` on `x`, of values that are not suspended propositions, hold alike in
 `Ps` and `P`, whatever the other variables. -/
 def PredSame (O : Oracle) (R : Id → Expr → Prop) (Ps P : Program) : Prop :=
-  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (t t' : List TypeBinding)
-    (vs vs' : List Binding),
-      O.holds Ps (.Env t (.Binding x v :: vs)) p = O.holds P (.Env t' (.Binding x v :: vs')) p
+  ∀ x p, R x p → ∀ v, (∀ t e, v ≠ .PropV t e) → ∀ (pre : List Binding),
+    (∀ z ∈ predVars p, z = x ∨ z ∈ bindIds pre) → NPL pre →
+    ∀ (t t' : List TypeBinding) (vs vs' : List Binding),
+      O.holds Ps (.Env t (.Binding x v :: (pre ++ vs))) p =
+        O.holds P (.Env t' (.Binding x v :: (pre ++ vs'))) p
 
 /-- The predicates of `PureExpr` have a well-founded truth in any program. -/
 theorem pureExpr_wf (hO : O.Sound) (Q : Program) : PredWF O PureExpr Q :=
-  fun _ _ hp _ hv t vs => holds_pure_wf hO hp hv t vs
+  fun _ _ hp _ hv pre _ _ t vs => holds_pure_wf hO hp hv t (pre ++ vs)
+
+/-- A suspended proposition has no type whose base is of `PureTy`. -/
+theorem comp_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (a : Expr) (e : Env) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
+    (vars : List Binding) (hC : Cond D ok R n B tenv tenv') :
+    ∀ {t : Ty}, PureTy D ok R B (baseTy t) →
+      O.Det (.has_type Q (.Env tenv vars) (.PropV a e) t) false
+  | .RefinementType y t0 q, hb => by
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith]
+    rw [hqa _ _ (has_type_prop_det (T := t0) a e n vars (by simpa [baseTy] using hb) hC)]
+    rfl
+  | .IntegerType, hb | .BooleanType, hb | .UnitType, hb | .CharType, hb | .RealType, hb
+  | .StringType, hb | .BVType _ _, hb | .FPType _ _, hb | .RoundingModeType, hb
+  | .TypeParameter _, hb | .TupleType _, hb | .SetType _, hb | .BagType _, hb | .MapType _ _, hb
+  | .FunctionType _ _, hb | .ADTType _ _, hb | .PropType, hb | .PiType _ _, hb
+  | .SigmaType _ _, hb => has_type_prop_det a e n vars hb hC
+
+/-- The typing of a component of a dependent tuple is well-founded where that of its base is. -/
+theorem comp_wf {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hR : PredWF O R Q) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
+    (hC : Cond D ok R n B tenv tenv') (pre vars : List Binding) (hN : NPL pre) (w : Value)
+    {t : Ty} (hb : PureTy D ok R B (baseTy t)) (hs : SigPred R (bindIds pre) t)
+    (hw : O.WF (.has_type Q (.Env tenv (pre ++ vars)) w (baseTy t))) :
+    O.WF (.has_type Q (.Env tenv (pre ++ vars)) w t) := by
+  cases t with
+  | RefinementType y t0 q =>
+    obtain ⟨β, d⟩ := hw
+    simp only [SigPred] at hs
+    refine wf_refinement d fun hβ => hR y q hs.1 w (fun a e he => ?_) pre hs.2 hN tenv vars
+    subst he hβ
+    cases Oracle.Det.functional _ _ _ d (has_type_prop_det a e n (pre ++ vars) hb hC)
+  | _ => exact hw
+
+/-- The typing of the components of a dependent tuple is well-founded. -/
+theorem sigma_wf_of {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+    (hR : PredWF O R Q) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
+    (hC : Cond D ok R n B tenv tenv') (good : Value → Prop)
+    (hw : ∀ w, good w → ∀ t, PureTy D ok R B (baseTy t) → ∀ vars,
+      O.WF (.has_type Q (.Env tenv vars) w (baseTy t)))
+    (vars : List Binding) (u : Ty) (hu : PureTy D ok R B (baseTy u)) :
+    ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+      (∀ p ∈ qs, PureTy D ok R B (baseTy (paramTy p))) → (∀ w ∈ ws, good w) →
+      SigOk R (bindIds pre) qs u → NPL pre →
+        O.WF (.sigma_has_type Q (.Env tenv (pre ++ vars)) ws qs u)
+  | [], [], _, _, _, _, _ => Oracle.WF.leaf fun _ _ => rfl
+  | [], [w], pre, _, hg, hs, hN => by
+    have w1 := comp_wf hR n hC pre vars hN w hu hs (hw w (hg w (by simp)) u hu _)
+    exact Oracle.WF.intro fun qa hqa => by
+      simp only [Oracle.rhsWith]
+      exact w1.agree hqa Oracle.consistent_detAnswer
+  | [], _ :: _ :: _, _, _, _, _, _ => Oracle.WF.leaf fun _ _ => rfl
+  | .Param x t :: qs, [], _, _, _, _, _ => Oracle.WF.leaf fun _ _ => rfl
+  | .Param x t :: qs, w :: ws, pre, hq, hg, hs, hN => by
+    simp only [SigOk] at hs
+    have hb : PureTy D ok R B (baseTy t) := by simpa [paramTy] using hq (.Param x t) (by simp)
+    obtain ⟨β, d⟩ := comp_wf hR n hC pre vars hN w hb hs.1 (hw w (hg w (by simp)) t hb _)
+    refine Oracle.WF.intro fun qa hqa => ?_
+    simp only [Oracle.rhsWith]
+    rw [d.agree hqa, d.agree Oracle.consistent_detAnswer]
+    cases β
+    · rfl
+    · have hnp : ∀ a e, w ≠ .PropV a e := by
+        rintro a e rfl
+        cases Oracle.Det.functional _ _ _ d (comp_prop_det a e n (pre ++ vars) hC hb)
+      have hN' : NPL (.Binding x w :: pre) := by
+        intro y v hm
+        rcases List.mem_cons.1 hm with he | hm
+        · cases he; exact hnp
+        · exact hN y v hm
+      have w2 := sigma_wf_of hR n hC good hw vars u hu qs ws (.Binding x w :: pre)
+        (fun p hp => hq p (by simp [hp])) (fun w h => hg w (by simp [h])) hs.2 hN'
+      simp only [env_bind, env_types, env_vars]
+      exact w2.agree hqa Oracle.consistent_detAnswer
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
 theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
@@ -752,10 +897,11 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
       have wm := hm xs hsz
       wf_of [wm]
     all_goals wf_leaf
-  | @refine x t p ht hp ih =>
+  | @refine x t p ht hp hc ih =>
     intro hC
     obtain ⟨β, d⟩ := ih vars hC
-    refine wf_refinement d fun hβ => hR _ _ hp _ (fun t' e' e => ?_) tenv vars
+    refine wf_refinement d fun hβ => hR _ _ hp _ (fun t' e' e => ?_) []
+      (fun z hz => .inl (hc z hz)) (by simp [NPL]) tenv vars
     subst e hβ
     cases Oracle.Det.functional _ _ _ d (has_type_prop_det t' e' n vars ht hC)
   | @map kt0 t hk hkf ht hf ihk ih =>
@@ -783,6 +929,22 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
           wf_of [wk, ww, wr]
       have wm := hm xs hsz.2
       wf_of [wd, wm]
+    all_goals wf_leaf
+  | @sigma ps u hps hu hs ihps ihu =>
+    intro hC
+    cases v
+    case TupleV vs =>
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      have w := sigma_wf_of hR n hC (fun w => sizeOf w < sz)
+        (fun w hw t hb vars => ihs (sizeOf w) hw w (Nat.le_refl _) n vars hb hC) vars u hu ps vs
+        [] hps hsz hs (by simp [NPL])
+      exact Oracle.WF.intro fun qa hqa => by
+        simp only [Oracle.rhsWith]
+        exact w.agree hqa Oracle.consistent_detAnswer
     all_goals wf_leaf
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
@@ -814,8 +976,8 @@ theorem flat_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Ex
   | refine _ ih =>
     intro ht v h
     cases ht with
-    | refine ht hp =>
-      rw [hO.has_type _ _ _ _ (pure_wf hO hQ hW hR vars (.refine ht hp) hC v)] at h
+    | refine ht hp hc =>
+      rw [hO.has_type _ _ _ _ (pure_wf hO hQ hW hR vars (.refine ht hp hc) hC v)] at h
       simp only [Bool.and_eq_true] at h
       exact ih ht v h.1
     | prim h => cases h
@@ -920,7 +1082,7 @@ theorem map_keys_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id �
     · exact flat_scalar hO hQ hW hR vars hC hkf hk y hkk
     · exact map_keys_scalar hO hQ hW hR vars hk hkf ht hC xs hr y hy
 
-macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
+macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› ‹_› | exact PureTy.sigma ‹_› ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
 
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
@@ -1117,7 +1279,104 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
           simp only [hd]
         simp only [Bool.true_and, decide_eq_decide.mpr he]
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
-  | @refine x t p ht hp ih =>
+  | @sigma ps u hps hu hs ihps ihu =>
+    intro hC
+    cases v
+    case TupleV vs =>
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      have comp : ∀ (pre : List Binding) (w : Value) (t : Ty), sizeOf w < sz →
+          PureTy D ok R B (baseTy t) → SigPred R (bindIds pre) t → NPL pre →
+            O.has_type Ps (.Env tenv (pre ++ vars)) w t =
+              O.has_type P (.Env tenv' (pre ++ vars')) w t := by
+        intro pre w t hw hb hsp hN
+        have hbase := ihs (sizeOf w) hw w (Nat.le_refl _) n (pre ++ vars) (pre ++ vars') hb hC
+        cases t with
+        | RefinementType y t0 q =>
+          have w1 := comp_wf hRs n hC pre vars hN w hb hsp (pure_wf hO hS hW hRs _ hb hC w)
+          have w2 := comp_wf hRp n hC.symm pre vars' hN w hb hsp
+            (pure_wf hO hP hW hRp _ hb hC.symm w)
+          simp only [SigPred] at hsp
+          simp only [baseTy] at hb hbase
+          rw [hO.has_type _ _ _ _ w1, hO.has_type _ _ _ _ w2]
+          simp only [hbase, env_bind]
+          cases hvt : O.has_type P (.Env tenv' (pre ++ vars')) w t0
+          · simp
+          have hnp : ∀ a e, w ≠ .PropV a e := by
+            rintro a e rfl
+            rw [(has_type_prop hO a e n (pre ++ vars') hb hC).2] at hvt
+            cases hvt
+          have h := hR y q hsp.1 w hnp pre hsp.2 hN tenv tenv' vars vars'
+          simp only [h]
+        | _ => exact hbase
+      have wS : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+          (∀ p ∈ qs, PureTy D ok R B (baseTy (paramTy p))) → SigOk R (bindIds pre) qs u → NPL pre →
+            O.WF (.sigma_has_type Ps (.Env tenv (pre ++ vars)) ws qs u) :=
+        fun qs ws pre hq hsg hN => sigma_wf_of hRs n hC (fun _ => True)
+          (fun w _ t hb vars => pure_wf hO hS hW hRs vars hb hC w) vars u hu qs ws pre hq
+          (fun _ _ => trivial) hsg hN
+      have wP : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+          (∀ p ∈ qs, PureTy D ok R B (baseTy (paramTy p))) → SigOk R (bindIds pre) qs u → NPL pre →
+            O.WF (.sigma_has_type P (.Env tenv' (pre ++ vars')) ws qs u) :=
+        fun qs ws pre hq hsg hN => sigma_wf_of hRp n hC.symm (fun _ => True)
+          (fun w _ t hb vars => pure_wf hO hP hW hRp vars hb hC.symm w) vars' u hu qs ws pre hq
+          (fun _ _ => trivial) hsg hN
+      have sig : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+          (∀ p ∈ qs, PureTy D ok R B (baseTy (paramTy p))) → (∀ w ∈ ws, sizeOf w < sz) →
+            SigOk R (bindIds pre) qs u → NPL pre →
+              O.sigma_has_type Ps (.Env tenv (pre ++ vars)) ws qs u =
+                O.sigma_has_type P (.Env tenv' (pre ++ vars')) ws qs u := by
+        intro qs
+        induction qs with
+        | nil =>
+          intro ws pre hq hw hsg hN
+          rw [hO.sigma_has_type _ _ _ _ _ (wS [] ws pre hq hsg hN),
+            hO.sigma_has_type _ _ _ _ _ (wP [] ws pre hq hsg hN)]
+          match ws, hw with
+          | [], _ => rfl
+          | [w], hw => exact comp pre w u (hw w (by simp)) hu hsg hN
+          | _ :: _ :: _, _ => rfl
+        | cons q qs ih =>
+          intro ws pre hq hw hsg hN
+          rw [hO.sigma_has_type _ _ _ _ _ (wS (q :: qs) ws pre hq hsg hN),
+            hO.sigma_has_type _ _ _ _ _ (wP (q :: qs) ws pre hq hsg hN)]
+          cases q with
+          | Param x t =>
+          cases ws with
+          | nil => rfl
+          | cons w ws =>
+            simp only [SigOk] at hsg
+            have hb : PureTy D ok R B (baseTy t) := by
+              simpa [paramTy] using hq (.Param x t) (by simp)
+            have e1 := comp pre w t (hw w (by simp)) hb hsg.1 hN
+            simp only []
+            rw [e1]
+            cases hvt : O.has_type P (.Env tenv' (pre ++ vars')) w t
+            · simp
+            · have hnp : ∀ a e, w ≠ .PropV a e := by
+                rintro a e rfl
+                have h0 : O.has_type P (.Env tenv' (pre ++ vars')) (.PropV a e) t = false :=
+                  hO.det (comp_prop_det a e n (pre ++ vars') hC.symm hb)
+                rw [h0] at hvt
+                cases hvt
+              have hN' : NPL (.Binding x w :: pre) := by
+                intro y v hm
+                rcases List.mem_cons.1 hm with he | hm
+                · cases he; exact hnp
+                · exact hN y v hm
+              have e2 := ih ws (.Binding x w :: pre) (fun p hp => hq p (by simp [hp]))
+                (fun w h => hw w (by simp [h])) hsg.2 hN'
+              simp only [List.cons_append] at e2
+              simp only [env_bind, e2]
+      (rw [hO.has_type, hO.has_type] <;> pwf)
+      simp only []
+      have := sig ps vs [] hps hsz hs (by simp [NPL])
+      simpa using this
+    all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
+  | @refine x t p ht hp hc ih =>
     intro hC
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]
@@ -1127,13 +1386,16 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
       rintro t' e' rfl
       rw [(has_type_prop hO t' e' n vars' ht hC).2] at hvt
       cases hvt
-    simp only [hR x p hp v hnp tenv tenv' vars vars']
+    have h := hR x p hp v hnp [] (fun z hz => .inl (hc z hz)) (by simp [NPL]) tenv tenv'
+      vars vars'
+    simp only [List.nil_append] at h
+    simp only [h]
 
 /-- The predicates of `PureExpr` hold alike in any two programs. -/
 theorem pureExpr_same (hO : O.Sound) (Ps P : Program) : PredSame O PureExpr Ps P := by
-  intro x p hp v hnp tenv tenv' vars vars'
+  intro x p hp v hnp pre _ _ tenv tenv' vars vars'
   have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
-    vars vars'
+    (pre ++ vars) (pre ++ vars')
   rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _),
     hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _)]
   simp only [decide_eq_true_eq]

@@ -167,6 +167,14 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
+- Quantifiers over dependent tuples of these types (`SigmaType`), such as
+  `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
+  have refinements whose predicates mention the earlier components, of the
+  class above (`SigOk`, `sigCheck`). A predicate is then evaluated where the
+  earlier components are bound (`PredWF` and `PredSame` take these bindings,
+  `pre`), and a value of such a type is related as the tuple of its
+  components (`pureKind`). Elsewhere, the predicates of refinements mention
+  their own variable only (`predVars`).
 - Quantifiers over sets of integers, booleans, primitive values and their
   refinements (`FlatTy`), whose elements are pairwise distinct scalar values
   in any program, so that a set is typed alike in both; and maps whose keys

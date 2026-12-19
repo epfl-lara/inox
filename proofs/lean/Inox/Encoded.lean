@@ -228,10 +228,14 @@ def pureKind (κ : Kind) : Ty → Kind
   | .RoundingModeType => .prim
   | .TupleType ts => .tuple (pureKinds κ ts)
   | .SetType t => .set (pureKind κ t)
+  | .SigmaType ps u => .tuple (pureKindsP κ ps ++ [pureKind κ u])
   | _ => κ
 def pureKinds (κ : Kind) : List Ty → List Kind
   | [] => []
   | t :: ts => pureKind κ t :: pureKinds κ ts
+def pureKindsP (κ : Kind) : List Param → List Kind
+  | [] => []
+  | .Param _ t :: ps => pureKind κ t :: pureKindsP κ ps
 end
 
 /-- The arguments of sorts are of the kind of their type parameters. -/
@@ -1908,11 +1912,90 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
           (hent k w hm).2)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
-  | refine ht hp ih =>
+  | refine ht hp _ ih =>
     intro hC hty
     (rw [hO.has_type] at hty <;> try (first | pwf))
     simp only [Bool.and_eq_true] at hty
     exact ih vars hC hty.1
+  | @sigma ps u hps hu hs ihps ihu =>
+    intro hC hty
+    cases v
+    case TupleV vs =>
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      have comp : ∀ (pre : List Binding) (w : Value) (t : Ty), sizeOf w < sz →
+          PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy t) →
+          SigPred (Inox.CallPred.Pred S.calls) (bindIds pre) t → NPL pre →
+            O.has_type Q (.Env tenv (pre ++ vars)) w t = true →
+              Rel O P N K E T0 Ko S (pureKind S.elemKind t) w w ∧ ∀ a e, w ≠ .PropV a e := by
+        intro pre w t hw hb hsp hN h
+        have hwf := comp_wf hR n hC pre vars hN w hb hsp (pure_wf hO hQ hW hR _ hb hC w)
+        have hbt : O.has_type Q (.Env tenv (pre ++ vars)) w (baseTy t) = true := by
+          cases t with
+          | RefinementType y t0 q =>
+            rw [hO.has_type _ _ _ _ hwf] at h
+            simp only [Bool.and_eq_true] at h
+            exact h.1
+          | _ => exact h
+        refine ⟨?_, ?_⟩
+        · have := ihs (sizeOf w) hw w (Nat.le_refl _) n (pre ++ vars) hb hC hbt
+          cases t <;> simpa [baseTy, pureKind] using this
+        · rintro a e rfl
+          rw [(has_type_prop hO a e n (pre ++ vars) hb hC).1] at hbt
+          cases hbt
+      have wS : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+          (∀ p ∈ qs, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy (paramTy p))) →
+            SigOk (Inox.CallPred.Pred S.calls) (bindIds pre) qs u → NPL pre →
+            O.WF (.sigma_has_type Q (.Env tenv (pre ++ vars)) ws qs u) :=
+        fun qs ws pre hq hsg hN => sigma_wf_of hR n hC (fun _ => True)
+          (fun w _ t hb vars => pure_wf hO hQ hW hR vars hb hC w) vars u hu qs ws pre hq
+          (fun _ _ => trivial) hsg hN
+      have sig : ∀ (qs : List Param) (ws : List Value) (pre : List Binding),
+          (∀ p ∈ qs, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy (paramTy p))) →
+          (∀ w ∈ ws, sizeOf w < sz) →
+            SigOk (Inox.CallPred.Pred S.calls) (bindIds pre) qs u → NPL pre →
+              O.sigma_has_type Q (.Env tenv (pre ++ vars)) ws qs u = true →
+                Rel O P N K E T0 Ko S (.tuple (pureKindsP S.elemKind qs ++ [pureKind S.elemKind u]))
+                  (.TupleV ws) (.TupleV ws) := by
+        intro qs
+        induction qs with
+        | nil =>
+          intro ws pre hq hw hsg hN h
+          rw [hO.sigma_has_type _ _ _ _ _ (wS [] ws pre hq hsg hN)] at h
+          match ws, hw, h with
+          | [w], hw, h =>
+            simp only [SigOk] at hsg
+            exact .tupleCons (comp pre w u (hw w (by simp)) hu hsg hN h).1 .tupleNil
+          | [], _, h => simp at h
+          | _ :: _ :: _, _, h => simp at h
+        | cons q qs ih =>
+          intro ws pre hq hw hsg hN h
+          rw [hO.sigma_has_type _ _ _ _ _ (wS (q :: qs) ws pre hq hsg hN)] at h
+          cases q with
+          | Param x t =>
+          cases ws with
+          | nil => simp at h
+          | cons w ws =>
+            simp only [SigOk] at hsg
+            have hb : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy t) := by
+              simpa [paramTy] using hq (.Param x t) (by simp)
+            simp only [Bool.and_eq_true, env_bind] at h
+            obtain ⟨h1, hnp⟩ := comp pre w t (hw w (by simp)) hb hsg.1 hN h.1
+            have hN' : NPL (.Binding x w :: pre) := by
+              intro y v hm
+              rcases List.mem_cons.1 hm with he | hm
+              · cases he; exact hnp
+              · exact hN y v hm
+            have h2 := ih ws (.Binding x w :: pre) (fun p hp => hq p (by simp [hp]))
+              (fun w h => hw w (by simp [h])) hsg.2 hN' (by simpa using h.2)
+            simpa [pureKindsP] using Rel.tupleCons h1 h2
+      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      simp only [pureKind]
+      exact sig ps vs [] hps hsz hs (by simp [NPL]) (by simpa using hty)
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
   | @set t ht hf ih =>
     intro hC hty
     cases v

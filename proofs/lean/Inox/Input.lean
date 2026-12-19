@@ -297,6 +297,42 @@ theorem flatCheck_sound : ∀ {t : Ty}, flatCheck t = true → FlatTy t
   | .RoundingModeType, _ => .prim .rm
   | .RefinementType _ t _, h => .refine (flatCheck_sound (by simpa [flatCheck] using h))
 
+/-- Whether the predicate of a component of a dependent tuple, if it has one, calls only the
+functions of `S.calls` and refers only to its own variable and to those of `X`. -/
+def sigPredCheck (S : CSig) (X : List Id) : Ty → Bool
+  | .RefinementType y _ p => Inox.CallPred.callCheck S.sig.calls (y :: predVars p) p p &&
+      (predVars p).all (fun z => z == y || X.contains z)
+  | _ => true
+
+/-- Whether the predicates of the components of a dependent tuple satisfy `sigPredCheck`, each
+in scope of the earlier components. -/
+def sigCheck (S : CSig) : List Id → List Param → Ty → Bool
+  | X, [], u => sigPredCheck S X u
+  | X, .Param x t :: ps, u => sigPredCheck S X t && sigCheck S (x :: X) ps u
+
+theorem sigPredCheck_sound {S : CSig} {X : List Id} :
+    ∀ {t : Ty}, sigPredCheck S X t = true → SigPred (Inox.CallPred.Pred S.sig.calls) X t
+  | .RefinementType y t p, h => by
+    simp only [sigPredCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq,
+      List.contains_iff_mem] at h
+    exact ⟨(Inox.CallPred.callCheck_sound h.1).2, h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _
+  | .FunctionType _ _, _ | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ => trivial
+
+theorem sigCheck_sound {S : CSig} {u : Ty} :
+    ∀ {X : List Id} {ps : List Param}, sigCheck S X ps u = true →
+      SigOk (Inox.CallPred.Pred S.sig.calls) X ps u
+  | X, [], h => by simp only [sigCheck] at h; exact sigPredCheck_sound h
+  | X, .Param x t :: ps, h => by
+    simp only [sigCheck, Bool.and_eq_true] at h
+    exact ⟨sigPredCheck_sound h.1, sigCheck_sound h.2⟩
+
+theorem sizeOf_baseTy_le (t : Ty) : sizeOf (baseTy t) ≤ sizeOf t := by
+  cases t <;> simp [baseTy] <;> omega
+
 mutual
 /-- Whether a type is of `PureTy`, with the type parameters `B`. -/
 def pureCheck (S : CSig) (B : List Id) : Ty → Bool
@@ -307,17 +343,31 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
     (match S.sorts.lookup s with
       | some (tps, _) => args.length == tps.length
       | none => false) && pureChecks S B args
-  | .RefinementType x t p => pureCheck S B t && Inox.CallPred.callCheck S.sig.calls [x] p p
+  | .RefinementType x t p => pureCheck S B t &&
+      Inox.CallPred.callCheck S.sig.calls (x :: predVars p) p p && (predVars p).all (· == x)
   | .MapType k t => pureCheck S B k && flatCheck k && pureCheck S B t && flatCheck t
   | .TupleType ts => pureAll S B ts
   | .SetType t => pureCheck S B t && flatCheck t
+  | .SigmaType ps u => pureParams S B ps && pureCheck S B (baseTy u) && sigCheck S [] ps u
   | _ => false
+termination_by t => sizeOf t
+decreasing_by all_goals simp_wf; all_goals (try have := sizeOf_baseTy_le u); omega
+/-- Whether the types of parameters, without their refinements at the top, are of `PureTy`. -/
+def pureParams (S : CSig) (B : List Id) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => pureCheck S B (baseTy t) && pureParams S B ps
+termination_by ps => sizeOf ps
+decreasing_by all_goals simp_wf; all_goals (try have := sizeOf_baseTy_le t); omega
 def pureAll (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && pureAll S B ts
+termination_by ts => sizeOf ts
+decreasing_by all_goals simp_wf; all_goals omega
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && kindEq (pureKind S.elemKind t) S.elemKind && pureChecks S B ts
+termination_by ts => sizeOf ts
+decreasing_by all_goals simp_wf; all_goals omega
 end
 
 mutual
@@ -343,8 +393,13 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
       exact .adt (by simpa [CSig.sig] using hl) (by simpa using h1) ha hok
     · cases h1
   | .RefinementType x t p, h => by
+    simp only [pureCheck, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+    exact .refine (pureCheck_sound h.1.1) (Inox.CallPred.callCheck_sound h.1.2).2 h.2
+  | .SigmaType ps u, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .refine (pureCheck_sound h.1) (Inox.CallPred.callCheck_sound h.2).2
+    exact .sigma (pureParams_sound h.1.1) (pureCheck_sound h.1.2) (sigCheck_sound h.2)
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h => by
+    simp [pureCheck] at h
   | .MapType k t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .map (pureCheck_sound h.1.1.1) (flatCheck_sound h.1.1.2) (pureCheck_sound h.1.2)
@@ -358,7 +413,25 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
 termination_by t _ => sizeOf t
 decreasing_by
   all_goals simp_wf
+  all_goals (try have := sizeOf_baseTy_le u)
   all_goals omega
+theorem pureParams_sound {S : CSig} {B : List Id} :
+    ∀ {ps : List Param}, pureParams S B ps = true →
+      ∀ p ∈ ps, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B (baseTy (paramTy p))
+  | [], _ => by simp
+  | .Param x t :: ps, h => by
+    have key : pureCheck S B (baseTy t) = true ∧ pureParams S B ps = true := by
+      simpa [pureParams] using h
+    have p1 := pureCheck_sound key.1
+    have p2 := pureParams_sound key.2
+    intro p hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · simpa [paramTy] using p1
+    · exact p2 p hp
+termination_by ps _ => sizeOf ps
+decreasing_by
+  all_goals simp_wf
+  all_goals (have := sizeOf_baseTy_le t; omega)
 theorem pureAll_sound {S : CSig} {B : List Id} :
     ∀ {ts : List Ty}, pureAll S B ts = true →
       ∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
@@ -513,21 +586,27 @@ refinements, also in the arguments of sorts and in maps, may have equal predicat
 def paramTyEq (S : CSig) : Ty → Ty → Bool
   | .RefinementType y b p, .RefinementType y' b' p' =>
     y == y' && paramTyEq S b b' &&
-      (exprEq p p' || Inox.CallPred.callCheck S.sig.calls [y] p p')
+      (exprEq p p' || Inox.CallPred.callCheck S.sig.calls (y :: predVars p) p p')
   | .ADTType s as, .ADTType s' bs => s == s' && paramTysEq S as bs
   | .MapType k v, .MapType k' v' => paramTyEq S k k' && paramTyEq S v v'
   | .TupleType as, .TupleType bs => paramTysEq S as bs
   | .SetType a, .SetType b => paramTyEq S a b
+  | .SigmaType ps u, .SigmaType ps' u' => paramPsEq S ps ps' && paramTyEq S u u'
   | t, t' => tyEq t t'
 def paramTysEq (S : CSig) : List Ty → List Ty → Bool
   | [], [] => true
   | t :: ts, t' :: ts' => paramTyEq S t t' && paramTysEq S ts ts'
   | _, _ => false
+def paramPsEq (S : CSig) : List Param → List Param → Bool
+  | [], [] => true
+  | .Param x t :: ps, .Param x' t' :: ps' => x == x' && paramTyEq S t t' && paramPsEq S ps ps'
+  | _, _ => false
 end
 
 theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t' := by
-  induction t, t' using paramTyEq.induct (motive_2 := fun ts ts' =>
-      paramTysEq S ts ts' = true → ts = ts') with
+  induction t, t' using paramTyEq.induct (motive_3 := fun ts ts' =>
+      paramTysEq S ts ts' = true → ts = ts') (motive_2 := fun ps ps' =>
+      paramPsEq S ps ps' = true → ps = ps') with
   | case1 y b p y' b' p' ih =>
     intro h
     simp only [paramTyEq, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
@@ -552,20 +631,32 @@ theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t'
     intro h
     simp only [paramTyEq] at h
     rw [ih h]
-  | case6 =>
+  | case6 ps u ps' u' ihp ihu =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true] at h
+    rw [ihp h.1, ihu h.2]
+  | case7 =>
     intro h
     unfold paramTyEq at h
     split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim) | (simp at h; done)
-  | case7 => rfl
-  | case8 t ts t' ts' ih ihs =>
+  | case8 => rfl
+  | case9 t ts t' ts' ih ihs =>
     rename_i h
     simp only [paramTysEq, Bool.and_eq_true] at h
     rw [ih h.1, ihs h.2]
-  | case9 =>
+  | case10 =>
     rename_i h
     unfold paramTysEq at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
-
+  | case11 => rfl
+  | case12 x t ps x' t' ps' ih ihs =>
+    rename_i h
+    simp only [paramPsEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1, ih h.1.2, ihs h.2]
+  | case13 =>
+    rename_i h
+    unfold paramPsEq at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
 
 /-- The kinds of the parameters of a quantifier, the same on both sides, of the type of
 elements `Te` or of `PureTy`, or refinements of these by predicates that call functions of `S.calls`. -/
