@@ -3,6 +3,8 @@
 package inox
 package solvers
 
+import scala.concurrent.duration.*
+
 import Feature._
 
 /** String operations and string models on every solver. */
@@ -142,13 +144,19 @@ class StringSemanticsSuite extends SolverTestSuite {
   }
 
   test("String Models with non-ASCII characters", Strings) { ctx =>
-    val s = solver(ctx)
+    // Parallel CI runs can take over two minutes for the in-process Vik check.
+    val s: ProgramSolver =
+      if (ctx.options.findOptionOrDefault(optSelectedSolvers).contains("vik"))
+        SimpleSolverAPI(program.getSolver(ctx).withTimeout(240.seconds))
+      else solver(ctx)
 
-    // force the solver to pick a character outside of the (extended) ASCII range,
-    // which must be decoded to a valid Inox character
+    // Exclude every Latin-1 character so the model must supply a new character.
     val v = Variable.fresh("v", StringType())
-    val clause = andJoin(Equals(StringLength(v), IntegerLiteral(1)) +:
-      (0 to 0xFF).map(c => Not(Equals(v, StringLiteral(c.toChar.toString)))))
+    val firstChar = SubString(v, IntegerLiteral(0), IntegerLiteral(1))
+    // The slice equality follows from the length and makes the list encoding faster to solve.
+    val singleton = Seq(Equals(StringLength(v), IntegerLiteral(1)), Equals(v, firstChar))
+    val exclusions = (0 to 0xFF).map(c => Not(Equals(v, StringLiteral(Seq(c)))))
+    val clause = andJoin(singleton ++ exclusions)
     s.solveSAT(clause) match {
       case SatWithModel(model) =>
         val str = model.vars(v.toVal).asInstanceOf[StringLiteral].value
