@@ -811,6 +811,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyL_types hTy (by cases env; rfl)) fuel hfn v hv
     · cases hv
     · cases hv
+  | letLam hs _ ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    rw [Inox.Simplified.subst_evalA (by simp only [fevalA]) _ _ _ hs] at hv
+    exact ihb Bf env env' hΓ hTy fuel hfn v hv
   | int n =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv

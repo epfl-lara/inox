@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Kinds
+import Inox.Lowered.SubstA
 
 /-!
 # The lowering of the input, as a function
@@ -444,9 +445,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
   | 0, _, _ => none
   | n + 1, Γ, e => match e with
     | .Variable x => Γ x
-    | .Let x a b => do
-      let (a', ka) ← lower S lc n Γ a
-      lower S lc n (bindCtx Γ x (some (a', ka))) b
+    | .Let x a b =>
+      (do
+        let (a', ka) ← lower S lc n Γ a
+        lower S lc n (bindCtx Γ x (some (a', ka))) b) <|>
+      (match a with
+        | .Lambda _ _ => (Inox.Simplified.subst x a 1000 b).bind (lower S lc n Γ)
+        | _ => none)
     | .IntegerLiteral i => some (.IntegerLiteral i, .int)
     | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
     | .FractionLiteral a b => some (.FractionLiteral a b, .real)

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.SetDistinct
+import Inox.Lowered.SubstA
 
 namespace Inox.Lowered
 
@@ -554,6 +555,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (y, k0) => exprEq 1000 y e' && Sub k0 k
       | none => false
     | .Let x a b, e' =>
+      (match a with
+        | .Lambda _ _ => match Inox.Simplified.subst x a 1000 b with
+          | some b' => lowersCheck S n Γ b' e' k
+          | none => false
+        | _ => false) ||
       match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
@@ -993,6 +999,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A let whose variable the lowering drops. -/
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (bindCtx Γ x none) b e' k) : Lowers S Γ (.Let x a b) e' k
+  /-- A let of a lambda, which the lowering inlines in the body of the let, of no binders
+  (`subst`): applications of the lambda are then those of `beta`. -/
+  | letLam {Γ : Id → Option (Expr × LK)} {x : Id} {ps : List Param} {lb b b' e' : Expr} {k : LK}
+      {m : Nat} (hs : Inox.Simplified.subst x (.Lambda ps lb) m b = some b')
+      (hb : Lowers S Γ b' e' k) : Lowers S Γ (.Let x (.Lambda ps lb) b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :

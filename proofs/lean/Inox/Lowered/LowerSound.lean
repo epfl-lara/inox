@@ -645,9 +645,23 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     cases e <;> simp only [lower, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
-    case Let =>
-      obtain ⟨a', ka, ha, hb⟩ := h
-      exact .letIn (ih ha) (ih hb)
+    case Let x a b =>
+      cases hl : lower S lc n Γ a with
+      | some p =>
+        obtain ⟨a', ka⟩ := p
+        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_some] at h
+        split at h
+        · next hb => cases h; exact .letIn (ih hl) (ih hb)
+        · split at h
+          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+            exact .letLam hs (ih hb)
+          · cases h
+      | none =>
+        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_none] at h
+        split at h
+        · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+          exact .letLam hs (ih hb)
+        · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
     case FractionLiteral => obtain ⟨rfl, rfl⟩ := h; exact .frac _ _

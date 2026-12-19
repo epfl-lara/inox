@@ -383,7 +383,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           rw [← exprEq_eq _ _ _ he]
           exact .weaken (.var hx) hs
         · cases h
-      · split at h
+      · rw [Bool.or_eq_true] at h
+        rcases h with h | h
+        · split at h
+          · split at h
+            · exact .letLam ‹_› (ih _ _ _ _ h)
+            · cases h
+          · cases h
+        split at h
         · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
           rcases h with ((⟨ha, hb⟩ | ⟨ha, hb⟩) | ⟨ha, hb⟩) | ⟨ha, hb⟩
           · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb)
