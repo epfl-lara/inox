@@ -362,6 +362,29 @@ def heads : SmtTerm → List (native_String × SmtType)
   | .Apply f a => heads f ++ heads a
   | _ => []
 
+/-- The constants that `t` applies to a constant of `vs` alone, with the type that `vs` gives
+that constant. -/
+def fnArgHeads (vs : List (native_String × Ty)) : SmtTerm → List (native_String × Ty)
+  | .ite c a b => fnArgHeads vs c ++ fnArgHeads vs a ++ fnArgHeads vs b
+  | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
+  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a | .str_len a => fnArgHeads vs a
+  | .xor a b | .str_concat a b => fnArgHeads vs a ++ fnArgHeads vs b
+  | .str_substr a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
+  | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
+  | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
+  | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
+  | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
+  | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
+  | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
+  | .set_subset a b | .select a b => fnArgHeads vs a ++ fnArgHeads vs b
+  | .store a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
+  | .Apply (.UConst s _) (.UConst v _) => match vs.lookup v with
+    | some T => [(s, T)]
+    | none => []
+  | .Apply f a => fnArgHeads vs f ++ fnArgHeads vs a
+  | _ => []
+
 /-! ## Typing -/
 
 /-- The types of the fragment: the integers, the Booleans, the reals, the bit-vectors, the
@@ -2523,10 +2546,13 @@ def freeSig (tl : List native_String) (h : native_String × SmtType) : Sig where
 
 /-- The signature of the constant `h` that no equation defines: that of a function that applies
 the function values of a type, where `apps` gives it one, whose first parameter is the function
-value, and that of `freeSig` otherwise. -/
+value, that of one that says where their applications fail (`fails`) or that orders them
+(`ords`), that of a function of one parameter applied to function values of a type (`fargs`),
+such as the typing of a function value, whose parameter is of that type, and that of `freeSig`
+otherwise. -/
 def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
     (h : native_String × SmtType) (fails : List (native_String × Ty) := [])
-    (ords : List (native_String × Ty) := []) : Sig :=
+    (ords : List (native_String × Ty) := []) (fargs : List (native_String × Ty) := []) : Sig :=
   match apps.lookup h.1 with
   | some (.FunctionType As B) =>
     { name := idOf h.1
@@ -2549,7 +2575,13 @@ def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
           params := [("@p0", .FunctionType As B)]
           ret := .IntegerType
           ord := true }
-      | _ => freeSig tl h
+      | _ =>
+        match fargs.lookup h.1, argSorts h.2 with
+        | some (.FunctionType As B), [_] =>
+          { name := idOf h.1
+            params := [("@p0", .FunctionType As B)]
+            ret := (freeSig tl h).ret }
+        | _, _ => freeSig tl h
 
 /-- The definition `(= c rhs)` of `c` among the steps. -/
 def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -2597,6 +2629,14 @@ def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
     | .eq _ (.Apply (.UConst s T) _) => some (s, T)
     | _ => none
 
+/-- The functions that the query and the equations of `r` apply to a variable of function
+values alone (`fnArgHeads`), such as the typings of these, with the type of that variable. -/
+def fnArgs (r : TermSteps) : List (native_String × Ty) :=
+  ((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
+    (fnArgHeads (fnVars r.tuples r.fns))).filter fun p => match p.2 with
+      | .FunctionType _ _ => true
+      | _ => false
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those that only the assumptions of a body call (in the equation's source),
 the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
@@ -2608,7 +2648,8 @@ def freeSigs (r : TermSteps) : List Sig :=
       r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
   ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
-      (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns))
+      (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
+        (fnArgs r))
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
