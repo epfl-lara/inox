@@ -65,6 +65,93 @@ theorem sortE_eq_of_perm {es fs : List MapEntry} (hk : (es.map entryKey).Nodup) 
   have hb' := h.mem_iff.mpr ((sortE_perm fs).mem_iff.mp hb)
   exact List.inj_on_of_nodup_map hk ha' hb' hka
 
+/-! ## Stable sorting by a key -/
+
+section SortBy
+variable {α : Type} (f : α → Int)
+
+theorem sortBy_perm (l : List α) : (sortBy f l).Perm l := List.mergeSort_perm _ _
+
+theorem sortBy_pairwise (l : List α) : (sortBy f l).Pairwise fun a b => f a ≤ f b := by
+  have := List.pairwise_mergeSort (le := fun a b => decide (f a ≤ f b))
+    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
+    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) l
+  simpa [sortBy] using this
+
+/-- Sorting keeps the order of the values of each key. -/
+theorem filter_sortBy (l : List α) (κ : Int) :
+    (sortBy f l).filter (fun a => decide (f a = κ)) = l.filter (fun a => decide (f a = κ)) := by
+  have hc : (l.filter fun a => decide (f a = κ)).Pairwise fun a b => decide (f a ≤ f b) = true := by
+    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_of_forall (R := fun _ _ => True)
+      (fun _ _ => trivial))
+    intro a b ha hb _
+    simp only [List.mem_filter, decide_eq_true_eq] at ha hb
+    simp [ha.2, hb.2]
+  have hs := List.sublist_mergeSort (le := fun a b => decide (f a ≤ f b))
+    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
+    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) hc List.filter_sublist
+  have hs' := hs.filter (fun a => decide (f a = κ))
+  rw [List.filter_filter] at hs'
+  simp only [Bool.and_self] at hs'
+  refine (hs'.eq_of_length ?_).symm
+  exact ((sortBy_perm f l).filter _).length_eq.symm
+
+theorem eq_of_pairwise_filter : ∀ {l1 l2 : List α}, l1.Pairwise (fun a b => f a ≤ f b) →
+    l2.Pairwise (fun a b => f a ≤ f b) →
+    (∀ κ, l1.filter (fun a => decide (f a = κ)) = l2.filter (fun a => decide (f a = κ))) →
+    l1 = l2
+  | [], [], _, _, _ => rfl
+  | [], b :: l2, _, _, h => by have := h (f b); simp at this
+  | a :: l1, [], _, _, h => by have := h (f a); simp at this
+  | a :: l1, b :: l2, h1, h2, h => by
+    have hab : f a = f b := by
+      have ha : a ∈ b :: l2 := by
+        have hm : a ∈ (a :: l1).filter fun x => decide (f x = f a) := by simp
+        rw [h (f a)] at hm
+        exact (List.mem_filter.mp hm).1
+      have hb : b ∈ a :: l1 := by
+        have hm : b ∈ (b :: l2).filter fun x => decide (f x = f b) := by simp
+        rw [← h (f b)] at hm
+        exact (List.mem_filter.mp hm).1
+      have e1 : f a ≤ f b := by
+        rcases List.mem_cons.mp hb with rfl | hb
+        · exact le_refl _
+        · exact List.rel_of_pairwise_cons h1 hb
+      have e2 : f b ≤ f a := by
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact le_refl _
+        · exact List.rel_of_pairwise_cons h2 ha
+      omega
+    have heq : a = b := by
+      have := h (f a)
+      simp only [List.filter_cons, decide_true, ite_true, hab] at this
+      exact (List.cons.inj this).1
+    subst heq
+    congr 1
+    refine eq_of_pairwise_filter h1.of_cons h2.of_cons fun κ => ?_
+    have := h κ
+    simp only [List.filter_cons] at this
+    split at this
+    · exact (List.cons.inj this).2
+    · exact this
+
+theorem sortBy_eq_iff {l1 l2 : List α} : sortBy f l1 = sortBy f l2 ↔
+    ∀ κ, l1.filter (fun a => decide (f a = κ)) = l2.filter (fun a => decide (f a = κ)) := by
+  constructor
+  · intro h κ; rw [← filter_sortBy f l1, h, filter_sortBy]
+  · intro h
+    exact eq_of_pairwise_filter f (sortBy_pairwise f l1) (sortBy_pairwise f l2) fun κ => by
+      rw [filter_sortBy, filter_sortBy, h]
+
+theorem sortBy_eq_of_perm {l1 l2 : List α} (hk : (l1.map f).Nodup) (h : l1.Perm l2) :
+    sortBy f l1 = sortBy f l2 := by
+  refine List.Perm.eq_of_pairwise (fun a b ha hb h1 h2 => ?_) (sortBy_pairwise f l1)
+    (sortBy_pairwise f l2) (((sortBy_perm f l1).trans h).trans (sortBy_perm f l2).symm)
+  exact List.inj_on_of_nodup_map hk ((sortBy_perm f l1).mem_iff.mp ha)
+    (h.mem_iff.mpr ((sortBy_perm f l2).mem_iff.mp hb)) (le_antisymm h1 h2)
+
+end SortBy
+
 /-! ## First-order types -/
 
 section FoTy
@@ -656,6 +743,29 @@ theorem mapNF_perm {es fs : List MapEntry} (hk : (es.map entryKey).Nodup) (h : e
   simp only [mapNF, firstKeys_of_nodup hk, firstKeys_of_nodup hk']
   exact h.filter _
 
+theorem eqKey_eq_iff {a b : Value} : eqKey a = eqKey b ↔ canonD a = canonD b :=
+  ⟨fun h => Inox.Countable.valueCode_inj h, fun h => by simp [eqKey, h]⟩
+
+/-- A lookup in normal forms finds the first entry of the key's class. -/
+theorem lookupC_filter (κ δ : Value) : ∀ es : List MapEntry, lookupC (canonDE es) (canonD κ) δ =
+    ((es.filter fun e => decide (eqKey (entryKey e) = eqKey κ)).head?.map
+      (fun e => canonD (entryVal e))).getD δ
+  | [] => rfl
+  | .MapEntry k v :: es => by
+    simp only [canonDE, lookupC, List.filter_cons, entryKey, entryVal]
+    by_cases hk : canonD k = canonD κ
+    · simp [hk, eqKey_eq_iff.mpr hk]
+    · have : ¬eqKey k = eqKey κ := fun h => hk (eqKey_eq_iff.mp h)
+      simp only [hk, if_false, this, decide_false, Bool.false_eq_true]
+      exact lookupC_filter κ δ es
+
+theorem canonDE_keys_canonD (es : List MapEntry) :
+    ∀ κ ∈ (canonDE es).map entryKey, ∃ k, κ = canonD k := by
+  intro κ hκ
+  rw [canonDE_keys] at hκ
+  obtain ⟨k, -, rfl⟩ := List.mem_map.mp hκ
+  exact ⟨k, rfl⟩
+
 mutual
 theorem canonD_canonP : ∀ v : Value, canonD (canonP v) = canonD v
   | .TupleV xs => by simp only [canonP, canonD, canonDs_canonPs]
@@ -666,21 +776,21 @@ theorem canonD_canonP : ∀ v : Value, canonD (canonP v) = canonD v
     rw [← canonDs_canonPs xs]
     refine List.Perm.dedup ?_
     rw [canonDs_eq_map, canonDs_eq_map]
-    exact (sortV_perm _).map _
+    exact (sortBy_perm _ _).map _
   | .MapV k t es d => by
-    simp only [canonP, canonD, canonD_canonP d, Value.MapV.injEq, true_and, and_true]
     have hn : ∀ fs δ, ((firstKeys (canonDE fs)).filter fun e => entryVal e ≠ δ) =
         mapNF (canonDE fs) δ := fun _ _ => rfl
-    simp only [hn]
-    split
-    · next hk =>
-      refine sortE_eq_of_perm (mapNF_nodup _ _) ?_
-      rw [← canonDE_canonPE es]
-      have hk' : ((canonDE (canonPE es)).map entryKey).Nodup := by
-        rw [canonDE_keys, List.map_map]; simpa [Function.comp_def] using hk
-      have hp := canonDE_perm (sortE_perm (canonPE es))
-      exact mapNF_perm ((hp.map entryKey).nodup_iff.mpr hk') hp _
-    · rw [canonDE_canonPE]
+    simp only [canonP, canonD, canonD_canonP d, Value.MapV.injEq, true_and, and_true, hn]
+    refine sortE_mapNF_eq.mpr fun κ => ?_
+    rw [← canonDE_canonPE es]
+    by_cases hκ : ∃ k, κ = canonD k
+    · obtain ⟨k, rfl⟩ := hκ
+      rw [lookupC_filter, lookupC_filter, filter_sortBy]
+    · have h1 : κ ∉ (canonDE (sortBy (fun e => eqKey (entryKey e)) (canonPE es))).map entryKey :=
+        fun h => hκ (canonDE_keys_canonD _ κ h)
+      have h2 : κ ∉ (canonDE (canonPE es)).map entryKey :=
+        fun h => hκ (canonDE_keys_canonD _ κ h)
+      rw [lookupC_not_mem h1, lookupC_not_mem h2]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
   | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP, canonD]
 

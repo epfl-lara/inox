@@ -188,16 +188,24 @@ noncomputable def canonDE : List MapEntry → List MapEntry
   | .MapEntry k v :: es => .MapEntry (canonD k) (canonD v) :: canonDE es
 end
 
+/-- The values in the order of their keys, those of the same key in the order they come in. -/
+def sortBy {α : Type} (f : α → Int) (l : List α) : List α :=
+  l.mergeSort fun a b => decide (f a ≤ f b)
+
+/-- The code of the normal form of a value for the equality: values that the equality finds the
+same have the same key. -/
+noncomputable def eqKey (v : Value) : Int := Inox.Countable.valueCode (canonD v)
+
 mutual
 /-- The normal form of a value up to the order of the elements of its sets and of the entries of
-its maps with different keys (by `canonD`). -/
+its maps: they are sorted by the normal forms of the elements and keys for the equality
+(`eqKey`), and those that the equality finds the same stay in their order, which tells which of
+them a lookup or an insertion finds. -/
 noncomputable def canonP : Value → Value
   | .TupleV xs => .TupleV (canonPs xs)
   | .ADTV c t xs => .ADTV c t (canonPs xs)
-  | .SetV t xs => .SetV t (sortV (canonPs xs))
-  | .MapV k t es d =>
-    .MapV k t (if ((canonPE es).map fun e => canonD (entryKey e)).Nodup then sortE (canonPE es)
-      else canonPE es) (canonP d)
+  | .SetV t xs => .SetV t (sortBy eqKey (canonPs xs))
+  | .MapV k t es d => .MapV k t (sortBy (fun e => eqKey (entryKey e)) (canonPE es)) (canonP d)
   | v => v
 
 noncomputable def canonPs : List Value → List Value
