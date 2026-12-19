@@ -356,6 +356,9 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     simple := trivial
     elemsS := fun v => has_type_int hO _ _ v
     ints := fun _ => rfl
+    sortK := fun s _ v h => by
+      cases h with
+      | adt h' _ => simp [CSig.sig, hc] at h'
     noFunEq := fun h => by
       have h' : C.sig.extEq = false := h
       rw [h'] at hext

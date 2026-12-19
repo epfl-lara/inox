@@ -120,6 +120,14 @@ encoded program.
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
+- Bags of the values of a sort of the program, whose fields are integers,
+  booleans, primitive values, tuples or values of such sorts (`FlatKind`): the
+  elements are then the values of that sort (`elemKind` is `.adt s`), and a
+  value of the sort is an element of a bag as integers are where the elements
+  are integers (`BagKind`). Values of such kinds relate only to themselves
+  (`rel_flat`), since constructions keep their type arguments, which are those
+  of the elements (`Encodes.adt`). The reader tries the sorts of the elements
+  of the bags of the variables as the elements (`covers`, `bestAt`).
 - The operations of sets of elements, integers, booleans, other primitive
   values or sets of these, nested to any depth, the inclusion of such sets in
   others, and the operations of maps from these to these, which the encoders
@@ -228,7 +236,8 @@ functions whose bodies are of these.
   booleans or a type parameter (integers where the input has no type
   parameter), in the input as in the encoded program.
 
-**What it doesn't cover yet.** Bag literals with elements, bags of bags,
+**What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
+sorts with other fields, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))

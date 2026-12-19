@@ -24,15 +24,20 @@ namespace Inox.Input
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing Logos
 
-/-- The types of elements that are read: `Int` and type parameters. -/
+/-- The types of elements that are read: `Int`, type parameters and sorts without type
+arguments. -/
 def sameTy : Ty → Ty → Bool
   | .IntegerType, .IntegerType => true
   | .TypeParameter a, .TypeParameter b => a == b
+  | .ADTType a [], .ADTType b [] => a == b
   | _, _ => false
 
 theorem sameTy_eq : ∀ {a b : Ty}, sameTy a b = true → a = b
   | .IntegerType, .IntegerType, _ => rfl
   | .TypeParameter a, .TypeParameter b, h => by
+    simp only [sameTy, beq_iff_eq] at h
+    rw [h]
+  | .ADTType a [], .ADTType b [], h => by
     simp only [sameTy, beq_iff_eq] at h
     rw [h]
 
@@ -69,13 +74,20 @@ theorem tpsCheck_eq {Te : Ty} {p : Bool} {tps : List Ty} (h : tpsCheck Te p tps 
   | false, [], _ => rfl
 
 /-- The kind `k` is that of the elements of bags (`BagKind`). -/
-def bagKindCheck (κ k : Kind) : Bool := kindEq k .elem || (kindEq k .int && kindEq κ .int)
+def bagKindCheck (κ k : Kind) : Bool :=
+  kindEq k .elem || (kindEq k .int && kindEq κ .int) ||
+    match k with
+    | .adt s => kindEq κ (.adt s)
+    | _ => false
 
 theorem bagKindCheck_sound {κ k : Kind} (h : bagKindCheck κ k = true) : BagKind κ k := by
   simp only [bagKindCheck, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | ⟨h1, h2⟩
+  rcases h with (h | ⟨h1, h2⟩) | h
   · exact .inl (kindEq_eq h)
-  · exact .inr ⟨kindEq_eq h1, kindEq_eq h2⟩
+  · exact .inr (.inl ⟨kindEq_eq h1, kindEq_eq h2⟩)
+  · split at h
+    · next s => exact .inr (.inr ⟨s, rfl, kindEq_eq h⟩)
+    · cases h
 
 theorem lookup_cons (x y : Id) (kx : Kind) (Γ : List (Id × Kind)) :
     ((x, kx) :: Γ).lookup y = if y = x then some kx else Γ.lookup y := by
@@ -494,8 +506,37 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
           fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
       | none => false
 
+/-- Whether the values of a kind relate only to themselves (`FlatKind`). -/
+def flatKCheck (S : CSig) : Nat → Kind → Bool
+  | _, .int | _, .bool | _, .prim => true
+  | n + 1, .tuple ks => ks.all fun k => flatKCheck S n k
+  | n + 1, .adt s => S.ctors.all fun (_, s', fs) => s' != s || fs.all fun p => flatKCheck S n p.2
+  | _, _ => false
+
+theorem flatKCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, flatKCheck S n k = true →
+    Inox.Encoded.FlatKind S.sig k
+  | _, .int, _ => .int
+  | _, .bool, _ => .bool
+  | _, .prim, _ => .prim
+  | n + 1, .tuple ks, h => by
+    simp only [flatKCheck, List.all_eq_true] at h
+    exact .tuple fun k hk => flatKCheck_sound n (h k hk)
+  | n + 1, .adt s, h => by
+    simp only [flatKCheck, List.all_eq_true] at h
+    refine .adt fun c fs hc p hp => ?_
+    have hm := mem_of_lookup (by simpa [CSig.sig] using hc)
+    have h1 := h _ hm
+    simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at h1
+    exact flatKCheck_sound n (h1 p hp)
+  | 0, .tuple _, h | 0, .adt _, h => by simp [flatKCheck] at h
+  | _, .elem, h | _, .bag, h | _, .fn _ _, h | _, .set _, h | _, .app _ _, h | _, .param _, h
+  | _, .map _ _, h | _, .prop, h | _, .other _, h => by simp [flatKCheck] at h
+
 def sigOk (S : CSig) : Bool :=
-  S.sorts.all (sortOk S) && S.invs.all fun (_, f) => (S.calls.lookup f).isSome
+  S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome) &&
+    match S.elemKind with
+    | .adt s => flatKCheck S 100 (.adt s)
+    | _ => true
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -505,17 +546,22 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
             fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
         | none => false) = true := by
     intro s tps ctors hs c ps hc
-    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1) _
+    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1.1) _
       (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
   refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
-    fun s f hf => ?_⟩
+    fun s f hf => ?_, fun s hs => ?_⟩
   rotate_left 2
   · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
-    have := h.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
+    have := h.1.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
     simp only [Option.isSome_iff_exists] at this
     obtain ⟨⟨ps, body⟩, hb⟩ := this
     exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
+  · simp only [sigOk, Bool.and_eq_true] at h
+    have h3 := h.2
+    simp only [CSig.sig] at hs
+    rw [hs] at h3
+    exact flatKCheck_sound 100 h3
   · have h2 := get s tps ctors hs c ps hc
     simp only [Bool.and_eq_true, List.all_eq_true] at h2
     exact pureCheck_sound (h2.1 p hp)
@@ -976,8 +1022,8 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
         (match nthKind ks i with | some k' => kindEq k' k | none => false) &&
           encodesCheck N S Te g Γ t t' (.tuple ks) u
       | _ => false)
-  | Γ, .ADT c _ es, .ADT c' _ es', .adt s, u =>
-    c == c' && (match S.ctors.lookup c with
+  | Γ, .ADT c tps es, .ADT c' tps' es', .adt s, u =>
+    c == c' && tysEq tps tps' && tps.all (fun t => sameTy t Te) && (match S.ctors.lookup c with
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
       | none => false)
@@ -1326,12 +1372,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, h⟩ := h
+    obtain ⟨⟨⟨rfl, htp⟩, hte⟩, h⟩ := h
+    cases tysEq_eq htp
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨rfl, ha⟩ := h
-      exact .adt _ _ hl (ih fs ha)
+      exact .adt _ hl (fun t ht => sameTy_eq (List.all_eq_true.1 hte t ht)) (ih fs ha)
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1714,6 +1761,11 @@ def Table.field (t : Table) (a : String) : Id :=
   | some (_, c :: rest) => c ++ "." ++ rest.getLast!
   | _ => a
 
+/-- Where the elements are the values of the sort `s`, they are given as `#s`, which no atom
+is: the sort `s` then has its own kind. This is that sort, or nothing. -/
+def sortElem (elem : String) : String :=
+  if elem.startsWith "#" then (elem.drop 1).toString else ""
+
 /-- What an expression is read with: the table of its symbols and the sort of the elements. -/
 structure Ctx where
   table : Table
@@ -1764,7 +1816,8 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
       else if c.table.kind a == "" && a.contains '!' then .ok (.other a)
       else .error s!"the sort {a}"
     | .expr [.atom "Bag", x] =>
-      if x == .atom c.elem then .ok .bag else .error "a bag of other than elements"
+      if x == .atom c.elem || x == .atom (sortElem c.elem) then .ok .bag
+      else .error "a bag of other than elements"
     | .expr [.atom "Set", x] => do
       let k ← kindOfSort c n x
       if elemKind k then pure (.set k) else .error "a set of other than elements"
@@ -1980,6 +2033,10 @@ def tyOf (c : Ctx) (s : Sexp) : Ty :=
   | .atom a =>
     if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) [] else readTy s
   | _ => (readSortTy c [] 100 s).getD (readTy s)
+
+/-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/
+def elemTy (t : Table) (elem : String) : Ty :=
+  if sortElem elem != "" then .ADTType (t.id (sortElem elem)) [] else readTy (.atom elem)
 
 /-- The sort `s` where the atom `a` is `u`. -/
 partial def substSort (a : String) (u : Sexp) : Sexp → Sexp
@@ -2565,7 +2622,7 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with
       | some ps, some k =>
-        some ⟨t.id f, tparams, readTy (.atom elem), ps.map (·.2), k, ps.map (·.1), body, c,
+        some ⟨t.id f, tparams, elemTy t elem, ps.map (·.2), k, ps.map (·.1), body, c,
           params.map (fun | .expr [_, sort] => sort | p => p), ret⟩
       | _, _ => none
     match d with
@@ -2737,7 +2794,9 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     match find "function" "mapMerge", find "uninterpreted" "merged" with
     | some (f, _, _), some (g, _, _) => some (tout.id f, tout.id g)
     | _, _ => none
-  let κ : Kind := if ints then .int else .elem
+  -- the elements are integers, the values of a sort, or those of a type parameter
+  let κ : Kind := if ints then .int else if sortElem top != "" then .adt (tin.id (sortElem top))
+    else .elem
   -- the sorts that are checked, removing the others until none is removed
   let rec okSorts : Nat → List (Id × List Id × List (Id × List Param)) →
       List (Id × List Id × List (Id × List Param))
@@ -2774,7 +2833,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
       let c : Ctx := ⟨{ tin with sorts := [(p, .atom sort)] ++ tin.sorts }, top, ints, []⟩
       let k ← (kindOfSort c 100 (.atom sort)).toOption
       let body' ← bodies.lookup g
-      let f : Fun := ⟨tout.id g, [], readTy (.atom top), [k], .bool, [p], body, c, [.atom sort],
+      let f : Fun := ⟨tout.id g, [], elemTy tin top, [k], .bool, [p], body, c, [.atom sort],
         .atom "Bool"⟩
       match readExpr c 1000 body, readExpr ⟨tout, top, ints, []⟩ 1000 body' with
       | .ok b, .ok b' => some (f, b, b')
@@ -2808,7 +2867,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let S0 : CSig :=
     ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, [], []⟩
   let cin : Ctx := ⟨tin, top, ints, []⟩
-  let Te := readTy (.atom top)
+  let Te := elemTy tin top
   -- the functions with a type parameter that the constraints call at other types than the
   -- elements, at these types, where their bodies are checked
   let insts := ((constraints.flatMap fun (i, _) => callsIn tin i).eraseDups).filterMap
@@ -2868,16 +2927,54 @@ theorem coversAt_ok (certificate : Sexp) (top : String) (names : Option Names :=
   unfold coversAt
   exact gate_ok _ _ _ _ _ _ _ _
 
+/-- The coverage that covers the most constraints among `C` and those where the elements are of
+the sorts `tops`. -/
+def bestAt (certificate : Sexp) (C : Coverage) (tops : List String) : Coverage :=
+  tops.foldl (fun C a =>
+    let C' := coversAt certificate a
+    if C.covered.length < C'.covered.length then C' else C) C
+
+theorem bestAt_ok (certificate : Sexp) : ∀ (tops : List String) {C : Coverage}, C.Ok →
+    (bestAt certificate C tops).Ok
+  | [], _, h => h
+  | a :: tops, C, h => by
+    unfold bestAt
+    simp only [List.foldl_cons]
+    apply bestAt_ok certificate tops
+    split
+    · exact coversAt_ok _ _
+    · exact h
+
 /-- The elements are of the first sort of the variables that is a type parameter, or else
-integers. Where no variable has one, they may be of the type parameter of an uninterpreted
-function instead, if more constraints are covered so. -/
+integers, or the values of a sort of the elements of bags, if more constraints are covered so.
+Where no variable has one, they may be of the type parameter of an uninterpreted function
+instead, if more constraints are covered so. -/
 def covers (certificate : Sexp) : Coverage :=
   let symbols := (sectionOf certificate "input").flatMap fun
     | .expr (.atom "symbols" :: rows) => rows
     | _ => []
+  -- the sorts whose values are the elements of bags
+  let t := Table.of symbols
+  -- the datatypes of the input
+  let datatypes := ((sectionOf certificate "input").flatMap fun
+    | .expr (.atom "definitions" :: ds) => ds
+    | _ => []).flatMap fun
+      | .expr (.atom "declare-datatypes" :: .expr heads :: _) => heads.filterMap fun
+        | .expr (.atom a :: _) => some a
+        | _ => none
+      | _ => []
+  let rec bagSorts : Nat → Sexp → List String
+    | 0, _ => []
+    | _ + 1, .expr [.atom "Bag", .atom a] =>
+      if t.kind a == "sort" && datatypes.contains a then ["#" ++ a] else []
+    | n + 1, .expr l => l.flatMap (bagSorts n)
+    | _ + 1, _ => []
+  let sorts := (symbols.flatMap fun
+    | .expr [.atom _, .atom "variable", _, _, sort] => bagSorts 100 sort
+    | _ => []).eraseDups
   match elemOf symbols with
   | "" =>
-    let C := coversAt certificate "Int"
+    let C := bestAt certificate (coversAt certificate "Int") sorts
     let tparams := symbols.filterMap fun
       | .expr [.atom _, .atom "uninterpreted", _, .expr [.atom a]] => some a
       | _ => none
@@ -2895,8 +2992,8 @@ theorem covers_ok (certificate : Sexp) : (covers certificate).Ok := by
   · split
     · split
       · exact coversAt_ok _ _
-      · exact coversAt_ok _ _
-    · exact coversAt_ok _ _
+      · exact bestAt_ok _ _ (coversAt_ok _ _)
+    · exact bestAt_ok _ _ (coversAt_ok _ _)
   · exact coversAt_ok _ _
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
