@@ -114,7 +114,12 @@ encoded program.
   products, quotients, remainders, moduli and negations), comparisons,
   equalities, connectives, conditionals, lets, assumptions and errors.
 - The bag operations above and multiplicities, where integers may be the
-  elements of bags when the elements are integers.
+  elements of bags when the elements are integers. A bag of one element has
+  any multiplicity: a positive literal, a literal that isn't positive (the
+  empty bag), or an expression that the encoder tests. A bag of several
+  elements is printed as the unions of the bags of its elements that no later
+  element overrides (`bagUnions`), and the encoder encodes it as that print,
+  so that the operations above cover it.
 - The operations of sets of elements, integers or booleans, the inclusion of
   such sets in others, and the operations of maps from these to these, which
   the encoders keep.

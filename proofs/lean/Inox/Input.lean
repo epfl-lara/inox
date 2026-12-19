@@ -828,13 +828,24 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
   | _, .FiniteBag [] _, .ADT c [t] [], .bag, false => c == N.leaf && sameTy t Te
-  | Γ, .FiniteBag [.ExprPair e (.IntegerLiteral n)] _,
+  | Γ, .FiniteBag [.ExprPair e m] _,
       .IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
-        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], .ADT c2 [t2] [e', .IntegerLiteral m]]),
-      .bag, false =>
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x]), .bag, false =>
     !b && c0 == N.leaf && sameTy t0 Te && c == N.node && sameTy t Te && op == 0 &&
-      c1 == N.leaf && sameTy t1 Te && c2 == N.elem && sameTy t2 Te && m == n && decide (0 < n) &&
-      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+      c1 == N.leaf && sameTy t1 Te &&
+      (match x with
+        | .ADT c2 [t2] [e', .IntegerLiteral n'] =>
+          c2 == N.elem && sameTy t2 Te &&
+            (match m with | .IntegerLiteral n => n' == n && decide (0 < n) | _ => false) &&
+            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+        | .ADT c2 [t2] [] => c2 == N.leaf && sameTy t2 Te &&
+            (match m with | .IntegerLiteral n => decide (n ≤ 0) | _ => false)
+        | .IfExpr (.GreaterThan m' (.IntegerLiteral z)) (.ADT c2 [t2] [e', m''])
+            (.ADT c3 [t3] []) =>
+          z == 0 && c2 == N.elem && sameTy t2 Te && c3 == N.leaf && sameTy t3 Te &&
+            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false &&
+            encodesCheck N S Te g Γ m m' .int false && encodesCheck N S Te g Γ m m'' .int false
+        | _ => false)
   | Γ, .BagAdd b e,
       .ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]], .bag, false =>
     c == N.node && sameTy t Te && op == 0 && c2 == N.elem && sameTy t2 Te && one == 1 &&
@@ -1142,14 +1153,33 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     obtain ⟨rfl, ht⟩ := h
     cases sameTy_eq ht
     exact .empty _
-  · next ihe =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, rfl⟩, ht2⟩, rfl⟩, hn⟩, hk⟩, he⟩ := h
+  · rename_i ihe ihm
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
     cases sameTy_eq ht0
     cases sameTy_eq ht
     cases sameTy_eq ht1
-    cases sameTy_eq ht2
-    exact .single _ _ hn (bagKindCheck_sound hk) (ihe he)
+    split at hx
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨⟨⟨rfl, ht2⟩, hm⟩, hk⟩, he⟩ := hx
+      cases sameTy_eq ht2
+      split at hm
+      · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
+        obtain ⟨rfl, hn⟩ := hm
+        exact .single _ _ hn (bagKindCheck_sound hk) (ihe _ he)
+      · cases hm
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨rfl, ht2⟩, hm⟩ := hx
+      cases sameTy_eq ht2
+      split at hm
+      · exact .singleZero _ _ (by simpa using hm)
+      · cases hm
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, ht3⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
+      cases sameTy_eq ht2
+      cases sameTy_eq ht3
+      exact .singleIf _ (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
+    · cases hx
   · next ihb ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
