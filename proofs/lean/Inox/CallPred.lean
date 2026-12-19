@@ -1,0 +1,541 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Typing
+
+/-!
+# Predicates that call functions defined alike in two programs
+
+The predicate of a refinement may call functions of the program, as in `{ x: BigInt | pre(x) }`.
+Its truth then depends on the program. `CallExpr F X p` says that `p` reads only the variables
+`X`, asks no question as it evaluates, and calls only the functions of `F`, without type
+arguments. Where two programs define each function of `F` with the same parameters and body
+(`Same F Ps P`), such a predicate evaluates alike in both, at each fuel, values, failures and
+running out of fuel alike (`eval_same`). It asks no question in either (`eval_with_call`), so
+its truth is well-founded (`holds_call_wf`), and the same in both (`holds_same`).
+-/
+
+namespace Inox.CallPred
+
+open Inox.Semantics Inox.Typing
+
+/-- The functions that predicates may call: their parameters and their bodies. -/
+abbrev Calls := Id → Option (List Id × Expr)
+
+/-- The expressions on the variables `X` that evaluate without asking questions and that call
+only the functions of `F`, which have no type parameters. An equality has a side of
+`scalarOut`, so that it compares no values that the equalities of programs may define. -/
+inductive CallExpr (F : Calls) (X : List Id) : Expr → Prop where
+  | var {x : Id} (h : x ∈ X) : CallExpr F X (.Variable x)
+  | int (n : Int) : CallExpr F X (.IntegerLiteral n)
+  | bool (b : Bool) : CallExpr F X (.BooleanLiteral b)
+  | plus {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Plus a b)
+  | minus {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Minus a b)
+  | times {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Times a b)
+  | lt {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.LessThan a b)
+  | gt {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.GreaterThan a b)
+  | le {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.LessEquals a b)
+  | ge {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.GreaterEquals a b)
+  | not {a : Expr} : CallExpr F X a → CallExpr F X (.Not a)
+  | implies {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Implies a b)
+  | eq {a b : Expr} : CallExpr F X a → CallExpr F X b →
+      scalarOut a = true ∨ scalarOut b = true → CallExpr F X (.Equals a b)
+  | assume {a b : Expr} : CallExpr F X a → CallExpr F X b → CallExpr F X (.Assume a b)
+  | ite {c a b : Expr} : CallExpr F X c → CallExpr F X a → CallExpr F X b →
+      CallExpr F X (.IfExpr c a b)
+  | call {f : Id} {ps : List Id} {body : Expr} {es : List Expr} (hf : F f = some (ps, body))
+      (ha : ∀ e ∈ es, CallExpr F X e) : CallExpr F X (.FunctionInvocation f [] es)
+
+/-- The program defines `f`, without type parameters, with the parameters `ps` and the body
+`body`. -/
+def DefIn (f : Id) (ps : List Id) (body : Expr) : Program → Prop
+  | .Program fs _ _ _ _ _ => ∃ pts r, lookup_fun fs f = .Ok (.FunDef f [] ps pts r body)
+
+/-- The program defines the functions of `F` as `F` gives them, with bodies of `CallExpr` on
+their parameters. -/
+def Defines (F : Calls) (Q : Program) : Prop :=
+  ∀ f ps body, F f = some (ps, body) → CallExpr F ps body ∧ DefIn f ps body Q
+
+/-- Both programs define the functions of `F` as `F` gives them. -/
+def Same (F : Calls) (Ps P : Program) : Prop := Defines F Ps ∧ Defines F P
+
+variable {O : Oracle}
+
+/-- The variables of `X` have the same values in both lists of bindings. -/
+def AgreeOn (X : List Id) (vs vs' : List Binding) : Prop :=
+  ∀ x ∈ X, lookup_var vs x = lookup_var vs' x
+
+theorem agreeOn_bind {ps : List Id} {vs : List Value} {bs : List Binding}
+    (_ : bind_all ps vs = .Ok bs) : AgreeOn ps bs bs := fun _ _ => rfl
+
+/-- A call of a function of `F` with the same values evaluates alike in two programs that define
+it alike, given that the bodies do at the fuel below. -/
+theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps : List Id}
+    {body : Expr} (hf : F f = some (ps, body)) {fuel : Int} (t t' : List TypeBinding)
+    (vs : List Value)
+    (ih : 0 < fuel → ∀ (t t' : List TypeBinding) (bs : List Binding),
+      eval O Ps true (fuel - 1) (.Env t bs) body = eval O P true (fuel - 1) (.Env t' bs) body) :
+    call O Ps true fuel f [] t vs = call O P true fuel f [] t' vs := by
+  obtain ⟨-, hs⟩ := hF.1 f ps body hf
+  obtain ⟨-, hp⟩ := hF.2 f ps body hf
+  cases Ps with
+  | Program fs _ _ _ _ _ =>
+  cases P with
+  | Program fs' _ _ _ _ _ =>
+  obtain ⟨pts, r, hl⟩ := hs
+  obtain ⟨pts', r', hl'⟩ := hp
+  rw [call, call]
+  split
+  · rfl
+  · next hn =>
+    simp only [hl, hl']
+    cases bind_all ps vs with
+    | Ok bs => exact ih (by omega) _ _ bs
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+set_option maxHeartbeats 4000000 in
+/-- A predicate of `CallExpr` evaluates alike in two programs that define the functions of `F`
+alike, in environments that give its variables the same values, whatever their types. -/
+theorem eval_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) :
+    ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
+      ∀ (t t' : List TypeBinding) (vs vs' : List Binding), AgreeOn X vs vs' →
+        eval O Ps true fuel (.Env t vs) e = eval O P true fuel (.Env t' vs') e := by
+  intro n
+  induction n with
+  | zero =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro t t' vs vs' hv; simp only [eval, env_vars]; exact hv _ h
+    | int n => intro _ _ _ _ _; simp [eval]
+    | bool b => intro _ _ _ _ _; simp [eval]
+    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
+    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
+      intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
+    | implies _ _ iha ihb | assume _ _ iha ihb =>
+      intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | ite _ _ _ ihc iha ihb =>
+      intro t t' vs vs' hv
+      simp only [eval, eval_bool, ihc t t' vs vs' hv, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | @eq a b _ _ hs iha ihb =>
+      intro t t' vs vs' hv
+      simp only [eval, ← iha t t' vs vs' hv, ← ihb t t' vs vs' hv]
+      cases ha : eval O Ps true fuel (.Env t vs) a with
+      | Ok wa =>
+        cases hb : eval O Ps true fuel (.Env t vs) b with
+        | Ok wb =>
+          simp only
+          rw [value_eq_scalar hO (P' := P) (by
+            rcases hs with hs | hs
+            · exact .inl (eval_scalarOut hs ha)
+            · exact .inr (eval_scalarOut hs hb))]
+        | _ => rfl
+      | _ => rfl
+    | @call f ps body es hf ha iha =>
+      intro t t' vs vs' hv
+      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list]
+        | cons e rest ih =>
+          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval, hl, env_types]
+      cases eval_list O P true fuel (.Env t' vs') es with
+      | Ok ws => exact call_same hF hf t t' ws fun h => by omega
+      | Stuck => rfl
+      | OutOfFuel => rfl
+  | succ n ihn =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro t t' vs vs' hv; simp only [eval, env_vars]; exact hv _ h
+    | int n => intro _ _ _ _ _; simp [eval]
+    | bool b => intro _ _ _ _ _; simp [eval]
+    | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb
+    | gt _ _ iha ihb | le _ _ iha ihb | ge _ _ iha ihb =>
+      intro t t' vs vs' hv; simp only [eval, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | not _ iha => intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv]
+    | implies _ _ iha ihb | assume _ _ iha ihb =>
+      intro t t' vs vs' hv; simp only [eval, eval_bool, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | ite _ _ _ ihc iha ihb =>
+      intro t t' vs vs' hv
+      simp only [eval, eval_bool, ihc t t' vs vs' hv, iha t t' vs vs' hv, ihb t t' vs vs' hv]
+    | @eq a b _ _ hs iha ihb =>
+      intro t t' vs vs' hv
+      simp only [eval, ← iha t t' vs vs' hv, ← ihb t t' vs vs' hv]
+      cases ha : eval O Ps true fuel (.Env t vs) a with
+      | Ok wa =>
+        cases hb : eval O Ps true fuel (.Env t vs) b with
+        | Ok wb =>
+          simp only
+          rw [value_eq_scalar hO (P' := P) (by
+            rcases hs with hs | hs
+            · exact .inl (eval_scalarOut hs ha)
+            · exact .inr (eval_scalarOut hs hb))]
+        | _ => rfl
+      | _ => rfl
+    | @call f ps body es hf ha iha =>
+      intro t t' vs vs' hv
+      have hl : eval_list O Ps true fuel (.Env t vs) es = eval_list O P true fuel (.Env t' vs') es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list]
+        | cons e rest ih =>
+          rw [eval_list, eval_list, iha e (by simp) t t' vs vs' hv,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval, hl, env_types]
+      cases eval_list O P true fuel (.Env t' vs') es with
+      | Ok ws =>
+        exact call_same hF hf t t' ws fun _ u u' bs =>
+          ihn (fuel - 1) (by omega) ((hF.1 f ps body hf).1) u u' bs bs (fun _ _ => rfl)
+      | Stuck => rfl
+      | OutOfFuel => rfl
+
+/-- The variables that `bind_all` binds hold the values that it binds them to. -/
+theorem bind_np : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ps vs = .Ok bs → (∀ u ∈ vs, ∀ t e, u ≠ .PropV t e) →
+      ∀ x u, lookup_var bs x = .Ok u → ∀ t e, u ≠ .PropV t e
+  | [], [], bs, h, _, x, u, hu => by
+    simp only [bind_all] at h; cases h; simp [lookup_var] at hu
+  | [], _ :: _, _, h, _, _, _, _ => by simp [bind_all] at h
+  | _ :: _, [], _, h, _, _, _, _ => by simp [bind_all] at h
+  | y :: ps, v :: vs, bs, h, hv, x, u, hu => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hbs =>
+      cases h
+      simp only [lookup_var] at hu
+      split at hu
+      · cases hu; exact hv v (by simp)
+      · exact bind_np hbs (fun u hu => hv u (by simp [hu])) x u hu
+    · cases h
+    · cases h
+
+set_option maxHeartbeats 4000000 in
+/-- A predicate of `CallExpr` asks no question as it evaluates, in a program that defines the
+functions of `F` as `F` gives them. -/
+theorem eval_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) (qa : Question → Bool) :
+    ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
+      ∀ (env : Env), eval_with O qa Q true fuel env e = eval O Q true fuel env e := by
+  intro n
+  induction n with
+  | zero =>
+    intro fuel hfuel X e he
+    induction he with
+    | @call f ps body es hf ha iha =>
+      intro env
+      have hl : eval_list_with O qa Q true fuel env es = eval_list O Q true fuel env es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list, eval_list_with]
+        | cons e rest ih =>
+          rw [eval_list, eval_list_with, iha e (by simp) env,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval_with, eval, hl]
+      cases eval_list O Q true fuel env es with
+      | Ok ws =>
+        simp only
+        rw [call_with, call]
+        split
+        · rfl
+        · omega
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    | _ =>
+      intro env
+      simp only [eval_with, eval, eval_bool_with, eval_bool, *]
+  | succ n ihn =>
+    intro fuel hfuel X e he
+    induction he with
+    | @call f ps body es hf ha iha =>
+      intro env
+      have hl : eval_list_with O qa Q true fuel env es = eval_list O Q true fuel env es := by
+        clear hf
+        induction es with
+        | nil => simp [eval_list, eval_list_with]
+        | cons e rest ih =>
+          rw [eval_list, eval_list_with, iha e (by simp) env,
+            ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h]))]
+      simp only [eval_with, eval, hl]
+      cases eval_list O Q true fuel env es with
+      | Ok ws =>
+        simp only
+        obtain ⟨hb, hd⟩ := hQ f ps body hf
+        cases Q with
+        | Program fs _ _ _ _ _ =>
+        obtain ⟨pts, r, hl⟩ := hd
+        rw [call_with, call]
+        split
+        · rfl
+        · simp only [hl]
+          cases bind_all ps ws with
+          | Ok bs => exact ihn (fuel - 1) (by omega) hb _
+          | Stuck => rfl
+          | OutOfFuel => rfl
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    | _ =>
+      intro env
+      simp only [eval_with, eval, eval_bool_with, eval_bool, *]
+
+set_option maxHeartbeats 4000000 in
+/-- A predicate of `CallExpr` whose variables hold no suspended propositions evaluates to none.
+-/
+theorem eval_call_np {F : Calls} {Q : Program} (hQ : Defines F Q) :
+    ∀ (n : Nat) (fuel : Int), fuel ≤ n → ∀ {X : List Id} {e : Expr}, CallExpr F X e →
+      ∀ (env : Env), (∀ x ∈ X, ∀ w, lookup_var (env_vars env) x = .Ok w → ∀ t e, w ≠ .PropV t e) →
+        ∀ w, eval O Q true fuel env e = .Ok w → ∀ t e, w ≠ .PropV t e := by
+  intro n
+  induction n with
+  | zero =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro env hv w hw; simp only [eval] at hw; exact hv _ h w hw
+    | @call f ps body es hf ha iha =>
+      intro env hv w hw
+      simp only [eval] at hw
+      split at hw
+      · rw [call] at hw
+        split at hw
+        · cases hw
+        · omega
+      · cases hw
+      · cases hw
+    | assume _ _ _ ihb =>
+      intro env hv w hw
+      simp only [eval, eval_bool] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      exact ihb env hv w hw
+    | ite _ _ _ _ iha ihb =>
+      intro env hv w hw
+      simp only [eval, eval_bool] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      · exact iha env hv w hw
+      · exact ihb env hv w hw
+    | _ =>
+      intro env hv w hw
+      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
+      all_goals (intro _ _ h; cases h)
+  | succ n ihn =>
+    intro fuel hfuel X e he
+    induction he with
+    | var h => intro env hv w hw; simp only [eval] at hw; exact hv _ h w hw
+    | @call f ps body es hf ha iha =>
+      intro env hv w hw
+      simp only [eval] at hw
+      split at hw
+      · next ws hws =>
+        have hws' : ∀ u ∈ ws, ∀ t e, u ≠ .PropV t e := by
+          clear hf hw
+          induction es generalizing ws with
+          | nil => simp only [eval_list] at hws; cases hws; simp
+          | cons e rest ih =>
+            simp only [eval_list] at hws
+            split at hws
+            · next u hu =>
+              split at hws
+              · next us hus =>
+                cases hws
+                intro u' hu'
+                rcases List.mem_cons.1 hu' with rfl | hu'
+                · exact iha e (by simp) env hv u' hu
+                · exact ih (fun e h => ha e (by simp [h])) (fun e h => iha e (by simp [h])) us hus
+                    u' hu'
+              · cases hws
+              · cases hws
+            · cases hws
+            · cases hws
+        obtain ⟨hb, hd⟩ := hQ f ps body hf
+        cases Q with
+        | Program fs _ _ _ _ _ =>
+        obtain ⟨pts, r, hl⟩ := hd
+        rw [call] at hw
+        split at hw
+        · cases hw
+        · simp only [hl] at hw
+          split at hw
+          · next bs hbs =>
+            refine ihn (fuel - 1) (by omega) hb _ (fun x _ u hu => ?_) w hw
+            exact bind_np hbs hws' x u hu
+          · cases hw
+          · cases hw
+      · cases hw
+      · cases hw
+    | assume _ _ _ ihb =>
+      intro env hv w hw
+      simp only [eval, eval_bool] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      exact ihb env hv w hw
+    | ite _ _ _ _ iha ihb =>
+      intro env hv w hw
+      simp only [eval, eval_bool] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      · exact iha env hv w hw
+      · exact ihb env hv w hw
+    | _ =>
+      intro env hv w hw
+      simp only [eval, eval_bool, arith_plus, arith_minus, arith_times] at hw
+      repeat' split at hw
+      all_goals (try cases hw)
+      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
+      all_goals (intro _ _ h; cases h)
+
+theorem agreeOn_cons {x : Id} {v : Value} (vs vs' : List Binding) :
+    AgreeOn [x] (.Binding x v :: vs) (.Binding x v :: vs') := by
+  intro y hy
+  simp only [List.mem_singleton] at hy
+  subst hy
+  simp [lookup_var]
+
+theorem np_cons {x : Id} {v : Value} (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
+    (vs : List Binding) : ∀ y ∈ [x], ∀ w, lookup_var (env_vars (.Env t (.Binding x v :: vs))) y =
+      .Ok w → ∀ t e, w ≠ .PropV t e := by
+  intro y hy w hw
+  simp only [List.mem_singleton] at hy
+  subst hy
+  simp only [env_vars, lookup_var, ↓reduceDIte] at hw
+  cases hw
+  exact hv
+
+open Classical in
+/-- The truth of a predicate of `CallExpr` on `x`, of a value that is no suspended proposition,
+is well-founded. -/
+theorem holds_call_wf {F : Calls} {Q : Program} (hQ : Defines F Q) {x : Id} {v : Value}
+    {p : Expr} (hp : CallExpr F [x] p) (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
+    (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
+  Oracle.WF.intro fun qa _ => by
+    have key : ∀ (qa' : Question → Bool) (fuel : Int) (w : Value),
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+          value_holds_with O qa' Q w) =
+        (decide (eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w) &&
+          value_holds O Q w) := by
+      intro qa' fuel w
+      by_cases he : eval O Q true fuel (.Env t (.Binding x v :: vs)) p = .Ok w
+      · have hnw := eval_call_np hQ fuel.toNat fuel (Int.self_le_toNat fuel) hp _
+          (np_cons hv t vs) w he
+        cases w <;> first | rfl | exact absurd rfl (hnw _ _)
+      · simp [he]
+    have hw : ∀ (qa' : Question → Bool) (fuel : Int),
+        eval_with O qa' Q true fuel (.Env t (.Binding x v :: vs)) p =
+          eval O Q true fuel (.Env t (.Binding x v :: vs)) p :=
+      fun qa' fuel => eval_with_call hQ qa' fuel.toNat fuel (Int.self_le_toNat fuel) hp _
+    simp only [Oracle.rhsWith, hw, key]
+
+/-- A predicate of `CallExpr` on `x` holds of a value that is no suspended proposition in one
+program where it does in the other, which defines the functions of `F` alike. -/
+theorem holds_same (hO : O.Sound) {F : Calls} {Ps P : Program} (hF : Same F Ps P) {x : Id}
+    {v : Value} {p : Expr} (hp : CallExpr F [x] p) (hv : ∀ t e, v ≠ .PropV t e)
+    (t t' : List TypeBinding) (vs vs' : List Binding) :
+    O.holds Ps (.Env t (.Binding x v :: vs)) p = O.holds P (.Env t' (.Binding x v :: vs')) p := by
+  have e := fun fuel : Int => eval_same hO hF fuel.toNat fuel (Int.self_le_toNat fuel) hp t t'
+    _ _ (agreeOn_cons (v := v) vs vs')
+  rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_call_wf hF.1 hp hv t vs),
+    hO.holds _ _ _ (holds_call_wf hF.2 hp hv t' vs')]
+  simp only [decide_eq_true_eq]
+  refine exists_congr fun fuel => exists_congr fun w => ?_
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  rw [e fuel]
+  refine and_congr_right fun hw => ?_
+  have := eval_call_np hF.2 fuel.toNat fuel (Int.self_le_toNat fuel) hp _ (np_cons hv t' vs') w hw
+  cases w <;> simp_all [value_holds]
+
+mutual
+/-- Whether `e'` is `e` and `e` is of `CallExpr F X`. -/
+def callCheck (F : Calls) (X : List Id) : Expr → Expr → Bool
+  | .Variable x, .Variable y => x == y && X.contains x
+  | .IntegerLiteral n, .IntegerLiteral m => n == m
+  | .BooleanLiteral a, .BooleanLiteral b => a == b
+  | .Plus a b, .Plus a' b' => callCheck F X a a' && callCheck F X b b'
+  | .Minus a b, .Minus a' b' => callCheck F X a a' && callCheck F X b b'
+  | .Times a b, .Times a' b' => callCheck F X a a' && callCheck F X b b'
+  | .LessThan a b, .LessThan a' b' => callCheck F X a a' && callCheck F X b b'
+  | .GreaterThan a b, .GreaterThan a' b' => callCheck F X a a' && callCheck F X b b'
+  | .LessEquals a b, .LessEquals a' b' => callCheck F X a a' && callCheck F X b b'
+  | .GreaterEquals a b, .GreaterEquals a' b' => callCheck F X a a' && callCheck F X b b'
+  | .Implies a b, .Implies a' b' => callCheck F X a a' && callCheck F X b b'
+  | .Assume a b, .Assume a' b' => callCheck F X a a' && callCheck F X b b'
+  | .Not a, .Not a' => callCheck F X a a'
+  | .Equals a b, .Equals a' b' =>
+    callCheck F X a a' && callCheck F X b b' && (scalarOut a || scalarOut b)
+  | .IfExpr c a b, .IfExpr c' a' b' =>
+    callCheck F X c c' && callCheck F X a a' && callCheck F X b b'
+  | .FunctionInvocation f tps es, .FunctionInvocation f' tps' es' =>
+    f == f' && tps.isEmpty && tps'.isEmpty && (F f).isSome && callChecks F X es es'
+  | _, _ => false
+def callChecks (F : Calls) (X : List Id) : List Expr → List Expr → Bool
+  | [], [] => true
+  | e :: es, e' :: es' => callCheck F X e e' && callChecks F X es es'
+  | _, _ => false
+end
+
+theorem callCheck_sound {F : Calls} {X : List Id} {e e' : Expr} :
+    callCheck F X e e' = true → e' = e ∧ CallExpr F X e := by
+  induction e, e' using callCheck.induct (motive_2 := fun es es' => callChecks F X es es' = true →
+      es' = es ∧ ∀ e ∈ es, CallExpr F X e) with
+  | case1 x y =>
+    intro h; simp only [callCheck, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+    exact ⟨h.1 ▸ rfl, .var h.2⟩
+  | case2 n m => intro h; simp only [callCheck, beq_iff_eq] at h; exact ⟨h ▸ rfl, .int n⟩
+  | case3 a b => intro h; simp only [callCheck, beq_iff_eq] at h; exact ⟨h ▸ rfl, .bool a⟩
+  | case4 a b a' b' iha ihb | case5 a b a' b' iha ihb | case6 a b a' b' iha ihb
+  | case7 a b a' b' iha ihb | case8 a b a' b' iha ihb | case9 a b a' b' iha ihb
+  | case10 a b a' b' iha ihb | case11 a b a' b' iha ihb | case12 a b a' b' iha ihb =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true] at h
+    obtain ⟨rfl, ha⟩ := iha h.1
+    obtain ⟨rfl, hb⟩ := ihb h.2
+    first
+      | exact ⟨rfl, .plus ha hb⟩ | exact ⟨rfl, .minus ha hb⟩ | exact ⟨rfl, .times ha hb⟩
+      | exact ⟨rfl, .lt ha hb⟩ | exact ⟨rfl, .gt ha hb⟩ | exact ⟨rfl, .le ha hb⟩
+      | exact ⟨rfl, .ge ha hb⟩ | exact ⟨rfl, .implies ha hb⟩ | exact ⟨rfl, .assume ha hb⟩
+  | case13 a a' iha =>
+    intro h
+    simp only [callCheck] at h
+    obtain ⟨rfl, ha⟩ := iha h
+    exact ⟨rfl, .not ha⟩
+  | case14 a b a' b' iha ihb =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨rfl, ha⟩ := iha h.1.1
+    obtain ⟨rfl, hb⟩ := ihb h.1.2
+    exact ⟨rfl, .eq ha hb h.2⟩
+  | case15 c a b c' a' b' ihc iha ihb =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true] at h
+    obtain ⟨rfl, hc⟩ := ihc h.1.1
+    obtain ⟨rfl, ha⟩ := iha h.1.2
+    obtain ⟨rfl, hb⟩ := ihb h.2
+    exact ⟨rfl, .ite hc ha hb⟩
+  | case16 f tps es f' tps' es' ih =>
+    intro h
+    simp only [callCheck, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
+      Option.isSome_iff_exists] at h
+    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, ⟨⟨ps, body⟩, hf⟩⟩, hl⟩ := h
+    obtain ⟨rfl, ha⟩ := ih hl
+    exact ⟨rfl, .call hf ha⟩
+  | case17 =>
+    intro h
+    unfold callCheck at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  | case18 => exact ⟨rfl, by simp⟩
+  | case19 e es e' es' ih ihs =>
+    rename_i h
+    simp only [callChecks, Bool.and_eq_true] at h
+    obtain ⟨rfl, he⟩ := ih h.1
+    obtain ⟨rfl, hes⟩ := ihs h.2
+    refine ⟨rfl, fun x hx => ?_⟩
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact he
+    · exact hes x hx
+  | case20 =>
+    rename_i h
+    unfold callChecks at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+
+end Inox.CallPred
