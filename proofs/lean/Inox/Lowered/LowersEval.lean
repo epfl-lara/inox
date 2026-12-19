@@ -4880,6 +4880,127 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
   · simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr
 
+/-- A call of a function of the input whose body is a proposition that implies the proposition
+`body'` (in any environment) holds where `body'`, lowered in the environment of its arguments,
+holds in the query: the call evaluates to the body as a proposition, whose truth is that of the
+body in the environment of the call, where `body'` then holds. -/
+theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', codesAt CT h C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
+          (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+{Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
+    {ps tparams : List Id} {body body' p' : Expr} (hf : S.inl f = some (ps, body))
+    (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
+    (hp' : Inox.FMono.propForm body' = true)
+    (himp : ∀ fuel E, ftruth noGraph O Ps fuel E body = .Ok true →
+      ∃ m, ftruth noGraph O Ps m E body' = .Ok true)
+    (h : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env ∧ LamTy S env) {fuel : Int}
+    (hr : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true := by
+  obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
+  have htp' : tparams = tparams' := htp tparams ht
+  subst htp'
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hr
+  simp only [fevalA] at hr
+  split at hr
+  · next vs hvs =>
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
+    | Ok v =>
+      rw [hc] at hr
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
+      rw [Inox.FMono.feval_propForm hp] at hbody
+      cases hbody
+      simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
+      obtain ⟨m', hr⟩ := himp _ _ hr
+      have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
+      exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk
+        (Θ := tparams.zip θ) (by simpa [propK, hp'] using h) hE
+        ⟨tyOk_bind hO (tysAt_resolve hO hTy.1 hθ), lamTy_bind hNT hFS _ _ _⟩ hr
+    | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+    | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+
+/-- Where a call of a function of the input whose body is a proposition holds, the body holds in
+the environment of the call, which binds its parameters to the values of the arguments and its
+type parameters to the type arguments, and where the lowering of the arguments are those of the
+parameters (`inlineCtx`). -/
+theorem inline_env
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hO : O.Sound) (hNT : NoTP S Ps) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
+    {ps tparams : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
+    (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env)
+    {fuel : Int} (hr : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
+    ∃ bs m, EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
+        (.Env (bind_types tparams tps (env_types env)) bs) env' CT ∧
+      (TyOk O (tparams.zip θ) (.Env (bind_types tparams tps (env_types env)) bs) ∧
+        LamTy S (.Env (bind_types tparams tps (env_types env)) bs)) ∧
+      ftruth noGraph O Ps m (.Env (bind_types tparams tps (env_types env)) bs) body = .Ok true := by
+  obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
+  have htp' : tparams = tparams' := htp tparams ht
+  subst htp'
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hr
+  simp only [fevalA] at hr
+  split at hr
+  · next vs hvs =>
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
+    | Ok v =>
+      rw [hc] at hr
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
+      rw [Inox.FMono.feval_propForm hp] at hbody
+      cases hbody
+      simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
+      exact ⟨bs, _, envOk_inline hΓ hvs hbs,
+        ⟨tyOk_bind hO (tysAt_resolve hO hTy hθ), lamTy_bind hNT hFS _ _ _⟩, hr⟩
+    | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+    | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+
 end Evaluation
 
 end Inox.Lowered

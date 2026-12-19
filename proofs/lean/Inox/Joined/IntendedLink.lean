@@ -194,10 +194,9 @@ end
 /-- Computable check that `q'` is lowered from `R.final` via `Inox.Lowered.lowerCEx`, supporting
 nested `PropAnd`, `Assume`, and `PropAssume` around negated quantifiers. -/
 def lowerExOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
-  R.final.tail.all (boolExpr R.funs) &&
-    match lowerCEx (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
+  match lowerCEx (L.sig R) L.lamCode M (lowerRf R L M q') (lowerRc R L M q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => exprEq 1000 c' (lamSub L q')
     | none => false
 
@@ -5728,6 +5727,58 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       R.program (.Env [] bs) (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') :=
     fun {_ _} => refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval
       hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hEnv
+  have hIn : ∀ f tps es ps qs b tparams fuel, (L.sig R).inl f = some (ps, .Forall qs b) →
+      (L.sig R).inlT f = some tparams → TysAt (L.sig R).tenv tps tps →
+      ftruth Inox.Semantics.noGraph O R.program fuel (.Env [] bs) (.FunctionInvocation f tps es) = .Ok true →
+      ∃ E m, ftruth Inox.Semantics.noGraph O R.program m E (.Forall qs b) = .Ok true ∧
+        Inox.Lowered.TruthSound ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
+          R.program E (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') ∧
+        (((L.sig R).at (tparams.zip tps)).tenv = [] →
+          Inox.Lowered.DataTruthSound ((L.sig R).at (tparams.zip tps)) (lowM R r L)
+            (inlineCtx (L.ctx R) ps es) O R.program E (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') ∧
+          Inox.Lowered.RefTruthSound (lowerForallR ((L.sig R).at (tparams.zip tps)) L.lamCode 1000)
+            (inlineCtx (L.ctx R) ps es) O R.program E (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs')) ∧
+        Inox.Lowered.LowSound ((L.sig R).at (tparams.zip tps)) (inlineCtx (L.ctx R) ps es) O
+          R.program E (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') ∧
+        (∀ e, boolExpr R.funs e = true → ∀ fuel,
+          ftruth Inox.Semantics.noGraph O R.program fuel E e = .Ok true →
+          feval Inox.Semantics.noGraph O R.program fuel E e = .Ok (.BoolV true)) := by
+    intro f tps es ps qs b tparams fuel hf ht hθ he
+    obtain ⟨bs2, m, hE2, hTy2, hb⟩ := Inox.Lowered.inline_env inl_intended hO hNT hf ht hθ
+      (by simp [Inox.FMono.propForm]) hEnv (tyOk_nil _ _) he
+    refine ⟨_, m, hb, ?_, ?_, ?_, ?_⟩
+    · exact Inox.Lowered.truthSound_at hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+        inl_intended hRef hMerge hBase hNT (fun h => nomatch h) hE2 hTy2
+    · intro hz
+      have hz' : tparams.zip tps = [] := hz
+      have hbt : bind_types tparams tps (env_types (.Env [] bs)) = [] := by
+        cases tparams with
+        | nil => simp [bind_types]
+        | cons _ _ => cases tps with
+          | nil => simp [bind_types]
+          | cons _ _ => simp at hz'
+      rw [hbt] at hE2 ⊢
+      rw [hz', Inox.Lowered.LSig.at_self _ rfl]
+      refine ⟨?_, ?_⟩
+      · have hUp' := (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+            unfold lowM at hm
+            rw [← hLp0] at hm
+            exact (List.mem_filter.mp hm).1)
+        have hQd : ∀ s Ts s', (s, Ts, s') ∈ lowM R r L → ∀ E v,
+                  O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])) := (fun s Ts s' hm => qdOf_wf hO hD hLrefs s'
+            (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+        exact dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+          inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hUp' hQd rfl hE2
+      · exact refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+          inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hE2
+    · intro e e' h fuel b0 hv
+      obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval hO hTW hF hC hGf hApp hFun.unints_eval
+        hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) fuel.toNat h _ _ _ hE2 hTy2
+        fuel (Int.self_le_toNat fuel) _ hv
+      rw [show v' = .BoolV b0 from Inox.Lowered.vr_bool hvk] at hev
+      exact ⟨max fuel B', hev⟩
+    · exact fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
+        boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv)
   have hSol : ∀ q' ∈ Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query,
       ∃ N : ℤ, ftruth (linkIntendedGraph O R L) O (linkProgram R r L0) N
         (.Env [] bs') q' = .Ok true ∨
@@ -5738,16 +5789,16 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     unfold lowerExLit at hqa
     simp only [Bool.or_eq_true, Bool.and_eq_true] at hqa
     rcases hqa with (hlowC | ⟨hph, hlowEx⟩) | hlit
-    · simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
-      obtain ⟨hbool, hlowC⟩ := hlowC
+    · simp only [lowerOk] at hlowC
       split at hlowC
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowC
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
+        have hX : ∀ c ∈ (lowerInputs R).head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
             Inox.Lowered.NegIn (Link.exs R) e := by
           intro c hc e he
+          rw [lowerInputs_head] at hc
           have hcR := List.mem_of_mem_head? hc
           refine ⟨fun qs b h => ?_, fun f tps es h => ?_⟩ <;>
           · subst h
@@ -5756,27 +5807,31 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        exact Inox.Lowered.lowerC_eval hLow hCS hDS hRS hbl hFS hX hc'
-          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
+        exact Inox.Lowered.lowerC_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
+          (Inox.Lowered.callRc_sound hO hTW hIn)
+          hbl hFS hX hc'
+          (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hp)
-            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
+          · obtain ⟨hpt, hpb⟩ := lowerInputs_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hpt)
+            exact ⟨f0, hbl p hpb f0 hf0⟩
       · cases hlowC
-    · simp only [lowerExOk, Bool.and_eq_true, List.all_eq_true] at hlowEx
-      obtain ⟨hbool, hlowEx⟩ := hlowEx
+    · simp only [lowerExOk] at hlowEx
       split at hlowEx
       · next c' hc' =>
         cases Inox.Lowered.exprEq_eq _ _ _ hlowEx
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS hRS hbl hFS
-          (propInHeadCheck_sound hph) hc'
-          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
+        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
+          (Inox.Lowered.callRc_sound hO hTW hIn)
+          hbl hFS (by rw [lowerInputs_head]; exact propInHeadCheck_sound hph) hc'
+          (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hp)
-            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
+          · obtain ⟨hpt, hpb⟩ := lowerInputs_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p (List.mem_of_mem_tail hpt)
+            exact ⟨f0, hbl p hpb f0 hf0⟩
       · cases hlowEx
     · have hlv : ∀ y, (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns)
           (Inox.Bridge.sigsR r) r.query).any (·.1 == y) = true →

@@ -243,7 +243,10 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage.
+quantifier stage. The other constraints that aren't Booleans, such as the quantifier
+`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
+left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
+fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
@@ -258,6 +261,39 @@ function), and the certificate gives them in its `names` records, so `lower` tak
 from the certificate, as it takes the codes of lambdas (`lc`): any choice is sound, since
 `Lowers` relates a binder to any name (`forallCtx`). Only the direction that a solution needs is
 proved: the quantifier of the query holds where the one of the input does.
+
+Inox splits a quantifier that holds, `∀ ps. c1 ∧ … ∧ cn`, at the conjuncts of its body (the
+`Forall` case of `TemplateGenerator`): the query has `(and (passume (forall ps' g1') true) …)`,
+where `gi` is the conjunct `ci` guarded by the conjuncts before it that may fail,
+`(=> (and cj …) ci)`, since `ci` is only evaluated where they hold. Which conjuncts may fail is the
+simplifier's decision, so `splitRf` (`Lowered/Split`) reads the guards off the query: the
+operand of the query at the quantifier is a conjunction (`Link.operand`), and for each conjunct it
+tries whether the one before it guards those after it, keeping the guards whose lowering is the
+query's. Each guarded conjunct is lowered as a quantifier like any other (`lowerQuant`), and
+`assumeQ` leaves the conjunction of their assumptions as it is. Any guards are sound: where the
+quantifier holds, each conjunct is `true` at each instance, and so is each guarded conjunct
+(`forall_guarded_true`, `splitRf_sound` in `Lowered/SplitSound`).
+
+Inox keeps, in the quantifier of a conjunct, only the parameters that the guarded conjunct reads
+and those whose types may be empty. Where the query's quantifier has fewer parameters than the
+input's, `lowerConj` leaves out those that the conjunct doesn't read and whose types have values
+(`unread`), as the simplifier's step `drop-variables` does (`DropPart.dropNames`, whose
+`dropNames_sound` gives the quantifier without them where the one with them holds). Where it keeps
+none, Inox states the guarded conjunct without a quantifier, and the query has its lowering as a
+Boolean: `lowerConj` lowers a conjunct of Boolean shape (`Simplified.boolShaped`), or one that the
+link's `bl` accepts as a call of a Boolean function, with `lower`, and `LowSound` gives its value, `true`, from the instance of the quantifier without parameters
+(`forall_nil_true`).
+
+A call of a function whose body is such a quantifier is lowered as the quantifier is (`callRc`,
+which the link gives the lowering as `rc`), at the instance of its type arguments and in the
+inline context `inlineCtx Γ ps es`: over datatypes (`lowerForallD`), or with `splitRf`, so over
+refinements, split at its conjuncts, parameterless conjuncts included. `inline_env` gives, where
+the call holds, the environment of the call, where its body holds, whose lowering context is
+`EnvOk`, and whose types are those of the instance (`TyOk`). The link derives there the soundness
+that these lowerings take (`callRc_sound`'s `hIn`): `TruthSound` at the instance
+(`truthSound_at`), `LowSound` from `lowers_eval` at the instance, and, where the function has no
+type parameters, `DataTruthSound` and the soundness of the refinements, whose lowerings apply only
+there (`lowerForallD` and `lowerForallR` check that no type parameter is in scope).
 
 A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
 is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its
