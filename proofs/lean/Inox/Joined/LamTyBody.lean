@@ -17,6 +17,44 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Simplified Inox.Bridge
 
+/-- The types of the variables that the lambdas of `LamBody` capture: integers, and function
+values of integers and Booleans to integers or Booleans. -/
+def CapTy (T : Ty) : Prop :=
+  T = .IntegerType ∨ ∃ Ts U, T = .FunctionType Ts U ∧ (∀ A ∈ Ts, intOrBool A = true) ∧
+    intOrBool U = true
+
+/-- `CapTy`, decided. -/
+def capTyB : Ty → Bool
+  | .IntegerType => true
+  | .FunctionType Ts U => Ts.all intOrBool && intOrBool U
+  | _ => false
+
+theorem capTy_of {T : Ty} (h : capTyB T = true) : CapTy T := by
+  unfold capTyB at h
+  split at h
+  · exact .inl rfl
+  · simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact .inr ⟨_, _, rfl, h.1, h.2⟩
+  · cases h
+
+/-- The variables of `Γ` of types of function values have closures in `vs`. -/
+def IBCEnv (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
+  ∀ x Ts U, ibVarTy Γ x = some (.FunctionType Ts U) → ∀ w, lookup_var vs x = .Ok w →
+    ∃ ps b e, w = .ClosureV ps b e
+
+theorem ibcEnv_nil {vs : List Binding} : IBCEnv [] vs := fun _ _ _ h => by simp [ibVarTy] at h
+
+theorem ibcEnv_ints {as : List (Id × Id)} {vs : List Binding} :
+    IBCEnv (as.map fun p => (p.1, .IntegerType)) vs := by
+  intro x Ts U h
+  induction as with
+  | nil => simp [ibVarTy] at h
+  | cons q as ih =>
+    simp only [List.map_cons, ibVarTy] at h
+    split at h
+    · cases h
+    · exact ih h
+
 /-- The body of a lambda gives integers or Booleans of the type of its result `U`, at arguments of
 the types `Ts`: either its body is of `ibTy`, calling functions of `ibFunsOk`, or it captures only
 integers, its parameters are integers and Booleans, and it type checks (`type_of`, with instances
@@ -25,7 +63,7 @@ def LamBody (P : Program) (F : List (Id × List Ty × Ty)) (gt : List Instance)
     (Γ : List (Id × Ty)) (ps : List Param) (Ts : List Ty) (b : Expr) (U : Ty) : Prop :=
   ibTy (ibCtx (param_ids ps) Ts ++ Γ) b F = some (baseTy U) ∧ ibFunsOk P F = true ∨
   instances_ok P gt gt = true ∧ intOrBool (baseTy U) = true ∧
-    (∀ T ∈ param_types ps, intOrBool T = true) ∧ (∀ p ∈ Γ, p.2 = .IntegerType) ∧
+    (∀ T ∈ param_types ps, intOrBool T = true) ∧ (∀ p ∈ Γ, CapTy p.2) ∧
     type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps))
       (Γ.map fun p => Param.Param p.1 (erase p.2))) b = some (erase U)
 
@@ -44,20 +82,17 @@ theorem LamBody.erase {P : Program} {F : List (Id × List Ty × Ty)} {gt : List 
   revert hU
   cases baseTy U <;> simp [intOrBool, erase]
 
-theorem ctx_type_ints_inv {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)},
-    (∀ p ∈ Γ, p.2 = .IntegerType) →
+theorem ctx_type_inv {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)},
     ctx_type (Γ.map fun p => Param.Param p.1 (erase p.2)) x = some T →
-      T = .IntegerType ∧ ibVarTy Γ x = some .IntegerType
-  | [], _, h => by simp [ctx_type] at h
-  | q :: Γ, hΓ, h => by
-    have hq := hΓ q (.head _)
+      ∃ p ∈ Γ, ibVarTy Γ x = some p.2 ∧ T = erase p.2
+  | [], h => by simp [ctx_type] at h
+  | q :: Γ, h => by
     simp only [List.map_cons, ctx_type] at h
     split at h
-    · next hx => cases h; simp [ibVarTy, hx, hq, erase]
+    · next hx => cases h; exact ⟨q, .head _, by simp [ibVarTy, hx], rfl⟩
     · next hx =>
-      obtain ⟨hT, hv⟩ := ctx_type_ints_inv (fun p hp => hΓ p (.tail _ hp)) h
-      refine ⟨hT, ?_⟩
-      rw [ibVarTy, if_neg hx]; exact hv
+      obtain ⟨p, hp, hv, hT⟩ := ctx_type_inv h
+      exact ⟨p, .tail _ hp, by rw [ibVarTy, if_neg hx]; exact hv, hT⟩
 
 theorem tcvl_of_ibv {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
     List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts → TCVL O P (erase_all Ts) xs
@@ -83,24 +118,33 @@ theorem ibv_of_ofTyL {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : Lis
       revert this; cases baseTy T <;> simp [intOrBool, isIB]
     · simp [erase_all, hU]
 
-/-- The closures of a lambda that captures only integers and whose body type checks at an integer
-or Boolean type give integers or Booleans of it at integer and Boolean arguments, under any
-consistent answers. -/
+/-- The closures of a lambda that captures integers and function values of integers and Booleans,
+whose body type checks at an integer or Boolean type, give integers or Booleans of it at integer
+and Boolean arguments, under any consistent answers. -/
 theorem lamTyped_res {O : Oracle} (hO : O.Sound) {P : Program}
     {gt : List Instance} {Γ : List (Id × Ty)} {ps : List Param} {Ts : List Ty} {b : Expr}
     {U : Ty} {tys : List TypeBinding} {vs : List Binding} (hgt : instances_ok P gt gt = true)
-    (hIB : intOrBool (baseTy U) = true) (hΓ : ∀ p ∈ Γ, p.2 = .IntegerType)
+    (hIB : intOrBool (baseTy U) = true) (hΓ : ∀ p ∈ Γ, CapTy p.2)
     (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps))
       (Γ.map fun p => Param.Param p.1 (erase p.2))) b = some (erase U))
     (hpe : erase_all (param_types ps) = erase_all Ts) (hE : IBEnv Γ vs)
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa P Γ vs) (hC : IBCEnv Γ vs)
     {xs : List Value} (hxs : List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs (IBV (baseTy U)) := by
-  refine (resAll_ofTy hO hgt hty hIB (fun x T a hx ha => ?_)
-    (by rw [hpe]; exact tcvl_of_ibv hxs) [] []).mono fun r hr => ?_
-  · obtain ⟨rfl, hv⟩ := ctx_type_ints_inv hΓ hx
-    have := hE x _ hv rfl a ha
-    cases a <;> simp [IBV] at this
-    exact .base (by simp [erase, baseV])
+  refine (resAll_ofTy_tr hO hgt hty hIB (fun qa hqa x T a hx ha => ?_)
+    (fun qa _ => tcvl_tr (tcvl_oracle (O := O) (by rw [hpe]; exact tcvl_of_ibv hxs))) [] []).mono
+    fun r hr => ?_
+  · obtain ⟨p, hp, hv, rfl⟩ := ctx_type_inv hx
+    rcases hΓ p hp with h | ⟨As, B, h, hAs, hB⟩
+    · rw [h] at hv ⊢
+      have := hE x _ hv rfl a ha
+      cases a <;> simp [IBV] at this
+      exact tcv_tr (.base (by simp [erase, baseV]))
+    · rw [h] at hv ⊢
+      have hBe : erase B = B := by revert hB; cases B <;> simp [intOrBool, erase]
+      simp only [erase, erase_all_ib' As (List.all_eq_true.mpr hAs), hBe]
+      exact tr_withAnswers_ib hO qa hAs (hC x As B hv a ha)
+        (fun n ys r hys hr => hF qa hqa x As B hv hB a ha n ys r hys hr)
   · revert hIB hr; cases baseTy U <;> intro hIB hr <;> simp [intOrBool] at hIB <;> cases hr <;> trivial
 
 /-- The closures of a lambda of `LamBody` give integers or Booleans of the type of its result at
@@ -109,7 +153,8 @@ theorem lamBody_res {O : Oracle} (hO : O.Sound) {P : Program} {F : List (Id × L
     {gt : List Instance} {Γ : List (Id × Ty)} {ps : List Param} {Ts : List Ty} {b : Expr}
     {U : Ty} {tys : List TypeBinding} {vs : List Binding} (hB : LamBody P F gt Γ ps Ts b U)
     (hpe : erase_all (param_types ps) = erase_all Ts) (hE : IBEnv Γ vs)
-    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa P Γ vs) (hC : IBCEnv Γ vs)
+    (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     {cs : List Constructor} {ss : List ADTSort}
     {xs : List Value} (hxs : List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs (IBV (baseTy U)) := by
@@ -124,7 +169,7 @@ theorem lamBody_res {O : Oracle} (hO : O.Sound) {P : Program} {F : List (Id × L
         (ibfEnv_bind (hF qa hqa) hTs (List.Forall₂.length_eq hxs) hbs) hr
     · cases hr
     · cases hr
-  · exact lamTyped_res hO hgt hIB hΓ hty hpe hE
+  · exact lamTyped_res hO hgt hIB hΓ hty hpe hE hF hC
       (ibv_of_ofTyL (hpe ▸ ib_erase_all _ hpi) hxs)
 
 /-- `lamBody_res` with the answers of the oracle, at arguments of the erased types of the
@@ -135,16 +180,17 @@ theorem lamBody_result {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.Typin
     {U : Ty} {vs : List Binding} (hB : LamBody P F gt Γ ps Ts b U)
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe : erase_all (param_types ps) = erase_all Ts) (hE : IBEnv Γ vs)
-    (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa P Γ vs) (hC : IBCEnv Γ vs)
+    (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     {xs : List Value} (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true)
     {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
     IBV (baseTy U) r := by
   rcases hB with ⟨hU, hFk⟩ | ⟨hgt, hIB, -, hΓ, hty⟩
-  · exact lam_ib_result hO hpi hpe hU hE hF hTs hxs hr hFk
+  · exact lam_ib_result hO hpi hpe hU hE (hF _ hTW.consistentC) hTs hxs hr hFk
   · have hA := ib_erase_all _ hpi
     have hib := ibv_of_have_types hO noEnv hA hxs
     rw [hpe] at hA hib
-    exact (lamTyped_res hO hgt hIB hΓ hty hpe hE (ibv_baseTy hA hib)).answer hTW n r hr
+    exact (lamTyped_res hO hgt hIB hΓ hty hpe hE hF hC (ibv_baseTy hA hib)).answer hTW n r hr
 
 /-- A closure of a lambda of `LamBody` is a function value of its type. -/
 theorem funPlain_lamB {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
@@ -154,10 +200,11 @@ theorem funPlain_lamB {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id
     (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : LamBody R.program F gt Γ ps Ts b U) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true) :
+    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
+    (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
   refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs => ?_⟩
-  refine (lamBody_res hO hU hpe0 hE hF hTs (args_ofTy hxs)).mono
+  refine (lamBody_res hO hU hpe0 hE hF hC hTs (args_ofTy hxs)).mono
     fun r hr => ⟨ofTy_of_ibv hr, fun _ => ?_⟩
   cases U <;> simp_all [FunInner, baseTy, IBV]
 
