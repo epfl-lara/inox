@@ -1501,6 +1501,7 @@ theorem vr_no_closure {K : Id → Option Id} {C : Codes} :
   | _, _, .tuple hs => by simp only [has_closure]; exact vrs_no_closure hs
   | _, _, .code _ _ => by simp [has_closure]
   | _, _, .prop _ _ _ _ => by simp [has_closure]
+  | _, _, .set _ _ => by simp [has_closure]
 theorem vrs_no_closure {K : Id → Option Id} {C : Codes} :
     ∀ {vs vs' : List Value}, VRs K C vs vs' → any_has_closure vs' = false
   | _, _, .nil => by simp [any_has_closure]

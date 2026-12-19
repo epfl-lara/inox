@@ -2689,7 +2689,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
             generalize hv0 : (Inox.Semantics.Value.ClosureV ps b e0 : Inox.Semantics.Value) = v0 at hv'
             cases hv' with
             | prim hpr => simp [← hv0, Inox.Encoded.IsPrim] at hpr
-            | adt _ _ | tuple _ | prop _ _ _ _ => cases hv0
+            | adt _ _ | tuple _ | prop _ _ _ _ | set _ _ => cases hv0
             | code _ _ => exact ⟨_, rfl⟩
           exact hvr_clo hvk_v
         obtain ⟨j0, hj0⟩ := hr'

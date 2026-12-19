@@ -178,18 +178,21 @@ theorem same_set_of {A B : Ty} {xs ys : List Value} (hb : erase A = erase B)
 
 /-- What `Same v w` says of sets, both ways. -/
 abbrev SetShape (v w : Value) : Prop :=
-  (∀ A xs, v = .SetV A xs → ∃ B ys, w = .SetV B ys ∧ List.Forall₂ Same xs ys) ∧
-  (∀ B ys, w = .SetV B ys → ∃ A xs, v = .SetV A xs ∧ List.Forall₂ Same xs ys)
+  (∀ A xs, v = .SetV A xs → ∃ B ys, w = .SetV B ys ∧ erase A = erase B ∧
+    List.Forall₂ Same xs ys) ∧
+  (∀ B ys, w = .SetV B ys → ∃ A xs, v = .SetV A xs ∧ erase A = erase B ∧
+    List.Forall₂ Same xs ys)
 
 theorem setShape_ev {v w : Value} (h : EV v w) : SetShape v w := by
   apply eqv_elim (motive := SetShape) v w h <;> unfold SetShape
   · intro v _
-    exact ⟨fun A xs e => ⟨A, xs, e, forall₂_refl _⟩, fun B ys e => ⟨B, ys, e, forall₂_refl _⟩⟩
+    exact ⟨fun A xs e => ⟨A, xs, e, rfl, forall₂_refl _⟩,
+      fun B ys e => ⟨B, ys, e, rfl, forall₂_refl _⟩⟩
   · intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩
   · intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩
-  · intro t u xs ys _ h
-    exact ⟨fun _ _ e => by cases e; exact ⟨u, ys, rfl, evs_forall₂ h⟩,
-      fun _ _ e => by cases e; exact ⟨t, xs, rfl, evs_forall₂ h⟩⟩
+  · intro t u xs ys hb h
+    exact ⟨fun _ _ e => by cases e; exact ⟨u, ys, rfl, hb, evs_forall₂ h⟩,
+      fun _ _ e => by cases e; exact ⟨t, xs, rfl, hb, evs_forall₂ h⟩⟩
   all_goals (intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩)
 
 theorem setShape {v w : Value} (h : Same v w) : SetShape v w := by
@@ -198,22 +201,22 @@ theorem setShape {v w : Value} (h : Same v w) : SetShape v w := by
   | symm _ ih =>
     obtain ⟨h1, h2⟩ := ih
     refine ⟨fun A xs e => ?_, fun B ys e => ?_⟩
-    · obtain ⟨B, ys, e', hs⟩ := h2 A xs e
-      exact ⟨B, ys, e', forall₂_symm (fun _ _ h => .symm h) hs⟩
-    · obtain ⟨A, xs, e', hs⟩ := h1 B ys e
-      exact ⟨A, xs, e', forall₂_symm (fun _ _ h => .symm h) hs⟩
+    · obtain ⟨B, ys, e', hb, hs⟩ := h2 A xs e
+      exact ⟨B, ys, e', hb.symm, forall₂_symm (fun _ _ h => .symm h) hs⟩
+    · obtain ⟨A, xs, e', hb, hs⟩ := h1 B ys e
+      exact ⟨A, xs, e', hb.symm, forall₂_symm (fun _ _ h => .symm h) hs⟩
   | trans _ _ ih1 ih2 =>
     obtain ⟨a1, a2⟩ := ih1
     obtain ⟨b1, b2⟩ := ih2
     have tr : ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → List.Forall₂ Same ys zs →
         List.Forall₂ Same xs zs := forall₂_trans (fun _ _ _ h h' => .trans h h')
     refine ⟨fun A xs e => ?_, fun B ys e => ?_⟩
-    · obtain ⟨_, us, e1, hs1⟩ := a1 A xs e
-      obtain ⟨C, ws, e2, hs2⟩ := b1 _ us e1
-      exact ⟨C, ws, e2, tr hs1 hs2⟩
-    · obtain ⟨_, us, e1, hs1⟩ := b2 B ys e
-      obtain ⟨C, vs, e2, hs2⟩ := a2 _ us e1
-      exact ⟨C, vs, e2, tr hs2 hs1⟩
+    · obtain ⟨_, us, e1, hb1, hs1⟩ := a1 A xs e
+      obtain ⟨C, ws, e2, hb2, hs2⟩ := b1 _ us e1
+      exact ⟨C, ws, e2, hb1.trans hb2, tr hs1 hs2⟩
+    · obtain ⟨_, us, e1, hb1, hs1⟩ := b2 B ys e
+      obtain ⟨C, vs, e2, hb2, hs2⟩ := a2 _ us e1
+      exact ⟨C, vs, e2, hb2.trans hb1, tr hs2 hs1⟩
 
 /-- The keys and the values of the entries of a map, in order. -/
 def flatE : List MapEntry → List Value
@@ -400,6 +403,15 @@ theorem has_prim_of {k : LK} {v : Value} (h : Has T Cd k v)
     IsPrim v = true := by
   cases h <;> simp_all [IsPrim]
 
+/-- Lists of primitive values of one class, position by position, are equal. -/
+theorem forall₂_same_prims : ∀ {xs ys : List Value}, (∀ x ∈ xs, IsPrim x = true) →
+    List.Forall₂ Same xs ys → ys = xs
+  | [], [], _, .nil => rfl
+  | x :: xs, y :: ys, hp, .cons h hs => by
+    have hx := hp x (by simp)
+    rw [forall₂_same_prims (fun z hz => hp z (by simp [hz])) hs,
+      h.scalar (by cases x <;> simp_all [IsPrim, scalar])]
+
 theorem vr_closure {v v' : Value} (h : VR K C v v') {ps : List Param} {b : Expr} {env : Env}
     (hv : v = .ClosureV ps b env) : ∃ j B, v' = .IntV j ∧ C j = some B ∧ B v := by
   cases h with
@@ -408,6 +420,7 @@ theorem vr_closure {v v' : Value} (h : VR K C v v') {ps : List Param} {b : Expr}
   | adt _ _ => cases hv
   | tuple _ => cases hv
   | prop _ _ _ _ => cases hv
+  | set _ _ => cases hv
 
 theorem vrs_forall₂ : ∀ {vs vs' : List Value}, VRs K C vs vs' → List.Forall₂ (VR K C) vs vs'
   | [], [], .nil => .nil
@@ -486,7 +499,16 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     rw [hj] at hj2
     cases hj2
     exact (hF.classes _ _ hj _ _ hB).1 hB2
-  | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
+  | set _ =>
+    intro _ v2 v' h2 r1 r2
+    cases h2
+    cases r1 with
+    | prim hp => simp [IsPrim] at hp
+    | set he1 _ =>
+    cases r2 with
+    | prim hp => simp [IsPrim] at hp
+    | set he2 _ => exact same_set_of (he1.trans he2.symm) (forall₂_refl _)
+  | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ | mmap =>
     first
@@ -551,7 +573,15 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     obtain ⟨ps2, b2, env2, rfl⟩ := hF.closures _ _ hcd2
     obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure r1 rfl
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
-  | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
+  | @set e A xs h =>
+    intro _ v2 v' _ hs r1
+    obtain ⟨B, ys, rfl, hb, hys⟩ := (setShape hs).1 A xs rfl
+    cases r1 with
+    | prim hp => simp [IsPrim] at hp
+    | set he1 hp =>
+    obtain rfl := forall₂_same_prims hp hys
+    exact .set (hb.symm.trans he1) hp
+  | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
   | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
   | rm _ | str _ | fn _ | mmap =>
     first
@@ -835,7 +865,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
   | @set e A xs h =>
     intro hfk v2 v' h2 hs r1
     simp only [FK] at hfk
-    obtain ⟨B, ys, rfl, hys⟩ := (setShape hs).1 A xs rfl
+    obtain ⟨B, ys, rfl, -, hys⟩ := (setShape hs).1 A xs rfl
     cases h2 with
     | set h2 =>
     cases v' with

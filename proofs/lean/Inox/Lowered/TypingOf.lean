@@ -532,7 +532,7 @@ theorem vk_of_ve {K : Id → Option Id} {C : Codes} :
 /-- The lowering of a set is a set, whose elements are the lowerings of its elements, member by
 member. -/
 theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List Value}
-    {v' : Value} (h : VK K C k (.SetV b xs) v') :
+    {v' : Value} (h : VK K C k (.SetV b xs) v') (hk : ∃ e, k = .set e ∨ k = .mset e) :
     ∃ e b' xs', (k = .set e ∨ k = .mset e) ∧ v' = .SetV b' xs' ∧ Pm (VK K C e.lk) xs xs' := by
   cases k with
   | set e =>
@@ -550,9 +550,7 @@ theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List V
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
-    simp only [VK] at h
-    cases h with
-    | prim hp => simp [IsPrim] at hp
+    obtain ⟨_, he | he⟩ := hk <;> cases he
 
 theorem pwE_mono {Rk Rw Rk' Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
     (hw : ∀ a b, Rw a b → Rw' a b) : ∀ {xs xs' : List MapEntry}, PwE Rk Rw xs xs' → PwE Rk' Rw' xs xs'
@@ -662,9 +660,11 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     LTypedL O P K C env (k.comps vs.length) ts vs vs'
   | .SigmaType ps to, v, v' => ∃ vs vs', v = .TupleV vs ∧ v' = .TupleV vs' ∧
     LTypedSigma O P K C env (k.comps vs.length) ps to vs vs'
-  | .SetType u, v, v' => ∃ e b xs b' xs', (k = .set e ∨ k = .mset e) ∧ v = .SetV b xs ∧
+  | .SetType u, v, v' => (∃ e b xs b' xs', (k = .set e ∨ k = .mset e) ∧ v = .SetV b xs ∧
     v' = .SetV b' xs' ∧ erase b = erase (O.resolve (env_types env) u) ∧
-    (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (LTyped O P K C env e.lk u) xs xs'
+    (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (LTyped O P K C env e.lk u) xs xs') ∨
+    -- a set field of a datatype, at a kind of no sets: its typing as it is
+    ((¬ ∃ e, k = .set e ∨ k = .mset e) ∧ LTyped O P K C env k (.SetType u) v v')
   | .MapType u w, v, v' => ∃ a b kt vt xs d kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧
     v = .MapV kt vt xs d ∧ v' = .MapV kt' vt' xs' d' ∧
     erase kt = erase (O.resolve (env_types env) u) ∧
@@ -730,9 +730,11 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
     obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
     exact ⟨vs, vs', rfl, rfl, lTypedSigma_of hs hks⟩
   | .SetType u, v, v', ⟨h, hk⟩ => by
-    obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW).mp h
-    obtain ⟨e, b', xs', hke, rfl, hm⟩ := vk_set hk
-    exact ⟨e, b, xs, b', xs', hke, rfl, rfl, he, hd, pm_typed hxs hm⟩
+    by_cases hks : ∃ e, k = .set e ∨ k = .mset e
+    · obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW).mp h
+      obtain ⟨e, b', xs', hke, rfl, hm⟩ := vk_set hk hks
+      exact .inl ⟨e, b, xs, b', xs', hke, rfl, rfl, he, hd, pm_typed hxs hm⟩
+    · exact .inr ⟨hks, h, hk⟩
   | .MapType u w, v, v', ⟨h, hk⟩ => by
     obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
     obtain ⟨a, b, kt', vt', xs', d', hka, rfl, ⟨ys, hp, hes⟩, hdk⟩ := vk_map hk
@@ -841,8 +843,10 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
     obtain ⟨vs, _, rfl, rfl, hs⟩ := h
     exact ⟨(has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_lTypedSigma hs⟩, hk⟩
   | .SetType u, v, v', hk, h => by
-    obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
-    exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
+    rcases h with h | ⟨-, h⟩
+    · obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
+      exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
+    · exact h
   | .MapType u w, v, v', hk, h => by
     obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
     exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
@@ -952,7 +956,7 @@ theorem typingOf_mset {P : Program} {K : Id → Option Id} {C : Codes} {env : En
     (hd : ∃ fuel, distinct_values O P fuel xs = .Ok true) :
     TypingOf O P K C env (.mset e) (.SetType u) (.SetV b' xs') := by
   refine ⟨.SetV (O.resolve (env_types env) u) xs, typed_fold hO hTW (by simpa [VK, MS] using hve) ?_⟩
-  exact ⟨e, _, xs, b', xs', .inr rfl, rfl, rfl, rfl, hd, hm⟩
+  exact .inl ⟨e, _, xs, b', xs', .inr rfl, rfl, rfl, rfl, hd, hm⟩
 
 end LFold
 

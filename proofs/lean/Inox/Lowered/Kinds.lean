@@ -1244,6 +1244,10 @@ inductive VR (K : Id → Option Id) (C : Codes) : Value → Value → Prop where
       VR K C (.ClosureV ps body env) (.IntV j)
   /-- Propositions, which only their truth reads. -/
   | prop (p p' : Expr) (env env' : Env) : VR K C (.PropV p env) (.PropV p' env')
+  /-- Sets of primitive values, which are lowered to themselves, of stored types of one erasure.
+  -/
+  | set {A A' : Ty} {xs : List Value} (he : erase A = erase A')
+      (hp : ∀ x ∈ xs, IsPrim x = true) : VR K C (.SetV A xs) (.SetV A' xs)
 inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value → Prop where
   | nil : VRs K C [] []
   | cons {v v' : Value} {vs vs' : List Value} (h : VR K C v v') (hs : VRs K C vs vs') :
@@ -1319,6 +1323,7 @@ theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : Is
   | tuple _ => simp [IsPrim] at hp
   | prop _ _ _ _ => simp [IsPrim] at hp
   | code _ _ => simp [IsPrim] at hp
+  | set _ _ => simp [IsPrim] at hp
 
 theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {v v' : Value}
     (h : VR K C v v') : ∀ {k : LK}, Has T Cd k v → k = .int ∨ k = .prim → v' = v
@@ -1495,6 +1500,7 @@ theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
   | _, _, .tuple hs => .tuple (vrs_mono hle hs)
   | _, _, .code h hb => .code (hle _ _ h) hb
   | _, _, .prop p p' env env' => .prop p p' env env'
+  | _, _, .set he hp => .set he hp
 theorem vrs_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
   | _, _, .nil => .nil
