@@ -8547,10 +8547,11 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.Ok b =>
           (match (O.value_eq P fuel a b) with
           | Result.Ok same =>
-            (if _h : same = true then
-              (O.same_entries P fuel rest xs d ys e)
-            else
-              (Result.Ok false))
+            (match (O.same_entries P fuel rest xs d ys e) with
+            | Result.Ok others =>
+              (Result.Ok (same && others))
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel)
         | Result.Stuck => Result.Stuck

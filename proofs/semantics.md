@@ -2025,7 +2025,10 @@ smaller one, and the difference subtracts them.
 A map gives each key its value, or the default value. Building a map keeps
 the last value given for a key, and evaluates the pairs before the default.
 `MapMerge` takes the keys of the set `mask` from the first map, and the
-others, and the default, from the second.
+others, and the default, from the second. Two maps are equal when their
+defaults are, and they give each key of either the same value. That
+comparison checks every key, and gets stuck if any check does, so the
+order in which a map lists its entries doesn't change the result.
 
 ```inox-sem
 (define (map-get (P Program) (fuel Int) (xs (List MapEntry)) (k Value) (d Value)) (Result Value)
@@ -2055,8 +2058,9 @@ others, and the default, from the second.
     ((Cons (MapEntry k _) rest)
       (let! ((a (map-get P fuel xs k d))
              (b (map-get P fuel ys k e))
-             (same (value-eq P fuel a b)))
-        (if same (same-entries P fuel rest xs d ys e) (Ok false))))))
+             (same (value-eq P fuel a b))
+             (others (same-entries P fuel rest xs d ys e)))
+        (Ok (and same others))))))
 
 (define (map-without (P Program) (fuel Int) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))
   (match xs

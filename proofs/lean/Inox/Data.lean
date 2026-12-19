@@ -2066,14 +2066,11 @@ theorem same_entries_of {D : List Data} (hO : O.Sound) (P : Program) (xs ys : Li
     dsimp only
     have ih := same_entries_of hO P xs ys d e ks (fun k hk' => hk k (.tail _ hk'))
       fun k hk' => hv k (.tail _ hk')
-    by_cases hab : trV D (getE D d a xs) = trV D (getE D e a ys)
-    · rw [dite_eq_left_of_eq_true (by simp [hab]), ih]
-      congr 1
-      apply decide_eq_decide.mpr
-      rw [List.forall_mem_cons]
-      exact ⟨fun h => ⟨hab, h⟩, fun h => h.2⟩
-    · rw [dite_eq_right_of_eq_false (by simp [entKey, hab])]
-      simp [entKey, hab]
+    rw [ih]
+    dsimp only
+    congr 1
+    simp only [List.forall_mem_cons, entKey]
+    exact (Bool.decide_and _ _).symm
 
 /-- The default of the map of a value of a type of maps is canonical, for its sort of keys. -/
 theorem default_canonical {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {A B : Ty}

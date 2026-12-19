@@ -3082,11 +3082,11 @@ object Semantics {
         case Cons(MapEntry(k, _), rest) => map_get(v_P, fuel, xs, k, d) match {
             case Ok(a) => map_get(v_P, fuel, ys, k, e) match {
               case Ok(b) => value_eq(v_P, fuel, a, b) match {
-                case Ok(same) => (if (same) {
-                  same_entries(v_P, fuel, rest, xs, d, ys, e)
-                } else {
-                  Ok(false)
-                })
+                case Ok(same) => same_entries(v_P, fuel, rest, xs, d, ys, e) match {
+                  case Ok(others) => Ok((same && others))
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
                 case Stuck() => Stuck()
                 case OutOfFuel() => OutOfFuel()
               }

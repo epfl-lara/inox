@@ -23,8 +23,18 @@ variable {O : Oracle} {P : Program}
 theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
     (h : TRk O P j T a b) : b = a ∧ IBV T a := by
   rw [trk_def] at h
-  cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT <;> cases h <;>
-    exact ⟨rfl, ibv_of_baseV (by rfl) ‹_›⟩
+  cases h with
+  | base hb => exact ⟨rfl, ibv_of_baseV hT hb⟩
+  | perm _ ha hb hc =>
+    have ha' : baseV T a = true := by
+      cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT <;> simpa only [valTy] using ha
+    have hxy : a = b := by
+      cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT <;>
+        (cases a <;> simp [valTy, baseV] at ha) <;> (cases b <;> simp [valTy, baseV] at hb) <;>
+        simp_all [canonP]
+    subst hxy
+    exact ⟨rfl, ibv_of_baseV hT ha'⟩
+  | _ => cases T <;> simp_all [intOrBool]
 
 /-- Closures related at a type of parameters of integers and Booleans and of results of
 integers or Booleans: the second has eventually the value of the first on each such argument. -/
@@ -64,6 +74,7 @@ theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR O P (.Functio
   | base h => cases a <;> simp [baseV] at h
   | fo _ _ _ _ _ hf _ => exact hf
   | clo => exact ⟨_, _, _, rfl⟩
+  | perm hT => simp [foTy] at hT
 
 /-- A closure and a value of its class at a type of functions of integers and Booleans to integers
 or Booleans have eventually the same values at such arguments (`IbAgree`). -/

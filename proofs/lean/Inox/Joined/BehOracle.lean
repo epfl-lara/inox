@@ -140,10 +140,8 @@ theorem er2_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
       · exact qe
       · exact (qy _ _ hm).2
     refine er2_eq_bnd (H a b qa' qb' _ _ haa hbb) fun s => ?_
-    by_cases hs : s = true
-    · simp only [hs, dite_true]
-      exact er2_same_entries hx hd hy he qx qd qy qe tk (fun a j ha => qk a j (by simp [ha]))
-    · simp only [hs]; exact er2_rfl _
+    refine er2_eq_bnd (er2_same_entries hx hd hy he qx qd qy qe tk (fun a j ha => qk a j (by simp [ha])))
+      fun t => er2_rfl _
 
 end
 

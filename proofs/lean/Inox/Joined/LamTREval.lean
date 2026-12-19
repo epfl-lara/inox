@@ -31,7 +31,12 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo => rcases hT with h | h | h <;> cases h
-  | set _ | bag _ | map _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
+  | set _ | bag _ | map _ _ | mapS _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
+  | perm _ ha hb hc =>
+    refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
+      (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
+      (cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb) <;>
+      simp_all [canonP, baseV]
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g) : ER Eq r g := by
@@ -737,11 +742,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         · rename_i w hw
           refine absorbV (IH a _ (by omega) hT w hw) ?_
           intro w' hww
-          cases hww with
-          | base h => simp [baseV] at h
-          | adt hF hxy _ =>
-            rename_i c0 t0 xs ys Fs
-            cases P with
+          obtain ⟨c0, t0, xs, ys, Fs, rfl, rfl, hF, hxy, -⟩ := tr_adt_cases hww
+          · cases P with
             | Program fs cs ss is eqs x =>
               simp only [ctorTys, pCs, pSs] at hF
               dsimp only at hv
@@ -1695,10 +1697,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           · rename_i w hw
             refine absorbV (IH t _ (by omega) hT w hw) ?_
             intro w' hww
-            cases hww with
-            | base h => simp [baseV, erase] at h
-            | tuple hxy =>
-              obtain ⟨u, hu, huv⟩ := trl_nth hxy hi (by rw [erase_all_getElem?, hok]; rfl) hv
+            obtain ⟨xs, ys, rfl, rfl, hxy⟩ := tr_tuple_cases hww
+            · obtain ⟨u, hu, huv⟩ := trl_nth hxy hi (by rw [erase_all_getElem?, hok]; rfl) hv
               exact closeV 0 u (fun m _ h1 => by dsimp only at *; rw [eval, h1]; exact hu) huv
           all_goals cases hv
         · cases hok
@@ -1712,10 +1712,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         · rename_i w hw
           refine absorbV (IH a _ (by omega) hT w hw) ?_
           intro w' hww
-          cases hww with
-          | base h => simp [baseV] at h
-          | adt hF hxy =>
-            simp only at hv
+          obtain ⟨c0, t0, xs, ys, Fs, rfl, rfl, hF, hxy, -⟩ := tr_adt_cases hww
+          · simp only at hv
             cases hv
             exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.base rfl)
         all_goals cases hv
@@ -1931,12 +1929,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_set_insert hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems huu) hww
+                refine absorbV (er_set_insert hO huu hww
                   zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                  (tr_set_with huu hzz)
+                  hzz
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -1961,8 +1959,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i inn hin
                 cases hv
-                refine absorbV (rr_set_contains' hO (tr_hv hO _) (tr_hc hO _)
-                  (tr_set_elems huu) hww inn hin) ?_
+                refine absorbV (er_set_contains hO huu hww inn hin) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -1991,8 +1988,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i sub hsub
                 cases hv
-                refine absorbV (rr_subset' hO (tr_hv hO _) (tr_hc hO _)
-                  (tr_set_elems huu) (tr_set_elems hww) sub hsub) ?_
+                refine absorbV (er_subset hO huu hww sub hsub) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2021,11 +2017,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_set_filter hO (tr_hv hO _) (tr_hc hO _) true (tr_set_elems hww) (tr_set_elems huu) zs hzs) ?_
+                refine absorbV (er_set_filter hO true huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                  (tr_set_with huu hzz)
+                  hzz
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -2050,11 +2046,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_set_filter hO (tr_hv hO _) (tr_hc hO _) false (tr_set_elems hww) (tr_set_elems huu) zs hzs) ?_
+                refine absorbV (er_set_filter hO false huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                  (tr_set_with huu hzz)
+                  hzz
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -2079,11 +2075,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_set_insert_all hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems huu) (tr_set_elems hww) zs hzs) ?_
+                refine absorbV (er_set_insert_all hO huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                  (tr_set_with huu hzz)
+                  hzz
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -2316,9 +2312,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro k' hkk
               split at hv
               · rename_i kt vt xs d
-                obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv huu
-                cases h0
-                refine absorbV (rr_map_get' hO (tr_hv hO _) (tr_hc hO _) hys hkk hd v hv) ?_
+                obtain ⟨ys, d', rfl, hget⟩ := er_map_get hO (n := n) huu hkk
+                refine absorbV (hget v hv) ?_
                 intro w hw
                 exact closeV 0 w (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; exact h3) hw
@@ -2351,16 +2346,15 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 intro w' hww
                 split at hv
                 · rename_i kt vt xs d
-                  obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv huu
-                  cases h0
+                  obtain ⟨ys, d', rfl, hput⟩ := er_map_put hO (n := n) huu hkk hww
                   split at hv
                   · rename_i zs hzs
                     cases hv
-                    refine absorbV (rr_map_put hO (tr_hv hO _) (tr_hc hO _) hys hkk hww zs hzs) ?_
+                    refine absorbV (hput zs hzs) ?_
                     intro zs' hzz
                     exact closeV 0 _ (fun m _ h4 h3 h2 h1 => by
                       dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
-                      dsimp only; rw [h4]) (.map (rm_trm hzz) hd)
+                      dsimp only; rw [h4]) hzz
                   all_goals cases hv
                 all_goals cases hv
               all_goals cases hv
@@ -2394,20 +2388,44 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 intro m2' hmm2
                 split at hv
                 · rename_i kt1 vt1 xs d1
-                  obtain ⟨_, _, _, xs', _, d1', h0, rfl, hxs, hd1⟩ := tr_map_inv hmm1
+                  by_cases hfo : foI P (.MapType (erase K2) (erase V2))
+                  · split at hv
+                    · rename_i kt2 vt2 ys d2
+                      obtain ⟨xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
+                        merge_fo hO (n := n) hfo huu hmm1 hmm2
+                      rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
+                      exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                        dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
+                        dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
+                    all_goals cases hv
+                  by_cases hfs : foI P (.SetType (erase K2))
+                  · have hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := by
+                      simpa only [foI, foTy] using hfs
+                    split at hv
+                    · rename_i kt2 vt2 ys d2
+                      obtain ⟨xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
+                        merge_cls hO (n := n) hK hfo huu hmm1 hmm2
+                      rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
+                      exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                        dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
+                        dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
+                    all_goals cases hv
+                  have hfm : ¬ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := fun h =>
+                    hfs (by simpa only [foI, foTy] using h)
+                  obtain ⟨_, _, _, xs', _, d1', h0, rfl, hxs, hd1⟩ := tr_map_inv hfm hmm1
                   cases h0
                   split at hv
                   · rename_i kt2 vt2 ys d2
-                    obtain ⟨_, _, _, ys', _, d2', h0, rfl, hys, hd2⟩ := tr_map_inv hmm2
+                    obtain ⟨_, _, _, ys', _, d2', h0, rfl, hys, hd2⟩ := tr_map_inv hfm hmm2
                     cases h0
                     split at hv
                     · rename_i rest hrest
-                      refine absorbV (rr_map_without hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems huu) hys rest hrest) ?_
+                      refine absorbV (rr_map_without hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfs huu) hys rest hrest) ?_
                       intro rest' hrr
                       split at hv
                       · rename_i zs hzs
                         cases hv
-                        refine absorbV (rr_map_take hO (tr_hv hO _) (tr_hc hO _) hxs hd1 hrr (tr_set_elems huu)
+                        refine absorbV (rr_map_take hO (tr_hv hO _) (tr_hc hO _) hxs hd1 hrr (tr_set_elems hfs huu)
                           zs hzs) ?_
                         intro zs' hzz
                         exact closeV 0 _ (fun m _ h5 h4 h3 h2 h1 => by
