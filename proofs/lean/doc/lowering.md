@@ -280,8 +280,8 @@ input's, `lowerConj` leaves out those that the conjunct doesn't read and whose t
 (`unread`), as the simplifier's step `drop-variables` does (`DropPart.dropNames`, whose
 `dropNames_sound` gives the quantifier without them where the one with them holds). Where it keeps
 none, Inox states the guarded conjunct without a quantifier, and the query has its lowering as a
-Boolean: `lowerConj` lowers a conjunct of Boolean shape (`Simplified.boolShaped`) with `lower`, and
-`LowSound` gives its value, `true`, from the instance of the quantifier without parameters
+Boolean: `lowerConj` lowers a conjunct of Boolean shape (`Simplified.boolShaped`), or one that the
+link's `bl` accepts as a call of a Boolean function, with `lower`, and `LowSound` gives its value, `true`, from the instance of the quantifier without parameters
 (`forall_nil_true`).
 
 A call of a function whose body is such a quantifier is split the same way (`splitCall`, which

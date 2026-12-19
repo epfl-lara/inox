@@ -5755,7 +5755,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        exact Inox.Lowered.lowerC_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS hLow hTW)
+        exact Inox.Lowered.lowerC_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS hLow hTW hbl)
           (Inox.Lowered.splitCall_sound hO hTW hCS)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
@@ -5771,7 +5771,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         cases Inox.Lowered.exprEq_eq _ _ _ hlowEx
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS hLow hTW)
+        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS hDS hRS hLow hTW hbl)
           (Inox.Lowered.splitCall_sound hO hTW hCS)
           hbl hFS (by rw [lowerInputs_head]; exact propInHeadCheck_sound hph) hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by

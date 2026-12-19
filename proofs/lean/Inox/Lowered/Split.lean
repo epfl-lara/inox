@@ -78,9 +78,11 @@ quantifier over as many parameters as `ps`, the conjunct is lowered as a quantif
 otherwise as one over `ps` without those it doesn't read, which `DropPart.dropNames` leaves out
 where they are of simple types that have values. Where it keeps none, Inox states the conjunct
 without a quantifier, and `q` is its lowering as a Boolean, for a conjunct of Boolean shape
-(`Simplified.boolShaped`). -/
+(`Simplified.boolShaped`) or a Boolean that `bl` accepts, as a call of a function whose body is a
+Boolean. -/
 def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (bl : Expr → Bool) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (g q : Expr) : Option Expr :=
   match q with
   | .PropAssume (.Forall qs _) _ => do
@@ -90,7 +92,7 @@ def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id 
     pure (.PropAssume r (.BooleanLiteral true))
   | _ =>
     match Inox.Steps.DropPart.dropNames g (param_ids ps) ps with
-    | some [] => if Inox.Simplified.boolShaped 1000 g then atK (lower S lc n Γ g) .any else none
+    | some [] => if Inox.Simplified.boolShaped 1000 g || bl g then atK (lower S lc n Γ g) .any else none
     | _ => none
 
 /-- The quantifiers `rf` lowers, and those that the query splits at their conjuncts: where `b` is a
@@ -98,13 +100,13 @@ conjunction and the expression of the query for `∀ ps. b` (`hint`) a conjuncti
 expressions, one for each conjunct of `b`, the conjunction of the guarded conjuncts (`splitConjs`),
 each lowered as `lowerConj` lowers it. -/
 def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
-    (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   match hint (.Forall ps b), b with
   | some (.And qs), .And _ =>
     if 2 ≤ qs.length then
-      (splitConjs (lowerConj S lc M rf n Γ ps) mt [] none (topAnds 100 b) qs).map .And
+      (splitConjs (lowerConj S lc M rf bl n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs
 

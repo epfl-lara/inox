@@ -208,7 +208,9 @@ theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : 
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
-    {ps : List Param} {g q r : Expr} (h : lowerConj S lc M rf n Γ ps g q = some r) {fuel : Int}
+    {bl : Expr → Bool} (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
+      feval noGraph O Ps fuel env e = .Ok (.BoolV true))
+    {ps : List Param} {g q r : Expr} (h : lowerConj S lc M rf bl n Γ ps g q = some r) {fuel : Int}
     (hg : ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
   unfold lowerConj at h
@@ -233,8 +235,10 @@ theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : 
       · next hs =>
         obtain ⟨m, hm⟩ := Inox.Steps.DropPart.dropNames_sound hO hTW _ ps [] hd fuel env true hg
         obtain ⟨m', hm'⟩ := forall_nil_true hO hm
-        exact hL _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) m' true
-          ((Inox.Steps.Quant.truth_bool hs).mp hm')
+        refine hL _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) m' true ?_
+        rcases Bool.or_eq_true_iff.mp hs with hs | hs
+        · exact (Inox.Steps.Quant.truth_bool hs).mp hm'
+        · exact hbl g hs m' hm'
       · cases h
     · cases h
 
@@ -244,8 +248,10 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
-    {PW : Program} (hTW : O.TypingWF PW) :
-    RefTruthSound (splitRf S lc M rf n hint mt) Γ O Ps env G P env' := by
+    {PW : Program} (hTW : O.TypingWF PW) {bl : Expr → Bool}
+    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
+      feval noGraph O Ps fuel env e = .Ok (.BoolV true)) :
+    RefTruthSound (splitRf S lc M rf bl n hint mt) Γ O Ps env G P env' := by
   intro ps b xs q h fuel hb
   unfold splitRf at h
   split at h
@@ -257,7 +263,7 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
       obtain ⟨m, hm⟩ := from_some_fuel (Q := fun f r => feval G O P f env' r = .Ok (.BoolV true))
         (rs := rs) fun r hr => by
           obtain ⟨bs', c, q0, hbs', hc, hlow⟩ := hall r hr
-          exact lowerConj_true hO hTW hCS hDS hRS hL hlow
+          exact lowerConj_true hO hTW hCS hDS hRS hL hbl hlow
             (forall_guarded_true (fuel' := fuel) hO hbs' hc hb)
       exact ⟨m, fun f hf => Inox.FMono.ftruth_of_bool (by rw [fevalA]; exact feval_and_true (hm f hf))⟩
     · exact hRS _ _ _ _ h fuel hb

@@ -3937,7 +3937,7 @@ those over chains of refinements (`lowerForallR`), and those that the query `q'`
 conjuncts (`splitRf`), whose guards are those that `q'` has. -/
 def lowerRf (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) :
     (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr :=
-  splitRf (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000) 1000
+  splitRf (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000) (boolExpr R.funs) 1000
     (Link.operand (R.final.headD (.BooleanLiteral true)) q')
     (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
 
