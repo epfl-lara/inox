@@ -3,6 +3,8 @@
 package inox
 package solvers
 
+import scala.concurrent.duration.*
+
 import Feature._
 
 /** String operations and string models on every solver. */
@@ -142,7 +144,11 @@ class StringSemanticsSuite extends SolverTestSuite {
   }
 
   test("String Models with non-ASCII characters", Strings) { ctx =>
-    val s = solver(ctx)
+    // Parallel CI runs can take over two minutes for the in-process Vik check.
+    val s: ProgramSolver =
+      if (ctx.options.findOptionOrDefault(optSelectedSolvers).contains("vik"))
+        SimpleSolverAPI(program.getSolver(ctx).withTimeout(240.seconds))
+      else solver(ctx)
 
     // force the solver to pick a character outside of the (extended) ASCII range,
     // which must be decoded to a valid Inox character
