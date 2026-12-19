@@ -750,39 +750,477 @@ theorem str_has_type_iff {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {
   rw [hO.has_type _ _ _ _ (by wf_leaf)]
   cases u <;> simp [Oracle.rhsWith, prim_has_type, HasV, valid_chars_iff]
 
-/-- A value of Logos of the sort of a type of `simpleTy`, in datatypes whose fields are of such
-types, is that of a value of Inox of the type. -/
-theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D) (hsd : simpleDataN ns D = true) :
-    ∀ (k : Nat) (w : SmtValue) (T : Ty), sizeOf w < k → simpleTyN ns T = true → FragTy D T →
-      __smtx_typeof_value w = trT D T → ∃ u, trV D u = w ∧ HasV D u T
-  | 0, _, _, h, _, _, _ => by omega
-  | k + 1, w, T, hk, hs, hT, h => by
-    cases T <;> simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      try (first | (obtain ⟨rfl, hs⟩ := hs) | cases hs)
+/-! ## Distinct values -/
+
+/-- A list of values that the equality of the semantics compares by `κ` is of distinct values
+when their values of `κ` are. -/
+theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {β : Type} [DecidableEq β]
+    {κ : Value → β} :
+    ∀ {xs : List Value}, (∀ a ∈ xs, has_closure a = false) →
+      (∀ a ∈ xs, ∀ b ∈ xs, O.value_eq P fuel a b = .Ok (decide (κ a = κ b))) →
+      distinct_values O P fuel xs = .Ok (decide ((xs.map κ).Nodup))
+  | [], _, _ => by simp [distinct_values]
+  | x :: xs, hnc, h => by
+    have hc : ∀ (ys : List Value), (∀ y ∈ ys, y ∈ xs) →
+        O.set_contains P fuel ys x = .Ok (decide (∃ y ∈ ys, κ y = κ x)) := by
+      intro ys hys
+      induction ys with
+      | nil => rw [hO.set_contains]; simp
+      | cons y ys ih =>
+        rw [hO.set_contains]
+        simp only [h y (.tail _ (hys y (.head _))) x (.head _)]
+        by_cases hy : κ y = κ x
+        · have : ∃ z ∈ y :: ys, κ z = κ x := ⟨y, by simp, hy⟩
+          simp [hy, this]
+        · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
+          rw [ih (fun z hz => hys z (.tail _ hz))]
+          simp [hy]
+    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false, hc xs (fun _ h => h),
+      distinct_of_eq hO (fun a ha => hnc a (.tail _ ha))
+        (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
+      List.nodup_cons, List.mem_map]
+    by_cases hx : ∃ y ∈ xs, κ y = κ x
+    · simp [hx]
+    · simp [hx]
+
+open Classical in
+/-- A list without duplicates of the members of a list. -/
+theorem exists_nodup {α : Type} (l : List α) : ∃ l' : List α, l'.Nodup ∧ ∀ a, a ∈ l' ↔ a ∈ l := by
+  induction l with
+  | nil => exact ⟨[], .nil, by simp⟩
+  | cons a l ih =>
+    obtain ⟨l', h1, h2⟩ := ih
+    by_cases ha : a ∈ l'
+    · refine ⟨l', h1, fun b => ?_⟩
+      rw [h2, List.mem_cons]
+      constructor
+      · exact Or.inr
+      · rintro (rfl | h)
+        · exact (h2 _).mp ha
+        · exact h
+    · exact ⟨a :: l', List.nodup_cons.mpr ⟨ha, h1⟩, fun b => by simp [h2]⟩
+
+mutual
+/-- The SMT values of the elements of a set are distinct, and so are those of the keys of a map;
+and so, to any depth, are those of the elements, keys and values of these and of the fields of
+datatypes and tuples. -/
+def NodupV (D : List Data) : Value → Prop
+  | .SetV _ xs => (xs.map (trV D)).Nodup ∧ NodupVs D xs
+  | .MapV _ _ es d => ((map_keys es).map (trV D)).Nodup ∧ NodupV D d ∧ NodupEs D es
+  | .ADTV _ _ vs => NodupVs D vs
+  | .TupleV vs => NodupVs D vs
+  | _ => True
+/-- `NodupV` of each value. -/
+def NodupVs (D : List Data) : List Value → Prop
+  | [] => True
+  | x :: xs => NodupV D x ∧ NodupVs D xs
+/-- `NodupV` of the key and of the value of each entry. -/
+def NodupEs (D : List Data) : List MapEntry → Prop
+  | [] => True
+  | .MapEntry k v :: es => NodupV D k ∧ NodupV D v ∧ NodupEs D es
+end
+
+theorem nodupVs_iff {D : List Data} : ∀ {xs : List Value}, NodupVs D xs ↔ ∀ x ∈ xs, NodupV D x
+  | [] => by simp [NodupVs]
+  | x :: xs => by simp [NodupVs, nodupVs_iff]
+
+theorem nodupEs_iff {D : List Data} : ∀ {es : List MapEntry},
+    NodupEs D es ↔ ∀ e ∈ es, NodupV D (entKey e) ∧ NodupV D (entVal e)
+  | [] => by simp [NodupEs]
+  | .MapEntry k v :: es => by
+    rw [NodupEs, nodupEs_iff (es := es), List.forall_mem_cons]
+    simp only [entKey, entVal, and_assoc]
+
+theorem map_keys_eq : ∀ es : List MapEntry, map_keys es = es.map entKey
+  | [] => by simp [map_keys]
+  | .MapEntry k v :: es => by simp [map_keys, map_keys_eq es, entKey]
+
+theorem lookupE_filter (d x y : SmtValue) (hxy : x ≠ y) : ∀ ws : List (SmtValue × SmtValue),
+    lookupE d x (ws.filter fun q => decide (q.1 ≠ y)) = lookupE d x ws
+  | [] => rfl
+  | q :: ws => by
+    by_cases hq : q.1 = y
+    · have hyx : ¬ y = x := fun h => hxy h.symm
+      simp only [List.filter_cons, hq, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+        ite_false, lookupE, hyx]
+      have := lookupE_filter d x y hxy ws
+      simp only [ne_eq] at this
+      exact this
+    · simp only [List.filter_cons, hq, ne_eq, not_false_eq_true, decide_true, ite_true, lookupE]
+      have := lookupE_filter d x y hxy ws
+      simp only [ne_eq] at this
+      rw [this]
+
+/-- The entries of a list, without those of keys an earlier entry has: their keys are distinct,
+and each key has the same value in them. -/
+theorem exists_dedupE : ∀ ps : List (SmtValue × SmtValue), ∃ ws : List (SmtValue × SmtValue),
+    (ws.map Prod.fst).Nodup ∧ (∀ p ∈ ws, p ∈ ps) ∧ ∀ d x, lookupE d x ws = lookupE d x ps
+  | [] => ⟨[], .nil, fun _ h => h, fun _ _ => rfl⟩
+  | p :: ps => by
+    obtain ⟨ws, hn, hm, hl⟩ := exists_dedupE ps
+    refine ⟨p :: ws.filter fun q => decide (q.1 ≠ p.1), ?_, ?_, ?_⟩
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun h => ?_, (List.filter_sublist.map _).nodup hn⟩
+      obtain ⟨q, hq, hqp⟩ := List.mem_map.mp h
+      simp only [List.mem_filter, ne_eq, decide_eq_true_eq] at hq
+      exact hq.2 hqp
+    · intro q hq
+      rcases List.mem_cons.mp hq with rfl | hq
+      · exact .head _
+      · exact .tail _ (hm q (List.mem_filter.mp hq).1)
+    · intro d x
+      simp only [lookupE]
+      by_cases hpx : p.1 = x
+      · simp [hpx]
+      · simp only [hpx, ite_false]
+        rw [lookupE_filter d x p.1 (Ne.symm hpx), hl]
+
+/-- A list of values whose members are those of the values that a predicate gives, with the same
+images. -/
+theorem exists_allP {α β : Type} {f : α → β} {Q : α → Prop} : ∀ {ws : List β},
+    (∀ w ∈ ws, ∃ v, Q v ∧ w = f v) → ∃ xs : List α, (∀ x ∈ xs, Q x) ∧ ws = xs.map f
+  | [], _ => ⟨[], (fun _ h => nomatch h), rfl⟩
+  | w :: ws, h => by
+    obtain ⟨v, hv, rfl⟩ := h w (.head _)
+    obtain ⟨xs, hxs, rfl⟩ := exists_allP fun x hx => h x (.tail _ hx)
+    exact ⟨v :: xs, fun x hx => by
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hv
+      · exact hxs x hx, rfl⟩
+
+/-! ## Well-foundedness -/
+
+section WF
+variable {O : Oracle} {P : Program} {env : Env}
+
+theorem wf_all_have_type {t : Ty} (h : ∀ v, O.WF (.has_type P env v t)) :
+    ∀ xs, O.WF (.all_have_type P env xs t)
+  | [] => by wf_leaf
+  | v :: xs => by wf_of [h v, wf_all_have_type h xs]
+
+theorem wf_has_type_set {A : Ty} (h : ∀ xs, O.WF (.all_have_type P env xs A)) (v : Value) :
+    O.WF (.has_type P env v (.SetType A)) := by
+  cases v
+  case SetV B xs => wf_of [h xs]
+  all_goals wf_leaf
+
+theorem wf_set_all (hO : O.Sound) {A B : Ty} {xs : List Value}
+    (hw : O.WF (.has_type P env (.SetV B xs) (.SetType A)))
+    (h : O.has_type P env (.SetV B xs) (.SetType A) = true) :
+    O.WF (.all_have_type P env xs A) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2.1, h'.2.2, h])
+
+theorem wf_all_cons (hO : O.Sound) {t : Ty} {v : Value} {xs : List Value}
+    (hw : O.WF (.all_have_type P env (v :: xs) t)) (h : O.all_have_type P env (v :: xs) t = true) :
+    O.WF (.has_type P env v t) ∧ O.WF (.all_have_type P env xs t) := by
+  have h' := h
+  rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])⟩
+
+/-- The elements of a list that the program gives a type, where that is well-founded, have it,
+well-foundedly. -/
+theorem all_have_type_mem_w (hO : O.Sound) {t : Ty} :
+    ∀ {xs : List Value}, O.WF (.all_have_type P env xs t) → O.all_have_type P env xs t = true →
+      ∀ x ∈ xs, O.WF (.has_type P env x t) ∧ O.has_type P env x t = true
+  | [], _, _, _, hx => nomatch hx
+  | v :: xs, hw, h, x, hx => by
+    obtain ⟨hw1, hw2⟩ := wf_all_cons hO hw h
+    have h' := h
+    rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨hw1, h'.1⟩
+    · exact all_have_type_mem_w hO hw2 h'.2 x hx
+
+theorem wf_map_has_type {t u : Ty} (ht : ∀ v, O.WF (.has_type P env v t))
+    (hu : ∀ v, O.WF (.has_type P env v u)) : ∀ xs, O.WF (.map_has_type P env xs t u)
+  | [] => by wf_leaf
+  | .MapEntry k v :: xs => by wf_of [ht k, hu v, wf_map_has_type ht hu xs]
+
+theorem wf_has_type_map {A B : Ty} (hd : ∀ v, O.WF (.has_type P env v B))
+    (h : ∀ xs, O.WF (.map_has_type P env xs A B)) (v : Value) :
+    O.WF (.has_type P env v (.MapType A B)) := by
+  cases v
+  case MapV A' B' xs d => wf_of [hd d, h xs]
+  all_goals wf_leaf
+
+theorem wf_map_parts (hO : O.Sound) {A B A' B' : Ty} {xs : List MapEntry} {d : Value}
+    (hw : O.WF (.has_type P env (.MapV A' B' xs d) (.MapType A B)))
+    (h : O.has_type P env (.MapV A' B' xs d) (.MapType A B) = true) :
+    O.WF (.has_type P env d B) ∧ O.WF (.map_has_type P env xs A B) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  obtain ⟨⟨h1, h2⟩, h3, h4, h5⟩ := h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h4, h5, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h4, h5, h])⟩
+
+theorem wf_map_cons (hO : O.Sound) {t u : Ty} {k v : Value} {xs : List MapEntry}
+    (hw : O.WF (.map_has_type P env (.MapEntry k v :: xs) t u))
+    (h : O.map_has_type P env (.MapEntry k v :: xs) t u = true) :
+    O.WF (.has_type P env k t) ∧ O.WF (.has_type P env v u) ∧
+      O.WF (.map_has_type P env xs t u) := by
+  have h' := h
+  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h])⟩
+
+/-- The keys and the values of the entries that the program gives types, where that is
+well-founded, have them, well-foundedly. -/
+theorem map_has_type_mem_w (hO : O.Sound) {t u : Ty} :
+    ∀ {xs : List MapEntry}, O.WF (.map_has_type P env xs t u) → O.map_has_type P env xs t u = true →
+      ∀ e ∈ xs, (O.WF (.has_type P env (entKey e) t) ∧ O.has_type P env (entKey e) t = true) ∧
+        (O.WF (.has_type P env (entVal e) u) ∧ O.has_type P env (entVal e) u = true)
+  | [], _, _, _, he => nomatch he
+  | .MapEntry k v :: xs, hw, h, e, he => by
+    obtain ⟨hw1, hw2, hw3⟩ := wf_map_cons hO hw h
+    have h' := h
+    rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+    rcases List.mem_cons.mp he with rfl | he
+    · exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
+    · exact map_has_type_mem_w hO hw3 h'.2 e he
+
+theorem map_has_type_iff (hO : O.Sound) {t u : Ty} (ht : ∀ v, O.WF (.has_type P env v t))
+    (hu : ∀ v, O.WF (.has_type P env v u)) : ∀ xs, O.map_has_type P env xs t u = true ↔
+      ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true
+  | [] => by rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type ht hu [])]; simp
+  | .MapEntry k v :: xs => by
+    rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type ht hu _), Bool.and_eq_true, Bool.and_eq_true,
+      map_has_type_iff hO ht hu xs]
+    simp [entKey, entVal]
+
+theorem all_have_type_iff (hO : O.Sound) {t : Ty} (hw : ∀ v, O.WF (.has_type P env v t)) :
+    ∀ xs, O.all_have_type P env xs t = true ↔ ∀ x ∈ xs, O.has_type P env x t = true
+  | [] => by rw [hO.all_have_type _ _ _ _ (wf_all_have_type hw [])]; simp
+  | v :: xs => by
+    rw [hO.all_have_type _ _ _ _ (wf_all_have_type hw _), Bool.and_eq_true,
+      all_have_type_iff hO hw xs]
+    simp
+
+end WF
+
+/-! ## The typing of sets and maps of smaller values -/
+
+section WFMem
+variable {O : Oracle} {P : Program} {env : Env}
+
+theorem wf_all_have_type_mem {t : Ty} :
+    ∀ xs, (∀ v ∈ xs, O.WF (.has_type P env v t)) → O.WF (.all_have_type P env xs t)
+  | [], _ => by wf_leaf
+  | v :: xs, h => by
+    wf_of [h v (.head _), wf_all_have_type_mem xs fun w hw => h w (.tail _ hw)]
+
+theorem wf_map_has_type_mem {t u : Ty} : ∀ xs,
+    (∀ e ∈ xs, O.WF (.has_type P env (entKey e) t) ∧ O.WF (.has_type P env (entVal e) u)) →
+      O.WF (.map_has_type P env xs t u)
+  | [], _ => by wf_leaf
+  | .MapEntry k v :: xs, h => by
+    have h1 := h _ (.head _)
+    simp only [entKey, entVal] at h1
+    wf_of [h1.1, h1.2, wf_map_has_type_mem xs fun e he => h e (.tail _ he)]
+
+theorem all_have_type_iff_mem (hO : O.Sound) {t : Ty} : ∀ xs,
+    (∀ v ∈ xs, O.WF (.has_type P env v t)) →
+      (O.all_have_type P env xs t = true ↔ ∀ x ∈ xs, O.has_type P env x t = true)
+  | [], hw => by rw [hO.all_have_type _ _ _ _ (wf_all_have_type_mem [] hw)]; simp
+  | v :: xs, hw => by
+    rw [hO.all_have_type _ _ _ _ (wf_all_have_type_mem _ hw), Bool.and_eq_true,
+      all_have_type_iff_mem hO xs fun w h => hw w (.tail _ h)]
+    simp
+
+theorem map_has_type_iff_mem (hO : O.Sound) {t u : Ty} : ∀ xs,
+    (∀ e ∈ xs, O.WF (.has_type P env (entKey e) t) ∧ O.WF (.has_type P env (entVal e) u)) →
+      (O.map_has_type P env xs t u = true ↔
+        ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true)
+  | [], hw => by rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type_mem [] hw)]; simp
+  | .MapEntry k v :: xs, hw => by
+    rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type_mem _ hw), Bool.and_eq_true, Bool.and_eq_true,
+      map_has_type_iff_mem hO xs fun e he => hw e (.tail _ he)]
+    simp [entKey, entVal]
+
+/-- The keys of the entries of a map of the bridge are values of the type of its keys. -/
+theorem keys_hasV {D : List Data} {A B : Ty} {es : List MapEntry}
+    (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : ∀ k ∈ map_keys es, HasV D k A := by
+  rw [map_keys_eq]
+  intro k hk
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+  exact (h e he).1
+
+/-- The elements of a list that the program gives a type have it, for an oracle of
+`Oracle.TypingWF`. -/
+theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
+    ∀ {xs : List Value}, O.all_have_type P env xs t = true →
+      ∀ x ∈ xs, O.has_type P env x t = true
+  | [], _, _, hx => nomatch hx
+  | v :: xs, h, x, hx => by
+    rw [(hTW.so hO).all_have_type _ _ _ _ (hTW.wf (q := .all_have_type _ _ _ _) h),
+      Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact all_have_type_memC hO hTW h.2 x hx
+
+/-- The keys and the values of the entries that the program gives types have them, for an
+oracle of `Oracle.TypingWF`. -/
+theorem map_has_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t u : Ty} :
+    ∀ {xs : List MapEntry}, O.map_has_type P env xs t u = true →
+      ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true
+  | [], _, _, he => nomatch he
+  | .MapEntry k v :: xs, h, e, he => by
+    rw [(hTW.so hO).map_has_type _ _ _ _ _ (hTW.wf (q := .map_has_type _ _ _ _ _) h),
+      Bool.and_eq_true, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp he with rfl | he
+    · exact h.1
+    · exact map_has_type_memC hO hTW h.2 e he
+
+end WFMem
+
+theorem set_sizes {B : Ty} {xs : List Value} {k : Nat} (hk : sizeOf (Value.SetV B xs) < k + 1) :
+    ∀ v ∈ xs, sizeOf v < k := fun v hv => by
+  have := List.sizeOf_lt_of_mem hv
+  simp only [Value.SetV.sizeOf_spec] at hk
+  omega
+
+theorem map_sizes {A B : Ty} {es : List MapEntry} {d : Value} {k : Nat}
+    (hk : sizeOf (Value.MapV A B es d) < k + 1) :
+    sizeOf d < k ∧ ∀ e ∈ es, sizeOf (entKey e) < k ∧ sizeOf (entVal e) < k := by
+  simp only [Value.MapV.sizeOf_spec] at hk
+  refine ⟨by omega, fun e he => ?_⟩
+  have := List.sizeOf_lt_of_mem he
+  cases e with
+  | MapEntry a b =>
+    simp only [entKey, entVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+    omega
+
+theorem forall₂_hasV_nodup {D : List Data} : ∀ {vs : List Value} {Ts : List Ty},
+    List.Forall₂ (fun u T => HasV D u T ∧ NodupV D u) vs Ts ↔ HasVs D vs Ts ∧ NodupVs D vs
+  | [], [] => by simp [HasVs, NodupVs]
+  | [], _ :: _ => by simp [HasVs]
+  | _ :: _, [] => by simp [HasVs]
+  | v :: vs, T :: Ts => by
+    simp only [List.forall₂_cons, HasVs, NodupVs, forall₂_hasV_nodup (vs := vs)]
+    tauto
+
+/-- The types of `fieldTyN` that are types of the elements of sets of the bridge are compared by
+the semantics. -/
+theorem eqTy_field {ns : List Id} {D : List Data} {A : Ty} (hs : fieldTyN ns A = true)
+    (hE : SetEl D A) : EqTy D A := by
+  rcases hE with h | h
+  · exact h
+  · cases A <;> simp_all [IsFn, fieldTyN]
+
+theorem fieldTyN_fields {ns : List Id} {D : List Data} {Ts : List Ty}
+    (hs : fieldTyNL ns Ts = true) (hT : FragTy D (.TupleType Ts)) :
+    ∀ T ∈ Ts, fieldTyN ns T = true ∧ FragTy D T :=
+  fun T hT' => ⟨fieldTyNL_mem hs T hT', (fragTy_tuple hT).1 T hT'⟩
+
+theorem values_of_forall₂N {D : List Data} : ∀ {as : List SmtValue} {Ts : List Ty},
+    List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T ∧ NodupV D u) as Ts →
+    ∃ us, us.map (trV D) = as ∧ List.Forall₂ (HasV D) us Ts ∧ NodupVs D us
+  | [], [], .nil => ⟨[], rfl, .nil, trivial⟩
+  | _ :: _, _ :: _, .cons ⟨u, hu, hT, hn⟩ hs => by
+    obtain ⟨us, rfl, hus, hns⟩ := values_of_forall₂N hs
+    exact ⟨u :: us, by simp [hu], .cons hT hus, hn, hns⟩
+
+/-- A canonical value of Logos of the sort of a type of `fieldTyN ns`, in datatypes whose fields
+are of such types, is that of a value of Inox of the type whose elements' SMT values, at any
+depth, are distinct. -/
+theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D)
+    (hsd : fieldDataN ns D = true) {uc : SmtUSortDom} :
+    ∀ (k : Nat) (w : SmtValue) (T : Ty), sizeOf w < k → fieldTyN ns T = true → FragTy D T →
+      __smtx_typeof_value w = trT D T → __smtx_value_canonical uc w = true →
+      ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u
+  | 0, _, _, h, _, _, _, _ => by omega
+  | k + 1, w, T, hk, hs, hT, h, hc => by
+    cases T <;> simp only [fieldTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      try (first | (obtain ⟨rfl, hs⟩ := hs) | (cases hs; done))
+    case SetType A =>
+      simp only [trT] at h
+      obtain ⟨m, rfl⟩ := set_value_canonical h
+      obtain ⟨hm, hks⟩ := set_inv uc h hc
+      have hex : ∀ l : List SmtValue, (∀ j ∈ l, j ∈ keys m) →
+          ∀ j ∈ l, ∃ v, (HasV D v A ∧ NodupV D v) ∧ j = trV D v :=
+        fun l hl j hj => by
+          obtain ⟨hjT, hjc, hjs⟩ := hks j (hl j hj)
+          obtain ⟨v, hv, hvT, hvn⟩ := value_of_sort_k hD hsd k j A
+            (by simp only [SmtValue.Set.sizeOf_spec] at hk; omega) hs hT.1 hjT hjc
+          exact ⟨v, ⟨hvT, hvn⟩, hv.symm⟩
+      obtain ⟨ws, hws, hmem⟩ := exists_nodup (keys m)
+      obtain ⟨xs, hxs, rfl⟩ := exists_allP (hex ws fun j hj => (hmem j).mp hj)
+      obtain ⟨ys, hys, hkeys⟩ := exists_allP (hex (keys m) fun _ h => h)
+      refine ⟨.SetV A xs, ?_, hasV_set_of hT.1 hT.2 fun x hx => (hxs x hx).1,
+        ⟨hws, nodupVs_iff.mpr fun x hx => (hxs x hx).2⟩⟩
+      rw [(trV_set_eq hD hT.1 (fun x hx => (hxs x hx).1) (fun y hy => (hys y hy).1)).mpr
+        fun v => by rw [hmem v, hkeys]]
+      simp only [trV, trVl_eq, erase_frag hT.1]
+      rw [← hkeys]
+      exact congrArg SmtValue.Set hm.symm
+    case MapType A B =>
+      obtain ⟨hsA, hsB⟩ := hs
+      simp only [trT] at h
+      obtain ⟨m, rfl⟩ := map_value_canonical h
+      obtain ⟨hm, hdc, hdt, hks⟩ := map_inv uc h hc
+      have hsz : sizeOf m < k := by simp only [SmtValue.Map.sizeOf_spec] at hk; omega
+      have hdcan : __smtx_value_canonical uc (__smtx_map_get_default m) = true := by
+        simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hdc
+        exact hdc.2
+      obtain ⟨dv, hdv, hdT, hdn⟩ := value_of_sort_k hD hsd k _ B
+        (Nat.lt_trans (sizeOf_get_default m) hsz) hsB hT.2.1 hdt hdcan
+      obtain ⟨ws, hwsN, hwsS, hwsL⟩ := exists_dedupE (entries m)
+      have hex : ∀ p ∈ ws, ∃ e : MapEntry, (HasV D (entKey e) A ∧ NodupV D (entKey e) ∧
+          HasV D (entVal e) B ∧ NodupV D (entVal e)) ∧
+          p = (trV D (entKey e), trV D (entVal e)) := fun p hp => by
+        obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hks p (hwsS p hp)
+        obtain ⟨k', hk', hkA, hkn⟩ := value_of_sort_k hD hsd k _ A (by omega) hsA hT.1 h1 h3
+        obtain ⟨v, hv, hvB, hvn⟩ := value_of_sort_k hD hsd k _ B (by omega) hsB hT.2.1 h2 h4
+        exact ⟨.MapEntry k' v, ⟨hkA, hkn, hvB, hvn⟩, by simp [entKey, entVal, hk', hv]⟩
+      obtain ⟨es, hes, rfl⟩ := exists_allP hex
+      have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
+        fun e he => ⟨(hes e he).1, (hes e he).2.2.1⟩
+      refine ⟨.MapV A B es dv, ?_,
+        hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hdT hes',
+        ⟨?_, hdn, nodupEs_iff.mpr fun e he => ⟨(hes e he).2.1, (hes e he).2.2.2⟩⟩⟩
+      · have : trV D (.MapV A B es dv) =
+            .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
+          simp only [trV, erase_frag hT.1, hdv]
+          congr 1
+          apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
+            (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
+          intro x
+          rw [trEs_eq, ← hwsL]
+        rw [this, ← hm]
+      · rw [map_keys_eq]
+        simpa [List.map_map, Function.comp_def] using hwsN
     · obtain ⟨i, rfl⟩ := int_of_typeof h
-      exact ⟨.IntV i, rfl, trivial⟩
+      exact ⟨.IntV i, rfl, trivial, by simp [NodupV]⟩
     · obtain ⟨b, rfl⟩ := bool_of_typeof h
-      exact ⟨.BoolV b, rfl, trivial⟩
-    · exact str_of_typeof h
+      exact ⟨.BoolV b, rfl, trivial, by simp [NodupV]⟩
+    · obtain ⟨u, rfl, hu⟩ := str_of_typeof (D := D) h
+      exact ⟨u, rfl, hu, by cases u <;> simp_all [NodupV, HasV]⟩
     · rename_i sg wd
       have hw : 0 < wd := hT
       obtain ⟨x, rfl, h0, hx⟩ := bv_of_typeof hw h
-      exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx⟩
+      exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx, by simp [NodupV]⟩
     · rename_i Ts
       obtain ⟨hTs, d, hfd, hd, hts, htT⟩ := fragTy_tuple hT
-      have hfs := tup_fieldsN hs hT
+      have hfs := fieldTyN_fields hs hT
       obtain ⟨htup, hcf0⟩ := tupSorts_spec hts
       rw [htT] at h
-      obtain ⟨s', dd, i, as, Vs, rfl, hc, has⟩ :=
+      obtain ⟨s', dd, i, as, Vs, rfl, hc', has⟩ :=
         spine_of_typeof (s0 := nm d.name) (dd0 := d.decl) w [] h
-      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc
+      have hcas := (canonical_applyVs_inv uc as _ hc).2
+      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc'
       cases hcf : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s' dd) dd) i with
       | none =>
-        rw [hcf] at hc
-        exact absurd hc.symm (chainT_ne (by simp) Vs)
+        rw [hcf] at hc'
+        exact absurd hc'.symm (chainT_ne (by simp) Vs)
       | some Fs =>
-        rw [hcf] at hc
-        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc
+        rw [hcf] at hc'
+        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc'
         -- the datatype of tuples has one constructor
         have hi : i = 0 := by
           have hl := hD.tuples d hd htup
@@ -796,16 +1234,16 @@ theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D) (hsd : si
         rw [hcf0] at hcf
         cases hcf
         rw [trTs_eq] at has
-        have hall : List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T) as Ts := by
+        have hall : List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T ∧ NodupV D u) as Ts := by
           rw [List.forall₂_map_right_iff] at has
           refine forall₂_imp_mem2 has fun a ha T hT' hR => ?_
           have := sizeOf_lt_applyVs as (.DtCons (nm d.name) d.decl 0) ha
-          exact value_of_sort_k hD hsd k a T (by omega) (hfs T hT').1 (hfs T hT').2 hR
-        obtain ⟨us, rfl, hus⟩ := values_of_forall₂ hall
+          exact value_of_sort_k hD hsd k a T (by omega) (hfs T hT').1 (hfs T hT').2 hR (hcas a ha)
+        obtain ⟨us, rfl, hus, hns⟩ := values_of_forall₂N hall
         have hty : List.Forall₂ (fun v T => __smtx_typeof_value (trV D v) = trT D T) us Ts := by
           rw [List.forall₂_map_right_iff, List.forall₂_map_left_iff] at has
           exact has
-        refine ⟨.TupleV us, trV_tuple_of hfd hty, ?_⟩
+        refine ⟨.TupleV us, trV_tuple_of hfd hty, ?_, hns⟩
         simp only [HasV]
         exact ⟨hT, hasVs_iff.mpr hus⟩
     · rename_i s
@@ -813,16 +1251,17 @@ theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D) (hsd : si
       obtain ⟨d, hfd⟩ := hT
       obtain ⟨hd, rfl⟩ := findData_spec hfd
       rw [trT_data hD hd] at h
-      obtain ⟨s', dd, i, as, Vs, rfl, hc, has⟩ :=
+      obtain ⟨s', dd, i, as, Vs, rfl, hc', has⟩ :=
         spine_of_typeof (s0 := nm d.name) (dd0 := d.decl) w [] h
-      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc
+      have hcas := (canonical_applyVs_inv uc as _ hc).2
+      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc'
       cases hcf : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s' dd) dd) i with
       | none =>
-        rw [hcf] at hc
-        exact absurd hc.symm (chainT_ne (by simp) Vs)
+        rw [hcf] at hc'
+        exact absurd hc'.symm (chainT_ne (by simp) Vs)
       | some Fs =>
-        rw [hcf] at hc
-        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc
+        rw [hcf] at hc'
+        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc'
         rw [ctorFields_data hD hd] at hcf
         cases hci : d.ctors[i]? with
         | none => rw [hci] at hcf; cases hcf
@@ -833,15 +1272,15 @@ theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D) (hsd : si
           subst hcf
           have hcD := findCtor_of hD hd hci
           have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hci
-          have hall : List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T) as
+          have hall : List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T ∧ NodupV D u) as
               (fs.map Prod.snd) := by
             rw [List.forall₂_map_right_iff] at has ⊢
             refine forall₂_imp_mem2 has fun a ha f hf hR => ?_
             have := sizeOf_lt_applyVs as (.DtCons (nm d.name) d.decl i) ha
-            exact value_of_sort_k hD hsd k a f.2 (by omega) (simpleTyN_field hsd hd hs hmem hf)
-              (hD.fields d hd _ hmem f hf) hR
-          obtain ⟨us, rfl, hus⟩ := values_of_forall₂ hall
-          refine ⟨.ADTV c [] us, ?_, hasV_adt hcD hus⟩
+            exact value_of_sort_k hD hsd k a f.2 (by omega) (fieldTyN_field hsd hd hs hmem hf)
+              (hD.fields d hd _ hmem f hf) hR (hcas a ha)
+          obtain ⟨us, rfl, hus, hns⟩ := values_of_forall₂N hall
+          refine ⟨.ADTV c [] us, ?_, hasV_adt hcD hus, hns⟩
           simp only [trV, hcD, trVs_eq]
 
 theorem pht_wf {Q : Ty → Prop} {O : Oracle} {P : Program} {D : List Data} {k : Nat}
@@ -860,13 +1299,29 @@ theorem pht_wf {Q : Ty → Prop} {O : Oracle} {P : Program} {D : List Data} {k :
 /-- The typing of values of a type of `simpleTy`, in datatypes whose fields are of such types and
 not refined, is well-founded. -/
 theorem has_type_wf_k {ns : List Id} {O : Oracle} {D : List Data} (hD : DataOk D)
-    (hsd : simpleDataN ns D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
-    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTyN ns T = true →
+    (hsd : fieldDataN ns D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → fieldTyN ns T = true →
       FragTy D T → O.WF (.has_type P env u T)
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
-    cases T <;> simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      try (first | (obtain ⟨rfl, hs⟩ := hs) | cases hs)
+    cases T <;> simp only [fieldTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      try (first | (obtain ⟨rfl, hs⟩ := hs) | (cases hs; done))
+    case SetType A =>
+      cases u
+      case SetV B xs =>
+        wf_of [wf_all_have_type_mem xs fun v hv =>
+          has_type_wf_k hD hsd hPD hpl k v A env (set_sizes hk v hv) hs hT.1]
+      all_goals wf_leaf
+    case MapType A B =>
+      obtain ⟨hsA, hsB⟩ := hs
+      cases u
+      case MapV A' B' es d =>
+        obtain ⟨hdz, hesz⟩ := map_sizes hk
+        wf_of [has_type_wf_k hD hsd hPD hpl k d B env hdz hsB hT.2.1,
+          wf_map_has_type_mem es fun e he =>
+            ⟨has_type_wf_k hD hsd hPD hpl k _ A env (hesz e he).1 hsA hT.1,
+              has_type_wf_k hD hsd hPD hpl k _ B env (hesz e he).2 hsB hT.2.1⟩]
+      all_goals wf_leaf
     · wf_leaf
     · wf_leaf
     · wf_leaf
@@ -875,7 +1330,7 @@ theorem has_type_wf_k {ns : List Id} {O : Oracle} {D : List Data} (hD : DataOk D
       cases u
       case TupleV vs =>
         exact wf_tuple_of (ht_wf (has_type_wf_k hD hsd hPD hpl k) vs Ts env (tup_sizes hk)
-          (tup_fieldsN hs hT))
+          (fieldTyN_fields hs hT))
       all_goals wf_leaf
     · rename_i s
       cases u
@@ -894,8 +1349,8 @@ theorem has_type_wf_k {ns : List Id} {O : Oracle} {D : List Data} (hD : DataOk D
         have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
         rw [hlc] at hl
         cases hl
-        have hf : ∀ f ∈ fs, simpleTyN ns f.2 = true ∧ FragTy D f.2 := fun f hf =>
-          ⟨simpleTyN_field hsd hd (hss ▸ hs) hmem hf, hD.fields d hd _ hmem f hf⟩
+        have hf : ∀ f ∈ fs, fieldTyN ns f.2 = true ∧ FragTy D f.2 := fun f hf =>
+          ⟨fieldTyN_field hsd hd (hss ▸ hs) hmem hf, hD.fields d hd _ hmem f hf⟩
         obtain ⟨w, hw⟩ := pht_wf (has_type_wf_k hD hsd hPD hpl k) vs fs
           (.Env (bind_types tparams _ (env_types _)) []) hv hf
         refine ⟨w, hw, fun _ f hf' => ?_⟩
@@ -923,28 +1378,143 @@ theorem pht_iff {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D :
     rw [ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2,
       pht_iff hO ihw ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))]
 
-/-- The values of Inox of a type of `simpleTy`, in datatypes whose fields are of such types, are
-those that the bridge gives the type. -/
+theorem ht_iffR {Q : Ty → Prop} {R : Value → Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program}
+    {D : List Data} {k : Nat}
+    (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))
+    (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T → (O.has_type P env u T = true ↔ R u T)) :
+    ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ T ∈ Ts, Q T ∧ FragTy D T) → (O.have_types P env vs Ts = true ↔ List.Forall₂ R vs Ts)
+  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types]
+  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.have_types]
+  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types]
+  | v :: vs, T :: Ts, env, hv, hT => by
+    rw [hO.have_types _ _ _ _ (ht_wf ihw (v :: vs) (T :: Ts) env hv hT)]
+    simp only [List.forall₂_cons, Bool.and_eq_true]
+    rw [ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2,
+      ht_iffR hO ihw ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU))]
+
+theorem pht_iffR {Q : Ty → Prop} {R : Value → Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program}
+    {D : List Data} {k : Nat}
+    (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))
+    (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T → (O.has_type P env u T = true ↔ R u T)) :
+    ∀ (vs : List Value) (fs : List (Id × Ty)) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ f ∈ fs, Q f.2 ∧ FragTy D f.2) →
+      (O.params_have_types P env vs (fs.map fun f => .Param f.1 f.2) = true ↔
+        List.Forall₂ R vs (fs.map Prod.snd))
+  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types]
+  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types]
+  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types]
+  | v :: vs, f :: fs, env, hv, hf => by
+    rw [hO.params_have_types _ _ _ _ (pht_wf ihw (v :: vs) (f :: fs) env hv hf)]
+    simp only [List.map_cons, List.forall₂_cons, Bool.and_eq_true]
+    rw [ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2,
+      pht_iffR hO ihw ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))]
+
+/-- The values of Inox of a type of `fieldTyN ns`, in datatypes whose fields are of such types,
+are those that the bridge gives the type whose elements' SMT values, at any depth, are
+distinct. -/
 theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
-    (hsd : simpleDataN ns D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
-    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTyN ns T = true →
-      FragTy D T → (O.has_type P env u T = true ↔ HasV D u T)
+    (hsd : fieldDataN ns D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → fieldTyN ns T = true →
+      FragTy D T → (O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u)
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
-    cases T <;> simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      try (first | (obtain ⟨rfl, hs⟩ := hs) | cases hs)
-    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
-    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
-    · exact str_has_type_iff hO
-    · exact ⟨hasV_bv_of_has_type hO hT, has_type_bv_of_hasV hO⟩
+    cases T <;> simp only [fieldTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      try (first | (obtain ⟨rfl, hs⟩ := hs) | (cases hs; done))
+    case SetType A =>
+      cases u
+      case SetV B xs =>
+        have hxs := set_sizes hk
+        have hwA : ∀ v ∈ xs, O.WF (.has_type P env v A) := fun v hv =>
+          has_type_wf_k (O := O) hD hsd hPD hpl k v A env (hxs v hv) hs hT.1
+        have ih : ∀ x ∈ xs, (O.has_type P env x A = true ↔ HasV D x A ∧ NodupV D x) :=
+          fun x hx => has_type_iff_k hO hD hsd hPD hpl k x A env (hxs x hx) hs hT.1
+        rw [hO.has_type _ _ _ _ (by wf_of [wf_all_have_type_mem xs hwA])]
+        simp only [Bool.and_eq_true, decide_eq_true_eq, NodupV]
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff_mem hO xs hwA]
+        constructor
+        · rintro ⟨hB, hxs', fuel, hd⟩
+          have hxs'' := fun x hx => (ih x hx).mp (hxs' x hx)
+          have hd' := distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+            (fun a ha => no_closure_hasV (eqTy_field hs hT.2) (hxs'' a ha).1)
+            fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_field hs hT.2) (hxs'' a ha).1
+              (hxs'' b hb').1
+          rw [hd'] at hd
+          simp only [Result.Ok.injEq, decide_eq_true_eq] at hd
+          exact ⟨hasV_set_of' hB hT.1 hT.2 fun x hx => (hxs'' x hx).1, hd,
+            nodupVs_iff.mpr fun x hx => (hxs'' x hx).2⟩
+        · rintro ⟨hv, hn, hns⟩
+          obtain ⟨B', xs', he, hB, -, hxv⟩ := hasV_set hv
+          cases he
+          rw [nodupVs_iff] at hns
+          refine ⟨hB, fun x hx => (ih x hx).mpr ⟨hxv x hx, hns x hx⟩, 0, ?_⟩
+          rw [distinct_of_eq (κ := trV D) hO
+            (fun a ha => no_closure_hasV (eqTy_field hs hT.2) (hxv a ha))
+            fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_field hs hT.2) (hxv a ha) (hxv b hb')]
+          exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [HasV]
+    case MapType A B =>
+      obtain ⟨hsA, hsB⟩ := hs
+      cases u
+      case MapV A' B' es d =>
+        obtain ⟨hdz, hesz⟩ := map_sizes hk
+        have hwd := has_type_wf_k (O := O) hD hsd hPD hpl k d B env hdz hsB hT.2.1
+        have hwes : ∀ e ∈ es, O.WF (.has_type P env (entKey e) A) ∧
+            O.WF (.has_type P env (entVal e) B) := fun e he =>
+          ⟨has_type_wf_k (O := O) hD hsd hPD hpl k _ A env (hesz e he).1 hsA hT.1,
+            has_type_wf_k (O := O) hD hsd hPD hpl k _ B env (hesz e he).2 hsB hT.2.1⟩
+        have ihd := has_type_iff_k hO hD hsd hPD hpl k d B env hdz hsB hT.2.1
+        have ihk : ∀ e ∈ es, (O.has_type P env (entKey e) A = true ↔
+            HasV D (entKey e) A ∧ NodupV D (entKey e)) := fun e he =>
+          has_type_iff_k hO hD hsd hPD hpl k _ A env (hesz e he).1 hsA hT.1
+        have ihv : ∀ e ∈ es, (O.has_type P env (entVal e) B = true ↔
+            HasV D (entVal e) B ∧ NodupV D (entVal e)) := fun e he =>
+          has_type_iff_k hO hD hsd hPD hpl k _ B env (hesz e he).2 hsB hT.2.1
+        rw [hO.has_type _ _ _ _ (by wf_of [hwd, wf_map_has_type_mem es hwes])]
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1, erase_frag hT.2.1,
+          map_has_type_iff_mem hO es hwes, ihd]
+        simp only [NodupV, nodupEs_iff]
+        constructor
+        · rintro ⟨⟨hA', hB'⟩, ⟨hd, hdn⟩, hes, fuel, hdist⟩
+          have hes2 : ∀ e ∈ es, (HasV D (entKey e) A ∧ NodupV D (entKey e)) ∧
+              (HasV D (entVal e) B ∧ NodupV D (entVal e)) := fun e he =>
+            ⟨(ihk e he).mp (hes e he).1, (ihv e he).mp (hes e he).2⟩
+          have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
+            fun e he => ⟨(hes2 e he).1.1, (hes2 e he).2.1⟩
+          have hk := keys_hasV hes'
+          rw [distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+            (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
+            fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')] at hdist
+          simp only [Result.Ok.injEq, decide_eq_true_eq] at hdist
+          exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hd hes', hdist, hdn,
+            fun e he => ⟨(hes2 e he).1.2, (hes2 e he).2.2⟩⟩
+        · rintro ⟨hv, hn, hdn, hns⟩
+          obtain ⟨A'', B'', es', d', he, hA', hB', -, -, -, hd, hes⟩ := hasV_map hv
+          cases he
+          have hk := keys_hasV hes
+          refine ⟨⟨hA', hB'⟩, ⟨hd, hdn⟩, fun e he => ⟨(ihk e he).mpr ⟨(hes e he).1, (hns e he).1⟩,
+            (ihv e he).mpr ⟨(hes e he).2, (hns e he).2⟩⟩, 0, ?_⟩
+          rw [distinct_of_eq (κ := trV D) hO
+            (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
+            fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')]
+          exact congrArg _ (decide_eq_true hn)
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [HasV]
+    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV, NodupV]
+    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV, NodupV]
+    · rw [str_has_type_iff hO]
+      exact ⟨fun h => ⟨h, by cases u <;> simp_all [NodupV, HasV]⟩, And.left⟩
+    · exact ⟨fun h => have hv := hasV_bv_of_has_type hO hT h; ⟨hv, by cases u <;> simp_all [NodupV, HasV]⟩,
+        fun h => has_type_bv_of_hasV hO h.1⟩
     · rename_i Ts
       cases u
       case TupleV vs =>
-        rw [hO.has_type _ _ _ _ (wf_tuple_of (ht_wf (has_type_wf_k hD hsd hPD hpl k) vs Ts env
-          (tup_sizes hk) (tup_fieldsN hs hT)))]
-        simp only [Oracle.rhsWith, HasV, hT, true_and]
-        exact ht_iff hO (has_type_wf_k hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs Ts
-          env (tup_sizes hk) (tup_fieldsN hs hT)
+        rw [hO.has_type _ _ _ _ (wf_tuple_of (ht_wf (has_type_wf_k (O := O) hD hsd hPD hpl k) vs Ts env
+          (tup_sizes hk) (fieldTyN_fields hs hT)))]
+        simp only [Oracle.rhsWith, HasV, NodupV, hT, true_and]
+        rw [← forall₂_hasV_nodup]
+        exact ht_iffR hO (has_type_wf_k (O := O) hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs Ts
+          env (tup_sizes hk) (fieldTyN_fields hs hT)
       all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [HasV]
     · rename_i s
       cases u
@@ -955,8 +1525,9 @@ theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data
           omega
         cases P with
         | Program fns cs ss is eq _ =>
-        rw [hO.has_type _ _ _ _ (has_type_wf_k hD hsd hPD hpl (k + 1) _ _ env hk (by simp only [simpleTyN, List.isEmpty_nil, Bool.true_and]; exact hs) hT)]
-        simp only [HasV]
+        rw [hO.has_type _ _ _ _ (has_type_wf_k (O := O) hD hsd hPD hpl (k + 1) _ _ env hk
+          (by simp only [fieldTyN, List.isEmpty_nil, Bool.true_and]; exact hs) hT)]
+        simp only [HasV, NodupV]
         cases hl : lookup_ctor cs c with
         | Ok kc =>
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c kc hl
@@ -964,22 +1535,23 @@ theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data
           have hlc := hpl c d i fs hc
           obtain ⟨hd, hi⟩ := findCtor_spec hc
           have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
-          have hf : ns.contains d.name = true → ∀ f ∈ fs, simpleTyN ns f.2 = true ∧ FragTy D f.2 :=
-            fun hn f hf => ⟨simpleTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
+          have hf : ns.contains d.name = true → ∀ f ∈ fs, fieldTyN ns f.2 = true ∧ FragTy D f.2 :=
+            fun hn f hf => ⟨fieldTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
           rw [hlc] at hl
           cases hl
           by_cases hsn : s = d.name
           · subst hsn
             simp only [hls, decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_true,
               decide_eq_true_eq, hO.resolve_all]
-            rw [pht_iff hO (has_type_wf_k hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs fs _ hv (hf hs)]
+            rw [pht_iffR hO (has_type_wf_k (O := O) hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs
+              fs _ hv (hf hs), forall₂_hasV_nodup]
             constructor
-            · intro ⟨h1, h2⟩
-              exact ⟨h1, d, i, fs, hc, rfl, h2⟩
-            · intro ⟨h1, d', i', fs', hc', _, h2⟩
+            · intro ⟨h1, h2, h3⟩
+              exact ⟨⟨h1, d, i, fs, hc, rfl, h2⟩, h3⟩
+            · intro ⟨⟨h1, d', i', fs', hc', _, h2⟩, h3⟩
               rw [hc] at hc'
               cases hc'
-              exact ⟨h1, h2⟩
+              exact ⟨h1, h2, h3⟩
           · constructor
             · intro h
               simp only at h
@@ -987,14 +1559,14 @@ theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data
               · simp only [hsn, decide_false, Bool.false_and] at h
                 cases h
               · cases h
-            · intro ⟨_, d', i', fs', hc', hn, _⟩
+            · intro ⟨⟨_, d', i', fs', hc', hn, _⟩, _⟩
               rw [hc] at hc'
               cases hc'
               exact absurd hn.symm hsn
         | _ =>
           constructor
           · intro h; simp at h
-          · intro ⟨_, d', i', fs', hc', _, _⟩
+          · intro ⟨⟨_, d', i', fs', hc', _, _⟩, _⟩
             obtain ⟨⟨_, hlc, _⟩, _⟩ := hPD.1 c d' i' fs' hc'
             rw [hlc] at hl
             cases hl
@@ -1036,13 +1608,48 @@ theorem pht_hasV {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D 
 be refined in the program, is a value of the type for the bridge, where its typing is
 well-founded. -/
 theorem hasV_of_has_type_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
-    (hsd : simpleDataN ns D = true) {P : Program} (hPD : ProgData D P) :
-    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTyN ns T = true →
+    (hsd : fieldDataN ns D = true) {P : Program} (hPD : ProgData D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → fieldTyN ns T = true →
       FragTy D T → O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
-    cases T <;> simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      try (first | (obtain ⟨rfl, hs⟩ := hs) | cases hs)
+    cases T <;> simp only [fieldTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      try (first | (obtain ⟨rfl, hs⟩ := hs) | (cases hs; done))
+    case SetType A =>
+      intro hw h
+      cases u
+      case SetV B xs =>
+        have hxs := set_sizes hk
+        have hwA := wf_set_all hO hw h
+        have h' := h
+        rw [hO.has_type _ _ _ _ hw] at h'
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
+        have hall := all_have_type_mem_w hO hwA h'.2.1
+        exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
+          hasV_of_has_type_k hO hD hsd hPD k x A env (hxs x hx) hs hT.1 (hall x hx).1 (hall x hx).2
+      all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
+    case MapType A B =>
+      obtain ⟨hsA, hsB⟩ := hs
+      intro hw h
+      cases u
+      case MapV A' B' es d =>
+        obtain ⟨hdz, hesz⟩ := map_sizes hk
+        obtain ⟨hwd, hwes⟩ := wf_map_parts hO hw h
+        have h' := h
+        rw [hO.has_type _ _ _ _ hw] at h'
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1,
+          erase_frag hT.2.1] at h'
+        obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
+        have hall := map_has_type_mem_w hO hwes hes
+        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+          (hasV_of_has_type_k hO hD hsd hPD k d B env hdz hsB hT.2.1 hwd hd) fun e he =>
+            ⟨hasV_of_has_type_k hO hD hsd hPD k _ A env (hesz e he).1 hsA hT.1 (hall e he).1.1
+              (hall e he).1.2,
+              hasV_of_has_type_k hO hD hsd hPD k _ B env (hesz e he).2 hsB hT.2.1 (hall e he).2.1
+                (hall e he).2.2⟩
+      all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
     · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · intro _ h; exact (str_has_type_iff hO).mp h
@@ -1061,7 +1668,7 @@ theorem hasV_of_has_type_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List 
         simp only [Oracle.rhsWith] at h
         simp only [HasV]
         exact ⟨hT, hasVs_iff.mpr (hasVs_iff.mp (ht_hasV hO (hasV_of_has_type_k hO hD hsd hPD k) vs Ts
-          env (tup_sizes hk) (tup_fieldsN hs hT) hw' h))⟩
+          env (tup_sizes hk) (fieldTyN_fields hs hT) hw' h))⟩
       all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h
     · rename_i s
       intro hw h
@@ -1082,8 +1689,8 @@ theorem hasV_of_has_type_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List 
           obtain ⟨⟨ps, hlc, hps⟩, hls⟩ := hPD.1 c d i fs hc
           obtain ⟨hd, hi⟩ := findCtor_spec hc
           have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
-          have hf : ns.contains d.name = true → ∀ f ∈ fs, simpleTyN ns f.2 = true ∧ FragTy D f.2 :=
-            fun hn f hf => ⟨simpleTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
+          have hf : ns.contains d.name = true → ∀ f ∈ fs, fieldTyN ns f.2 = true ∧ FragTy D f.2 :=
+            fun hn f hf => ⟨fieldTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
           rw [hlc] at hl
           cases hl
           simp only [hlc] at h
@@ -1149,28 +1756,20 @@ theorem real_has_type_iff (hO : O.Sound) {P : Program} {env : Env} {u : Value} :
       exact_mod_cast q.reduced
   all_goals simp [Oracle.rhsWith, prim_has_type, HasV]
 
-/-- The values that the program gives a type of `QBaseTy` are values of the type for the
-bridge. -/
-theorem hasV_of_has_type_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T := by
+/-- The program gives a value a type of `QBaseTy`, whatever the environment, where it is a value of
+the type for the bridge whose elements' SMT values, at any depth, are distinct. -/
+theorem has_type_iff_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) (u : Value) :
+    O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u := by
   rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact hasV_bv_of_has_type hO hT h
-  · exact (str_has_type_iff hO).mp h
-  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT).mp h
-
-/-- The values of a type of `QBaseTy` for the bridge have the type in the program. -/
-theorem has_type_of_hasV_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
-    (h : HasV D u T) (env : Env) : O.has_type P env u T = true := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
-  · exact has_type_bv_of_hasV hO h
-  · exact (str_has_type_iff hO).mpr h
-  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT).mpr h
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV, NodupV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV, NodupV]
+  · exact ⟨fun h => have hv := hasV_bv_of_has_type hO hT h; ⟨hv, by cases u <;> simp_all [NodupV, HasV]⟩,
+      fun h => has_type_bv_of_hasV hO h.1⟩
+  · rw [str_has_type_iff hO]
+    exact ⟨fun h => ⟨h, by cases u <;> simp_all [NodupV, HasV]⟩, And.left⟩
+  · exact has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _)
+      (fieldTyN_of_simple hsd.1) hT
 
 /-- The typing of values of a type of `QBaseTy` is well-founded. -/
 theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
@@ -1181,7 +1780,7 @@ theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl
   · wf_leaf
   · wf_leaf
   · wf_leaf
-  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT
+  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) (fieldTyN_of_simple hsd.1) hT
 
 /-- The value of Inox of a type of `QBaseTy` that the program gives it, in datatypes whose fields
 are of such types and may be refined, is a value of the type for the bridge. -/
@@ -1193,21 +1792,25 @@ theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact hasV_bv_of_has_type hO hT h
   · exact (str_has_type_iff hO).mp h
-  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _) hsd.1 hT hw h
+  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _)
+      (fieldTyN_of_simple hsd.1) hT hw h
 
-/-- A value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of the type. -/
+/-- A canonical value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of
+the type whose elements' SMT values, at any depth, are distinct. -/
 theorem value_of_typeof_base (hD : DataOk D) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T)
-    {w : SmtValue} (h : __smtx_typeof_value w = trT D T) : ∃ u, trV D u = w ∧ HasV D u T := by
+    {uc : SmtUSortDom} {w : SmtValue} (h : __smtx_typeof_value w = trT D T)
+    (hc : __smtx_value_canonical uc w = true) : ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u := by
   rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
   · obtain ⟨i, rfl⟩ := int_of_typeof h
-    exact ⟨.IntV i, rfl, trivial⟩
+    exact ⟨.IntV i, rfl, trivial, by simp [NodupV]⟩
   · obtain ⟨b, rfl⟩ := bool_of_typeof h
-    exact ⟨.BoolV b, rfl, trivial⟩
+    exact ⟨.BoolV b, rfl, trivial, by simp [NodupV]⟩
   · have hw : 0 < wd := hT
     obtain ⟨x, rfl, h0, hx⟩ := bv_of_typeof hw h
-    exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx⟩
-  · exact str_of_typeof h
-  · exact value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) hsd.1 hT h
+    exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx, by simp [NodupV]⟩
+  · obtain ⟨u, rfl, hu⟩ := str_of_typeof (D := D) h
+    exact ⟨u, rfl, hu, by cases u <;> simp_all [NodupV, HasV]⟩
+  · exact value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) (fieldTyN_of_simple hsd.1) hT h hc
 
 end Agree
 
@@ -1267,13 +1870,45 @@ theorem pht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.TypingWF PW) {P : Pr
     exact ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2 hT
 
 theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data} (hD : DataOk D)
-    (hsd : simpleDataN ns D = true) {P : Program} (hPD : ProgData D P) :
-    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTyN ns T = true →
+    (hsd : fieldDataN ns D = true) {P : Program} (hPD : ProgData D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → fieldTyN ns T = true →
       FragTy D T → O.has_type P env u T = true → HasV D u T
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
-    cases T <;> simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
-      try (first | (obtain ⟨rfl, hs⟩ := hs) | cases hs)
+    cases T <;> simp only [fieldTyN, List.isEmpty_iff, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
+      try (first | (obtain ⟨rfl, hs⟩ := hs) | (cases hs; done))
+    case SetType A =>
+      intro h
+      cases u
+      case SetV B xs =>
+        have hxs := set_sizes hk
+        have h' := h
+        rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
+        have hall := all_have_type_memC hO hTW h'.2.1
+        exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
+          hasV_of_has_type_kC hO hTW hD hsd hPD k x A env (hxs x hx) hs hT.1 (hall x hx)
+      all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+    case MapType A B =>
+      obtain ⟨hsA, hsB⟩ := hs
+      intro h
+      cases u
+      case MapV A' B' es d =>
+        obtain ⟨hdz, hesz⟩ := map_sizes hk
+        have h' := h
+        rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+        rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1,
+          erase_frag hT.2.1] at h'
+        obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
+        have hall := map_has_type_memC hO hTW hes
+        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+          (hasV_of_has_type_kC hO hTW hD hsd hPD k d B env hdz hsB hT.2.1 hd) fun e he =>
+            ⟨hasV_of_has_type_kC hO hTW hD hsd hPD k _ A env (hesz e he).1 hsA hT.1 (hall e he).1,
+              hasV_of_has_type_kC hO hTW hD hsd hPD k _ B env (hesz e he).2 hsB hT.2.1
+                (hall e he).2⟩
+      all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
     · intro h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · intro h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · intro h; exact (str_has_type_iff hO).mp h
@@ -1287,7 +1922,7 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Pro
         simp only [Oracle.rhsWith] at h
         simp only [HasV]
         exact ⟨hT, hasVs_iff.mpr (hasVs_iff.mp (ht_hasVC hO hTW (hasV_of_has_type_kC hO hTW hD hsd hPD k) vs Ts
-          env (tup_sizes hk) (tup_fieldsN hs hT) h))⟩
+          env (tup_sizes hk) (fieldTyN_fields hs hT) h))⟩
       all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h
     · rename_i s
       intro h
@@ -1309,8 +1944,8 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Pro
           obtain ⟨⟨ps, hlc, hps⟩, hls⟩ := hPD.1 c d i fs hc
           obtain ⟨hd, hi⟩ := findCtor_spec hc
           have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
-          have hf : ns.contains d.name = true → ∀ f ∈ fs, simpleTyN ns f.2 = true ∧ FragTy D f.2 :=
-            fun hn f hf => ⟨simpleTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
+          have hf : ns.contains d.name = true → ∀ f ∈ fs, fieldTyN ns f.2 = true ∧ FragTy D f.2 :=
+            fun hn f hf => ⟨fieldTyN_field hsd hd hn hmem hf, hD.fields d hd _ hmem f hf⟩
           rw [hlc] at hl
           cases hl
           simp only [hlc] at h
@@ -1336,7 +1971,8 @@ theorem hasV_of_has_type_w_baseC (hO : O.Sound) (hTW : O.TypingWF PW) {D : List 
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact hasV_bv_of_has_type hO hT h
   · exact (str_has_type_iff hO).mp h
-  · exact hasV_of_has_type_kC hO hTW hD hsd.2 hPD _ u T env (Nat.lt_succ_self _) hsd.1 hT h
+  · exact hasV_of_has_type_kC hO hTW hD hsd.2 hPD _ u T env (Nat.lt_succ_self _)
+      (fieldTyN_of_simple hsd.1) hT h
 
 end Class
 

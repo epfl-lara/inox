@@ -705,11 +705,12 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
   simp [kind, findData_of_mem hD.nodup hd]
 
 /-- Whether `T` is an integer, a Boolean, a bit vector, a string, or a datatype or a tuple of
-these types when the fields of the datatypes it reaches are too (`simpleNames`). -/
+these types when the fields of the datatypes it reaches are too, or sets and maps of them
+(`fieldNames`). -/
 def qBaseB (D : List Data) (T : Ty) : Bool :=
   match T with
     | .IntegerType | .BooleanType | .BVType _ _ | .StringType => true
-    | _ => simpleTyN (simpleNames D) T && simpleDataN (simpleNames D) D
+    | _ => simpleTyN (fieldNames D) T && fieldDataN (fieldNames D) D
 
 theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D T := by
   unfold qBaseB at h

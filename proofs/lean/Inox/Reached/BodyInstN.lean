@@ -1380,7 +1380,7 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List 
       have hwfQ : O.WF (.has_type P envQ (.BoolV b) .BooleanType) := Oracle.WF.leaf fun _ _ => rfl
       simpa [prim_has_type] using hO.has_type P envQ (.BoolV b) .BooleanType hwfQ
     · have hBaseB : QBaseTy D (.BVType sg' wd') := Or.inr (Or.inr (Or.inl ⟨sg', wd', rfl⟩))
-      obtain ⟨v, htrv, hv⟩ := value_of_typeof_base hS.data hQB.ty hBaseB hw_ty
+      obtain ⟨v, htrv, hv, -⟩ := value_of_typeof_base hS.data hQB.ty hBaseB hw_ty hcan
       exact ⟨v, hv, htrv, fun envQ _ => has_type_bv_of_hasV hO hv, hnb, hnv, hph, huTyB, hcan⟩
   · obtain rfl := nonTupleADT_trT_eq hS.data hQB hnt hT
     obtain ⟨v, hgv'⟩ := Option.isSome_iff_exists.mp hgv
