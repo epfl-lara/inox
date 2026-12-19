@@ -896,7 +896,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         S.merges g kk && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
           kk.key && w.key
-      | none => false
+      | none => match mmapKindOf S Γ 100 a with
+        | some (kk, w) =>
+          S.merges g kk && Sub (.mmap kk w) k && lowersCheck S n Γ t t' (.set kk) &&
+            lowersCheck S n Γ a a' (.mmap kk w) && lowersCheck S n Γ b b' (.mmap kk w) &&
+            kk.key && w.key
+        | none => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match primEK K, primEK V with
       | some kk, some w => S.consts g && Sub (.map kk w) k && lowersCheck S n Γ d d' w.lk
@@ -1521,6 +1526,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)
+  /-- A merge of maps lowered member by member, lowered to a call of a function that evaluates to
+  the merge of its arguments (`MergeOk`): the entries of each class of keys keep their order. -/
+  | mapMergeM {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
+      {tps : List Ty} (hg : S.merges g kk = true) (hkk : kk.key = true) (hw : w.key = true)
+      (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.mmap kk w))
+      (hb : Lowers S Γ b b' (.mmap kk w)) :
+      Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.mmap kk w)
   /-- A constant map, lowered to a call of a function that evaluates to the constant map of its
   argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}

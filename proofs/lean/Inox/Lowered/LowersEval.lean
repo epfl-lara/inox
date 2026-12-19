@@ -2827,6 +2827,113 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
+  | @mapMergeM _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iht := iht.1
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next ks hks =>
+      split at hv
+      · next m1 hm1 =>
+        split at hv
+        · next m2 hm2 =>
+          split at hv
+          · next A1 B1 xs d1 =>
+            split at hv
+            · next kt vt ys d2 =>
+              split at hv
+              · next rest hrest =>
+                split at hv
+                · next zs hzs =>
+                  cases hv
+                  simp only [feval_setA] at hks
+                  split at hks
+                  · next u hu =>
+                    split at hks
+                    · next A xs0 =>
+                      cases hks
+                      obtain ⟨hu0, u', ru, Ne1, Ue1, e1⟩ := iht Bf env env' hΓ hTy fuel hfn _ hu
+                      obtain ⟨h10, m1', r1, Ne2, Ue2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn _ hm1
+                      obtain ⟨h20, m2', r2, Ne3, Ue3, e3⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hm2
+                      cases u' <;> simp only [VK] at ru
+                      next A' xs0' =>
+                      cases m1' <;> try (simp only [VK] at r1; done)
+                      next A1' B1' xs' d1' =>
+                      simp only [VK] at r1
+                      obtain ⟨r12, xr, hst1, r11, r1d⟩ := r1
+                      cases m2' <;> try (simp only [VK] at r2; done)
+                      next kt' vt' ys' d2' =>
+                      simp only [VK] at r2
+                      obtain ⟨r22, yr, hst2, r21, r2d⟩ := r2
+                      simp only [set_elems] at hrest hzs
+                      cases h10 with
+                      | mmap h1k h1w h1d =>
+                      cases h20 with
+                      | mmap h2k h2w h2d h2A h2B h2n =>
+                      have hks0 := (has_set_inv hu0).1
+                      have hdist := distinct_map_merge hO h2k h2n hks0 hrest hzs
+                      have hq : ∀ a b, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
+                          O.value_eq Ps fuel a b = .Ok (open Classical in decide (keyNF a = keyNF b)) :=
+                        fun a b ha hb => ek_veq_keyNF hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk)
+                          (EK.noSet_of_key hkk) ha hb
+                      rw [map_without_filter hO fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b hm)]
+                        at hrest
+                      cases hrest
+                      have hrestr := map_without_filter (fuel := fuel) (Ps := Ps) (ks := xs0) hO
+                        fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b (keyStable_mem hst2 hm))
+                      obtain ⟨zsr, hzsr, hstz⟩ := map_take_keyStable hO hq hst1 h1k hks0
+                        (fun k b hm => h2k k b (List.mem_filter.mp hm).1)
+                        (keyStable_outOf hst2 xs0) hzs
+                      have h1e := fun a b hm => And.intro (h1k a b (keyStable_mem hst1 hm))
+                        (h1w a b (keyStable_mem hst1 hm))
+                      have h2e := fun a b hm => And.intro (h2k a b (keyStable_mem hst2 hm))
+                        (h2w a b (keyStable_mem hst2 hm))
+                      have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=
+                        hQ (EK.ok_of_key (E := S.eqSorts) hkk)
+                      have ru' := set_vh hu0 ru
+                      obtain ⟨rest', hrest', rr⟩ := map_without_pw hO hqk ru'
+                        (pwe_and_or (pwe_vh h2e r21) (r2d.elim .inl fun h => .inr h.1)) hrestr
+                      obtain ⟨zs', hzs', rz⟩ := map_take_pw hO hqk
+                        (pwe_and_or (pwe_vh h1e r11) (r1d.elim .inl fun h => .inr h.1))
+                        (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
+                        ⟨⟨h1d, r12⟩, r1d.elim .inl fun h => .inr h.2⟩ ru' rr hzsr
+                      obtain ⟨rz, rz2⟩ := pwe_and_or_inv rz
+                      have hm : mergeRes O P fuel (.SetV A' xs0') (.MapV A1' B1' xs' d1')
+                          (.MapV kt' vt' ys' d2') = .Ok (.MapV kt' vt' zs' d2') := by
+                        simp only [mergeRes, set_elems, hrest', hzs']
+                      have hsub := (keyStable_perm hstz).symm.subset
+                      refine ⟨.mmap (fun a b hm => (vh_hasE rz a b (hsub hm)).1)
+                          (fun a b hm => (vh_hasE rz a b (hsub hm)).2) h2d h2A h2B hdist,
+                        .MapV kt' vt' zs' d2', ?_,
+                        max (max Bf (max Ne1 (max Ne2 Ne3))) 2,
+                        fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+                        fun f hf => ?_⟩
+                      · simp only [VK]
+                        exact ⟨r22, zsr, hstz, vh_ventries rz,
+                          rz2.elim .inl fun h => r2d.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
+                      simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
+                        e3 f (by omega)]
+                      exact hMerge.1 g kk hg w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
+                        ⟨_, _, A1', B1', xr, xs', d1, d1', rfl, r11, r12⟩
+                        ⟨_, _, kt', vt', yr, ys', d2, d2', rfl, r21, r22⟩ fuel hm f (by omega) _ _
+                    · cases hks
+                  · cases hks
+                  · cases hks
+                · cases hv
+                · cases hv
+              · cases hv
+              · cases hv
+            · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | @mapMerge _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1

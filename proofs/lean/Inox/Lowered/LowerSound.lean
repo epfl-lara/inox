@@ -1213,6 +1213,21 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · cases h
           · cases h
         · cases h
+      · next kk w =>
+        split at h
+        · next hw =>
+          simp only [Bool.and_eq_true] at hw
+          split at h
+          · next g =>
+            split at h
+            · next hg =>
+              simp only [Option.bind_eq_some_iff,
+                Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨t', ht, b', hb, rfl, rfl⟩ := h
+              exact .mapMergeM hg hw.1 hw.2 (ihk ht) (ih ha) (ihk hb)
+            · cases h
+          · cases h
+        · cases h
       · cases h
     case FPLiteral e s x =>
       split at h

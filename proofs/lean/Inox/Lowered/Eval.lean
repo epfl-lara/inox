@@ -1850,6 +1850,118 @@ theorem keyStable_cons {ys xs : List MapEntry} (h : KeyStable ys xs) (e : MapEnt
   intro v
   simp only [List.filter_cons, h v]
 
+/-- Where the semantics compares keys as their `keyNF`, putting `a` removes the first entry of
+its class and adds it in front. -/
+theorem map_put_eraseP {O : Oracle} {Ps : Program} {a v : Value} {xs : List MapEntry}
+    (h : ∀ k b, MapEntry.MapEntry k b ∈ xs →
+      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
+    map_put O Ps fuel xs a v = .Ok (.MapEntry a v :: xs.eraseP (keyIs a)) := by
+  simp only [map_put, map_remove_eraseP h]
+
+/-- Where the semantics compares the elements of `ks` with `k` as their `keyNF`, `k` is in `ks`
+when an element of its class is. -/
+theorem set_contains_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program} {k : Value} :
+    ∀ {ks : List Value}, (∀ x ∈ ks, O.value_eq Ps fuel x k = .Ok (decide (keyNF x = keyNF k))) →
+      O.set_contains Ps fuel ks k = .Ok (ks.any fun x => decide (keyNF x = keyNF k))
+  | [], _ => by rw [hO.set_contains]; rfl
+  | x :: ks, h => by
+    rw [hO.set_contains]
+    dsimp only
+    rw [h x (.head _)]
+    by_cases hx : keyNF x = keyNF k
+    · simp [hx]
+    · simp only [hx, decide_false, Bool.false_eq_true, dite_false, List.any_cons,
+        Bool.false_or]
+      exact set_contains_keyNF hO fun y hy => h y (.tail _ hy)
+
+/-- The entries whose key has no element of its class in `ks`. -/
+noncomputable def outOf (ks : List Value) (e : MapEntry) : Bool :=
+  !(ks.any fun x => decide (keyNF x = keyNF (mapEntryKey e)))
+
+/-- Where the semantics compares keys as their `keyNF`, `map_without` keeps the entries whose key
+has no element of its class in `ks`. -/
+theorem map_without_filter {O : Oracle} (hO : O.Sound) {Ps : Program} {ks : List Value} :
+    ∀ {xs : List MapEntry}, (∀ k b, MapEntry.MapEntry k b ∈ xs → ∀ x ∈ ks,
+      O.value_eq Ps fuel x k = .Ok (decide (keyNF x = keyNF k))) →
+      map_without O Ps fuel xs ks = .Ok (xs.filter (outOf ks))
+  | [], _ => by simp [map_without]
+  | .MapEntry k b :: xs, h => by
+    rw [map_without, set_contains_keyNF hO (h k b (.head _))]
+    dsimp only
+    rw [map_without_filter hO fun k' b' hm => h k' b' (.tail _ hm)]
+    have ho : outOf ks (.MapEntry k b) = !(ks.any fun x => decide (keyNF x = keyNF k)) := rfl
+    rw [List.filter_cons, ho]
+    generalize (ks.any fun x => decide (keyNF x = keyNF k)) = c
+    cases c <;> rfl
+
+/-- Keeping the entries of the classes that `q` accepts keeps the order of the entries of each
+class. -/
+theorem keyStable_filter {ys xs : List MapEntry} (h : KeyStable ys xs) (q : Value → Bool) :
+    KeyStable (ys.filter fun e => q (keyNF (mapEntryKey e)))
+      (xs.filter fun e => q (keyNF (mapEntryKey e))) := by
+  intro v
+  have hl : ∀ l : List MapEntry,
+      (l.filter fun e => q (keyNF (mapEntryKey e))).filter
+          (fun e => decide (keyNF (mapEntryKey e) = v)) =
+        if q v then l.filter (fun e => decide (keyNF (mapEntryKey e) = v)) else [] := by
+    intro l
+    rw [List.filter_filter]
+    split
+    · next hq =>
+      apply List.filter_congr
+      intro e _
+      by_cases he : keyNF (mapEntryKey e) = v
+      · simp [he, hq]
+      · simp [he]
+    · next hq =>
+      rw [List.filter_eq_nil_iff]
+      intro e _ he
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at he
+      exact hq (he.1 ▸ he.2)
+  rw [hl, hl, h v]
+
+theorem keyStable_outOf {ys xs : List MapEntry} (h : KeyStable ys xs) (ks : List Value) :
+    KeyStable (ys.filter (outOf ks)) (xs.filter (outOf ks)) :=
+  keyStable_filter h fun v => !(ks.any fun x => decide (keyNF x = v))
+
+/-- Where the semantics compares keys, the elements of `ks` and the keys of the maps as their
+`keyNF` (values of `Q`), `map_take` on maps whose entries of each class come in the same order
+gives maps whose entries of each class come in the same order. -/
+theorem map_take_keyStable {O : Oracle} (hO : O.Sound) {Ps : Program} {Q : Value → Prop}
+    (hq : ∀ a b, Q a → Q b → O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)))
+    {xs xr : List MapEntry} {d : Value} (hx : KeyStable xr xs)
+    (hxQ : ∀ k b, MapEntry.MapEntry k b ∈ xs → Q k) :
+    ∀ {ks : List Value} {acc accr zs : List MapEntry}, (∀ x ∈ ks, Q x) →
+      (∀ k b, MapEntry.MapEntry k b ∈ acc → Q k) → KeyStable accr acc →
+      map_take O Ps fuel acc ks xs d = .Ok zs →
+        ∃ zsr, map_take O Ps fuel accr ks xr d = .Ok zsr ∧ KeyStable zsr zs
+  | [], acc, accr, zs, _, _, ha, h => by
+    simp only [map_take] at h ⊢
+    cases h
+    exact ⟨_, rfl, ha⟩
+  | k :: ks, acc, accr, zs, hk, haQ, ha, h => by
+    have hkQ := hk k (.head _)
+    have hg := map_get_keyStable (d := d) hO hx fun k' b hm => hq _ _ (hxQ k' b hm) hkQ
+    have hp := fun v => map_put_eraseP (v := v) fun k' b hm => hq _ _ (haQ k' b hm) hkQ
+    have hpr := fun v => map_put_eraseP (v := v) fun k' b hm =>
+      hq _ _ (haQ k' b (keyStable_mem ha hm)) hkQ
+    simp only [map_take] at h ⊢
+    rw [hg]
+    split at h
+    · next v hv =>
+      rw [hp v] at h
+      dsimp only at h
+      rw [hpr v]
+      dsimp only
+      refine map_take_keyStable hO hq hx hxQ (fun x hx' => hk x (.tail _ hx')) ?_
+        (keyStable_cons (keyStable_eraseP ha k) _) h
+      intro k' b hm
+      rcases List.mem_cons.mp hm with hm | hm
+      · cases hm; exact hkQ
+      · exact haQ k' b (List.mem_of_mem_eraseP hm)
+    · cases h
+    · cases h
+
 end KeyStableMaps
 
 theorem map_without_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}

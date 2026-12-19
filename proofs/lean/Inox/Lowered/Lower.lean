@@ -798,6 +798,17 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
             else none
           | none => none
         else none
+      | .mmap kk w =>
+        if kk.key && w.key then
+          match S.mergeOf kk w with
+          | some g =>
+            if S.merges g kk then do
+              let t' ← atK (lower S lc n Γ t) (.set kk)
+              let b' ← atK (lower S lc n Γ b) (.mmap kk w)
+              pure (.FunctionInvocation g [] [t', a', b'], .mmap kk w)
+            else none
+          | none => none
+        else none
       | _ => none
     | .FPLiteral e s x =>
       let y := fp_canonical e s x

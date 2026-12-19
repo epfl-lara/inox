@@ -284,6 +284,9 @@ def EK.key : EK → Bool
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
   cases e <;> simp_all [EK.key, EK.ok]
 
+theorem EK.noSet_of_key {e : EK} (h : e.key = true) : e.noSet = true := by
+  cases e <;> simp_all [EK.key, EK.noSet]
+
 /-- The kinds of keys that merges of maps are lowered for: wrapped integers, the values of the
 type that the parameter of the quantifier of the function that merges ranges over. -/
 def EK.isWrap : EK → Bool
@@ -665,7 +668,7 @@ def LK.eqB : LK → LK → Bool
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
-  | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | .map k w, .map k' w' | .mmap k w, .mmap k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
@@ -682,7 +685,7 @@ end
 mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
-  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
+  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .mmap _ _, b, h | .bv _ _, b, h
   | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
   | .rm, b, h | .str, b, h => by
     cases b <;> simp_all [LK.eqB]
@@ -863,6 +866,8 @@ def Sub : LK → LK → Bool
   | .set e, .mset e' => decide (e = e')
   | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | .map k w, .mmap k' w' => decide (k = k') && decide (w = w')
+  | .mmap k w, .mmap k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .real, .real | .real, .prim | .real, .any => true
@@ -886,6 +891,8 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs; cases h with | set h hA hn => exact .mset h hA hn)
+    | (obtain ⟨rfl, rfl⟩ := hs; cases h with
+        | map hk hw hd hA hB hn => exact .mmap hk hw hd hA hB hn)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
@@ -1569,6 +1576,10 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs
        cases v <;> cases v' <;> simp only [VK, MS] at h ⊢ <;> first | exact h | exact pw_pm h)
+    | (obtain ⟨rfl, rfl⟩ := hs
+       cases v <;> cases v' <;> try exact (h : False).elim
+       obtain ⟨⟨he, hd⟩, hdf⟩ := vk_map_iff.mp h
+       exact ⟨hd, _, keyStable_refl _, he, hdf⟩)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;>
         exact .tuple (vks_vrs (List.all_eq_true.mpr hs) h))
@@ -2314,6 +2325,7 @@ def mmapKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
       | _ => none
     | _ => none
   | n + 1, .MapUpdated m _ _ => mmapKindOf S Γ n m
+  | n + 1, .MapMerge _ a _ => mmapKindOf S Γ n a
   | _ + 1, _ => none
 
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
