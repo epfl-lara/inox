@@ -251,37 +251,94 @@ theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : Li
     rw [lowerIn_none hw, lowerIn_none hw, lowerT_erase U a, lowerT_erase U b]
     exact lowerT_csameN hF (erase_erase U) h ((noColl_csame h).mpr hN)
 
-/-- `lowerR` keeps values other than sets as `lowerIn` has them. -/
-theorem lowerR_not_set {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} (U : Ty)
-    {v : Value} (hv : ∀ t xs, v ≠ .SetV t xs) :
-    lowerR cs ss cd K τ τs ds M U v = lowerIn cs ss cd K τ U v := by
+/-- A result of the type `U` without collections outside closures, but for the elements of a set
+of the type `U`, which `lowerR` lowers at their type: those are without collections outside
+closures. -/
+def NoCollR (U : Ty) (v : Value) : Prop :=
+  match U, v with
+  | .SetType _, .SetV _ xs => ∀ x ∈ xs, NoColl x
+  | _, _ => NoColl v
+
+theorem noCollR_other {U : Ty} (h : ∀ E, U ≠ .SetType E) (v : Value) : NoCollR U v ↔ NoColl v := by
+  cases U <;> simp_all [NoCollR]
+
+theorem tr_set_inv {E : Ty} {a b : Value} (h : TR O P (.SetType E) a b) :
+    ∃ t xs ys, a = .SetV t xs ∧ b = .SetV t ys ∧ TRE O P E xs ys := by
+  cases h with
+  | base h => cases a <;> simp [baseV] at h
+  | set h => exact ⟨_, _, _, rfl, rfl, h⟩
+
+theorem tre_cons_inv {T : Ty} {x y : Value} {xs ys : List Value}
+    (h : TRE O P T (x :: xs) (y :: ys)) : TR O P T x y ∧ TRE O P T xs ys := by
+  cases h with
+  | cons h t => exact ⟨h, t⟩
+
+/-- Elements related by `TRE` hold collections outside closures alike. -/
+theorem noColl_tre : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    ((∀ x ∈ xs, NoColl x) ↔ ∀ y ∈ ys, NoColl y)
+  | _, _, _, .nil => by simp
+  | _, _, _, .cons h t => by
+    simp only [List.mem_cons, forall_eq_or_imp]
+    rw [noColl_tr h, noColl_tre t]
+
+section
+variable {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
+  (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+    CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
+
+include hF
+
+/-- Elements of sets of one step of a class, without collections outside closures, are lowered
+alike at their type. -/
+theorem lowerIn_tre {E : Ty} : ∀ {xs ys : List Value}, TRE O P (erase E) xs ys →
+    TRE O P (erase E) ys xs → TRE O P (erase E) xs xs → TRE O P (erase E) ys ys →
+    (∀ y ∈ ys, NoColl y) →
+    xs.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E) =
+      ys.map (lowerIn (pCs P) (pSs P) (fun T => c (erase T)) K τ E)
+  | _, _, .nil, _, _, _, _ => rfl
+  | _, _, .cons h t, h2, h3, h4, hN => by
+    obtain ⟨h2, t2⟩ := tre_cons_inv h2
+    obtain ⟨h3, t3⟩ := tre_cons_inv h3
+    obtain ⟨h4, t4⟩ := tre_cons_inv h4
+    simp only [List.mem_cons, forall_eq_or_imp] at hN
+    simp only [List.map_cons]
+    rw [lowerIn_csame hF (.step ⟨h, h2, h3, h4⟩) hN.1, lowerIn_tre t t2 t3 t4 hN.2]
+
+/-- Values of one class at the erasure of `U`, the second without collections outside closures
+but for the elements of a set (`NoCollR`), are lowered alike at `U` by `lowerR`. -/
+theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b : Value}
+    (h : CSame O P (erase U) a b) (hN : NoCollR U b) :
+    lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M U a =
+      lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M U b := by
   cases U with
   | SetType E =>
-    simp only [lowerR]
-    have hq : lowerQ cs ss cd K τ τs ds M (.SetType E) v = lowerIn cs ss cd K τ (.SetType E) v := by
-      unfold lowerQ; split <;> simp_all
-    rw [hq]
-    cases v <;> simp_all [canonV, lowerIn, wrapTy, lowerT, lowerV]
-  | _ => simp [lowerR]
+    simp only [erase] at h
+    suffices key : ∀ a b, CSame O P (.SetType (erase E)) a b →
+        (NoCollR (.SetType E) a ↔ NoCollR (.SetType E) b) ∧ (NoCollR (.SetType E) b →
+        lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.SetType E) a =
+          lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.SetType E) b) from
+      (key a b h).2 hN
+    intro a b h
+    induction h with
+    | step h =>
+      obtain ⟨t, xs, ys, rfl, rfl, h1⟩ := tr_set_inv h.1
+      obtain ⟨t2, ys2, xs2, he2, he2', h2⟩ := tr_set_inv h.2.1
+      obtain ⟨t3, xs3, xs3', he3, he3', h3⟩ := tr_set_inv h.2.2.1
+      obtain ⟨t4, ys4, ys4', he4, he4', h4⟩ := tr_set_inv h.2.2.2
+      simp only [Value.SetV.injEq] at he2 he2' he3 he3' he4 he4'
+      obtain ⟨-, rfl⟩ := he2; obtain ⟨-, rfl⟩ := he2'
+      obtain ⟨-, rfl⟩ := he3; obtain ⟨-, rfl⟩ := he3'
+      obtain ⟨-, rfl⟩ := he4; obtain ⟨-, rfl⟩ := he4'
+      simp only [NoCollR, lowerR]
+      exact ⟨noColl_tre h1, fun hN => by rw [lowerIn_tre hF h1 h2 h3 h4 hN]⟩
+    | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
+    | trans _ _ ih1 ih2 =>
+      exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
+  | _ =>
+    rw [lowerR_other (by simp), lowerR_other (by simp)]
+    exact lowerIn_csame hF h ((noCollR_other (by simp) b).mp hN)
 
-/-- Values of one class at the erasure of `U`, the second without collections other than of plain
-values, are lowered alike at `U` by `lowerR`. -/
-theorem lowerR_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ τs : List (Id × Id)}
-    {ds : Id → Bool} {M : List (Ty × Id)}
-    (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
-      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
-    {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
-    lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs ds M U a =
-      lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs ds M U b := by
-  by_cases hp : Plain a ∨ Plain b
-  · rw [csame_plain h hp]
-  have hs : ∀ v, NoColl v → ¬ Plain v → ∀ t xs, v ≠ .SetV t xs := by
-    rintro v hv hpv t xs rfl
-    exact hpv (by simpa [NoColl, Plain] using hv)
-  rw [not_or] at hp
-  rw [lowerR_not_set U (hs a ((noColl_csame h).mpr hN) hp.1), lowerR_not_set U (hs b hN hp.2)]
-  exact lowerIn_csame hF h hN
+end
 
 /-- The codes by classes give the function values of one class one code. -/
 theorem chainCodeT_cstep {Ts : List Ty} {U : Ty} {a b : Value}

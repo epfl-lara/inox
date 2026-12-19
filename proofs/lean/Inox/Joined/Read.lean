@@ -693,26 +693,28 @@ theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : cano
   eq_of_sorted_mem (sorted_canonL xs) (sorted_canonL ys) fun z => by
     rw [mem_canonL, mem_canonL]; exact h z
 
-/-- A set with its elements in their canonical order (`canonL`); other values as they are. -/
-noncomputable def canonV : Value → Value
-  | .SetV t xs => .SetV t (canonL xs)
-  | v => v
-
-/-- The value of the query of a result of a function value of the type `T`: a set as `lowerQ` has
-it, with its elements in their canonical order, so that sets of the same elements lower alike;
-other values as `lowerIn` has them. -/
+/-- The value of the query of a result of a function value of the type `T`: a set of the type
+`SetType E` has its elements as `lowerIn` has them at `E`, in their canonical order (`canonL`),
+so that sets of the same elements lower alike, and its element type lowered by `lowTy τs M`;
+other values are as `lowerIn` has them. -/
 noncomputable def lowerR (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
-    (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
-  match T with
-  | .SetType _ => canonV (lowerQ cs ss cd K τ τs ds M T v)
-  | _ => lowerIn cs ss cd K τ T v
+    (K : Id → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) (v : Value) :
+    Value :=
+  match T, v with
+  | .SetType E, .SetV _ xs => .SetV (lowTy τs M E) (canonL (xs.map (lowerIn cs ss cd K τ E)))
+  | _, _ => lowerIn cs ss cd K τ T v
 
 theorem lowerR_other {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {T : Ty}
+    {K : Id → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {T : Ty}
     (h : ∀ E, T ≠ .SetType E) (v : Value) :
-    lowerR cs ss cd K τ τs ds M T v = lowerIn cs ss cd K τ T v := by
+    lowerR cs ss cd K τ τs M T v = lowerIn cs ss cd K τ T v := by
   cases T <;> simp_all [lowerR]
+
+theorem lowerR_not_set {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)} (T : Ty) {v : Value}
+    (h : ∀ t xs, v ≠ .SetV t xs) :
+    lowerR cs ss cd K τ τs M T v = lowerIn cs ss cd K τ T v := by
+  cases T <;> cases v <;> simp_all [lowerR]
 
 /-- The sort of a type of a datatype. -/
 def sortOfTy : Ty → Option Id
@@ -926,15 +928,38 @@ def resKindOfTy : Ty → LK
   | T => kindOfTy T
 
 /-- The kind of the result of the type `U` of a function value: the wrapper of a type parameter
-that `τ` matches with one, or that of its values. -/
-def resKind (τ : List (Id × Id)) (U : Ty) : LK :=
+that `τ` matches with one, sets of elements of `ekOf` by their members, or that of its values. -/
+def resKind (τ : List (Id × Id)) (ds : Id → Bool) (U : Ty) : LK :=
   match wrapTy τ U with
   | some c => .wrap c
-  | none => resKindOfTy U
+  | none => match U with
+    | .SetType E => match ekOf τ ds E with
+      | some e => .mset e
+      | none => resKindOfTy U
+    | _ => resKindOfTy U
+
+/-- `resKind` is `resKindOfTy` but at type parameters and sets. -/
+theorem resKind_other {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none)
+    (hs : ∀ E, U ≠ .SetType E) : resKind τ ds U = resKindOfTy U := by
+  cases U <;> simp_all [resKind]
+
+theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none) :
+    resKind τ ds U = resKindOfTy U ∨ ∃ e, resKind τ ds U = .mset e := by
+  unfold resKind
+  rw [hw]
+  cases U <;> simp only [true_or]
+  split <;> simp
+
+/-- The element types of the sets of type parameters and datatypes that results of function values
+may be (`resOk`). -/
+def smElTy : Ty → Bool
+  | .TypeParameter _ | .ADTType _ [] => true
+  | _ => false
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
-def funKinds (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → Option (List LK × LK)
-  | .FunctionType Ts U => some (Ts.map (paramKind τ fg cg), resKind τ U)
+def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
+    Ty → Option (List LK × LK)
+  | .FunctionType Ts U => some (Ts.map (paramKind τ fg cg), resKind τ ds U)
   | _ => none
 
 /-- A type of a field of a sort of `S`: the integers, a sort `s` of `S` at the type arguments

@@ -1077,6 +1077,13 @@ def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
   | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
   | _, _ => false
 
+/-- The datatypes whose values are elements of the sets and the maps of the variables of the input
+that are read at their kinds: those of `dataKind` without type parameters whose equality the
+lowering keeps (`eqList`), and that `μ` matches with a datatype of Logos. -/
+def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
+  L.dataKind R s && (L.instTargs R s).isEmpty && (L.eqList R).contains s &&
+    fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) [])
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1117,7 +1124,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
-  apps g := (L.appTy R g).bind fun T => (funKinds L.τ L.fg (L.cg R) T).map fun (ks, k) =>
+  apps g := (L.appTy R g).bind fun T => (funKinds L.τ (L.elemData R) L.fg (L.cg R) T).map fun (ks, k) =>
     (ks, ((L.resCode g).map LK.code).getD k)
   unints f := match L.υ.lookup f, L.ψ.lookup f, L.θs.lookup f with
     | some c, some g, none => some (c, g)
@@ -1142,6 +1149,12 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lcode c := (L.lc.lookup c).map fun (_, _, h) => h
   lamsC c := L.lc.lookup c
   lamFn _ x := L.ψ.lookup x
+
+theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
+    (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧
+      fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) []) = true := by
+  simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 /-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
 those of `lc`, each with the variables of the query whose values the closures capture
@@ -1316,18 +1329,6 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     · exact .inl rfl
   · exact .inl rfl
 
-/-- The datatypes whose values are elements of the sets and the maps of the variables of the input
-that are read at their kinds: those of `dataKind` without type parameters whose equality the
-lowering keeps (`eqList`), and that `μ` matches with a datatype of Logos. -/
-def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
-  L.dataKind R s && (L.instTargs R s).isEmpty && (L.eqList R).contains s &&
-    fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) [])
-
-theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
-    (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧
-      fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) []) = true := by
-  simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
 
 /-- The variables of the input that are matched, with their kinds. -/
 def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
@@ -1379,8 +1380,10 @@ or the wrappers of a type parameter, or values of a sort that `M` matches with t
 or tuples of such values (`tupTyOk`), or characters, the value of the unit type, floating-point
 numbers or rounding modes lowered as variables are (`convEq`), or signed bit-vectors (`sbvEq`), or
 sets and maps of integers, Booleans, reals or unsigned bit-vectors, which lower to themselves
-(`collRes`). -/
-def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : Ty) : Bool :=
+(`collRes`), or sets of type parameters or datatypes whose elements the query reads as it reads
+those of its variables of sets (`smTyOk`: wrappers of type parameters, datatypes of `ds`). -/
+def resOk (D : List Data) (M : List (Ty × Id)) (τ τs : List (Id × Id)) (ds : Id → Bool)
+    (U T' : Ty) : Bool :=
   match wrapTy τ U with
   | some c => match T' with
     | .ADTType d [] => wrapOk D c d
@@ -1388,10 +1391,12 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : T
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType ||
       U matches .StringType || U matches .BVType false _) ||
     (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T' ||
-    convEq D M U T' || sbvEq U T' || tyEq 100 T' U && collRes U
+    convEq D M U T' || sbvEq U T' || tyEq 100 T' U && collRes U ||
+    (match U with | .SetType E => smElTy E | _ => false) && smTyOk D τ τs ds M U T'
 
-theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
-    (h : resOk D M τ U T' = true) : baseTy U = U := by
+theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
+    {ds : Id → Bool} {U T' : Ty}
+    (h : resOk D M τ τs ds U T' = true) : baseTy U = U := by
   unfold resOk at h
   cases U <;> simp_all [wrapTy, baseTy, tupTyOk, convEq, sbvEq, collRes]
 
@@ -1488,12 +1493,12 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
           | some _ => (s.ret matches .IntegerType)
-          | none => resOk (dataOf r) L.μ L.τ U s.ret) &&
+          | none => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret) &&
         (match s.params.map Prod.snd with
           | .IntegerType :: Ts' => Ts'.all (plainQField SD)
           | _ => false)) ||
         (freeSigs r).all (·.name != g) && (L.resCode g).isNone &&
-          resOk (dataOf r) L.μ L.τ U U)
+          resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U U)
     | _ => false
   | _, _ => false
 
@@ -1506,7 +1511,7 @@ def Link.typedVar (L : Link) (R : InputRead) (r : TermSteps) (x : Id) (T : Ty) :
   match T, L.ψ.lookup x with
   | .FunctionType As B, some h => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ U B
+      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B
       | _ => false
   | _, _ => false
 
@@ -1518,7 +1523,7 @@ def Link.lamVar (L : Link) (R : InputRead) (r : TermSteps) (y : Id) (T : Ty) : B
   match T, L.lm.lookup y with
   | .FunctionType As B, some (_, _, h) => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ U B
+      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B
       | _ => false
   | _, _ => false
 
@@ -1526,7 +1531,7 @@ theorem lamVar_spec {L : Link} {R : InputRead} {r : TermSteps} {y : Id} {T : Ty}
     (hv : L.lamVar R r y T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B ps b h Ts U, T = .FunctionType As B ∧ L.lm.lookup y = some (ps, b, h) ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      resOk (dataOf r) L.μ L.τ U B = true := by
+      resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true := by
   unfold Link.lamVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
@@ -1544,7 +1549,7 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     (hv : L.typedVar R r x T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B h Ts U, T = .FunctionType As B ∧ L.ψ.lookup x = some h ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      resOk (dataOf r) L.μ L.τ U B = true := by
+      resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true := by
   unfold Link.typedVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
@@ -1580,7 +1585,7 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
-      (freeSigs r).any fun s => s.app && resOk (dataOf r) L.μ L.τ U s.ret &&
+      (freeSigs r).any fun s => s.app && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret &&
         match s.params.map Prod.snd with
         | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
           As.length == Ts.length &&
@@ -1612,7 +1617,7 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     let SD := plainDatas (dataOf r)
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     SD.all (plainData (dataOf r) SD) &&
-    (freeSigs r).any fun s => s.name == g && resOk (dataOf r) L.μ L.τ U s.ret &&
+    (freeSigs r).any fun s => s.name == g && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret &&
       match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (plainQField SD)
       | _ => false
