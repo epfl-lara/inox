@@ -135,6 +135,7 @@ def BagKind (κ : Kind) (k : Kind) : Prop := k = .elem ∨ (k = .int ∧ κ = .i
 same in both programs. -/
 def setKind : Kind → Bool
   | .elem | .int | .bool | .prim | .other _ => true
+  | .set k => setKind k
   | _ => false
 
 /-- The kind of the values of a kind of the operators on primitive values. -/
@@ -728,22 +729,58 @@ theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
   simp [sort_equality, hc, hs]
 
 /-- Elements of sets are equal in the input when they are in the encoded program. -/
-theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
-    (hk : setKind k = true) {a b : Value} (ha : Rel O P N K E T0 Ko S k a a)
-    (hb : Rel O P N K E T0 Ko S k b b) : O.value_eq Ps fuel a b = O.value_eq P fuel a b := by
-  cases k <;> simp [setKind] at hk
-  · cases ha with
+theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) :
+    ∀ {k : Kind}, setKind k = true → ∀ {a b : Value}, Rel O P N K E T0 Ko S k a a →
+      Rel O P N K E T0 Ko S k b b → O.value_eq Ps fuel a b = O.value_eq P fuel a b
+  | .elem, _, _, _, ha, hb => by
+    cases ha with
     | elem _ hv => cases hb with
       | elem _ hw => rw [hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw]
-  · cases ha; cases hb; simp only [hB.sound.value_eq]
-  · cases ha; cases hb; simp only [hB.sound.value_eq]
-  · cases ha with
+  | .int, _, _, _, ha, hb => by cases ha; cases hb; simp only [hB.sound.value_eq]
+  | .bool, _, _, _, ha, hb => by cases ha; cases hb; simp only [hB.sound.value_eq]
+  | .prim, _, a, _, ha, _ => by
+    cases ha with
     | prim _ hv =>
       rw [hB.sound.value_eq, hB.sound.value_eq (P := P)]
       cases a <;> simp_all [IsPrim]
-  · cases ha with
+  | .other _, _, _, _, ha, hb => by
+    cases ha with
     | other _ _ hv => cases hb with
       | other _ _ hw => rw [hB.keyOS.eq _ _ _ hv hw, hB.keyO.eq _ _ _ hv hw]
+  | .set k, hk, _, _, ha, hb => by
+    have hk : setKind k = true := by simpa [setKind] using hk
+    cases ha with
+    | set t xs _ hxs =>
+    cases hb with
+    | set u ys _ hys =>
+    have hc : ∀ (w : Value), Rel O P N K E T0 Ko S k w w → ∀ (zs : List Value),
+        (∀ z ∈ zs, Rel O P N K E T0 Ko S k z z) →
+          O.set_contains Ps fuel zs w = O.set_contains P fuel zs w := by
+      intro w hw zs hzs
+      induction zs with
+      | nil => rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
+      | cons z zs ih =>
+        rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
+        simp only []
+        rw [elem_value_eq hB hk (hzs z List.mem_cons_self) hw,
+          ih (fun y hy => hzs y (List.mem_cons_of_mem _ hy))]
+    have hs : ∀ (as bs : List Value), (∀ z ∈ as, Rel O P N K E T0 Ko S k z z) →
+        (∀ z ∈ bs, Rel O P N K E T0 Ko S k z z) →
+          O.subset Ps fuel as bs = O.subset P fuel as bs := by
+      intro as bs has hbs
+      induction as with
+      | nil => rw [hB.sound.subset, hB.sound.subset (P := P)]
+      | cons z as ih =>
+        rw [hB.sound.subset, hB.sound.subset (P := P)]
+        simp only []
+        rw [hc z (has z List.mem_cons_self) bs hbs,
+          ih (fun y hy => has y (List.mem_cons_of_mem _ hy))]
+    rw [hB.sound.value_eq, hB.sound.value_eq (P := P)]
+    simp only []
+    rw [hs xs ys hxs hys, hs ys xs hys hxs]
+  | .bag, hk, _, _, _, _ | .adt _, hk, _, _, _, _ | .tuple _, hk, _, _, _, _
+  | .fn _ _, hk, _, _, _, _ | .app _ _, hk, _, _, _, _ | .param _, hk, _, _, _, _
+  | .map _ _, hk, _, _, _, _ | .prop, hk, _, _, _, _ => by simp [setKind] at hk
 
 theorem rel_set_elem {k : Kind} (hk : setKind k = true) {v v' : Value}
     (h : Rel O P N K E T0 Ko S k v v') : v' = v := by

@@ -120,9 +120,11 @@ encoded program.
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
-- The operations of sets of elements, integers or booleans, the inclusion of
-  such sets in others, and the operations of maps from these to these, which
-  the encoders keep.
+- The operations of sets of elements, integers, booleans, other primitive
+  values or sets of these, nested to any depth, the inclusion of such sets in
+  others, and the operations of maps from these to these, which the encoders
+  keep. Sets of sets are equal alike in both programs, as their elements are
+  (`elem_value_eq`).
 - The merges of maps, which the encoder of merges makes calls of its function.
 - The operators on primitive values, which the encoders keep: the literals of
   characters, of the unit, of floating-point numbers and of rounding modes,
