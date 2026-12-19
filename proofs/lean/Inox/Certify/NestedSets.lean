@@ -1084,7 +1084,9 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
   refine factsHold_of_justified hty (fun M hAg hM => cxOk_of_free hty hcx' (hSks bs hbs).1 hM hAg) ?_
   exact factsHold_of_setJustifiedN_good hty
@@ -1147,7 +1149,9 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
@@ -1208,7 +1212,9 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
   refine factsHold_of_justified hty (fun M hAg hM => cxOk_of_free hty hcx' (hSks bs hbs).1 hM hAg) ?_
   exact factsHold_of_setJustifiedN_good hty
@@ -1269,7 +1275,9 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
-    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs M hM => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1)
     (fun bs hbs => ?_) hSolQ
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
