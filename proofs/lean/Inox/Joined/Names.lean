@@ -1392,7 +1392,8 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ τs : List (Id × Id)) (ds :
       U matches .StringType || U matches .BVType false _) ||
     (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T' ||
     convEq D M U T' || sbvEq U T' || tyEq 100 T' U && collRes U ||
-    (match U with | .SetType E => smElTy E | _ => false) && smTyOk D τ τs ds M U T'
+    (match U with | .SetType E => smElTy E | .MapType A B => smMapTy A B | _ => false) &&
+      smTyOk D τ τs ds M U T'
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
     {ds : Id → Bool} {U T' : Ty}

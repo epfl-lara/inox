@@ -294,6 +294,27 @@ def smElTy : Ty → Bool
   | .TypeParameter _ | .ADTType _ [] => true
   | _ => false
 
+/-- The key and value types of the maps that results of function values may be (`resOk`), but
+for those of `collRes`: type parameters, datatypes without type arguments, integers and Booleans,
+one of the two of `smElTy`. -/
+def smMapTy (A B : Ty) : Bool :=
+  (smElTy A || A matches .IntegerType || A matches .BooleanType) &&
+    (smElTy B || B matches .IntegerType || B matches .BooleanType) && (smElTy A || smElTy B)
+
+theorem smMapTy_of_collRes {A B : Ty} (h : collRes (.MapType A B) = true) : smMapTy A B = false := by
+  simp only [collRes, keyRes, Bool.and_eq_true, Bool.or_eq_true] at h
+  obtain ⟨hA, hB⟩ := h
+  have hA' : smElTy A = false := by rcases hA with hA | hA <;> cases A <;> simp_all [smElTy]
+  have hB' : smElTy B = false := by cases B <;> simp_all [smElTy, primEK]
+  simp [smMapTy, hA', hB']
+
+/-- The result types whose values `lowerR` lowers member by member: sets of `smElTy` elements (and
+of primitive ones) and maps of `smMapTy`. -/
+def lowR : Ty → Bool
+  | .SetType _ => true
+  | .MapType A B => smMapTy A B
+  | _ => false
+
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
 datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
 parameter, datatype or tuple result, or curried (`isCurried`), or of such
@@ -305,7 +326,7 @@ def isFunTy : Ty → Bool
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
         U matches .ADTType _ _ || U matches .TupleType _ || readTy U || collRes U ||
-        (match U with | .SetType E => smElTy E | _ => false)) ||
+        (match U with | .SetType E => smElTy E | .MapType A B => smMapTy A B | _ => false)) ||
       isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || primArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
@@ -700,28 +721,42 @@ theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : cano
   eq_of_sorted_mem (sorted_canonL xs) (sorted_canonL ys) fun z => by
     rw [mem_canonL, mem_canonL]; exact h z
 
+/-- An entry of a map of keys of the type `A` and values of the type `B`, lowered as `lowerIn`
+lowers values of those types. -/
+noncomputable def lowEntIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
+    (K : Id → Option Id) (τ : List (Id × Id)) (A B : Ty) : MapEntry → MapEntry
+  | .MapEntry a b => .MapEntry (lowerIn cs ss cd K τ A a) (lowerIn cs ss cd K τ B b)
+
 /-- The value of the query of a result of a function value of the type `T`: a set of the type
 `SetType E` has its elements as `lowerIn` has them at `E`, in their canonical order (`canonL`),
-so that sets of the same elements lower alike, and its element type lowered by `lowTy τs M`;
-other values are as `lowerIn` has them. -/
+so that sets of the same elements lower alike, and its element type lowered by `lowTy τs M`; a
+map of `smMapTy` has its keys, values and default as `lowerIn` has them at their types, with its
+key and value types lowered by `lowTy τs M`; other values are as `lowerIn` has them. -/
 noncomputable def lowerR (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (K : Id → Option Id) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) (v : Value) :
     Value :=
   match T, v with
   | .SetType E, .SetV _ xs => .SetV (lowTy τs M E) (canonL (xs.map (lowerIn cs ss cd K τ E)))
+  | .MapType A B, .MapV t u es d =>
+    if smMapTy A B then
+      .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntIn cs ss cd K τ A B))
+        (lowerIn cs ss cd K τ B d)
+    else lowerIn cs ss cd K τ (.MapType A B) (.MapV t u es d)
   | _, _ => lowerIn cs ss cd K τ T v
 
 theorem lowerR_other {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
     {K : Id → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {T : Ty}
-    (h : ∀ E, T ≠ .SetType E) (v : Value) :
+    (h : lowR T = false) (v : Value) :
     lowerR cs ss cd K τ τs M T v = lowerIn cs ss cd K τ T v := by
-  cases T <;> simp_all [lowerR]
+  cases T <;> simp_all [lowerR, lowR]
+  cases v <;> simp_all
 
 theorem lowerR_not_set {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
     {K : Id → Option Id} {τ τs : List (Id × Id)} {M : List (Ty × Id)} (T : Ty) {v : Value}
-    (h : ∀ t xs, v ≠ .SetV t xs) :
+    (h : ∀ t xs, v ≠ .SetV t xs) (hm : ∀ t u es d, v ≠ .MapV t u es d) :
     lowerR cs ss cd K τ τs M T v = lowerIn cs ss cd K τ T v := by
   cases T <;> cases v <;> simp_all [lowerR]
+  exact absurd rfl (hm _ _ _ _ rfl rfl rfl)
 
 /-- The sort of a type of a datatype. -/
 def sortOfTy : Ty → Option Id
@@ -943,19 +978,24 @@ def resKind (τ : List (Id × Id)) (ds : Id → Bool) (U : Ty) : LK :=
     | .SetType E => match ekOf τ ds E with
       | some e => .mset e
       | none => resKindOfTy U
+    | .MapType A B => if smMapTy A B then match ekOf τ ds A, ekOf τ ds B with
+        | some k, some w => .map k w
+        | _, _ => resKindOfTy U
+      else resKindOfTy U
     | _ => resKindOfTy U
 
-/-- `resKind` is `resKindOfTy` but at type parameters and sets. -/
+/-- `resKind` is `resKindOfTy` but at type parameters, sets and maps of `smMapTy`. -/
 theorem resKind_other {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none)
-    (hs : ∀ E, U ≠ .SetType E) : resKind τ ds U = resKindOfTy U := by
-  cases U <;> simp_all [resKind]
+    (hs : lowR U = false) : resKind τ ds U = resKindOfTy U := by
+  cases U <;> simp_all [resKind, lowR]
 
-theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none) :
+theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none)
+    (hm : ∀ A B, U = .MapType A B → smMapTy A B = false) :
     resKind τ ds U = resKindOfTy U ∨ ∃ e, resKind τ ds U = .mset e := by
   unfold resKind
   rw [hw]
   cases U <;> simp only [true_or]
-  split <;> simp
+  all_goals first | simp [hm _ _ rfl] | (split <;> simp)
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
@@ -3078,13 +3118,77 @@ theorem ofTy_setRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     simp only [he, env_types, resolve_empty hO]
   | _ => simp [setRes] at hT
 
+/-- The keys and values of the maps of `mapRes`: type parameters, datatypes of `groundRes` without
+type arguments, integers and Booleans. -/
+def elRes (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .TypeParameter _ | .IntegerType | .BooleanType => true
+  | .ADTType s [] => groundRes cs ss (.ADTType s [])
+  | _ => false
+
+theorem erase_elRes {cs : List Constructor} {ss : List ADTSort} {E : Ty}
+    (h : elRes cs ss E = true) : erase E = E := by
+  cases E with
+  | TypeParameter a => simp [erase]
+  | IntegerType => simp [erase]
+  | BooleanType => simp [erase]
+  | ADTType s args =>
+    cases args with
+    | nil => simp [erase, erase_all]
+    | cons _ _ => simp [elRes] at h
+  | _ => simp [elRes] at h
+
+/-- Inox types the values of a type of `elRes` as `OfTy` does. -/
+theorem ofTy_elRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {E : Ty} (hE : elRes R.ctors R.sorts E = true) {v : Value}
+    (h : O.has_type R.program (.Env [] vars) v E = true) : OfTy R.ctors R.sorts E v := by
+  cases E with
+  | TypeParameter a => exact ofTy_tparam hO h
+  | IntegerType => exact ofTy_readTy hO hTW (readTy_of_primEK (by simp [primEK])) h
+  | BooleanType => exact ofTy_readTy hO hTW (readTy_of_primEK (by simp [primEK])) h
+  | ADTType s args =>
+    cases args with
+    | nil =>
+      simp only [elRes, groundRes, Bool.and_eq_true] at hE
+      exact ofTy_ground hO hTW hE.2 hE.1.2 h
+    | cons _ _ => simp [elRes] at hE
+  | _ => simp [elRes] at hE
+
+/-- The maps of `smMapTy` whose keys and values are of `elRes`: Inox types their values as `OfTy`
+does (`ofTy_mapRes`). -/
+def mapRes (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .MapType A B => smMapTy A B && elRes cs ss A && elRes cs ss B
+  | _ => false
+
+theorem erase_mapRes {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : mapRes cs ss T = true) : erase T = T := by
+  cases T with
+  | MapType A B =>
+    simp only [mapRes, Bool.and_eq_true] at h
+    simp [erase, erase_elRes h.1.2, erase_elRes h.2]
+  | _ => simp [mapRes] at h
+
+/-- Inox types the values of a map of `mapRes` as `OfTy` does. -/
+theorem ofTy_mapRes {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {T : Ty} (hT : mapRes R.ctors R.sorts T = true) {v : Value}
+    (h : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
+  cases T with
+  | MapType A B =>
+    simp only [mapRes, Bool.and_eq_true] at hT
+    obtain ⟨kt, vt, xs, d, rfl, hek, hev, hd, hxs, -⟩ := (has_type_map hO hTW).mp h
+    refine .map (fun a b hm => ofTy_elRes hO hTW hT.1.2 (hxs a b hm).1)
+      (fun a b hm => ofTy_elRes hO hTW hT.2 (hxs a b hm).2) (ofTy_elRes hO hTW hT.2 hd) ?_ ?_
+    · simp only [hek, env_types, resolve_empty hO]
+    · simp only [hev, env_types, resolve_empty hO]
+  | _ => simp [mapRes] at hT
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
 the scalar types, type parameters, function values, datatypes of `groundRes` and tuples of
 `tupRes`, under refinements. -/
 def resTyOk (cs : List Constructor) (ss : List ADTSort) (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | T => readTy T || groundRes cs ss T || tupRes cs ss T || collRes T || setRes cs ss T
+  | T => readTy T || groundRes cs ss T || tupRes cs ss T || collRes T || setRes cs ss T ||
+    mapRes cs ss T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -3395,6 +3499,8 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   · exact ofTy_collRes hO hTW hc hb
   by_cases hsr : setRes R.ctors R.sorts (baseTy U) = true
   · exact ofTy_setRes hO hTW hsr hb
+  by_cases hmr : mapRes R.ctors R.sorts (baseTy U) = true
+  · exact ofTy_mapRes hO hTW hmr hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -3430,6 +3536,9 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   by_cases hsr : setRes R.ctors R.sorts (baseTy U) = true
   · rw [erase_setRes hsr] at h
     exact ofTy_setRes hO hTW hsr h
+  by_cases hmr : mapRes R.ctors R.sorts (baseTy U) = true
+  · rw [erase_mapRes hmr] at h
+    exact ofTy_mapRes hO hTW hmr h
   unfold resTyOk at hU
   split at hU
   · next he =>

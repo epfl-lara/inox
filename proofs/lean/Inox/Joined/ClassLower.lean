@@ -257,10 +257,14 @@ closures. -/
 def NoCollR (U : Ty) (v : Value) : Prop :=
   match U, v with
   | .SetType _, .SetV _ xs => ∀ x ∈ xs, NoColl x
+  | .MapType A B, .MapV t u es d => if smMapTy A B then
+      (∀ a b, .MapEntry a b ∈ es → NoColl a ∧ NoColl b) ∧ NoColl d
+    else NoColl (.MapV t u es d)
   | _, _ => NoColl v
 
-theorem noCollR_other {U : Ty} (h : ∀ E, U ≠ .SetType E) (v : Value) : NoCollR U v ↔ NoColl v := by
-  cases U <;> simp_all [NoCollR]
+theorem noCollR_other {U : Ty} (h : lowR U = false) (v : Value) : NoCollR U v ↔ NoColl v := by
+  cases U <;> simp_all [NoCollR, lowR]
+  cases v <;> simp_all
 
 theorem tr_set_inv {E : Ty} {a b : Value} (h : TR O P (.SetType E) a b) :
     ∃ t xs ys, a = .SetV t xs ∧ b = .SetV t ys ∧ TRE O P E xs ys := by
@@ -272,6 +276,38 @@ theorem tre_cons_inv {T : Ty} {x y : Value} {xs ys : List Value}
     (h : TRE O P T (x :: xs) (y :: ys)) : TR O P T x y ∧ TRE O P T xs ys := by
   cases h with
   | cons h t => exact ⟨h, t⟩
+
+theorem tr_map_invM {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
+    ∃ t u xs ys d d', a = .MapV t u xs d ∧ b = .MapV t u ys d' ∧ TRM O P A B xs ys ∧
+      TR O P B d d' := by
+  cases h with
+  | base h => cases a <;> simp [baseV] at h
+  | map h hd => exact ⟨_, _, _, _, _, _, rfl, rfl, h, hd⟩
+
+theorem trm_cons_inv {A B : Ty} {a b c d : Value} {xs ys : List MapEntry}
+    (h : TRM O P A B (.MapEntry a c :: xs) (.MapEntry b d :: ys)) :
+    TR O P A a b ∧ TR O P B c d ∧ TRM O P A B xs ys := by
+  cases h with
+  | cons h hv t => exact ⟨h, hv, t⟩
+
+/-- Entries related by `TRM` hold collections outside closures alike. -/
+theorem noColl_trm : ∀ {A B : Ty} {xs ys : List MapEntry}, TRM O P A B xs ys →
+    ((∀ a b, .MapEntry a b ∈ xs → NoColl a ∧ NoColl b) ↔
+      ∀ a b, .MapEntry a b ∈ ys → NoColl a ∧ NoColl b)
+  | _, _, _, _, .nil => by simp
+  | _, _, _, _, .cons h hv t => by
+    have ih := noColl_trm t
+    constructor
+    · intro H a b hm
+      rcases List.mem_cons.mp hm with e | hm
+      · cases e
+        exact ⟨(noColl_tr h).mp (H _ _ (.head _)).1, (noColl_tr hv).mp (H _ _ (.head _)).2⟩
+      · exact ih.mp (fun a b hm => H a b (.tail _ hm)) a b hm
+    · intro H a b hm
+      rcases List.mem_cons.mp hm with e | hm
+      · cases e
+        exact ⟨(noColl_tr h).mpr (H _ _ (.head _)).1, (noColl_tr hv).mpr (H _ _ (.head _)).2⟩
+      · exact ih.mpr (fun a b hm => H a b (.tail _ hm)) a b hm
 
 /-- Elements related by `TRE` hold collections outside closures alike. -/
 theorem noColl_tre : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
@@ -304,6 +340,22 @@ theorem lowerIn_tre {E : Ty} : ∀ {xs ys : List Value}, TRE O P (erase E) xs ys
     simp only [List.map_cons]
     rw [lowerIn_csame hF (.step ⟨h, h2, h3, h4⟩) hN.1, lowerIn_tre t t2 t3 t4 hN.2]
 
+theorem lowerIn_trm {A B : Ty} : ∀ {xs ys : List MapEntry}, TRM O P (erase A) (erase B) xs ys →
+    TRM O P (erase A) (erase B) ys xs → TRM O P (erase A) (erase B) xs xs →
+    TRM O P (erase A) (erase B) ys ys →
+    (∀ a b, .MapEntry a b ∈ ys → NoColl a ∧ NoColl b) →
+    xs.map (lowEntIn (pCs P) (pSs P) (fun T => c (erase T)) K τ A B) =
+      ys.map (lowEntIn (pCs P) (pSs P) (fun T => c (erase T)) K τ A B)
+  | _, _, .nil, _, _, _, _ => rfl
+  | _, _, .cons h hv t, h2, h3, h4, hN => by
+    obtain ⟨h2, h2v, t2⟩ := trm_cons_inv h2
+    obtain ⟨h3, h3v, t3⟩ := trm_cons_inv h3
+    obtain ⟨h4, h4v, t4⟩ := trm_cons_inv h4
+    simp only [List.map_cons, lowEntIn]
+    rw [lowerIn_csame hF (.step ⟨h, h2, h3, h4⟩) (hN _ _ (.head _)).1,
+      lowerIn_csame hF (.step ⟨hv, h2v, h3v, h4v⟩) (hN _ _ (.head _)).2,
+      lowerIn_trm t t2 t3 t4 fun a b hm => hN a b (.tail _ hm)]
+
 /-- Values of one class at the erasure of `U`, the second without collections outside closures
 but for the elements of a set (`NoCollR`), are lowered alike at `U` by `lowerR`. -/
 theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b : Value}
@@ -334,9 +386,38 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
     | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
+  | MapType A B =>
+    by_cases hm : smMapTy A B = true
+    · simp only [erase] at h
+      suffices key : ∀ a b, CSame O P (.MapType (erase A) (erase B)) a b →
+          (NoCollR (.MapType A B) a ↔ NoCollR (.MapType A B) b) ∧ (NoCollR (.MapType A B) b →
+          lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) a =
+            lowerR (pCs P) (pSs P) (fun T => c (erase T)) K τ τs M (.MapType A B) b) from
+        (key a b h).2 hN
+      intro a b h
+      induction h with
+      | step h =>
+        obtain ⟨t, u, xs, ys, d, d', rfl, rfl, h1, hd1⟩ := tr_map_invM h.1
+        obtain ⟨t2, u2, ys2, xs2, d2, d2', he2, he2', h2, hd2⟩ := tr_map_invM h.2.1
+        obtain ⟨t3, u3, xs3, xs3', d3, d3', he3, he3', h3, hd3⟩ := tr_map_invM h.2.2.1
+        obtain ⟨t4, u4, ys4, ys4', d4, d4', he4, he4', h4, hd4⟩ := tr_map_invM h.2.2.2
+        simp only [Value.MapV.injEq] at he2 he2' he3 he3' he4 he4'
+        obtain ⟨-, -, rfl, rfl⟩ := he2; obtain ⟨-, -, rfl, rfl⟩ := he2'
+        obtain ⟨-, -, rfl, rfl⟩ := he3; obtain ⟨-, -, rfl, rfl⟩ := he3'
+        obtain ⟨-, -, rfl, rfl⟩ := he4; obtain ⟨-, -, rfl, rfl⟩ := he4'
+        simp only [NoCollR, lowerR, hm, ite_true]
+        exact ⟨and_congr (noColl_trm h1) (noColl_tr hd1), fun hN => by
+          rw [lowerIn_trm hF h1 h2 h3 h4 hN.1,
+            lowerIn_csame hF (.step ⟨hd1, hd2, hd3, hd4⟩) hN.2]⟩
+      | symm _ ih => exact ⟨ih.1.symm, fun hN => (ih.2 (ih.1.mp hN)).symm⟩
+      | trans _ _ ih1 ih2 =>
+        exact ⟨ih1.1.trans ih2.1, fun hN => (ih1.2 (ih2.1.mpr hN)).trans (ih2.2 hN)⟩
+    · have hl : lowR (.MapType A B) = false := by simpa [lowR] using hm
+      rw [lowerR_other hl, lowerR_other hl]
+      exact lowerIn_csame hF h ((noCollR_other hl b).mp hN)
   | _ =>
-    rw [lowerR_other (by simp), lowerR_other (by simp)]
-    exact lowerIn_csame hF h ((noCollR_other (by simp) b).mp hN)
+    rw [lowerR_other (by simp [lowR]), lowerR_other (by simp [lowR])]
+    exact lowerIn_csame hF h ((noCollR_other (by simp [lowR]) b).mp hN)
 
 end
 
