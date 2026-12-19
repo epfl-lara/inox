@@ -2721,7 +2721,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @mapApplyM _ m m' x x' kk w hok hns _ _ ihm ihx =>
+  | @mapApplyM _ m m' x x' kk w hok _ _ ihm ihx =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1
@@ -2743,7 +2743,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           | mmap hmk hmw hmd =>
           have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
               O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
-            ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok hns (hmk k b hm) hkx
+            ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
           rw [← map_get_keyStable hO hst hkey] at hv
           obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
             (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
@@ -2759,7 +2759,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
-  | @mapUpdatedM _ m m' x x' y y' kk w hok hns _ _ _ ihm ihx ihy =>
+  | @mapUpdatedM _ m m' x x' y y' kk w hok _ _ _ ihm ihx ihy =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := ihm.1
     replace ihx := ihx.1
@@ -2789,7 +2789,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               have hdist := distinct_map_put hO hmk hmn hkx hys
               have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
                   O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
-                ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok hns (hmk k b hm) hkx
+                ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
               have hput : open Classical in ∀ l : List MapEntry, (∀ k b, MapEntry.MapEntry k b ∈ l →
                   O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv))) →
                   map_put O Ps fuel l xv yv = .Ok (.MapEntry xv yv :: l.eraseP (keyIs xv)) := by
@@ -2877,8 +2877,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have hdist := distinct_map_merge hO h2k h2n hks0 hrest hzs
                       have hq : ∀ a b, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
                           O.value_eq Ps fuel a b = .Ok (open Classical in decide (keyNF a = keyNF b)) :=
-                        fun a b ha hb => ek_veq_keyNF hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk)
-                          (EK.noSet_of_key hkk) ha hb
+                        fun a b ha hb => ek_veq_keyNF hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk) ha hb
                       rw [map_without_filter hO fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b hm)]
                         at hrest
                       cases hrest

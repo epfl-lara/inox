@@ -284,9 +284,6 @@ def EK.key : EK → Bool
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
   cases e <;> simp_all [EK.key, EK.ok]
 
-theorem EK.noSet_of_key {e : EK} (h : e.key = true) : e.noSet = true := by
-  cases e <;> simp_all [EK.key, EK.noSet]
-
 /-- The kinds of keys that merges of maps are lowered for: wrapped integers, the values of the
 type that the parameter of the quantifier of the function that merges ranges over. -/
 def EK.isWrap : EK → Bool
@@ -753,18 +750,63 @@ def EK.Distinct : EK → List Value → Prop
 /-- The keys of the entries of a map, as the semantics lists them. -/
 abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
 
+/-- A list with the elements of `l`, the same for lists with the same elements: the normal form of
+the elements of a set of keys. -/
+noncomputable def setRep (l : List Value) : List Value :=
+  Classical.epsilon fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l
+
+theorem mem_setRep {l : List Value} {v : Value} : v ∈ setRep l ↔ v ∈ l :=
+  Classical.epsilon_spec (p := fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l)
+    ⟨l, fun _ => Iff.rfl⟩ v
+
+theorem setRep_eq_iff {L1 L2 : List Value} : setRep L1 = setRep L2 ↔ ∀ v, v ∈ L1 ↔ v ∈ L2 := by
+  constructor
+  · intro h v
+    rw [← mem_setRep, h, mem_setRep]
+  · intro h
+    have : (fun r : List Value => ∀ v, v ∈ r ↔ v ∈ L1) = fun r => ∀ v, v ∈ r ↔ v ∈ L2 :=
+      funext fun r => propext (forall_congr' fun v => iff_congr Iff.rfl (h v))
+    simp only [setRep, this]
+
 mutual
-/-- A value with the type arguments of its datatype values dropped: the equality of the semantics
-compares the values of the kinds whose equality the lowering keeps as these. -/
-def keyNF : Value → Value
+/-- A value with the type arguments of its datatype values dropped and the elements of its sets
+in a normal form of their normal forms (`setRep`): the equality of the semantics compares the values of the kinds whose
+equality the lowering keeps as these. -/
+noncomputable def keyNF : Value → Value
   | .ADTV c _ vs => .ADTV c [] (keyNFs vs)
   | .TupleV vs => .TupleV (keyNFs vs)
+  | .SetV _ xs => .SetV .UnitType (setRep (keyNFs xs))
   | v => v
 /-- `keyNF` of each value. -/
-def keyNFs : List Value → List Value
+noncomputable def keyNFs : List Value → List Value
   | [] => []
   | v :: vs => keyNF v :: keyNFs vs
 end
+
+theorem keyNFs_eq_map : ∀ vs : List Value, keyNFs vs = vs.map keyNF
+  | [] => by simp [keyNFs]
+  | v :: vs => by simp [keyNFs, keyNFs_eq_map vs]
+
+/-- Sets have the same normal form when each element of one has an element of the other of the
+same normal form. -/
+theorem keyNF_set_eq {t t' : Ty} {xs ys : List Value} :
+    keyNF (.SetV t xs) = keyNF (.SetV t' ys) ↔
+      (∀ x ∈ xs, ∃ y ∈ ys, keyNF y = keyNF x) ∧ (∀ y ∈ ys, ∃ x ∈ xs, keyNF x = keyNF y) := by
+  simp only [keyNF, Value.SetV.injEq, true_and, setRep_eq_iff, keyNFs_eq_map,
+    List.mem_map]
+  constructor
+  · intro h
+    refine ⟨fun x hx => ?_, fun y hy => ?_⟩
+    · obtain ⟨y, hy, e⟩ := (h (keyNF x)).mp ⟨x, hx, rfl⟩
+      exact ⟨y, hy, e⟩
+    · obtain ⟨x, hx, e⟩ := (h (keyNF y)).mpr ⟨y, hy, rfl⟩
+      exact ⟨x, hx, e⟩
+  · rintro ⟨h1, h2⟩ v
+    constructor
+    · rintro ⟨x, hx, rfl⟩
+      exact h1 x hx
+    · rintro ⟨y, hy, rfl⟩
+      exact h2 y hy
 
 /-- The key of an entry of a map. -/
 def mapEntryKey : MapEntry → Value

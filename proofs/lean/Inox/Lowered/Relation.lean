@@ -877,7 +877,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | none => match mmapKindOf S Γ 100 m with
         | some (kk, w) =>
           Sub w.lk k && lowersCheck S n Γ m m' (.mmap kk w) && lowersCheck S n Γ x x' kk.lk &&
-            kk.ok S.eqSorts && kk.noSet
+            kk.ok S.eqSorts
         | none => false
     | .MapUpdated m x y, .MapUpdated m' x' y' =>
       match mapKindOf Γ 100 m with
@@ -887,8 +887,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | none => match mmapKindOf S Γ 100 m with
         | some (kk, w) =>
           Sub (.mmap kk w) k && lowersCheck S n Γ m m' (.mmap kk w) &&
-            lowersCheck S n Γ x x' kk.lk && lowersCheck S n Γ y y' w.lk && kk.ok S.eqSorts &&
-            kk.noSet
+            lowersCheck S n Γ x x' kk.lk && lowersCheck S n Γ y y' w.lk && kk.ok S.eqSorts
         | none => false
     | .MapMerge t a b, .FunctionInvocation g _ [t', a', b'] =>
       match mapKindOf Γ 100 a with
@@ -1508,15 +1507,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.map kk w))
       (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
       Lowers S Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.map kk w)
-  /-- The value of a key in a map lowered member by member (`.mmap`), of keys without sets: a
+  /-- The value of a key in a map lowered member by member (`.mmap`): a
   lookup finds the first entry of an equal key, and the entries of equal keys keep their order. -/
   | mapApplyM {Γ : Id → Option (Expr × LK)} {m m' x x' : Expr} {kk w : EK}
-      (hok : kk.ok S.eqSorts = true) (hns : kk.noSet = true) (hm : Lowers S Γ m m' (.mmap kk w))
+      (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.mmap kk w))
       (hx : Lowers S Γ x x' kk.lk) :
       Lowers S Γ (.MapApply m x) (.MapApply m' x') w.lk
   /-- A map lowered member by member with the value of a key updated. -/
   | mapUpdatedM {Γ : Id → Option (Expr × LK)} {m m' x x' y y' : Expr} {kk w : EK}
-      (hok : kk.ok S.eqSorts = true) (hns : kk.noSet = true) (hm : Lowers S Γ m m' (.mmap kk w))
+      (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.mmap kk w))
       (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
       Lowers S Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.mmap kk w)
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its

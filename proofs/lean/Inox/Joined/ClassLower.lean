@@ -480,8 +480,15 @@ theorem canonD_keyNF : ∀ v : Value, canonD (keyNF v) = canonD v
   | .ADTV c _ vs => by simp only [keyNF, canonD, canonDs_keyNFs]
   | .TupleV vs => by simp only [keyNF, canonD, canonDs_keyNFs]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ | .SetV _ _ | .MapV _ _ _ _ => by
+  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ | .MapV _ _ _ _ => by
     simp only [keyNF]
+  | .SetV t xs => by
+    have h := canonDs_keyNFs xs
+    simp only [keyNF, canonD, Value.SetV.injEq, true_and]
+    rw [sortV_dedup_eq_iff]
+    intro v
+    rw [← h]
+    simp only [canonDs_eq_map, List.mem_map, Lowered.mem_setRep]
 /-- `canonD_keyNF` of each value. -/
 theorem canonDs_keyNFs : ∀ vs : List Value, canonDs (keyNFs vs) = canonDs vs
   | [] => by simp only [keyNFs]

@@ -1363,15 +1363,55 @@ theorem veqs_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
     split <;> simp_all
 end
 
-/-- The equality of the semantics compares keys of a kind of `EK` without sets, whose equality
-the lowering keeps, as their `keyNF`. -/
+/-- Where the semantics compares the elements of `ks` with `k` as their `keyNF`, `k` is in `ks`
+when an element of its class is. -/
+theorem set_contains_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program} {k : Value} :
+    ∀ {ks : List Value}, (∀ x ∈ ks, O.value_eq Ps fuel x k = .Ok (decide (keyNF x = keyNF k))) →
+      O.set_contains Ps fuel ks k = .Ok (ks.any fun x => decide (keyNF x = keyNF k))
+  | [], _ => by rw [hO.set_contains]; rfl
+  | x :: ks, h => by
+    rw [hO.set_contains]
+    dsimp only
+    rw [h x (.head _)]
+    by_cases hx : keyNF x = keyNF k
+    · simp [hx]
+    · simp only [hx, decide_false, Bool.false_eq_true, dite_false, List.any_cons,
+        Bool.false_or]
+      exact set_contains_keyNF hO fun y hy => h y (.tail _ hy)
+
+/-- Where the semantics compares the elements of `xs` and `ys` as their `keyNF`, `xs` is a subset
+of `ys` when each element of `xs` has an element of its class in `ys`. -/
+theorem subset_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program} {ys : List Value} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, ∀ y ∈ ys,
+      O.value_eq Ps fuel y x = .Ok (decide (keyNF y = keyNF x))) →
+      O.subset Ps fuel xs ys = .Ok (decide (∀ x ∈ xs, ∃ y ∈ ys, keyNF y = keyNF x))
+  | [], _ => by rw [hO.subset]; simp
+  | x :: xs, h => by
+    rw [hO.subset]
+    dsimp only
+    rw [set_contains_keyNF hO (h x (.head _))]
+    by_cases hx : ∃ y ∈ ys, keyNF y = keyNF x
+    · have : (ys.any fun y => decide (keyNF y = keyNF x)) = true := by
+        simpa [List.any_eq_true] using hx
+      simp only [this, dite_true]
+      rw [subset_keyNF hO fun x' hx' => h x' (.tail _ hx')]
+      congr 1
+      simp only [List.mem_cons, forall_eq_or_imp, hx, true_and]
+    · have : (ys.any fun y => decide (keyNF y = keyNF x)) = false := by
+        simpa [List.any_eq_true] using hx
+      simp only [this, Bool.false_eq_true, dite_false]
+      congr 1
+      simp only [List.mem_cons, forall_eq_or_imp, hx, false_and, decide_false]
+
+/-- The equality of the semantics compares keys of a kind of `EK` whose equality the lowering
+keeps as their `keyNF`. -/
 theorem ek_veq_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
-    (hns : e.noSet = true) {a b : Value} (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) :
+    {a b : Value} (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) :
     O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)) := by
-  cases e with
+  induction e generalizing a b with
   | prim p =>
     have hpa := has_pk ha (ek_pk p)
     have hpb := has_pk hb (ek_pk p)
@@ -1386,7 +1426,31 @@ theorem ek_veq_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
   | data s =>
     exact veq_keyNF (fuel := fuel) hO hE (hs s hok) (sizeOf a + 1) (Nat.lt_succ_self _)
       (k := .data s) hok ha hb
-  | set _ => simp [EK.noSet] at hns
+  | set e ih =>
+    cases ha with
+    | @mset _ _ xs h1 _ _ =>
+    cases hb with
+    | @mset _ _ ys h2 _ _ =>
+    have hq : ∀ {xs ys : List Value}, (∀ x ∈ xs, Has T Cd e.lk x) → (∀ y ∈ ys, Has T Cd e.lk y) →
+        O.subset Ps fuel xs ys = .Ok (decide (∀ x ∈ xs, ∃ y ∈ ys, keyNF y = keyNF x)) :=
+      fun hx hy => subset_keyNF hO fun x hx' y hy' => ih hok (hy y hy') (hx x hx')
+    rw [hO.value_eq]
+    dsimp only
+    rw [hq h1 h2, keyNF_set_eq]
+    dsimp only
+    split
+    · next hd =>
+      have h := of_decide_eq_true hd
+      rw [hq h2 h1]
+      congr 1
+      rw [Bool.eq_iff_iff]
+      simp only [decide_eq_true_eq]
+      exact ⟨fun hq => ⟨h, hq⟩, fun hq => hq.2⟩
+    · next hd =>
+      congr 1
+      rw [Bool.eq_iff_iff]
+      simp only [decide_eq_true_eq, Bool.false_eq_true, false_iff]
+      exact fun hpq => hd (decide_eq_true hpq.1)
 
 end KeyNF
 
@@ -1857,22 +1921,6 @@ theorem map_put_eraseP {O : Oracle} {Ps : Program} {a v : Value} {xs : List MapE
       O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
     map_put O Ps fuel xs a v = .Ok (.MapEntry a v :: xs.eraseP (keyIs a)) := by
   simp only [map_put, map_remove_eraseP h]
-
-/-- Where the semantics compares the elements of `ks` with `k` as their `keyNF`, `k` is in `ks`
-when an element of its class is. -/
-theorem set_contains_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program} {k : Value} :
-    ∀ {ks : List Value}, (∀ x ∈ ks, O.value_eq Ps fuel x k = .Ok (decide (keyNF x = keyNF k))) →
-      O.set_contains Ps fuel ks k = .Ok (ks.any fun x => decide (keyNF x = keyNF k))
-  | [], _ => by rw [hO.set_contains]; rfl
-  | x :: ks, h => by
-    rw [hO.set_contains]
-    dsimp only
-    rw [h x (.head _)]
-    by_cases hx : keyNF x = keyNF k
-    · simp [hx]
-    · simp only [hx, decide_false, Bool.false_eq_true, dite_false, List.any_cons,
-        Bool.false_or]
-      exact set_contains_keyNF hO fun y hy => h y (.tail _ hy)
 
 /-- The entries whose key has no element of its class in `ks`. -/
 noncomputable def outOf (ks : List Value) (e : MapEntry) : Bool :=

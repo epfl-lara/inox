@@ -763,7 +763,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           pure (.MapApply m' x', w.lk)
         else none
       | .mmap kk w =>
-        if kk.ok S.eqSorts && kk.noSet then do
+        if kk.ok S.eqSorts then do
           let x' ← atK (lower S lc n Γ x) kk.lk
           pure (.MapApply m' x', w.lk)
         else none
@@ -778,7 +778,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           pure (.MapUpdated m' x' y', .map kk w)
         else none
       | .mmap kk w =>
-        if kk.ok S.eqSorts && kk.noSet then do
+        if kk.ok S.eqSorts then do
           let x' ← atK (lower S lc n Γ x) kk.lk
           let y' ← atK (lower S lc n Γ y) w.lk
           pure (.MapUpdated m' x' y', .mmap kk w)
