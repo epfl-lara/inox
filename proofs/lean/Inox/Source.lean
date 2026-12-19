@@ -704,12 +704,13 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     kind D (.ADTType d.name []) = some (.data d.name) := by
   simp [kind, findData_of_mem hD.nodup hd]
 
-/-- Whether `T` is an integer, a Boolean, a bit vector, or a datatype of `D` when the fields of
-the datatypes it reaches are integers, Booleans or datatypes (`simpleNames`). -/
+/-- Whether `T` is an integer, a Boolean, a bit vector, a string, or a datatype or tuple of
+`simpleTy` when the fields of the datatypes it reaches are integers, Booleans, strings, bit
+vectors, datatypes or tuples (`simpleNames`). -/
 def qBaseB (D : List Data) (T : Ty) : Bool :=
   match T with
     | .IntegerType | .BooleanType | .BVType _ _ | .StringType => true
-    | _ => simpleTyN (simpleNames D) T && simpleDataN (simpleNames D) D
+    | _ => simpleTy T && simpleTyN (simpleNames D) T && simpleDataN (simpleNames D) D
 
 theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D T := by
   unfold qBaseB at h
@@ -719,7 +720,7 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
   · exact .inr (.inr (.inr (.inl rfl)))
   · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inr ⟨simpleTy_of_N h.1, _, h.1, h.2⟩)))
+    exact .inr (.inr (.inr (.inr ⟨h.1.1, _, h.1.2, h.2⟩)))
 
 /-- Whether `T` is a type of `qBaseB`, the reals, or a set or a map of such types, nested. -/
 def qTyB (D : List Data) : Ty → Bool

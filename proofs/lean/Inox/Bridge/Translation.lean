@@ -204,9 +204,11 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   exact h d hd c hc f hf
 
 mutual
-/-- `simpleTy`, where the datatypes are those named in `ns`. -/
+/-- The types of the fields of the datatypes that a quantifier may range over: integers,
+Booleans, strings, bit vectors of positive widths, datatypes named in `ns` and tuples of these. -/
 def simpleTyN (ns : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .StringType => true
+  | .BVType _ w => decide (0 < w)
   | .ADTType s args => args.isEmpty && ns.contains s
   | .TupleType Ts => simpleTyNL ns Ts
   | _ => false
@@ -226,26 +228,6 @@ theorem simpleTyNL_mem {ns : List Id} :
     · exact h.1
     · exact simpleTyNL_mem h.2 T hT
 
-mutual
-theorem simpleTy_of_N {ns : List Id} : ∀ {T : Ty}, simpleTyN ns T = true → simpleTy T = true
-  | .IntegerType, _ | .BooleanType, _ => rfl
-  | .ADTType _ _, h => by
-    simp only [simpleTyN, Bool.and_eq_true] at h
-    simpa [simpleTy] using h.1
-  | .TupleType Ts, h => by
-    simp only [simpleTyN] at h
-    simpa [simpleTy] using simpleTyL_of_N h
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [simpleTyN] at h
-
-theorem simpleTyL_of_N {ns : List Id} : ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → simpleTyL Ts = true
-  | [], _ => rfl
-  | _ :: _, h => by
-    simp only [simpleTyNL, Bool.and_eq_true] at h
-    simp [simpleTyL, simpleTy_of_N h.1, simpleTyL_of_N h.2]
-end
 
 /-- The fields of the datatypes of `D` named in `ns` are of the types of `simpleTyN ns`: the
 datatypes of `ns` are closed under their fields, whatever the other datatypes of `D`. -/
@@ -269,9 +251,9 @@ def simpleNames (D : List Data) : List Id :=
       d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2).map Data.name) (D.map Data.name)
 
 /-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
-Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
-integers, Booleans or datatypes (`simpleTyN` of names `ns` closed under the fields of their
-datatypes, `simpleDataN`). The other datatypes of `D` may have fields of any type. -/
+Boolean, a bit vector, a string, or a datatype or a tuple of `simpleTy` whose fields, as those of
+the datatypes they mention, are of `simpleTyN ns` for names `ns` closed under the fields of their
+datatypes (`simpleDataN`). The other datatypes of `D` may have fields of any type. -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
     (simpleTy T = true ∧ ∃ ns, simpleTyN ns T = true ∧ simpleDataN ns D = true)
