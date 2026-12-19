@@ -981,6 +981,47 @@ theorem sameEls_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameEl vs vs' �
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons h.symm (sameEls_symm hs)
 
+theorem SameEl.trans {u v w : Value} (h1 : SameEl u v) (h2 : SameEl v w) : SameEl u w := by
+  rcases h1 with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, hm⟩
+  · exact h2
+  · rcases h2 with rfl | ⟨C, ys', C', zs, he, rfl, hm'⟩ | ⟨_, _, _, _, _, _, _, he, -, -⟩
+    · exact .inr (.inl ⟨_, _, _, _, rfl, rfl, hm⟩)
+    · cases he
+      exact .inr (.inl ⟨_, _, _, _, rfl, rfl, fun y => (hm y).trans (hm' y)⟩)
+    · cases he
+  · rcases h2 with rfl | ⟨_, _, _, _, he, -, -⟩ | ⟨C, D, ys', d', C', D', zs, he, rfl, hm'⟩
+    · exact .inr (.inr ⟨_, _, _, _, _, _, _, rfl, rfl, hm⟩)
+    · cases he
+    · cases he
+      exact .inr (.inr ⟨_, _, _, _, _, _, _, rfl, rfl, fun k => (hm k).trans (hm' k)⟩)
+
+theorem sameEls_refl : ∀ vs : List Value, List.Forall₂ SameEl vs vs
+  | [] => .nil
+  | _ :: vs => .cons (.inl rfl) (sameEls_refl vs)
+
+theorem sameEls_trans : ∀ {us vs ws : List Value}, List.Forall₂ SameEl us vs →
+    List.Forall₂ SameEl vs ws → List.Forall₂ SameEl us ws
+  | _, _, _, .nil, .nil => .nil
+  | _, _, _, .cons h hs, .cons h' hs' => .cons (h.trans h') (sameEls_trans hs hs')
+
+/-- Arguments of the same elements and lookups as arguments that are the same up to closures of
+the same function and code are the same up to such closures as arguments of the same elements
+and lookups as the latter: sets and maps are not closures. -/
+theorem sameEls_sameArgs : ∀ {us vs ws : List Value}, List.Forall₂ SameEl us vs →
+    List.Forall₂ SameArg vs ws → ∃ us', List.Forall₂ SameArg us us' ∧ List.Forall₂ SameEl us' ws
+  | _, _, _, .nil, .nil => ⟨[], .nil, .nil⟩
+  | u :: _, _, w :: _, .cons h hs, .cons h' hs' => by
+    obtain ⟨us', h1, h2⟩ := sameEls_sameArgs hs hs'
+    rcases h with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩ | ⟨A, B, xs, d, A', B', ys, rfl, rfl, hm⟩
+    · exact ⟨w :: us', .cons h' h1, .cons (.inl rfl) h2⟩
+    · rcases h' with rfl | ⟨_, _, _, _, he, -⟩
+      · exact ⟨_ :: us', .cons (.inl rfl) h1, .cons (.inr (.inl ⟨_, _, _, _, rfl, rfl, hm⟩)) h2⟩
+      · simp [mkClo] at he
+    · rcases h' with rfl | ⟨_, _, _, _, he, -⟩
+      · exact ⟨_ :: us', .cons (.inl rfl) h1,
+          .cons (.inr (.inr ⟨_, _, _, _, _, _, _, rfl, rfl, hm⟩)) h2⟩
+      · simp [mkClo] at he
+
 /-- The value `w` is a function value of the type of those whose applications call `g`. -/
 def CodeTy (O : Oracle) (R : InputRead) (L : Link) (g : Id) (w : Value) : Prop :=
   ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
@@ -2250,7 +2291,8 @@ noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead
   match vs with
   | .IntV j :: xs' => match C j with
     | some B =>
-      if h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
+      if h : ∃ r, ∃ xs, (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧
+            VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') ∧
           List.Forall₂ (ArgOf O R) xs Ts ∧
           List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧
           (∃ w n, B w ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
@@ -2270,8 +2312,14 @@ theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Co
   split
   · refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K τ τs μ U r)) ?_ _
     intro r
-    exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 hs, h2⟩,
-      fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 (sameArgs_symm hs), h2⟩⟩
+    have go : ∀ {us us' : List Value}, List.Forall₂ SameArg us us' → ∀ xs,
+        (∃ xs'', List.Forall₂ SameEl xs'' us ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') →
+        ∃ xs'', List.Forall₂ SameEl xs'' us' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'' :=
+      fun hs xs ⟨xs'', h0, h1⟩ =>
+        let ⟨ys, hy1, hy2⟩ := sameEls_sameArgs h0 hs
+        ⟨ys, hy2, vks_sameArgs h1 hy1⟩
+    exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, go hs xs h1, h2⟩,
+      fun ⟨xs, h1, h2⟩ => ⟨xs, go (sameArgs_symm hs) xs h1, h2⟩⟩
   · rfl
 
 theorem argKind_fieldKindOfTy : ∀ T : Ty, ArgKind (fieldKindOfTy T)
@@ -2311,16 +2359,24 @@ theorem appFun_congr_el {O : Oracle} {R : InputRead} {K : Id → Option Id} {C :
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {j : Int} {vs vs' : List Value} (hs : List.Forall₂ SameEl vs vs') :
     appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: vs) = appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: vs') := by
-  have hk : ∀ k ∈ Ts.map (paramKind τ fg cg), ArgKind k := fun k hk => by
-    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
-    exact argKind_paramKind τ fg cg T
   simp only [appFun]
   split
   · refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K τ τs μ U r)) ?_ _
     intro r
-    exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameEl hk h1 hs, h2⟩,
-      fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameEl hk h1 (sameEls_symm hs), h2⟩⟩
+    exact ⟨fun ⟨xs, ⟨xs'', h0, h1⟩, h2⟩ => ⟨xs, ⟨xs'', sameEls_trans h0 hs, h1⟩, h2⟩,
+      fun ⟨xs, ⟨xs'', h0, h1⟩, h2⟩ => ⟨xs, ⟨xs'', sameEls_trans h0 (sameEls_symm hs), h1⟩, h2⟩⟩
   · rfl
+
+/-- The kinds of the parameters relate values to arguments of the same elements and lookups as
+arguments they are related to. -/
+theorem vks_of_sat {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)}
+    {fg cg : List (Ty × Id)} {Ts : List Ty} {xs xs' : List Value}
+    (h : ∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'' CT) :
+    VKs K C (Ts.map (paramKind τ fg cg)) xs xs' CT :=
+  let ⟨_, h0, h1⟩ := h
+  vks_sameEl (fun k hk => by
+    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
+    exact argKind_paramKind τ fg cg T) h1 h0
 
 /-- `appFun_congr_el` at any arguments. -/
 theorem appFun_congr_el' {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
@@ -3695,7 +3751,7 @@ theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ fg cg Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
-    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
+    ∃ B w r xs, C j = some B ∧ B w ∧ (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧
       List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts := by
@@ -3715,7 +3771,7 @@ theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok v) :
-    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
+    ∃ B w r xs, C j = some B ∧ B w ∧ (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
       List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts := by
@@ -3735,7 +3791,7 @@ theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok v) :
-    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
+    ∃ B w r xs, C j = some B ∧ B w ∧ (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') ∧
       List.Forall₂ (ArgOf O R) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
       v = lowerR R.ctors R.sorts cd K τ τs μ U r ∧
@@ -3757,7 +3813,8 @@ values have values lowered alike: for codes by classes, values of one class at `
 theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
-    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs' →
+    (hdet : ∀ w0 xs0 n0 r0, B w0 →
+      (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs'') →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
       apply O R.program true n0 w0 xs0 = .Ok r0 →
         lowerR R.ctors R.sorts cd K τ τs μ U r0 = lowerR R.ctors R.sorts cd K τ τs μ U r)
@@ -3766,11 +3823,11 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
     (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) := by
-  have h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ fg cg)) xs xs' ∧
+  have h : ∃ r, ∃ xs, (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'') ∧
       List.Forall₂ (ArgOf O R) xs Ts ∧
       List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧
       (∃ w n, B w ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
-    ⟨r, xs, hvr, hxs, hxsS, ⟨w, n, hbw, ha⟩, hr⟩
+    ⟨r, xs, ⟨xs', sameEls_refl xs', hvr⟩, hxs, hxsS, ⟨w, n, hbw, ha⟩, hr⟩
   simp only [appFun, hw]
   rw [dite_cond_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, -, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
@@ -3782,7 +3839,8 @@ values have the same one. -/
 theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
-    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs' →
+    (hdet : ∀ w0 xs0 n0 r0, B w0 →
+      (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs'') →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
       apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
@@ -3805,7 +3863,7 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
-    have := vks_unique_tys hK hxs0 (args_ofTy hxs) (hTs _ hxs0) hvr0 hvr
+    have := vks_unique_tys hK hxs0 (args_ofTy hxs) (hTs _ hxs0) (vks_of_sat hvr0) hvr
     subst this
     exact hdet w0 n0 r0 hb0 hm) hvr hxs hxsS ha hr
 
@@ -3964,7 +4022,7 @@ theorem appFun_app_same {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : Input
     (hsc : Inox.Equivalent.scalar r = true) :
     appFun cd O R K (codesT cd) τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
-    have hS := sames_of_vks hK hSm hxs0 (args_ofTy hxs) hTs hvr0 hvr
+    have hS := sames_of_vks hK hSm hxs0 (args_ofTy hxs) hTs (vks_of_sat hvr0) hvr
     have hw0 : Inox.Classes.Same w0 w := by
       obtain ⟨T1, h1⟩ := codes_some hw hb0
       obtain ⟨T2, h2⟩ := codes_some hw hbw
@@ -3984,7 +4042,8 @@ theorem appFun_app_class {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id →
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codesT cd j = some B)
     (hbw : B w) (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 w = j)
     (hwS : TR O R.program (erase (.FunctionType Ts U)) w w)
-    (hargs : ∀ xs0, VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs' →
+    (hargs : ∀ xs0, (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧
+        VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs'') →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs)
     (hvr : VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs')
@@ -4100,7 +4159,8 @@ theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id �
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codesT cd j = some B)
     (hbw : B w) (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 w = j)
     (hwS : TR O R.program (erase (.FunctionType Ts U)) w w)
-    (hargs : ∀ xs0, VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs' →
+    (hargs : ∀ xs0, (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧
+        VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs'') →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs)
     (hvr : VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs')
@@ -5473,7 +5533,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
         have := ibv_erase_of_ofTy (by rw [erase_all_ibs hpiI]; exact hpiI) hxs
         rwa [erase_all_ibs hpiI] at this
       rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
-        have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) hvk2 hvk] at ha
+        have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) (vks_of_sat hvk2) hvk] at ha
       obtain ⟨n', ha⟩ := app_of_codeC hO hC hbw2 hTe rfl (trl_of_ibv hibA) ha
       rw [hw] at ha
       obtain ⟨hr0, hth⟩ := (hft.2.2 args (args_of_ofTy hxs fun T h => by
@@ -5754,7 +5814,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       by simp only [appGraph, hT], appFun_app_classN hO hcdE hC hF hj hbj hjw
         (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxa.1 hxs0
-          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL hvr0)
+          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL (vks_of_sat hvr0))
         hvr hxa.2 (args_self_of_has hS hgt hTs hxs) hv hr
         (noColl_resOk hdm (fun s hs => (elemData_spec hs).2.2)
           (fun s hs x hx => elemData_noClo hs hx) hU hr)⟩
@@ -5830,7 +5890,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       rw [appFun_app_classN hO hcdE hC hF hj hbj hjw (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxs1 hxs0
           (fun T0 hT0 => argCase hS hgt (.inl (hTs T0 hT0)))
-          (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
+          (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL (vks_of_sat hvr0)) hvr
         (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))
         (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hv .fn (by simp [NoCollR, NoColl])]
       simp [lowerR, lowerIn, wrapTy, lowerT, lowerV]
@@ -5986,7 +6046,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   obtain ⟨B1, w1, r0, xs1, hw1, hbw1, hvk1, hxs1, ⟨n1, ha⟩, -⟩ := appFun_ok_fn hw
   rw [codesT_eq] at hw1
   cases hw1
-  rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
+  rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) (vks_of_sat hvk1) hvk] at ha
   have hibW : List.Forall₂ IBV Ts ws := by
     have := ibv_erase_of_ofTy (by rw [hTsE]; exact hib Ts hTsI) hxs
     rwa [hTsE] at this
@@ -5999,7 +6059,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   rw [appFun_app_classN hO hcdE hC hF (codesT_eq _ _ _) ⟨_, rfl⟩ ⟨Uz, hUe.trans hEe.symm, rfl⟩
     (by have h := tr_self_of_admissible hvt.1; rw [hEr] at h; rw [hEe]; exact h)
     (fun xs0 hvr0 hxs0 => by
-      rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0) hvr0 hvk]
+      rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0) (vks_of_sat hvr0) hvk]
       exact relTs_of_trl (by rw [hTsE]; exact trl_of_ibv hibW))
     hvk (args_of_intOrBool hxs (hib Ts hTsI)) (trs_self_ib (hib Ts hTsI) hibW) ha .fn
     (by simp [NoCollR, NoColl])] at hw
@@ -6031,7 +6091,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1, -⟩ := appFun_ok hv'
   rw [codesT_eq] at hw2
   cases hw2
-  rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) hvk2 hvk'] at ha1
+  rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) (vks_of_sat hvk2) hvk'] at ha1
   have hibA : List.Forall₂ IBV Ts' as := by
     have := ibv_erase_of_ofTy (by rw [hTsE']; exact hib Ts' hTsI') hys
     rwa [hTsE'] at this
@@ -6377,7 +6437,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   have hInt : ∀ x0 w, ((param_ids ps0).zip xs2).lookup x0 = some w →
       x0 ∈ intsP ps0 → ∃ i, w = .IntV i := fun x0 w h =>
     (args_shapeO hxs2 hnd x0 w h).1
-  have hagr := vks_agree hxs2 hvk2 hnd
+  have hagr := vks_agree hxs2 (vks_of_sat hvk2) hnd
   simp only [List.zip_cons_cons]
   generalize hsl : selsOf (tupsOf ps0) = sl at hns hp' hpv hysn hsnd hsna ⊢
   generalize hρx : (("$code", Value.IntV (cd Uz hv)) :: (param_ids ps0).zip as) = ρx
@@ -6725,7 +6785,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   have hInt : ∀ x0 w, ((param_ids ps0).zip xs2).lookup x0 = some w →
       x0 ∈ intsP ps0 → ∃ i, w = .IntV i := fun x0 w h =>
     (args_shapeO hxs2 hnd x0 w h).1
-  have hagr := vks_agree hxs2 hvk2 hnd
+  have hagr := vks_agree hxs2 (vks_of_sat hvk2) hnd
   simp only [List.zip_cons_cons]
   generalize hsl : selsOf (tupsOf ps0) = sl at hns hysn hsnd hsna ⊢
   generalize hρx : (("$code", c) :: (param_ids ps0).zip as) = ρx
