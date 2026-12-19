@@ -135,14 +135,16 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A function value: a closure. What its applications are is what `has_type` checks. -/
   | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
       OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
-  /-- A set: of elements of the type of its elements. -/
-  | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) :
+  /-- A set: of elements of the type of its elements, and of a stored type of the erasure of
+  that type, as Inox types it. -/
+  | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) (he : erase A' = erase A) :
       OfTy cs ss (.SetType A) (.SetV A' xs)
   /-- A map: of keys and values of the types of its keys and its values, and a default of the
-  type of its values. -/
+  type of its values, and of stored types of the erasures of those types, as Inox types it. -/
   | map {A B A' B' : Ty} {es : List MapEntry} {d : Value}
       (hk : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss A k)
-      (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d) :
+      (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d)
+      (hek : erase A' = erase A) (hew : erase B' = erase B) :
       OfTy cs ss (.MapType A B) (.MapV A' B' es d)
   /-- A tuple: of components of the types of its components, as fields without names. -/
   | tuple {Ts : List Ty} {vs : List Value} (h : OfTys cs ss (Ts.map (Param.Param "")) vs) :
@@ -4560,8 +4562,8 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
   | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _) | _, _, h@(.rm _)
   | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
-  | _, _, .set h => ⟨_, .set h, rfl⟩
-  | _, _, .map hk hw hd => ⟨_, .map hk hw hd, rfl⟩
+  | _, _, .set h he => ⟨_, .set h he, rfl⟩
+  | _, _, .map hk hw hd hek hew => ⟨_, .map hk hw hd hek hew, rfl⟩
   | _, _, .tuple h => ⟨_, .tuple h, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
@@ -4754,8 +4756,8 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | str _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
-          | set _ => simp at hw0
-          | map _ _ _ => simp at hw0
+          | set _ _ => simp at hw0
+          | map _ _ _ _ _ => simp at hw0
           | tuple _ => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
