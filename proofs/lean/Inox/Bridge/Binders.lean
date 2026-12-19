@@ -1785,7 +1785,7 @@ theorem has_type_iff_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Pr
   · rw [str_has_type_iff hO]
     exact ⟨fun h => ⟨h, by cases u <;> simp_all [NodupV, HasV]⟩, And.left⟩
   · exact has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _)
-      (fieldTyN_of_simple hsd.1) hT
+      (fieldTyN_of_top hsd.1) hT
 
 /-- The typing of values of a type of `QBaseTy` is well-founded. -/
 theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
@@ -1796,7 +1796,7 @@ theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl
   · wf_leaf
   · wf_leaf
   · wf_leaf
-  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) (fieldTyN_of_simple hsd.1) hT
+  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) (fieldTyN_of_top hsd.1) hT
 
 /-- The value of Inox of a type of `QBaseTy` that the program gives it, in datatypes whose fields
 are of such types and may be refined, is a value of the type for the bridge. -/
@@ -1809,7 +1809,7 @@ theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
   · exact hasV_bv_of_has_type hO hT h
   · exact (str_has_type_iff hO).mp h
   · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _)
-      (fieldTyN_of_simple hsd.1) hT hw h
+      (fieldTyN_of_top hsd.1) hT hw h
 
 /-- A canonical value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of
 the type whose elements' SMT values, at any depth, are distinct. -/
@@ -1827,7 +1827,7 @@ theorem value_of_typeof_base (hD : DataOk D) {T : Ty} (hT : FragTy D T) (hb : QB
     exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx, by simp [NodupV]⟩
   · obtain ⟨u, rfl, hu⟩ := str_of_typeof (D := D) h
     exact ⟨u, rfl, hu, by cases u <;> simp_all [NodupV, HasV]⟩
-  · exact value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) (fieldTyN_of_simple hsd.1) hT hR h hc
+  · exact value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) (fieldTyN_of_top hsd.1) hT hR h hc
 
 end Agree
 
@@ -1990,7 +1990,7 @@ theorem hasV_of_has_type_w_baseC (hO : O.Sound) (hTW : O.TypingWF PW) {D : List 
   · exact hasV_bv_of_has_type hO hT h
   · exact (str_has_type_iff hO).mp h
   · exact hasV_of_has_type_kC hO hTW hD hsd.2 hPD _ u T env (Nat.lt_succ_self _)
-      (fieldTyN_of_simple hsd.1) hT h
+      (fieldTyN_of_top hsd.1) hT h
 
 end Class
 

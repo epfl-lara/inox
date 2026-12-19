@@ -571,9 +571,14 @@ same values of Logos, and `feval` without a graph is `eval` (`feval_none`, in
 [`Inox/FMono.lean`](../Inox/FMono.lean), with the fuel monotonicity of `feval`).
 `no_solution_of_reached_closed` is the theorem when there is none, in the
 program of the equations. The query may assume universal quantifiers of one
-parameter or more, of distinct names, over integers, Booleans and datatypes
-whose fields are such values ([`Inox/Quant.lean`](../Inox/Quant.lean)), which its
-translation leaves out: each value of Logos of such a datatype is that of a
+parameter or more, of distinct names, over integers, Booleans, bit vectors,
+strings, reals, datatypes and tuples, and sets and maps of these, nested
+(`QBindTy`): the fields of the datatypes that a parameter reaches and the
+components of its tuples may be of all these types (`fieldTyN`, `qTopN`), but
+not functions. A quantifier that must hold at every value of Logos has no reals
+in its sorts (`smtNoReal`), as a real of Logos needn't be a fraction
+([`Inox/Quant.lean`](../Inox/Quant.lean)). The query's translation leaves these
+quantifiers out: each value of Logos of such a datatype is that of a
 value of Inox (`value_of_sort_k`), so the quantifier of Logos is true where
 that of Inox is (`ev_forall`, and `ev_foralls` for several parameters, whose
 values are pushed in turn).

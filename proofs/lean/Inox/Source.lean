@@ -710,7 +710,7 @@ these types when the fields of the datatypes it reaches are too, or sets and map
 def qBaseB (D : List Data) (T : Ty) : Bool :=
   match T with
     | .IntegerType | .BooleanType | .BVType _ _ | .StringType => true
-    | _ => simpleTyN (fieldNames D) T && fieldDataN (fieldNames D) D
+    | _ => qTopN (fieldNames D) T && fieldDataN (fieldNames D) D
 
 theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D T := by
   unfold qBaseB at h

@@ -310,6 +310,16 @@ theorem fieldTyN_field {ns : List Id} {D : List Data} (h : fieldDataN ns D = tru
   · rw [hn] at h; cases h
   · exact h c hc f hf
 
+/-- The types of the parameters of quantifiers and of the elements of their sets, other than the
+primitive types: a datatype named in `ns`, or a tuple whose components are of `fieldTyN ns`. -/
+def qTopN (ns : List Id) : Ty → Bool
+  | .ADTType s args => args.isEmpty && ns.contains s
+  | .TupleType Ts => fieldTyNL ns Ts
+  | _ => false
+
+theorem fieldTyN_of_top {ns : List Id} {T : Ty} (h : qTopN ns T = true) : fieldTyN ns T = true := by
+  cases T <;> simp_all [qTopN, fieldTyN]
+
 /-- `simpleNames`, for `fieldTyN`: the datatypes of `D` that `fieldDataN` can close over. -/
 def fieldNames (D : List Data) : List Id :=
   (List.range (D.length + 1)).foldl (fun ns _ =>
@@ -317,12 +327,11 @@ def fieldNames (D : List Data) : List Id :=
       d.ctors.all fun c => c.2.all fun f => fieldTyN ns f.2).map Data.name) (D.map Data.name)
 
 /-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
-Boolean, a bit vector, a string, or a type of `simpleTyN ns` (a datatype, or a tuple of these
-types) for names `ns` closed under the fields of their datatypes, which may also be sets and maps
-(`fieldDataN`). The other datatypes of `D` may have fields of any type. -/
+Boolean, a bit vector, a string, or a type of `qTopN ns` (a datatype, or a tuple of types of
+`fieldTyN ns`) for names `ns` closed under the fields of their datatypes (`fieldDataN`). The other datatypes of `D` may have fields of any type. -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
-    (∃ ns, simpleTyN ns T = true ∧ fieldDataN ns D = true)
+    (∃ ns, qTopN ns T = true ∧ fieldDataN ns D = true)
 
 /-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
 refinements of the fields of a program's constructors don't change it: `T` is built from the
@@ -353,7 +362,7 @@ theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree 
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
   · exact .inr (.inr (.inr rfl))
-  · cases T <;> simp_all [simpleTyN, dataFree, QPrimTy]
+  · cases T <;> simp_all [qTopN, dataFree, QPrimTy]
 
 /-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
 types, nested to any depth. -/

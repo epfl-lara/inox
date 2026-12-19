@@ -70,7 +70,7 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
       rw [(tupSorts_spec hts).1] at h
       cases h
     case ADTType a targs =>
-      simp only [simpleTyN, List.isEmpty_iff, Bool.and_eq_true] at hsd
+      simp only [qTopN, List.isEmpty_iff, Bool.and_eq_true] at hsd
       obtain rfl := hsd.1.1
       simp only [FragTy] at hT
       obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hT
@@ -82,7 +82,7 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
       split at h
       · cases h
       · cases h; rw [nm_inj this]
-    all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [trT, tyOfD] at hA; done) | (simp [simpleTyN] at hsd)
+    all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [trT, tyOfD] at hA; done) | (simp [qTopN] at hsd)
   · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA

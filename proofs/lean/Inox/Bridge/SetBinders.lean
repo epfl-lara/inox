@@ -35,7 +35,7 @@ variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 theorem eqTy_base {A : Ty} (hE : SetEl D A) (hb : QBaseTy D A) : EqTy D A := by
   rcases hE with h | h
   · exact h
-  · cases A <;> simp_all [IsFn, QBaseTy, simpleTyN]
+  · cases A <;> simp_all [IsFn, QBaseTy, qTopN]
 
 theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
   cases hq with
