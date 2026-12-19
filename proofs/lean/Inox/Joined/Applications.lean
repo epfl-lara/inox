@@ -867,6 +867,25 @@ theorem noColl_of_prim {v : Value} (h : IsPrim v = true) : NoColl v := by
   cases v <;> simp_all [IsPrim, NoColl]
 
 mutual
+/-- A plain value holds no function values. -/
+theorem noClo_of_plain : ∀ {v : Value}, Plain v → has_closure v = false
+  | .TupleV _, h | .ADTV _ _ _, h => by
+    simp only [Plain, has_closure] at h ⊢
+    exact noClos_of_plains h
+  | .ClosureV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .BagV _ _, h | .PropV _ _, h => by
+    simp [Plain] at h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
+  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by
+    simp [has_closure]
+/-- `noClo_of_plain` of each value. -/
+theorem noClos_of_plains : ∀ {vs : List Value}, Plains vs → any_has_closure vs = false
+  | [], _ => by simp [any_has_closure]
+  | _ :: _, ⟨h1, h2⟩ => by
+    simp only [any_has_closure, Bool.or_eq_false_iff]
+    exact ⟨noClo_of_plain h1, noClos_of_plains h2⟩
+end
+
+mutual
 /-- A value without collections outside closures and without function values is plain. -/
 theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false → Plain v
   | .TupleV _, h, hc | .ADTV _ _ _, h, hc => by
@@ -975,9 +994,9 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
       · obtain ⟨b, hm⟩ := entryKeys_mem ha
         exact eqPrim_of_ofV (hkl a b hm).2.1
     · simp only [resKindOfTy, hp, hq, hlr, VK]
-      exact ⟨⟨hdl.2.1, rfl⟩, sortKeys es, sortKeys_perm es, pwE_refl fun a b hm =>
+      exact ⟨⟨hdl.2.1, rfl⟩, sortKeys es, sortKeys_stable es, pwE_refl (fun a b hm =>
         have hm' := (sortKeys_perm es).subset hm
-        ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩⟩
+        ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩), .inl rfl⟩
   | _ => simp [collRes] at hU
 
 mutual
@@ -1263,8 +1282,10 @@ theorem smMapRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     · intro CT
       rw [hR, hq]
       simp only [VK]
-      exact ⟨fd.2.1, sortKeys es, sortKeys_perm es,
-        pwE_map fun a b hm => ⟨(fa a b (hsub hm)).2.1, (fb a b (hsub hm)).2.1⟩⟩
+      exact ⟨fd.2.1, sortKeys es, sortKeys_stable es,
+        pwE_map (fun a b hm => ⟨(fa a b (hsub hm)).2.1, (fb a b (hsub hm)).2.1⟩),
+        .inr ⟨pwE_map (fun a b hm => ⟨trivial, .noClo (noClo_of_plain (fb a b (hsub hm)).2.2.1)⟩),
+          .noClo (noClo_of_plain fd.2.2.1)⟩⟩
   · cases hk
 
 /-- Characters, the value of the unit type, floating-point numbers, rounding modes and signed
@@ -5156,25 +5177,34 @@ theorem pwE_true {Rk Rw Rw' : Value → Value → Prop} (hw : ∀ a b, Rw a b �
   | .MapEntry _ _ :: _, .MapEntry _ _ :: _, h => ⟨trivial, hw _ _ h.2.1, pwE_true hw h.2.2⟩
   | [], _ :: _, h | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
 
+theorem df_primEK {CT : DCodes} (q : PK) {v v' : Value} : DF CT (EK.prim q).lk v v' :=
+  .other (by cases q <;> simp [EK.lk]) (by cases q <;> simp [EK.lk]) (by cases q <;> simp [EK.lk])
+
 /-- `VK` at the kind of a result of function values holds at any codes of the dispatchers. -/
 theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)}
     {ds : Id → Bool} {U : Ty}
+    (hm : ∀ A B, U = .MapType A B → smMapTy A B = false)
     {v v' : Value} (h : VK K C (resKind τ ds U) v v') : VK K C (resKind τ ds U) v v' CT := by
   cases hw : wrapTy τ U with
   | some c => simp only [resKind, hw] at h ⊢; exact h
   | none =>
-    rcases resKind_none (ds := ds) hw with hR | ⟨e, hR⟩ | ⟨k, w, hR⟩
+    rcases resKind_none (ds := ds) hw with hR | ⟨e, hR⟩ | ⟨A, B, k, w, rfl, hAB, hR⟩
     rotate_left
     · rw [hR] at h ⊢
       cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h
-    · rw [hR] at h ⊢
-      cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h
+    · simp [hm A B rfl] at hAB
     rw [hR] at h ⊢
     rcases resKindOfTy_cases U with hk | hk | hk | ⟨_, hk⟩ | ⟨_, _, hk⟩ | hk | ⟨_, hk⟩ |
       ⟨p, q, hk⟩
     · rcases kindOfTy_simple U with hk' | hk' | hk' | hk' <;> rw [hk, hk'] at h ⊢ <;> exact h
     all_goals rw [hk] at h ⊢
-    all_goals first | exact h | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h)
+    all_goals first
+      | exact h
+      | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> exact h)
+      | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> first
+          | exact h
+          | (obtain ⟨hd, ys, hs, he, -⟩ := h
+             exact ⟨hd, ys, hs, he, .inr ⟨pwE_true (fun _ _ _ => df_primEK _) he, df_primEK _⟩⟩))
 
 /-- The result of an application of a function value is of the kind of the result of its type,
 and is related by it to its lowering. -/
@@ -5200,10 +5230,10 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       have := (collRes_res (cd := cd) (D := D) (K := K) (T := T) (Cd := Cd) (C := C) (τ := τ)
         (τs := τs) (μ := M) h2 hr).2.2
       rw [← hR] at this
-      exact ⟨this.1, vk_resKind this.2⟩
+      exact ⟨this.1, vk_resKind (by simp) this.2⟩
     · have := smRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC h1
         h2 hr
-      exact ⟨this.2.2.1 hDk, vk_resKind this.2.2.2⟩
+      exact ⟨this.2.2.1 hDk, vk_resKind (by simp) this.2.2.2⟩
   push_neg at hS
   by_cases hMp : ∃ A B, U = .MapType A B
   · obtain ⟨A, B, rfl⟩ := hMp
@@ -5217,12 +5247,12 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       have := (collRes_res (cd := cd) (D := D) (K := K) (T := T) (Cd := Cd) (C := C) (τ := τ)
         (τs := τs) (μ := M) h2 hr).2.2
       rw [← hR] at this
-      exact ⟨this.1, vk_resKind this.2⟩
+      exact ⟨this.1, vk_resKind (fun _ _ h => by cases h; exact hAB') this.2⟩
   push_neg at hMp
   have hL := lowR_false hS hMp
   suffices H : Has T Cd (resKind τ ds U) r ∧
       VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) from
-    ⟨H.1, vk_resKind H.2⟩
+    ⟨H.1, vk_resKind (fun A B h => absurd h (hMp A B)) H.2⟩
   rw [lowerR_other hL]
   unfold resOk at h
   split at h

@@ -835,12 +835,20 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨hs, hm⟩, hx⟩, hok⟩ := h
           exact .weaken (.mapApply hok (ih _ _ _ _ hm) (ih _ _ _ _ hx)) hs
-        · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨⟨hs, hm⟩, hx⟩, hok⟩, hns⟩ := h
+            exact .weaken (.mapApplyM hok hns (ih _ _ _ _ hm) (ih _ _ _ _ hx)) hs
+          · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨⟨hs, hm⟩, hx⟩, hy⟩, hok⟩ := h
           exact .weaken (.mapUpdated hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
-        · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨⟨⟨hs, hm⟩, hx⟩, hy⟩, hok⟩, hns⟩ := h
+            exact .weaken (.mapUpdatedM hok hns (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
+          · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩ := h

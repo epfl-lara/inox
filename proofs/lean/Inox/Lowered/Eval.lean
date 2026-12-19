@@ -1304,6 +1304,92 @@ theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option I
     · exact ⟨false, by simp, by simp⟩
     · exact ⟨q, by simpa using e3, by simpa using e4⟩
 end
+section KeyNF
+open Classical
+
+theorem keyNF_ofV {p : PK} {v : Value} (h : p.ofV v) : keyNF v = v := by
+  cases p <;> simp only [PK.ofV] at h
+  all_goals first | (obtain ⟨_, rfl⟩ := h; rfl) | (obtain ⟨_, _, rfl⟩ := h; rfl)
+
+mutual
+/-- The equality of the semantics compares values of a kind of `eqKind` as their `keyNF`: as they
+are, but for the type arguments of their datatype values, which it doesn't compare. -/
+theorem veq_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ c, sort_equality Ps c = none) :
+    ∀ (n : Nat) {k : LK} {a b : Value}, sizeOf a < n → eqKind E k = true →
+      Has T Cd k a → Has T Cd k b → O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b))
+  | 0, _, _, _, h, _, _, _ => by omega
+  | n + 1, k, a, b, hn, hk, ha, hb => by
+    cases k <;> simp only [eqKind] at hk <;> try cases hk
+    case data s =>
+      cases ha with
+      | @data _ c _ _ vs hc h1 =>
+      cases hb with
+      | @data _ d _ _ ws hd h2 =>
+      rw [hO.value_eq]
+      simp only [hs]
+      by_cases hcd : c = d
+      · subst hcd
+        rw [hd] at hc
+        cases hc
+        have e := veqs_keyNF (fuel := fuel) hO hE hs n
+          (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk) h1 h2
+        simp [e, keyNF]
+      · simp [hcd, keyNF]
+    all_goals
+      have hpa := has_pk ha rfl
+      have hpb := has_pk hb rfl
+      rw [ofV_veq hO hpa hpb, keyNF_ofV hpa, keyNF_ofV hpb]
+/-- `veq_keyNF` of the fields of a constructor. -/
+theorem veqs_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ c, sort_equality Ps c = none) :
+    ∀ (n : Nat) {ks : List LK} {vs ws : List Value}, sizeOf vs < n →
+      ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
+      Has T Cd (.tuple ks) (.TupleV ws) →
+      O.values_eq Ps fuel vs ws = .Ok (decide (keyNFs vs = keyNFs ws))
+  | 0, _, _, _, h, _, _, _ => by omega
+  | n + 1, _, _, _, hn, hk, .tupleNil, .tupleNil => by
+    rw [hO.values_eq]; simp [keyNFs]
+  | n + 1, _, _, _, hn, hk, .tupleCons h1 hr1, .tupleCons h2 hr2 => by
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    have e1 := veq_keyNF (fuel := fuel) hO hE hs n (by simp at hn; omega) hk.1 h1 h2
+    have e2 := veqs_keyNF (fuel := fuel) hO hE hs n (by simp at hn; omega) hk.2 hr1 hr2
+    rw [hO.values_eq]
+    simp only [e1, e2, keyNFs, List.cons.injEq]
+    split <;> simp_all
+end
+
+/-- The equality of the semantics compares keys of a kind of `EK` without sets, whose equality
+the lowering keeps, as their `keyNF`. -/
+theorem ek_veq_keyNF {O : Oracle} (hO : O.Sound) {Ps : Program}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
+    (hns : e.noSet = true) {a b : Value} (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) :
+    O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)) := by
+  cases e with
+  | prim p =>
+    have hpa := has_pk ha (ek_pk p)
+    have hpb := has_pk hb (ek_pk p)
+    rw [ofV_veq hO hpa hpb, keyNF_ofV hpa, keyNF_ofV hpb]
+  | wrap c =>
+    cases ha with
+    | wrap i =>
+    cases hb with
+    | wrap j =>
+    rw [hO.value_eq]
+    by_cases hij : i = j <;> simp [hij, keyNF]
+  | data s =>
+    exact veq_keyNF (fuel := fuel) hO hE (hs s hok) (sizeOf a + 1) (Nat.lt_succ_self _)
+      (k := .data s) hok ha hb
+  | set _ => simp [EK.noSet] at hns
+
+end KeyNF
+
 /-- The equality of the semantics compares values of the input that `R` relates as it compares
 what they are related to in the lowered program. -/
 def EqOn (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : Prop :=
@@ -1676,6 +1762,95 @@ theorem map_put_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     exact ⟨_, rfl, ha, hv, hzr⟩
   · cases h
   · cases h
+
+section KeyStableMaps
+open Classical
+
+/-- The entries of a map whose key is of the class of `a` (of the same `keyNF`). -/
+noncomputable def keyIs (a : Value) (e : MapEntry) : Bool := decide (keyNF (mapEntryKey e) = keyNF a)
+
+/-- Where the semantics compares the keys of `xs` with `a` as their `keyNF`, the lookup of `a`
+finds the first entry of the class of `a`. -/
+theorem map_get_find {O : Oracle} (hO : O.Sound) {Ps : Program} {a d : Value} :
+    ∀ {xs : List MapEntry}, (∀ k b, MapEntry.MapEntry k b ∈ xs →
+      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) →
+      O.map_get Ps fuel xs a d = .Ok ((xs.find? (keyIs a)).elim d fun e =>
+        match e with | .MapEntry _ b => b)
+  | [], _ => by rw [hO.map_get]; rfl
+  | .MapEntry k b :: xs, h => by
+    rw [hO.map_get]
+    dsimp only
+    rw [h k b (.head _), List.find?_cons]
+    by_cases hk : keyNF k = keyNF a
+    · simp [hk, keyIs, mapEntryKey]
+    · simp only [hk, decide_false, Bool.false_eq_true, dite_false, keyIs, mapEntryKey]
+      exact map_get_find hO fun k' b' hm => h k' b' (.tail _ hm)
+
+theorem keyStable_mem {ys xs : List MapEntry} (h : KeyStable ys xs) {e : MapEntry} (he : e ∈ ys) :
+    e ∈ xs := (keyStable_perm h).subset he
+
+/-- A lookup that finds the first entry of the class of its key finds the same value in maps whose
+entries of each class come in the same order. -/
+theorem map_get_keyStable {O : Oracle} (hO : O.Sound) {Ps : Program} {a d : Value}
+    {xs ys : List MapEntry} (hs : KeyStable ys xs)
+    (h : ∀ k b, MapEntry.MapEntry k b ∈ xs →
+      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
+    O.map_get Ps fuel ys a d = O.map_get Ps fuel xs a d := by
+  rw [map_get_find hO h, map_get_find hO fun k b hm => h k b (keyStable_mem hs hm),
+    ← List.head?_filter, ← List.head?_filter]
+  rw [show keyIs a = fun e => decide (keyNF (mapEntryKey e) = keyNF a) from rfl, hs (keyNF a)]
+
+/-- Where the semantics compares the keys of `xs` with `a` as their `keyNF`, the removal of `a`
+removes the first entry of the class of `a`. -/
+theorem map_remove_eraseP {O : Oracle} {Ps : Program} {a : Value} :
+    ∀ {xs : List MapEntry}, (∀ k b, MapEntry.MapEntry k b ∈ xs →
+      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) →
+      map_remove O Ps fuel xs a = .Ok (xs.eraseP (keyIs a))
+  | [], _ => by simp [map_remove]
+  | .MapEntry k b :: xs, h => by
+    rw [map_remove]
+    rw [h k b (.head _), List.eraseP_cons]
+    by_cases hk : keyNF k = keyNF a
+    · simp [hk, keyIs, mapEntryKey]
+    · simp only [hk, decide_false, Bool.false_eq_true, dite_false, keyIs, mapEntryKey]
+      rw [map_remove_eraseP fun k' b' hm => h k' b' (.tail _ hm)]
+      simp [keyIs]
+
+theorem filter_eraseP_keyIs (a : Value) (v : Value) :
+    ∀ xs : List MapEntry,
+      (xs.eraseP (keyIs a)).filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
+        if v = keyNF a then (xs.filter (fun e => decide (keyNF (mapEntryKey e) = v))).tail
+        else xs.filter (fun e => decide (keyNF (mapEntryKey e) = v))
+  | [] => by simp
+  | e :: xs => by
+    rw [List.eraseP_cons]
+    by_cases he : keyNF (mapEntryKey e) = keyNF a
+    · have : keyIs a e = true := by simp [keyIs, he]
+      simp only [this, ite_true]
+      by_cases hv : v = keyNF a
+      · simp [hv, he]
+      · have : ¬ keyNF (mapEntryKey e) = v := fun h => hv (h ▸ he)
+        simp [hv, this]
+    · have : keyIs a e = false := by simp [keyIs, he]
+      simp only [this, Bool.false_eq_true, ite_false, List.filter_cons]
+      rw [filter_eraseP_keyIs a v xs]
+      by_cases hv : v = keyNF a
+      · subst hv; simp [he]
+      · simp only [hv, ite_false]
+
+/-- Removing the first entry of the class of `a` keeps the order of the entries of each class. -/
+theorem keyStable_eraseP {ys xs : List MapEntry} (h : KeyStable ys xs) (a : Value) :
+    KeyStable (ys.eraseP (keyIs a)) (xs.eraseP (keyIs a)) := by
+  intro v
+  rw [filter_eraseP_keyIs, filter_eraseP_keyIs, h v]
+
+/-- Adding an entry in front keeps the order of the entries of each class. -/
+theorem keyStable_cons {ys xs : List MapEntry} (h : KeyStable ys xs) (e : MapEntry) :
+    KeyStable (e :: ys) (e :: xs) := by
+  intro v
+  simp only [List.filter_cons, h v]
+
+end KeyStableMaps
 
 theorem map_without_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {ks ks' : List Value}

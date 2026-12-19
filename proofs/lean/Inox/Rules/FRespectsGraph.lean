@@ -920,11 +920,11 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .mset _, .SetV _ _, .PropV _ _, _, _, h, _ => by simp [VK] at h
   | .mmap _ _, v, v', w', _, h, hev => by
     cases v <;> cases v' <;> simp only [VK] at h
-    obtain ⟨hvd, ys, hp, hve⟩ := h
+    obtain ⟨hvd, ys, hp, hve, -⟩ := h
     rw [EV, eqv_iff] at hev
     obtain ⟨_, _, ys', e', rfl, _, _, hem, hed⟩ := hev
     simp only [VK]
-    exact ⟨ve_ev hvd hed, ys, hp, ventries_ev hve hem⟩
+    exact ⟨ve_ev hvd hed, ys, hp, ventries_ev hve hem, .inl rfl⟩
   | .char, _, _, w', _, ⟨c, rfl, rfl⟩, hev => by
     obtain rfl := ev_scalar_eq' (v := .BVV false 16 c) rfl hev
     exact ⟨c, rfl, rfl⟩

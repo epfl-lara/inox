@@ -572,8 +572,8 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) h.1
   | mmap a b =>
     cases v' <;> simp only [VK] at h
-    obtain ⟨hd, ys, hp, he⟩ := h
-    refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, hp, ?_⟩, vk_of_ve hd⟩
+    obtain ⟨hd, ys, hp, he, -⟩ := h
+    refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, keyStable_perm hp, ?_⟩, vk_of_ve hd⟩
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) he
   | tuple _ | set _ | mset _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h

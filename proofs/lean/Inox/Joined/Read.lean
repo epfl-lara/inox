@@ -722,9 +722,44 @@ theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : cano
 /-- The entries of a map in the order of the codes of their keys, those of the same key in the
 order they come in. -/
 noncomputable def sortKeys (es : List MapEntry) : List MapEntry :=
-  es.mergeSort fun a b => decide (vcode (entKey a) ≤ vcode (entKey b))
+  es.mergeSort fun a b =>
+    decide (vcode (keyNF (mapEntryKey a)) ≤ vcode (keyNF (mapEntryKey b)))
 
 theorem sortKeys_perm (es : List MapEntry) : (sortKeys es).Perm es := List.mergeSort_perm _ _
+
+/-- A stable sort by `f` keeps the order of the elements of each value of `f`. -/
+theorem filter_mergeSort_on {α : Type} (f : α → Int) (l : List α) (κ : Int) :
+    (l.mergeSort fun a b => decide (f a ≤ f b)).filter (fun a => decide (f a = κ)) =
+      l.filter (fun a => decide (f a = κ)) := by
+  have hc : (l.filter fun a => decide (f a = κ)).Pairwise fun a b => decide (f a ≤ f b) = true := by
+    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_of_forall (R := fun _ _ => True)
+      (fun _ _ => trivial))
+    intro a b ha hb _
+    simp only [List.mem_filter, decide_eq_true_eq] at ha hb
+    simp [ha.2, hb.2]
+  have hs := List.sublist_mergeSort (le := fun a b => decide (f a ≤ f b))
+    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
+    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) hc List.filter_sublist
+  have hs' := hs.filter (fun a => decide (f a = κ))
+  rw [List.filter_filter] at hs'
+  simp only [Bool.and_self] at hs'
+  refine (hs'.eq_of_length ?_).symm
+  exact ((List.mergeSort_perm l _).filter _).length_eq.symm
+
+open Classical in
+/-- The entries in the order of the codes of their keys keep the order of the entries of keys
+equal up to type arguments. -/
+theorem sortKeys_stable (es : List MapEntry) : KeyStable (sortKeys es) es := by
+  intro v
+  have hf : ∀ l : List MapEntry, l.filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
+      l.filter (fun e => decide (vcode (keyNF (mapEntryKey e)) = vcode v)) := fun l =>
+    List.filter_congr fun e _ => by
+      by_cases h : keyNF (mapEntryKey e) = v
+      · simp [h]
+      · simp only [h, decide_false]
+        exact (decide_eq_false fun h' => h (vcode_inj h')).symm
+  rw [hf, hf]
+  exact filter_mergeSort_on (fun e => vcode (keyNF (mapEntryKey e))) es (vcode v)
 
 /-- An entry of a map of keys of the type `A` and values of the type `B`, lowered as `lowerIn`
 lowers values of those types. -/
@@ -995,10 +1030,17 @@ theorem resKind_other {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : w
 
 theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wrapTy τ U = none) :
     resKind τ ds U = resKindOfTy U ∨ (∃ e, resKind τ ds U = .mset e) ∨
-      ∃ k w, resKind τ ds U = .mmap k w := by
+      ∃ A B k w, U = .MapType A B ∧ smMapTy A B = true ∧ resKind τ ds U = .mmap k w := by
   unfold resKind
   rw [hw]
   cases U <;> simp only [true_or]
+  case MapType A B =>
+    split
+    · next hAB =>
+      split
+      · next k w _ _ => exact .inr (.inr ⟨A, B, k, w, rfl, hAB, rfl⟩)
+      · exact .inl rfl
+    · exact .inl rfl
   all_goals first | (split <;> simp) | (split <;> (try split) <;> simp)
 
 /-- The kinds of the parameters and of the result of a type of function values. -/

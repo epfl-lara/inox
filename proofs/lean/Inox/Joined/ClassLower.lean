@@ -14,6 +14,7 @@ lowered alike by codes that give the function values of one class one code.
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
+open Inox.Lowered (keyNF keyNFs mapEntryKey)
 
 mutual
 /-- `v` holds no function value, bag, proposition, set nor map: values related by `TR` to such a
@@ -473,26 +474,42 @@ theorem tr_map_plain {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
       subst e
       exact ⟨hx, hdp, hy, hdp, rfl, hc⟩
 
+mutual
+/-- Dropping the type arguments of datatype values keeps their normal form for the equality. -/
+theorem canonD_keyNF : ∀ v : Value, canonD (keyNF v) = canonD v
+  | .ADTV c _ vs => by simp only [keyNF, canonD, canonDs_keyNFs]
+  | .TupleV vs => by simp only [keyNF, canonD, canonDs_keyNFs]
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ | .SetV _ _ | .MapV _ _ _ _ => by
+    simp only [keyNF]
+/-- `canonD_keyNF` of each value. -/
+theorem canonDs_keyNFs : ∀ vs : List Value, canonDs (keyNFs vs) = canonDs vs
+  | [] => by simp only [keyNFs]
+  | v :: vs => by simp only [keyNFs, canonDs, canonD_keyNF v, canonDs_keyNFs vs]
+end
+
 /-- Maps with the same entries of each class of keys have the same entries in the order of the
 codes of their keys. -/
 theorem sortKeys_eq {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys) :
     sortKeys xs = sortKeys ys := by
-  have hs : ∀ es, sortKeys es = sortBy (fun e => vcode (entKey e)) es := fun _ => rfl
-  rw [hs, hs, sortBy_eq_iff (fun e => vcode (entKey e))]
+  have hs : ∀ es, sortKeys es = sortBy (fun e => vcode (keyNF (mapEntryKey e))) es := fun _ => rfl
+  rw [hs, hs, sortBy_eq_iff (fun e => vcode (keyNF (mapEntryKey e)))]
   intro γ
-  by_cases hx : ∃ e ∈ xs ++ ys, vcode (entKey e) = γ
+  by_cases hx : ∃ e ∈ xs ++ ys, vcode (keyNF (mapEntryKey e)) = γ
   · obtain ⟨e₀, -, he₀⟩ := hx
-    have hk : ∀ e, vcode (entKey e) = γ → eqKey (entryKey e) = eqKey (entryKey e₀) := by
+    have hk : ∀ e, vcode (keyNF (mapEntryKey e)) = γ → eqKey (entryKey e) = eqKey (entryKey e₀) := by
       intro e he
-      have := vcode_inj (he.trans he₀.symm)
-      cases e; cases e₀; simp only [entKey, entryKey] at this ⊢; rw [this]
-    have hf : ∀ l : List MapEntry, l.filter (fun e => decide (vcode (entKey e) = γ)) =
-        (clsE (eqKey (entryKey e₀)) l).filter (fun e => decide (vcode (entKey e) = γ)) := by
+      have := congrArg canonD (vcode_inj (he.trans he₀.symm))
+      rw [canonD_keyNF, canonD_keyNF] at this
+      cases e; cases e₀; simp only [mapEntryKey, entryKey, eqKey] at this ⊢; rw [this]
+    have hf : ∀ l : List MapEntry, l.filter (fun e => decide (vcode (keyNF (mapEntryKey e)) = γ)) =
+        (clsE (eqKey (entryKey e₀)) l).filter
+          (fun e => decide (vcode (keyNF (mapEntryKey e)) = γ)) := by
       intro l
       simp only [clsE, List.filter_filter]
       apply List.filter_congr
       intro e _
-      by_cases he : vcode (entKey e) = γ
+      by_cases he : vcode (keyNF (mapEntryKey e)) = γ
       · simp [he, hk e he]
       · simp [he]
     rw [hf xs, hf ys, h]

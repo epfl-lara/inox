@@ -1164,6 +1164,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨x', hx, rfl, rfl⟩ := h
           exact .mapApply hok (ih hm) (ihk hx)
         · cases h
+      · next kk w =>
+        split at h
+        · next hok =>
+          simp only [Bool.and_eq_true] at hok
+          simp only [Option.bind_eq_some_iff,
+            Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨x', hx, rfl, rfl⟩ := h
+          exact .mapApplyM hok.1 hok.2 (ih hm) (ihk hx)
+        · cases h
       · cases h
     case MapUpdated m x y =>
       obtain ⟨m', km, hm, h⟩ := h
@@ -1175,6 +1184,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨x', hx, y', hy, rfl, rfl⟩ := h
           exact .mapUpdated hok (ih hm) (ihk hx) (ihk hy)
+        · cases h
+      · next kk w =>
+        split at h
+        · next hok =>
+          simp only [Bool.and_eq_true] at hok
+          simp only [Option.bind_eq_some_iff,
+            Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨x', hx, y', hy, rfl, rfl⟩ := h
+          exact .mapUpdatedM hok.1 hok.2 (ih hm) (ihk hx) (ihk hy)
         · cases h
       · cases h
     case MapMerge t a b =>

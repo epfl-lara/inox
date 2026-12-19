@@ -333,10 +333,6 @@ end Shapes
 
 /-! ## The kinds whose lowering keeps values of different classes apart -/
 
-/-- Whether an element kind is not a set kind (so its lowering is injective on classes). -/
-def EK.noSet : EK → Bool
-  | .set _ => false
-  | _ => true
 
 mutual
 /-- The kinds whose lowering keeps values of different classes apart, and whose lowerings are

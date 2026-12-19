@@ -2721,6 +2721,112 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
+  | @mapApplyM _ m m' x x' kk w hok hns _ _ ihm ihx =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace ihx := ihx.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next mv hm =>
+      split at hv
+      · next xv hx =>
+        split at hv
+        · next A B xs d =>
+          obtain ⟨hkm, mv', rm, Ne1, Ue1, e1⟩ := ihm Bf env env' hΓ hTy fuel hfn _ hm
+          obtain ⟨hkx, xv', rx, Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn xv hx
+          cases mv' <;> try (simp only [VK] at rm; done)
+          next A' B' xs' d' =>
+          simp only [VK] at rm
+          obtain ⟨rm2, zs, hst, rm1, rmd⟩ := rm
+          cases hkm with
+          | mmap hmk hmw hmd =>
+          have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
+              O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
+            ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok hns (hmk k b hm) hkx
+          rw [← map_get_keyStable hO hst hkey] at hv
+          obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
+            (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
+            ⟨⟨hmd, rm2⟩, rmd.elim .inl fun h => .inr h.2⟩
+            (pwe_and_or (pwe_vh (fun a b hm =>
+                ⟨hmk a b (keyStable_mem hst hm), hmw a b (keyStable_mem hst hm)⟩) rm1)
+              (rmd.elim .inl fun h => .inr h.1)) hv
+          refine ⟨hr.1.1, r', ve_vk hr.1.2 hr.2, (max Bf (max Ne1 Ne2)),
+              fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hg, Inox.Bridge.map_get_fuel hO hC.noEq f fuel]
+        · cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @mapUpdatedM _ m m' x x' y y' kk w hok hns _ _ _ ihm ihx ihy =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace ihx := ihx.1
+    replace ihy := ihy.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next mv hm =>
+      split at hv
+      · next xv hx =>
+        split at hv
+        · next yv hy =>
+          split at hv
+          · next A B xs d =>
+            split at hv
+            · next ys hys =>
+              cases hv
+              obtain ⟨hkm, mv', rm, Ne1, Ue1, e1⟩ := ihm Bf env env' hΓ hTy fuel hfn _ hm
+              obtain ⟨hkx, xv', rx, Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn xv hx
+              obtain ⟨hky, yv', ry, Ne3, Ue3, e3⟩ := ihy Bf env env' hΓ hTy fuel hfn yv hy
+              cases mv' <;> try (simp only [VK] at rm; done)
+              next A' B' xs' d' =>
+              simp only [VK] at rm
+              obtain ⟨rm2, zs, hst, rm1, rmd⟩ := rm
+              cases hkm with
+              | mmap hmk hmw hmd hmA hmB hmn =>
+              have hdist := distinct_map_put hO hmk hmn hkx hys
+              have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
+                  O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
+                ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok hns (hmk k b hm) hkx
+              have hput : open Classical in ∀ l : List MapEntry, (∀ k b, MapEntry.MapEntry k b ∈ l →
+                  O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv))) →
+                  map_put O Ps fuel l xv yv = .Ok (.MapEntry xv yv :: l.eraseP (keyIs xv)) := by
+                intro l hl
+                simp only [map_put, map_remove_eraseP hl]
+              rw [hput xs hkey] at hys
+              cases hys
+              have hmem : ∀ a b, MapEntry.MapEntry a b ∈ MapEntry.MapEntry xv yv :: xs.eraseP (keyIs xv) →
+                  (a = xv ∧ b = yv) ∨ MapEntry.MapEntry a b ∈ xs := by
+                intro a b h
+                rcases List.mem_cons.mp h with h | h
+                · cases h; exact .inl ⟨rfl, rfl⟩
+                · exact .inr (List.mem_of_mem_eraseP h)
+              obtain ⟨ys', hys', hr⟩ := map_put_pw hO (hQ hok) (lk_vh hkx rx)
+                (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
+                ⟨lk_vh hky ry, df_or_ek ry⟩
+                (pwe_and_or (pwe_vh (fun a b hm =>
+                    ⟨hmk a b (keyStable_mem hst hm), hmw a b (keyStable_mem hst hm)⟩) rm1)
+                  (rmd.elim .inl fun h => .inr h.1))
+                (hput zs fun k b hm => hkey k b (keyStable_mem hst hm))
+              obtain ⟨hr1, hr2⟩ := pwe_and_or_inv hr
+              refine ⟨.mmap (fun a b h => (hmem a b h).elim (fun h' => h'.1 ▸ hkx) (hmk a b))
+                  (fun a b h => (hmem a b h).elim (fun h' => h'.2 ▸ hky) (hmw a b)) hmd hmA hmB
+                  hdist,
+                .MapV A' B' ys' d', ?_,
+                (max Bf (max Ne1 (max Ne2 Ne3))),
+                fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+                fun f hf => ?_⟩
+              · simp only [VK]
+                exact ⟨rm2, _, keyStable_cons (keyStable_eraseP hst xv) _, vh_ventries hr1,
+                  hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
+              simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys', Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
   | @mapMerge _ t t' a a' b b' kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1

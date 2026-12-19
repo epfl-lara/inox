@@ -270,6 +270,11 @@ def EK.ok (E : Id → Bool) : EK → Bool
   | .set e => e.ok E
   | _ => true
 
+/-- Whether an element kind is not a set kind (so its lowering is injective on classes). -/
+def EK.noSet : EK → Bool
+  | .set _ => false
+  | _ => true
+
 /-- The kinds of elements that are lowered to keys of the merges of maps: primitive values and
 wrapped integers. -/
 def EK.key : EK → Bool
@@ -744,6 +749,40 @@ def EK.Distinct : EK → List Value → Prop
 
 /-- The keys of the entries of a map, as the semantics lists them. -/
 abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
+
+mutual
+/-- A value with the type arguments of its datatype values dropped: the equality of the semantics
+compares the values of the kinds whose equality the lowering keeps as these. -/
+def keyNF : Value → Value
+  | .ADTV c _ vs => .ADTV c [] (keyNFs vs)
+  | .TupleV vs => .TupleV (keyNFs vs)
+  | v => v
+/-- `keyNF` of each value. -/
+def keyNFs : List Value → List Value
+  | [] => []
+  | v :: vs => keyNF v :: keyNFs vs
+end
+
+/-- The key of an entry of a map. -/
+def mapEntryKey : MapEntry → Value
+  | .MapEntry k _ => k
+
+open Classical in
+/-- `ys` has the entries of `xs`, those of keys equal up to type arguments (`keyNF`) in the order
+they come in `xs`: lookups, which find the first entry of an equal key, find the same entry in
+both. -/
+def KeyStable (ys xs : List MapEntry) : Prop :=
+  ∀ v, ys.filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
+    xs.filter (fun e => decide (keyNF (mapEntryKey e) = v))
+
+theorem keyStable_refl (xs : List MapEntry) : KeyStable xs xs := fun _ => rfl
+
+theorem keyStable_perm {ys xs : List MapEntry} (h : KeyStable ys xs) : ys.Perm xs := by
+  classical
+  rw [List.perm_iff_count]
+  intro e
+  have := congrArg (List.count e) (h (keyNF (mapEntryKey e)))
+  rwa [List.count_filter (by simp), List.count_filter (by simp)] at this
 
 theorem entryKeys_eq_map : ∀ xs : List MapEntry,
     entryKeys xs = xs.map fun | .MapEntry k _ => k
@@ -1231,7 +1270,8 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
   | .mmap k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
-    VE K C w d d' ∧ ∃ ys, ys.Perm xs ∧ VEntries K C k w ys xs'
+    VE K C w d d' ∧ ∃ ys, KeyStable ys xs ∧ VEntries K C k w ys xs' ∧
+      (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT w.lk) ys xs' ∧ DF CT w.lk d d')
   | .mmap _ _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
   | .real, v, v' => VR K C v v'
@@ -1500,8 +1540,12 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     simp only [VK] at h ⊢
     cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
       first | exact h.1 | exact h
-  | .set _, v, v', h | .mset _, v, v', h | .mmap _ _, v, v', h => by
+  | .set _, v, v', h | .mset _, v, v', h => by
     cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+  | .mmap _ _, v, v', h => by
+    cases v <;> cases v' <;> try exact (h : False).elim
+    obtain ⟨hd, ys, hs, he, -⟩ := h
+    exact ⟨hd, ys, hs, he, .inl rfl⟩
   | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
   | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h | .str, _, _, h => h
@@ -2254,6 +2298,22 @@ def mapKindOf (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK ×
   | _ + 1, .FiniteMap [] _ K V => match primEK K, primEK V with
     | some kk, some w => some (kk, w)
     | _, _ => none
+  | _ + 1, _ => none
+
+/-- The kinds of the keys and of the values of the map `e` that is lowered member by member
+(`.mmap`): a variable of such a map, an application of a function value whose result is such a
+map, or such a map with the value of a key updated. -/
+def mmapKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK × EK)
+  | 0, _ => none
+  | _ + 1, .Variable x => match Γ x with
+    | some (_, .mmap kk w) => some (kk, w)
+    | _ => none
+  | _ + 1, .Application (.Variable f) _ => match Γ f with
+    | some (_, .code g) | some (_, .fn g _) => match S.apps g with
+      | some (_, .mmap kk w) => some (kk, w)
+      | _ => none
+    | _ => none
+  | n + 1, .MapUpdated m _ _ => mmapKindOf S Γ n m
   | _ + 1, _ => none
 
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
