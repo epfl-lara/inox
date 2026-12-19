@@ -200,16 +200,28 @@ noncomputable def eqKey (v : Value) : Int := Inox.Countable.valueCode (canonD v)
 noncomputable def clsE (κ : Int) (es : List MapEntry) : List MapEntry :=
   es.filter fun e => decide (eqKey (entryKey e) = κ)
 
+/-- The entries of a class of keys, without a lone entry of the value `δ`: a lookup finds `δ` in
+the class either way, and removing the key empties the class either way. -/
+noncomputable def dropC (δ : Value) : List MapEntry → List MapEntry
+  | [e] => if entryVal e = δ then [] else [e]
+  | l => l
+
+/-- The entries of `es` but the lone entries of their class of keys of the value `δ`. -/
+noncomputable def dropD (δ : Value) (es : List MapEntry) : List MapEntry :=
+  es.filter fun e => !decide ((clsE (eqKey (entryKey e)) es).length = 1 ∧ entryVal e = δ)
+
 mutual
 /-- The normal form of a value up to the order of the elements of its sets and of the entries of
 its maps: they are sorted by the normal forms of the elements and keys for the equality
 (`eqKey`), and those that the equality finds the same stay in their order, which tells which of
-them a lookup or an insertion finds. -/
+them a lookup or an insertion finds. A map drops the entries of the default value that are alone
+in their class of keys, which a lookup can't tell from no entry. -/
 noncomputable def canonP : Value → Value
   | .TupleV xs => .TupleV (canonPs xs)
   | .ADTV c t xs => .ADTV c t (canonPs xs)
   | .SetV t xs => .SetV (erase t) (sortBy eqKey (canonPs xs))
-  | .MapV k t es d => .MapV (erase k) (erase t) (sortBy (fun e => eqKey (entryKey e)) (canonPE es)) (canonP d)
+  | .MapV k t es d => .MapV (erase k) (erase t)
+      (sortBy (fun e => eqKey (entryKey e)) (dropD (canonP d) (canonPE es))) (canonP d)
   | v => v
 
 noncomputable def canonPs : List Value → List Value

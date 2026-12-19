@@ -881,7 +881,7 @@ theorem tr_map_fo {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value} (hT : foI
       (∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ valTy (pCs P) (pSs P) V (entryVal e) = true) ∧
       (∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ valTy (pCs P) (pSs P) V (entryVal e) = true) ∧
       valTy (pCs P) (pSs P) V d = true ∧ valTy (pCs P) (pSs P) V d' = true ∧
-      MapClassEq xs ys ∧ canonP d = canonP d' := by
+      MapClassEq (canonP d) xs ys ∧ canonP d = canonP d' := by
   have ha := tr_valTy h
   have hb := tr_valTy_r h
   have hc := tr_fo h hT
@@ -977,8 +977,8 @@ theorem er_map_put {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' w w' : Value
     refine .perm hfo ?_ ?_ (canonP_map_iff.mpr ⟨hek, het, ?_, hdd⟩)
     · simp only [valTy, Bool.and_eq_true]; exact ⟨hval hrs hx hk (tr_valTy hww), hd⟩
     · simp only [valTy, Bool.and_eq_true]; exact ⟨hval hrs' hy hk' (tr_valTy_r hww), hd'⟩
-    · exact mapClassEq_cons (mapClassEq_remove hc (eqKey_of_canonP (tr_fo hkk hK)) hrc hrc')
-        (tr_fo hkk hK) (tr_fo hww hV)
+    · obtain ⟨hrm, hrx⟩ := mapClassEq_remove hc (eqKey_of_canonP (tr_fo hkk hK)) hrc hrc'
+      exact mapClassEq_cons hrm hrx (tr_fo hkk hK) (tr_fo hww hV)
   by_cases hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true
   · obtain ⟨ys, d', rfl, hX, hd⟩ := tr_map_cls hK hfo huu
     have hvx := (map_keys_valTy huu).1
