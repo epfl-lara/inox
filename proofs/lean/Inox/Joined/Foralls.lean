@@ -9,6 +9,7 @@ import Inox.Joined.FalseProps
 import Inox.Joined.WitDefs
 import Inox.Truth
 import Inox.Lowered.Conjuncts
+import Inox.ArgTyping
 import Inox.Lowered.Split
 
 namespace Inox.Joined
@@ -3142,17 +3143,70 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
       | none => none
     | _, _ => none
 
+/-- A type without the refinements of the elements of its sets and maps, as the link lowers
+its values (`smKind`, `lowerQ`). -/
+def stripRefs : Ty → Ty
+  | .RefinementType _ U _ => stripRefs U
+  | T => T
+
+/-- `stripRefs` at the elements of a set or the keys and values of a map. -/
+def smBase : Ty → Ty
+  | .SetType A => .SetType (stripRefs A)
+  | .MapType A B => .MapType (stripRefs A) (stripRefs B)
+  | T => T
+
+/-- A sort of sets of primitive values (`set_guard`). -/
+def primSetSort : Ty → Bool
+  | .SetType .IntegerType | .SetType .BooleanType | .SetType (.BVType _ _)
+  | .SetType .StringType => true
+  | _ => false
+
+theorem primSetSort_spec {A : Ty} (h : primSetSort A = true) :
+    ∃ E, A = .SetType E ∧ Inox.Bridge.QPrimTy E := by
+  unfold primSetSort at h
+  split at h
+  · exact ⟨_, rfl, .inl rfl⟩
+  · exact ⟨_, rfl, .inr (.inl rfl)⟩
+  · exact ⟨_, rfl, .inr (.inr (.inl ⟨_, _, rfl⟩))⟩
+  · exact ⟨_, rfl, .inr (.inr (.inr rfl))⟩
+  · cases h
+
+/-- `k` is the kind of the set or map type `T` (`smKind`). -/
+def smKindIs (τ : List (Id × Id)) (ds : Id → Bool) (T : Ty) (k : LK) : Bool :=
+  match smKind τ ds T, k with
+  | some (.set e), .set e' => e == e'
+  | some (.map a b), .map a' b' => a == a' && b == b'
+  | _, _ => false
+
+theorem smKindIs_eq {τ : List (Id × Id)} {ds : Id → Bool} {T : Ty} {k : LK}
+    (h : smKindIs τ ds T k = true) : smKind τ ds T = some k := by
+  unfold smKindIs at h
+  split at h
+  · simp only [beq_iff_eq] at h; subst h; assumption
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h; obtain ⟨rfl, rfl⟩ := h; assumption
+  · cases h
+
+/-- A typing symbol of the kind of the wrapper `c` of a type parameter, whose parameter is the
+datatype `s` of `c`, which wraps the integers (`wrapOk`) and whose field has no refinement. -/
+def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Bool :=
+  match k, A with
+  | .wrap c, .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
+  | _, _ => false
+
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
-Booleans, of the sort that lowers its type (`fieldTyOk`) or, for a type of functions, of the
-integers of their codes, which no other table of the graph answers, and no function of the input or equation of
-the query is: the graph answers it with the typing of its type (`typingGraph`). -/
+Booleans, of the sort that lowers its type (`fieldTyOk`, or a sort of sets of primitive values for a set
+at its kind) or, for a type of functions, of the integers of their codes, which no other table of the
+graph answers, and no function of the input or equation of the query is: the graph answers it
+with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
-  k.plain &&
+  (k.plain || smKindIs L.τ (L.elemData R) (smBase T) k || k matches .wrap _) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
-        | [A] => fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)
+        | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
+          smKindIs L.τ (L.elemData R) (smBase T) k && primSetSort A ||
+          wrapSymOk R r L k A
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
@@ -3356,6 +3410,27 @@ def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
       | _ => []
     | _ => []
 
+/-- The types of the parameters of the quantifiers of `e`, within `n` levels. -/
+def quantTys : Nat → Expr → List Ty
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => ps.map (fun | .Param _ T => T) ++ quantTys n b
+    | .PropAnd es | .PropOr es | .And es | .Or es => es.flatMap (quantTys n)
+    | .PropNot a | .Not a => quantTys n a
+    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
+    | _ => []
+
+/-- The types that `T` is made of, `T` first. -/
+partial def subTys (T : Ty) : List Ty :=
+  T :: match T with
+  | .RefinementType _ B _ => subTys B
+  | .FunctionType Ts U => (Ts ++ [U]).flatMap subTys
+  | .TupleType Ts | .ADTType _ Ts => Ts.flatMap subTys
+  | .PiType ps U | .SigmaType ps U => (ps.flatMap fun | .Param _ A => subTys A) ++ subTys U
+  | .SetType A | .BagType A => subTys A
+  | .MapType A B => subTys A ++ subTys B
+  | _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3503,12 +3578,18 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
     let T ← R.sortTy s
-    -- the type of a variable of the input that is the same up to the names of its refinements
-    -- and parameters (`alphaTy`), which the name of the symbol doesn't keep
-    let T := ((R.vars.filterMap fun (x, U) =>
-      let U := R.tyOf x U
-      if (alphaTy 100 0 U).any (tyEq 100 · T) then some U else none).head?).getD T
-    pure (g, kindOfTy T, T)
+    -- the type of a variable, a field or a parameter of a quantifier of the input, or one they
+    -- are made of, that is the same up to the names of its refinements and parameters
+    -- (`alphaTy`), which the name of the symbol doesn't keep
+    let cands := (R.vars.map (fun (x, U) => R.tyOf x U) ++
+      R.ctors.flatMap (fun (c : Constructor) => match c with
+        | .Constructor _ _ fs => fs.map fun (p : Param) => match p with | .Param _ U => U) ++
+      R.final.flatMap (quantTys 20)).flatMap subTys
+    let T := (cands.find? fun U => (alphaTy 100 0 U).any (tyEq 100 · T)).getD T
+    let k := match wrapTy L.τ T with
+      | some c => .wrap c
+      | none => (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
+    pure (g, k, T)
   { L with tys := tys.filter (tysCheck R r L) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
@@ -3916,6 +3997,33 @@ def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     else none
   | _, _, _ => none
 
+/-- The typing symbol `g` of `tys` is one of the type `T`, at a kind of the integers. -/
+def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
+  match tys.find? (·.1 == g) with
+  | some (_, .int, T') => Inox.Lowered.tyEq 100 T' T
+  | _ => false
+
+/-- A quantifier of one parameter of a closed chain of refinements of the integers, lowered to
+one over the integers whose body is guarded by the call of a typing symbol of `tys` of the type
+of the parameter at the parameter, as Inox states it (`lowerForallR` guards it by the predicates
+of the refinements instead). -/
+def lowerForallT (tys : List (Id × LK × Ty)) (S : LSig) (lc : List Param → Expr → Option Id)
+    (n : Nat) (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
+  | [.Param x T], b, [x'] =>
+    if S.urefs.isEmpty && S.tenv.isEmpty && (refChain T).isSome && closedIn 100 [] T then
+      match (tys.map (·.1)).find? (tyGuard tys T) with
+      | some g => do
+        let b' ← atK (lower S lc n (forallCtx Γ x x' .int) b) .prim
+        pure (.Forall [.Param x' .IntegerType] (.Implies (.FunctionInvocation g [] [.Variable x']) b'))
+      | none => none
+    else none
+  | _, _, _ => none
+
+/-- The lowering of a quantifier by `rf`, or else by `rf'`. -/
+def orRf (rf rf' : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (Γ : Id → Option (Expr × LK)) (qs : List Param) (b : Expr) (xs : List Id) : Option Expr :=
+  (rf Γ qs b xs).or (rf' Γ qs b xs)
+
 /-- The pairs of datatypes of the input and sorts of Logos that the lowering of a quantifier
 may take for one another (`lowerForallD`): those of the link, where their data agree, whose sorts
 have a well-founded typing in the program of Logos (`qdOf`). -/
@@ -3970,14 +4078,99 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
+/-- The call `g` of a typing symbol of the link at the variable `w`. -/
+def symGuard (L : Link) (w : Id) : Expr → Bool
+  | .FunctionInvocation g [] [.Variable w'] => w' == w && (L.tys.find? (·.1 == g)).isSome
+  | _ => false
+
+/-- An expression whose value, if any, is a Boolean. -/
+def boolHead : Expr → Bool
+  | .Equals _ _ | .Not _ | .Implies _ _ => true
+  | _ => false
+
+/-- The conjunct `q` of the query is the lowering `c` of the input up to the guards of its
+quantifiers: `c` itself, a conjunction of conjuncts that are those of `c` up to their guards, or
+the assumption of a quantifier of one parameter whose body, of a Boolean value, is guarded in `q`
+by the call of a typing symbol of the link at the parameter. -/
+def weakOk (L : Link) : Nat → Expr → Expr → Bool
+  | 0, c, q => Inox.Lowered.exprEq 1000 c q
+  | n + 1, c, q => Inox.Lowered.exprEq 1000 c q || match c, q with
+    | .And cs, .And qs => cs.length == qs.length && (cs.zip qs).all fun (c, q) => weakOk L n c q
+    | .PropAssume (.Forall ps b) t, .PropAssume (.Forall ps' (.Implies g b')) t' =>
+      Inox.Lowered.exprEq 1000 (.PropAssume (.Forall ps b) t) (.PropAssume (.Forall ps' b') t') && boolHead b &&
+        (match ps with
+          | [.Param w _] => symGuard L w g
+          | _ => false)
+    | _, _ => false
+
+/-- `lowerOk` up to the guards of the quantifiers of the query (`weakOk`). -/
+def lowerOkWBy (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M
+      (splitRf (L.sig R) L.lamCode M rf (boolExpr R.funs) 1000
+        (Link.operand (R.final.headD (.BooleanLiteral true)) q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (callRc L.lamCode M (fun S => lowerForallR S L.lamCode 1000) (boolExpr R.funs) 1000
+        (Link.operand (R.final.headD (.BooleanLiteral true)) q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
+  | some c' => weakOk L 4 c' (lamSub L q')
+  | none => false
+
+/-- `lowerOkWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
+or by the typing symbols of their types where the link has them (`lowerForallT`). -/
+def lowerOkW (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
+  lowerOkWBy (lowerForallR (L.sig R) L.lamCode 1000) R L M q' ||
+    lowerOkWBy (orRf (lowerForallT L.tys (L.sig R) L.lamCode 1000)
+      (lowerForallR (L.sig R) L.lamCode 1000)) R L M q'
+
+/-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
+its variable bound to the lowering of `es`, lowered (`lowersCheck`): where `es` has a value of
+`T`, the predicates of all its refinements hold of it, those of the functions that the
+evaluators agree on (`heldE`). -/
+def refTypingOk (R : InputRead) (L : Link) (es : Expr) (T : Ty) (c : Expr) : Bool :=
+  let rs := refsOf 100 T
+  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
+  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) es with
+  | some (e', k) => rs.any fun r =>
+    lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
+  | none => false
+
+/-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
+binds to its type parameters: the type argument of a type parameter, `U` itself where the
+datatype has no type arguments, or `U` with its type parameters replaced by their type arguments
+where it is plain over the sorts of `ok` (`Inox.Local.plainTy`). -/
+def fieldTyAt (ok : Id → Bool) (σ : List (Id × Ty)) : Ty → Option Ty
+  | .TypeParameter a => σ.lookup a
+  | U => if σ.isEmpty then some U
+    else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
+      some (Inox.Local.tsubst (fun a => σ.lookup a) U)
+    else none
+
+/-- The sorts of the input without invariants whose fields are plain over them, up to `n` rounds
+of removing those whose fields are not. -/
+def plainSortsN (cs : List Constructor) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S => plainSortsN cs n (S.filter fun s => cs.all fun
+      | .Constructor _ s' fs => s' != s || Inox.Local.plainPs (S.contains ·) fs)
+
+/-- The sorts over which the types of the fields of the unfolded typings may be plain: those that
+`plainSortsCheck` accepts, or none. -/
+def plainOk (R : InputRead) : Id → Bool :=
+  let S := plainSortsN R.ctors R.sorts.length
+    (R.sorts.filterMap fun | .Sort s _ inv _ => if inv.isNone then some s else none)
+  if Inox.Local.plainSortsCheck R.sorted S then (S.contains ·) else fun _ => false
+
 /-- A conjunct `c` of the typing of the variable `x` of the input, a construction of a constructor
-of the fields `fs`, unfolded, at a field `sel` of type `T`: the call of the typing symbol of `T`,
-a closed type, at the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where
-`T` is `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at that selection,
-lowered. -/
-def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Expr) : Bool :=
+of the fields `fs` of a datatype at the type arguments of `σ`, unfolded, at a field `sel` of type
+`T` at these type arguments (`fieldTyAt`): the call of the typing symbol of `T`, a closed type, at
+the kind `.any`, on the lowering of the selection of `sel` from `x`, or, where `T` is
+`{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at that selection, lowered,
+or the predicate of one of the refinements of `T` (`refTypingOk`), or, where `T` is a datatype
+with an invariant, the call of the invariant at the selection, lowered. -/
+def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (σ : List (Id × Ty)) (fs : List Param)
+    (c : Expr) : Bool :=
   fs.any fun
-    | .Param sel _ => match fieldTy fs sel with
+    | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt (plainOk R) σ) with
       | some T =>
         let es := Expr.ADTSelector (.Variable x) sel
         (match c with
@@ -3990,32 +4183,45 @@ def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (fs : List Param) (c : Exp
               | some (_, .any, T') => Inox.Lowered.tyEq 100 T' T
               | _ => false)
           | _ => false) ||
-        match T with
+        (match T with
         | .RefinementType z B p =>
           intOrBool B && Inox.Input.pureExprCheck z p &&
             (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
               (substVar z es p)) .any).any (Inox.Lowered.exprEq 1000 · c)
-        | _ => false
+        | _ => false) ||
+        refTypingOk R L es T c ||
+        (match T with
+        | .ADTType s' tps' => match lookup_sort R.sorts s' with
+          | .Ok (.Sort _ _ (some f) _) =>
+            (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R)
+              (.FunctionInvocation f tps' [es])) .any).any (Inox.Lowered.exprEq 1000 · c)
+          | _ => false
+        | _ => false)
       | none => false
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
 (`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
-without type arguments unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs)
-true)`, where each conjunct is one of the typing of the fields of each constructor of the input
-that `c'` lowers (`fieldTypingOk`). -/
+unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, or
+`(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
+the typing of the fields of each constructor of the input that `c'` lowers, at the type
+arguments of the type of `x` (`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
-  | .IfExpr (.IsConstructor y' c') (.And cs) (.BooleanLiteral true) =>
+  | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
+    let cs := conjsOf b
     R.vars.any fun (x, _) =>
-      (match R.vars.lookup x with
-        | some T => (R.tyOf x T matches .ADTType _ [])
-        | none => false) &&
-      (match L.ctx R x with
-        | some (e, k) => Inox.Lowered.exprEq 1000 e y' && vkSame .any k
-        | none => false) &&
-      R.ctors.all fun
-        | .Constructor cI _ fs => (L.sig R).ctors cI != some c' || cs.all (fieldTypingOk R L x fs)
+      match R.vars.lookup x with
+      | some T => match R.tyOf x T with
+        | .ADTType s tps =>
+          (match L.ctx R x with
+            | some (e, k) => Inox.Lowered.exprEq 1000 e y' && vkSame .any k
+            | none => false) &&
+          R.ctors.all fun
+            | .Constructor cI _ fs => (L.sig R).ctors cI != some c' ||
+              cs.all (fieldTypingOk R L x (sortSub R.sorts s tps) fs)
+        | _ => false
+      | none => false
   | _ => false
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
@@ -4056,7 +4262,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
     R.extEq && witDefOk R L W Γt Qt q' ||
-    typedAsmsOk R L (lowerOk R L (lowM R r L)) 4 q'
+    typedAsmsOk R L (lowerOkW R L (lowM R r L)) 4 q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is

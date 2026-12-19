@@ -25,9 +25,31 @@ def pureIn (xs : List Id) : Expr → Bool
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => pureIn xs a && pureIn xs b
   | .IfExpr a b c => pureIn xs a && pureIn xs b && pureIn xs c
+  | .And es | .Or es => pureIns xs es
+  | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ => pureIn xs a
   -- a call evaluates by its arguments and the types of the environment
-  | .FunctionInvocation _ _ [a] => pureIn xs a
+  | .FunctionInvocation _ _ args => pureIns xs args
   | _ => false
+where
+  /-- `pureIn` of each expression. -/
+  pureIns (xs : List Id) : List Expr → Bool
+  | [] => true
+  | e :: es => pureIn xs e && pureIns xs es
+
+theorem pureIns_mem {xs : List Id} : ∀ {es : List Expr} {a : Expr}, pureIn.pureIns xs es = true →
+    a ∈ es → pureIn xs a = true
+  | e :: es, a, h, ha => by
+    simp only [pureIn.pureIns, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact h.1
+    · exact pureIns_mem h.2 ha
+
+theorem pureIns_of {xs : List Id} : ∀ {es : List Expr}, (∀ a ∈ es, pureIn xs a = true) →
+    pureIn.pureIns xs es = true
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [pureIn.pureIns, Bool.and_eq_true]
+    exact ⟨h e (by simp), pureIns_of fun a ha => h a (List.mem_cons_of_mem _ ha)⟩
 
 mutual
 /-- The type has no refinements, nor dependent types, so it mentions no variable. -/
@@ -51,8 +73,77 @@ def argsNoRef : Expr → Bool
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => argsNoRef a && argsNoRef b
   | .IfExpr a b c => argsNoRef a && argsNoRef b && argsNoRef c
-  | .FunctionInvocation _ tps [a] => tyNoRefs tps && argsNoRef a
+  | .And es | .Or es => argsNoRefs es
+  | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ => argsNoRef a
+  | .FunctionInvocation _ tps args => tyNoRefs tps && argsNoRefs args
   | _ => true
+where
+  /-- `argsNoRef` of each expression. -/
+  argsNoRefs : List Expr → Bool
+  | [] => true
+  | e :: es => argsNoRef e && argsNoRefs es
+
+theorem argsNoRefs_mem : ∀ {es : List Expr} {a : Expr}, argsNoRef.argsNoRefs es = true →
+    a ∈ es → argsNoRef a = true
+  | e :: es, a, h, ha => by
+    simp only [argsNoRef.argsNoRefs, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact h.1
+    · exact argsNoRefs_mem h.2 ha
+
+section Congr
+variable {O : Oracle} {P : Program} {fuel : Int} {env1 env2 : Env}
+
+theorem eval_list_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval O P true fuel env1 a = eval O P true fuel env2 a) →
+    eval_list O P true fuel env1 es = eval_list O P true fuel env2 es
+  | [], _ => by simp only [eval_list]
+  | e :: es, h => by
+    rw [eval_list, eval_list, h e (by simp), eval_list_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem eval_and_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval O P true fuel env1 a = eval O P true fuel env2 a) →
+    eval_and O P true fuel env1 es = eval_and O P true fuel env2 es
+  | [], _ => by simp only [eval_and]
+  | e :: es, h => by
+    rw [eval_and, eval_and, eval_bool, eval_bool, h e (by simp),
+      eval_and_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem eval_or_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval O P true fuel env1 a = eval O P true fuel env2 a) →
+    eval_or O P true fuel env1 es = eval_or O P true fuel env2 es
+  | [], _ => by simp only [eval_or]
+  | e :: es, h => by
+    rw [eval_or, eval_or, eval_bool, eval_bool, h e (by simp),
+      eval_or_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+variable {qa : Question → Bool}
+
+theorem eval_list_with_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a) →
+    eval_list_with O qa P true fuel env1 es = eval_list_with O qa P true fuel env2 es
+  | [], _ => by simp only [eval_list_with]
+  | e :: es, h => by
+    rw [eval_list_with, eval_list_with, h e (by simp),
+      eval_list_with_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem eval_and_with_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a) →
+    eval_and_with O qa P true fuel env1 es = eval_and_with O qa P true fuel env2 es
+  | [], _ => by simp only [eval_and_with]
+  | e :: es, h => by
+    rw [eval_and_with, eval_and_with, eval_bool_with, eval_bool_with, h e (by simp),
+      eval_and_with_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem eval_or_with_congr : ∀ {es : List Expr},
+    (∀ a ∈ es, eval_with O qa P true fuel env1 a = eval_with O qa P true fuel env2 a) →
+    eval_or_with O qa P true fuel env1 es = eval_or_with O qa P true fuel env2 es
+  | [], _ => by simp only [eval_or_with]
+  | e :: es, h => by
+    rw [eval_or_with, eval_or_with, eval_bool_with, eval_bool_with, h e (by simp),
+      eval_or_with_congr fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+end Congr
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
 dependent types of function values they are in, and `xs` only, also through the type arguments
@@ -105,11 +196,26 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
   | FunctionInvocation f tps args =>
     intro hp
-    match args, hp with
-    | [a], hp =>
-      simp only [pureIn] at hp
-      simp only [eval, eval_list, ih _ (by subst hn; simp; omega) a rfl hp, ht]
-    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ args) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval, eval_list_congr hall, ht]
+  | And es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval, eval_and_congr hall]
+  | Or es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval, eval_or_congr hall]
+  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval, ih _ (by subst hn; simp; omega) a rfl hp]
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -146,11 +252,26 @@ theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fue
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
   | FunctionInvocation f tps args =>
     intro hp
-    match args, hp with
-    | [a], hp =>
-      simp only [pureIn] at hp
-      simp only [eval_with, eval_list_with, ih _ (by subst hn; simp; omega) a rfl hp, ht]
-    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ args) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval_with, eval_list_with_congr hall, ht]
+  | And es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval_with, eval_and_with_congr hall]
+  | Or es =>
+    intro hp
+    simp only [pureIn] at hp
+    have hall := fun a (ha : a ∈ es) => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+    simp only [eval_with, eval_or_with_congr hall]
+  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval_with, ih _ (by subst hn; simp; omega) a rfl hp]
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -251,11 +372,18 @@ theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) :
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2⟩
   | FunctionInvocation f tps args =>
     intro hp
-    match args, hp with
-    | [a], hp =>
-      simp only [pureIn] at hp ⊢
-      exact ih _ (by subst hn; simp; omega) a rfl hp
-    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+    simp only [pureIn] at hp ⊢
+    exact pureIns_of fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+  | And es | Or es =>
+    intro hp
+    simp only [pureIn] at hp ⊢
+    exact pureIns_of fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+      a rfl (pureIns_mem hp ha)
+  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
+    intro hp
+    simp only [pureIn] at hp ⊢
+    exact ih _ (by subst hn; simp; omega) a rfl hp
   | _ => intro hp; simp [pureIn] at hp
 
 /-- The identifiers of bindings. -/
@@ -953,6 +1081,15 @@ theorem fv_tyNoRefs (z : Id) : ∀ ts : List Ty, tyNoRefs ts = true → occurs_f
     simp only [occurs_free_types, fv_tyNoRef z t h.1, fv_tyNoRefs z ts h.2, Bool.or_self]
 end
 
+theorem occurs_free_exprs_mem {z : Id} : ∀ {es : List Expr}, occurs_free_exprs z es = true →
+    ∃ a ∈ es, occurs_free z a = true
+  | e :: es, h => by
+    simp only [occurs_free_exprs, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨e, by simp, h⟩
+    · obtain ⟨a, ha, hfa⟩ := occurs_free_exprs_mem h
+      exact ⟨a, List.mem_cons_of_mem _ ha, hfa⟩
+
 /-- The variables of a predicate of `pureIn xs` whose calls' type arguments mention none are
 of `xs`. -/
 theorem fv_pureIn {xs : List Id} {z : Id} :
@@ -990,14 +1127,24 @@ theorem fv_pureIn {xs : List Id} {z : Id} :
     · exact ih _ (by subst hn; simp; omega) c rfl hp.2 ha.2 hf
   | FunctionInvocation f tps args =>
     intro hp ha hf
-    match args, hp, ha with
-    | [a], hp, ha =>
-      simp only [pureIn] at hp
-      simp only [argsNoRef, Bool.and_eq_true] at ha
-      simp only [occurs_free, occurs_free_exprs, fv_tyNoRefs z tps ha.1, Bool.false_or,
-        Bool.or_false] at hf
-      exact ih _ (by subst hn; simp; omega) a rfl hp ha.2 hf
-    | [], hp, _ | _ :: _ :: _, hp, _ => simp [pureIn] at hp
+    simp only [pureIn] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, fv_tyNoRefs z tps ha.1, Bool.false_or] at hf
+    obtain ⟨a, hm, hfa⟩ := occurs_free_exprs_mem hf
+    exact ih _ (by subst hn; have := List.sizeOf_lt_of_mem hm; simp; omega) a rfl
+      (pureIns_mem hp hm) (argsNoRefs_mem ha.2 hm) hfa
+  | And es | Or es =>
+    intro hp ha hf
+    simp only [pureIn] at hp
+    simp only [argsNoRef] at ha
+    simp only [occurs_free] at hf
+    obtain ⟨a, hm, hfa⟩ := occurs_free_exprs_mem hf
+    exact ih _ (by subst hn; have := List.sizeOf_lt_of_mem hm; simp; omega) a rfl
+      (pureIns_mem hp hm) (argsNoRefs_mem ha hm) hfa
+  | TupleSelect a _ | ADTSelector a _ | IsConstructor a _ =>
+    intro hp ha hf
+    simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
+    exact ih _ (by subst hn; simp; omega) a rfl hp ha hf
   | IntegerLiteral _ | BooleanLiteral _ => intro _ _ hf; simp [occurs_free] at hf
   | _ => intro hp; simp [pureIn] at hp
 

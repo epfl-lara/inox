@@ -494,9 +494,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
-    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, _) =>
+    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, pk) =>
       match (sigsR r).find? (·.name == g) with
-        | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
+        | some s => (instOf tps (pos ++ [pk]) (s.params.map Prod.snd ++ [s.ret])).map (f, ·)
         | none => none
     | _, _ => none
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
@@ -990,7 +990,7 @@ theorem fieldKinds_nfn (L : Link) (R : InputRead) : ∀ {ps : List Param}, noFnP
 
 /-- The kinds `ks` of the parameters and `k` of the result of the function `f`, at its instance,
 if it has one: those of the types of the instance where they are type parameters. -/
-def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
+def Link.instKinds0 (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
   match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
   | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
@@ -999,6 +999,28 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
       | none => k
     ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
   | _, _, _ => (ks, k)
+
+/-- `instKinds0`, where the parameters of function values whose type, at the instance, is one
+that `fg` gives a graph `h` of are closures that apply them through `h` (`.fn`), as `paramKind`
+gives them, or else one that `cg` gives a function to apply its values are of the code kind of
+that function. -/
+def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
+    List LK × LK :=
+  let (ks, k) := L.instKinds0 R f ks k
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef _ tps _ pts _ _) =>
+    if ks.length != pts.length then (ks, k) else
+    let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
+    ((ks.zip pts).map (fun (k, T) => match k, T with
+      | .any, .FunctionType As B =>
+        let T := esubst σ (.FunctionType As B)
+        match fnTyGraph L.fg T with
+        | some h => .fn h As.length
+        | none => match fnTyGraph (L.cg R) T with
+          | some h => .code h
+          | none => k
+      | _, _ => k), k)
+  | _ => (ks, k)
 
 /-- The fields of the constructors of the datatypes of `l` that are matched are of the kinds
 whose equality the lowering keeps, where the equality of the datatypes of `E` is kept. -/

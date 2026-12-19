@@ -1326,6 +1326,33 @@ def MonoSorts (cs : List Constructor) (ss : List ADTSort) : Prop :=
     (∀ f T, Param.Param f T ∈ fs → monoTy T = true) ∧
     ∀ s' tps inv eq, lookup_sort ss s = .Ok (.Sort s' tps inv eq) → tps = []
 
+theorem erase_monoTy : ∀ {T : Ty}, monoTy T = true → erase T = T
+  | .IntegerType, _ => rfl
+  | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => by simp [erase, erase_all]
+  | .ADTType _ (_ :: _), h => by simp [monoTy] at h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [monoTy] at h
+
+/-- `MonoSorts`, decided: the fields of the constructors are of `monoTy` types and the sorts
+have no type parameters. -/
+def monoSortsB (cs : List Constructor) (ss : List ADTSort) : Bool :=
+  cs.all (fun | .Constructor _ _ fs => fs.all fun | .Param _ T => monoTy T) &&
+    ss.all fun | .Sort _ tps _ _ => tps.isEmpty
+
+theorem monoSorts_of {cs : List Constructor} {ss : List ADTSort} (h : monoSortsB cs ss = true) :
+    MonoSorts cs ss := by
+  simp only [monoSortsB, Bool.and_eq_true, List.all_eq_true] at h
+  intro c c' s fs hc
+  refine ⟨fun f T hf => ?_, fun s' tps inv eq hs => ?_⟩
+  · have := h.1 _ (Inox.Simplified.lookup_ctor_mem hc).1
+    exact this _ hf
+  · have := h.2 _ (Inox.Simplified.lookup_sort_mem hs)
+    simpa using this
+
 theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
     lookup_sort ss s = .Ok (.Sort t tps inv eq) → t = s
   | [], _, _, _, _, _, h => by simp [lookup_sort] at h
@@ -3677,7 +3704,8 @@ of parameters of `argTyOk`, which a type of function values may refine, or, wher
 dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk cs ss U ||
-    ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U)
+    ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U) ||
+    monoSortsB cs ss && Ts.all (argFnOk cs ss) && monoTy (baseTy U)
   | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk cs ss U
   | _ => false
 
@@ -3814,7 +3842,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO] at F
-      rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
+      rcases hT with (⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU (F.2.1 (have_types_argOf hO hTW hxs hTs)),
           fun hht => F.2.2 hht⟩
       · have hargs : O.have_shapes R.program (Env.Env [] E) xs (erase_all Ts) = true :=
@@ -3828,6 +3856,12 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
           (rw [(hTW.so hO).has_shape] at hr <;> try twf) <;> cases r <;> simp [prim_has_type] at hr
         · exact .int _
         · exact .bool _
+      · have hr := F.2.1 (have_types_argOf hO hTW hxs hTs)
+        rw [erase_baseTy] at hr
+        refine ⟨?_, fun hht => F.2.2 hht⟩
+        have he : erase (baseTy U) = baseTy U := erase_monoTy hU
+        rw [he] at hr
+        exact ofTy_of_has_type hO hTW (monoSorts_of hM) (sizeOf r + 1) r _ _ (by omega) hU hr
     | _ => simp at h
   · next qs U =>
     obtain ⟨hTs, hU⟩ := hT
@@ -5261,9 +5295,12 @@ def readInputKinds (certificate : Sexp) :
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them
-      sortTy := fun s => (Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s },
+          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
+        -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
+        -- the input are read
+        fun _ => uninterpTy t s },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
