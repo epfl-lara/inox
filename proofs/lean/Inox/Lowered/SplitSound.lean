@@ -2,6 +2,7 @@
 import Inox.Lowered.Split
 import Inox.Lowered.ConjunctsSound
 import Inox.FLocal
+import Inox.Steps.DropPart
 
 /-!
 # The quantifiers split at their conjuncts hold
@@ -186,12 +187,64 @@ theorem from_some_fuel {Q : Int → Expr → Prop} :
     · exact h1 f (Int.max_le.mp hf).1
     · exact h2 f (Int.max_le.mp hf).2 r' hr'
 
+/-- Where a quantifier without parameters holds, so does its body. -/
+theorem forall_nil_true (hO : O.Sound) {fuel : Int} {env : Env} {g : Expr}
+    (h : ftruth noGraph O Ps fuel env (.Forall [] g) = .Ok true) :
+    ∃ m : Int, ftruth noGraph O Ps m env g = .Ok true := by
+  rw [ftruthA] at h
+  split at h
+  · next r hr =>
+    cases h
+    obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).mp hr [] (fun _ => Inox.Steps.Quant.pht_nil hO _)
+    cases env with
+    | Env tys vars =>
+      simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
+      exact ⟨m, hm⟩
+  · cases h
+
+/-- What `lowerConj` lowers a conjunct of a quantifier to is `true` where the guarded conjunct
+holds at each instance of the quantifier. -/
+theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env}
+    (hCS : TruthSound S Γ O Ps env G P env') (hDS : DataTruthSound S M Γ O Ps env G P env')
+    (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
+    {ps : List Param} {g q r : Expr} (h : lowerConj S lc M rf n Γ ps g q = some r) {fuel : Int}
+    (hg : ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
+  unfold lowerConj at h
+  split at h
+  · next qs _ _ =>
+    have key : ∀ ks : List Param, (∃ m : Int, ftruth noGraph O Ps m env (.Forall ks g) = .Ok true) →
+        ((lowerQuant S lc M rf n Γ ks g (param_ids qs)).bind
+          fun r => some (Expr.PropAssume r (.BooleanLiteral true))) = some r →
+        ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' r = .Ok (.BoolV true) := by
+      intro ks ⟨m, hm⟩ h
+      obtain ⟨r', hr', h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      exact passume_true (lowerQuant_true hCS hDS hRS hr' hm)
+    simp only [Option.bind_eq_bind, Option.pure_def] at h
+    split at h
+    · exact key ps ⟨fuel, hg⟩ h
+    · obtain ⟨ks, hks, h⟩ := Option.bind_eq_some_iff.mp h
+      exact key ks (Inox.Steps.DropPart.dropNames_sound hO hTW _ ps ks hks fuel env true hg) h
+  · split at h
+    · next hd =>
+      split at h
+      · next hs =>
+        obtain ⟨m, hm⟩ := Inox.Steps.DropPart.dropNames_sound hO hTW _ ps [] hd fuel env true hg
+        obtain ⟨m', hm'⟩ := forall_nil_true hO hm
+        exact hL _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) m' true
+          ((Inox.Steps.Quant.truth_bool hs).mp hm')
+      · cases h
+    · cases h
+
 /-- `RefTruthSound` of `splitRf`: what it lowers a quantifier to holds where the quantifier does,
 given that of the quantifiers that `lowerHolds` lowers. -/
 theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : DataTruthSound S M Γ O Ps env G P env')
-    (hRS : RefTruthSound rf Γ O Ps env G P env') :
+    (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
+    {PW : Program} (hTW : O.TypingWF PW) :
     RefTruthSound (splitRf S lc M rf n hint mt) Γ O Ps env G P env' := by
   intro ps b xs q h fuel hb
   unfold splitRf at h
@@ -204,11 +257,8 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
       obtain ⟨m, hm⟩ := from_some_fuel (Q := fun f r => feval G O P f env' r = .Ok (.BoolV true))
         (rs := rs) fun r hr => by
           obtain ⟨bs', c, q0, hbs', hc, hlow⟩ := hall r hr
-          simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-            Option.some.injEq] at hlow
-          obtain ⟨ys, -, r', hr', rfl⟩ := hlow
-          exact passume_true (lowerQuant_true hCS hDS hRS hr'
-            (forall_guarded_true (fuel' := fuel) hO hbs' hc hb))
+          exact lowerConj_true hO hTW hCS hDS hRS hL hlow
+            (forall_guarded_true (fuel' := fuel) hO hbs' hc hb)
       exact ⟨m, fun f hf => Inox.FMono.ftruth_of_bool (by rw [fevalA]; exact feval_and_true (hm f hf))⟩
     · exact hRS _ _ _ _ h fuel hb
   · exact hRS _ _ _ _ h fuel hb

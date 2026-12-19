@@ -272,9 +272,17 @@ tries whether the one before it guards those after it, keeping the guards whose 
 query's. Each guarded conjunct is lowered as a quantifier like any other (`lowerQuant`), and
 `assumeQ` leaves the conjunction of their assumptions as it is. Any guards are sound: where the
 quantifier holds, each conjunct is `true` at each instance, and so is each guarded conjunct
-(`forall_guarded_true`, `splitRf_sound` in `Lowered/SplitSound`). The quantifiers whose conjuncts
-don't all keep every parameter, and the conjuncts without parameters, which Inox states without a
-quantifier, are not lowered yet.
+(`forall_guarded_true`, `splitRf_sound` in `Lowered/SplitSound`).
+
+Inox keeps, in the quantifier of a conjunct, only the parameters that the guarded conjunct reads
+and those whose types may be empty. Where the query's quantifier has fewer parameters than the
+input's, `lowerConj` leaves out those that the conjunct doesn't read and whose types have values
+(`unread`), as the simplifier's step `drop-variables` does (`DropPart.dropNames`, whose
+`dropNames_sound` gives the quantifier without them where the one with them holds). Where it keeps
+none, Inox states the guarded conjunct without a quantifier, and the query has its lowering as a
+Boolean: `lowerConj` lowers a conjunct of Boolean shape (`Simplified.boolShaped`) with `lower`, and
+`LowSound` gives its value, `true`, from the instance of the quantifier without parameters
+(`forall_nil_true`).
 
 A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
 is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its

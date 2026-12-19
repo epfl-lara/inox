@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Conjuncts
+import Inox.Steps.DropPart
 
 /-!
 # Quantifiers split at their conjuncts
@@ -65,10 +66,37 @@ def lowerQuant (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (g : Expr) (xs : List Id) : Option Expr :=
   ((lowerForall S lc n Γ ps g xs).or (lowerForallD S lc M n Γ ps g xs)).or (rf Γ ps g xs)
 
+/-- The names of the parameters `ps` of a quantifier that its conjunct `g` doesn't read, of types
+that have values (`Drop.inhabTy`): those that Inox leaves out of the quantifier for the conjunct. -/
+def unread (ps : List Param) (g : Expr) : List Id :=
+  ps.filterMap fun | .Param x T => if !occurs_free x g && Inox.Steps.Drop.inhabTy T then some x
+    else none
+
+/-- The conjunct `g` of a quantifier over `ps`, guarded, lowered to what the query `q` has for it.
+Inox keeps the parameters that the conjunct reads, or whose types may be empty: where `q` is a
+quantifier over as many parameters as `ps`, the conjunct is lowered as a quantifier over `ps`, and
+otherwise as one over `ps` without those it doesn't read, which `DropPart.dropNames` leaves out
+where they are of simple types that have values. Where it keeps none, Inox states the conjunct
+without a quantifier, and `q` is its lowering as a Boolean, for a conjunct of Boolean shape
+(`Simplified.boolShaped`). -/
+def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (ps : List Param) (g q : Expr) : Option Expr :=
+  match q with
+  | .PropAssume (.Forall qs _) _ => do
+    let ks ← if qs.length == ps.length then some ps
+      else Inox.Steps.DropPart.dropNames g (unread ps g) ps
+    let r ← lowerQuant S lc M rf n Γ ks g (param_ids qs)
+    pure (.PropAssume r (.BooleanLiteral true))
+  | _ =>
+    match Inox.Steps.DropPart.dropNames g (param_ids ps) ps with
+    | some [] => if Inox.Simplified.boolShaped 1000 g then atK (lower S lc n Γ g) .any else none
+    | _ => none
+
 /-- The quantifiers `rf` lowers, and those that the query splits at their conjuncts: where `b` is a
 conjunction and the expression of the query for `∀ ps. b` (`hint`) a conjunction of at least two
-expressions, one for each conjunct of `b`, the conjunction of the guarded conjuncts (`splitConjs`), each lowered as a
-quantifier (`lowerQuant`) under the names of the query's quantifier and assumed. -/
+expressions, one for each conjunct of `b`, the conjunction of the guarded conjuncts (`splitConjs`),
+each lowered as `lowerConj` lowers it. -/
 def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
     (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
@@ -76,11 +104,7 @@ def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id ×
   match hint (.Forall ps b), b with
   | some (.And qs), .And _ =>
     if 2 ≤ qs.length then
-      (splitConjs (fun g q => do
-          let ys ← assumedNames q
-          let r ← lowerQuant S lc M rf n Γ ps g ys
-          pure (.PropAssume r (.BooleanLiteral true)))
-        mt [] none (topAnds 100 b) qs).map .And
+      (splitConjs (lowerConj S lc M rf n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs
 
