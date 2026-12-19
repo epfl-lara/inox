@@ -45,7 +45,7 @@ def SK.Done (k : SK) (r : Result Value) : Prop := r = .Stuck ∨ ∃ v, r = .Ok 
 
 /-- The functions that the fragment may call: their name, the kinds of their parameters and of
 their result, and the bound of the fuel of their calls. -/
-abbrev FK := List (Id × List SK × SK × Nat)
+abbrev GFK := List (Id × List SK × SK × Nat)
 
 /-- Two operands of integers. -/
 def tkII (ra rb : Option (SK × Nat)) (k : SK) : Option (SK × Nat) :=
@@ -55,7 +55,7 @@ def tkII (ra rb : Option (SK × Nat)) (k : SK) : Option (SK × Nat) :=
 
 mutual
 /-- The kind of `e` and the bound of its fuel, where it is of the fragment. -/
-def tk (fk : FK) (Γ : List (Id × SK)) : Expr → Option (SK × Nat)
+def tk (fk : GFK) (Γ : List (Id × SK)) : Expr → Option (SK × Nat)
   | .IntegerLiteral _ => some (.int, 0)
   | .BooleanLiteral _ => some (.bool, 0)
   | .Variable x => (Γ.lookup x).map (·, 0)
@@ -103,7 +103,7 @@ def tk (fk : FK) (Γ : List (Id × SK)) : Expr → Option (SK × Nat)
   | _ => none
 
 /-- Operands of Booleans: the bound of their fuel. -/
-def tkB (fk : FK) (Γ : List (Id × SK)) : List Expr → Option Nat
+def tkB (fk : GFK) (Γ : List (Id × SK)) : List Expr → Option Nat
   | [] => some 0
   | e :: es =>
     match tk fk Γ e, tkB fk Γ es with
@@ -111,7 +111,7 @@ def tkB (fk : FK) (Γ : List (Id × SK)) : List Expr → Option Nat
     | _, _ => none
 
 /-- The kinds of a list of operands, and the bound of their fuel. -/
-def tkL (fk : FK) (Γ : List (Id × SK)) : List Expr → Option (List SK × Nat)
+def tkL (fk : GFK) (Γ : List (Id × SK)) : List Expr → Option (List SK × Nat)
   | [] => some ([], 0)
   | e :: es =>
     match tk fk Γ e, tkL fk Γ es with
@@ -121,7 +121,7 @@ end
 
 /-- The functions of `fk` are those of the program, of the fragment, with bodies whose bound of
 the fuel is below that of their calls (so that they don't call each other recursively). -/
-def fkOk (P : Program) (fk : FK) : Bool :=
+def fkOk (P : Program) (fk : GFK) : Bool :=
   fk.all fun (f, ks, k, d) =>
     match P with
     | .Program fs _ _ _ _ _ =>
@@ -193,7 +193,7 @@ end
 def doneL (ks : List SK) (r : Result (List Value)) : Prop :=
   r = .Stuck ∨ ∃ vs, r = .Ok vs ∧ SK.hasL ks vs
 
-theorem lookup_mem : ∀ {fk : FK} {f : Id} {x : List SK × SK × Nat}, fk.lookup f = some x → (f, x) ∈ fk
+theorem lookup_mem : ∀ {fk : GFK} {f : Id} {x : List SK × SK × Nat}, fk.lookup f = some x → (f, x) ∈ fk
   | [], _, _, h => by simp at h
   | (g, y) :: fk, f, x, h => by
     by_cases hfg : f = g
@@ -205,7 +205,7 @@ theorem lookup_mem : ∀ {fk : FK} {f : Id} {x : List SK × SK × Nat}, fk.looku
       exact List.mem_cons_of_mem _ (lookup_mem h)
 
 /-- What `tk_done` says of the bound `N`. -/
-def TkDone (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fk : FK) (N : Nat) : Prop :=
+def TkDone (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fk : GFK) (N : Nat) : Prop :=
   ∀ e Γ k n, tk fk Γ e = some (k, n) → n ≤ N → ∀ env, EnvK Γ env → ∀ fuel : Int, (n : Int) ≤ fuel →
     k.Done (fevalA A G O P fuel env e)
 
@@ -236,7 +236,7 @@ theorem un_done {ra : Result Value} {k1 k : SK} (h1 : k1.Done ra)
   · exact hop a ha
 
 section
-variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : FK}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : GFK}
   (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true)
 
 include hO hG hP in
@@ -516,7 +516,7 @@ end
 end
 
 /-- The fragment never runs out of fuel past its bound. -/
-theorem tk_done {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : FK} (hO : O.Sound)
+theorem tk_done {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : GFK} (hO : O.Sound)
     (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true) (N : Nat) :
     TkDone A G O P fk N := by
   induction N using Nat.strongRecOn with
@@ -526,7 +526,7 @@ theorem tk_done {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : FK} (hO :
 lowering has the values of the predicate where it has one (`lowers_eval`), and gets stuck where it
 does (`lowers_stuck`): the predicate never runs out of fuel past its bound, so it has a value or
 gets stuck. -/
-theorem lowered_agree {G : Graph} {O : Oracle} {P Ps : Program} {fk : FK} (hO : O.Sound)
+theorem lowered_agree {G : Graph} {O : Oracle} {P Ps : Program} {fk : GFK} (hO : O.Sound)
     (hP : fkOk Ps fk = true) {Γ : List (Id × SK)} {env env' : Env} {e e' : Expr} {n : Nat}
     (hT : tk fk Γ e = some (.bool, n)) (hE : EnvK Γ env)
     (hEv : ∀ fuel r, feval noGraph O Ps fuel env e = .Ok (.BoolV r) →

@@ -13,7 +13,7 @@ import Inox.Source
 The intended graph interprets the typing symbol of a refined type `T` of integers by the typing of
 `T` in the input (`typingGS`): at an integer `n`, it is whether `n` satisfies the predicates of
 the refinements of `T`. The guard of the symbol is the conjunction of the lowerings of these
-predicates at the parameter `x` of the symbol (`guardOk`). Where the predicates are of the
+predicates at the parameter `x` of the symbol (`typingGuardOk`). Where the predicates are of the
 fragment of `tk`, they never run out of fuel, so the guard has a value only where they all do, or
 one that is false does: the symbol is what the guard evaluates to (`guard_agree`).
 -/
@@ -33,19 +33,19 @@ def intRef : Nat → Ty → Bool
 
 /-- The lowerings `τs` of the predicates of the refinements `rs` at the variable `x` of the
 integers, in order, of the fragment of `tk`. -/
-def guardsOk (S : LSig) (fk : FK) (x : Id) : List (Id × Ty × Expr) → List Expr → Bool
+def typingGuardsOk (S : LSig) (fk : GFK) (x : Id) : List (Id × Ty × Expr) → List Expr → Bool
   | [], [] => true
   | (y, _, p) :: rs, τ :: τs =>
     lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim &&
       (match tk fk [(y, .int)] p with | some (.bool, _) => true | _ => false) &&
-      guardsOk S fk x rs τs
+      typingGuardsOk S fk x rs τs
   | _, _ => false
 
 /-- The guard `g` of the typing symbol of the refined type `T` of integers, at its parameter `x`:
 the conjunction of the lowerings of the predicates of the refinements of `T`, innermost first. -/
-def guardOk (S : LSig) (fk : FK) (x : Id) (T : Ty) (g : Expr) : Bool :=
+def typingGuardOk (S : LSig) (fk : GFK) (x : Id) (T : Ty) (g : Expr) : Bool :=
   intRef 100 T && match g with
-  | .And τs => guardsOk S fk x (refsOf 100 T) τs
+  | .And τs => typingGuardsOk S fk x (refsOf 100 T) τs
   | _ => false
 
 /-- The guard of the typing symbol of `T` at `x`, computed by the lowering. -/
@@ -157,7 +157,7 @@ def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
-  {fk : FK} (hfk : fkOk Ps fk = true)
+  {fk : GFK} (hfk : fkOk Ps fk = true)
 
 include hO hTW hLE hLS hfk in
 /-- A predicate of the fragment holds as its lowering, at an integer, evaluates. -/
@@ -194,7 +194,7 @@ include hO hTW hLE hLS hfk in
 evaluates to `true`. -/
 theorem guards_agree {x : Id} {i : Int} {env' : Env}
     (hx : lookup_var (env_vars env') x = .Ok (.IntV i)) {m : Int} :
-    ∀ (rs : List (Id × Ty × Expr)) (τs : List Expr), guardsOk S fk x rs τs = true →
+    ∀ (rs : List (Id × Ty × Expr)) (τs : List Expr), typingGuardsOk S fk x rs τs = true →
       ∀ {b : Bool}, feval_andA (asmC G O P) G O P m env' τs = .Ok (.BoolV b) →
         decide (∀ r ∈ rs, O.holds Ps (.Env [] [.Binding r.1 (.IntV i)]) r.2.2 = true) = b
   | [], [], _, b, h => by
@@ -202,7 +202,7 @@ theorem guards_agree {x : Id} {i : Int} {env' : Env}
     · simp
     · cases h'
   | (y, U, p) :: rs, τ :: τs, hg, b, h => by
-    simp only [guardsOk, Bool.and_eq_true] at hg
+    simp only [typingGuardsOk, Bool.and_eq_true] at hg
     obtain ⟨⟨hl, hk⟩, hg⟩ := hg
     obtain ⟨n0, hk⟩ : ∃ n0, tk fk [(y, .int)] p = some (.bool, n0) := by
       revert hk; cases tk fk [(y, .int)] p with
@@ -220,18 +220,18 @@ theorem guards_agree {x : Id} {i : Int} {env' : Env}
         rw [hp] at this; cases this
       · rw [← guards_agree hx rs τs hg hr]
         simp only [List.mem_cons, forall_eq_or_imp, hp, true_and]
-  | [], _ :: _, hg, _, _ => by simp [guardsOk] at hg
-  | _ :: _, [], hg, _, _ => by simp [guardsOk] at hg
+  | [], _ :: _, hg, _, _ => by simp [typingGuardsOk] at hg
+  | _ :: _, [], hg, _, _ => by simp [typingGuardsOk] at hg
 
 include hO hTW hLE hLS hfk in
 /-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
 theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
-    {g : Expr} (hg : guardOk S fk x T g = true)
+    {g : Expr} (hg : typingGuardOk S fk x T g = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {b : Bool}
     (hm : feval G O P m (.Env tys (.Binding x (.IntV n) :: vars)) g = .Ok (.BoolV b)) :
     ∃ k, fcall G O P k sym [] [] [.IntV n] = .Ok (.BoolV b) := by
-  simp only [guardOk, Bool.and_eq_true] at hg
+  simp only [typingGuardOk, Bool.and_eq_true] at hg
   obtain ⟨hT, hg⟩ := hg
   obtain ⟨τs, rfl⟩ : ∃ τs, g = .And τs := by
     cases g <;> first | exact ⟨_, rfl⟩ | cases hg
@@ -266,7 +266,7 @@ def skOf : Ty → Option SK
 
 /-- One pass over the functions `fs`: those of the fragment whose calls the bodies of `fk` may
 make, added with the bound of their fuel. -/
-def fkStep (fs : List FunDef) (fk : FK) : FK :=
+def fkStep (fs : List FunDef) (fk : GFK) : GFK :=
   fs.foldl (fun acc fd => match fd with
     | .FunDef f _ params ptys _ body =>
       if (acc.lookup f).isSome then acc else
@@ -281,7 +281,7 @@ def fkStep (fs : List FunDef) (fk : FK) : FK :=
 
 /-- The functions of the program of the fragment, as many passes as there are functions, so that
 each one that only calls those of the fragment is found; checked by `fkOk`. -/
-def fkOf (P : Program) : FK :=
+def fkOf (P : Program) : GFK :=
   match P with
   | .Program fs _ _ _ _ _ =>
     let fk := Nat.repeat (fkStep fs) fs.length []
@@ -299,7 +299,7 @@ theorem fkOf_ok (P : Program) : fkOk P (fkOf P) = true := by
 /-- The guards of the typing symbols of `tys` of refined types of integers, each at the parameter
 of its function `s` of `Ss`, which takes one integer and gives a Boolean: those whose guard is of
 the fragment and of the type of Booleans. -/
-def guardsOf (S : LSig) (lc : List Param → Expr → Option Id) (fk : FK) (D : List Data)
+def guardsOf (S : LSig) (lc : List Param → Expr → Option Id) (fk : GFK) (D : List Data)
     (Ss : List Sig) (tys : List (Id × LK × Ty)) : List (Id × Id × Expr) :=
   ((tys.map (·.1)).eraseDups).filterMap fun g =>
     match tys.find? (·.1 == g) with
@@ -310,7 +310,7 @@ def guardsOf (S : LSig) (lc : List Param → Expr → Option Id) (fk : FK) (D : 
         | [(x, .IntegerType)], .BooleanType =>
           match guardOf S lc x T with
           | some gd =>
-            if guardOk S fk x T gd && (match infer D Ss [(x, .IntegerType)] gd with
+            if typingGuardOk S fk x T gd && (match infer D Ss [(x, .IntegerType)] gd with
                 | some .bool => true | _ => false) then some (g, x, gd) else none
           | none => none
         | _, _ => none
