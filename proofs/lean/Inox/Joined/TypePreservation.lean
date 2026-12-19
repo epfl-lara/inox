@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTREval
+import Inox.Joined.LamTCongr
 import Inox.Joined.Admissible
 import Inox.QEquiv
 import Inox.MonoWith
@@ -146,17 +147,38 @@ theorem eval_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_o
   exact eval_with_tr hO qa (gtOk_of_instances_ok hgt) hU
     (tenv_of_tcv fun z T a hz ha => hE z T a (by rw [ctx_type_eq]; exact hz) ha) hv
 
+/-- The variables of `ctx` have values related to themselves at their erased types by `TR` of the
+oracle of the answers `qa`: values of `TCV` (`typedWith_of_tcv`), such as values that the semantics
+admits at their types, and function values of integers and Booleans whose values with these answers
+are integers and Booleans (`tr_withAnswers_ib`), such as the function values of the input. -/
+def TypedWith (O : Oracle) (P : Program) (qa : Question → Bool) (ctx : List Param)
+    (vs : List Binding) : Prop :=
+  ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a →
+    TR (O.withAnswers qa) P (erase T) a a
+
+theorem typedWith_of_tcv {ctx : List Param} {vs : List Binding}
+    (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
+    (qa : Question → Bool) : TypedWith O P qa ctx vs :=
+  fun x T a hx ha => tcv_tr (tcv_oracle (hE x T a hx ha))
+
+theorem tenv_of_typedWith {qa : Question → Bool} {ctx : List Param} {vs : List Binding}
+    (hE : TypedWith O P qa ctx vs) : TEnv (O.withAnswers qa) P (ctxL ctx) vs vs :=
+  ⟨fun _ _ _ _ ha => by simp [ha],
+    fun x T a a' hx ha ha' => by
+      rw [ha] at ha'; cases ha'; exact hE x T a (by rw [ctx_type_eq]; exact hx) ha,
+    fun _ _ _ h => h⟩
+
 /-- A closure whose body type checks at `U` (`type_of`, at the types `ts` of its parameters, as
 `value_type` types closures), with instances whose bodies type check, whose variables have values
-that the semantics admits at their types, applied with any answers to arguments of the erased
-types of its parameters, has values of `U`. -/
-theorem apply_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
-    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+of their types (`TypedWith`), applied with the answers `qa` to arguments of the erased types of its
+parameters, has values of `U`. -/
+theorem apply_with_type_of_tr (hO : O.Sound) {gt : List Instance}
+    (hgt : instances_ok P gt gt = true) {sub ctx : List Param} {ps : List Param} {ts : List Ty}
+    {b : Expr} {U : Ty}
     (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some U)
-    {tys : List TypeBinding} {vs : List Binding}
-    (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
-    {xs : List Value} (hxs : TCVL O P (erase_all ts) xs)
-    (qa : Question → Bool) {n : Int} {r : Value}
+    {tys : List TypeBinding} {vs : List Binding} (qa : Question → Bool)
+    (hE : TypedWith O P qa ctx vs) {xs : List Value}
+    (hxs : TRL (O.withAnswers qa) P (erase_all ts) xs xs) {n : Int} {r : Value}
     (hr : apply_with O qa P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r) :
     TR (O.withAnswers qa) P (erase U) r r := by
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
@@ -166,16 +188,38 @@ theorem apply_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_
   · cases hr
   split at hr
   · rename_i bs hbs
-    have hE0 : TEnv (O.withAnswers qa) _ (ctxL ctx) vs vs :=
-      tenv_of_tcv fun z T a hz ha => hE z T a (by rw [ctx_type_eq]; exact hz) ha
-    obtain ⟨bs', hbs', hE1⟩ := tenv_bind hE0 (tcvl_tr (tcvl_oracle hxs)) hbs
+    obtain ⟨bs', hbs', hE1⟩ := tenv_bind (tenv_of_typedWith hE) hxs hbs
     rw [hbs] at hbs'
     cases hbs'
     exact eval_with_tr hO qa (gtOk_of_instances_ok hgt) hU hE1 hr
   · cases hr
   · cases hr
 
-/-- `apply_with_type_of`, with all the answers that agree with determination. -/
+/-- `apply_with_type_of_tr`, where the captured values and the arguments are of `TCV`. -/
+theorem apply_with_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some U)
+    {tys : List TypeBinding} {vs : List Binding}
+    (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
+    {xs : List Value} (hxs : TCVL O P (erase_all ts) xs)
+    (qa : Question → Bool) {n : Int} {r : Value}
+    (hr : apply_with O qa P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r) :
+    TR (O.withAnswers qa) P (erase U) r r :=
+  apply_with_type_of_tr hO hgt hU qa (typedWith_of_tcv hE qa) (tcvl_tr (tcvl_oracle hxs)) hr
+
+/-- `apply_with_type_of_tr`, with all the answers that agree with determination: the captured
+values and the arguments need only be of their types with these answers. -/
+theorem resAll_type_of_tr (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some U)
+    {tys : List TypeBinding} {vs : List Binding}
+    (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs)
+    {C : Value → Prop} (hC : ∀ qa r, TR (O.withAnswers qa) P (erase U) r r → C r) :
+    ResAll O P (.ClosureV ps b (.Env tys vs)) xs C :=
+  fun qa hqa _ r hr => hC qa r (apply_with_type_of_tr hO hgt hU qa (hE qa hqa) (hxs qa hqa) hr)
+
+/-- `resAll_type_of_tr`, where the captured values and the arguments are of `TCV`. -/
 theorem resAll_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
     {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
     (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some U)
@@ -184,7 +228,29 @@ theorem resAll_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
     {xs : List Value} (hxs : TCVL O P (erase_all ts) xs) {C : Value → Prop}
     (hC : ∀ qa r, TR (O.withAnswers qa) P (erase U) r r → C r) :
     ResAll O P (.ClosureV ps b (.Env tys vs)) xs C :=
-  fun qa _ _ r hr => hC qa r (apply_with_type_of hO hgt hU hE hxs qa hr)
+  resAll_type_of_tr hO hgt hU (fun qa _ => typedWith_of_tcv hE qa)
+    (fun _ _ => tcvl_tr (tcvl_oracle hxs)) hC
+
+/-! ## Captured function values -/
+
+/-- A function value of the input is a value of `TCV` at its erased type: the semantics admits
+it there. -/
+theorem tcv_of_funPlain {R : InputRead} {T : Ty} {w : Value} (h : FunPlain O R T w) :
+    TCV O R.program (erase T) w :=
+  (tcv_of_admissible h.1).choose_spec.2
+
+/-- A closure of parameters of integers and Booleans whose values with the answers `qa` at such
+arguments are integers or Booleans of `U` is related to itself at its type by `TR` of the oracle of
+these answers (see `ibf_of_funPlain`). -/
+theorem tr_withAnswers_ib (hO : O.Sound) (qa : Question → Bool) {Ts : List Ty} {U : Ty}
+    {w : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
+    (hw : ∃ ps b e, w = .ClosureV ps b e)
+    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply_with O qa P true n w xs = .Ok r → IBV U r) :
+    TR (O.withAnswers qa) P (.FunctionType Ts U) w w :=
+  tr_fo_ib hTs (fun n xs r hxs hr => hF n xs r hxs (by rwa [Inox.QEquiv.apply_with_eq]))
+    (fun n xs r _ hr => ⟨n, fun m hm => by
+      rw [← Inox.QEquiv.apply_with_eq] at hr ⊢
+      exact (Inox.BridgeWith.apply_mono_all hO hm w xs).ok hr⟩) hw hw
 
 end
 
@@ -227,6 +293,25 @@ theorem resAll_ofTy (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt
     revert hIB
     cases baseTy U <;> simp [intOrBool, erase]
   refine resAll_type_of hO hgt hU hE hxs fun _ r h => ?_
+  rw [hB] at h
+  exact ofTy_of_tr hIB h cs ss
+
+/-- `resAll_ofTy`, where the captured values and the arguments need only be of their types with
+the answers that agree with determination (`TypedWith`), such as function values of integers and
+Booleans of the input (`tr_withAnswers_ib`). -/
+theorem resAll_ofTy_tr (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some (erase U))
+    (hIB : intOrBool (baseTy U) = true) {tys : List TypeBinding} {vs : List Binding}
+    (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs)
+    (cs : List Constructor) (ss : List ADTSort) :
+    ResAll O P (.ClosureV ps b (.Env tys vs)) xs (Inox.Simplified.OfTy cs ss (baseTy U)) := by
+  have hB : erase (erase U) = baseTy U := by
+    rw [erase_erase, erase_baseTy]
+    revert hIB
+    cases baseTy U <;> simp [intOrBool, erase]
+  refine resAll_type_of_tr hO hgt hU hE hxs fun _ r h => ?_
   rw [hB] at h
   exact ofTy_of_tr hIB h cs ss
 
