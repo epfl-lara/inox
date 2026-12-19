@@ -10261,6 +10261,7 @@ theorem has_type_wf_r {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data}
     · wf_leaf
     · wf_leaf
     · wf_leaf
+    · wf_leaf
     · rename_i Ts
       cases u
       case TupleV vs =>

@@ -205,9 +205,10 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
 
 mutual
 /-- The types of the fields of the datatypes that a quantifier may range over: integers,
-Booleans, strings, bit vectors of positive widths, datatypes named in `ns` and tuples of these. -/
+Booleans, strings, reals, bit vectors of positive widths, datatypes named in `ns` and tuples of
+these. -/
 def simpleTyN (ns : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType | .StringType => true
+  | .IntegerType | .BooleanType | .StringType | .RealType => true
   | .BVType _ w => decide (0 < w)
   | .ADTType s args => args.isEmpty && ns.contains s
   | .TupleType Ts => simpleTyNL ns Ts
