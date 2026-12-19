@@ -1433,7 +1433,7 @@ theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T
   · cases T <;> simp_all [wrapTy, isFnTy]
   · cases T <;> simp_all [primArg, isFnTy]
   · subst h; rfl
-  · cases T <;> simp_all [setArg, isFnTy]
+  · cases T <;> simp_all [setArg, mapArg, isFnTy]
 
 theorem argW_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argW S A τ T = true) :

@@ -1822,6 +1822,72 @@ theorem ofTy_of_has_setArg {cs : List Constructor} {ss : List ADTSort}
     · simp [setElArg] at hE
   | _ => simp [setElArg] at hE
 
+theorem primEK_of_setElArg {E : Ty} (h : setElArg E = true) : ∃ p, primEK E = some p := by
+  cases E with
+  | BVType sg w => cases sg <;> simp_all [setElArg, primEK]
+  | _ => simp_all [setElArg, primEK]
+
+/-- The kind of a parameter of a map type of `mapArg`: maps of primitive keys and values, related
+to their lowering by their lookups. -/
+theorem mapArg_kind {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {A B : Ty}
+    (hE : mapArg (.MapType A B) = true) : ∃ p q, primEK A = some p ∧ primEK B = some q ∧
+      paramKind τ fg cg (.MapType A B) = .mmap (.prim p) (.prim q) := by
+  have hE' := hE
+  simp only [mapArg, Bool.and_eq_true, Bool.or_eq_true] at hE'
+  obtain ⟨p, hp⟩ : ∃ p, primEK A = some p := by
+    rcases hE'.1 with h | h <;> cases A <;> simp_all [primEK]
+  obtain ⟨q, hq⟩ := primEK_of_setElArg hE'.2
+  exact ⟨p, q, hp, hq, by simp [paramKind, paramKind0, wrapTy, hE, hp, hq]⟩
+
+/-- A value of the kind of a primitive type of `primEK` is of the type. -/
+theorem ofTy_of_has_prim {cs : List Constructor} {ss : List ADTSort}
+    {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {A : Ty} {p : PK}
+    (hA : primEK A = some p) {v : Value} (h : Has Tk Cd (EK.prim p).lk v) : OfTy cs ss A v := by
+  cases A with
+  | IntegerType => cases hA; cases h; exact .int _
+  | BooleanType => cases hA; cases h; exact .bool _
+  | RealType =>
+    cases hA
+    cases h with
+    | real hr => exact .real (rat_of_canon hr.1 hr.2)
+  | BVType sg w =>
+    cases sg <;> simp only [primEK] at hA
+    · split at hA
+      · cases hA
+        cases h with
+        | bv hb => exact .bv hb
+      · cases hA
+    · cases hA
+  | _ => simp [primEK] at hA
+
+/-- A stored type for the kind of a primitive type of `primEK` is of the erasure of the type. -/
+theorem storedOk_prim {A A' : Ty} {p : PK} (hA : primEK A = some p)
+    (h : (EK.prim p).StoredOk A') : erase A' = erase A := by
+  simp only [EK.StoredOk] at h
+  rw [h]
+  cases A with
+  | BVType sg w =>
+    cases sg <;> simp only [primEK] at hA
+    · split at hA
+      · cases hA; rfl
+      · cases hA
+    · cases hA
+  | _ => simp [primEK] at hA <;> subst hA <;> rfl
+
+/-- An argument of a map type of `mapArg`, of the kind `.mmap` of its parameter, is of its type:
+the kind records the stored types and the distinct keys. -/
+theorem ofTy_of_has_mapArg {cs : List Constructor} {ss : List ADTSort}
+    {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {τ : List (Id × Id)}
+    {fg cg : List (Ty × Id)} {A B : Ty} (hE : mapArg (.MapType A B) = true) {v0 : Value}
+    (h1 : Has Tk Cd (paramKind τ fg cg (.MapType A B)) v0) : OfTy cs ss (.MapType A B) v0 := by
+  obtain ⟨p, q, hpA, hqB, hp⟩ := mapArg_kind (τ := τ) (fg := fg) (cg := cg) hE
+  rw [hp] at h1
+  cases h1 with
+  | mmap hk hw hd hA hB hn =>
+    exact .map (fun k w hm => ofTy_of_has_prim hpA (hk k w hm))
+      (fun k w hm => ofTy_of_has_prim hqB (hw k w hm)) (ofTy_of_has_prim hqB hd)
+      (storedOk_prim hpA hA) (storedOk_prim hqB hB) fun _ => hn
+
 /-- The arguments of types of `arg_of_has_wrap0`, of the kinds of their parameters, are of
 their types. -/
 theorem args_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S : List Id}
@@ -1869,7 +1935,8 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
         exact .tuple (ofTys_of_forall (args_of_has_wrap0 hS hUs h1))
       · cases T with
         | SetType E => exact ofTy_of_has_setArg hp h1
-        | _ => simp [setArg] at hp
+        | MapType A B => exact ofTy_of_has_mapArg (by simpa [setArg] using hp) h1
+        | _ => simp [setArg, mapArg] at hp
 
 /-- Arguments of the kinds of parameters of `ArgL` or of `fnArg` are of the types of the
 parameters, as `OfTy` types them and as `ArgOf` asks: a function value of a graph of `gt` is a
@@ -2044,6 +2111,172 @@ theorem csame_setArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
     tr_set_members hfo hs hs0 (hA.trans hA0.symm) hnx hny hm (fun v hv => hpE (hx v hv))
   exact .step ⟨hfwd, hbwd, hs0, hs⟩
 
+/-- A value of a type of `primEK` is of the primitive kind. -/
+theorem ofV_of_ofTy {cs : List Constructor} {ss : List ADTSort} {A : Ty} {p : PK} {v : Value}
+    (hA : primEK A = some p) (hv : OfTy cs ss A v) : p.ofV v := by
+  cases A with
+  | IntegerType => cases hA; cases hv; exact ⟨_, rfl⟩
+  | BooleanType => cases hA; cases hv; exact ⟨_, rfl⟩
+  | RealType => cases hA; cases hv; exact ⟨_, _, rfl⟩
+  | BVType sg w =>
+    cases sg <;> simp only [primEK] at hA
+    · split at hA
+      · cases hA; cases hv; exact ⟨_, rfl⟩
+      · cases hA
+    · cases hA
+  | _ => simp [primEK] at hA
+
+theorem map_keys_eq_map : ∀ es : List MapEntry, map_keys es = es.map entryKey
+  | [] => by simp [map_keys]
+  | .MapEntry k _ :: es => by simp [map_keys, entryKey, map_keys_eq_map es]
+
+theorem lookupF_eq_lookupC (k d : Value) : ∀ l : List MapEntry,
+    Inox.Lowered.lookupF l k d = lookupC l k d
+  | [] => by simp [Inox.Lowered.lookupF, lookupC]
+  | .MapEntry a b :: l => by
+    have ih := lookupF_eq_lookupC k d l
+    unfold Inox.Lowered.lookupF at ih ⊢
+    by_cases h : a = k
+    · subst h; simp [lookupC, Inox.Lowered.mapEntryKey, Inox.Lowered.mapEntryVal]
+    · rw [List.find?_cons_of_neg (by simp [Inox.Lowered.mapEntryKey, h])]
+      simp only [lookupC, h, if_false]
+      exact ih
+
+/-- A map of `mapArg` is related to itself at its erased type. -/
+theorem tr_self_mapArg {O : Oracle} {P : Program} {A B : Ty} (hE : mapArg (.MapType A B) = true)
+    {x : Value} (h : OfTy (pCs P) (pSs P) (.MapType A B) x) :
+    TR O P (erase (.MapType A B)) x x := by
+  obtain ⟨p, q, hpA, hqB, -⟩ := mapArg_kind (τ := []) (fg := []) (cg := []) hE
+  have hEA : erase A = A := by cases A <;> simp_all [primEK, erase]
+  have hEB : erase B = B := by
+    cases B with
+    | BVType sg w => cases sg <;> simp_all [primEK, erase]
+    | _ => simp_all [primEK, erase]
+  have hbase : ∀ {T : Ty} {r : PK} {v : Value}, primEK T = some r → OfTy (pCs P) (pSs P) T v →
+      TR O P T v v := by
+    intro T r v hT hv
+    refine .base ?_
+    cases T with
+    | IntegerType => cases hv; rfl
+    | BooleanType => cases hv; rfl
+    | RealType => cases hv; rfl
+    | BVType sg w => cases hv; simp [baseV]
+    | _ => simp [primEK] at hT
+  have hself : ∀ es : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ es →
+      OfTy (pCs P) (pSs P) A k ∧ OfTy (pCs P) (pSs P) B w) → TRM O P A B es es := by
+    intro es hes
+    induction es with
+    | nil => exact .nil
+    | cons e es ih =>
+      obtain ⟨k, w⟩ := e
+      have hkw := hes k w List.mem_cons_self
+      exact .cons (hbase hpA hkw.1) (hbase hqB hkw.2)
+        (ih fun k w hm => hes k w (List.mem_cons_of_mem _ hm))
+  cases h with
+  | @map _ _ A1 B1 xs d hk hw hd _ _ _ =>
+  simp only [erase, hEA, hEB]
+  exact .map (hself xs fun k w hm => ⟨hk k w hm, hw k w hm⟩) (hbase hqB hd)
+
+/-- Maps of `mapArg` that their kind relates to lowered maps of the same default and lookups are
+of one class: they have the same default and lookups, and distinct primitive keys, so they have
+the same entries of each class of keys up to lone entries of the default. -/
+theorem csame_mapArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes}
+    {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {CT CT' : DCodes} {A B : Ty}
+    (hE : mapArg (.MapType A B) = true) {x x0 v' v'' : Value}
+    (h : OfTy (pCs P) (pSs P) (.MapType A B) x) (h0 : OfTy (pCs P) (pSs P) (.MapType A B) x0)
+    (h1 : VK K C (paramKind τ fg cg (.MapType A B)) x v' CT)
+    (h2 : VK K C (paramKind τ fg cg (.MapType A B)) x0 v'' CT') (hs : SameEl v'' v') :
+    CSame O P (erase (.MapType A B)) x0 x := by
+  obtain ⟨p, q, hpA, hqB, hp⟩ := mapArg_kind (τ := τ) (fg := fg) (cg := cg) hE
+  rw [hp] at h1 h2
+  have hEA : erase A = A := by cases A <;> simp_all [primEK, erase]
+  have hEB : erase B = B := by
+    cases B with
+    | BVType sg w => cases sg <;> simp_all [primEK, erase]
+    | _ => simp_all [primEK, erase]
+  have hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType A B) = true := by
+    simp only [mapArg, Bool.and_eq_true, Bool.or_eq_true] at hE
+    rcases hE.1 with hA | hA <;> cases A <;> simp at hA <;>
+      (cases B <;> simp_all [setElArg, foTy])
+  have hbase : ∀ {T : Ty} {r : PK} {v : Value}, primEK T = some r → OfTy (pCs P) (pSs P) T v →
+      TR O P T v v := by
+    intro T r v hT hv
+    refine .base ?_
+    cases T with
+    | IntegerType => cases hv; rfl
+    | BooleanType => cases hv; rfl
+    | RealType => cases hv; rfl
+    | BVType sg w => cases hv; simp [baseV]
+    | _ => simp [primEK] at hT
+  have hself : ∀ {es : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ es →
+      OfTy (pCs P) (pSs P) A k ∧ OfTy (pCs P) (pSs P) B w) → TRM O P A B es es := by
+    intro es hes
+    induction es with
+    | nil => exact .nil
+    | cons e es ih =>
+      obtain ⟨k, w⟩ := e
+      have hkw := hes k w List.mem_cons_self
+      exact .cons (hbase hpA hkw.1) (hbase hqB hkw.2)
+        (ih fun k w hm => hes k w (List.mem_cons_of_mem _ hm))
+  cases h with
+  | @map _ _ A1 B1 xs d hk hw hd hek hew hn =>
+  cases h0 with
+  | @map _ _ A0 B0 ys d0 hk0 hw0 hd0 hek0 hew0 hn0 =>
+  have hkp : ∀ k b, MapEntry.MapEntry k b ∈ xs → p.ofV k := fun k b hm => ofV_of_ofTy hpA (hk k b hm)
+  have hkp0 : ∀ k b, MapEntry.MapEntry k b ∈ ys → p.ofV k :=
+    fun k b hm => ofV_of_ofTy hpA (hk0 k b hm)
+  have hpx : ∀ a b, MapEntry.MapEntry a b ∈ xs → Inox.Simplified.eqPrim a = true ∧ Inox.Simplified.eqPrim b = true :=
+    fun a b hm => ⟨eqPrim_of_ofV (hkp a b hm), eqPrim_of_ofV (ofV_of_ofTy hqB (hw a b hm))⟩
+  have hpy : ∀ a b, MapEntry.MapEntry a b ∈ ys → Inox.Simplified.eqPrim a = true ∧ Inox.Simplified.eqPrim b = true :=
+    fun a b hm => ⟨eqPrim_of_ofV (hkp0 a b hm), eqPrim_of_ofV (ofV_of_ofTy hqB (hw0 a b hm))⟩
+  have nd : ∀ {es : List MapEntry}, ((∀ k ∈ map_keys es, Inox.Simplified.eqPrim k = true) → (map_keys es).Nodup) →
+      (∀ a b, MapEntry.MapEntry a b ∈ es → Inox.Simplified.eqPrim a = true ∧ Inox.Simplified.eqPrim b = true) →
+      (es.map entryKey).Nodup := fun hn hp => by
+    rw [← map_keys_eq_map]
+    refine hn fun k hk => ?_
+    rw [map_keys_eq_map] at hk
+    obtain ⟨⟨a, b⟩, hm, rfl⟩ := List.mem_map.mp hk
+    exact (hp a b hm).1
+  cases v' with
+  | MapV A' B' xs' d' =>
+    cases v'' with
+    | MapV A'' B'' ys'' d'' =>
+      obtain ⟨hd1, hl1⟩ := Inox.Lowered.vk_mmap_prim_lookup hkp h1
+      obtain ⟨hd2, hl2⟩ := Inox.Lowered.vk_mmap_prim_lookup hkp0 h2
+      have hsl : d'' = d' ∧ ∀ k, lookupC ys'' k d' = lookupC xs' k d' := by
+        rcases hs with he | ⟨_, _, _, _, he, -⟩ | ⟨_, _, _, _, _, _, _, he1, he2, hm⟩
+        · simp only [Value.MapV.injEq] at he
+          obtain ⟨-, -, rfl, rfl⟩ := he
+          exact ⟨rfl, fun _ => rfl⟩
+        · cases he
+        · simp only [Value.MapV.injEq] at he1 he2
+          obtain ⟨-, -, rfl, rfl⟩ := he1
+          obtain ⟨-, -, rfl, rfl⟩ := he2
+          exact ⟨rfl, hm⟩
+      obtain ⟨hdd, hsl⟩ := hsl
+      have e : d0 = d := hd2.symm.trans (hdd.trans hd1)
+      rw [hd1] at hl1 hsl
+      rw [hd2, e] at hl2
+      subst e
+      have hl : ∀ k, lookupC ys k d0 = lookupC xs k d0 := fun k => by
+        have a := hl1 k
+        have b := hl2 k
+        rw [lookupF_eq_lookupC, lookupF_eq_lookupC] at a b
+        rw [← a, ← b, hsl k]
+      have hdp : Inox.Simplified.eqPrim d0 = true := eqPrim_of_ofV (ofV_of_ofTy hqB hd)
+      have hs1 : TR O P (.MapType A B) (.MapV A1 B1 xs d0) (.MapV A1 B1 xs d0) :=
+        .map (hself fun k w hm => ⟨hk k w hm, hw k w hm⟩) (hbase hqB hd)
+      have hs0 : TR O P (.MapType A B) (.MapV A0 B0 ys d0) (.MapV A0 B0 ys d0) :=
+        .map (hself fun k w hm => ⟨hk0 k w hm, hw0 k w hm⟩) (hbase hqB hd0)
+      have hfwd := tr_map_lookups hfo hs0 hs1 (hek0.trans hek.symm) (hew0.trans hew.symm) hdp
+        (nd hn0 hpy) (nd hn hpx) hpy hpx hl
+      have hbwd := tr_map_lookups hfo hs1 hs0 (hek.trans hek0.symm) (hew.trans hew0.symm) hdp
+        (nd hn hpx) (nd hn0 hpy) hpx hpy fun k => (hl k).symm
+      simp only [erase, hEA, hEB]
+      exact .step ⟨hfwd, hbwd, hs0, hs1⟩
+    | _ => simp [VK] at h2
+  | _ => simp [VK] at h1
+
 /-- A value of a type of `ArgL` is related to itself at its erased type. -/
 theorem tr_self_argL {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} {T : Ty} {x : Value}
@@ -2058,7 +2291,8 @@ theorem tr_self_argL {O : Oracle} {P : Program} {S : List Id} {A : Id → List T
     | SetType E =>
       cases hx with
       | set h _ _ => exact .set (tre_self_setEl hs h)
-    | _ => simp [setArg] at hs
+    | MapType A B => exact tr_self_mapArg (by simpa [setArg] using hs) hx
+    | _ => simp [setArg, mapArg] at hs
 
 /-- The types of the parameters of an application that `appCheckL` accepts, as
 `csames_of_vks` asks: function types of a dispatcher of the same erasure, or types of values
@@ -2071,7 +2305,7 @@ theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
       fnArg (L.cg R) T = true) :
     (∃ As B h, T = .FunctionType As B ∧
       (paramKind L.τ L.fg (L.cg R) T = .code h ∨ ∃ n, paramKind L.τ L.fg (L.cg R) T = .fn h n) ∧
-      erase (L.dTy R h) = erase T) ∨ (∃ E, T = .SetType E ∧ setArg (.SetType E) = true) ∨
+      erase (L.dTy R h) = erase T) ∨ setArg T = true ∨
       ∀ x, OfTy R.ctors R.sorts T x → CloFree x := by
   have viaFg : ∀ As B g, fnTyGraph L.fg (.FunctionType As B) = some g →
       ∃ As' B' h, Ty.FunctionType As B = .FunctionType As' B' ∧
@@ -2084,9 +2318,7 @@ theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
       simp only [Link.dTy, hT', Option.getD_some]; exact he⟩
   rcases hT with ha | hf | hc
   · by_cases hs : setArg T = true
-    · cases T with
-      | SetType E => exact .inr (.inl ⟨E, rfl, hs⟩)
-      | _ => simp [setArg] at hs
+    · exact .inr (.inl hs)
     have ha' : plainField (L.plainSorts R) (L.instTargs R) T = true ∨ (wrapTy L.τ T).isSome = true ∨
         primArg T = true ∨ ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
           plainField (L.plainSorts R) (L.instTargs R) U = true ∨ (wrapTy L.τ U).isSome = true ∨
@@ -2153,13 +2385,13 @@ theorem args_self_of_has {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
           cases h0 with
           | cons h0 _ => exact tr_self_argL (P := R.program) hS ha h0
         · obtain ⟨-, As, B, rfl⟩ := fnArg_spec hf
-          rcases hcf with ⟨_, he, -⟩ | hcf
-          · cases he
+          rcases hcf with hs | hcf
+          · simp [setArg, mapArg] at hs
           exact absurd (hcf (.ClosureV [] (.Variable "") (.Env [] [])) .fn)
             not_cloFree_closure
         · obtain ⟨-, As, B, rfl⟩ := fnArg_spec hc
-          rcases hcf with ⟨_, he, -⟩ | hcf
-          · cases he
+          rcases hcf with hs | hcf
+          · simp [setArg, mapArg] at hs
           exact absurd (hcf (.ClosureV [] (.Variable "") (.Env [] [])) .fn)
             not_cloFree_closure
 
@@ -2212,6 +2444,11 @@ theorem vks_unique_tys0 {K : Id → Option Id} {C : Codes} {cs : List Constructo
         | SetType E =>
           cases h with
           | set _ _ _ =>
+            have hc := hf _ List.mem_cons_self
+            cases hc with | prim hp => simp [IsPrim] at hp
+        | MapType A B =>
+          cases h with
+          | map _ _ _ _ _ _ =>
             have hc := hf _ List.mem_cons_self
             cases hc with | prim hp => simp [IsPrim] at hp
         | _ =>
@@ -2329,7 +2566,10 @@ theorem argKind_fieldKindOfTy : ∀ T : Ty, ArgKind (fieldKindOfTy T)
   | .BagType _ | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
     simp [fieldKindOfTy, ArgKind]
 
-theorem argKind_paramKind0 (τ : List (Id × Id)) (T : Ty) : ArgKind (paramKind0 τ T) := by
+/-- The kinds of the parameters of types other than maps of `mapArg`, which are read by their
+lookups, are kinds of `ArgKind`. -/
+theorem argKind_paramKind0 (τ : List (Id × Id)) (T : Ty) (hm : mapArg T = false) :
+    ArgKind (paramKind0 τ T) := by
   unfold paramKind0
   cases hw : wrapTy τ T with
   | some c => trivial
@@ -2338,10 +2578,11 @@ theorem argKind_paramKind0 (τ : List (Id × Id)) (T : Ty) : ArgKind (paramKind0
     cases T with
     | BVType sg w => cases sg <;> trivial
     | SetType E => cases E <;> (try (rename_i sg _; cases sg)) <;> trivial
+    | MapType A B => simp only [hm, Bool.false_eq_true, ↓reduceIte]; trivial
     | _ => first | trivial | exact argKind_fieldKindOfTy _
 
-theorem argKind_paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) (T : Ty) :
-    ArgKind (paramKind τ fg cg T) := by
+theorem argKind_paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) (T : Ty)
+    (hm : mapArg T = false) : ArgKind (paramKind τ fg cg T) := by
   cases T with
   | TupleType _ => trivial
   | FunctionType As B =>
@@ -2350,8 +2591,8 @@ theorem argKind_paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) (T : 
     · trivial
     · split
       · trivial
-      · exact argKind_paramKind0 τ _
-  | _ => simp only [paramKind]; exact argKind_paramKind0 τ _
+      · exact argKind_paramKind0 τ _ hm
+  | _ => simp only [paramKind]; exact argKind_paramKind0 τ _ hm
 
 /-- `appFun` answers sets of the same elements alike: the kinds of the parameters read them by
 their members. -/
@@ -2370,13 +2611,16 @@ theorem appFun_congr_el {O : Oracle} {R : InputRead} {K : Id → Option Id} {C :
 /-- The kinds of the parameters relate values to arguments of the same elements and lookups as
 arguments they are related to. -/
 theorem vks_of_sat {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)}
-    {fg cg : List (Ty × Id)} {Ts : List Ty} {xs xs' : List Value}
+    {fg cg : List (Ty × Id)} {Ts : List Ty} {xs xs' : List Value} (hm : ∀ T ∈ Ts, mapArg T = false)
     (h : ∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K C (Ts.map (paramKind τ fg cg)) xs xs'' CT) :
     VKs K C (Ts.map (paramKind τ fg cg)) xs xs' CT :=
   let ⟨_, h0, h1⟩ := h
   vks_sameEl (fun k hk => by
-    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
-    exact argKind_paramKind τ fg cg T) h1 h0
+    obtain ⟨T, hT, rfl⟩ := List.mem_map.mp hk
+    exact argKind_paramKind τ fg cg T (hm T hT)) h1 h0
+
+theorem mapArg_ib {T : Ty} (h : intOrBool T = true) : mapArg T = false := by
+  cases T <;> simp_all [intOrBool, mapArg]
 
 /-- `appFun_congr_el` at any arguments. -/
 theorem appFun_congr_el' {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
@@ -3856,6 +4100,7 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
+    (hmA : ∀ T ∈ Ts, mapArg T = false)
     (hdet : ∀ w0 n0 r0, B w0 → apply O R.program true n0 w0 xs = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
@@ -3863,7 +4108,7 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
-    have := vks_unique_tys hK hxs0 (args_ofTy hxs) (hTs _ hxs0) (vks_of_sat hvr0) hvr
+    have := vks_unique_tys hK hxs0 (args_ofTy hxs) (hTs _ hxs0) (vks_of_sat hmA hvr0) hvr
     subst this
     exact hdet w0 n0 r0 hb0 hm) hvr hxs hxsS ha hr
 
@@ -4014,7 +4259,7 @@ theorem appFun_app_same {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : Input
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codesT cd j = some B)
     (hbw : B w)
     (hTs : ∀ T ∈ Ts, (∃ As B, T = .FunctionType As B) ∨
-      ∀ x, OfTy R.ctors R.sorts T x → CloFree x)
+      ∀ x, OfTy R.ctors R.sorts T x → CloFree x) (hmA : ∀ T ∈ Ts, mapArg T = false)
     (hvr : VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
     (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
@@ -4022,7 +4267,7 @@ theorem appFun_app_same {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : Input
     (hsc : Inox.Equivalent.scalar r = true) :
     appFun cd O R K (codesT cd) τ τs μ fg cg Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => by
-    have hS := sames_of_vks hK hSm hxs0 (args_ofTy hxs) hTs (vks_of_sat hvr0) hvr
+    have hS := sames_of_vks hK hSm hxs0 (args_ofTy hxs) hTs (vks_of_sat hmA hvr0) hvr
     have hw0 : Inox.Classes.Same w0 w := by
       obtain ⟨T1, h1⟩ := codes_some hw hb0
       obtain ⟨T2, h2⟩ := codes_some hw hbw
@@ -4091,33 +4336,42 @@ theorem csames_of_vks {K : Id → Option Id} (hK : ∀ c d c', K c = some c' →
       List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) xs0 Ts →
       (∀ T ∈ Ts, (∃ As B h, T = .FunctionType As B ∧
           (paramKind τ fg cg T = .code h ∨ ∃ n, paramKind τ fg cg T = .fn h n) ∧
-          erase (L.dTy R h) = erase T) ∨ (∃ E, T = .SetType E ∧ setArg (.SetType E) = true) ∨
+          erase (L.dTy R h) = erase T) ∨ setArg T = true ∨
         ∀ x, OfTy R.ctors R.sorts T x → CloFree x) →
       List.Forall₂ (fun v T => TR O R.program (erase T) v v) xs Ts →
       VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs xs' (linkCT cd R L) →
-      VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs' →
+      (∃ xs'', List.Forall₂ SameEl xs'' xs' ∧ VKs K (codesT cd) (Ts.map (paramKind τ fg cg)) xs0 xs'') →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs
   | _, _, _, _, .nil, .nil, _, _, _, _ => trivial
-  | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, h1, h2 => by
-    cases xs' with
+  | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, h1,
+      ⟨xs'', hse, h2⟩ => by
+    cases hse with
     | nil => simp [VKs] at h1
-    | cons v' xs' =>
+    | @cons v'' v' xs'' xs' hse1 hse =>
       simp only [List.map_cons, VKs] at h1 h2
       simp only [erase_all, RelTs]
       refine ⟨?_, csames_of_vks hK hC hr hr0 (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hsr
-        h1.2 h2.2⟩
-      rcases hT T List.mem_cons_self with ⟨As, B, g, rfl, hk, hdT⟩ | ⟨E, rfl, hE⟩ | hcf
+        h1.2 ⟨xs'', hse, h2.2⟩⟩
+      by_cases hm : mapArg T = true
+      · cases T with
+        | MapType A B => exact csame_mapArg (P := R.program) hm h h0 h1.1 h2.1 hse1
+        | _ => simp [mapArg] at hm
+      have hm : mapArg T = false := by simpa using hm
+      have h2' := vk_sameEl (argKind_paramKind τ fg cg T hm) h2.1 hse1
+      rcases hT T List.mem_cons_self with ⟨As, B, g, rfl, hk, hdT⟩ | hE | hcf
       · cases h with
         | @fn _ _ ps b e =>
         cases h0 with
         | @fn _ _ ps' b' e' =>
-        have := csame_of_vk hC hk h1.1 h2.1 ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (by rw [hdT]; exact hs)
+        have := csame_of_vk hC hk h1.1 h2' ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (by rw [hdT]; exact hs)
         rw [hdT] at this
         exact .symm this
-      · exact csame_setArg (P := R.program) hE h h0 h1.1 h2.1
+      · cases T with
+        | SetType E => exact csame_setArg (P := R.program) hE h h0 h1.1 h2'
+        | _ => simp_all [setArg]
       · have := vks_unique_tys hK (Ts := [T]) (vs := [x]) (us := [x0]) (vs' := [v'])
           (.cons h .nil) (.cons h0 .nil) (fun y hy => by simp at hy; subst hy; exact hcf _ h)
-          (by simpa [VKs] using vk_all h1.1) (by simpa [VKs] using h2.1)
+          (by simpa [VKs] using vk_all h1.1) (by simpa [VKs] using h2')
         cases this
         exact .step ⟨hs, hs, hs, hs⟩
 
@@ -5532,8 +5786,10 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       have hibA : List.Forall₂ IBV (param_types ps) args := by
         have := ibv_erase_of_ofTy (by rw [erase_all_ibs hpiI]; exact hpiI) hxs
         rwa [erase_all_ibs hpiI] at this
+      have hmA : ∀ T ∈ param_types ps, mapArg T = false := fun T h => mapArg_ib (by
+        have := hpi T h; revert this; cases T <;> simp [intOrBool])
       rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
-        have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) (vks_of_sat hvk2) hvk] at ha
+        have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) (vks_of_sat hmA hvk2) hvk] at ha
       obtain ⟨n', ha⟩ := app_of_codeC hO hC hbw2 hTe rfl (trl_of_ibv hibA) ha
       rw [hw] at ha
       obtain ⟨hr0, hth⟩ := (hft.2.2 args (args_of_ofTy hxs fun T h => by
@@ -5546,7 +5802,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       rw [← hw] at ha
       rw [appFun_app hO hK (codesT_eq _ _ _) ⟨_, rfl⟩
         (fun _ hx => cloFree_ib (fun T h => by
-          have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx)
+          have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx) hmA
         (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hTe, rfl⟩ rfl (trl_of_ibv hibA) ha) hvk
         (args_of_ofTy hxs fun T h => by have := hpi T h; revert this; cases T <;> simp [isFnTy])
         (trs_self_ib hpiI hibA) ha hr0] at hv
@@ -5814,7 +6070,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       by simp only [appGraph, hT], appFun_app_classN hO hcdE hC hF hj hbj hjw
         (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxa.1 hxs0
-          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL (vks_of_sat hvr0))
+          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL hvr0)
         hvr hxa.2 (args_self_of_has hS hgt hTs hxs) hv hr
         (noColl_resOk hdm (fun s hs => (elemData_spec hs).2.2)
           (fun s hs x hx => elemData_noClo hs hx) hU hr)⟩
@@ -5890,7 +6146,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       rw [appFun_app_classN hO hcdE hC hF hj hbj hjw (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxs1 hxs0
           (fun T0 hT0 => argCase hS hgt (.inl (hTs T0 hT0)))
-          (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL (vks_of_sat hvr0)) hvr
+          (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
         (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))
         (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hv .fn (by simp [NoCollR, NoColl])]
       simp [lowerR, lowerIn, wrapTy, lowerT, lowerV]
@@ -6046,7 +6302,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   obtain ⟨B1, w1, r0, xs1, hw1, hbw1, hvk1, hxs1, ⟨n1, ha⟩, -⟩ := appFun_ok_fn hw
   rw [codesT_eq] at hw1
   cases hw1
-  rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) (vks_of_sat hvk1) hvk] at ha
+  rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) (vks_of_sat (fun T h => mapArg_ib (hib Ts hTsI T h)) hvk1) hvk] at ha
   have hibW : List.Forall₂ IBV Ts ws := by
     have := ibv_erase_of_ofTy (by rw [hTsE]; exact hib Ts hTsI) hxs
     rwa [hTsE] at this
@@ -6059,7 +6315,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   rw [appFun_app_classN hO hcdE hC hF (codesT_eq _ _ _) ⟨_, rfl⟩ ⟨Uz, hUe.trans hEe.symm, rfl⟩
     (by have h := tr_self_of_admissible hvt.1; rw [hEr] at h; rw [hEe]; exact h)
     (fun xs0 hvr0 hxs0 => by
-      rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0) (vks_of_sat hvr0) hvk]
+      rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0) (vks_of_sat (fun T h => mapArg_ib (hib Ts hTsI T h)) hvr0) hvk]
       exact relTs_of_trl (by rw [hTsE]; exact trl_of_ibv hibW))
     hvk (args_of_intOrBool hxs (hib Ts hTsI)) (trs_self_ib (hib Ts hTsI) hibW) ha .fn
     (by simp [NoCollR, NoColl])] at hw
@@ -6091,13 +6347,14 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1, -⟩ := appFun_ok hv'
   rw [codesT_eq] at hw2
   cases hw2
-  rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) (vks_of_sat hvk2) hvk'] at ha1
+  rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) (vks_of_sat (fun T h => mapArg_ib (hib Ts' hTsI' T h)) hvk2) hvk'] at ha1
   have hibA : List.Forall₂ IBV Ts' as := by
     have := ibv_erase_of_ofTy (by rw [hTsE']; exact hib Ts' hTsI') hys
     rwa [hTsE'] at this
   obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hC hbw2 hE2 hB (trl_of_ibv hibA) ha1
   have ht1 := fht_typed hO hTW hf (have_types_intOrBool hO hTW hys (hib Ts' hTsI')) ha1
   rw [appFun_app hO hK (codesT_eq _ _ _) ⟨_, rfl⟩ (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
+    (fun T h => mapArg_ib (hib Ts' hTsI' T h))
     (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hE2, rfl⟩ hB (trl_of_ibv hibA) ha1) hvk' (args_of_intOrBool hys (hib Ts' hTsI')) (trs_self_ib (hib Ts' hTsI') hibA) ha1 hr1] at hv'
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 (Result.Ok.inj hv').symm
   subst hvr
@@ -6266,19 +6523,29 @@ theorem vks_ints0 {K : Id → Option Id} {C : Codes} {τ : List (Id × Id)} :
 
 /-- The lowered arguments of the integer parameters and of the tuples of integers are the
 values of the arguments. -/
+theorem SameEl.eq_of_left {a b : Value} (h : SameEl a b) (hs : ∀ A xs, a ≠ .SetV A xs)
+    (hm : ∀ A B xs d, a ≠ .MapV A B xs d) : b = a := by
+  rcases h with rfl | ⟨A, xs, -, -, rfl, -, -⟩ | ⟨A, B, xs, d, -, -, -, rfl, -, -⟩
+  · rfl
+  · exact absurd rfl (hs A xs)
+  · exact absurd rfl (hm A B xs d)
+
 theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {C : Codes}
     {τ : List (Id × Id)} : ∀ {ps : List Param} {xs as : List Value},
     List.Forall₂ (fun x T => OfTy cs ss T x) xs ((param_types ps).map baseTy) →
-    VKs K C (((param_types ps).map baseTy).map (paramKind τ fg cg)) xs as →
+    (∃ as'', List.Forall₂ SameEl as'' as ∧
+      VKs K C (((param_types ps).map baseTy).map (paramKind τ fg cg)) xs as'') →
     (param_ids ps).Nodup → ∀ x0, (x0 ∈ intsP ps ∨ ∃ k, (tupsOf ps).lookup x0 = some k) →
       ((param_ids ps).zip as).lookup x0 = ((param_ids ps).zip xs).lookup x0
   | [], _, _, _, _, _, _, _ => by simp [param_ids]
-  | .Param z T :: ps, x :: xs, as, .cons hx hxs, hvk, hnd, x0, hx0 => by
-    cases as with
+  | .Param z T :: ps, x :: xs, as, .cons hx hxs, ⟨as'', hse, hvk⟩, hnd, x0, hx0 => by
+    cases hse with
     | nil => simp [param_types, VKs] at hvk
-    | cons a as =>
+    | @cons a'' a as'' as hse1 hse =>
     simp only [param_types, List.map_cons, VKs] at hvk
     obtain ⟨hv1, hv2⟩ := hvk
+    replace hv2 : ∃ as'', List.Forall₂ SameEl as'' as ∧
+        VKs K C (((param_types ps).map baseTy).map (paramKind τ fg cg)) xs as'' := ⟨_, hse, hv2⟩
     simp only [param_ids, List.nodup_cons] at hnd
     simp only [param_ids, List.zip_cons_cons, List.lookup_cons]
     by_cases hxz : x0 = z
@@ -6292,7 +6559,9 @@ theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → Option
           rw [hB] at hb'
           subst hb'
           cases hx with
-          | int i => exact vk_int hv1
+          | int i =>
+            obtain rfl := vk_int hv1
+            rw [hse1.eq_of_left (by intros; simp) (by intros; simp)]
         · exact absurd (Inox.Simplified.param_ids_mem hm') hnd.1
       · have ht : tupLen B = some k := by
           simp only [tupsOf, List.filterMap_cons, hB] at hk
@@ -6321,7 +6590,7 @@ theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → Option
             exact hTs' U1 hU1
           simp only [paramKind] at hv1
           obtain ⟨ws', rfl, hws⟩ := vk_tuple_inv hv1
-          rw [vks_ints0 hTs' hwsI hws]
+          rw [hse1.eq_of_left (by intros; simp) (by intros; simp), vks_ints0 hTs' hwsI hws]
         · cases ht
     · simp only [show (x0 == z) = false from by simpa using hxz]
       refine vks_agree hxs hv2 hnd.2 x0 ?_
@@ -6437,7 +6706,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   have hInt : ∀ x0 w, ((param_ids ps0).zip xs2).lookup x0 = some w →
       x0 ∈ intsP ps0 → ∃ i, w = .IntV i := fun x0 w h =>
     (args_shapeO hxs2 hnd x0 w h).1
-  have hagr := vks_agree hxs2 (vks_of_sat hvk2) hnd
+  have hagr := vks_agree hxs2 hvk2 hnd
   simp only [List.zip_cons_cons]
   generalize hsl : selsOf (tupsOf ps0) = sl at hns hp' hpv hysn hsnd hsna ⊢
   generalize hρx : (("$code", Value.IntV (cd Uz hv)) :: (param_ids ps0).zip as) = ρx
@@ -6785,7 +7054,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   have hInt : ∀ x0 w, ((param_ids ps0).zip xs2).lookup x0 = some w →
       x0 ∈ intsP ps0 → ∃ i, w = .IntV i := fun x0 w h =>
     (args_shapeO hxs2 hnd x0 w h).1
-  have hagr := vks_agree hxs2 (vks_of_sat hvk2) hnd
+  have hagr := vks_agree hxs2 hvk2 hnd
   simp only [List.zip_cons_cons]
   generalize hsl : selsOf (tupsOf ps0) = sl at hns hysn hsnd hsna ⊢
   generalize hρx : (("$code", c) :: (param_ids ps0).zip as) = ρx

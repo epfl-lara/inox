@@ -2793,7 +2793,11 @@ private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semant
       | SetType E =>
         obtain ⟨p, hp⟩ := setArg_kind (τ := L.τ) (fg := L.fg) (cg := L.cg R) hs
         rw [hp]; trivial
-      | _ => simp [setArg] at hs
+      | MapType A B =>
+        obtain ⟨p, q, -, -, hp⟩ := mapArg_kind (τ := L.τ) (fg := L.fg) (cg := L.cg R)
+          (by simpa [setArg] using hs)
+        rw [hp] at hFK; simp [Inox.Lowered.FK] at hFK
+      | _ => simp [setArg, mapArg] at hs
   · cases T with
     | FunctionType As B =>
       simp only [fnArg, Bool.and_eq_true] at hfg
@@ -3247,12 +3251,36 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
       obtain ⟨_, _, hr1, hSD, ⟨Ts', hps, hTs'⟩, _⟩ := waFree_spec (hFree s hs) rfl
       exact ⟨hSD, Ts', hps, fun T hT => by simp [qArg, hTs' T hT], fun _ => hr1, fun g0 hg0 => by
         rw [resCode_eq_none_of_not_mem_psi hnoψ] at hg0; cases hg0⟩
+  have hFKs : Inox.Lowered.FKs ks = true := by
+    have hAppsChk : Inox.Lowered.appsCheck (L.sig R) (intendedTg R L) (L.sig R).dsorts
+        (L.sig R).dtargs (intendedGs R L) = true := by
+      unfold intendedDispCheck Inox.Lowered.dispCheck at hDisp
+      simp only [Bool.and_eq_true] at hDisp
+      exact hDisp.2
+    exact (Inox.Lowered.appsCheck_fk (fun _ _ _ => sig_apps_mem) hAppsChk s.name ks k happs).1
+  have fk_mem : ∀ {ks : List Inox.Lowered.LK}, Inox.Lowered.FKs ks = true → ∀ k ∈ ks,
+      Inox.Lowered.FK k = true := by
+    intro ks hks k hk
+    induction ks with
+    | nil => cases hk
+    | cons k0 ks ih =>
+      simp only [Inox.Lowered.FKs, Bool.and_eq_true] at hks
+      rcases List.mem_cons.mp hk with rfl | hk
+      · exact hks.1
+      · exact ih hks.2 hk
   have hks : ∀ k ∈ ks, ArgKind k := by
+    intro k hk
+    have hfk := fk_mem hFKs k hk
     simp only [Link.sig, hAppT, Option.bind_some, funKinds, Option.some.injEq, Prod.mk.injEq] at happs
     obtain ⟨rfl, -⟩ := happs
-    intro k hk
     obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
-    exact argKind_paramKind _ _ _ T
+    by_cases hm : mapArg T = true
+    · cases T with
+      | MapType A B =>
+        obtain ⟨p, q, -, -, hp⟩ := mapArg_kind (τ := L.τ) (fg := L.fg) (cg := L.cg R) hm
+        rw [hp] at hfk; simp [Inox.Lowered.FK] at hfk
+      | _ => simp [mapArg] at hm
+    · exact argKind_paramKind _ _ _ T (by simpa using hm)
   have hTg : intendedTg R L s.name = some (.FunctionType Ts U) := by
     simp only [intendedTg, hAppT]
   refine ⟨Inox.Lowered.dispG O R.program (L.sig R) Inox.Lowered.classCodes

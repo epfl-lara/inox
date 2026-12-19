@@ -266,11 +266,18 @@ def primArg : Ty → Bool
   | .BVType _ w => decide (0 < w)
   | _ => false
 
-/-- The sets of arguments of function variables: of elements of `setElArg`, which their kind
-`.mset` relates to the lowered set by their members. -/
+/-- The maps of arguments of function variables: of integer or real keys, of which there are
+infinitely many as the maps of the bridge ask, and of values of `setElArg`, which their kind
+`.mmap` relates to the lowered map by their lookups. -/
+def mapArg : Ty → Bool
+  | .MapType A B => (A matches .IntegerType || A matches .RealType) && setElArg B
+  | _ => false
+
+/-- The sets and maps of arguments of function variables: sets of elements of `setElArg`, which
+their kind `.mset` relates to the lowered set by their members, and maps of `mapArg`. -/
 def setArg : Ty → Bool
   | .SetType E => setElArg E
-  | _ => false
+  | T => mapArg T
 
 /-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
 no parts, and bit-vectors of a positive width. -/
@@ -1004,6 +1011,10 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
       | .RealType => .mset (.prim .real)
       | .BVType false w => .mset (.prim (.bv false w))
       | _ => .any
+    | .MapType A B => if mapArg (.MapType A B) then match primEK A, primEK B with
+        | some p, some q => .mmap (.prim p) (.prim q)
+        | _, _ => .any
+      else .any
     | T => fieldKindOfTy T
 
 /-- The graph of `fg` that applies the function values of the type `T`, without its
