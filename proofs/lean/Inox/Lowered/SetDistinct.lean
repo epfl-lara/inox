@@ -51,7 +51,8 @@ theorem nodup_of_distinct_pk (hO : O.Sound) {p : PK} :
   | [], _, _ => List.nodup_nil
   | x :: xs, hx, h => by
     unfold distinct_values at h
-    rw [set_contains_pk hO (hx x List.mem_cons_self)
+    rw [dif_neg (by simp [pk_noClo (hx x List.mem_cons_self)]),
+      set_contains_pk hO (hx x List.mem_cons_self)
       (fun y hy => hx y (List.mem_cons_of_mem _ hy))] at h
     by_cases hm : x ∈ xs
     · simp [hm] at h
