@@ -3072,12 +3072,130 @@ theorem unintEval_det {O : Oracle} (hO : O.Sound) {Ps : Program} {n m : Int} {u 
   cases b
   rfl
 
+/-- The value of the uninterpreted function `f`, without type arguments, at the arguments `vs`,
+in the semantics: `unintEval` with `eval` for `feval`. -/
+noncomputable def unintSem (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    Result Value :=
+  if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
+    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+      | .Ok bs => eval O Ps true (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+
+/-- A value of an uninterpreted function in the evaluator of the proofs is its value in the
+semantics. -/
+theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+    {n : Int} {u : Id} {vs : List Value} {v : Value} (h : unintEval O Ps n u vs = .Ok v) :
+    unintSem O Ps n u vs = .Ok v := by
+  unfold unintEval at h
+  unfold unintSem
+  by_cases hn : n ≤ 0
+  · simp [hn] at h
+  simp only [hn, if_false] at h ⊢
+  cases Ps with
+  | Program fs cs ss is eq fe =>
+  simp only at h ⊢
+  rcases hl : lookup_interpretation is u [] with i | _ | _ <;> (try simp only [hl] at h) <;>
+    try cases h
+  obtain ⟨_, _, ps, b⟩ := i
+  simp only at h ⊢
+  rcases hb : bind_all ps vs with bs | _ | _ <;> (try simp only [hb] at h) <;> try cases h
+  exact Inox.Truth.feval_sound_guarded hO hTW h
+
+/-- An uninterpreted function has at most one value of its arguments in the semantics. -/
+theorem unintSem_det {O : Oracle} (hO : O.Sound) {Ps : Program} {n m : Int} {u : Id}
+    {vs : List Value} {v w : Value} (h1 : unintSem O Ps n u vs = .Ok v)
+    (h2 : unintSem O Ps m u vs = .Ok w) : v = w := by
+  unfold unintSem at h1 h2
+  by_cases hn : n ≤ 0
+  · simp [hn] at h1
+  by_cases hm : m ≤ 0
+  · simp [hm] at h2
+  simp only [hn, hm, if_false] at h1 h2
+  cases Ps with
+  | Program fs cs ss is eq fe =>
+  simp only at h1 h2
+  rcases hl : lookup_interpretation is u [] with i | _ | _ <;> (try simp only [hl] at h1 h2) <;>
+    try cases h1
+  obtain ⟨_, _, ps, b⟩ := i
+  simp only at h1 h2
+  rcases hb : bind_all ps vs with bs | _ | _ <;> (try simp only [hb] at h1 h2) <;> try cases h1
+  have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [h2]; simp) (n := n - 1) (m := m - 1)
+    (e := b) (env := .Env [] bs) (P := .Program fs cs ss is eq fe) (g := true) (O := O)
+  rw [h1, h2] at this
+  cases this
+  rfl
+
+/-- A call of an uninterpreted function without type arguments, in the semantics, is
+`unintSem` of the values of its arguments. -/
+theorem eval_unint_sem {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
+    {f : Id} {es : List Expr} {vs : List Value}
+    (h : eval_list O Ps true fuel env es = .Ok vs) :
+    eval O Ps true fuel env (.UninterpretedCall f [] es) = unintSem O Ps fuel f vs := by
+  rw [eval, h]
+  simp only [hO.resolve_all, unintSem]
+  by_cases hf : fuel ≤ 0
+  · simp [hf]
+  · simp only [hf, dite_false, if_false]
+    cases Ps with
+    | Program _ _ _ is _ _ =>
+      simp only
+      rcases lookup_interpretation is f [] with i | _ | _ <;> simp only
+      obtain ⟨_, _, ps, b⟩ := i
+      simp only
+      rcases bind_all ps vs with _ | _ | _ <;> rfl
+
+/-- Variables evaluate, in the semantics, to their values in the environment. -/
+theorem eval_vars_sem {O : Oracle} {P : Program} {g : Bool} {n : Int} {tys : List TypeBinding}
+    {vs : List Binding} :
+    ∀ {as : List Id} {ws : List Value}, List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
+      eval_list O P g n (.Env tys vs) (as.map .Variable) = .Ok ws
+  | [], [], .nil => by simp [eval_list]
+  | _ :: _, _ :: _, .cons h1 h2 => by
+    rw [List.map_cons, eval_list, eval]
+    simp only [env_vars, h1, eval_vars_sem h2]
+
+/-- A call of a function, in the semantics, evaluates its body where its parameters are the
+arguments. -/
+theorem call_inv_sem {O : Oracle} {g : Bool} {Q : Program} {f : Id} {tparams params : List Id}
+    {body : Expr} (h : FunIn f tparams params body Q) {fuel : Int} {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} {v : Value}
+    (hc : call O Q g fuel f tps tenv vs = .Ok v) :
+    0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
+      eval O Q g (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams params pts r body) := h
+  rw [call] at hc
+  by_cases hf : fuel ≤ 0
+  · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
+    cases hc
+  · rw [dite_eq_right_of_eq_false (eq_false hf)] at hc
+    simp only [h] at hc
+    split at hc
+    · next bs hbs => exact ⟨by omega, bs, hbs, hc⟩
+    · cases hc
+    · cases hc
+
+/-- An application of the closure of an interpretation, in the semantics, is its call. -/
+theorem apply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : List Id}
+    {b : Expr} {vs : List Value} {bs : List Binding} (hpos : ¬ fuel ≤ 0)
+    (hbs : bind_all ps vs = .Ok bs) :
+    apply O P true fuel (interpClosure T ps b) vs = eval O P true (fuel - 1) (.Env [] bs) b := by
+  simp only [interpClosure]
+  rw [apply]
+  simp only [hpos, dite_false, param_ids_interpParams, hbs, append_env_nil]
+
 open Classical in
 /-- The value of the uninterpreted function `u`, of the result type `U`, at the arguments `vs`,
-where it has one of the sort of `U`. -/
+in the semantics, where it has one of the sort of `U`. -/
 noncomputable def gfFn (O : Oracle) (R : InputRead) (u : Id) (U : Ty) (vs : List Value) :
     Result Value :=
-  if h : ∃ v, (∃ fuel, unintEval O R.program fuel u vs = .Ok v) ∧
+  if h : ∃ v, (∃ fuel, unintSem O R.program fuel u vs = .Ok v) ∧
       SortV (isBoolTy (baseTy U)) v then .Ok h.choose else .Stuck
 
 /-- The graph of the free functions of the query that the functions of the input of `gf` are
@@ -9462,18 +9580,18 @@ theorem has_of_sortV {K : Id → Option (Id × List Ty × List LK)} {Cd : Id →
   cases T <;> simp only [isBoolTy, primK, SortV] at h ⊢ <;> obtain ⟨_, rfl⟩ := h <;> constructor
 
 /-- The value of the uninterpreted function that the body of a function of `gfInfo` calls, at
-arguments of the types of its parameters, is of the sort of its result. -/
-theorem gf_unint_sort {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+arguments of the types of its parameters, in the semantics, is of the sort of its result. -/
+theorem gf_unint_sort_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) {f u : Id} {Ts : List Ty} {U : Ty}
     (hi : gfInfo R f = some (u, Ts, U)) {vs : List Value}
     (hpr : List.Forall₂ (fun v T => (T = .IntegerType ∧ ∃ i, v = .IntV i) ∨
       (T = .BooleanType ∧ ∃ b, v = .BoolV b)) vs Ts) {fuel : Int} {v : Value}
-    (hv : unintEval O R.program fuel u vs = .Ok v) : SortV (isBoolTy (baseTy U)) v := by
+    (hv : unintSem O R.program fuel u vs = .Ok v) : SortV (isBoolTy (baseTy U)) v := by
   obtain ⟨-, ⟨u', T, hfd, hst⟩, -, hU⟩ := gfInfo_spec hi
   have hff : u' = u := by simpa using List.find?_some hfd
   subst hff
   have hfm := List.mem_of_find?_eq_some hfd
-  unfold unintEval at hv
+  unfold unintSem at hv
   by_cases hpos : fuel ≤ 0
   · simp [hpos] at hv
   simp only [hpos, if_false, InputRead.program] at hv
@@ -9487,8 +9605,8 @@ theorem gf_unint_sort {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · next bs' hbs' =>
       have hft := (hit.2 u' [] _ hfm [] ps' b hmi rfl).1
       simp only [List.zip_nil_left, tyAt_nil] at hft
-      have happ : apply O R.program true fuel (interpClosure T ps' b) vs = .Ok v :=
-        Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)
+      have happ : apply O R.program true fuel (interpClosure T ps' b) vs = .Ok v := by
+        rw [apply_interp hpos hbs']; exact hv
       apply sortV_of_ofTy hU
       unfold FunTyped at hft
       cases T <;> simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hst <;>
@@ -9499,17 +9617,35 @@ theorem gf_unint_sort {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
   · cases hv
   · cases hv
 
-/-- `gfFn` answers arguments where the uninterpreted function has a value of the sort of its
-result by that value. -/
-theorem gfFn_eq {O : Oracle} (hO : O.Sound) {R : InputRead} {u : Id} {U : Ty} {vs : List Value}
-    {fuel : Int} {v : Value} (hv : unintEval O R.program fuel u vs = .Ok v)
+/-- The value of the uninterpreted function that the body of a function of `gfInfo` calls, at
+arguments of the types of its parameters, is of the sort of its result. -/
+theorem gf_unint_sort {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {f u : Id} {Ts : List Ty} {U : Ty}
+    (hi : gfInfo R f = some (u, Ts, U)) {vs : List Value}
+    (hpr : List.Forall₂ (fun v T => (T = .IntegerType ∧ ∃ i, v = .IntV i) ∨
+      (T = .BooleanType ∧ ∃ b, v = .BoolV b)) vs Ts) {fuel : Int} {v : Value}
+    (hv : unintEval O R.program fuel u vs = .Ok v) : SortV (isBoolTy (baseTy U)) v :=
+  gf_unint_sort_sem hO hTW hit hi hpr (unintSem_of_eval hO hTW hv)
+
+/-- `gfFn` answers arguments where the uninterpreted function has, in the semantics, a value of
+the sort of its result by that value. -/
+theorem gfFn_eq_sem {O : Oracle} (hO : O.Sound) {R : InputRead} {u : Id} {U : Ty}
+    {vs : List Value} {fuel : Int} {v : Value} (hv : unintSem O R.program fuel u vs = .Ok v)
     (hs : SortV (isBoolTy (baseTy U)) v) : gfFn O R u U vs = .Ok v := by
-  have h : ∃ v, (∃ fuel, unintEval O R.program fuel u vs = .Ok v) ∧
+  have h : ∃ v, (∃ fuel, unintSem O R.program fuel u vs = .Ok v) ∧
       SortV (isBoolTy (baseTy U)) v := ⟨v, ⟨fuel, hv⟩, hs⟩
   unfold gfFn
   rw [dif_pos h]
   obtain ⟨⟨fuel', hv'⟩, -⟩ := h.choose_spec
-  rw [unintEval_det hO hv' hv]
+  rw [unintSem_det hO hv' hv]
+
+/-- `gfFn` answers arguments where the uninterpreted function has a value of the sort of its
+result by that value. -/
+theorem gfFn_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {u : Id} {U : Ty} {vs : List Value} {fuel : Int} {v : Value}
+    (hv : unintEval O R.program fuel u vs = .Ok v)
+    (hs : SortV (isBoolTy (baseTy U)) v) : gfFn O R u U vs = .Ok v :=
+  gfFn_eq_sem hO (unintSem_of_eval hO hTW hv) hs
 
 /-- The graph answers a free function of `gf` that no other table answers by `gfFn`. -/
 theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id}
@@ -12551,7 +12687,32 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hty0, -, -⟩ :=
           gfCheck_spec (hgfnd.2 _ hm)
         exact ⟨has_of_sortV hsv, _, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hty0,
-          gfFn_eq hO hb hsv⟩
+          gfFn_eq hO hTW hb hsv⟩
+      · cases h
+    -- the same of the calls of these functions in the semantics
+    have hGFs : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
+        call O R.program true fuel f tps tenv vs = .Ok v →
+          Has (L.sig R).kinds (CodeTy O R L) k v ∧
+          ∃ gg, appGraph cd O R L (codesT cd) (dataOf r) g = some gg ∧ gg vs = .Ok v := by
+      intro f g ks k h fuel tps tenv vs v hHas hv
+      simp only [Link.sig] at h
+      split at h
+      · rename_i g0 u Ts U hl hi
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        obtain ⟨⟨ps, pts, rt, hfl, hnd⟩, -, hTs, -⟩ := gfInfo_spec hi
+        have hpr := has_primKs hTs hHas
+        obtain ⟨-, bs, hbs, hb⟩ := call_inv_sem
+          (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
+            ⟨pts, rt, hfl⟩) hv
+        rw [eval_unint_sem hO (eval_vars_sem (Inox.Lowered.bind_lookups hnd hbs))] at hb
+        have hsv := gf_unint_sort_sem hO hTW hit hi hpr hb
+        have hm := Inox.Lowered.mem_of_lookup hl
+        obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hty0, -, -⟩ :=
+          gfCheck_spec (hgfnd.2 _ hm)
+        exact ⟨has_of_sortV hsv, _, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hty0,
+          gfFn_eq_sem hO hb hsv⟩
       · cases h
     -- the closed lambdas that the link names by constants
     have hlc : ∀ p ∈ L.lm, lamCheck R L p = true := by
@@ -14291,7 +14452,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLam hLamC hInl
           hRef hMerge hBase hNT (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-          (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW (keysIn_link hwkN)
+          (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hUp rfl hCgW hEnv hW (keysIn_link hwkN)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
@@ -14781,7 +14942,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLam hLamC hInl
         hRef hMerge hBase hNT (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hUp rfl hCgW hEnv hW (keysIn_link hwkN)
+        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hUp rfl hCgW hEnv hW (keysIn_link hwkN)
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')
