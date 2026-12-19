@@ -97,6 +97,121 @@ def eqSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
     if E.all (sortFieldsEq cs ss E) then E else []
 
 mutual
+/-- First-order types, given the sorts `E` whose fields are of such types: their values hold no
+functions, propositions or data values of a sort with a custom equality, so the semantics compares
+them without getting stuck, and the order in which sets and maps list their elements doesn't
+matter. -/
+def foTy (ss : List ADTSort) (E : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ => true
+  | .TupleType Ts => foTys ss E Ts
+  | .SetType T => foTy ss E T
+  | .MapType K W => foTy ss E K && foTy ss E W
+  | .ADTType s tps => !sortEq ss s && decide (s ∈ E) && foTys ss E tps
+  | .RefinementType _ T _ => foTy ss E T
+  | _ => false
+
+def foTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => foTy ss E T && foTys ss E Ts
+end
+
+/-- The fields of every constructor of the sort `s` are of `foTy` types, given the sorts `E`. -/
+def sortFieldsFo (cs : List Constructor) (ss : List ADTSort) (E : List Id) (s : Id) : Bool :=
+  cs.all fun
+    | .Constructor _ s' fs => s' != s || (param_types fs).all (foTy ss E)
+
+/-- Removes, `k` times, the sorts of `E` whose fields are not of `foTy` types given `E`. -/
+def foSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+  | 0, E => E
+  | k + 1, E => foSortsIter cs ss k (E.filter (sortFieldsFo cs ss E))
+
+/-- Sorts whose fields are of `foTy` types given these sorts: the greatest such set, computed from
+all sorts, and checked. -/
+def foSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+    let E := foSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    if E.all (sortFieldsFo cs ss E) then E else []
+
+theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
+    ∀ s ∈ foSorts cs ss, sortFieldsFo cs ss (foSorts cs ss) s = true := by
+  intro s hs
+  unfold foSorts at hs ⊢
+  dsimp only at hs ⊢
+  split
+  · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
+  · next h => simp [h] at hs
+
+section Canon
+open Classical
+
+/-- Values in the order of their codes. -/
+noncomputable def sortV (xs : List Value) : List Value :=
+  xs.mergeSort fun a b => decide (Inox.Countable.valueCode a ≤ Inox.Countable.valueCode b)
+
+/-- The key of a map entry. -/
+def entryKey : MapEntry → Value
+  | .MapEntry k _ => k
+
+/-- The value of a map entry. -/
+def entryVal : MapEntry → Value
+  | .MapEntry _ v => v
+
+/-- Map entries in the order of the codes of their keys. -/
+noncomputable def sortE (es : List MapEntry) : List MapEntry :=
+  es.mergeSort fun a b =>
+    decide (Inox.Countable.valueCode (entryKey a) ≤ Inox.Countable.valueCode (entryKey b))
+
+/-- The entries whose key no earlier entry has: those that a lookup finds. -/
+noncomputable def firstKeys : List MapEntry → List MapEntry
+  | [] => []
+  | e :: es => e :: (firstKeys es).filter fun f => entryKey f ≠ entryKey e
+
+mutual
+/-- The normal form of a first-order value for the equality of the semantics: sets as their sorted
+elements without repeats, maps as their default and the sorted entries that a lookup finds and
+that differ from the default, without the types that the equality doesn't look at. -/
+noncomputable def canonD : Value → Value
+  | .TupleV xs => .TupleV (canonDs xs)
+  | .ADTV c _ xs => .ADTV c [] (canonDs xs)
+  | .SetV _ xs => .SetV .UnitType (sortV (canonDs xs).dedup)
+  | .MapV _ _ es d =>
+    .MapV .UnitType .UnitType
+      (sortE ((firstKeys (canonDE es)).filter fun e => entryVal e ≠ canonD d)) (canonD d)
+  | v => v
+
+noncomputable def canonDs : List Value → List Value
+  | [] => []
+  | x :: xs => canonD x :: canonDs xs
+
+noncomputable def canonDE : List MapEntry → List MapEntry
+  | [] => []
+  | .MapEntry k v :: es => .MapEntry (canonD k) (canonD v) :: canonDE es
+end
+
+mutual
+/-- The normal form of a value up to the order of the elements of its sets and of the entries of
+its maps with different keys (by `canonD`). -/
+noncomputable def canonP : Value → Value
+  | .TupleV xs => .TupleV (canonPs xs)
+  | .ADTV c t xs => .ADTV c t (canonPs xs)
+  | .SetV t xs => .SetV t (sortV (canonPs xs))
+  | .MapV k t es d =>
+    .MapV k t (if ((canonPE es).map fun e => canonD (entryKey e)).Nodup then sortE (canonPE es)
+      else canonPE es) (canonP d)
+  | v => v
+
+noncomputable def canonPs : List Value → List Value
+  | [] => []
+  | x :: xs => canonP x :: canonPs xs
+
+noncomputable def canonPE : List MapEntry → List MapEntry
+  | [] => []
+  | .MapEntry k v :: es => .MapEntry (canonP k) (canonP v) :: canonPE es
+end
+
+end Canon
+
+mutual
 /-- `v` is a value of the type `T`, as far as its shape goes: scalars of their types, tuples,
 data values and collections of values of the types of their parts, and closures at function
 types. The typed relation relates values of `valTy` (`tr_valTy`). -/
