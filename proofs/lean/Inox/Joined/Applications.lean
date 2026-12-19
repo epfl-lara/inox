@@ -801,6 +801,116 @@ theorem trVs_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 end
 
+/-- Arguments that the graphs of function variables can't tell apart: the same value, or sets of
+the same elements, which the kind `.mset` of their parameter reads by their members. -/
+def SameEl (v v' : Value) : Prop :=
+  v = v' ∨ ∃ A xs A' ys, v = .SetV A xs ∧ v' = .SetV A' ys ∧ ∀ y, y ∈ xs ↔ y ∈ ys
+
+/-- Sets of `setArg` that are the same SMT value have the same elements. -/
+theorem trV_set_members {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) {E : Ty} (hE : setArg (.SetType E) = true) {v v' : Value}
+    (h1 : HasV D v (.SetType E)) (h2 : HasV D v' (.SetType E)) (h : trV D v = trV D v') :
+    SameEl v v' := by
+  have hq : plainQField S E = true := by
+    simp only [setArg] at hE
+    cases E with
+    | BVType sg w => cases sg <;> simp_all [setElArg, plainQField]
+    | _ => simp_all [setElArg, plainQField]
+  cases v <;> simp only [HasV] at h1
+  cases v' <;> simp only [HasV] at h2
+  rename_i B xs B' ys
+  obtain ⟨hB, ⟨hA, -⟩, hx⟩ := h1
+  obtain ⟨hB', -, hy⟩ := h2
+  rw [trV_retag xs hB hA, trV_retag ys hB' hA] at h
+  have hx' := hasVall_iff.mp hx
+  have hy' := hasVall_iff.mp hy
+  have hm := (trV_set_eq hD hA hx' hy').mp h
+  refine .inr ⟨_, _, _, _, rfl, rfl, fun y => ⟨fun hyx => ?_, fun hyy => ?_⟩⟩
+  · obtain ⟨z, hz, hzy⟩ := List.mem_map.mp ((hm (trV D y)).mp (List.mem_map_of_mem hyx))
+    rw [trV_inj_plain hD hS z y E hq (hy' z hz) (hx' y hyx) hzy] at hz
+    exact hz
+  · obtain ⟨z, hz, hzy⟩ := List.mem_map.mp ((hm (trV D y)).mpr (List.mem_map_of_mem hyy))
+    rw [trV_inj_plain hD hS z y E hq (hx' z hz) (hy' y hyy) hzy] at hz
+    exact hz
+
+/-- Values of types of `qArg` that are the same SMT values are the same, or sets of the same
+elements. -/
+theorem trVs_sameEl {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) :
+    ∀ (vs vs' : List Value) (Ts : List Ty), (∀ T ∈ Ts, qArg S T = true) →
+      HasVs D vs Ts → HasVs D vs' Ts → vs.map (trV D) = vs'.map (trV D) →
+      List.Forall₂ SameEl vs vs'
+  | [], [], _, _, _, _, _ => .nil
+  | v :: vs, v' :: vs', T :: Ts, hT, h1, h2, h => by
+    simp only [HasVs] at h1 h2
+    simp only [List.map_cons, List.cons.injEq] at h
+    refine .cons ?_ (trVs_sameEl hD hS vs vs' Ts (fun U hU => hT U (by simp [hU])) h1.2 h2.2 h.2)
+    have hq := hT T (by simp)
+    simp only [qArg, Bool.or_eq_true] at hq
+    rcases hq with hq | hq
+    · exact .inl (trV_inj_plain hD hS v v' T hq h1.1 h2.1 h.1)
+    · cases T with
+      | SetType E => exact trV_set_members hD hS hq h1.1 h2.1 h.1
+      | _ => simp [setArg] at hq
+  | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by simp at h
+  | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
+
+/-- A kind of an argument of a function variable: no set or map read position by position. -/
+def ArgKind : LK → Prop
+  | .set _ | .map _ _ | .mmap _ _ => False
+  | _ => True
+
+theorem vr_not_set {K : Id → Option Id} {C : Codes} {x : Value} {A : Ty} {xs : List Value}
+    (h : VR K C x (.SetV A xs)) : False := by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+
+/-- A kind of an argument relates a value to sets of the same elements alike. -/
+theorem vk_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} {k : LK} (hk : ArgKind k)
+    {x v v' : Value} (h : VK K C k x v CT) (hs : SameEl v v') : VK K C k x v' CT := by
+  rcases hs with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩
+  · exact h
+  cases k with
+  | set _ | map _ _ | mmap _ _ => exact absurd hk id
+  | mset e =>
+    cases x with
+    | SetV B zs =>
+      simp only [VK, MS, Pm] at h ⊢
+      exact ⟨fun z hz => let ⟨x', hx', r⟩ := h.1 z hz; ⟨x', (hm x').mp hx', r⟩,
+        fun y hy => h.2 y ((hm y).mpr hy)⟩
+    | _ => simp [VK] at h
+  | int | prim | any | bool | bv _ _ | real | str => exact absurd h (fun h => vr_not_set (by simpa [VK] using h))
+  | data s | code g =>
+    simp only [VK] at h
+    cases hp : CT.plain <;> simp only [hp, cond_true, cond_false] at h <;>
+      first | exact (vr_not_set h.1).elim | exact (vr_not_set h).elim
+  | wrap c => obtain ⟨_, _, _, h⟩ := h; cases h
+  | tuple _ => cases x <;> simp [VK] at h
+  | char | unit | sbv _ | fp _ _ | rm => simp [VK] at h
+  | fn g n => obtain ⟨_, _, _, h, -⟩ := h; simp [mkClo] at h
+
+/-- `vk_sameEl` position by position. -/
+theorem vks_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    ∀ {ks : List LK} {xs vs vs' : List Value}, (∀ k ∈ ks, ArgKind k) → VKs K C ks xs vs CT →
+      List.Forall₂ SameEl vs vs' → VKs K C ks xs vs' CT
+  | [], [], [], [], _, _, .nil => trivial
+  | k :: ks, x :: xs, v :: vs, v' :: vs', hk, h, .cons hs hss => by
+    simp only [VKs] at h ⊢
+    exact ⟨vk_sameEl (hk k List.mem_cons_self) h.1 hs,
+      vks_sameEl (fun k hk' => hk k (List.mem_cons_of_mem _ hk')) h.2 hss⟩
+  | [], _ :: _, _, _, _, h, _ | _ :: _, [], _, _, _, h, _ => by simp [VKs] at h
+  | [], [], _ :: _, _, _, h, _ | _ :: _, _ :: _, [], _, _, h, _ => by simp [VKs] at h
+
+theorem SameEl.symm {v v' : Value} (h : SameEl v v') : SameEl v' v := by
+  rcases h with rfl | ⟨A, xs, A', ys, rfl, rfl, hm⟩
+  · exact .inl rfl
+  · exact .inr ⟨_, _, _, _, rfl, rfl, fun y => (hm y).symm⟩
+
+theorem sameEls_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameEl vs vs' →
+    List.Forall₂ SameEl vs' vs
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons h.symm (sameEls_symm hs)
+
 /-- The value `w` is a function value of the type of those whose applications call `g`. -/
 def CodeTy (O : Oracle) (R : InputRead) (L : Link) (g : Id) (w : Value) : Prop :=
   ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
@@ -2092,6 +2202,54 @@ theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Co
     intro r
     exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 hs, h2⟩,
       fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameArgs h1 (sameArgs_symm hs), h2⟩⟩
+  · rfl
+
+theorem argKind_fieldKindOfTy : ∀ T : Ty, ArgKind (fieldKindOfTy T)
+  | .RefinementType _ T _ => by simp only [fieldKindOfTy]; exact argKind_fieldKindOfTy T
+  | .IntegerType | .BooleanType | .RealType | .ADTType _ _ | .UnitType | .CharType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _
+  | .BagType _ | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
+    simp [fieldKindOfTy, ArgKind]
+
+theorem argKind_paramKind0 (τ : List (Id × Id)) (T : Ty) : ArgKind (paramKind0 τ T) := by
+  unfold paramKind0
+  cases hw : wrapTy τ T with
+  | some c => trivial
+  | none =>
+    simp only
+    cases T with
+    | BVType sg w => cases sg <;> trivial
+    | SetType E => cases E <;> (try (rename_i sg _; cases sg)) <;> trivial
+    | _ => first | trivial | exact argKind_fieldKindOfTy _
+
+theorem argKind_paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) (T : Ty) :
+    ArgKind (paramKind τ fg cg T) := by
+  cases T with
+  | TupleType _ => trivial
+  | FunctionType As B =>
+    simp only [paramKind]
+    split
+    · trivial
+    · split
+      · trivial
+      · exact argKind_paramKind0 τ _
+  | _ => simp only [paramKind]; exact argKind_paramKind0 τ _
+
+/-- `appFun` answers sets of the same elements alike: the kinds of the parameters read them by
+their members. -/
+theorem appFun_congr_el {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
+    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
+    {j : Int} {vs vs' : List Value} (hs : List.Forall₂ SameEl vs vs') :
+    appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: vs) = appFun cd O R K C τ τs μ fg cg Ts U (.IntV j :: vs') := by
+  have hk : ∀ k ∈ Ts.map (paramKind τ fg cg), ArgKind k := fun k hk => by
+    obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
+    exact argKind_paramKind τ fg cg T
+  simp only [appFun]
+  split
+  · refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K τ τs μ U r)) ?_ _
+    intro r
+    exact ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameEl hk h1 hs, h2⟩,
+      fun ⟨xs, h1, h2⟩ => ⟨xs, vks_sameEl hk h1 (sameEls_symm hs), h2⟩⟩
   · rfl
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
