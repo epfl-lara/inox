@@ -5,6 +5,7 @@ import Inox.Lowered.CheckSound
 import Inox.Lowered.Lower
 import Inox.Joined.TypingGraphTy
 import Inox.Joined.Witnesses
+import Inox.Source
 
 /-!
 # The typing symbols of refined integers agree with their guards
@@ -252,6 +253,97 @@ theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x :
     rw [hty] at this; cases this
   · symm; apply decide_eq_true
     exact ((has_type_intRef hO hTW 100 T hT).mp hty).2
+
+end
+
+/-! ## The guards of the typing symbols -/
+
+/-- The kind of the fragment of a type. -/
+def skOf : Ty → Option SK
+  | .IntegerType => some .int
+  | .BooleanType => some .bool
+  | _ => none
+
+/-- One pass over the functions `fs`: those of the fragment whose calls the bodies of `fk` may
+make, added with the bound of their fuel. -/
+def fkStep (fs : List FunDef) (fk : FK) : FK :=
+  fs.foldl (fun acc fd => match fd with
+    | .FunDef f _ params ptys _ body =>
+      if (acc.lookup f).isSome then acc else
+      match ptys.mapM skOf with
+      | some ks =>
+        if params.length = ks.length then
+          match tk acc (params.zip ks) body with
+          | some (k, n) => acc ++ [(f, ks, k, n + 1)]
+          | none => acc
+        else acc
+      | none => acc) fk
+
+/-- The functions of the program of the fragment, as many passes as there are functions, so that
+each one that only calls those of the fragment is found; checked by `fkOk`. -/
+def fkOf (P : Program) : FK :=
+  match P with
+  | .Program fs _ _ _ _ _ =>
+    let fk := Nat.repeat (fkStep fs) fs.length []
+    if fkOk P fk then fk else []
+
+theorem fkOf_ok (P : Program) : fkOk P (fkOf P) = true := by
+  unfold fkOf
+  split
+  next fs _ _ _ _ _ =>
+    simp only
+    split
+    · assumption
+    · rfl
+
+/-- The guards of the typing symbols of `tys` of refined types of integers, each at the parameter
+of its function `s` of `Ss`, which takes one integer and gives a Boolean: those whose guard is of
+the fragment and of the type of Booleans. -/
+def guardsOf (S : LSig) (lc : List Param → Expr → Option Id) (fk : FK) (D : List Data)
+    (Ss : List Sig) (tys : List (Id × LK × Ty)) : List (Id × Id × Expr) :=
+  ((tys.map (·.1)).eraseDups).filterMap fun g =>
+    match tys.find? (·.1 == g) with
+    | some (_, .int, T) =>
+      match Ss.find? (·.name == g) with
+      | some s =>
+        match s.params, s.ret with
+        | [(x, .IntegerType)], .BooleanType =>
+          match guardOf S lc x T with
+          | some gd =>
+            if guardOk S fk x T gd && (match infer D Ss [(x, .IntegerType)] gd with
+                | some .bool => true | _ => false) then some (g, x, gd) else none
+          | none => none
+        | _, _ => none
+      | none => none
+    | _ => none
+
+section
+variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
+  {Cd : Id → Value → Prop} {CT : DCodes}
+
+/-- The typing symbols of `guardsOf` agree with their guards, where the graph interprets each
+symbol by `typingGS` of the type of its first entry of `tys`. -/
+theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
+    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → Option Id} {C' : Codes}
+    {tys : List (Id × LK × Ty)}
+    (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGS D' O Ps K C' (.Env [] []) k T))
+    (lc : List Param → Expr → Option Id) (Ss : List Sig) :
+    Inox.Rules.TypingGuards G O P D Ss (guardsOf S lc (fkOf Ps) D Ss tys) := by
+  intro q hq
+  obtain ⟨g, -, hq⟩ := List.mem_filterMap.mp hq
+  repeat' (split at hq <;> try (cases hq; done))
+  case h_2.isTrue => rename_i h; simp at h
+  case h_1.isTrue =>
+  rename_i _ g0 T hf _ s hs _ _ x hpar hret _ gd hgd _ hinf hck
+  simp only [Option.some.injEq] at hq
+  subst hq
+  simp only [Bool.and_true] at hck
+  refine ⟨⟨s, List.mem_of_find?_eq_some hs, by simpa using List.find?_some hs, hpar, hret⟩,
+    infer_sound hD hF Ss _ gd .bool hinf, ?_⟩
+  intro n tys' vars m b hm
+  exact guard_agree hO hTW hLE hLS (fkOf_ok Ps) hck (hTG g g0 .int T hf) hm
 
 end
 
