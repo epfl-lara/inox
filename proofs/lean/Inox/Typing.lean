@@ -314,8 +314,8 @@ inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Lis
       (hok : ∀ t ∈ args, ok t) : PureTy D ok R B (.ADTType s args)
   | refine {B : List Id} {x : Id} {t : Ty} {p : Expr} (ht : PureTy D ok R B t)
       (hp : R x p) : PureTy D ok R B (.RefinementType x t p)
-  | map {B : List Id} {t : Ty} (ht : PureTy D ok R B t) (hf : FlatTy t) :
-      PureTy D ok R B (.MapType .IntegerType t)
+  | map {B : List Id} {k t : Ty} (hk : PureTy D ok R B k) (hkf : FlatTy k)
+      (ht : PureTy D ok R B t) (hf : FlatTy t) : PureTy D ok R B (.MapType k t)
 
 /-- The fields of the sorts are of these types, of their type parameters. -/
 def SortsWF (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Prop :=
@@ -416,11 +416,10 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
         rw [hO.resolve_all, hO.resolve_all (ts := t :: us)]
         simp only [h t (by simp), ih (fun t' ht' => h t' (by simp [ht']))]
     exact this ts (fun t ht' => iht t ht' hC)
-  | map _ _ ih =>
+  | map _ _ _ _ ihk ih =>
     intro hC
-    have hi : ∀ e, O.resolve e .IntegerType = .IntegerType := fun e => by rw [hO.resolve]
     rw [hO.resolve, hO.resolve]
-    simp only [ih hC, hi]
+    simp only [ih hC, ihk hC]
 
 theorem mem_of_lookup' {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
     l.lookup c = some v → (c, v) ∈ l
@@ -759,27 +758,27 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
     refine wf_refinement d fun hβ => hR _ _ hp _ (fun t' e' e => ?_) tenv vars
     subst e hβ
     cases Oracle.Det.functional _ _ _ d (has_type_prop_det t' e' n vars ht hC)
-  | @map t ht hf ih =>
+  | @map kt0 t hk hkf ht hf ihk ih =>
     intro hC
     cases v
     case MapV kt vt xs d =>
-      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
+      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < sz ∧ sizeOf w < sz := by
         simp only [Value.MapV.sizeOf_spec] at hv
         refine ⟨by omega, fun k w hw => ?_⟩
         have := List.sizeOf_lt_of_mem hw
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       have wd := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC
-      have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
-          O.WF (.map_has_type Q (.Env tenv vars) ys .IntegerType t) := by
+      have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < sz ∧ sizeOf w < sz) →
+          O.WF (.map_has_type Q (.Env tenv vars) ys kt0 t) := by
         intro ys hys
         induction ys with
         | nil => wf_leaf
         | cons e ys ihy =>
           cases e with
           | MapEntry k w =>
-          have wk : O.WF (.has_type Q (.Env tenv vars) k .IntegerType) := by wf_leaf
-          have ww := ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars ht hC
+          have wk := ihs (sizeOf k) (hys k w (by simp)).1 k (Nat.le_refl _) n vars hk hC
+          have ww := ihs (sizeOf w) (hys k w (by simp)).2 w (Nat.le_refl _) n vars ht hC
           have wr := ihy (fun k w hw => hys k w (by simp [hw]))
           wf_of [wk, ww, wr]
       have wm := hm xs hsz.2
@@ -845,16 +844,16 @@ theorem params_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id →
 /-- The typing of the entries of maps from integers to values of a type of `PureTy` is
 well-founded. -/
 theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat} {B : List Id} {t : Ty}
-    {tenv tenv' : List TypeBinding} (vars : List Binding) (ht : PureTy D ok R B t)
-    (hC : Cond D ok R n B tenv tenv') (xs : List MapEntry) :
-    O.WF (.map_has_type Q (.Env tenv vars) xs .IntegerType t) := by
+    (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat} {B : List Id} {kt t : Ty}
+    {tenv tenv' : List TypeBinding} (vars : List Binding) (hk : PureTy D ok R B kt)
+    (ht : PureTy D ok R B t) (hC : Cond D ok R n B tenv tenv') (xs : List MapEntry) :
+    O.WF (.map_has_type Q (.Env tenv vars) xs kt t) := by
   induction xs with
   | nil => wf_leaf
   | cons e ys ihy =>
     cases e with
     | MapEntry k w =>
-    have wk : O.WF (.has_type Q (.Env tenv vars) k .IntegerType) := by wf_leaf
+    have wk := pure_wf hO hQ hW hR vars hk hC k
     have ww := pure_wf hO hQ hW hR vars ht hC w
     wf_of [wk, ww, ihy]
 
@@ -902,12 +901,31 @@ theorem all_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Exp
     · exact flat_scalar hO hQ hW hR vars hC hf ht y h.1
     · exact all_scalar hO hQ hW hR vars ht hf hC xs h.2 y hy
 
-macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
+/-- The keys of a map from values of a type of `FlatTy` are of `ScalarV`. -/
+theorem map_keys_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
+    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat}
+    {B : List Id} {kt t : Ty} {tenv tenv' : List TypeBinding} (vars : List Binding)
+    (hk : PureTy D ok R B kt) (hkf : FlatTy kt) (ht : PureTy D ok R B t)
+    (hC : Cond D ok R n B tenv tenv') :
+    ∀ (xs : List MapEntry), O.map_has_type Q (.Env tenv vars) xs kt t = true →
+      ∀ x ∈ map_keys xs, ScalarV x
+  | [], _ => by simp [map_keys]
+  | .MapEntry k w :: xs, h => by
+    rw [hO.map_has_type _ _ _ _ _ (map_pure_wf hO hQ hW hR vars hk ht hC _)] at h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hkk, _⟩, hr⟩ := h
+    intro y hy
+    simp only [map_keys, List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · exact flat_scalar hO hQ hW hR vars hC hkf hk y hkk
+    · exact map_keys_scalar hO hQ hW hR vars hk hkf ht hC xs hr y hy
+
+macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
 
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
 /-- Discharges the well-foundedness of a question of the typing of `PureTy` types. -/
-macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _ | exact all_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _)
+macro "pwf" : tactic => `(tactic| first | wf_leaf | assumption | exact pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _ | exact params_pure_wf ‹_› ‹_› ‹_› ‹_› (by pcond) _ _ _ ‹_› | exact map_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pty) (by pcond) _ | exact holds_pure_wf ‹_› ‹_› ‹_› _ _ | exact ‹PredWF _ _ _› _ _ ‹_› _ ‹_› _ _ | exact all_pure_wf ‹_› ‹_› ‹_› ‹_› _ (by pty) (by pcond) _)
 
 /-- Values of types of `PureTy` are typed alike in two programs that define the sorts alike,
 where the type parameters are bound alike, whatever the values of the variables. -/
@@ -990,20 +1008,20 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
       · rintro ⟨fs, h1, h2, h3⟩
         exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3⟩
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
-  | @map t ht hf ih =>
+  | @map kt0 t hk hkf ht hf ihk ih =>
     intro hC
     cases v
     case MapV kt vt xs d =>
-      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
+      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < sz ∧ sizeOf w < sz := by
         simp only [Value.MapV.sizeOf_spec] at hv
         refine ⟨by omega, fun k w hw => ?_⟩
         have := List.sizeOf_lt_of_mem hw
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       have hd := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars vars' ht hC
-      have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
-          O.map_has_type Ps (.Env tenv vars) ys .IntegerType t =
-            O.map_has_type P (.Env tenv' vars') ys .IntegerType t := by
+      have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < sz ∧ sizeOf w < sz) →
+          O.map_has_type Ps (.Env tenv vars) ys kt0 t =
+            O.map_has_type P (.Env tenv' vars') ys kt0 t := by
         intro ys hys
         induction ys with
         | nil => (rw [hO.map_has_type, hO.map_has_type] <;> pwf)
@@ -1011,22 +1029,21 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
           cases e with
           | MapEntry k w =>
           (rw [hO.map_has_type, hO.map_has_type (P := P)] <;> try pwf)
-          simp (disch := pwf) only [hO.has_type (t := .IntegerType),
-            ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars vars' ht hC,
+          simp only [ihs (sizeOf k) (hys k w (by simp)).1 k (Nat.le_refl _) n vars vars' hk hC,
+            ihs (sizeOf w) (hys k w (by simp)).2 w (Nat.le_refl _) n vars vars' ht hC,
             ihy (fun k w hw => hys k w (by simp [hw]))]
       (rw [hO.has_type, hO.has_type (P := P)] <;> try pwf)
-      have e1 : O.resolve (env_types (.Env tenv vars)) .IntegerType =
-          O.resolve (env_types (.Env tenv' vars')) .IntegerType :=
-        resolve_same hO n (PureTy.int B) hC
+      have e1 : O.resolve (env_types (.Env tenv vars)) kt0 =
+          O.resolve (env_types (.Env tenv' vars')) kt0 := resolve_same hO n hk hC
       have e2 : O.resolve (env_types (.Env tenv vars)) t =
           O.resolve (env_types (.Env tenv' vars')) t := resolve_same hO n ht hC
       simp only [hd, hm xs hsz.2]
       rw [e1, e2]
-      cases hmt : O.map_has_type P (.Env tenv' vars') xs .IntegerType t
+      cases hmt : O.map_has_type P (.Env tenv' vars') xs kt0 t
       · simp
-      · have hk := map_keys_int hO (by pwf) hmt
+      · have hs := map_keys_scalar hO hP hW hRp vars' hk hkf ht hC.symm xs hmt
         have hd' : ∀ f, distinct_values O Ps f (map_keys xs) = distinct_values O P f (map_keys xs) :=
-          fun f => distinct_ints hO (Q := Ps) (Q' := P) (f := f) (f' := f) hk
+          fun f => distinct_scalars hO hs
         classical
         have he : (∃ f, decide (distinct_values O Ps f (map_keys xs) = .Ok true) = true) ↔
             (∃ f, decide (distinct_values O P f (map_keys xs) = .Ok true) = true) := by

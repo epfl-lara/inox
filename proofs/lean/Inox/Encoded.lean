@@ -1834,14 +1834,14 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
             (ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
               hps.2)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
-  | @map t ht hf ih =>
+  | @map kt0 t hk0 hkf ht hf ihk ih =>
     intro hC hty
     cases v
     case MapV kt vt xs d =>
       (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [Bool.and_eq_true] at hty
       obtain ⟨_, hdt, hmt, _⟩ := hty
-      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
+      have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < sz ∧ sizeOf w < sz := by
         simp only [Value.MapV.sizeOf_spec] at hv
         refine ⟨by omega, fun k w hw => ?_⟩
         have := List.sizeOf_lt_of_mem hw
@@ -1849,13 +1849,10 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         omega
       have hent := map_has_type_mem hO (by pwf) hmt
       simp only [pureKind]
-      exact .map kt vt xs d rfl (flat_setKind hf)
-        (fun k w hm => by
-          have hk := (hent k w hm).1
-          (rw [hO.has_type] at hk <;> try (first | ewf))
-          cases k <;> simp at hk
-          exact .int _)
-        (fun k w hm => ihs (sizeOf w) (hsz.2 k w hm) w (Nat.le_refl _) n vars ht hC
+      exact .map kt vt xs d (flat_setKind hkf) (flat_setKind hf)
+        (fun k w hm => ihs (sizeOf k) (hsz.2 k w hm).1 k (Nat.le_refl _) n vars hk0 hC
+          (hent k w hm).1)
+        (fun k w hm => ihs (sizeOf w) (hsz.2 k w hm).2 w (Nat.le_refl _) n vars ht hC
           (hent k w hm).2)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty

@@ -308,7 +308,7 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
       | some (tps, _) => args.length == tps.length
       | none => false) && pureChecks S B args
   | .RefinementType x t p => pureCheck S B t && Inox.CallPred.callCheck S.sig.calls [x] p p
-  | .MapType .IntegerType t => pureCheck S B t && flatCheck t
+  | .MapType k t => pureCheck S B k && flatCheck k && pureCheck S B t && flatCheck t
   | .TupleType ts => pureAll S B ts
   | .SetType t => pureCheck S B t && flatCheck t
   | _ => false
@@ -345,9 +345,10 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
   | .RefinementType x t p, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .refine (pureCheck_sound h.1) (Inox.CallPred.callCheck_sound h.2).2
-  | .MapType .IntegerType t, h => by
+  | .MapType k t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
+    exact .map (pureCheck_sound h.1.1.1) (flatCheck_sound h.1.1.2) (pureCheck_sound h.1.2)
+      (flatCheck_sound h.2)
   | .TupleType ts, h => by
     simp only [pureCheck] at h
     exact .tuple (pureAll_sound h)
