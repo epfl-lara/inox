@@ -859,8 +859,8 @@ primitive values. -/
 theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {C : Codes} {U : Ty} (hU : collRes U = true) {r : Value} (hr : OfTy cs ss U r) :
-    lowerT cs ss cd K U r = r ∧ NoColl r ∧ HasV D r U ∧
-      Has T Cd (resKindOfTy U) r ∧ VK K C (resKindOfTy U) r r := by
+    NoColl r ∧ HasV D (lowerT cs ss cd K U r) U ∧
+      Has T Cd (resKindOfTy U) r ∧ VK K C (resKindOfTy U) r (lowerT cs ss cd K U r) := by
   cases U with
   | SetType E =>
     simp only [collRes] at hU
@@ -870,11 +870,12 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hel := fun x hx => primEK_el (D := D) (T := T) (Cd := Cd) hp (hxs x hx)
     have hE := erase_readTy (readTy_of_primEK hU)
     have ht := primEK_ty (D := D) hp
-    refine ⟨by simp [lowerT, lowerV], fun x hx => (hel x hx).2.2.1, ?_, ?_, ?_⟩
-    · exact hasV_set_of' (he.trans hE) ht.1 (.inl ht.2) fun x hx => (hel x hx).2.2.2
+    refine ⟨fun x hx => (hel x hx).2.2.1, ?_, ?_, ?_⟩
+    · simp only [lowerT]
+      exact hasV_set_of' ((erase_erase _).trans (he.trans hE)) ht.1 (.inl ht.2) fun x hx => (hel x hx).2.2.2
     · simp only [resKindOfTy, hp]
       exact .set fun x hx => (hel x hx).1
-    · simp only [resKindOfTy, hp, VK]
+    · simp only [resKindOfTy, hp, lowerT, VK]
       exact pw_refl fun x hx => ⟨(hel x hx).2.1, rfl⟩
   | MapType A B =>
     simp only [collRes, Bool.and_eq_true] at hU
@@ -889,15 +890,17 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     have hB := erase_readTy (readTy_of_primEK hU.2)
     have htA := primEK_ty (D := D) hp
     have htB := primEK_ty (D := D) hq
-    refine ⟨by simp [lowerT, lowerV], ⟨fun a b hm => ⟨(hkl a b hm).2.2.1, (hwl a b hm).2.2.1⟩,
+    refine ⟨⟨fun a b hm => ⟨(hkl a b hm).2.2.1, (hwl a b hm).2.2.1⟩,
       hdl.2.2.1⟩, ?_, ?_, ?_⟩
-    · refine hasV_map_of' (hek.trans hA) (hew.trans hB) htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
+    · simp only [lowerT]
+      refine hasV_map_of' ((erase_erase _).trans (hek.trans hA))
+        ((erase_erase _).trans (hew.trans hB)) htA.1 htB.1 (keyInf_keyRes hU.1) htA.2
         htB.2 hdl.2.2.2 fun e he => ?_
       cases e with
       | MapEntry a b => exact ⟨(hkl a b he).2.2.2, (hwl a b he).2.2.2⟩
     · simp only [resKindOfTy, hp, hq]
       exact .map (fun a b hm => (hkl a b hm).1) (fun a b hm => (hwl a b hm).1) hdl.1
-    · simp only [resKindOfTy, hp, hq, VK, DCodes.all, Bool.cond_true]
+    · simp only [resKindOfTy, hp, hq, lowerT, VK, DCodes.all, Bool.cond_true]
       exact ⟨pwE_refl fun a b hm => ⟨⟨(hkl a b hm).2.1, rfl⟩, ⟨(hwl a b hm).2.1, rfl⟩⟩,
         ⟨hdl.2.1, rfl⟩⟩
   | _ => simp [collRes] at hU
@@ -983,9 +986,8 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
     · exact (convRes_lower (.inl hc) hr).1
     · exact (convRes_lower (M := M) (.inr hc) hr).1
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-      obtain ⟨hl, -, hv, -⟩ := collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
-        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr
-      rw [hl]; exact hv
+      exact (collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
+        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr).2.1
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
       rcases hU with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;>
         simp_all [lowerT, lowerV, HasV]
@@ -1021,9 +1023,7 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     rotate_left 3
     · exact convRes_vk (.inl hc) hr
     · exact convRes_vk (D := D) (M := M) (.inr hc) hr
-    · obtain ⟨hl, -, -, hh, hv⟩ := collRes_res (D := D) (K := K) (T := T) (Cd := Cd) (C := C)
-        hcl hr
-      rw [hl]; exact ⟨hh, hv⟩
+    · exact (collRes_res (D := D) (K := K) (T := T) (Cd := Cd) (C := C) hcl hr).2.2
     · have hp : IsPrim r = true := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [IsPrim]
       have hl : lowerT cs ss cd K U r = r := by
@@ -1125,7 +1125,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     · exact (convRes_lower (D := D) (cd := fun _ _ => 0) (K := K) (.inl hc) hr).2
     · exact (convRes_lower (D := D) (M := M) (cd := fun _ _ => 0) (K := K) (.inr hc) hr).2
     · exact (collRes_res (D := D) (cd := fun _ _ => 0) (K := K) (T := fun _ => none)
-        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr).2.1
+        (Cd := fun _ _ => True) (C := fun _ => none) hcl hr).1
     · rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
     · exact noColl_tupTy hM hr hf

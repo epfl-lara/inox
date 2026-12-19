@@ -315,8 +315,9 @@ theorem vcode_inj {v u : Value} (h : vcode v = vcode u) : v = u :=
 mutual
 /-- The value of the query of a value of the input: its constructors are those that `K` matches
 them with, without type arguments, its bit-vectors are unsigned, as Logos reads them, its
-function values are their codes, and its tuples are the tuples of the values of the query of
-their components. -/
+function values are their codes, its tuples are the tuples of the values of the query of
+their components, and the element types its sets and maps store are erased, so that values that
+differ only in refinements of those types are lowered alike. -/
 noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value → Value
   | .BVV _ w x => .BVV false w x
   | .CharV c => .BVV false 16 c
@@ -326,6 +327,8 @@ noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value →
   | .ADTV c _ vs => .ADTV ((K c).getD c) [] (lowerVs cd K vs)
   | .ClosureV ps b e => .IntV (cd (.ClosureV ps b e))
   | .TupleV vs => .TupleV (lowerVs cd K vs)
+  | .SetV t xs => .SetV (erase t) xs
+  | .MapV a b es d => .MapV (erase a) (erase b) es d
   | v => v
 /-- `lowerV` of each value. -/
 noncomputable def lowerVs (cd : Value → Int) (K : Id → Option Id) : List Value → List Value
