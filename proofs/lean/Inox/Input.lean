@@ -301,7 +301,11 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
       | none => false) && pureChecks S B args
   | .RefinementType x t p => pureCheck S B t && Inox.CallPred.callCheck S.sig.calls [x] p p
   | .MapType .IntegerType t => pureCheck S B t && flatCheck t
+  | .TupleType ts => pureAll S B ts
   | _ => false
+def pureAll (S : CSig) (B : List Id) : List Ty → Bool
+  | [] => true
+  | t :: ts => pureCheck S B t && pureAll S B ts
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && kindEq (pureKind S.elemKind t) S.elemKind && pureChecks S B ts
@@ -335,7 +339,26 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
   | .MapType .IntegerType t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
+  | .TupleType ts, h => by
+    simp only [pureCheck] at h
+    exact .tuple (pureAll_sound h)
 termination_by t _ => sizeOf t
+decreasing_by
+  all_goals simp_wf
+  all_goals omega
+theorem pureAll_sound {S : CSig} {B : List Id} :
+    ∀ {ts : List Ty}, pureAll S B ts = true →
+      ∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
+  | [], _ => by simp
+  | t :: ts, h => by
+    simp only [pureAll, Bool.and_eq_true] at h
+    have p1 := pureCheck_sound h.1
+    have p2 := pureAll_sound h.2
+    intro t' ht'
+    rcases List.mem_cons.1 ht' with rfl | ht'
+    · exact p1
+    · exact p2 t' ht'
+termination_by ts _ => sizeOf ts
 decreasing_by
   all_goals simp_wf
   all_goals omega
@@ -480,6 +503,7 @@ def paramTyEq (S : CSig) : Ty → Ty → Bool
       (exprEq p p' || Inox.CallPred.callCheck S.sig.calls [y] p p')
   | .ADTType s as, .ADTType s' bs => s == s' && paramTysEq S as bs
   | .MapType k v, .MapType k' v' => paramTyEq S k k' && paramTyEq S v v'
+  | .TupleType as, .TupleType bs => paramTysEq S as bs
   | t, t' => tyEq t t'
 def paramTysEq (S : CSig) : List Ty → List Ty → Bool
   | [], [] => true
@@ -506,16 +530,20 @@ theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t'
     intro h
     simp only [paramTyEq, Bool.and_eq_true] at h
     rw [ihk h.1, ihv h.2]
-  | case4 =>
+  | case4 as bs ih =>
+    intro h
+    simp only [paramTyEq] at h
+    rw [ih h]
+  | case5 =>
     intro h
     unfold paramTyEq at h
     split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim) | (simp at h; done)
-  | case5 => rfl
-  | case6 t ts t' ts' ih ihs =>
+  | case6 => rfl
+  | case7 t ts t' ts' ih ihs =>
     rename_i h
     simp only [paramTysEq, Bool.and_eq_true] at h
     rw [ih h.1, ihs h.2]
-  | case7 =>
+  | case8 =>
     rename_i h
     unfold paramTysEq at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)

@@ -155,6 +155,8 @@ encoded program.
   strings, bit-vectors, floating-point numbers and rounding modes), as
   parameters and as fields of sorts (`PrimTy`), whose values are typed alike
   in any program.
+- Quantifiers over tuples of these types, as parameters, in the arguments of
+  sorts and as fields of sorts.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose

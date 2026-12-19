@@ -302,6 +302,8 @@ inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Lis
   | int (B : List Id) : PureTy D ok R B .IntegerType
   | bool (B : List Id) : PureTy D ok R B .BooleanType
   | prim (B : List Id) {t : Ty} (h : PrimTy t) : PureTy D ok R B t
+  | tuple {B : List Id} {ts : List Ty} (ht : ∀ t ∈ ts, PureTy D ok R B t) :
+      PureTy D ok R B (.TupleType ts)
   | tparam {B : List Id} {a : Id} (h : a ∈ B) : PureTy D ok R B (.TypeParameter a)
   | adt {B : List Id} {s : Id} {args : List Ty} {tps : List Id}
       {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors))
@@ -394,6 +396,19 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
     intro hC
     rw [hO.resolve, hO.resolve]
     simp only [ih hC]
+  | @tuple ts ht iht =>
+    intro hC
+    rw [hO.resolve, hO.resolve]
+    simp only [Ty.TupleType.injEq]
+    have : ∀ us : List Ty, (∀ t ∈ us, O.resolve tenv t = O.resolve tenv' t) →
+        O.resolve_all tenv us = O.resolve_all tenv' us := by
+      intro us h
+      induction us with
+      | nil => rw [hO.resolve_all, hO.resolve_all]
+      | cons t us ih =>
+        rw [hO.resolve_all, hO.resolve_all (ts := t :: us)]
+        simp only [h t (by simp), ih (fun t' ht' => h t' (by simp [ht']))]
+    exact this ts (fun t ht' => iht t ht' hC)
   | map _ _ ih =>
     intro hC
     have hi : ∀ e, O.resolve e .IntegerType = .IntegerType := fun e => by rw [hO.resolve]
@@ -664,6 +679,33 @@ theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr
       obtain ⟨β, hβ⟩ := hfields fields [] (fun p hp => hW s tps ctors hs c fields (hcs' c c1 fields hc) p hp)
       exact ⟨β, hβ, fun _ f hf => by cases hf⟩
     all_goals wf_leaf
+  | @tuple ts ht iht =>
+    intro hC
+    cases v
+    case TupleV vs =>
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      have hall : ∀ (us : List Ty) (ws : List Value), (∀ t ∈ us, t ∈ ts) →
+          (∀ w ∈ ws, sizeOf w < sz) → O.WF (.have_types Q (.Env tenv vars) ws us) := by
+        intro us ws hus hws
+        induction ws generalizing us with
+        | nil => cases us <;> wf_leaf
+        | cons w ws ih =>
+          cases us with
+          | nil => wf_leaf
+          | cons u us =>
+            exact Oracle.WF.have_types_cons
+              (ihs (sizeOf w) (hws w (by simp)) w (Nat.le_refl _) n vars
+                (ht u (hus u (by simp))) hC)
+              (ih us (fun t h => hus t (by simp [h])) (fun w h => hws w (by simp [h])))
+      have w := hall ts vs (fun _ h => h) hsz
+      exact Oracle.WF.intro fun qa hqa => by
+        simp only [Oracle.rhsWith]
+        exact w.agree hqa Oracle.consistent_detAnswer
+    all_goals wf_leaf
   | @refine x t p ht hp ih =>
     intro hC
     obtain ⟨β, d⟩ := ih vars hC
@@ -741,7 +783,24 @@ theorem map_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Ex
     have ww := pure_wf hO hQ hW hR vars ht hC w
     wf_of [wk, ww, ihy]
 
-macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_›)
+/-- The typing of values of a list of types of `PureTy` is well-founded. -/
+theorem have_types_pure_wf (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop}
+    {Q : Program} (hQ : SortsIn D Q) (hW : SortsWF D ok R) (hR : PredWF O R Q) {n : Nat}
+    {B : List Id} {tenv tenv' : List TypeBinding} (vars : List Binding)
+    (hC : Cond D ok R n B tenv tenv') :
+    ∀ (us : List Ty) (ws : List Value), (∀ t ∈ us, PureTy D ok R B t) →
+      O.WF (.have_types Q (.Env tenv vars) ws us) := by
+  intro us ws hus
+  induction ws generalizing us with
+  | nil => cases us <;> wf_leaf
+  | cons w ws ih =>
+    cases us with
+    | nil => wf_leaf
+    | cons u us =>
+      exact Oracle.WF.have_types_cons (pure_wf hO hQ hW hR vars (hus u (by simp)) hC w)
+        (ih us (fun t h => hus t (by simp [h])))
+
+macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› | exact PureTy.tuple ‹_›)
 
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
@@ -871,6 +930,39 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
             (∃ f, decide (distinct_values O P f (map_keys xs) = .Ok true) = true) := by
           simp only [hd']
         simp only [Bool.true_and, decide_eq_decide.mpr he]
+    all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
+  | @tuple ts ht iht =>
+    intro hC
+    cases v
+    case TupleV vs =>
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      have hall : ∀ (us : List Ty) (ws : List Value), (∀ t ∈ us, t ∈ ts) →
+          (∀ w ∈ ws, sizeOf w < sz) →
+            O.have_types Ps (.Env tenv vars) ws us = O.have_types P (.Env tenv' vars') ws us := by
+        intro us ws hus hws
+        clear iht
+        induction ws generalizing us with
+        | nil =>
+          cases us <;> (rw [hO.have_types, hO.have_types] <;> wf_leaf)
+        | cons w ws ih =>
+          cases us with
+          | nil => (rw [hO.have_types, hO.have_types] <;> wf_leaf)
+          | cons u us =>
+            have hu : PureTy D ok R B u := ht u (hus u (by simp))
+            rw [hO.have_types _ _ _ _ (have_types_pure_wf hO hS hW hRs vars hC _ _
+                (fun t h => ht t (hus t h))),
+              hO.have_types _ _ _ _ (have_types_pure_wf hO hP hW hRp vars' hC.symm _ _
+                (fun t h => ht t (hus t h)))]
+            simp only []
+            rw [ihs (sizeOf w) (hws w (by simp)) w (Nat.le_refl _) n vars vars' hu hC,
+              ih us (fun t h => hus t (by simp [h])) (fun w h => hws w (by simp [h]))]
+      (rw [hO.has_type, hO.has_type] <;> pwf)
+      simp only []
+      exact hall ts vs (fun _ h => h) hsz
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @refine x t p ht hp ih =>
     intro hC

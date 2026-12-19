@@ -214,6 +214,7 @@ def fieldKind : List (Id × Kind) → Id → Option Kind
   | [], _ => none
   | (f, k) :: fs, sel => if f = sel then some k else fieldKind fs sel
 
+mutual
 /-- The kind of the values of a type of `PureTy`, with `κ` that of the type parameters of
 sorts. -/
 def pureKind (κ : Kind) : Ty → Kind
@@ -224,7 +225,12 @@ def pureKind (κ : Kind) : Ty → Kind
   | .MapType k v => .map (pureKind κ k) (pureKind κ v)
   | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
   | .RoundingModeType => .prim
+  | .TupleType ts => .tuple (pureKinds κ ts)
   | _ => κ
+def pureKinds (κ : Kind) : List Ty → List Kind
+  | [] => []
+  | t :: ts => pureKind κ t :: pureKinds κ ts
+end
 
 /-- The arguments of sorts are of the kind of their type parameters. -/
 def Sig.ok (S : Sig) (t : Ty) : Prop := pureKind S.elemKind t = S.elemKind
@@ -1856,6 +1862,41 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     (rw [hO.has_type] at hty <;> try (first | pwf))
     simp only [Bool.and_eq_true] at hty
     exact ih vars hC hty.1
+  | @tuple ts ht iht =>
+    intro hC hty
+    cases v
+    case TupleV vs =>
+      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      simp only [] at hty
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv
+        omega
+      simp only [pureKind]
+      clear iht
+      have hp : ∀ t ∈ ts, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B t := ht
+      clear ht hv ihn
+      revert hty hsz hp
+      induction vs generalizing ts with
+      | nil =>
+        intro hty _ _
+        cases ts with
+        | nil => exact .tupleNil
+        | cons _ _ =>
+          (rw [hO.have_types] at hty <;> try (first | ewf | pwf)); simp at hty
+      | cons w ws ih =>
+        intro hty hsz hp
+        cases ts with
+        | nil => (rw [hO.have_types] at hty <;> try (first | ewf | pwf)); simp at hty
+        | cons u us =>
+          rw [hO.have_types _ _ _ _ (have_types_pure_wf hO hQ hW hR vars hC _ _ hp)] at hty
+          simp only [Bool.and_eq_true] at hty
+          simp only [pureKinds]
+          exact .tupleCons
+            (ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) n vars (hp u (by simp)) hC hty.1)
+            (ih hty.2 (fun w h => hsz w (by simp [h])) (fun t h => hp t (by simp [h])))
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
 
 /-- The typing of the parameters of a quantifier is well-founded. -/
 theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
