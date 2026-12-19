@@ -299,6 +299,142 @@ theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
 /-- Some parameter is a function. -/
 def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
 
+mutual
+/-- What the encoder makes of a type: a bag is a value of the datatype of the encoder. The
+predicates of refinements are kept. -/
+def encTy (N : Names) : Ty → Ty
+  | .BagType t => .ADTType N.bag [encTy N t]
+  | .TupleType ts => .TupleType (encTys N ts)
+  | .SetType t => .SetType (encTy N t)
+  | .MapType k v => .MapType (encTy N k) (encTy N v)
+  | .FunctionType ts t => .FunctionType (encTys N ts) (encTy N t)
+  | .ADTType s ts => .ADTType s (encTys N ts)
+  | .RefinementType y t p => .RefinementType y (encTy N t) p
+  | .PiType ps t => .PiType (encParams N ps) (encTy N t)
+  | .SigmaType ps t => .SigmaType (encParams N ps) (encTy N t)
+  | t => t
+def encTys (N : Names) : List Ty → List Ty
+  | [] => []
+  | t :: ts => encTy N t :: encTys N ts
+def encParams (N : Names) : List Param → List Param
+  | [] => []
+  | .Param x t :: ps => .Param x (encTy N t) :: encParams N ps
+end
+
+mutual
+/-- The type doesn't use the datatype of the encoder, so that `encTy` can be undone. -/
+def noBag (N : Names) : Ty → Bool
+  | .BagType t => noBag N t
+  | .TupleType ts => noBags N ts
+  | .SetType t => noBag N t
+  | .MapType k v => noBag N k && noBag N v
+  | .FunctionType ts t => noBags N ts && noBag N t
+  | .ADTType s ts => s != N.bag && noBags N ts
+  | .RefinementType _ t _ => noBag N t
+  | .PiType ps t => noBagPs N ps && noBag N t
+  | .SigmaType ps t => noBagPs N ps && noBag N t
+  | _ => true
+def noBags (N : Names) : List Ty → Bool
+  | [] => true
+  | t :: ts => noBag N t && noBags N ts
+def noBagPs (N : Names) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => noBag N t && noBagPs N ps
+end
+
+mutual
+/-- Undoes `encTy` on the types that don't use the datatype of the encoder. -/
+def decTy (N : Names) : Ty → Ty
+  | .ADTType s [t] => if s = N.bag then .BagType (decTy N t) else .ADTType s [decTy N t]
+  | .ADTType s ts => .ADTType s (decTys N ts)
+  | .TupleType ts => .TupleType (decTys N ts)
+  | .SetType t => .SetType (decTy N t)
+  | .MapType k v => .MapType (decTy N k) (decTy N v)
+  | .FunctionType ts t => .FunctionType (decTys N ts) (decTy N t)
+  | .RefinementType y t p => .RefinementType y (decTy N t) p
+  | .PiType ps t => .PiType (decParams N ps) (decTy N t)
+  | .SigmaType ps t => .SigmaType (decParams N ps) (decTy N t)
+  | t => t
+def decTys (N : Names) : List Ty → List Ty
+  | [] => []
+  | t :: ts => decTy N t :: decTys N ts
+def decParams (N : Names) : List Param → List Param
+  | [] => []
+  | .Param x t :: ps => .Param x (decTy N t) :: decParams N ps
+end
+
+mutual
+theorem dec_enc (N : Names) : ∀ t, noBag N t = true → decTy N (encTy N t) = t
+  | .BagType t, h => by
+    simp only [noBag] at h; simp only [encTy, decTy, ite_true, dec_enc N t h]
+  | .TupleType ts, h => by
+    simp only [noBag] at h; simp only [encTy, decTy, decs_encs N ts h]
+  | .SetType t, h => by
+    simp only [noBag] at h; simp only [encTy, decTy, dec_enc N t h]
+  | .MapType k v, h => by
+    simp only [noBag, Bool.and_eq_true] at h; simp only [encTy, decTy, dec_enc N k h.1, dec_enc N v h.2]
+  | .FunctionType ts t, h => by
+    simp only [noBag, Bool.and_eq_true] at h
+    simp only [encTy, decTy, decs_encs N ts h.1, dec_enc N t h.2]
+  | .ADTType s [t], h => by
+    simp only [noBag, noBags, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+    simp only [encTy, encTys, decTy, h.1, ite_false, dec_enc N t h.2.1]
+  | .ADTType s ts, h => by
+    simp only [noBag, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+    have := decs_encs N ts h.2
+    cases ts with
+    | nil => simp [encTy, encTys, decTy, decTys]
+    | cons t rest =>
+      cases rest with
+      | nil =>
+        simp only [noBags, Bool.and_eq_true] at h
+        simp only [encTy, encTys, decTy, h.1, ite_false, dec_enc N t h.2.1]
+      | cons t2 rest => simp only [encTy, encTys, decTy] at this ⊢; rw [this]
+  | .RefinementType y t p, h => by
+    simp only [noBag] at h; simp only [encTy, decTy, dec_enc N t h]
+  | .PiType ps t, h => by
+    simp only [noBag, Bool.and_eq_true] at h
+    simp only [encTy, decTy, decPs_encPs N ps h.1, dec_enc N t h.2]
+  | .SigmaType ps t, h => by
+    simp only [noBag, Bool.and_eq_true] at h
+    simp only [encTy, decTy, decPs_encPs N ps h.1, dec_enc N t h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => by simp [encTy, decTy]
+theorem decs_encs (N : Names) : ∀ ts, noBags N ts = true → decTys N (encTys N ts) = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [noBags, Bool.and_eq_true] at h
+    simp only [encTys, decTys, dec_enc N t h.1, decs_encs N ts h.2]
+theorem decPs_encPs (N : Names) : ∀ ps, noBagPs N ps = true → decParams N (encParams N ps) = ps
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [noBagPs, Bool.and_eq_true] at h
+    simp only [encParams, decParams, dec_enc N t h.1, decPs_encPs N ps h.2]
+end
+
+theorem encTys_inj {N : Names} {ts ts' : List Ty} (h : noBags N ts = true) (h' : noBags N ts' = true)
+    (e : encTys N ts = encTys N ts') : ts = ts' := by
+  rw [← decs_encs N ts h, e, decs_encs N ts' h']
+
+theorem encParams_inj {N : Names} {ps ps' : List Param} (h : noBagPs N ps = true)
+    (h' : noBagPs N ps' = true) (e : encParams N ps = encParams N ps') : ps = ps' := by
+  rw [← decPs_encPs N ps h, e, decPs_encPs N ps' h']
+
+theorem param_ids_encParams (N : Names) : ∀ ps, param_ids (encParams N ps) = param_ids ps
+  | [] => rfl
+  | .Param x t :: ps => by simp [encParams, param_ids, param_ids_encParams N ps]
+
+/-- Parameters with the same names and types are the same. -/
+theorem params_eq_of : ∀ {ps qs : List Param}, param_ids ps = param_ids qs →
+    param_types ps = param_types qs → ps = qs
+  | [], [], _, _ => rfl
+  | [], .Param _ _ :: _, h, _ => by simp [param_ids] at h
+  | .Param _ _ :: _, [], h, _ => by simp [param_ids] at h
+  | .Param x t :: ps, .Param y u :: qs, h1, h2 => by
+    simp only [param_ids, param_types, List.cons.injEq] at h1 h2
+    rw [h1.1, h2.1, params_eq_of h1.2 h2.2]
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the type
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -439,7 +575,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | adtApp {Γ : Id → Option Kind} {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind}
       (tps tps' : List Ty) {es es' : List Expr} (hc : S.pctors c = some (s, fs))
       (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd))
-        u) :
+        u) (htps : tps' = encTys N tps) (hnb : noBags N tps = true) :
       Encodes N S Te Γ (.ADT c tps es) (.ADT c tps' es') (.app s ks) u
   | selApp {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {s : Id} {ks : List Kind} (sel : Id)
       {k : Kind} (he : Encodes N S Te Γ e e' (.app s ks) u)
@@ -457,7 +593,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | callMono {Γ : Id → Option Kind} {u : Bool} {f : Id} {Tf : Ty} {ks : List Kind} {k : Kind}
       (tps : List Ty) {es es' : List Expr} (hf : S.funs f = some ([], Tf, ks, k))
       (hu : u = true → S.flat f = true)
-      (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
+      (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple ks) u) (htps : tps = []) :
       Encodes N S Te Γ (.FunctionInvocation f tps es) (.FunctionInvocation f [] es') k u
   | callAt {Γ : Id → Option Kind} {f : Id} {tps : List Ty} {Tf : Ty} {ks : List Kind}
       {k : Kind} {es es' : List Expr} (hf : S.funsAt f tps = some (Tf, ks, k))
@@ -475,7 +611,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       (hfree : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps body) = true)
       (hfree' : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps' body') = true)
       (hp : param_ids ps = param_ids ps')
-      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k true) :
+      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k true)
+      (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true) :
       Encodes N S Te Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
   | app {Γ : Id → Option Kind} {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind}
       {k : Kind} (hf : Encodes N S Te Γ f f' (.fn ks k) u)
@@ -3339,7 +3476,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [fevalA, e1 f hf]⟩
     · cases hv
     · cases hv
-  | adtApp tps tps' hc _ iha =>
+  | adtApp tps tps' hc _ _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
@@ -3420,7 +3557,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @callMono Γ u f Tf ks k tps es es' hf hu0 _ iha =>
+  | @callMono Γ u f Tf ks k tps es es' hf hu0 _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
@@ -3564,7 +3701,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       · cases hsv
     · cases hv'
     · cases hv'
-  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ _ =>
+  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ _ _ _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     cases env with

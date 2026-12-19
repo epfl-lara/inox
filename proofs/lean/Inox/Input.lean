@@ -1027,8 +1027,8 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
       | none => false)
-  | Γ, .ADT c _ es, .ADT c' _ es', .app s ks, u =>
-    c == c' && (match S.pctors.lookup c with
+  | Γ, .ADT c tps es, .ADT c' tps' es', .app s ks, u =>
+    c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.pctors.lookup c with
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es')
           (.tuple ((substFields ks fs).map Prod.snd)) u
@@ -1048,7 +1048,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some ([A], .TypeParameter B, ks, k2), [t0], [t] =>
         A == B && sameTy t0 Te && sameTy t Te && kindEq k2 k &&
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
-      | some ([], _, ks, k2), _, [] =>
+      | some ([], _, ks, k2), [], [] =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _, _, _ => false)) ||
     (!u && f == f' && tysEq tps tps' && (match S.inst f tps with
@@ -1056,7 +1056,8 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
   | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
-    decide (param_ids ps = param_ids ps') &&
+    decide (param_ids ps' = param_ids (encParams N ps)) &&
+      tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
       encodesCheck N S Te g
         ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
         true
@@ -1382,12 +1383,12 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, h⟩ := h
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨rfl, ha⟩ := h
-      exact .adtApp _ _ hl (ih fs ha)
+      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb
     · cases h
   · next ih ih2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1436,12 +1437,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
       simp only [Bool.and_eq_true] at h
       cases kindEq_eq h.1
       exact .callMono _ hl (fun h1 => by subst h1; simpa [CSig.sig] using hu)
-        (by simp only [hl] at ih; exact ih h.2)
+        (by simp only [hl] at ih; exact ih h.2) rfl
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    have hps := params_eq_of h.1.1.1 (tysEq_eq h.1.1.2)
     exact .lambda _ (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
-      (fun p hp => (lamKeep_free hp).2) h.1 (ih h.2)
+      (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.2
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1.1

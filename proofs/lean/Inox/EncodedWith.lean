@@ -930,7 +930,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [eval_with, e1 f hf]⟩
     · cases hv
     · cases hv
-  | adtApp tps tps' hc _ iha =>
+  | adtApp tps tps' hc _ _ _ iha =>
     intro hu
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
@@ -1011,7 +1011,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @callMono Γ u f Tf ks k tps es es' hf hu0 _ iha =>
+  | @callMono Γ u f Tf ks k tps es es' hf hu0 _ _ iha =>
     intro hu
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
@@ -1042,7 +1042,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
     · cases hv
   | callAt => intro hu; cases hu
   | mapMerge => intro hu; cases hu
-  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ _ =>
+  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ _ _ _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     cases env with
     | Env tys vars =>
@@ -2084,7 +2084,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       exact ⟨_, by simp only [eval_with, hts, construct_ctorW (hB.ctorS _ _ _ hc)]; rfl⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha iha =>
+  | adtApp tps tps' hc ha _ _ iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
@@ -2162,7 +2162,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       exact ev
     · cases hv'
     · cases hv'
-  | @callMono Γ u f Tf ks k tps es es' hf hu0 ha iha =>
+  | @callMono Γ u f Tf ks k tps es es' hf hu0 ha _ iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     obtain ⟨params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ _ hf
     simp only [eval_with] at hv'

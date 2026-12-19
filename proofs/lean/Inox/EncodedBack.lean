@@ -834,7 +834,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ⟨_, by simp only [fevalA, hts, construct_ctor (hB.ctorS _ _ _ hc)]; rfl⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha iha =>
+  | adtApp tps tps' hc ha _ _ iha =>
     intro hu
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -924,7 +924,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ev
     · cases hv'
     · cases hv'
-  | @callMono Γ u f Tf ks k tps es es' hf hu0 ha iha =>
+  | @callMono Γ u f Tf ks k tps es es' hf hu0 ha _ iha =>
     intro hu
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
