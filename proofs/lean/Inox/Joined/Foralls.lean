@@ -3431,6 +3431,18 @@ partial def subTys (T : Ty) : List Ty :=
   | .MapType A B => subTys A ++ subTys B
   | _ => []
 
+/-- The unfolded typings of sets in the expression `e` of the query, within `n` levels of
+assumptions and conjunctions: `(ite (= q ∅) true (assume (= q (∪ {e} rest)) b))`, as the variable `q`
+of the set, its element `e` and its rest `rest`. -/
+def sdOf : Nat → Expr → List (Id × Id × Id)
+  | 0, _ => []
+  | _ + 1, .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
+      (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
+        (.Variable rest))) _) => if q' == q then [(q, e, rest)] else []
+  | n + 1, .Assume a b => sdOf n a ++ sdOf n b
+  | n + 1, .And es => es.flatMap (sdOf n)
+  | _ + 1, _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3590,7 +3602,14 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
       | some c => .wrap c
       | none => (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
     pure (g, k, T)
-  { L with tys := tys.filter (tysCheck R r L) }
+  let L := { L with tys := tys.filter (tysCheck R r L) }
+  -- the element and the rest of the unfolded typings of the sets of the input in the query
+  let sd := ((queryOf r.tuples (appIds r) r.query).flatMap (sdOf 8)).filterMap fun (q, e, rest) =>
+    (R.vars.find? fun (x, _) => match L.ctx R x with
+      | some (.Variable q', _) => q' == q
+      | _ => false).map fun (x, _) => (x, e, rest)
+  { L with sd := sd.foldl (fun acc t =>
+      if acc.any (fun u => u.2.1 == t.2.1 || u.2.2 == t.2.2) then acc else acc ++ [t]) [] }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -4199,6 +4218,83 @@ def fieldTypingOk (R : InputRead) (L : Link) (x : Id) (σ : List (Id × Ty)) (fs
         | _ => false)
       | none => false
 
+/-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
+the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
+`y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
+def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
+  R.query.filterMap fun q => match q with
+    | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
+      if decide (y' = y) && decide (x ≠ y) && pShape e && (pVars e).all (· == y) &&
+          (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
+      else none
+    | _ => none
+
+/-- The predicate `p` of `pShape` with its variable `y` renamed to `z`. -/
+def pRen (y z : Id) : Expr → Expr
+  | .Variable x => .Variable (if x == y then z else x)
+  | .LessThan a b => .LessThan (pRen y z a) (pRen y z b)
+  | .GreaterThan a b => .GreaterThan (pRen y z a) (pRen y z b)
+  | .LessEquals a b => .LessEquals (pRen y z a) (pRen y z b)
+  | .GreaterEquals a b => .GreaterEquals (pRen y z a) (pRen y z b)
+  | .Not a => .Not (pRen y z a)
+  | e => e
+
+/-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
+its variable bound to the expression `e'` of the query, of the kind `k`, lowered
+(`lowersCheck`), and the predicates of all its refinements are of the functions that the
+evaluators agree on (`heldE`). -/
+def refTypingAt (R : InputRead) (L : Link) (e' : Expr) (k : LK) (T : Ty) (c : Expr) : Bool :=
+  let rs := refsOf 100 T
+  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
+  rs.any fun r => lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
+
+/-- The type `U` is that of the integers, refined. -/
+def intRefTy : Nat → Ty → Bool
+  | 0, _ => false
+  | _ + 1, .IntegerType => true
+  | n + 1, .RefinementType _ B _ => intRefTy n B
+  | _ + 1, _ => false
+
+/-- The typing of a variable `x` of the input of a set of integers, refined, unfolded at its
+element `e` and its rest `rest` that `L.sd` names for it, and that the variables of the query
+`Γs` type: `(ite (= x' ∅) true (assume (= x' (∪ {e} rest)) b))`, where `x'` is the lowering of
+`x`, and each conjunct of `b` is the predicate of a refinement of the type of the elements at `e`
+(`refTypingAt`) or of a constraint of the input on the members of `x` (`setPredsOf`), or the call
+of the typing symbol of the type of `x` on `rest`, or of the set of the integers that such a
+constraint refines. -/
+def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
+  | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
+      (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
+        (.Variable rest))) b) =>
+    q' == q && e != rest &&
+    (Γs.lookup e matches some .IntegerType) && (Γs.lookup rest matches some (.SetType .IntegerType)) &&
+    L.pre e == none && L.pre rest == none && ((L.wkeys R).lookup e).isNone &&
+    ((L.wkeys R).lookup rest).isNone && (L.lc.lookup e).isNone && (L.lm.lookup rest).isNone &&
+    match L.sd.find? (·.2.1 == e), L.sd.find? (·.2.2 == rest) with
+    | some (x, _, rest0), some (x', _, _) => rest0 == rest && x' == x &&
+      match R.vars.lookup x with
+      | some T => match R.tyOf x T with
+        | .SetType U => intRefTy 100 U &&
+          (match L.ctx R x with
+            | some (.Variable q0, .set (.prim .int)) => q0 == q
+            | _ => false) &&
+          (conjsOf b).all fun c => refTypingAt R L (.Variable e) .int U c ||
+            (setPredsOf R).any (fun (x', y, p) => x' == x && Inox.Lowered.exprEq 1000 (pRen y e p) c) ||
+            (match c with
+              | .FunctionInvocation g [] [.Variable rest'] => rest' == rest &&
+                (match L.tys.find? (·.1 == g) with
+                  | some (_, .set (.prim .int), T') => Inox.Lowered.tyEq 100 T' (.SetType U) ||
+                    (U matches .IntegerType) && (match T' with
+                      | .SetType (.RefinementType z .IntegerType p') => (setPredsOf R).any fun (x', y, p) =>
+                        x' == x && Inox.Lowered.exprEq 1000 (pRen y z p) p'
+                      | _ => false)
+                  | _ => false)
+              | _ => false)
+        | _ => false
+      | none => false
+    | _, _ => false
+  | _ => false
+
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
 (`Link.typedVars`, `fnTypedAsm`), or the typing of a variable `x` of the input of a datatype
@@ -4206,7 +4302,7 @@ unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, o
 `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
 the typing of the fields of each constructor of the input that `c'` lowers, at the type
 arguments of the type of `x` (`fieldTypingOk`). -/
-def typedAsm (R : InputRead) (L : Link) : Expr → Bool
+def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q
   | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
     let cs := conjsOf b
@@ -4222,16 +4318,16 @@ def typedAsm (R : InputRead) (L : Link) : Expr → Bool
               cs.all (fieldTypingOk R L x (sortSub R.sorts s tps) fs)
         | _ => false
       | none => false
-  | _ => false
+  | a => setTypingAsm R L Γs a
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
 (`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
 another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
-def typedAsmsOk (R : InputRead) (L : Link) (ok : Expr → Bool) : Nat → Expr → Bool
+def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, .Assume a b => typedAsm R L a && (ok b || typedAsmsOk R L ok n b) ||
+  | n + 1, .Assume a b => typedAsm R L Γs a && (ok b || typedAsmsOk R L Γs ok n b) ||
     (match a with
-      | .And [a1, c] => typedAsm R L a1 && (ok (.Assume c b) || typedAsmsOk R L ok n (.Assume c b))
+      | .And [a1, c] => typedAsm R L Γs a1 && (ok (.Assume c b) || typedAsmsOk R L Γs ok n (.Assume c b))
       | _ => false)
   | _ + 1, _ => false
 
@@ -4262,7 +4358,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
     R.extEq && witDefOk R L W Γt Qt q' ||
-    typedAsmsOk R L (lowerOkW R L (lowM R r L)) 4 q'
+    typedAsmsOk R L Γt (lowerOkW R L (lowM R r L)) 4 q'
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is
@@ -4311,6 +4407,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
             witFnTyOk (L.wg R) T' T
         | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
+          | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))) &&
     L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with

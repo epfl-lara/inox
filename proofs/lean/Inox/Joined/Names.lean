@@ -280,6 +280,10 @@ variable with the code of the closure in the environment of the values of the va
   them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
   the query (`Inox.Joined.typingGS`) -/
   tys : List (Id × LK × Ty) := []
+  /-- the variables of the query that the unfolded typing of a set of integers of the input
+  names: the variable of the input, and those of the query for an element of it and for the rest
+  of it, which the model gives the first element of the set and the others -/
+  sd : List (Id × Id × Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -508,7 +512,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)

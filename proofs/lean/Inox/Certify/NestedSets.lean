@@ -959,7 +959,7 @@ theorem linkCheck_interps_aux (R : InputRead) (is : List Interpretation) (r : Te
     { ρ := L.ρ, φ := L.φ, κ := L.κ, σ := L.σ, μ := L.μ, ψ := L.ψ, ω := L.ω,
       τ := L.τ, τs := L.τs, υ := L.υ, θs := L.θs, rf := L.rf, ψr := L.ψr, mg := L.mg,
       cs := L.cs, fnT := L.fnT, lm := L.lm, la := L.la, gt := L.gt, fps := L.fps,
-      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, ωg := L.ωg, tys := L.tys }
+      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, ωg := L.ωg, tys := L.tys, sd := L.sd }
   have h2 := @refsOf_interps FunTyping.any R is L
   have h3 := @withRefs_interps FunTyping.any R is r L
   have h4 := @linkCheckAt_interps FunTyping.any R is r (L.withRefs R r)

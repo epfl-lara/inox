@@ -1213,6 +1213,8 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
             else match List.lookup x.1
                 (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query) with
               | some .IntegerType => match x.2 with | .IntegerType => true | _ => false
+              | some (.SetType .IntegerType) => L.sd.any (·.2.2 == x.1) &&
+                  match x.2 with | .SetType .IntegerType => true | _ => false
               | _ => match x.2 with | .BooleanType => true | _ => false) = true
   ρ : ∀ p ∈ L.ρ, match L.ctx R p.1 with
       | some (e, _) => match ctxVar e with
@@ -4933,12 +4935,27 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               have hT : T = .IntegerType := by revert hc; cases T <;> simp
               subst hT
               simp only [hΓ]
-              split <;> simp [Inox.Bridge.HasV]
+              split
+              · simp [Inox.Bridge.HasV]
+              · obtain ⟨i, hi⟩ := sdElem_getD L bs y (sk y)
+                rw [hi]; simp [Inox.Bridge.HasV]
             · next hΓ =>
+              have hT : T = .SetType .IntegerType := by
+                simp only [Bool.and_eq_true] at hc; revert hc; cases T <;> simp
+                next A => cases A <;> simp
+              subst hT
+              simp only [hΓ]
+              obtain ⟨is, -, hi⟩ := sdRest_getD L bs y
+              rw [hi]
+              refine ⟨rfl, ⟨trivial, .inl ⟨trivial, .inl trivial⟩⟩, hasVall_iff.mpr fun v hv => ?_⟩
+              obtain ⟨i, -, rfl⟩ := List.mem_map.mp hv
+              simp [Inox.Bridge.HasV]
+            · next hΓ hΓs =>
               have hT : T = .BooleanType := by revert hc; cases T <;> simp
               subst hT
               split
               · exact absurd ‹_› hΓ
+              · exact absurd ‹_› hΓs
               · rw [hlmE, List.lookup_nil]; exact trivial
               · exact trivial
           | some T' =>
@@ -5192,12 +5209,26 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
               have hT : T = .IntegerType := by revert hc; cases T <;> simp
               subst hT
               simp only [hΓ]
-              split <;> (rw [(hTQ.so hO).has_type] <;> (first | twf | rfl))
+              split
+              · rw [(hTQ.so hO).has_type] <;> (first | twf | rfl)
+              · obtain ⟨i, hi⟩ := sdElem_getD L bs y (sk y)
+                rw [hi]
+                rw [(hTQ.so hO).has_type] <;> (first | twf | rfl)
             · next hΓ =>
+              have hT : T = .SetType .IntegerType := by
+                simp only [Bool.and_eq_true] at hc; revert hc; cases T <;> simp
+                next A => cases A <;> simp
+              subst hT
+              simp only [hΓ]
+              obtain ⟨is, hn, hi⟩ := sdRest_getD L bs y
+              rw [hi]
+              exact has_type_intSet hO hTQ _ hn
+            · next hΓ hΓs =>
               have hT : T = .BooleanType := by revert hc; cases T <;> simp
               subst hT
               split
               · exact absurd ‹_› hΓ
+              · exact absurd ‹_› hΓs
               · rw [hlmE, List.lookup_nil]
                 rw [(hTQ.so hO).has_type] <;> (first | twf | rfl)
               · rw [(hTQ.so hO).has_type] <;> (first | twf | rfl)
