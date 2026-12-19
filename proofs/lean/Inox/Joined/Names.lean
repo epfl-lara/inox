@@ -1409,11 +1409,11 @@ the query: of a field of the plain sorts `S`, a type parameter that `τ` wraps, 
 def argW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
   plainField S A T || (wrapTy τ T).isSome || primArg T
 
-/-- `argW`, or a tuple of types of `argW`. -/
+/-- `argW`, a tuple of types of `argW`, or a set of `setArg`. -/
 def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
-  argW S A τ T || match T with
+  argW S A τ T || (match T with
     | .TupleType Us => Us.all (argW S A τ)
-    | _ => false
+    | _ => false) || setArg T
 
 /-- What `argW` checks. -/
 def ArgW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
@@ -1422,16 +1422,18 @@ def ArgW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Pr
 /-- What `argL` checks. -/
 def ArgL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
   plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ primArg T = true ∨
-    ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
-      plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ primArg U = true
+    (∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
+      plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ primArg U = true) ∨
+    setArg T = true
 
 theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : ArgL S A τ T) : isFnTy T = false := by
-  rcases h with h | h | h | ⟨Us, h, -⟩
+  rcases h with h | h | h | ⟨Us, h, -⟩ | h
   · exact plainField_isFnTy T h
   · cases T <;> simp_all [wrapTy, isFnTy]
   · cases T <;> simp_all [primArg, isFnTy]
   · subst h; rfl
+  · cases T <;> simp_all [setArg, isFnTy]
 
 theorem argW_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argW S A τ T = true) :
@@ -1445,7 +1447,7 @@ theorem argW_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T :
 theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argL S A τ T = true) : ArgL S A τ T := by
   simp only [argL, Bool.or_eq_true] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · rcases argW_spec h with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
@@ -1453,8 +1455,9 @@ theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T :
   · split at h
     · next Us =>
       simp only [List.all_eq_true] at h
-      exact .inr (.inr (.inr ⟨Us, rfl, fun U hU => argW_spec (h U hU)⟩))
+      exact .inr (.inr (.inr (.inl ⟨Us, rfl, fun U hU => argW_spec (h U hU)⟩)))
     · cases h
+  · exact .inr (.inr (.inr (.inr h)))
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
 of `fg` applies: a type of function values, of any parameters and result. -/

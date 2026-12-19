@@ -2700,7 +2700,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
 mutual
 private def PlainDispK : Inox.Lowered.LK → Prop
   | .int | .prim | .any | .data _ | .code _ | .bool | .wrap _ | .real | .bv _ _ | .char | .unit
-  | .sbv _ | .fp _ _ | .rm | .str => True
+  | .sbv _ | .fp _ _ | .rm | .str | .mset _ => True
   | .tuple ks => PlainDispKs ks
   | _ => False
 
@@ -2719,7 +2719,7 @@ private theorem vk_not_closure {K : Inox.Semantics.Id → Option Inox.Semantics.
     | prim hpr => simp [Inox.Encoded.IsPrim] at hpr
   | wrap _ => obtain ⟨_, _, _, h⟩ := hv; cases h
   | char | unit | sbv _ | fp _ _ | rm => simp [Inox.Lowered.VK] at hv
-  | tuple _ => cases x <;> simp [Inox.Lowered.VK] at hv
+  | tuple _ | mset _ => cases x <;> simp [Inox.Lowered.VK] at hv
   | _ => cases hk
 
 private theorem plainField_plainDispK {S : List Inox.Semantics.Id}
@@ -2766,7 +2766,7 @@ private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semant
     (hFK : Inox.Lowered.FK (paramKind L.τ L.fg (L.cg R) T) = true) :
     PlainDispK (paramKind L.τ L.fg (L.cg R) T) := by
   rcases hArg with hArg | hfg | hcg
-  · rcases hArg with h | h | hb | ⟨Us, rfl, hUs⟩
+  · rcases hArg with h | h | hb | ⟨Us, rfl, hUs⟩ | hs
     · have hp : ∀ {T'}, plainField (L.plainSorts R) (L.instTargs R) T' = true →
           paramKind L.τ L.fg (L.cg R) T' = paramKind0 L.τ T' := by
         intro T' h'
@@ -2789,6 +2789,11 @@ private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semant
         simp only [List.map_cons, PlainDispKs]
         exact ⟨argL_base_plainDispK (hUs U List.mem_cons_self),
           ih fun V hV => hUs V (List.mem_cons_of_mem _ hV)⟩
+    · cases T with
+      | SetType E =>
+        obtain ⟨p, hp⟩ := setArg_kind (τ := L.τ) (fg := L.fg) (cg := L.cg R) hs
+        rw [hp]; trivial
+      | _ => simp [setArg] at hs
   · cases T with
     | FunctionType As B =>
       simp only [fnArg, Bool.and_eq_true] at hfg

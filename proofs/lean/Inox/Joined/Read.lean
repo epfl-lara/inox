@@ -250,13 +250,26 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
-/-- The scalar types of arguments of function variables, other than the integers, whose kinds
-carry their typing: the Booleans, the reals, the bit-vectors of a positive width, the
-characters, the unit type, the floating-point numbers, the rounding modes and the strings. -/
+/-- The element types of sets of arguments of function variables: those that the lowering keeps
+as they are (`primEK`), which sets of the same elements tell apart only by their order. -/
+def setElArg : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType => true
+  | .BVType false w => decide (0 < w)
+  | _ => false
+
+/-- The types of arguments of function variables, other than the integers, whose kinds carry
+their typing: the Booleans, the reals, the bit-vectors of a positive width, the characters, the
+unit type, the floating-point numbers, the rounding modes and the strings. -/
 def primArg : Ty → Bool
   | .BooleanType | .RealType | .CharType | .UnitType | .FPType _ _ | .RoundingModeType
   | .StringType => true
   | .BVType _ w => decide (0 < w)
+  | _ => false
+
+/-- The sets of arguments of function variables: of elements of `setElArg`, which their kind
+`.mset` relates to the lowered set by their members. -/
+def setArg : Ty → Bool
+  | .SetType E => setElArg E
   | _ => false
 
 /-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
@@ -319,14 +332,14 @@ parameter, datatype or tuple result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
-    Ts.all (fun T => T matches .IntegerType || primArg T ||
+    Ts.all (fun T => T matches .IntegerType || primArg T || setArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
         U matches .ADTType _ _ || U matches .TupleType _ || readTy U || collRes U ||
         (match U with | .SetType E => smElTy E | .MapType A B => smMapTy A B | _ => false)) ||
       isCurried (.FunctionType Ts U) ||
-    Ts.all (fun T => T matches .IntegerType || primArg T ||
+    Ts.all (fun T => T matches .IntegerType || primArg T || setArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
   | _ => false
@@ -985,6 +998,12 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
     | .FPType e s => .fp e s
     | .RoundingModeType => .rm
     | .StringType => .str
+    | .SetType E => match E with
+      | .IntegerType => .mset (.prim .int)
+      | .BooleanType => .mset (.prim .bool)
+      | .RealType => .mset (.prim .real)
+      | .BVType false w => .mset (.prim (.bv false w))
+      | _ => .any
     | T => fieldKindOfTy T
 
 /-- The graph of `fg` that applies the function values of the type `T`, without its
