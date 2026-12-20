@@ -2456,6 +2456,17 @@ def mmapKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
   | n + 1, .MapMerge _ a _ => mmapKindOf S Γ n a
   | _ + 1, _ => none
 
+/-- The element kind corresponding to a lowered kind, where one exists. -/
+def ekOfLK (S : LSig) : LK → Option EK
+  | .int => some (.prim .int)
+  | .bool => some (.prim .bool)
+  | .real => some (.prim .real)
+  | .bv s w => some (.prim (.bv s w))
+  | .wrap c => some (.wrap c)
+  | .data s => if S.eqSorts s then some (.data s) else none
+  | .set e | .mset e => if e.ok S.eqSorts then some (.set e) else none
+  | _ => none
+
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
 a tuple or of the result of a function of `S` of such a kind, or of a component of such a tuple
 that is a tuple. -/

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
 import Inox.Lowered.MapEq
+import Inox.Lowered.TupleEq
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
 import Inox.Lowered.FpCanon
@@ -2411,6 +2412,29 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           simp only [fevalA, e1 f (by omega), e2 f (by omega),
             Inox.Bridge.value_eq_fuel hO hC.noEq f fuel, hl]
         all_goals cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @eqTuple _ a a' b b' es hok _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        obtain ⟨q, q1, q2⟩ := tupeq_ek hO (fuel := fuel) (P := P) (fun h => hQ h) hok hka hkb ra rb
+        rw [q1] at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA, e1 f (by omega), e2 f (by omega), q2,
+          Inox.Bridge.value_eq_fuel hO hC.noEq f fuel]
       · cases hv
       · cases hv
     · cases hv
