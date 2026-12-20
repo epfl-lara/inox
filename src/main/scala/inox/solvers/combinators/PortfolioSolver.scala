@@ -43,7 +43,16 @@ trait PortfolioSolver extends Solver { self =>
 
   private var tasks: Future[Unit] = Future(())
 
-  private[combinators] def perform(task: => Unit): Unit = tasks = tasks map (_ => task)
+  private[combinators] def perform(task: => Unit): Unit = tasks = tasks map { _ =>
+    try task
+    catch {
+      case e: (VirtualMachineError | LinkageError) =>
+        throw PortfolioSolver.FatalSubSolverError(e)
+    }
+  }
+
+  private def interruptBestEffort(): Unit =
+    solvers.foreach(s => try s.interrupt() catch { case _: (Exception | VirtualMachineError | LinkageError) => () })
 
   override def getResultSolver = resultSolver
 
@@ -63,7 +72,12 @@ trait PortfolioSolver extends Solver { self =>
   private def genericCheck(config: Configuration)
                           (f: SubSolver => config.Response[Model, Assumptions]):
                            config.Response[Model, Assumptions] = {
-    Await.result(tasks, Duration.Inf)
+    try Await.result(tasks, Duration.Inf)
+    catch {
+      case PortfolioSolver.FatalSubSolverError(cause) =>
+        interruptBestEffort()
+        throw cause
+    }
     reporter.debug("Running portfolio check")
     resourceOut = false
     boundHit = false
@@ -80,6 +94,11 @@ trait PortfolioSolver extends Solver { self =>
           case _: StackOverflowError =>
             reporter.warning("Stack Overflow while running solver.check()!")
             (s, config.cast(Unknown))
+          case e: (VirtualMachineError | LinkageError) =>
+            // Scala Futures never complete on fatal JVM Errors, which would leave findFirst and
+            // Await.ready waiting forever. Box the error so the Future completes and the portfolio
+            // can interrupt sibling solvers and rethrow it.
+            throw PortfolioSolver.FatalSubSolverError(e)
         }
       }
     }
@@ -100,7 +119,16 @@ trait PortfolioSolver extends Solver { self =>
     }
 
     val res =
-      inox.utils.FutureUtils.findFirst(fs)(a => a._2 != Unknown && proved(a._2)) match {
+      (try {
+        inox.utils.FutureUtils.findFirst(fs)(
+          a => a._2 != Unknown && proved(a._2),
+          failFast = _.isInstanceOf[PortfolioSolver.FatalSubSolverError]
+        )
+      } catch {
+        case PortfolioSolver.FatalSubSolverError(cause) =>
+          interruptBestEffort()
+          throw cause
+      }) match {
         case Some((s, r)) =>
           solvers.foreach(_.interrupt())
           answer(s, r)
@@ -146,6 +174,11 @@ trait PortfolioSolver extends Solver { self =>
             s" Please report this at https://github.com/epfl-lara/inox/issues with the trace below.\n$where")
       }
     }
+
+    fs.flatMap(_.value).collectFirst {
+      case scala.util.Failure(PortfolioSolver.FatalSubSolverError(cause)) => cause
+    }.foreach(throw _)
+
     res
   }
 
@@ -177,4 +210,8 @@ trait PortfolioSolver extends Solver { self =>
   def reset() = {
     perform { solvers.foreach(_.reset()) }
   }
+}
+
+object PortfolioSolver {
+  private[combinators] final case class FatalSubSolverError(cause: Throwable) extends Exception(cause)
 }

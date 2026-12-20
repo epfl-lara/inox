@@ -10,7 +10,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 object FutureUtils {
 
-  def findFirst[T](futures: Seq[Future[T]])(cond: T => Boolean): Option[T] = {
+  def findFirst[T](futures: Seq[Future[T]])(
+    cond: T => Boolean,
+    failFast: Throwable => Boolean = _ => false
+  ): Option[T] = {
     // With no futures, the promise below would never be completed.
     if (futures.isEmpty) return None
 
@@ -22,6 +25,8 @@ object FutureUtils {
       future.onComplete((result: Try[T]) => result match {
         case Success(res) if cond(res) =>
           p.trySuccess(Some(res))
+        case Failure(e) if failFast(e) =>
+          p.tryFailure(e)
         case _ =>
           val finished = i.incrementAndGet()
           if (finished == n) p.trySuccess(None)
