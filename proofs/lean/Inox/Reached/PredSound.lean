@@ -81,7 +81,7 @@ theorem hasTy_call_inv {Γ : List (Id × Ty)} :
     ∀ {e : Expr} {T : Ty}, HasTy D S Γ e T → ∀ {f : Id} {tps : List Ty} {args : List Expr},
       e = .FunctionInvocation f tps args → ∃ s, findSig S f = some s ∧ s.prop = false := by
   intro e T h
-  cases h <;> intro f tps args heq <;> (try cases heq)
+  cases h <;> intro f tps args heq <;> (cases heq)
   case invoke s _ hs _ hp _ => exact ⟨s, hs, hp⟩
 
 end

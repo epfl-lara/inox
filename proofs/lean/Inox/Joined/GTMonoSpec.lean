@@ -119,7 +119,7 @@ theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List
       value_checks O P gt' t a = true) →
     (∀ a T, value_type O P gt a = some T → value_type O P gt' a = some T) →
     captured_check O P gt e seen bs = true → captured_check O P gt' e seen bs = true
-  | [], _, _, _, h => by simpa [captured_check] using h
+  | [], _, _, _, h => by simp [captured_check]
   | .Binding y w :: rest, seen, ih, hvt, h => by
     have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt t a = true →
         value_checks O P gt' t a = true := fun z a hm => ih z a (.tail _ hm)

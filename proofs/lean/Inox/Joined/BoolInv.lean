@@ -165,7 +165,7 @@ theorem eval_boolRes (hO : O.Sound) {P : Program} {B : List Id} {fuel : Int}
   | .GreaterEquals _ _, _, _, _, he
   | .ElementOfSet _ _, _, _, _, he => by
     rw [eval] at he
-    repeat' (first | split at he | (cases he; exact ⟨_, rfl⟩) | (simp at he; done))
+    repeat' (first | split at he | (cases he; exact ⟨_, rfl⟩) | (simp at he))
 
 /-- The calls of the functions of `B` give Booleans, where their bodies are of `boolRes`. -/
 theorem call_boolRes (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} {B : List Id}

@@ -126,7 +126,7 @@ theorem eval_setConst (hs : Unreserved s) (M : SmtModel) (v : SmtValue) (t : Smt
       lookup_setConst_reserved hs head_mod, lookup_setConst_reserved hs head_qdiv,
       eval_setConst hs, hm, setConst_usortDom]
   -- `choice`: the two sides only differ in their decidability instances.
-  all_goals congr
+  congr
 termination_by structural t
 
 /-- Coincidence, for two models that agree everywhere except on the constant `s` of sort `T`. -/

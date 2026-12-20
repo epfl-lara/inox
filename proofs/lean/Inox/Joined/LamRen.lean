@@ -79,17 +79,17 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
     · next y =>
       cases h
       exact hvar y
-    all_goals try (cases h; rfl; done)
+    all_goals try (cases h; rfl)
     all_goals first
       | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
          first
-           | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha]; done)
-           | (rw [eval_with, eval_with, ih _ _ ha]; done)
+           | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha])
+           | (rw [eval_with, eval_with, ih _ _ ha])
            | (obtain ⟨l1, l2, l3⟩ := esubst_list ih _ _ ha
               first
-                | (rw [eval_with, eval_with, l1]; done)
-                | (rw [eval_with, eval_with, l2]; done)
-                | (rw [eval_with, eval_with, l3]; done)))
+                | (rw [eval_with, eval_with, l1])
+                | (rw [eval_with, eval_with, l2])
+                | (rw [eval_with, eval_with, l3])))
       | (split at h
          · next a' b' ha hb =>
            cases h

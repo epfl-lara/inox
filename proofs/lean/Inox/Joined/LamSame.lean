@@ -136,7 +136,7 @@ theorem pairs_scoped : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ X rho,
   | succ s ih =>
     intro e hsz X rho hs
     cases e <;> simp only [inScope, Bool.and_eq_true, List.isEmpty_iff, Bool.false_eq_true]
-      at hs <;> (try simp at hsz) <;> (try contradiction) <;> (try casesm* _ ∧ _) <;>
+      at hs <;> (simp at hsz) <;> (try casesm* _ ∧ _) <;>
       (try subst_vars) <;> unfold pair_expr <;> po_auto
 
 /-- Parameters of integers and Booleans match themselves with no pairs. -/
@@ -147,7 +147,7 @@ theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
     simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
     simp only [pair_params]
     rw [pair_params_prim ps _ h.2]
-    cases U <;> simp only [Inox.Joined.intOrBool] at h <;> (try simp at h) <;>
+    cases U <;> simp only [Inox.Joined.intOrBool] at h <;> (simp at h) <;>
       rw [pair_type_shape (fun _ h => Ty.noConfusion h) (not_bound fun _ h => Ty.noConfusion h)] <;>
       simp [pair_shape, join_pairs]
 

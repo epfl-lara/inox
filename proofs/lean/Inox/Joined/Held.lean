@@ -216,7 +216,7 @@ theorem eval_held_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.con
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs he env
-    cases e <;> (try simp at hs) <;> simp only [heldE, Bool.and_eq_true] at he <;>
+    cases e <;> (simp at hs) <;> simp only [heldE, Bool.and_eq_true] at he <;>
       (try exact absurd he Bool.false_ne_true) <;> rw [eval, fevalA] <;> held_auto
 
 end

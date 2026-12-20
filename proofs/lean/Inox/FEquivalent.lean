@@ -181,7 +181,7 @@ theorem prop_inv {t u : Expr} {tys tys' : List TypeBinding} {vars vars2 : List B
 
 private theorem propForm_true_of_pair {ta tb : List TypeBinding} {rho xs : List IdPair} {e f : Expr}
     (hp : propForm e = true) (h : pair_expr ta tb rho e f = some xs) : propForm f = true := by
-  cases e <;> (try simp [propForm] at hp) <;> unfold pair_expr at h <;> split at h <;>
+  cases e <;> (simp [propForm] at hp) <;> unfold pair_expr at h <;> split at h <;>
     first | rfl | cases h
 
 /-- Matching expressions are both read as propositions, or neither is. -/
@@ -653,7 +653,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     replace ih := fun e hs f rho v1 v2 ta tb hm => (ih e hs f rho v1 v2 ta tb hm).1
     have hE : RL EV (fevalA A1 Gr O P n (.Env ta v1) e)
         (fevalA A2 Gr O P n (.Env tb v2) f) := by
-      cases e <;> (try simp at hs) <;> unfold pair_expr at h
+      cases e <;> (simp at hs) <;> unfold pair_expr at h
       case Variable x =>
         feqv_pre
         obtain ⟨ps, hq, hrel⟩ := h
@@ -920,7 +920,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           exact hpredT (by omega) t u [] vars vars2 tys' tys2' ⟨pairs, hp, Rel.of_captures hc⟩
         · rw [ite_eq_right hpt, ite_eq_right (by rwa [← hpu])]
           exact Or.inr trivial
-    · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs)
+    · cases e <;> (simp [propForm] at hf) <;> (simp at hs)
       case Forall ps b =>
         have h0 := h
         ftruth_pre

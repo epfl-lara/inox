@@ -399,13 +399,13 @@ theorem kp_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     simp only [tsubst] at hk'
     cases hk' with
     | tuple hs => exact .tuple (kps_transfer hs)
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .ADTType s ts, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
     | data h ha hg => rw [tsubsts_noS] at ha; exact .data h ha hg
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .FunctionType ts u, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
@@ -415,7 +415,7 @@ theorem kp_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .IntegerType, _, hk | .BooleanType, _, hk | .UnitType, _, hk
   | .CharType, _, hk | .RealType, _, hk | .StringType, _, hk
   | .BVType _ _, _, hk | .FPType _ _, _, hk | .RoundingModeType, _, hk
@@ -477,13 +477,13 @@ theorem kpa_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     simp only [tsubst] at hk'
     cases hk' with
     | tuple hs => exact .tuple (kpas_transfer hs)
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .ADTType s ts, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
     | data h ha hg => rw [tsubsts_noS] at ha; exact .data h ha hg
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .FunctionType ts u, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
@@ -493,7 +493,7 @@ theorem kpa_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp [tsubst]) hc
   | .IntegerType, _, hk | .BooleanType, _, hk | .UnitType, _, hk
   | .CharType, _, hk | .RealType, _, hk | .StringType, _, hk
   | .BVType _ _, _, hk | .FPType _ _, _, hk | .RoundingModeType, _, hk
@@ -680,12 +680,12 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List 
     exact ⟨.code ⟨_, hg, hd.wf, hO.det hd⟩, _, .code hj hB⟩
 termination_by (sizeOf r, sizeOf (env_types env), sizeOf T)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
     | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.right; apply Prod.Lex.right; simp; omega)
 
 /-- Typed values of types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
 theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
@@ -713,12 +713,12 @@ theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf Ts)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 
 /-- Typed fields of parameters of types of the kinds `ks` of `KP` are of these kinds and have
 lowerings. -/
@@ -749,12 +749,12 @@ theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf fields)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 end
 
 
@@ -1076,12 +1076,12 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
     exact Oracle.Det.tparam hl (has_plain hD (env := .Env uenv []) hE' (htr k hk0) h)
 termination_by (sizeOf v, sizeOf (env_types env), sizeOf T)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+   
+   
 
 /-- Values of kinds of `KPAs` are of the types of the kinds. -/
 omit hO in
@@ -1098,10 +1098,10 @@ termination_by (sizeOf vs, sizeOf (env_types env), sizeOf Ts)
 decreasing_by
   all_goals (try subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 
 /-- Fields of kinds of `KPAf` are of the types of the parameters. -/
 omit hO in
@@ -1122,9 +1122,6 @@ decreasing_by
   all_goals (try subst_vars)
   all_goals first
     | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
 end
 
 

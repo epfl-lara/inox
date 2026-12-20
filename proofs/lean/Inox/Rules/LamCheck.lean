@@ -1798,77 +1798,77 @@ private theorem pairShapeStep_eq {tyEq : Ty → Ty → Option Bool}
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- BooleanType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- UnitType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- CharType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- RealType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- StringType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- BVType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- FPType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- RoundingModeType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- TypeParameter
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact pairsIfB_eq beq_iff_eq h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   · -- TupleType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact pairTypesWith_eq hty rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   · -- SetType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact hty rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   · -- BagType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact hty rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   · -- MapType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hty rho _ _ _ hb) (fun _ hb => hty rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- FunctionType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairTypesWith_eq hty rho _ _ _ hb) (fun _ hb => hty rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- ADTType
     rename_i s1 ts1
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
@@ -1876,29 +1876,29 @@ private theorem pairShapeStep_eq {tyEq : Ty → Ty → Option Bool}
     · next s2 ts2 =>
       exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => pairTypesWith_eq hty rho ts1 ts2 _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- RefinementType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hty rho _ _ _ hb) (fun _ hb => hex _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   · -- PropType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   · -- PiType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairs_eq] at hb; exact hty _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   · -- SigmaType
     dsimp only [pairShapeStep] at h; rw [pair_shape.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairsSeq_eq] at hb; exact hty _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
 
 /-- Whether a type is a type parameter. -/
 def isTyParam : Ty → Bool
@@ -2064,34 +2064,34 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Variable x1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; dsimp only; exact (pairVarB_eq rho _ _).symm
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Let x1 v1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | Application fn1 as1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairExprsWith_eq hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Lambda ps1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairs_eq] at hb; exact hex _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Forall ps1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairParamsWith_eq hty rho _ _ _ hb)
         (fun _ hb => by rw [bindPairs_eq] at hb; exact hex _ _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | UninterpretedCall x1 ts1 as1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
@@ -2100,12 +2100,12 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
         (fun _ hb => joinPairsM_eq
           (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | Error =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | FunctionInvocation x1 ts1 as1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
@@ -2114,80 +2114,80 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
         (fun _ hb => joinPairsM_eq
           (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | IfExpr c1 t1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | CharLiteral c1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairsIfB_eq beq_iff_eq h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | BVLiteral s1 w1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc) (fun _ hc => pairsIfB_eq beq_iff_eq hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | IntegerLiteral v1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairsIfB_eq beq_iff_eq h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FractionLiteral n1 d1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPLiteral ex1 s1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc) (fun _ hc => pairsIfB_eq beq_iff_eq hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | BooleanLiteral v1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairsIfB_eq beq_iff_eq h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | StringLiteral cs1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · next cs2 => exact pairsIfB_eq (intsBeq_spec cs1 cs2 _ rfl) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | UnitLiteral =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | RoundNearestTiesToEven =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | RoundNearestTiesToAway =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | RoundTowardPositive =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | RoundTowardNegative =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | RoundTowardZero =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · cases h; rfl
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne | exact absurd (by assumption) hne)
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl hne)
   | ADT x1 ts1 as1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
@@ -2196,404 +2196,404 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
         (fun _ hb => joinPairsM_eq
           (fun _ hc => pairTypesWith_eq hty rho ts1 ts2 _ hc)
           (fun _ hc => pairExprsWith_eq hex rho as1 as2 _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | IsConstructor e1 x1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | ADTSelector e1 x1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Equals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | And es1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairExprsWith_eq hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Or es1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairExprsWith_eq hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Implies l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Not e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | StringConcat l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SubString e1 s1 t1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | StringLength e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Plus l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Minus l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | UMinus e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Times l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Division l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Remainder l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Modulo l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | LessThan l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | GreaterThan l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | LessEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | GreaterEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVNot e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | BVAnd l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVOr l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVXor l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVShiftLeft l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVAShiftRight l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVLShiftRight l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVNarrowingCast e1 w1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVWideningCast e1 w1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BVUnsignedToSigned e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | BVSignedToUnsigned e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | BVToInt e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | IntToBV w1 s1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPAdd rm1 l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPSub rm1 l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPUMinus e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPFMA rm1 a1 b1 c1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc)
           (fun _ hc => joinPairsM_eq (fun _ hd => hex rho _ _ _ hd) (fun _ hd => hex rho _ _ _ hd) hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _) | exact absurd (by assumption) (hne _ _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _))
   | FPMul rm1 l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPDiv rm1 l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPAbs e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPMax l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPMin l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPRound rm1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | Sqrt rm1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPCast ex1 sg1 rm1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc)
           (fun _ hc => joinPairsM_eq (fun _ hd => hex rho _ _ _ hd) (fun _ hd => hex rho _ _ _ hd) hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _) | exact absurd (by assumption) (hne _ _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _))
   | FPFromBinary ex1 sg1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | FPToBV w1 s1 rm1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => pairsIfB_eq beq_iff_eq hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => pairsIfB_eq beq_iff_eq hc)
           (fun _ hc => joinPairsM_eq (fun _ hd => hex rho _ _ _ hd) (fun _ hd => hex rho _ _ _ hd) hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _) | exact absurd (by assumption) (hne _ _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _))
   | FPToReal e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPLessThan l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPGreaterThan l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPLessEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPGreaterEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FPIsZero e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsInfinite e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsNaN e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsNegative e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsPositive e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsNormal e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | FPIsSubnormal e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | Tuple es1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairExprsWith_eq hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | TupleSelect e1 i1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => pairsIfB_eq beq_iff_eq hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FiniteSet es1 t1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · next es2 t2 =>
       exact joinPairsM_eq (fun _ hb => pairExprsWith_eq hex rho es1 es2 _ hb)
         (fun _ hb => hty rho t1 t2 _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SetAdd s1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | ElementOfSet e1 s1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SubsetOf l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SetIntersection l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SetUnion l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | SetDifference l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FiniteBag ps1 t1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · next ps2 t2 =>
       exact joinPairsM_eq (fun _ hb => pairEntriesWith_eq hex rho ps1 ps2 _ hb)
         (fun _ hb => hty rho t1 t2 _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BagAdd b1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | MultiplicityInBag e1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BagIntersection l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BagUnion l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | BagDifference l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | FiniteMap ps1 d1 k1 v1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
@@ -2602,75 +2602,75 @@ private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho d1 d2 _ hc)
           (fun _ hc => joinPairsM_eq (fun _ hd => hty rho k1 k2 _ hd)
             (fun _ hd => hty rho v1 v2 _ hd) hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _) | exact absurd (by assumption) (hne _ _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _ _))
   | MapApply m1 k1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | MapUpdated m1 k1 v1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | MapMerge m1 a1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | PropAnd es1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairExprsWith_eq hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | PropOr es1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact pairExprsWith_eq hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | PropImplies l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | PropNot e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact hex rho _ _ _ h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _) | exact absurd (by assumption) (hne _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _))
   | PropEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | PropIf c1 t1 e1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb)
         (fun _ hb => joinPairsM_eq (fun _ hc => hex rho _ _ _ hc) (fun _ hc => hex rho _ _ _ hc) hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _) | exact absurd (by assumption) (hne _ _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _ _))
   | PropAssume p1 b1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | ExtEquals l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | ExtElementOfSet e1 s1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
   | ExtSubsetOf l1 r1 =>
     dsimp only [pairExprStep] at h; rw [pair_expr.eq_def]; dsimp only
     split at h
     · exact joinPairsM_eq (fun _ hb => hex rho _ _ _ hb) (fun _ hb => hex rho _ _ _ hb) h
-    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _) | exact absurd (by assumption) (hne _ _))
+    · next hne => cases h; split <;> (first | rfl | exact absurd rfl (hne _ _))
 
 mutual
 /-- Fuel-bounded computable `pair_type`. -/

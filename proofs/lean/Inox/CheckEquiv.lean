@@ -502,7 +502,7 @@ theorem cv_all_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding), sizeOf tys1 + s
     | succ s ih =>
       constructor
       · intro e hs pre f
-        cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> cv_step
+        cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;> cv_step
       · intro t hs pre u
         rw [pair_type_unfold]
         by_cases h1 : bound tys1 t = true
@@ -526,7 +526,7 @@ theorem cv_all_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding), sizeOf tys1 + s
             exact closed_pairs_cv' (ihO tys1 uenv (by omega) t u1) _ _
               (fun z hz => hz) (by simp [occurs_free_type])
           · rw [ite_eq_right h2]
-            cases t <;> (try simp at hs) <;> unfold pair_shape <;> split <;> cv_step
+            cases t <;> (simp at hs) <;> unfold pair_shape <;> split <;> cv_step
 
 theorem cv_expr {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
     (∀ x, occurs_free x e = true → ∃ y qs, pair_var rho x y = some qs ∧ (∀ q ∈ qs, q ∈ ps) ∧
@@ -585,7 +585,7 @@ theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss 
 
 theorem is_error_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
     is_error e = is_error f := by
-  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | (simp at h; done) | (cases h; rfl)
+  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | (simp at h)
 
 theorem erase_all_length' : ∀ ts : List Ty, (erase_all ts).length = ts.length
   | [] => rfl
@@ -719,10 +719,10 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
             IHE b (by omega) b' rho xb c1 c2 hb (hc.mono fun q hq => by simp [hq]),
             ihp (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq]) k v]
     have h0 := h
-    cases e <;> (try simp at hs) <;> unfold pair_expr at h <;> (try split at h) <;> (try (cases h; done))
+    cases e <;> (simp at hs) <;> unfold pair_expr at h <;> (split at h) <;> (try (cases h; done))
     all_goals (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq, Option.some.injEq] at h)
     all_goals (try casesm* ∃ _, _, _ ∧ _)
-    all_goals (try subst_vars)
+    all_goals (subst_vars)
     all_goals unfold type_of
     all_goals (try dsimp only)
     all_goals pair_rw
@@ -1053,8 +1053,8 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.TupleV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
       refine ⟨by simp only [value_type, hr.1], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.1]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> (simp only [value_checks]) <;> (try simp only [hr.2.1]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro ps b ta vars qs c tb vars2 pairs hj hcap hs
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
       have hm : pair_expr ta tb [] (.Lambda ps b) (.Lambda qs c) = some pairs := by
@@ -1083,13 +1083,13 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       cases t <;> simp only [value_checks]
       case FunctionType ts u => rw [hvt, cck]
       case RefinementType => exact absurd rfl (hnr _ _ _)
-      all_goals simp [base_value]
+      simp [base_value]
     · intro t u xs ys he hvs hs
       simp only [Value.SetV.sizeOf_spec] at hs
       have hr := vs_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.2]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> (simp only [value_checks]) <;> (simp only [hr.2.2]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro t u xs ys he hvs hs
       simp only [Value.BagV.sizeOf_spec] at hs
       have hr := bag_rel IH xs ys (by omega) hvs
@@ -1101,17 +1101,17 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       have hr := map_rel IH xs ys (by omega) hvs
       have hde := IH d e (by omega) hd
       refine ⟨by simp only [value_type, hk, ht], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> (simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro c tps vs ws hvs hs
       simp only [Value.ADTV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
       refine ⟨rfl, vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp [base_value])
+      cases t <;> (simp only [value_checks]) <;> (try simp [base_value])
       case ADTType s tps' =>
         cases P
         rw [value_checks, value_checks]
-        split <;> (try simp only [hr.2.1])
+        split <;> (simp only [hr.2.1])
       case RefinementType => exact absurd rfl (hnr _ _ _)
     · intro t ta vars u tb vars2 pairs hm hcap hs
       simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs

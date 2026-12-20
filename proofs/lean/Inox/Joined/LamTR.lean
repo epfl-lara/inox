@@ -1401,7 +1401,7 @@ theorem valMap_cls {cs : List Constructor} {ss : List ADTSort} {K V : Ty} : ∀ 
 mutual
 /-- Related values are values of their type. -/
 theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV] <;> (rename_i v; cases v <;> simp_all [baseV])
+  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
   | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys h
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
@@ -1440,7 +1440,7 @@ end
 mutual
 /-- Related values are values of their type, on the right too. -/
 theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T b = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV] <;> (rename_i v; cases v <;> simp_all [baseV])
+  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys_r h
   | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys_r h
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll_r h

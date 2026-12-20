@@ -270,7 +270,7 @@ theorem plowN_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H HF : Expr →
     HF p p' = true := by
   unfold plowN at h
   split at h <;> simp_all
-  all_goals exact .inl fun ha => h.2.resolve_left (by simp [ha])
+  exact .inl fun ha => h.2.resolve_left (by simp [ha])
 
 section Plow
 open Inox.Bridge (QH QF arrowTyB hasFnEq)

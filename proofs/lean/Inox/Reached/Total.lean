@@ -488,8 +488,8 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {Gs : Gra
   all_goals
     intro _ _ ht _
     first
-      | (simp only [totR, Bool.and_eq_true] at ht; cases intLit_ty ht.1 (by assumption); done)
-      | (simp [totR] at ht; done)
+      | (simp only [totR, Bool.and_eq_true] at ht; cases intLit_ty ht.1 (by assumption))
+      | (simp [totR] at ht)
 
 
 theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) :

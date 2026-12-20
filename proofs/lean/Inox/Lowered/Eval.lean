@@ -224,7 +224,7 @@ theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : I
     {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
     (split at h <;> try cases h) <;> (split at h <;> try cases h) <;>
-    (split at h <;> try cases h) <;> exact ⟨_, rfl⟩
+    (split at h <;> cases h) <;> exact ⟨_, rfl⟩
 
 theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     (hx : cmpShaped x = true) :
@@ -267,7 +267,6 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · next b hb =>
         cases h
         simp only [fevalA, feval_boolA, ih _ _ hb]
-        try (cases b <;> rfl)
       · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
         simp only [fevalA, feval_boolA, ih _ _ h1]
     case Or es =>
@@ -291,11 +290,11 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       split at h
       · next hd =>
         simp only [fevalA, feval_boolA, ih _ _ hd]
-        try simp only [dite_true]
+        simp only [dite_true]
         exact ih _ _ h
       · next hd =>
         simp only [fevalA, feval_boolA, ih _ _ hd]
-        try simp only [Bool.false_eq_true, ↓reduceDIte]
+        simp only [Bool.false_eq_true, ↓reduceDIte]
         exact ih _ _ h
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
@@ -310,7 +309,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
          simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3])
       | (obtain ⟨es', hes, rfl⟩ := h
          simp only [fevalA]
-         first | exact (eval_lists_eq ih _ _ hes).1 | exact (eval_lists_eq ih _ _ hes).2)
+         first | exact (eval_lists_eq ih _ _ hes).1)
       | skip
     split at h
     · next q =>
@@ -680,7 +679,7 @@ theorem bin_bits {o : BvBin} {s : Bool} {w x w' y : Int} {v : Value}
       | (obtain ⟨r, hr, h0, h1⟩ := bv_bits s hw _; exact ⟨r, hr, hw, h0, h1⟩)
       | (simp only [bit_op]
          first
-         | (obtain ⟨r, hr, h0, h1⟩ := bv_bits s hw _; exact ⟨r, hr, hw, h0, h1⟩)
+         | (obtain ⟨r, hr, h0, h1⟩ := bv_bits s hw _)
          | (refine ⟨_, rfl, hw, ?_⟩
             first
             | (have := bit_and_le _ x y rfl hx0; exact ⟨this.1, Int.lt_of_le_of_lt this.2 hx1⟩)
@@ -1027,7 +1026,7 @@ theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
     · rcases hT' with rfl | rfl <;> cases h
   | _ => rcases hT' with rfl | rfl <;> cases h
 termination_by sizeOf tenv
-decreasing_by all_goals (simp_wf; first | assumption | omega)
+decreasing_by (simp_wf; first | assumption | omega)
 
 /-- A value is of the type of a parameter of a quantifier of the input as it is of the type of
 the parameter of the quantifier of the query. -/
@@ -1229,8 +1228,8 @@ theorem ofV_veq {O : Oracle} (hO : O.Sound) {P : Program} {p : PK} {a b : Value}
     (ha : p.ofV a) (hb : p.ofV b) : O.value_eq P fuel a b = .Ok (decide (a = b)) := by
   cases p <;> simp only [PK.ofV] at ha hb
   all_goals first
-    | (obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rw [hO.value_eq]; try simp)
-    | (obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rw [hO.value_eq]; try simp)
+    | (obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rw [hO.value_eq])
+    | (obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rw [hO.value_eq])
 
 mutual
 /-- Values of a kind of `eqKind` are equal in the input where what they are lowered to are equal

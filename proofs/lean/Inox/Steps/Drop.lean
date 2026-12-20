@@ -337,7 +337,7 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
     exact ⟨v, hv env rfl⟩
 termination_by T _ _ => sizeOf T
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by all_goals (simp_wf; omega)
 
 theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
     ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true
@@ -364,7 +364,7 @@ theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (to : Ty),
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
 termination_by ps to _ _ _ => sizeOf ps + sizeOf to
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by all_goals (simp_wf)
 end
 
 /-- Parameters of `inhab` have values of their types. -/

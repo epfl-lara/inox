@@ -1745,7 +1745,7 @@ theorem guardedAtEq_bool {M : SmtModel} {t l r : SmtTerm} :
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at hψ
     first
       | (rcases hψ with rfl | rfl | rfl <;> first | exact heq _ _ | exact himp _ _ _ _)
-      | (subst hψ; exact heq _ _)
+     
 
 /-- The clauses of `guardedAt` hold where the equation does. -/
 theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
@@ -2119,8 +2119,8 @@ theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : En
   obtain ⟨⟨l, L, xs, s, hps, -, -, -, -, -, -, -, -, -, -, hvars, hcl, hl, -⟩, hI⟩ := hL
   unfold ordClause at h
   rw [hps] at h
-  rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h; done)
-  rcases hpo' : o'.params with _ | ⟨⟨pn', T'⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo'] at h <;> try (cases h; done)
+  rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h)
+  rcases hpo' : o'.params with _ | ⟨⟨pn', T'⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo'] at h <;> try (cases h)
   rcases hΓy : Γ.lookup y with _ | Y <;> rw [hΓy] at h
   · cases h
   dsimp only at h
@@ -2666,7 +2666,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | GreaterThan a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2675,7 +2675,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | LessEquals a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2684,7 +2684,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | GreaterEquals a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2693,7 +2693,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | _ => simp [condB] at hc
 

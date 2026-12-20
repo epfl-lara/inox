@@ -180,7 +180,7 @@ theorem ex_all (A B : List TypeBinding) (rho : List IdPair) : ∀ s : Nat,
   | succ s ih =>
     constructor
     · intro e hs pre f
-      cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> ex_auto
+      cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;> ex_auto
     · intro t hs pre u
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht
@@ -191,7 +191,7 @@ theorem ex_all (A B : List TypeBinding) (rho : List IdPair) : ∀ s : Nat,
       simp only [Bool.false_eq_true, ite_false]
       split
       · exact Ex.refl _
-      cases t <;> (try simp at hs) <;>
+      cases t <;> (simp at hs) <;>
         first | exact absurd ⟨_, rfl⟩ ht | (unfold pair_shape; split <;> ex_auto)
 
 /-- A match of types that pairs no variables does so under more binders. -/
@@ -440,7 +440,7 @@ theorem tr_all : ∀ N : Nat, ∀ A B C : List TypeBinding, sizeOf A + sizeOf B 
   | succ s ih =>
     constructor
     · intro e hs r1 r2 r3 f g hc
-      cases e <;> (try simp at hs) <;> cases f <;>
+      cases e <;> (simp at hs) <;> cases f <;>
         (try (simp only [pair_expr]; exact Tr.none_l)) <;> cases g <;>
         (try (simp only [pair_expr]; exact Tr.none_m)) <;> simp only [pair_expr] <;> tr_auto
     · intro t hs r1 r2 r3 u w hc
@@ -538,7 +538,7 @@ theorem tr_all : ∀ N : Nat, ∀ A B C : List TypeBinding, sizeOf A + sizeOf B 
       have bu' := bound_false_of_lookup bu
       rw [pair_type_unfold, pair_type_unfold, pair_type_unfold, bt', bu', bw']
       simp only [Bool.false_eq_true, ite_false]
-      cases t <;> (try simp at hs) <;> cases u <;>
+      cases t <;> (simp at hs) <;> cases u <;>
         (try (simp only [pair_shape]; exact Tr.none_l)) <;> cases w <;>
         (try (simp only [pair_shape]; exact Tr.none_m)) <;> simp only [pair_shape] <;> tr_auto
 
@@ -734,7 +734,7 @@ theorem sw_all : ∀ N : Nat, ∀ A B : List TypeBinding, sizeOf A + sizeOf B < 
   | succ s ih =>
     constructor
     · intro e hs rho f
-      cases e <;> (try simp at hs) <;> cases f <;> simp only [pair_expr] <;> sw_auto
+      cases e <;> (simp at hs) <;> cases f <;> simp only [pair_expr] <;> sw_auto
     · intro t hs rho u
       by_cases bt : bound A t = true
       · obtain ⟨x, rfl⟩ := bound_tp bt
@@ -772,7 +772,7 @@ theorem sw_all : ∀ N : Nat, ∀ A B : List TypeBinding, sizeOf A + sizeOf B < 
       have bu' := bound_false_of_lookup bu
       rw [pair_type_unfold, pair_type_unfold, bt', bu']
       simp only [Bool.false_eq_true, ite_false]
-      cases t <;> (try simp at hs) <;> cases u <;> simp only [pair_shape] <;> sw_auto
+      cases t <;> (simp at hs) <;> cases u <;> simp only [pair_shape] <;> sw_auto
 
 /-- Matches reverse: where `e` matches `f`, `f` matches `e` under the reversed binders, with the
 reversed pairs. -/

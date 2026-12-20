@@ -34,7 +34,7 @@ theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
         simp_all [canonP]
     subst hxy
     exact ⟨rfl, ibv_of_baseV hT ha'⟩
-  | _ => first | simp_all [intOrBool] | (cases T <;> simp_all [intOrBool])
+  | _ => first | simp_all [intOrBool]
 
 /-- Closures related at a type of parameters of integers and Booleans and of results of
 integers or Booleans: the second has eventually the value of the first on each such argument. -/

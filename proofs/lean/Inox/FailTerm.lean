@@ -502,7 +502,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     intro env M hE hV hwf hC hVars hAp t ht
     simp only [failT, Option.some.injEq] at ht
     subst ht
-    exact ⟨false, rfl, fun _ => ⟨0, _, by first | (rw [fevalA]; done) | (rw [fevalA]; rfl)⟩,
+    exact ⟨false, rfl, fun _ => ⟨0, _, by first | (rw [fevalA]) | (rw [fevalA]; rfl)⟩,
       fun _ => rfl⟩
   | bool b =>
     intro env M hE hV hwf hC hVars hAp t ht

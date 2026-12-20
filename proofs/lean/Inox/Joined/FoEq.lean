@@ -482,8 +482,8 @@ theorem ve_step (hO : O.Sound) {s : Nat}
   | .RealType, a, b, _, _, ha, hb | .StringType, a, b, _, _, ha, hb
   | .BVType _ _, a, b, _, _, ha, hb | .FPType _ _, a, b, _, _, ha, hb
   | .RoundingModeType, a, b, _, _, ha, hb | .TypeParameter _, a, b, _, _, ha, hb => by
-    cases a <;> simp [valTy, baseV] at ha <;> cases b <;> simp [valTy, baseV] at hb <;>
-      rw [hO.value_eq] <;> simp [canonD]
+    cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb;
+      rw [hO.value_eq]; simp [canonD]
   | .TupleType Ts, a, b, hs, hT, ha, hb => by
     cases a <;> simp [valTy, baseV] at ha
     rename_i xs
@@ -826,14 +826,14 @@ theorem no_closure_step {s : Nat}
     simp only [foTy] at hT; rw [valTy_refine] at hv
     exact no_closure_step IH U v hs hT hv
   | .TupleType Ts, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv <;> try rfl
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv; try rfl
     rename_i xs
     simp only [foTy] at hT
     simp only [Value.TupleV.sizeOf_spec] at hs
     simp only [has_closure]
     exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT hv
   | .ADTType sn tps, v, hs, hT, hv => by
-    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv <;> try rfl
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv; try rfl
     rename_i c t xs
     split at hv
     · rename_i Fs hF

@@ -495,7 +495,7 @@ theorem refinesX_ADTSelector {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
     rw [ha] at hv
     rw [ha']
     cases he with
-    | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+    | prop _ => first | cases hv
     | refl => exact ⟨v, hv, .refl v⟩
     | adt hs =>
       obtain ⟨_, cs, _, _, _, _⟩ := P
@@ -525,7 +525,7 @@ theorem refinesX_Application {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
       rw [hvs] at hv
       simp only
       cases he with
-      | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+      | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv)
       | refl => exact ⟨v, hv, .refl v⟩
       | adt _ => unfold fapplyA at hv; cases hv
       | set _ => unfold fapplyA at hv; cases hv
@@ -827,7 +827,7 @@ theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     · next y =>
       exact hvar y e' h
     all_goals first
-      | (cases h; simp only [fevalA]; done)
+      | (cases h; simp only [fevalA])
       | skip
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
@@ -1766,7 +1766,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         rw [ha] at hv
         rw [ha']
         cases he with
-        | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+        | prop _ => first | cases hv
         | refl => exact ⟨v, hv, .refl v⟩
         | adt _ => exact ⟨v, hv, .refl v⟩
         | set _ => cases hv
@@ -1780,7 +1780,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         rw [ha] at hv
         rw [ha']
         cases he with
-        | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+        | prop _ => first | cases hv
         | refl => exact ⟨v, hv, .refl v⟩
         | adt hs =>
           obtain ⟨_, cs, _, _, _, _⟩ := P
@@ -1811,7 +1811,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
           rw [hvs] at hv
           simp only at hv ⊢
           cases he with
-          | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+          | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv)
           | refl => exact ⟨v, hv, .refl v⟩
           | adt _ => unfold fapplyA at hv; cases hv
           | set _ => unfold fapplyA at hv; cases hv
@@ -1969,7 +1969,7 @@ theorem refinesG_IsConstructor {Fs : List Fact} {G : List (Id × Expr)} {a a' : 
     rw [ha] at hv
     rw [ha']
     cases he with
-    | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
+    | prop _ => first | cases hv
     | refl => exact ⟨v, hv, .refl v⟩
     | adt _ => exact ⟨v, hv, .refl v⟩
     | set _ => cases hv
@@ -2646,7 +2646,7 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
       | simp_all
 
 termination_by _ _ p => p.length
-decreasing_by all_goals (simp_wf; (try simp_all); (try omega))
+decreasing_by all_goals (simp_wf; (simp_all); (try omega))
 end
 
 /-- The subterm at the position `p`, through the operands of `rewriteX`. -/
@@ -3059,7 +3059,7 @@ theorem teval_congr {ρb ρb' ρt ρt' : Expr → Res4} :
     have hr := @reval_congr ρb ρb' 1000
     unfold tatoms at h
     unfold teval
-    split <;> (try split at h) <;> simp_all
+    split <;> (split at h) <;> simp_all
 
 /-- The results that an atom may have as an atom of a Boolean shape and as one of a proposition:
 the same, unless it has no Boolean value. -/
@@ -3198,7 +3198,7 @@ theorem teval_sound (fuel : Int) (env : Env) :
         rw [ftruthA] at hes
         revert ha
         cases ftruth noGraph O P fuel env a with
-        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hes
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hes
         | _ => intro ha; simp [truth4] at ha
       · next h1 =>
         cases h
@@ -3233,7 +3233,7 @@ theorem teval_sound (fuel : Int) (env : Env) :
         rw [ftruthA] at hes
         revert ha
         cases ftruth noGraph O P fuel env a with
-        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hes
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hes
         | _ => intro ha; simp [truth4] at ha
       · next r0 hr1 hr2 =>
         have ha := ih a _ h
@@ -3252,7 +3252,7 @@ theorem teval_sound (fuel : Int) (env : Env) :
         have hb := ih b r h
         revert ha
         cases ftruth noGraph O P fuel env a with
-        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hb
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hb
         | _ => intro ha; simp [truth4] at ha
       · next h1 =>
         cases h
@@ -3429,7 +3429,7 @@ theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       exact refinesT_PropImplies_2 hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
     · exact refinesT_of hO (hfb _ _ _ _ h)
 termination_by _ p => p.length
-decreasing_by all_goals (simp_wf; (try simp_all); (try omega))
+decreasing_by all_goals (simp_wf; (simp_all))
 
 end
 

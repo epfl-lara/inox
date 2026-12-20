@@ -419,9 +419,9 @@ theorem dtcNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
       first
         | exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
         | exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨by simpa [smtNoReal] using h.1, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨trivial, dtcNoReal_resolve hdd h.2⟩
-        | exact dtcNoReal_resolve hdd h.2
+        | exact ⟨by simp [smtNoReal], dtcNoReal_resolve hdd h.2⟩
+       
+       
 
 theorem dtNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
     ∀ {d : SmtDatatype}, dtNoReal d = true → dtNoReal (__smtx_dt_resolve d dd) = true

@@ -117,7 +117,6 @@ theorem extAns_le {S S' : Question → Prop} (h : ∀ q, S q → S' q) :
     split at ha
     · simp only [decide_eq_true_eq] at ha
       simp only [*, ite_true, decide_eq_true_eq]
-      try exact h _ ha
     · simp only [*, ite_false]
 
 theorem rhs_extAns_mono {S S' : Question → Prop} (h : ∀ q, S q → S' q) {q : Question}

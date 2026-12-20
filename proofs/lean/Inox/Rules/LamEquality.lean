@@ -154,12 +154,12 @@ theorem wrefl_all : ∀ s : Nat,
   | succ s ih =>
     constructor
     · intro e hs rho hd
-      cases e <;> (try simp at hs) <;> unfold pair_expr <;> wrefl_auto
+      cases e <;> (simp at hs) <;> unfold pair_expr <;> wrefl_auto
     · intro t hs rho hd
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht; exact WRefl.flat (Flat.tp_left _ _ _ _ _)
       rw [pair_type_shape (fun x h => ht ⟨x, h⟩) (not_bound (fun x h => ht ⟨x, h⟩))]
-      cases t <;> (try simp at hs) <;>
+      cases t <;> (simp at hs) <;>
         first | exact absurd ⟨_, rfl⟩ ht | (unfold pair_shape; wrefl_auto)
 
 /-- Where an expression matches itself, it pairs variables with themselves. -/

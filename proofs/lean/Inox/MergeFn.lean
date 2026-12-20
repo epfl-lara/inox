@@ -488,15 +488,15 @@ theorem mergeKeyP_of_match {cs : List Constructor} {T : Ty} {kk : EK}
   cases T with
   | IntegerType =>
     cases kk with
-    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | prim p => cases p <;> first | trivial
     | _ => simp [mergeKeyMatch] at hm
   | BooleanType =>
     cases kk with
-    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | prim p => cases p <;> first | trivial
     | _ => simp [mergeKeyMatch] at hm
   | RealType =>
     cases kk with
-    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | prim p => cases p <;> first | trivial
     | _ => simp [mergeKeyMatch] at hm
   | BVType s w =>
     cases kk with

@@ -739,7 +739,7 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       simp only [Bool.and_eq_true] at ht
       have h2 : O.has_type Q (env_bind E a va) vb U' = true := by
         have := ht.2
-        (rw [(hTW.so hO).sigma_has_type] at this <;> try twf) <;>
+        (rw [(hTW.so hO).sigma_has_type] at this <;> try twf);
         simpa using this
       obtain ⟨a1, a2, a3⟩ := wits0_spec (T := T) (Cd := Cd) (K := K) (C := C)
         (Us := [A, U']) (vs := [va, vb]) hO hTW hks (.cons ⟨E, ht.1⟩ (.cons ⟨_, h2⟩ .nil))
@@ -2044,7 +2044,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               simp only [Bool.and_eq_true] at hvt'
               have hvb : O.has_type Ps (env_bind (.Env tys vars) a va) vb U = true := by
                 have := hvt'.2
-                (rw [(hTW.so hO).sigma_has_type] at this <;> try twf) <;>
+                (rw [(hTW.so hO).sigma_has_type] at this <;> try twf);
                 simpa using this
               cases hH with
               | tupleCons hka hr =>

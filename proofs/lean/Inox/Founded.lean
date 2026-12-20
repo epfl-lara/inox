@@ -176,7 +176,7 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
     all_ext_equal_with O O.answer P xs ys = all_ext_equal O P xs ys := by
   induction xs generalizing ys with
   | nil => rfl
-  | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
+  | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih]; rfl
 
 @[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
     ext_member_with O O.answer P xs v = ext_member O P xs v := by
@@ -323,7 +323,7 @@ theorem Oracle.Sound.answer_has_type (hO : O.Sound) (n : Nat) :
         rw [Oracle.rhsWith_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
           (hq.tparam hl)]
         exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
+    all_goals (simp only [Oracle.rhsWith]; exact e)
 
 theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
     ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
@@ -349,7 +349,7 @@ theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
         rw [Oracle.rhsWith_hs_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
           (hq.hs_tparam hl)]
         exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
+    all_goals (simp only [Oracle.rhsWith]; exact e)
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -359,12 +359,12 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
   case has_shape P env v t => exact hO.answer_has_shape _ P env v t (Nat.lt_succ_self _) hq
   all_goals simp only [Oracle.rhsWith]
   all_goals
-    (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
-    (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
-    (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
-    (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
-    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
+    (try rw [with_answer_eqs.1]); (try rw [with_answer_eqs.2.1]);
+    (try rw [with_answer_eqs.2.2.1]); (try rw [with_answer_eqs.2.2.2]);
+    (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1]);
+    (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq]);
+    (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq]);
+    (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq
     | exact hO.assumption_holds _ _ _ hq
@@ -1329,9 +1329,9 @@ theorem Oracle.rhs_has_type_mono_lt {qa qa' : Question → Bool}
   all_goals simp only [Oracle.rhsWith] at h ⊢
   all_goals (try exact h)
   all_goals (repeat' split) <;>
-    ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
+    ((simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
      (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
-     (try simp_all [Bool.and_eq_true, Question.IsExt])
+     (simp_all [Bool.and_eq_true, Question.IsExt])
      (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp) h3)))
 
 theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}

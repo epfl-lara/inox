@@ -303,7 +303,7 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
 termination_by t _ => sizeOf t
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by all_goals simp_wf; omega
 theorem pureChecks_sound {S : CSig} {B : List Id} :
     ∀ {ts : List Ty}, pureChecks S B ts = true →
       (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok B t) ∧ (∀ t ∈ ts, S.sig.ok t)
@@ -321,7 +321,7 @@ theorem pureChecks_sound {S : CSig} {B : List Id} :
       · exact kindEq_eq h2
       · exact g2 t' ht'
 termination_by ts _ => sizeOf ts
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by all_goals simp_wf; omega
 end
 
 /-- The equality of lists of fields. -/

@@ -15,7 +15,7 @@ theorem eval_list_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (
     (bnd (eval O P guarded fuel env e) (fun v =>
       (bnd (eval_list O P guarded fuel env rest) (fun vs =>
         (Result.Ok (List.cons v vs))))))) := by
-  rw [eval_list.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_list.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_int_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_int O P guarded fuel env e =
@@ -25,7 +25,7 @@ theorem eval_int_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
       (Result.Ok i)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_int.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_int.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_bool_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_bool O P guarded fuel env e =
@@ -35,7 +35,7 @@ theorem eval_bool_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (
       (Result.Ok b)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_bool.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_bool.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_rm_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_rm O P guarded fuel env e =
@@ -45,7 +45,7 @@ theorem eval_rm_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (en
       (Result.Ok rm)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_rm.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_rm.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_string_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_string O P guarded fuel env e =
@@ -55,7 +55,7 @@ theorem eval_string_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int)
       (Result.Ok cs)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_string.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_string.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_set_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_set O P guarded fuel env e =
@@ -65,7 +65,7 @@ theorem eval_set_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
       (Result.Ok v)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_set.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_set.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_bag_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e : Expr) :
     eval_bag O P guarded fuel env e =
@@ -75,7 +75,7 @@ theorem eval_bag_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
       (Result.Ok v)
     | _ =>
       Result.Stuck))) := by
-  rw [eval_bag.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_bag.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]); (rfl))
 
 theorem eval_bag_entries_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) :
     eval_bag_entries O P guarded fuel env acc es =
@@ -87,7 +87,7 @@ theorem eval_bag_entries_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel :
       (bnd (eval_int O P guarded fuel env c) (fun n =>
         (bnd (bag_set O P fuel acc v n) (fun acc2 =>
           (eval_bag_entries O P guarded fuel env acc2 rest)))))))) := by
-  rw [eval_bag_entries.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_bag_entries.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_map_entries_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) :
     eval_map_entries O P guarded fuel env acc es =
@@ -99,7 +99,7 @@ theorem eval_map_entries_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel :
       (bnd (eval O P guarded fuel env v) (fun vv =>
         (bnd (map_put O P fuel acc kv vv) (fun acc2 =>
           (eval_map_entries O P guarded fuel env acc2 rest)))))))) := by
-  rw [eval_map_entries.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_map_entries.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_and_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) :
     eval_and O P guarded fuel env es =
@@ -112,7 +112,7 @@ theorem eval_and_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (e
         (eval_and O P guarded fuel env rest)
       else
         (Result.Ok (Value.BoolV false)))))) := by
-  rw [eval_and.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_and.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_or_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (es : List Expr) :
     eval_or O P guarded fuel env es =
@@ -125,7 +125,7 @@ theorem eval_or_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (en
         (Result.Ok (Value.BoolV true))
       else
         (eval_or O P guarded fuel env rest))))) := by
-  rw [eval_or.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [eval_or.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem construct_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     construct O P guarded fuel env c tps vs =
@@ -147,7 +147,7 @@ theorem construct_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (
                 (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
               | _ =>
                 Result.Stuck)))))))))) := by
-  rw [construct.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [construct.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem call_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) :
     call O P guarded fuel f tps tenv vs =
@@ -161,7 +161,7 @@ theorem call_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : I
         | (FunDef.FunDef _ tparams params _ _ body) =>
           (bnd (bind_all params vs) (fun bs =>
             (eval O P guarded (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)))))))) := by
-  rw [call.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [call.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem apply_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Value) (vs : List Value) :
     apply O P guarded fuel f vs =
@@ -174,7 +174,7 @@ theorem apply_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : 
         (eval O P guarded (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body))))
   | _ =>
     Result.Stuck) := by
-  rw [apply.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [apply.eq_def]; repeat' (split; (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem set_insert_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) :
     set_insert O P fuel xs v =
@@ -186,7 +186,7 @@ theorem set_insert_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value)
         (Result.Ok xs)
       else
         (Result.Ok (List.cons v xs)))))) := by
-  rw [set_insert.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [set_insert.eq_def]; repeat' (split; (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem set_insert_all_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs : List Value) :
     set_insert_all O P fuel xs vs =
@@ -196,7 +196,7 @@ theorem set_insert_all_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Va
   | (List.cons v rest) =>
     (bnd (set_insert O P fuel xs v) (fun ys =>
       (set_insert_all O P fuel ys rest)))) := by
-  rw [set_insert_all.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [set_insert_all.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem set_filter_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (keep : Bool) :
     set_filter O P fuel xs ys keep =
@@ -210,7 +210,7 @@ theorem set_filter_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value)
           (Result.Ok (List.cons x zs))
         else
           (Result.Ok zs))))))) := by
-  rw [set_filter.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [set_filter.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem bag_merge_bnd (O : Oracle) (P : Program) (fuel : Int) (op : BagOp) (acc : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) :
     bag_merge O P fuel op acc xs ys =
@@ -221,7 +221,7 @@ theorem bag_merge_bnd (O : Oracle) (P : Program) (fuel : Int) (op : BagOp) (acc 
     (bnd (O.bag_get P fuel ys x) (fun m =>
       (bnd (bag_set O P fuel acc x (bag_combine op n m)) (fun acc2 =>
         (bag_merge O P fuel op acc2 rest ys)))))) := by
-  rw [bag_merge.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [bag_merge.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem bag_add_all_bnd (O : Oracle) (P : Program) (fuel : Int) (acc : List BagEntry) (xs : List BagEntry) :
     bag_add_all O P fuel acc xs =
@@ -232,7 +232,7 @@ theorem bag_add_all_bnd (O : Oracle) (P : Program) (fuel : Int) (acc : List BagE
     (bnd (O.bag_get P fuel acc x) (fun m =>
       (bnd (bag_set O P fuel acc x (m + n)) (fun acc2 =>
         (bag_add_all O P fuel acc2 rest)))))) := by
-  rw [bag_add_all.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [bag_add_all.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem bag_set_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (n : Int) :
     bag_set O P fuel xs v n =
@@ -241,7 +241,7 @@ theorem bag_set_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry)
       (Result.Ok (List.cons (BagEntry.BagEntry v n) ys))
     else
       (Result.Ok ys)))) := by
-  rw [bag_set.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [bag_set.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem bag_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) :
     bag_remove O P fuel xs v =
@@ -255,13 +255,13 @@ theorem bag_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEnt
       else
         (bnd (bag_remove O P fuel rest v) (fun ys =>
           (Result.Ok (List.cons (BagEntry.BagEntry x n) ys)))))))) := by
-  rw [bag_remove.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [bag_remove.eq_def]; repeat' (split; (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem map_put_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (v : Value) :
     map_put O P fuel xs k v =
   (bnd (map_remove O P fuel xs k) (fun ys =>
     (Result.Ok (List.cons (MapEntry.MapEntry k v) ys)))) := by
-  rw [map_put.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [map_put.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem map_without_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (ks : List Value) :
     map_without O P fuel xs ks =
@@ -275,7 +275,7 @@ theorem map_without_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEn
           (Result.Ok ys)
         else
           (Result.Ok (List.cons (MapEntry.MapEntry k v) ys)))))))) := by
-  rw [map_without.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [map_without.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem map_take_bnd (O : Oracle) (P : Program) (fuel : Int) (acc : List MapEntry) (ks : List Value) (xs : List MapEntry) (d : Value) :
     map_take O P fuel acc ks xs d =
@@ -286,7 +286,7 @@ theorem map_take_bnd (O : Oracle) (P : Program) (fuel : Int) (acc : List MapEntr
     (bnd (O.map_get P fuel xs k d) (fun v =>
       (bnd (map_put O P fuel acc k v) (fun acc2 =>
         (map_take O P fuel acc2 rest xs d)))))) := by
-  rw [map_take.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [map_take.eq_def]; repeat' (split; (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem map_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) :
     map_remove O P fuel xs k =
@@ -300,6 +300,6 @@ theorem map_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEnt
       else
         (bnd (map_remove O P fuel rest k) (fun ys =>
           (Result.Ok (List.cons (MapEntry.MapEntry x v) ys)))))))) := by
-  rw [map_remove.eq_def]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
+  rw [map_remove.eq_def]; repeat' (split; (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 end Inox.Joined

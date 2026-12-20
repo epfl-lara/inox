@@ -585,7 +585,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
       obtain ⟨i, -, hi⟩ := h
       exact ⟨i, hi⟩
     rcases bodyOut_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
-      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> try cases hk
+      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
     · have a1 := appOut_int (O := O) hO h1 bs1
       have a2 := appOut_int (O := O) hO h2 bs2
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
@@ -714,7 +714,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   replace h2 := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool h2
     (fun _ hv => by
       rw [fevalA] at hv
-      repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done) | split at hv)))
+      repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv) | split at hv)))
   simp only [eval, eval_list, env_vars, lookup_var, dite_true] at h2
   have hc : Inox.Bridge.Has O R.program (.ClosureV ps bf ef) [.IntV k] (.IntV c) := by
     split at h2

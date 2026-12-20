@@ -119,7 +119,7 @@ theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Progra
       simp only [Option.some.injEq] at hk; subst hk
       obtain ⟨wa, ha, i, rfl⟩ := iha _ hc.1
       obtain ⟨wb, hb, j, rfl⟩ := ihb _ hc.2
-      simp [substVar, fevalA, ha, hb, arith_lt, arith_le, IsK] <;> omega
+      simp [substVar, fevalA, ha, hb, arith_lt, arith_le, IsK]; omega
     · cases hk
   | not _ iha =>
     intro κ hk

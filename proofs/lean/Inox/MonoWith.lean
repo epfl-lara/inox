@@ -214,7 +214,7 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env
-    cases e <;> (try simp at hs) <;> rw [eval_with, eval_with] <;> mono_auto
+    cases e <;> (simp at hs) <;> rw [eval_with, eval_with] <;> mono_auto
 
 theorem eval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e env,

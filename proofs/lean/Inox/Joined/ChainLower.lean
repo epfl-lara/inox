@@ -75,7 +75,7 @@ theorem ctorTys_erase_none {s d : Id} {tps : List Ty} (h : ctorTys cs ss s tps d
   · split at h
     · cases h
     · simp_all
-  · first | rfl | (split <;> simp_all)
+  · first | rfl
 
 mutual
 /-- With codes that read only the erased type, lowering along a type is lowering along its
@@ -107,7 +107,7 @@ theorem lowerT_erase (T : Ty) (v : Value) :
     rw [lowerT_dflt hs, lowerT_dflt (lowSpec_erase hs)]
     simp only [erase_erase]
 termination_by (sizeOf v, sizeOf T)
-decreasing_by all_goals simp_wf <;> (try simp only [Value.TupleV.sizeOf_spec, Value.ADTV.sizeOf_spec]) <;> omega
+decreasing_by all_goals simp_wf; omega
 
 theorem lowerTs_erase (Ts : List Ty) (vs : List Value) :
     lowerTs cs ss (fun T => c (erase T)) K Ts vs =
@@ -118,7 +118,7 @@ theorem lowerTs_erase (Ts : List Ty) (vs : List Value) :
   | [], vs => rfl
   | _ :: _, [] => simp [lowerTs]
 termination_by (sizeOf vs, 0)
-decreasing_by all_goals simp_wf <;> omega
+decreasing_by all_goals simp_wf; omega
 end
 
 end

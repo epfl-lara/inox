@@ -210,8 +210,8 @@ theorem isBisim_symm {S : Value → Value → Prop} (hS : IsBisim O P S) :
     | exact fun gd xs => alike_symm (hs gd xs)
     | exact ⟨hs.1.symm, hs.1 ▸ hs.2⟩
     | simp_all
-    | (obtain ⟨h1, h2⟩ := hs; subst h1; exact ⟨rfl, h2⟩)
-    | (obtain ⟨h1, h2⟩ := hs; simp_all; omega)
+   
+   
 
 theorem bisim_symm {v w : Value} (h : Bisim O P v w) : Bisim O P w v := by
   obtain ⟨S, hS, h⟩ := h

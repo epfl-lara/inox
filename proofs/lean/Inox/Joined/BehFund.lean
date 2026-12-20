@@ -73,7 +73,7 @@ theorem he_bind_all : ∀ (ids : List Id) {xs ys : List Value}, HL O P xs ys →
     simp only [bind_all]
     have := he_bind_all ids t
     revert this
-    cases bind_all ids _ <;> cases bind_all ids _ <;> simp [RR] <;> exact fun hb => .cons h hb
+    cases bind_all ids _ <;> cases bind_all ids _ <;> simp [RR]; exact fun hb => .cons h hb
 
 theorem hl_nth : ∀ (i : Int) {xs ys : List Value}, HL O P xs ys → RR (HV O P) (nth xs i) (nth ys i)
   | _, [], [], .nil => by simp [nth, RR]
@@ -154,7 +154,7 @@ theorem hv_apply {gd : Bool} (hO : O.Sound) {n : Int} (hpred : 0 < n → HvEval 
         exact er2_shift (hpred (by omega) tys _ _ b (he_append hbc hvw))
   | _ =>
     have hk := hv_kind hf
-    cases g <;> simp [vkind] at hk <;> simp only [apply_bnd] <;> exact er2_const trivial
+    cases g <;> simp [vkind] at hk; simp only [apply_bnd]; exact er2_const trivial
 
 theorem er2_refl {α : Type} (r : Result α) : ER2 Eq r (fun _ => r) :=
   er2_const (RR.refl (fun _ => rfl) r)
@@ -201,7 +201,7 @@ theorem hv_construct {gd : Bool} {n : Int} (hpred : 0 < n → HvEval O P gd (n -
           refine er2_bnd (hv_call hpred inv tps tys (.cons hadt .nil)) fun x y hxy => ?_
           have hk := hv_kind hxy
           rcases hv_scalar_or hxy with rfl | ⟨h1, h2⟩
-          · cases x <;> (try (rename_i b; cases b)) <;> first
+          · cases x <;> ((rename_i b; cases b)) <;> first
               | exact er2_const trivial | exact er2_const hadt
           · cases x <;> simp [scalar] at h1 <;> cases y <;> simp [vkind] at hk <;> first
               | exact er2_const trivial | exact er2_const hadt

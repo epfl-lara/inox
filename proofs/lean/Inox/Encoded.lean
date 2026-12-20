@@ -250,7 +250,7 @@ def SimpleTy : Ty → Prop
 
 /-- A simple type has no refinements to erase. -/
 theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
-  cases T <;> simp_all [SimpleTy] <;> rfl
+  cases T <;> simp_all [SimpleTy]
 
 /-- Some parameter is a function. -/
 def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
@@ -1671,7 +1671,7 @@ theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0
         exact has_type_simple hO Q hs v uenv [] u h
     all_goals first
       | (subst h; simp [SimpleTy] at hs; done)
-      | (subst h; (rw [hO.has_type, hO.has_type] <;> try ewf))
+      | (subst h; (rw [hO.has_type, hO.has_type] <;> ewf))
 termination_by tenv => sizeOf tenv
 
 /-- The values of the type of elements in the encoded program are the elements. -/

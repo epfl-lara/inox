@@ -1084,7 +1084,7 @@ theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wr
       · next k w _ _ => exact .inr (.inr ⟨A, B, k, w, rfl, hAB, rfl⟩)
       · exact .inl rfl
     · exact .inl rfl
-  all_goals first | (split <;> simp) | (split <;> (try split) <;> simp)
+  first | (split <;> simp) | (split <;> (try split) <;> simp)
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
@@ -2153,8 +2153,8 @@ theorem eval_pevalVB {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : L
     · exact ⟨h1, fun w hw => .inr ⟨b, hw.symm⟩⟩
   | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
     intro hs hρ v hv
-    have iha := ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl
-    have ihb := ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl
+    have iha := ih _ (by subst hn; first | (simp) | (simp; omega)) a rfl
+    have ihb := ih _ (by subst hn; first | (simp)) b rfl
     simp only [pShape, Bool.and_eq_true] at hs
     simp only [eval] at hv
     split at hv
@@ -2164,7 +2164,7 @@ theorem eval_pevalVB {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : L
         obtain ⟨ea, ta⟩ := iha hs.1 (fun x hx => hρ x (by simp [pVars, hx])) va hva
         obtain ⟨eb, tb⟩ := ihb hs.2 (fun x hx => hρ x (by simp [pVars, hx])) vb hvb
         rcases ta va rfl with ⟨m, rfl⟩ | ⟨m, rfl⟩ <;> rcases tb vb rfl with ⟨k, rfl⟩ | ⟨k, rfl⟩ <;>
-          simp [arith_lt, arith_le] at hv <;> subst hv <;>
+          simp [arith_lt, arith_le] at hv; subst hv;
           exact ⟨by simp [pevalE, ea, eb], fun w hw => .inr ⟨_, hw.symm⟩⟩
       · cases hv
       · cases hv
@@ -2692,7 +2692,7 @@ theorem has_type_gr {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
     | @adt c _ _ fs vs tparams inv eq hc hsort hl hvs vtps he =>
     subst he
     simp only [sortPlainG, hsort] at hs
-    split at hs <;> try (cases hs; done)
+    split at hs <;> try (cases hs)
     next heq =>
     cases heq
     have hl' : tparams.length = args.length := by simpa using hs
@@ -2784,7 +2784,7 @@ theorem ofTy_gr {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
         split at h
         · next s' tparams inv eq hsort =>
           simp only [sortPlainG, hsort] at hs
-          split at hs <;> try (cases hs; done)
+          split at hs <;> try (cases hs)
           next heq =>
           cases heq
           have hl' : tparams.length = args.length := by simpa using hs
@@ -3056,7 +3056,7 @@ theorem rat_of_canon {n d : Int} (h0 : 0 < d) (hg : Inox.Semantics.gcd (Inox.Sem
 theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
     {cs : List Constructor} {ss : List ADTSort} {r : Value} {T : Ty} (hT : readTy T = true)
     (h : O.has_type P env r T = true) : OfTy cs ss T r := by
-  cases T <;> (try simp only [readTy, decide_eq_true_eq, Bool.false_eq_true] at hT) <;>
+  cases T <;> (simp only [readTy, decide_eq_true_eq, Bool.false_eq_true] at hT) <;>
     (rw [(hTW.so hO).has_type] at h <;> try twf) <;> cases r <;> simp at h
   · exact .int _
   · exact .bool _
@@ -3138,7 +3138,7 @@ theorem primEK_of_keyRes {A : Ty} (h : keyRes A = true) : (primEK A).isSome = tr
 
 theorem readTy_of_primEK {T : Ty} (h : (primEK T).isSome = true) : readTy T = true := by
   cases T with
-  | BVType sg w => cases sg <;> simp_all [primEK, readTy] <;> (split at h <;> simp_all)
+  | BVType sg w => cases sg <;> simp_all [primEK, readTy]
   | _ => simp_all [primEK, readTy]
 
 theorem erase_collRes {T : Ty} (h : collRes T = true) : erase T = T := by
@@ -3160,7 +3160,7 @@ theorem primEK_eq_ty {E : Ty} {p : PK} (h : primEK E = some p) : E = p.ty := by
       · cases h; rfl
       · cases h
     · cases h
-  | _ => simp [primEK] at h <;> subst h <;> rfl
+  | _ => simp [primEK] at h; subst h; rfl
 
 theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
   cases p with
@@ -4169,7 +4169,7 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
               cases ha
               have hpl : erase (O.resolve [] U) = U := by
                 rw [Inox.Bridge.resolve_empty hO]
-                cases U <;> simp [baseInhabited] at hU <;> first | rfl | simp [erase]
+                cases U <;> simp [baseInhabited] at hU <;> first | rfl
               simp only [env_types, env_vars, hpl]
               have hq := hqa _ _ (ht P vars)
               have hq' := hqa _ _ (hts P vars)
@@ -4210,7 +4210,7 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       simp only [Oracle.rhsWith, inhabitant]; exact hqa.2 _ _ (hTW.det_have_types hO h)
   | _ =>
     refine hO.has_type_of_det (Oracle.Det.leaf fun _ _ => ?_)
-    all_goals simp_all [Oracle.rhsWith, inhabited, inhabitant, env_types, lookup_type]
+    simp_all [Oracle.rhsWith, inhabited, inhabitant, env_types, lookup_type]
 /-- The values that `inhabitants` gives of `inhabited` types are of those types. -/
 theorem inhabitants_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) {Ts : List Ty} (hT : inhabitedAll Ts = true)
@@ -4292,7 +4292,7 @@ theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     · simp only [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv
     · simp only [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv
     · simp only [fevalA] at hv
-      repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done))
+      repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv))
     · cases h
 
 /-- An expression of `never` doesn't hold, or doesn't fail. -/
@@ -4414,7 +4414,7 @@ theorem forall₂_lookup {Q : Value → Ty → Prop} {f : Id × Ty → Ty} {x : 
       exact forall₂_lookup hf.2 h
 
 theorem emptySet_not_fn {T : Ty} (h : emptySetTy T = true) : isFnTy T = false := by
-  cases T <;> simp [emptySetTy] at h <;> rfl
+  cases T <;> simp [emptySetTy] at h; rfl
 
 /-- A constraint of `neEmpty` doesn't evaluate to `true` where the variables have values of
 their types. -/

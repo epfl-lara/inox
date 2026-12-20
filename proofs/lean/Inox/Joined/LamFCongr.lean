@@ -625,7 +625,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
       fun a ha hoka w hw => ih a ha Γ hoka tys vs1 vs2 hE hF hR n w hw
     have hve : ∀ m, n ≤ m → ∀ a b, VeLe O P n m a b :=
       fun m hm a b => value_eq_mono_all hO hm a b
-    cases e <;> (try simp at hs)
+    cases e <;> (simp at hs)
     case Variable x =>
       simp only [fcOk, Bool.not_eq_true'] at hok
       refine ⟨0, fun m _ => ?_⟩
@@ -743,8 +743,8 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
         all_goals cases hv
       · rw [eval] at hv
         fc_split
-        all_goals (try fc_absorb hv)
-        all_goals fc_close
+        (try fc_absorb hv)
+        fc_close
     all_goals (fc_generic; all_goals fc_close)
 end
 

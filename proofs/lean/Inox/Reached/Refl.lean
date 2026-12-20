@@ -97,7 +97,7 @@ theorem totT_ty {done : List Id} {self x : Id} {ys : List Id} {Γ0 : List (Id ×
     intro hΓe c A ht
     simp only [totT] at ht
     repeat' split at ht
-    all_goals first | (cases ht; done) | (simp only [Option.map_eq_some_iff] at ht; obtain ⟨_, _, rfl⟩ := ht; rfl) | (exact (Option.some.inj ht).symm) | (simp at ht)
+    all_goals first | (cases ht; done) | (simp only [Option.map_eq_some_iff] at ht; obtain ⟨_, _, rfl⟩ := ht; rfl) | (exact (Option.some.inj ht).symm)
 
 /-- A body that `totT` accepts gives a value of its type, where its parameters `Γ0` have values
 of their types, the first, `x`, the value `v`, of the constructor that `c` names, if it names one,

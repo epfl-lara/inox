@@ -236,7 +236,7 @@ theorem pTy_simple {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : pTy Γ e = so
       · cases h; assumption
       · cases h
     · cases h
-  all_goals (first | (cases h; rfl) | (split at h <;> cases h <;> rfl))
+  all_goals (first | (cases h; rfl) | (split at h <;> cases h; rfl))
 
 section Eval
 variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
@@ -280,7 +280,6 @@ theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
       cases h
       rw [fevalA, feval_pv hO hρ _ _ ha, feval_pv hO hρ _ _ hb]
       simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]
-      try (simp only [← decide_not, Int.not_le])
     · cases h
 
 /-- A binding of values to parameters gives each parameter its value. -/

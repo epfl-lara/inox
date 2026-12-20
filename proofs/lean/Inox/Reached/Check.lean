@@ -1434,7 +1434,7 @@ theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List Type
     O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
   rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
   cases A <;> simp only [flatTy] at hA <;> try cases hA
-  all_goals try rfl
+  all_goals rfl
 
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/

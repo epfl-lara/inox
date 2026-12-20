@@ -655,7 +655,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
         rw [hbv] at hv
-        cases vb <;> simp [arith_minus, arith_neg] at hv ⊢ <;> exact hv
+        cases vb <;> simp [arith_minus, arith_neg] at hv ⊢; exact hv
     · have hab' := exprEq_eq _ _ _ hab; subst hab'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv

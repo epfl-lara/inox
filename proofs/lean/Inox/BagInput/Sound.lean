@@ -122,7 +122,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
-    cases v <;> try simp at ht
+    cases v <;> simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
@@ -201,7 +201,7 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     exact ⟨⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩, trivial⟩
   · obtain ⟨b, rfl⟩ := hv
     refine ⟨⟨.bool b, ?_, rfl⟩, trivial⟩
-    (rw [hO.has_type] <;> try (first | twf | rfl)) <;> rfl
+    (rw [hO.has_type] <;> (first | twf)) <;> rfl
   · rename_i b
     simp only [beq_iff_eq] at hk
     subst hk

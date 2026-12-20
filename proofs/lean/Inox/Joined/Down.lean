@@ -232,7 +232,7 @@ theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
       simp only [isFnTy]
       exact closure_resolve hO hTW m u E (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega)
         h.1
-    | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf) <;> simp at h)
+    | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf); simp at h)
 
 /-- A value that Inox gives a type of function values is a closure. -/
 theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
@@ -301,7 +301,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         = true
   | [], [], [], [], _, _, _, _, _, _, _, _ => by
     simp only [refineParams, List.map_nil]
-    (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
+    (rw [(hTW.so hO).params_have_types]; (first | twf | rfl))
   | [], [], _ :: _, _, _, _, _, _, _, _, h, _ => by
     (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
   | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, _, h, _ => by
@@ -345,7 +345,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         show O.has_type _ _ _ _ = true
         unfold refineTy
         split at href
-        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
+        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl)) <;> simp [lowerV]
         · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
@@ -374,7 +374,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
       show O.has_type _ _ _ _ = true
       unfold refineTy
       split at href
-      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
+      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl)) <;> simp [lowerV]
       · next a b y q hf =>
         split at href
         · next y' U p hsub => rw [hsub] at hsT; subst hsT; simp [isArrow] at hm1
@@ -1455,7 +1455,7 @@ theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} 
     split at ha
     all_goals first
       | (simp only [List.mem_singleton] at ha; subst ha; exact h)
-      | (rw [fevalA] at h; cases h; done)
+      | (rw [fevalA] at h; cases h)
       | (obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
          simp only [fevalA] at h
          exact conjs_true _ e ((eval_and_true _).mp h e he) a hae)

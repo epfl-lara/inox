@@ -841,7 +841,7 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     feval G O P n env p = .Ok (.BoolV true) := by
   cases p <;> first
     | exact hp
-    | (cases h; done)
+    | (cases h)
 
 theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
@@ -849,7 +849,7 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, q, hk, h, p, hp => by
     cases q
-    all_goals first | (simp [condsE] at hp; done) | skip
+    all_goals first | (simp [condsE] at hp) | skip
     case Assume a b =>
       simp only [condsE] at hp
       simp only [Expr.Assume.sizeOf_spec] at hk
@@ -1050,7 +1050,7 @@ theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
     have he : feval G O P n env p = .Ok (.BoolV true) := by
       cases p <;> first
         | exact hp
-        | (cases h; done)
+        | (cases h)
     exact (ev hO hty hS hPD (hct n) h env _ hE he).2 M hw (hc n) hV
   | forall_ hB hb =>
     have hR' := qNoReal_forall hR

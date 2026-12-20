@@ -247,7 +247,6 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
       cases h
       rw [eval, eval_linE hρ _ _ ha, eval_linE hρ _ _ hb]
       simp [arith_lt, arith_le, evalLP]
-      try (simp only [← decide_not, Int.not_le])
     · cases h
 
 theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
@@ -321,7 +320,6 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       cases h
       rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
       simp [arith_lt, arith_le, evalLP]
-      try (simp only [← decide_not, Int.not_le])
     · cases h
 
 theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
@@ -703,7 +701,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
-    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
+    (fun _ hv => by first | exact feval_not_bool hv))
   exfalso
   simp [eval, eval_bool, hO.value_eq] at hn
 

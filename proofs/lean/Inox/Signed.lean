@@ -325,7 +325,7 @@ theorem bvsmod_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
        __smtx_model_eval_eq, native_veq, native_mod_total, native_zneg, native_zplus,
        native_ite, native_zeq, int_pow2_eq (Int.le_of_lt hw), pow_half hw, trV,
        SmtValue.Binary.injEq, true_and, ite_boolean, decide_eq_true_eq, dite_eq_ite]
-     try rw [← apply_ite (SmtValue.Binary w)]
+     rw [← apply_ite (SmtValue.Binary w)]
      congr 1
      generalize (2 : Int) ^ (w - 1).toNat = H at *
      rename_i hz

@@ -440,7 +440,7 @@ theorem has_type_ext (hO : O.Sound) :
   | .IntegerType, _, _, _, _ | .BooleanType, _, _, _, _ | .UnitType, _, _, _, _
   | .CharType, _, _, _, _ | .RealType, _, _, _, _ | .StringType, _, _, _, _
   | .BVType _ _, _, _, _, _ | .FPType _ _, _, _, _, _ | .RoundingModeType, _, _, _, _ => by
-    (rw [hO.has_type, hO.has_type] <;> try swf)
+    (rw [hO.has_type, hO.has_type] <;> swf)
   | .TupleType ts, h, env, env', v => by
     (rw [hO.has_type, hO.has_type] <;> try swf)
     cases v <;> try rfl
@@ -450,7 +450,7 @@ theorem have_types_ext (hO : O.Sound) :
     ∀ (ts : List Ty), simpleTys ts = true → ∀ env env' vs,
       O.have_types P env vs ts = O.have_types P' env' vs ts
   | [], _, env, env', vs => by
-    (rw [hO.have_types, hO.have_types] <;> try swf)
+    (rw [hO.have_types, hO.have_types] <;> swf)
   | t :: ts, h, env, env', vs => by
     simp only [simpleTys, Bool.and_eq_true] at h
     (rw [hO.have_types, hO.have_types] <;> try swf)
@@ -465,7 +465,7 @@ theorem params_have_types_ext (hO : O.Sound) :
     ∀ (ps : List Param), simplePs ps = true → ∀ env env' vs,
       O.params_have_types P env vs ps = O.params_have_types P' env' vs ps
   | [], _, env, env', vs => by
-    (rw [hO.params_have_types, hO.params_have_types] <;> try swf)
+    (rw [hO.params_have_types, hO.params_have_types] <;> swf)
   | .Param x t :: ps, h, env, env', vs => by
     simp only [simplePs, Bool.and_eq_true] at h
     (rw [hO.params_have_types, hO.params_have_types] <;> try swf)
@@ -670,8 +670,8 @@ theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs hfo tys vs vs' hv
-    cases e <;> (try simp at hs) <;>
-      (try simp only [fo, Bool.and_eq_true, Bool.false_eq_true] at hfo) <;>
+    cases e <;> (simp at hs) <;>
+      (simp only [fo, Bool.and_eq_true, Bool.false_eq_true] at hfo) <;>
       (try (casesm* _ ∧ _)) <;> rw [eval, eval] <;>
       (try simp only [env_types, env_vars, env_bind]) <;> sim_auto
 

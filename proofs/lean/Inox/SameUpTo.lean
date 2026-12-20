@@ -144,7 +144,7 @@ theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
     -- the binary operations
     all_goals first
       | (obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
-         simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right]; done)
+         simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right])
       | skip
     -- IfExpr
     · obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h

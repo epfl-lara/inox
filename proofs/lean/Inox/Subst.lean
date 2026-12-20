@@ -451,8 +451,8 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
         sim_step (ih' f (by omega) hsc.1 _ _ hv)
         sim_step (fsim_list_map' fun a ha => ih' a (hl a ha) (subOkL_mem hsc.2 ha) _ _ hv)
         exact Sim.refl _
-    all_goals (try simp at hs)
-    all_goals (try simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
+    all_goals (simp at hs)
+    all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
       ] at hsc)
     all_goals (try (casesm* _ ∧ _))
     all_goals (simp only [substC]; constructor)

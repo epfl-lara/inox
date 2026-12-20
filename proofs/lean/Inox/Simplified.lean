@@ -1257,7 +1257,7 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
       cases h
       exact hvar y
     all_goals first
-      | (cases h; simp only [fevalA]; done)
+      | (cases h; simp only [fevalA])
       | skip
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
@@ -2252,7 +2252,7 @@ theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs :
       simp only [Option.some.injEq] at hf
       subst hf
       refine ⟨w, hw, ?_⟩
-      cases w <;> simp at hwt <;> rfl
+      cases w <;> simp at hwt; rfl
   · simp at hf
 
 
@@ -2401,7 +2401,7 @@ theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs
       refine ⟨w, hw, ?_⟩
       simp only [erase] at hwt hwd
       rw [hO.has_type _ _ _ _ hwd.wf] at hwt
-      cases w <;> simp at hwt <;> rfl
+      cases w <;> simp at hwt; rfl
   · simp at hf
 
 /-- An equality of a lambda, whose body has the same results as another, has the result of the
@@ -3573,14 +3573,12 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     · rw [isInt_eq h0]; rw [isInt_eq h] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_times] at hxy
       · subst hxy; simp [fevalA]
-      all_goals (split at hxy <;> cases hxy)
     · rw [← exprEq_eq _ _ _ he, hy]; rw [isInt_eq h1] at hx; rw [eval_int hx] at hxy
       cases y <;> simp [arith_times] at hxy
       rw [← hxy]
     · rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h1] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_times] at hxy
       · rw [← hxy]
-      all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, hx, hy, hxy⟩ := eval_plus_ok hv
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -3591,7 +3589,6 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     · rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h0] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_plus] at hxy
       · rw [← hxy]
-      all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, hx, hy, hxy⟩ := eval_minus_ok hv
     simp only [Bool.and_eq_true] at h
@@ -3599,7 +3596,6 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h0] at hy; rw [eval_int hy] at hxy
     cases x <;> simp [arith_minus] at hxy
     · rw [← hxy]
-    all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, s, hx, hy, hs, rfl⟩ := eval_equals_ok hv
     simp only [Bool.and_eq_true] at h
@@ -4289,7 +4285,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
         ⟨0, Int.le_refl 0, h0.choose, (baseWitness_eval_with hu qa 0 env'').trans h0.choose_spec.1⟩
     have hpl : erase U = U := by
-      cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
+      cases U <;> simp [baseWitness] at hu <;> first | rfl
     have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts U) true := by
       apply Oracle.Det.step; intro qa hqa
       simp only [Oracle.rhsWith]
@@ -4324,7 +4320,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       unfold admissible
       refine decide_eq_true ⟨[], ?_⟩
       have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
-        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> first | rfl | (unfold type_of; rfl) | (simp only [type_of])
+        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> first | (unfold type_of)
       rw [hO.resolve]
       simp [instances_ok, erase, value_checks, value_type, capture, trim_vars, sort_bindings,
         captured_ctx, captured_check, hwt, param_types_wit, hpl]

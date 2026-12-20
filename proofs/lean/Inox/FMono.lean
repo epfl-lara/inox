@@ -140,8 +140,8 @@ theorem ftruthA_leaf (A : Asm) (G : Graph) (O : Oracle) (P : Program) (n : Int) 
       if n ≤ 0 then .OutOfFuel else if propForm t then ftruthA A G O P (n - 1) penv t
       else .Stuck := by
   cases e <;> first
-    | (simp [propForm] at h; done)
-    | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all; done) | simp)
+    | (simp [propForm] at h)
+    | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all) | simp)
 
 theorem le_leafT {r r' : Result Value} {k k' : Expr → Env → Result Bool} (h : Le r r')
     (hk : ∀ t penv, Le (k t penv) (k' t penv)) : Le (leafT r k) (leafT r' k') := by
@@ -299,7 +299,7 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
     have ihT := fun e h env => (ih e h env).2
     replace ih := fun e h env => (ih e h env).1
     have hE : Le (fevalA A G O P n env e) (fevalA A' G O P m env e) := by
-      cases e <;> (try simp at hs) <;> rw [fevalA, fevalA] <;> mono_auto
+      cases e <;> (simp at hs) <;> rw [fevalA, fevalA] <;> mono_auto
     refine ⟨hE, ?_⟩
     by_cases hf : propForm e = false
     · rw [ftruthA_leaf _ _ _ _ _ _ hf, ftruthA_leaf _ _ _ _ _ _ hf]
@@ -310,7 +310,7 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
         by_cases hp : propForm t = true
         · rw [ite_eq_left hp, ite_eq_left hp]; exact hpredT (by omega) _ _
         · rw [ite_eq_right hp, ite_eq_right hp]; exact Le.refl _
-    · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
+    · cases e <;> (simp [propForm] at hf) <;> (simp at hs) <;> rw [ftruthA, ftruthA]
       case Forall ps b =>
         cases h' : A env ps b with
         | none => exact Or.inl rfl
@@ -458,7 +458,7 @@ theorem ftruth_of_bool {A : Asm} {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : fevalA A G O P n env e = .Ok (.BoolV r)) : ftruthA A G O P n env e = .Ok r := by
   by_cases hf : propForm e = false
   · rw [ftruthA_leaf _ _ _ _ _ _ hf, h]; rfl
-  · cases e <;> (try simp [propForm] at hf) <;> rw [fevalA] at h <;> cases h
+  · cases e <;> (simp [propForm] at hf) <;> rw [fevalA] at h <;> cases h
 
 /-- An expression whose values are Booleans evaluates to `true` where it holds and to `false`
 where it fails. -/
@@ -474,7 +474,7 @@ theorem ftruth_bool {A : Asm} {n : Int} {env : Env} {e : Expr} {r : Bool}
       rw [hv] at h; cases h; rfl
     | Stuck => rw [hv] at h; cases h
     | OutOfFuel => rw [hv] at h; cases h
-  · cases e <;> (try simp [propForm] at hf) <;>
+  · cases e <;> (simp [propForm] at hf) <;>
       (obtain ⟨c, hc⟩ := hb _ (by rw [fevalA]); cases hc)
 
 /-- An instance of a quantifier that evaluates to a Boolean holds or fails as it says. -/

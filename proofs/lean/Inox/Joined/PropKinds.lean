@@ -36,7 +36,7 @@ theorem boolE_bool {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : En
     simp only [fevalA] at h
     split at h <;> try cases h
     split at h <;> try cases h
-    split at h <;> try cases h
+    split at h <;> cases h
     exact ⟨_, rfl⟩
 
 /-- The type of the function values of the kind `k`: that of its dispatcher. -/

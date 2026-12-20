@@ -88,7 +88,7 @@ theorem appsE_ok {n : Int} {env : Env} (e : Expr) : ∀ (v : Value),
     intro v h p hp
     rw [appsE] at hp
     · cases hp
-    all_goals first | exact h1 | exact h2 | skip
+    all_goals first | exact h1 | exact h2
 
 theorem feval_and_inv {n : Int} {env : Env} : ∀ {es : List Expr},
     feval_andA A G O P n env es = .Ok (.BoolV true) → ∀ e ∈ es, fevalA A G O P n env e = .Ok (.BoolV true)
@@ -127,8 +127,8 @@ theorem boolApps_eq (e : Expr) : Inox.Bridge.boolApps e = appsE e := by
   | case2 f es => simp only [Inox.Bridge.boolApps, appsE, mapM_lits_eq]; cases boolLits es <;> rfl
   | _ =>
     unfold Inox.Bridge.boolApps appsE
-    try simp only [mapM_lits_eq]
-    try (split <;> (try split) <;> simp_all)
+    simp only [mapM_lits_eq]
+    (split <;> (try split) <;> simp_all)
 
 /-- The applications at Boolean literals of a constraint of the query that holds, in the reading
 `QH` or in that of the evaluator, have values. -/
@@ -248,7 +248,7 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     intro _ p hp
     rw [neqT] at hp
     · cases hp
-    all_goals first | exact h1 | exact h2 | skip
+    all_goals first | exact h1 | exact h2
 
 /-- The evaluation of `¬(a(ws) = b(ws))`. -/
 theorem feval_witNe {m : Int} {env : Env} {a b : Id} {ws : List Id} {fa fb ra rb : Value}

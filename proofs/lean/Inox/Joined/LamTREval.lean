@@ -587,7 +587,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     have IHL : ∀ es : List Expr, sizeOf es < s → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ER (TR O P (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
       fun es hes a ha U hU => IH a U (by have := List.sizeOf_lt_of_mem ha; omega) hU
-    cases e <;> (try simp at hs) <;> simp only [tcE] at hok
+    cases e <;> (simp at hs) <;> simp only [tcE] at hok
     case IntegerLiteral i =>
       cases hok; rw [eval] at hv; cases hv
       exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval]⟩
@@ -778,7 +778,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   | OutOfFuel => simp [hsrt] at hF
               all_goals cases hv
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case Plus a b =>
       obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
       rw [erase_sc hsc]
@@ -1245,7 +1245,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
           sc_fin
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case BVWideningCast a w =>
       split at hok
       · rename_i sg w0 hTa
@@ -1257,7 +1257,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
           sc_fin
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case BVUnsignedToSigned a =>
       split at hok
       · rename_i sg w0 hTa
@@ -1269,7 +1269,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
           sc_fin
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case BVSignedToUnsigned a =>
       split at hok
       · rename_i sg w0 hTa
@@ -1281,7 +1281,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
           sc_fin
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case BVToInt a =>
       split at hok
       · rename_i sg w0 hTa
@@ -1293,7 +1293,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
           sc_fin
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case FPFromBinary e m a =>
       split at hok
       · rename_i hsome
@@ -1676,7 +1676,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           cases hv
           exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.base rfl)
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case Tuple es =>
       obtain ⟨Ts, hTs, rfl⟩ := Option.map_eq_some_iff.mp hok
       rw [eval] at hv
@@ -1702,7 +1702,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               exact closeV 0 u (fun m _ h1 => by dsimp only at *; rw [eval, h1]; exact hu) huv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case IsConstructor a c =>
       split at hok
       · rename_i s0 tps0 hT
@@ -1717,7 +1717,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             cases hv
             exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.base rfl)
         all_goals cases hv
-      all_goals cases hok
+      cases hok
     case Lambda ps b =>
       obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
       rw [eval] at hv; cases hv
@@ -1750,7 +1750,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case FunctionInvocation g tps args =>
       split at hok
       · rename_i Ts U As hg hAs
@@ -1773,7 +1773,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               dsimp only at *; rw [eval, h1]; dsimp only; simp only [env_types]; exact h2) hw
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case ADT c tps args =>
       split at hok
       · rename_i s0 hs
@@ -1855,7 +1855,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 all_goals cases hv
             all_goals cases hv
           · cases hok
-        all_goals cases hok
+        cases hok
       · cases hok
     case Equals a b =>
       split at hok
@@ -1885,7 +1885,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case FiniteSet es base =>
       split at hok
       · rename_i As hAs
@@ -1909,7 +1909,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case SetAdd a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -1939,7 +1939,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case ElementOfSet a b =>
       split at hok
       · rename_i U T0 ha hb
@@ -1968,7 +1968,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case SubsetOf a b =>
       split at hok
       · rename_i Ta Tb ha hb
@@ -1997,7 +1997,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case SetIntersection a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2026,7 +2026,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case SetDifference a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2055,7 +2055,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case SetUnion a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2084,7 +2084,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case BagIntersection a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2113,7 +2113,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case BagDifference a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2142,7 +2142,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case BagUnion a b =>
       split at hok
       · rename_i T0 U ha hb
@@ -2171,7 +2171,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case FiniteBag es base =>
       split at hok
       · rename_i hP
@@ -2228,7 +2228,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case MultiplicityInBag a b =>
       split at hok
       · rename_i U T0 ha hb
@@ -2258,7 +2258,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case FiniteMap es d kt vt =>
       split at hok
       · rename_i V' hd
@@ -2317,11 +2317,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                 intro w hw
                 exact closeV 0 w (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; exact h3) hw
-              all_goals cases hv
+              cases hv
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case MapUpdated a b c =>
       split at hok
       · rename_i K V K' V' ha hb hc
@@ -2356,12 +2356,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                       dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
                       dsimp only; rw [h4]) hzz
                   all_goals cases hv
-                all_goals cases hv
+                cases hv
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case MapMerge a b c =>
       split at hok
       · rename_i K0 K V K2 V2 ha hb hc
@@ -2397,7 +2397,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                       exact closeV 0 _ (fun m _ h3 h2 h1 => by
                         dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
                         dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
-                    all_goals cases hv
+                    cases hv
                   by_cases hfs : foI P (.SetType (erase K2))
                   · have hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := by
                       simpa only [foI, foTy] using hfs
@@ -2409,7 +2409,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                       exact closeV 0 _ (fun m _ h3 h2 h1 => by
                         dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
                         dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
-                    all_goals cases hv
+                    cases hv
                   have hfm : ¬ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := fun h =>
                     hfs (by simpa only [foI, foTy] using h)
                   obtain ⟨_, _, _, xs', _, d1', h0, rfl, hxs, hd1⟩ := tr_map_inv hfm hmm1
@@ -2433,13 +2433,13 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                           dsimp only; rw [h4]; dsimp only; rw [h5]) (.map (rm_trm hzz) hd2)
                       all_goals cases hv
                     all_goals cases hv
-                  all_goals cases hv
-                all_goals cases hv
+                  cases hv
+                cases hv
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
         · cases hok
-      all_goals cases hok
+      cases hok
     case PropAnd es =>
       split at hok
       · rename_i he
@@ -2515,7 +2515,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             exact h1) hw
         · split at hv <;> cases hv
       · cases hok
-    all_goals (first | (simp at hok; done) | (rw [tcE.eq_def] at hok; simp at hok))
+    all_goals (first | (simp at hok))
 end
 
 theorem tr_step {O : Oracle} {P : Program} (hO : O.Sound) {n : Int}

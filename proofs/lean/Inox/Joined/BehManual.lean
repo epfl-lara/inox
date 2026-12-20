@@ -14,28 +14,28 @@ theorem hl_set_elems {s s' : Value} (h : HV O P s s') : HL O P (set_elems s) (se
   have hk := hv_kind h
   cases s with
   | SetV t xs => obtain ⟨ys, rfl, hl⟩ := hv_set h; exact hl
-  | _ => cases s' <;> simp [vkind] at hk <;> exact .nil
+  | _ => cases s' <;> simp [vkind] at hk; exact .nil
 
 theorem hv_set_with {s s' : Value} {xs ys : List Value} (h : HV O P s s') (hl : HL O P xs ys) :
     HV O P (set_with s xs) (set_with s' ys) := by
   have hk := hv_kind h
   cases s with
   | SetV t _ => obtain ⟨_, rfl, _⟩ := hv_set h; exact hv_hc (HC.set hl)
-  | _ => cases s' <;> simp [vkind] at hk <;> exact h
+  | _ => cases s' <;> simp [vkind] at hk; exact h
 
 theorem hb_bag_entries {s s' : Value} (h : HV O P s s') :
     HB O P (bag_entries s) (bag_entries s') := by
   have hk := hv_kind h
   cases s with
   | BagV t xs => obtain ⟨ys, rfl, hl⟩ := hv_bag h; exact hl
-  | _ => cases s' <;> simp [vkind] at hk <;> exact .nil
+  | _ => cases s' <;> simp [vkind] at hk; exact .nil
 
 theorem hv_bag_with {s s' : Value} {xs ys : List BagEntry} (h : HV O P s s') (hl : HB O P xs ys) :
     HV O P (bag_with s xs) (bag_with s' ys) := by
   have hk := hv_kind h
   cases s with
   | BagV t _ => obtain ⟨_, rfl, _⟩ := hv_bag h; exact hv_hc (HC.bag hl)
-  | _ => cases s' <;> simp [vkind] at hk <;> exact h
+  | _ => cases s' <;> simp [vkind] at hk; exact h
 
 theorem er2_fuel {α β : Type} {R : α → β → Prop} {n : Int} {A : Result α} {B : Int → Result β}
     (h : ¬ n ≤ 0 → ER2 R A B) :
@@ -125,7 +125,7 @@ theorem hv_case_IsConstructor (adt : Expr) (c : Id)
   have hk := hv_kind hxy
   cases x with
   | ADTV d t xs => obtain ⟨ys, rfl, _⟩ := hv_adt hxy; exact er2_const (hv_refl _)
-  | _ => cases y <;> simp [vkind] at hk <;> exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hk; exact er2_const trivial
 
 theorem hv_case_ADTSelector (adt : Expr) (sel : Id)
     (ih_adt : EvH O P gd n (.Env tys vs) (.Env tys ws) adt) :
@@ -141,7 +141,7 @@ theorem hv_case_ADTSelector (adt : Expr) (sel : Id)
       refine er2_eq_bnd (er2_refl _) fun k => ?_
       cases k with
       | Constructor _ _ fields => exact er2_const (hl_select sel fields hl)
-  | _ => cases y <;> simp [vkind] at hk <;> exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hk; exact er2_const trivial
 
 include hR in
 theorem hv_case_Equals (lhs rhs : Expr)
@@ -160,7 +160,7 @@ theorem hv_case_TupleSelect (tuple : Expr) (i : Int)
   have hk := hv_kind hxy
   cases x with
   | TupleV xs => obtain ⟨ys, rfl, hl⟩ := hv_tuple hxy; exact er2_const (hl_nth i hl)
-  | _ => cases y <;> simp [vkind] at hk <;> exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hk; exact er2_const trivial
 
 include hR in
 theorem hv_case_FiniteSet (elems : List Expr) (base : Ty)
@@ -369,7 +369,7 @@ theorem hv_case_MapApply (map key : Expr)
   | MapV kt vt xs d =>
     obtain ⟨ys, e, rfl, hm, hd⟩ := hv_map hxy
     exact hR.map_get _ _ _ _ _ _ hm hk hd
-  | _ => cases y <;> simp [vkind] at hkd <;> exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hkd; exact er2_const trivial
 
 include hR in
 theorem hv_case_MapUpdated (map key value : Expr)
@@ -385,7 +385,7 @@ theorem hv_case_MapUpdated (map key value : Expr)
   | MapV kt vt xs d =>
     obtain ⟨ys, e, rfl, hm, hd⟩ := hv_map hxy
     exact er2_bnd (er2_map_put hR hk hv hm) fun a b hab => er2_const (hv_hc (HC.map hab hd))
-  | _ => cases y <;> simp [vkind] at hkd <;> exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hkd; exact er2_const trivial
 
 include hR in
 theorem hv_case_MapMerge (mask map1 map2 : Expr)
@@ -407,8 +407,8 @@ theorem hv_case_MapMerge (mask map1 map2 : Expr)
       exact er2_bnd (er2_map_without hR (hl_set_elems hks) hm2) fun a b hab =>
         er2_bnd (er2_map_take hR hm hd (hl_set_elems hks) hab) fun c c' hcc =>
           er2_const (hv_hc (HC.map hcc hd2))
-    | _ => cases y2 <;> simp [vkind] at hkd2 <;> exact er2_const trivial
-  | _ => cases y <;> simp [vkind] at hkd <;> exact er2_const trivial
+    | _ => cases y2 <;> simp [vkind] at hkd2; exact er2_const trivial
+  | _ => cases y <;> simp [vkind] at hkd; exact er2_const trivial
 
 include hR hE in
 theorem hv_case_PropAssume (pred body : Expr)

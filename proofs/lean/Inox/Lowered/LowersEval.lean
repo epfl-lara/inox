@@ -96,7 +96,7 @@ theorem fevalA_cmp {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel) := by
   cases c <;> simp only [FpCmp.expr, FpCmp.sem, fevalA] <;>
-    cases fevalA A G O P fuel env a <;> (try cases fevalA A G O P fuel env b) <;> rfl
+    cases fevalA A G O P fuel env a <;> (cases fevalA A G O P fuel env b) <;> rfl
 
 /-- A test of a class of floating-point numbers evaluates its operand, then tests it. -/
 theorem fevalA_cls {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -1876,9 +1876,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           have hp : IsPrim va = true ∧ IsPrim vb = true := by
             first
               | exact lt_args hr
-              | exact (lt_args hr).symm
-              | exact le_args hr
-              | exact (le_args hr).symm
+             
+             
+             
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -1908,8 +1908,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             first
               | exact lt_args hr
               | exact (lt_args hr).symm
-              | exact le_args hr
-              | exact (le_args hr).symm
+             
+             
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -1940,7 +1940,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | exact lt_args hr
               | exact (lt_args hr).symm
               | exact le_args hr
-              | exact (le_args hr).symm
+             
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2781,7 +2781,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 fun f hf => ?_⟩
               simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys', Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
             all_goals cases hv
-          all_goals cases hv
+          cases hv
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
@@ -2887,7 +2887,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
               simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys', Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
             all_goals cases hv
-          all_goals cases hv
+          cases hv
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv

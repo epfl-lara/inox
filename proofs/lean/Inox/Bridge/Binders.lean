@@ -1394,7 +1394,6 @@ theorem has_type_wf_k {ns : List Id} {O : Oracle} {D : List Data} (hD : DataOk D
         · subst hsn; rw [hls] at hsort; cases hsort; cases hf'
         · exact absurd ‹s = d.name› hsn
       all_goals wf_leaf
-    all_goals wf_leaf
 
 theorem pht_iff {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
     (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))

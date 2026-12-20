@@ -755,7 +755,7 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     · rfl
     · rfl
     · rfl
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | rfl
     · exact noFunTy_of_field U (Inox.Bridge.fieldTyN_of_top hs)
   have hrec : ∀ {U}, QBindTy D U → noFunTy U = true := by
     intro U hq

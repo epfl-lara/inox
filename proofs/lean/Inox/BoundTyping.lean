@@ -286,8 +286,8 @@ theorem resolve_all_ers : ∀ {tenv : List TypeBinding} {σ : Id → Option Ty} 
 termination_by tenv _ _ ts => (sizeOf tenv, sizeOf ts)
 decreasing_by
   all_goals first
-    | (apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left)
+    | (apply Prod.Lex.right; simp; omega)
 end
 
 end
@@ -585,7 +585,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       have e1 : ∀ xs, gb σ tenv t2 w2 (.bag_has_type P (.Env tenv w) xs u) =
@@ -594,7 +594,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | MapType u u' =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
@@ -605,7 +605,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
+      (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
         resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2])
     | FunctionType ts u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
@@ -617,7 +617,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
           (by simp [tyClosed, hc.1, hc.2]), tsubst])
@@ -690,7 +690,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
           (by simp [tyClosed, hc.1, hc.2]), tsubst])
@@ -1080,7 +1080,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | BagType u =>
       refine .inl fun qa => ⟨hinv (fun xs => .bag_has_type P (.Env t2 w2) xs (tsubst σ u))
         (fun xs => .bag_has_type P (.Env tenv w) xs u) id, hinv_rel (by rrel) hid, ?_⟩
@@ -1092,7 +1092,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
     | MapType u u' =>
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
       refine .inl fun qa => ⟨hinv (fun d => .has_type P (.Env t2 w2) d (tsubst σ u'))
@@ -1116,7 +1116,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
+      (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
         resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2])
     | FunctionType ts u =>
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
@@ -1142,7 +1142,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
           (by simp [tyClosed, hc.1, hc.2]), tsubst])
@@ -1245,7 +1245,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
           (by simp [tyClosed, hc.1, hc.2]), tsubst])

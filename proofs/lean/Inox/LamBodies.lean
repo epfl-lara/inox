@@ -107,18 +107,18 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     split at h
     all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h
     all_goals first
-      | (rw [fevalA, eval_with]; done)
-      | (rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose; done)
-      | (rw [fevalA, eval_with]; simp only [ih _ h]; mclose; done)
-      | (rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose; done)
-      | (rw [fevalA, eval_with]; simp only [hb _ h]; mclose; done)
-      | (rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose; done)
+      | (rw [fevalA, eval_with])
+      | (rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose)
+      | (rw [fevalA, eval_with]; simp only [ih _ h]; mclose)
+      | (rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose)
+      | (rw [fevalA, eval_with]; simp only [hb _ h]; mclose)
+      | (rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose)
       | (rw [fevalA, eval_with]; exact (hl _ h env).2.1)
       | (rw [fevalA, eval_with]; exact (hl _ h env).2.2)
-      | (rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose)
       | (rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]; mclose;
          done)
-      | (simp at h; done)
+      | (simp at h)
 
 /-! ## Closures of bodies with the same results -/
 
@@ -487,7 +487,7 @@ theorem stepL_truth (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         bodyRw_spec hO hP hb env⟩)
     · cases h
 termination_by p => p.length
-decreasing_by all_goals (simp_wf; (try simp_all); (try omega))
+decreasing_by all_goals (simp_wf; (simp_all))
 
 theorem isExt_of_funEq (h : funEq P = true) : IsExt P := by
   obtain ⟨_, _, _, _, eq, _⟩ := P

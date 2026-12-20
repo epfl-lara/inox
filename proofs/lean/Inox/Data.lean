@@ -918,7 +918,7 @@ theorem hasV_map_of {D : List Data} {A B : Ty} {es : List MapEntry} {d : Value}
   exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : FragTy D T := by
-  cases T <;> try (cases v <;> no_hasV h; done)
+  cases T <;> try (cases v <;> no_hasV h)
   case IntegerType => trivial
   case BooleanType => trivial
   case RealType => trivial

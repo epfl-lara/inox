@@ -256,7 +256,7 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
   | succ s ih =>
     intro e hs Γ T hT tys vs hE hF v hv
     cases e <;> (try (simp [ibTy] at hT; done)) <;> (try simp only [ibTy] at hT) <;>
-      (try simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
+      (simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
     case succ.Plus a b => int_bin
     case succ.Minus a b => int_bin
     case succ.Times a b => int_bin

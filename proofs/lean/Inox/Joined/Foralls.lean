@@ -722,7 +722,7 @@ theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
     {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
     ∃ c, v = .BoolV c := by
   simp only [fevalA] at h
-  repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h; done))
+  repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h))
 
 theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
     (h : WitV.WitV0 v T) : O.Det (.has_type Q E v T) true := by

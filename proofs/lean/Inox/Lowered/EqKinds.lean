@@ -120,9 +120,9 @@ theorem eqK_of : ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
   | .tuple ks, h => by
     rename_i fuel a a' b b' r
     intro ha hb ra rb hr
-    cases a <;> cases a' <;> simp only [VK] at ra <;> try (cases ra; done)
-    all_goals cases b <;> cases b' <;> simp only [VK] at rb <;> try (cases rb; done)
-    all_goals (try (cases ha; done)) <;> (try (cases hb; done))
+    cases a <;> cases a' <;> simp only [VK] at ra; try (cases ra; done)
+    cases b <;> cases b' <;> simp only [VK] at rb <;> try (cases rb; done)
+    (try (cases ha; done)) <;> (try (cases hb; done))
     rw [hO.value_eq] at hr
     rw [hO.value_eq]
     exact eqKs_of ks (by simpa [eqLK] using h) ha hb ra rb hr

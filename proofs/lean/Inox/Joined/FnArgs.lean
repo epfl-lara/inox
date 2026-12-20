@@ -61,8 +61,8 @@ theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   rw [erase_of_intOrBool U hU]
   revert h hU
   cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, IsEmpty.forall_iff, forall_const]
-  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
-  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
 
 omit [Bridge.FunTyping] in
 theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → ∃ T ∈ Ts, erase T = E
