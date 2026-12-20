@@ -955,6 +955,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           · cases h
         · next a' ka b' kb ha hb =>
           split at h
+          · next hc =>
+            simp only [Bool.and_eq_true] at hc
+            obtain ⟨h1, h2⟩ := hc
+            obtain rfl := LK.eqBs_eq _ _ h1
+            cases h
+            exact .eqKept (k := .tuple ka) (by simpa [eqLK] using h2) (ih ha) (ih hb)
+          · cases h
+        · next a' ka b' kb ha hb =>
+          split at h
           · next ea da eb db hka hkb =>
             split at h
             · next hc =>
@@ -963,8 +972,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
               obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
               exact .eqSetM hok (ihk ha') (ihk hb')
             · cases h
-          · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-            exact .eq (ihk ha') (ihk hb')
+          · split at h
+            · next ka1 wa kb1 wb hka hkb =>
+              split at h
+              · next hc =>
+                simp only [Bool.and_eq_true, beq_iff_eq] at hc
+                obtain ⟨⟨⟨rfl, rfl⟩, hok⟩, hokw⟩ := hc
+                obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
+                exact .eqMapM hok hokw (ihk ha') (ihk hb')
+              · cases h
+            · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
+              exact .eq (ihk ha') (ihk hb')
         · cases h
     case Not => exact lowerNot_lowers ihr h
     case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).1

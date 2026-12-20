@@ -247,17 +247,6 @@ def ekOfTy (S : LSig) : Ty → Option EK
   | .RefinementType _ U _ => ekOfTy S U
   | _ => none
 
-/-- The element kind corresponding to a lowered kind, where one exists. -/
-def ekOfLK (S : LSig) : LK → Option EK
-  | .int => some (.prim .int)
-  | .bool => some (.prim .bool)
-  | .real => some (.prim .real)
-  | .bv s w => some (.prim (.bv s w))
-  | .wrap c => some (.wrap c)
-  | .data s => if S.eqSorts s then some (.data s) else none
-  | .set e | .mset e => if e.ok S.eqSorts then some (.set e) else none
-  | _ => none
-
 /-- The lowered element type of a finite set literal. -/
 def lowSetTy (S : LSig) : Ty → Ty
   | .TypeParameter a => match S.wraps a with
@@ -297,6 +286,11 @@ def hasVar : Expr → Bool
   | .Application f es => hasVar f || es.any hasVar
   | .Lambda _ b | .Forall _ b => hasVar b
   | _ => false
+
+/-- The kinds of the keys and values of a map of the kind `k`. -/
+def mapKindsOf : LK → Option (EK × EK)
+  | .map kk w | .mmap kk w => some (kk, w)
+  | _ => none
 
 /-- The set kind `(e, direct?)` of a lowered set expression. -/
 def setKindOf : LK → Option (EK × Bool)
@@ -624,12 +618,19 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           if c == c' then some (.Equals a' b', .prim) else none
         | some (a', .data s), some (b', .data s') =>
           if s == s' && S.eqSorts s then some (.Equals a' b', .prim) else none
+        | some (a', .tuple ka), some (b', .tuple kb) =>
+          if LK.eqBs ka kb && eqLKs S.eqSorts ka then some (.Equals a' b', .prim) else none
         | some (_, ka), some (_, kb) =>
           match setKindOf ka, setKindOf kb with
           | some (ea, _), some (eb, _) =>
             if ea == eb && ea.ok S.eqSorts then bin2 ra rb (.mset ea) (.mset ea) .Equals .prim
             else none
-          | _, _ => bin2 ra rb .prim .prim .Equals .prim
+          | _, _ => match mapKindsOf ka, mapKindsOf kb with
+            | some (ka1, wa), some (kb1, wb) =>
+              if ka1 == kb1 && wa == wb && ka1.ok S.eqSorts && wa.ok S.eqSorts then
+                bin2 ra rb (.mmap ka1 wa) (.mmap ka1 wa) .Equals .prim
+              else none
+            | _, _ => bin2 ra rb .prim .prim .Equals .prim
         | _, _ => none
     | .Not a => lowerNot (lower S lc n Γ) a
     | .And es => do
