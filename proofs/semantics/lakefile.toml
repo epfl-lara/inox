@@ -4,3 +4,4 @@ defaultTargets = ["InoxSemantics"]
 [[lean_lib]]
 name = "InoxSemantics"
 roots = ["Inox.Semantics"]
+moreLeanArgs = ["-DwarningAsError=true"]

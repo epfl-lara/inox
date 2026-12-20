@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
-import Mathlib.Tactic.CasesM
+module
+
+public import Inox.MonoAll
+public import Mathlib.Tactic.CasesM
 
 /-!
 # A first-order closure in a larger program
@@ -13,6 +15,8 @@ equality and no equality of their own for their sorts, so values are compared in
 both (`value_eq_ext`), and simple types have the same values in both. So a ground closure of a
 first-order body that `P` applies to values has the same result in `P'` (`apply_ext`).
 -/
+
+@[expose] public section
 
 namespace Inox.Merged
 

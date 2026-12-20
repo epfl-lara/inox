@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Canon
-import Mathlib.Tactic.CasesM
+module
+
+public import Inox.Canon
+public import Mathlib.Tactic.CasesM
 
 /-!
 # Evaluation gives equivalent values to matching expressions
@@ -19,6 +21,8 @@ equivalent arguments. The operations on values keep the equivalence: those on sc
 stuck on the values that hold other values (`strict1`, `strict2`), and those on sets, bags and
 maps as the oracle compares equivalent values alike.
 -/
+
+@[expose] public section
 
 namespace Inox.Equivalent
 open Inox.Semantics

@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Model
-import Mathlib.Analysis.Real.Cardinality
+module
+
+public import Inox.Model
+public import Mathlib.Analysis.Real.Cardinality
 
 /-!
 # An injection of codes exists
@@ -11,6 +13,8 @@ of a model, which are reals. One exists (`Codes.nonempty`): the sorts are counta
 is written as a list of reals and naturals, injectively (`ser_inj`), so there are no more values,
 lists of values and partial applications than reals.
 -/
+
+@[expose] public section
 
 namespace Inox.Model
 
