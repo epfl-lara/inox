@@ -197,7 +197,7 @@ theorem rel_value_eq_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {B : 
     intro _ b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he
-  | prop p p' env env' =>
+  | prop =>
     intro _ b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he

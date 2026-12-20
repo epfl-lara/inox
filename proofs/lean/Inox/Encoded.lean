@@ -648,9 +648,15 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (K : Value → Prop)
   | set {k : Kind} (t : Ty) (xs : List Value) (hk : setKind k = true)
       (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
       Rel O P N K E T0 Ko S (.set k) (.SetV t xs) (.SetV t xs)
-  /-- Propositions relate as values whatever they are: evaluation doesn't look inside them, and
-  whether they hold is a matter of their terms (`encodes_both`). -/
-  | prop (p p' : Expr) (env env' : Env) : Rel O P N K E T0 Ko S .prop (.PropV p env) (.PropV p' env')
+  /-- A proposition relates to what the encoder makes of it, in environments whose type bindings
+  relate and whose values of the variables of both relate. -/
+  | prop {Te : Ty} {Γ : Id → Option Kind} {u : Bool} (p p' : Expr) {tys tys' : List TypeBinding}
+      {vars vars' : List Binding} (he : Encodes N S Te Γ p p' .prop u) (hT : TysRel N tys tys')
+      (hd : ∀ x k, Γ x = some k → occurs_free x p = true → ∃ v, lookup_var vars x = .Ok v)
+      (hd' : ∀ x k, Γ x = some k → occurs_free x p' = true → ∃ v', lookup_var vars' x = .Ok v')
+      (hr : ∀ x k v v', Γ x = some k → occurs_free x p = true → occurs_free x p' = true →
+        lookup_var vars x = .Ok v → lookup_var vars' x = .Ok v' → Rel O P N K E T0 Ko S k v v') :
+      Rel O P N K E T0 Ko S .prop (.PropV p (.Env tys vars)) (.PropV p' (.Env tys' vars'))
 
 /-- The names of parameters. -/
 def paramNames : List Param → List Id
@@ -1115,6 +1121,33 @@ theorem closed_resolve (hO : O.Sound) {Te t : Ty} (hc : ClosedTy Te t) {tys tys'
   · rw [hO.resolve, hO.resolve]
   · rw [hO.resolve, hO.resolve]
 
+/-- A proposition and what the encoder makes of it, captured in related environments, relate. -/
+theorem rel_prop {Te : Ty} {Γ : Id → Option Kind} {u : Bool} {p p' : Expr} {env env' : Env}
+    (he : Encodes N S Te Γ p p' .prop u) (hT : TysRel N (env_types env) (env_types env'))
+    (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') :
+    Rel O P N K E T0 Ko S .prop (.PropV p (capture env p)) (.PropV p' (capture env' p')) := by
+  cases env with
+  | Env tys vars =>
+  cases env' with
+  | Env tys' vars' =>
+  simp only [capture]
+  refine .prop p p' he hT (fun x k hx hf => ?_) (fun x k hx hf => ?_)
+    (fun x k v v' hx hf hf' e1 e2 => ?_)
+  · obtain ⟨v, _, e1, _, _⟩ := hΓ x k hx
+    exact ⟨v, by rw [Inox.Canon.lookup_sort_trim hf]; exact e1⟩
+  · obtain ⟨_, v', _, e2, _⟩ := hΓ x k hx
+    exact ⟨v', by rw [Inox.Canon.lookup_sort_trim hf]; exact e2⟩
+  · obtain ⟨w, w', g1, g2, hR⟩ := hΓ x k hx
+    rw [Inox.Canon.lookup_sort_trim hf] at e1
+    rw [Inox.Canon.lookup_sort_trim hf'] at e2
+    simp only [env_vars] at g1 g2
+    rw [g1] at e1
+    rw [g2] at e2
+    cases e1
+    cases e2
+    exact hR
+
 /-- Values that relate are equal in the encoded program when they are in the input, which
 compares no functions unless `S.extEq`, and then values of kinds without functions: with enough
 fuel, and with that of the input for values of kinds without bags, which the encoded program
@@ -1141,7 +1174,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
       rw [hB.sound.value_eq] at he
       cases he
     · simp [foKind] at hk
-  | prop p p' env env' =>
+  | prop =>
     intro hfo b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he
@@ -4140,7 +4173,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -4155,7 +4188,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hnf hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -4165,12 +4198,12 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         cases hr
         have := hA (.forallUnused (u := u) hps hnf hkb hb) env env' hT hΓ r hq
         exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
-  | @propNot Γ u a a' ka hka _ iha =>
+  | @propNot Γ u a a' ka hka ha0 iha =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propNot hka ha0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
@@ -4181,12 +4214,12 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         exact ⟨m, bd, fun f hf => by rw [ftruthA, em f hf]⟩
       · cases hr
       · cases hr
-  | @propImplies Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+  | @propImplies Γ u a a' b b' ka kb hka ha0 hkb hb0 iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propImplies hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
@@ -4205,12 +4238,12 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
           exact ⟨m1, bd1, fun f hf => by rw [ftruthA, e1 f hf]; simp [hct]⟩
       · cases hr
       · cases hr
-  | @propEquals Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+  | @propEquals Γ u a a' b b' ka kb hka ha0 hkb hb0 iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propEquals hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
@@ -4228,12 +4261,12 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         · cases hr
       · cases hr
       · cases hr
-  | @propIf Γ u c c' a a' b b' kc ka kb hkc _ hka _ hkb _ ihc iha ihb =>
+  | @propIf Γ u c c' a a' b b' kc ka kb hkc hc0 hka ha0 hkb hb0 ihc iha ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propIf hkc hc0 hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
@@ -4254,22 +4287,22 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
             fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt]; exact e2 f (by omega)⟩
       · cases hr
       · cases hr
-  | propAndNil =>
+  | @propAndNil Γ u =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndNil (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_allA] at hr
       cases hr
       exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_allA]⟩
-  | @propAndCons Γ u a a' es es' ka hka _ _ iha ihr =>
+  | @propAndCons Γ u a a' es es' ka hka ha0 hr0 iha ihr =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_allA] at hr
       split at hr
@@ -4291,22 +4324,22 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
           exact ⟨m1, bd1, fun f hf => by rw [ftruthA, ftruth_allA, e1 f hf]; simp [hct]⟩
       · cases hr
       · cases hr
-  | propOrNil =>
+  | @propOrNil Γ u =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrNil (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_anyA] at hr
       cases hr
       exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_anyA]⟩
-  | @propOrCons Γ u a a' es es' ka hka _ _ iha ihr =>
+  | @propOrCons Γ u a a' es es' ka hka ha0 hr0 iha ihr =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_anyA] at hr
       split at hr

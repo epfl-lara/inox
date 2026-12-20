@@ -1599,52 +1599,52 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
   | @forallUnused Γ u ps body body' kb hps hnf hkb hb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propNot Γ u a a' ka hka _ iha =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hnf hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propNot Γ u a a' ka hka ha0 iha =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propImplies Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propNot hka ha0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propImplies Γ u a a' b b' ka kb hka ha0 hkb hb0 iha ihb =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propEquals Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propImplies hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propEquals Γ u a a' b b' ka kb hka ha0 hkb hb0 iha ihb =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propIf Γ u c c' a a' b b' kc ka kb hkc _ hka _ hkb _ ihc iha ihb =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propEquals hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propIf Γ u c c' a a' b b' kc ka kb hkc hc0 hka ha0 hkb hb0 ihc iha ihb =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | propAndNil =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propIf hkc hc0 hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propAndNil Γ u =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propAndCons Γ u a a' es es' ka hka _ _ iha ihr =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndNil (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propAndCons Γ u a a' es es' ka hka ha0 hr0 iha ihr =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | propOrNil =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propOrNil Γ u =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
-  | @propOrCons Γ u a a' es es' ka hka _ _ iha ihr =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrNil (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @propOrCons Γ u a a' es es' ka hka ha0 hr0 iha ihr =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [eval_with]⟩
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
   | @propAssume Γ u p p' b b' kp k hkp hpE _ _ ihb =>
     intro hu env env' hT hΓ fuel hfn v hv
     obtain ⟨hh, _⟩ := hQ hpE env env' hT hΓ
