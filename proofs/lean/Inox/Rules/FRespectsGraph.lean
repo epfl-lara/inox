@@ -672,6 +672,14 @@ theorem noFnLKs_of_plain : ∀ {ks : List LK}, ks.all LK.plain = true → noFnLK
     simp only [noFnLKs, Bool.and_eq_true]
     exact ⟨noFnLK_of_plain h.1, noFnLKs_of_plain h.2⟩
 
+private theorem evs_prims_eq : ∀ {xs ys : List Value}, (∀ x ∈ xs, IsPrim x = true) →
+    EVs xs ys → ys = xs
+  | [], _, _, h => evs_nil_inv h
+  | x :: xs, _, hp, h => by
+    obtain ⟨y, ys', rfl, h1, h2⟩ := evs_cons_inv h
+    rw [ev_scalar_eq' (scalar_of_isPrim (hp x (by simp))) h1,
+      evs_prims_eq (fun z hz => hp z (by simp [hz])) h2]
+
 mutual
 /-- `VR` is stable under `EV` on the lowered value. -/
 theorem vr_ev {K : Id → Option Id} {C : Codes} :
@@ -695,6 +703,17 @@ theorem vr_ev {K : Id → Option Id} {C : Codes} :
     rw [EV, eqv_iff] at hev
     obtain ⟨p'', _, vars2, _, rfl, _, _⟩ := hev
     exact .prop p p'' env (.Env _ vars2)
+  | _, _, w', .set he hp, hev => by
+    rw [EV, eqv_iff] at hev
+    obtain ⟨u, ws', rfl, hb, hevs⟩ := hev
+    obtain rfl := evs_prims_eq hp hevs
+    exact .set (he.trans hb) hp
+  | _, _, w', .map hA hB hp hd, hev => by
+    rw [EV, eqv_iff] at hev
+    obtain ⟨k2, t2, ys, e, rfl, hk, ht, hem, hde⟩ := hev
+    obtain rfl := Inox.Lowered.entries_same_prims hp (Inox.Lowered.em_forall₂ hem)
+    obtain rfl := ev_scalar_eq' (scalar_of_isPrim hd) hde
+    exact .map (hA.trans hk) (hB.trans ht) hp hd
 
 /-- `VRs` is stable under `EVs` on the lowered values. -/
 theorem vrs_ev {K : Id → Option Id} {C : Codes} :
