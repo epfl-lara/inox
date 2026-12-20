@@ -512,13 +512,14 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
         · subst hcd
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha hb
+          simp only [Bool.and_eq_true] at ha hb
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
           simp [canonD]
         · rw [dite_eq_right hcd]; simp [canonD, hcd]
-      · cases hb
-    · cases ha
+      · simp at hb
+    · simp at ha
   | .SetType U, a, b, hs, hT, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     rename_i t xs
@@ -839,9 +840,10 @@ theorem no_closure_step {s : Nat}
     · rename_i Fs hF
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [has_closure]
+      simp only [Bool.and_eq_true] at hv
       exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-        (ctorTys_foTys hF hT) hv
-    · cases hv
+        (ctorTys_foTys hF hT) hv.2
+    · simp at hv
   | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
   | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
   | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
@@ -1431,7 +1433,7 @@ theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonP a = canonP b
   | _, _, _, .base _, _ => rfl
   | _, _, _, .tuple h, hT => by simp only [canonP]; rw [trl_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .adt hF h _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
+  | _, _, _, .adt hF h _ _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
   | _, _, _, .set h, hT => by simp only [canonP]; rw [tre_fo h (by simpa only [foTy] using hT)]
   | _, _, _, .map h hd, hT => by
     simp only [foTy, Bool.and_eq_true] at hT

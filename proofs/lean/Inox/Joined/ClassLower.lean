@@ -159,7 +159,7 @@ theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plai
     subst hf hg; simp [Plain] at hp
   | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
   | _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
-  | _, _, _, .adt _ h _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
+  | _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, .set _, hp | _, _, _, .map _ _, hp => by simp [Plain] at hp
 theorem trl_plain : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     Plains xs ∨ Plains ys → xs = ys

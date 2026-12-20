@@ -3540,7 +3540,7 @@ they capture and read checked at the types that `value-type` gives them.
           (match P
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
-                ((Some fs) (and (= vtps tps) (values-check P gt (erase-all fs) xs)))
+                ((Some fs) (and (= vtps (erase-all tps)) (values-check P gt (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
     ((PropType)

@@ -376,8 +376,7 @@ theorem tr_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v �
     obtain ⟨htag, hT⟩ := hT
     split at hT
     · next tps' Fs hF =>
-      refine .adt hF (trl_of_cloFree h hT) (fun _ => rfl) fun h0 => ?_
-      subst h0; simpa using htag
+      exact .adt hF (trl_of_cloFree h hT) (fun _ => rfl) (by simpa using htag)
     · cases hT
   | .TupleV vs, .tuple h, T, hT => by
     cases T
@@ -2368,8 +2367,8 @@ theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
 
 /-- The arguments of an application that `appCheckL` accepts are related to themselves at their
 erased types: values of plain types, and function values by `FunPlain`. -/
-theorem args_self_of_has {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
-    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
+theorem args_self_of_has {O : Oracle} (hO : O.SoundRest) {L : Link} {R : InputRead}
+    {r : TermSteps} (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
       true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) :
     ∀ {Ts : List Ty} {xs : List Value},
@@ -2384,7 +2383,7 @@ theorem args_self_of_has {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
     simp only [List.map_cons] at h
     cases h with
     | tupleCons h1 hr =>
-      have ih := args_self_of_has hS hgt (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
+      have ih := args_self_of_has hO hS hgt (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
       refine .cons ?_ ih
       rcases argCase hS hgt (hT T List.mem_cons_self) with ⟨As, B, g, rfl, hk, he⟩ | hcf
       · rcases hk with hk | ⟨n, hk⟩ <;> rw [hk] at h1
@@ -2392,14 +2391,14 @@ theorem args_self_of_has {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
           | code hc =>
           obtain ⟨T'', hT'', hfp, -⟩ := hc
           have := (fun ⟨_, _, h⟩ => tcv_tr h : (∃ GT, GTOk R.program GT ∧ TCV O R.program (erase T'') x) →
-            TR O R.program (erase T'') x x) (tcv_of_admissible hfp.1)
+            TR O R.program (erase T'') x x) (tcv_of_admissible hO hfp.1)
           simp only [Link.dTy, hT'', Option.getD_some] at he
           rwa [he] at this
         · cases h1 with
           | fn hc =>
           obtain ⟨T'', hT'', hfp, -⟩ := hc
           have := (fun ⟨_, _, h⟩ => tcv_tr h : (∃ GT, GTOk R.program GT ∧ TCV O R.program (erase T'') x) →
-            TR O R.program (erase T'') x x) (tcv_of_admissible hfp.1)
+            TR O R.program (erase T'') x x) (tcv_of_admissible hO hfp.1)
           simp only [Link.dTy, hT'', Option.getD_some] at he
           rwa [he] at this
       · rcases hT T List.mem_cons_self with ha | hf | hc
@@ -4362,15 +4361,15 @@ theorem appFun_app_class {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id →
     exact ((csame_cloFree_eq hab).2 ((csame_cloFree_eq hab).1.mpr hcf))) hvr hxs hxsS ha hr
 
 /-- An admissible value is related to itself at its erased type. -/
-theorem tr_self_of_admissible {O : Oracle} {P : Program} {t : Ty} {v : Value}
+theorem tr_self_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
     (h : admissible O P t v = true) : TR O P (erase t) v v := by
-  obtain ⟨_, _, hv⟩ := tcv_of_admissible h
+  obtain ⟨_, _, hv⟩ := tcv_of_admissible hO h
   exact tcv_tr hv
 
 /-- A function value of the input is related to itself at its erased type. -/
-theorem tr_self_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
+theorem tr_self_of_funPlain {O : Oracle} (hO : O.SoundRest) {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : TR O R.program (erase T) v v :=
-  tr_self_of_admissible h.1
+  tr_self_of_admissible hO h.1
 
 /-- Arguments of the types `Ts`, at the link codes, and other values of those types related by
 their kinds to the same lowered values with the default codes, are of one class at the erased
@@ -6124,10 +6123,10 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       (fun s hs x hx => elemData_has hs hx) (fun s hs x hx => elemData_noClo hs hx) hU hr
     exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts U,
       by simp only [appGraph, hT], appFun_app_classN hO hcdE hC hF hj hbj hjw
-        (tr_self_of_funPlain hw)
+        (tr_self_of_funPlain hO.toSoundRest hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxa.1 hxs0
-          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hS hgt hTs hxs) hvrL hvr0)
-        hvr hxa.2 (args_self_of_has hS hgt hTs hxs) hv hr
+          (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hO.toSoundRest hS hgt hTs hxs) hvrL hvr0)
+        hvr hxa.2 (args_self_of_has hO.toSoundRest hS hgt hTs hxs) hv hr
         (noColl_resOk hdm (fun s hs => (elemData_spec hs).2.2)
           (fun s hs x hx => elemData_noClo hs hx) hU hr)⟩
   have plain : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
@@ -6199,12 +6198,12 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         by simp only [appGraph, hT], ?_⟩
       · exact vk_code.mpr ⟨hvr0, .inr (.code fun _ _ _ j' _ hj' => by
             rw [← Value.IntV.inj hj']; exact linkCT_ct (by simp [Link.dTy, hgT0]) _)⟩
-      rw [appFun_app_classN hO hcdE hC hF hj hbj hjw (tr_self_of_funPlain hw)
+      rw [appFun_app_classN hO hcdE hC hF hj hbj hjw (tr_self_of_funPlain hO.toSoundRest hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxs1 hxs0
           (fun T0 hT0 => argCase hS hgt (.inl (hTs T0 hT0)))
-          (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
+          (args_self_of_has hO.toSoundRest hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
         (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))
-        (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hv .fn (by simp [NoCollR, NoColl])]
+        (args_self_of_has hO.toSoundRest hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hv .fn (by simp [NoCollR, NoColl])]
       simp [lowerR, lowerIn, wrapTy, lowerT]
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
@@ -6371,7 +6370,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
   rw [appFun_app_classN hO hcdE hC hF (codesT_eq _ _ _) ⟨_, rfl⟩ ⟨Uz, hUe.trans hEe.symm, rfl⟩
-    (by have h := tr_self_of_admissible hvt.1; rw [hEr] at h; rw [hEe]; exact h)
+    (by have h := tr_self_of_admissible hO.toSoundRest hvt.1; rw [hEr] at h; rw [hEe]; exact h)
     (fun xs0 hvr0 hxs0 => by
       rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0)
         (vks_of_sat (fun T h => mapArg_ib (hib Ts hTsI T h))

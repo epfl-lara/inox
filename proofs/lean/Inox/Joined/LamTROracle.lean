@@ -202,7 +202,7 @@ theorem valTy_adt_unref {cs : List Constructor} {ss : List ADTSort} {c : Id} {t 
     simp only [valTy] at h
     split at h
     · exact ⟨s, tps, _, rfl, by assumption⟩
-    · cases h
+    · simp at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType .., h | .FPType .., h | .RoundingModeType, h | .TypeParameter _, h
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType .., h | .FunctionType .., h
@@ -633,9 +633,10 @@ theorem tr_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : TR O P (.ADTTyp
     split at ha
     · rename_i Fs hF
       rw [hF] at hb
-      refine ⟨_, _, _, _, _, rfl, rfl, hF, trl_perm (ctorTys_foTys hF hT) ha hb hc, fun hs => ?_⟩
+      simp only [Bool.and_eq_true] at ha hb
+      refine ⟨_, _, _, _, _, rfl, rfl, hF, trl_perm (ctorTys_foTys hF hT) ha.2 hb.2 hc, fun hs => ?_⟩
       simp only [foTy, hs, Bool.not_true, Bool.false_and, Bool.false_eq_true] at hT
-    · cases ha
+    · simp at ha
 
 end
 

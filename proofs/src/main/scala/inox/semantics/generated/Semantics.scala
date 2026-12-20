@@ -4523,7 +4523,7 @@ object Semantics {
         case ADTType(s, tps) => ((v) match {
             case ADTV(c, vtps, xs) => ((v_P) match {
                 case Program(_, cs, ss, _, _, _) => ((field_types(cs, ss, s, tps, c)) match {
-                    case Some(fs) => ((vtps == tps) && values_check(v_P, gt, erase_all(fs), xs))
+                    case Some(fs) => ((vtps == erase_all(tps)) && values_check(v_P, gt, erase_all(fs), xs))
                     case None() => false
                   })
               })

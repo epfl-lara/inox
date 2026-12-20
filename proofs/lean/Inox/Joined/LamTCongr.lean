@@ -78,7 +78,7 @@ theorem lam_tc_has (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ Γ) b = some U := by
     rw [esubsts_ib _ hpi, erase_all_ibs hpi]; exact hb
   have hcl := TR.clo (O := O) (tys := []) (vs1 := vs1) (vs2 := vs2) GT hGT [] Γ hb' h12.1 h12.2.1
-    h12.2.2
+    h12.2.2 tyAgree_nil
   have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
   rw [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at hcl
   obtain ⟨N, a', hTR, hN⟩ := tr_apply (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hcl (trl_of_ibv hib) a ha
@@ -104,7 +104,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
     have hb' : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all ((param_types ps).map
         (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ Γ) b = some U := by
       rw [esubsts_ib _ hpi, erase_all_ibs hpi]; exact hb
-    have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2
+    have := TR.clo (O := O) (tys := []) (vs1 := vs) (vs2 := vs') GT hGT [] Γ hb' h.1 h.2.1 h.2.2 tyAgree_nil
     have hUe : erase U = U := by cases U <;> simp_all [intOrBool, erase]
     rwa [esubsts_ib _ hpi, erase_all_ibs hpi, hUe] at this
   have key : ∀ vs vs', TEnv O P Γ vs vs' → ∀ xs,

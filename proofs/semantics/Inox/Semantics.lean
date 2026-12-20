@@ -4748,7 +4748,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          ((decide (vtps = tps)) && (values_check O P gt (erase_all fs) xs))
+          ((decide (vtps = (erase_all tps))) && (values_check O P gt (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>

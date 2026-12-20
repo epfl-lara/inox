@@ -273,19 +273,16 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
 arguments. -/
 theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
-    (heq : sortEq (pSs P) s = true → ys = xs) (hta : tps = [] → t = []) :
+    (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = erase_all tps) :
     TR O P (.ADTType s (erase_all tps)) (.ADTV c t xs) (.ADTV c t ys) := by
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
-  exact .adt hF' (he ▸ h) heq fun h0 => hta (by cases tps <;> simp_all)
+  exact .adt hF' (he ▸ h) heq hta
 
-/-- A construction whose type has no type arguments records none. -/
-theorem construct_tags (hO : O.SoundRest) (tys : List TypeBinding) (σ : List (Id × Ty))
-    (tps : List Ty) :
-    erase_all (tps.map (esubst fun x => σ.lookup x)) = [] →
-      erase_all (O.resolve_all tys tps) = [] := by
-  cases tps with
-  | nil => intro _; rw [hO.resolve_all]; rfl
-  | cons _ _ => intro h; simp at h
+/-- A construction records the type arguments of its type. -/
+theorem construct_tags (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
+    (hag : TyAgree σ tys) (tps : List Ty) :
+    erase_all (O.resolve_all tys tps) = erase_all (erase_all (tps.map (esubst fun x => σ.lookup x))) := by
+  rw [Intended.soundRest_resolve_all_eq hO, tyAgree_map hag, erase_all_erase_all]
 
 theorem select_tr {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : List Ty}
     {xs ys : List Value} {v : Value},
@@ -583,16 +580,16 @@ include hO hM hpred hGT
 set_option maxHeartbeats 40000000 in
 /-- Evaluation with the fuel `n` keeps the typed relation, given that it does with `n - 1`. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs2,
-    tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 →
+    tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 → TyAgree σ tys →
     ER (TR O P (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e) := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
-    intro e hs σ Γ T tys vs1 vs2 hok hE v hv
+    intro e hs σ Γ T tys vs1 vs2 hok hE hag v hv
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ER (TR O P (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-      fun a U ha hoka => ih a ha σ Γ U tys vs1 vs2 hoka hE
+      fun a U ha hoka => ih a ha σ Γ U tys vs1 vs2 hoka hE hag
     have IHL : ∀ es : List Expr, sizeOf es < s → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ER (TR O P (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
       fun es hes a ha U hU => IH a U (by have := List.sizeOf_lt_of_mem ha; omega) hU
@@ -626,7 +623,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           refine absorbV (IH a U (by omega) hU w hw) ?_
           intro w' hww
           simp only [env_bind] at hv
-          obtain ⟨N2, v', hvv, h2⟩ := ih b (by omega) σ _ T tys _ _ hok (tenv_cons hE y hww) v hv
+          obtain ⟨N2, v', hvv, h2⟩ := ih b (by omega) σ _ T tys _ _ hok (tenv_cons hE y hww) hag v hv
           exact ⟨N2, v', hvv, fun m hm h1 => by
             dsimp only at h1 ⊢; rw [eval, h1]; simp only [env_bind]; exact h2 m hm⟩
         all_goals cases hv
@@ -1733,7 +1730,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       simp only [capture]
       have hE' := tenv_trim hE (.Lambda ps b)
       simp only [erase, erase_all_erase_all]
-      exact ⟨0, _, .clo GT hGT σ Γ hU hE'.1 hE'.2.1 hE'.2.2, fun m _ => by
+      exact ⟨0, _, .clo GT hGT σ Γ hU hE'.1 hE'.2.1 hE'.2.2 hag, fun m _ => by
         rw [eval]; simp only [capture]⟩
     case Application f args =>
       split at hok
@@ -1776,7 +1773,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             intro ys hys
             rw [erase_all_erase_all] at hys
             simp only [env_types] at hv
-            refine absorbV (tr_call hpred hGT hg tps tys hys v hv) ?_
+            refine absorbV (tr_call hpred hGT hg tps tys hys (fun tparams => tyAgree_bind hag tparams tps) v hv) ?_
             intro w hw
             exact closeV 0 w (fun m _ h2 h1 => by
               dsimp only at *; rw [eval, h1]; dsimp only; simp only [env_types]; exact h2) hw
@@ -1829,7 +1826,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         cases hv
                         exact closeV 0 _ (fun m _ h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
+                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hyx (construct_tags hO hag tps))
                       | some inv =>
                         dsimp only at hni hv
                         split at hni
@@ -1840,11 +1837,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                           split at hv
                           · rename_i holds hh
                             have hta := tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys hyx
-                              (construct_tags hO tys σ tps)
+                              (construct_tags hO hag tps)
                             rw [erase_all_erase_all] at hta
                             refine absorbV (tr_call hpred hGT hfi _ _
                               (by rw [hTs]; exact .cons hta .nil)
-                              holds hh) ?_
+                              (fun tparams => tyAgree_bind hag tparams tps) holds hh) ?_
                             intro holds' hhh
                             rw [hB] at hhh
                             have hb := tr_eq hhh rfl
@@ -1853,11 +1850,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO hag tps))
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO hag tps))
                             · cases hv
                           all_goals cases hv
                         · cases hni
@@ -2530,8 +2527,8 @@ end
 
 theorem tr_step {O : Oracle} {P : Program} (hO : O.SoundRest) (hM : CallMono O P) {n : Int}
     (hpred : 0 < n → TvH O P (n - 1)) : TvH O P n :=
-  fun _GT hGT σ Γ e T tys vs1 vs2 hok hE =>
-    tr_step_s hO hM hpred hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs1 vs2 hok hE
+  fun _GT hGT σ Γ e T tys vs1 vs2 hok hE hag =>
+    tr_step_s hO hM hpred hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs1 vs2 hok hE hag
 
 theorem tr_congr_k {O : Oracle} {P : Program} (hO : O.SoundRest) (hM : CallMono O P) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → TvH O P n
