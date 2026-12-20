@@ -1289,7 +1289,7 @@ theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (_hO : O.So
       (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa q = true) : O.DetC QEquiv.SQ q true :=
   Oracle.DetC.closed ⟨fun r γ => ¬r.IsExt ∧ O.answer r = true ∧ γ = true,
-    fun r γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
+    fun r _γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
     fun _ _ _ _ _ ⟨_, _, h1⟩ ⟨_, _, h2⟩ => h1.trans h2.symm,
     fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
 
@@ -1365,7 +1365,7 @@ theorem Oracle.TypingWF.up_pos {P' : Program} (hT : O.TypingWF P') (hO : O.Sound
     (hmono : ∀ qa qa' : Question → Bool, (∀ r, ¬r.IsExt → qa r = true → qa' r = true) →
       O.rhsWith qa q = true → O.rhsWith qa' q = true)
     (h : O.rhsWith O.answer q = true) : O.answer q = true :=
-  hT.detC _ _ (hT.det_of_rhs hO fun qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
+  hT.detC _ _ (hT.det_of_rhs hO fun _qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
 
 theorem Oracle.TypingWF.has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {t : Ty}

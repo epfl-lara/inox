@@ -423,7 +423,7 @@ theorem construct_ok (hO : O.Sound) {tys : List TypeBinding} {vs1 vs2 : List Bin
     {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
     (h : construct O P true n (.Env tys vs1) c tps xs = .Ok w) :
     ∃ N, ∀ m, N ≤ m → construct O P true m (.Env tys vs2) c tps xs = .Ok w :=
-  ⟨n, fun m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
+  ⟨n, fun _m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
 end
 
 theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T →

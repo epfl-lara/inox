@@ -2197,7 +2197,7 @@ theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
     interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
-    fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
+    fun s hs hfl _f _vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the values of Inox where the calls give values. -/

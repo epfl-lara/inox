@@ -2175,7 +2175,7 @@ def ProgPlain (D : List Data) : Program → Prop
 theorem fieldParams_map : ∀ fs : List (Id × Ty),
     List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
   | [] => .nil
-  | f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
+  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
 
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},

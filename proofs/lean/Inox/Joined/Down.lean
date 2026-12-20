@@ -2151,7 +2151,7 @@ theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE cd K e))
   | [], _ => trivial
-  | x :: xs, h =>
+  | x :: _xs, h =>
     ⟨(ekOf_ve hD he (h x (.head _))).2, ekOf_ves hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_vesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
@@ -2162,7 +2162,7 @@ theorem ekOf_vesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → V
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
       VEs K C e xs (xs.map (lowET cd K τs M e A))
   | [], _ => trivial
-  | x :: xs, h =>
+  | x :: _xs, h =>
     ⟨(ekOf_veT hD he (h x (.head _))).2, ekOf_vesT hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
@@ -2174,7 +2174,7 @@ theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id �
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
       VEntries K C k w es (es.map (lowEntry cd K k w))
   | [], _, _ => trivial
-  | .MapEntry a b :: es, h1, h2 =>
+  | .MapEntry a b :: _es, h1, h2 =>
     ⟨(ekOf_ve hD hk (h1 a b (.head _))).2, (ekOf_ve hD hw (h2 a b (.head _))).2,
       ekOf_ventries hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
@@ -2188,7 +2188,7 @@ theorem ekOf_ventriesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id 
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
       VEntries K C k w es (es.map (lowEntryT cd K τs M k w A B))
   | [], _, _ => trivial
-  | .MapEntry a b :: es, h1, h2 =>
+  | .MapEntry a b :: _es, h1, h2 =>
     ⟨(ekOf_veT hD hk (h1 a b (.head _))).2, (ekOf_veT hD hw (h2 a b (.head _))).2,
       ekOf_ventriesT hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩

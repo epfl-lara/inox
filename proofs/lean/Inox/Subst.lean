@@ -25,14 +25,14 @@ mutual
 quantifies over nothing. -/
 def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .Assume x0 x1 => subOk cs x0 && subOk cs x1
-  | .Variable x => true
+  | .Variable _x => true
   | .Let y x1 x2 => !bound cs y && subOk cs x1 && subOk cs x2
   | .Application x0 x1 => subOk cs x0 && subOkL cs x1
   | .Lambda _ _ => false
   | .Forall _ _ => false
-  | .UninterpretedCall _ x1 x2 => subOkL cs x2
+  | .UninterpretedCall _ _x1 x2 => subOkL cs x2
   | .Error => true
-  | .FunctionInvocation _ x1 x2 => subOkL cs x2
+  | .FunctionInvocation _ _x1 x2 => subOkL cs x2
   | .IfExpr x0 x1 x2 => subOk cs x0 && subOk cs x1 && subOk cs x2
   | .CharLiteral _ => true
   | .BVLiteral _ _ _ => true
@@ -47,7 +47,7 @@ def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .RoundTowardPositive => true
   | .RoundTowardNegative => true
   | .RoundTowardZero => true
-  | .ADT _ x1 x2 => subOkL cs x2
+  | .ADT _ _x1 x2 => subOkL cs x2
   | .IsConstructor x0 _ => subOk cs x0
   | .ADTSelector x0 _ => subOk cs x0
   | .Equals x0 x1 => subOk cs x0 && subOk cs x1
