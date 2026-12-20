@@ -921,6 +921,42 @@ theorem wrap_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q
     · cases h
   | _ => simp at h
 
+/-- The typing of the values of the datatype `s'` whose only constructor is `c`, of an integer
+field, is well-founded, where the sorts of the program are those of datatypes `D`, without
+invariants. -/
+theorem wrap_wf {O : Oracle} (hO : O.Sound) {D : List Data} {Q : Program} (hPD : ProgData D Q)
+    {c s' : Id} (hc : wrapCtorsOk Q c s' = true) (E : Env) (v : Value) :
+    O.WF (.has_type Q E v (.ADTType s' [])) := by
+  cases v
+  case ADTV c0 tps vs =>
+    cases Q with
+    | Program fns cs ss is eqs ft =>
+    apply wf_adt
+    intro c1 s2 fields s3 tparams inv eqf hl hsort hs _
+    subst hs
+    obtain ⟨d, i, fs, hfc⟩ := hPD.2 c0 _ hl
+    obtain ⟨⟨ps, hlc, -⟩, hls⟩ := hPD.1 c0 d i fs hfc
+    rw [hlc] at hl
+    cases hl
+    rw [hls] at hsort
+    cases hsort
+    obtain ⟨hmem, -⟩ := Inox.Simplified.lookup_ctor_mem hlc
+    have hcc := List.all_eq_true.mp hc _ hmem
+    simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at hcc
+    obtain ⟨-, hfs⟩ := hcc
+    split at hfs
+    · next x =>
+      have hw : O.WF (.params_have_types (.Program fns cs ss is eqs ft)
+          (.Env (bind_types [] [] (env_types E)) []) vs [.Param x .IntegerType]) := by
+        cases vs with
+        | nil => wf_leaf
+        | cons w ws =>
+          exact wf_params_cons (hO.det_answer (by wf_leaf)) fun _ => by
+            cases ws <;> wf_leaf
+      exact ⟨_, hO.det_answer hw, fun _ f hf => by cases hf⟩
+    · cases hfs
+  all_goals wf_leaf
+
 /-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
 which is of the sort of the input that `M` matches with it, at type arguments that resolve to
 those that `M` gives. -/

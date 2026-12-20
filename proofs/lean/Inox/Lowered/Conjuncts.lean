@@ -52,31 +52,36 @@ def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
   else none
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, as the query has them,
-with their kinds: the integers and the Booleans as themselves, and an instance of a datatype as
-the sort of Logos that `M` pairs with it. -/
-def dataParam (M : List (Id × List Ty × Id)) (x : Id) : Ty → Option (Param × LK)
+with their kinds: the integers and the Booleans as themselves, an instance of a datatype as
+the sort of Logos that `M` pairs with it, and a type parameter as the datatype that `W` wraps
+its integers in. -/
+def dataParam (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) (x : Id) :
+    Ty → Option (Param × LK)
   | .IntegerType => some (.Param x .IntegerType, .int)
   | .BooleanType => some (.Param x .BooleanType, .prim)
   | .ADTType s Ts =>
     (M.find? fun (a, ts, _) => tyEq 100 (.ADTType a ts) (.ADTType s Ts)).map
       fun (_, _, s') => (.Param x (.ADTType s' []), .data s)
+  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap c)
   | _ => none
 
 /-- `dataParam` of each parameter. -/
-def dataParams (M : List (Id × List Ty × Id)) : List Param → List Id → Option (List Param × List LK)
+def dataParams (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) :
+    List Param → List Id → Option (List Param × List LK)
   | [], [] => some ([], [])
-  | .Param _ T :: ps, x :: xs => match dataParam M x T, dataParams M ps xs with
+  | .Param _ T :: ps, x :: xs => match dataParam W M x T, dataParams W M ps xs with
     | some (p, k), some (ps', ks) => some (p :: ps', k :: ks)
     | _, _ => none
   | _, _ => none
 
-/-- A quantifier of the input over integers, Booleans and instances of datatypes of `M`,
-lowered with the names `xs` for its parameters, where the type parameters have no instance. -/
+/-- A quantifier of the input over integers, Booleans, instances of datatypes of `M` and type
+parameters, lowered with the names `xs` for its parameters, where the type parameters have no
+instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
   if S.urefs.isEmpty && S.tenv.isEmpty then
-    match dataParams M ps xs with
+    match dataParams S.wraps M ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
         (.Forall ps' ·)

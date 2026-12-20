@@ -10306,6 +10306,26 @@ theorem qdOf_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L L
   exact has_type_wf_r hO hD hsd hPD hpu (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
     (by simp only [FragTy]; exact hf)
 
+/-- The typing of the values of the datatypes that wrap the integers of the type parameters is
+well-founded. -/
+theorem wraps_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {D : List Data}
+    {Q : Program} (hPD : ProgData D Q) (hwl : wrapLinkCheck L Q = true) :
+    ∀ a c s', (L.sig R).wraps a = some (c, s') → ∀ E v,
+      O.WF (.has_type Q E v (.ADTType s' [])) := by
+  intro a c s' hw E v
+  simp only [Link.sig] at hw
+  cases hτ : L.τ.lookup a with
+  | none => simp [hτ] at hw
+  | some c0 =>
+    cases hτs : L.τs.lookup a with
+    | none => simp [hτ, hτs] at hw
+    | some s0 =>
+      simp only [hτ, hτs, Option.some.injEq, Prod.mk.injEq] at hw
+      obtain ⟨rfl, rfl⟩ := hw
+      have hwc := List.all_eq_true.mp hwl (a, _) (Inox.Lowered.mem_of_lookup hτ)
+      simp only [hτs] at hwc
+      exact wrap_wf hO hPD hwc E v
+
 /-! ## The typing symbols as guards of quantifiers
 
 A quantifier over a refined type is guarded in the query by the call of the typing symbol of its
@@ -12435,6 +12455,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+          (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl)
           rfl hEnv
         have hIn : ∀ f tps es ps qs b tparams fuel, (L.sig R).inl f = some (ps, .Forall qs b) →
             (L.sig R).inlT f = some tparams → TysAt (L.sig R).tenv tps tps →
@@ -12478,7 +12499,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                   simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
                   (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
               exact dataTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
-                hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hUp' hQd rfl hE2
+                hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hUp' hQd
+                (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) rfl hE2
             · exact refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hLamC
                 hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl hE2
           · intro e e' h fuel b0 hv

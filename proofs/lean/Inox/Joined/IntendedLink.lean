@@ -5801,6 +5801,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       exact (List.mem_filter.mp hm).1)
     (fun s Ts s' hm => qdOf_wf hO hD hLrefs s'
       (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
+    (wraps_wf hO (progData_programWithR _ _ _ _ _) (hLp0 ▸ hL.wrap))
     rfl hEnv
   have hRS : ∀ {lc n}, RefTruthSound (lowerForallR (L.sig R) lc n) (L.ctx R) O
       R.program (.Env [] bs) (linkIntendedGraph O R L) (linkProgram R r L0) (.Env [] bs') :=
@@ -5847,7 +5848,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
                   O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])) := (fun s Ts s' hm => qdOf_wf hO hD hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
         exact dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
-          inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hUp' hQd rfl hE2
+          inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hUp' hQd
+          (wraps_wf hO (progData_programWithR _ _ _ _ _) (hLp0 ▸ hL.wrap)) rfl hE2
       · exact refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
           inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hE2
     · intro e e' h fuel b0 hv
