@@ -44,13 +44,9 @@ class IncrementalBijection[A,B] extends Bijection[A,B] with IncrementalState {
 
   override def iterator = aToB.iterator
 
-  def aToB: Map[A,B] = {
-    a2bStack.reverse.foldLeft(OrderedMap[A,B]()) { _ ++ _ } ++ a2b
-  }
+  def aToB: Map[A,B] = OrderedMap.from(a2b)
 
-  def bToA: Map[B,A] = {
-    b2aStack.reverse.foldLeft(OrderedMap[B,A]()) { _ ++ _ } ++ b2a
-  }
+  def bToA: Map[B,A] = OrderedMap.from(b2a)
 
   override def containsA(a: A) = getB(a).isDefined
   override def containsB(b: B) = getA(b).isDefined

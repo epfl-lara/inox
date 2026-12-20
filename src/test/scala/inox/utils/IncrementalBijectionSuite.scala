@@ -291,4 +291,28 @@ class IncrementalBijectionSuite extends AnyFunSuite {
     assert(c.getB(30) === None)
   }
 
+  test("size, aToB, and bToA reflect active frame across push, override, and pop") {
+    val b = new IncrementalBijection[Int, Int]
+    assert(b.size === 0)
+    assert(b.aToB.isEmpty)
+    assert(b.bToA.isEmpty)
+
+    b += (12 -> 33)
+    b += (13 -> 34)
+    assert(b.size === 2)
+    assert(b.aToB === Map(12 -> 33, 13 -> 34))
+    assert(b.bToA === Map(33 -> 12, 34 -> 13))
+
+    b.push()
+    b += (11 -> 33)
+    assert(b.size === 2)
+    assert(b.aToB === Map(11 -> 33, 13 -> 34))
+    assert(b.bToA === Map(33 -> 11, 34 -> 13))
+
+    b.pop()
+    assert(b.size === 2)
+    assert(b.aToB === Map(12 -> 33, 13 -> 34))
+    assert(b.bToA === Map(33 -> 12, 34 -> 13))
+  }
+
 }

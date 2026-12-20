@@ -54,24 +54,16 @@ trait Z3Solver extends SMTLIBSolver with Z3Target { self =>
     if (evalContext.interruptManager.isInterrupted) evalContext.interruptManager.reset()
   }
 
+  private lazy val modelNormalizer = semantics.getEvaluator(using evalContext)
+
   // XXX @nv: Sometimes Z3 doesn't return fully evaluated models so we make sure to
-  //          bring them into some normal form after extraction
-  override protected def extractResponse(
-    config: Configuration,
-    res: SExpr,
-    assumptions: Set[Expr]
-  ): config.Response[Model, Assumptions] = config.cast(super.extractResponse(config, res, assumptions) match {
-    case SatWithModel(model) =>
-      val evaluator = semantics.getEvaluator(using evalContext)
-      // An interrupted solver gives up on its model, whose answer is discarded anyway
-      val evaluations = model.vars.iterator.takeWhile(_ => !aborted).map { case (k, v) => k -> evaluator.eval(v).result }.toOrderedMap
-      if (aborted) Unknown
-      else SatWithModel(inox.Model(program)(
-        evaluations.collect { case (k, Some(v)) => k -> v },
-        model.interpretations
-      ))
-    case resp => resp
-  })
+  //          bring them into some normal form lazily on extraction.
+  override protected def normalizeModelValue(value: Expr): Option[Expr] =
+    if (aborted) None
+    else value match {
+      case _: Literal[?] | _: GenericValue => Some(value)
+      case _ => modelNormalizer.eval(value).result
+    }
 
   /** Z3 uses a non-standard syntax for check-sat-assuming, namely
     * {{{

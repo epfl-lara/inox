@@ -139,6 +139,7 @@ trait SolvingEvaluator extends Evaluator { self =>
             optSilentErrors(true),
             optCheckModels(false),
             unrolling.optFeelingLucky(false),
+            unrolling.optUnrollEvaluation(false),
             optForallCache(forallCache)
           ))
         })

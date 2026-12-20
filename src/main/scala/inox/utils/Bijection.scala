@@ -36,6 +36,8 @@ class Bijection[A, B] extends Iterable[(A, B)] {
 
   def iterator = a2b.iterator
 
+  override def size: Int = a2b.size
+
   def +=(a: A, b: B): Unit = {
     getB(a).foreach(ob => b2a.remove(ob))
     getA(b).foreach(oa => a2b.remove(oa))

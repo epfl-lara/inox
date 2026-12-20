@@ -503,7 +503,7 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
-    def getModel(extract: (Encoded, Type) => Expr): program.Model = {
+    def getModel(extract: (Encoded, Type) => Expr, simplifyClosures: Boolean = true): program.Model = {
       // Functions that are equal in the model share their extraction, so variables with refined
       // types are extracted first for the shared value to lie in these types.
       val extracted = freeVars.toSeq.sortBy { case (v, _) => v.tpe == v.getType }
@@ -561,22 +561,26 @@ abstract class AbstractUnrollingSolver private
 
       val modelInterpretations = (modelCs ++ uninterpretedVs).map { case (k, e) => k -> restore(e) }.toOrderedMap
 
-      // The lambdas of the program that the model unblocks, with the values that they capture, or
-      // only their types when these values can't be extracted
-      val active: Seq[Either[FunctionType, Lambda]] = templates.model.lambdaTemplates
-        .filter(tmpl => modelEval(tmpl.start, t.BooleanType()) == Some(t.BooleanLiteral(true)))
-        .map { tmpl =>
-          val lambda = decode(tmpl.structure.body).asInstanceOf[Lambda]
-          try {
-            val locals = tmpl.structure.locals.map { case (v, ev) => decode(v) -> extract(ev, decode(v).getType) }
-            Right(restore(exprOps.replaceFromSymbols(locals.toOrderedMap, lambda)).asInstanceOf[Lambda])
-          } catch {
-            case _: NoSimpleValue | _: Unsupported => Left(lambda.getType.asInstanceOf[FunctionType])
+      if (!simplifyClosures) {
+        inox.Model(program)(vs, modelInterpretations)
+      } else {
+        // The lambdas of the program that the model unblocks, with the values that they capture, or
+        // only their types when these values can't be extracted
+        val active: Seq[Either[FunctionType, Lambda]] = templates.model.lambdaTemplates
+          .filter(tmpl => modelEval(tmpl.start, t.BooleanType()) == Some(t.BooleanLiteral(true)))
+          .map { tmpl =>
+            val lambda = decode(tmpl.structure.body).asInstanceOf[Lambda]
+            try {
+              val locals = tmpl.structure.locals.map { case (v, ev) => decode(v) -> extract(ev, decode(v).getType) }
+              Right(restore(exprOps.replaceFromSymbols(locals.toOrderedMap, lambda)).asInstanceOf[Lambda])
+            } catch {
+              case _: NoSimpleValue | _: Unsupported => Left(lambda.getType.asInstanceOf[FunctionType])
+            }
           }
-        }
 
-      val (inlinedVs, inlinedCs) = inlineUnambiguousClosures(vs, modelInterpretations, active)
-      inox.Model(program)(inlinedVs, inlinedCs)
+        val (inlinedVs, inlinedCs) = inlineUnambiguousClosures(vs, modelInterpretations, active)
+        inox.Model(program)(inlinedVs, inlinedCs)
+      }
     }
   }
 
@@ -778,10 +782,10 @@ abstract class AbstractUnrollingSolver private
       case ((v, value), e) => Let(v, value, e)
     }
 
-    val evaluator = semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
+    val evaluator = evalCache.cached((silenceErrors, limits), semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
       optSilentErrors(silenceErrors),
       optCheckModels(checkModels || feelingLucky)
-    ) ++ limits*))
+    ) ++ limits*)))
 
     val evalModel = inox.Model(program)(OrderedMap.empty, partialModel.interpretations ++ model.interpretations, model.types)
     evaluator.eval(newExpr, evalModel) match {
@@ -802,6 +806,10 @@ abstract class AbstractUnrollingSolver private
         None
     }
   }
+
+  // Per-solver cache so repeated evaluateModel calls do not thrash semantics.evaluatorCache
+  // with this solver's distinct evaluatorInterrupts instance.
+  private val evalCache = new utils.LruCache[(Boolean, Seq[OptionValue[?]]), evaluators.DeterministicEvaluator { val program: self.program.type }](4)
 
   /** Runs the validation of a lucky model, which fails once [[luckyTimeout]] has elapsed, when the
     * solvers have no resource limit (otherwise, [[luckyLimits]] bound it).
@@ -832,9 +840,9 @@ abstract class AbstractUnrollingSolver private
     }
   }
 
-  private def extractSimpleModel(model: underlying.Model): program.Model = {
+  private def extractSimpleModel(model: underlying.Model, allowSolver: Boolean = true, simplifyClosures: Boolean = true): program.Model = {
     val wrapped = wrapModel(model)
-    wrapped.getModel((e, tpe) => wrapped.eval(e, tpe.getType).getOrElse(simplestValue(tpe.getType)))
+    wrapped.getModel((e, tpe) => wrapped.eval(e, tpe.getType).getOrElse(simplestValue(tpe.getType, allowSolver = allowSolver)), simplifyClosures = simplifyClosures)
   }
 
   private case class Canceled() extends Exception("Cancelation occurred while extracting model")
@@ -1462,7 +1470,7 @@ abstract class AbstractUnrollingSolver private
           case _: Unsatisfiable if !config.withUnsatAssumptions => Unsat
           case _ => resp
         }
-        CheckResult(config.convert(config.cast(res), extractSimpleModel, decodeAssumptions))
+        CheckResult(config.convert(config.cast(res), extractSimpleModel(_), decodeAssumptions))
       }
 
       def apply[M <: Model, A <: Assumptions](resp: config.Response[M, A]): CheckResult = resp match {
@@ -2267,7 +2275,7 @@ abstract class AbstractUnrollingSolver private
       // the evaluation doesn't solve for the foralls of the query, which takes nested solvers, and
       // makes at most [[evalUnrollingCalls]] calls: a model whose evaluation needs more, or doesn't
       // terminate, is left to the search
-      val model = try { Some(withEmptyTypes(extractSimpleModel(umodel), umodel)) } catch { case _: NoSimpleValue => None }
+      val model = try { Some(withEmptyTypes(extractSimpleModel(umodel, allowSolver = false, simplifyClosures = false), umodel)) } catch { case _: NoSimpleValue => None }
       val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnrollingCalls))
       val evaluation = model.map(m => evaluateModel(m, assumptionsSeq, silenceErrors = true, limits))
       // an evaluation that fails, as on a forall, fails as well in the models of the next proof
@@ -2489,7 +2497,7 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
         case _ => None
       }
       if (functions.isEmpty) model
-      else inox.Model(targetProgram)(model.vars, model.interpretations ++ functions)
+      else inox.Model(targetProgram)(model.vars, functions.foldLeft(model.interpretations)(_ + _))
     }
 
     private def e(expr: t.Expr): Option[t.Expr] = modelEvaluator.eval(expr, evalModel).result
@@ -2515,9 +2523,7 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     }
 
     def modelEval(elem: t.Expr, tpe: t.Type): Option[t.Expr] = e(elem)
-    def getUninterpreted(id: Identifier): Option[t.Expr] = model.interpretations.collectFirst {
-      case ((cid, tps), e) if cid == id && tps.isEmpty => e
-    }
+    def getUninterpreted(id: Identifier): Option[t.Expr] = model.interpretations.get(id -> Seq.empty)
 
     override def toString = model.asString(using targetProgram.printerOpts)
   }

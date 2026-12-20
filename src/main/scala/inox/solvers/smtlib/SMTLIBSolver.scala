@@ -113,7 +113,105 @@ abstract class SMTLIBSolver private(override val program: Program,
     emit(Assert(term))
   }
 
+  /** Optional per-value normalization hook applied lazily when decoding a model entry. */
+  protected def normalizeModelValue(value: Expr): Option[Expr] = Some(value)
+
+  // Weak reference to the most recent lazy model so unreferenced models are never retained
+  // across checks, while allowing safe materialization before a schema-changing pop or reset.
+  private var lastLazyModel: java.lang.ref.WeakReference[SharedLazyModel] = null
+  private val schemaSizesStack = scala.collection.mutable.Stack[(Int, Int, Int, Int, Int, Int)]()
+  private def schemaSizes: (Int, Int, Int, Int, Int, Int) =
+    (sorts.size, constructors.size, selectors.size, testers.size, lambdas.size, functions.size)
+
+  private final class SharedLazyModel(val rawVars: Map[ValDef, (Seq[SortedVar], Term)], ctx: Context) {
+    private val decodedCache = MutableOrderedMap.empty[ValDef, Option[Expr]]
+    private var allDecoded = false
+
+    def decode(vd: ValDef): Option[Expr] = {
+      if (!rawVars.contains(vd)) return None
+      decodedCache.getOrElseUpdate(vd, {
+        val (args, e) = rawVars(vd)
+        try {
+          val vargs = args.map(fromSMT(_)(using ctx).toVariable)
+          val raw = fromSMT(e, vd.getType)(using ctx.withVariables(args.map(_.name) zip vargs))
+          normalizeModelValue(raw)
+        } catch {
+          case _: Unsupported => None
+          case _: java.lang.StackOverflowError => None
+        }
+      })
+    }
+
+    def decodeAll(): Unit = {
+      if (!allDecoded) {
+        allDecoded = true
+        rawVars.keysIterator.foreach(decode)
+      }
+    }
+
+    def getInterpretation(key: (Identifier, Seq[Type])): Option[Expr] = {
+      if (key._2.nonEmpty) return None
+      ctx.getClosure(key._1).orElse(ctx.getInterpretation(key._1))
+    }
+
+    def allInterpretations: Map[(Identifier, Seq[Type]), Expr] = {
+      decodeAll()
+      val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = MutableOrderedMap.empty
+      interpretations ++= ctx.getInterpretations.map(p => (p._1, Seq.empty[Type]) -> p._2)
+      interpretations ++= ctx.getClosures.map(p => (p._1, Seq.empty[Type]) -> p._2)
+      interpretations.toOrderedMap
+    }
+  }
+
+  private final class LazyModelVars(
+    shared: SharedLazyModel,
+    overrides: Map[ValDef, Option[Expr]] = OrderedMap.empty
+  ) extends scala.collection.immutable.AbstractMap[ValDef, Expr] {
+    override def get(key: ValDef): Option[Expr] =
+      overrides.get(key).getOrElse(shared.decode(key))
+
+    override def iterator: Iterator[(ValDef, Expr)] =
+      (shared.rawVars.keysIterator ++ overrides.keysIterator.filterNot(shared.rawVars.contains))
+        .flatMap(k => get(k).map(k -> _))
+
+    override def updated[V1 >: Expr](key: ValDef, value: V1): Map[ValDef, V1] = value match {
+      case e: Expr => new LazyModelVars(shared, overrides + (key -> Some(e)))
+      case _ => OrderedMap.from(iterator) + (key -> value)
+    }
+
+    override def removed(key: ValDef): Map[ValDef, Expr] =
+      new LazyModelVars(shared, overrides + (key -> None))
+  }
+
+  private final class LazyInterpretations(
+    shared: SharedLazyModel,
+    overrides: Map[(Identifier, Seq[Type]), Option[Expr]] = OrderedMap.empty
+  ) extends scala.collection.immutable.AbstractMap[(Identifier, Seq[Type]), Expr] {
+    override def get(key: (Identifier, Seq[Type])): Option[Expr] =
+      overrides.get(key).getOrElse(shared.getInterpretation(key))
+
+    override def iterator: Iterator[((Identifier, Seq[Type]), Expr)] = {
+      val base = shared.allInterpretations
+      (base.keysIterator ++ overrides.keysIterator.filterNot(base.contains))
+        .flatMap(k => get(k).map(k -> _))
+    }
+
+    override def updated[V1 >: Expr](key: (Identifier, Seq[Type]), value: V1): Map[(Identifier, Seq[Type]), V1] = value match {
+      case e: Expr => new LazyInterpretations(shared, overrides + (key -> Some(e)))
+      case _ => OrderedMap.from(iterator) + (key -> value)
+    }
+
+    override def removed(key: (Identifier, Seq[Type])): Map[(Identifier, Seq[Type]), Expr] =
+      new LazyInterpretations(shared, overrides + (key -> None))
+  }
+
   override def reset() = {
+    if (lastLazyModel != null) {
+      Option(lastLazyModel.get()).foreach(_.decodeAll())
+      lastLazyModel = null
+    }
+    schemaSizesStack.clear()
+
     emit(Reset(), rawOut = true) match {
       case SMTError(msg) =>
         reporter.warning(s"Failed to reset $name: $msg")
@@ -155,41 +253,33 @@ abstract class SMTLIBSolver private(override val program: Program,
     config: Configuration,
     res: SExpr,
     assumptions: Set[Expr]
-  ): config.Response[Model, Assumptions] = 
+  ): config.Response[Model, Assumptions] =
     config.cast(res match {
     case CheckSatStatus(SatStatus) =>
       if (config.withModel) {
-        val syms = variables.bSet ++ predicates.bSet
         emit(GetModel()) match {
           case GetModelResponseSuccess(smodel) =>
-            // first-pass to gather functions, and the definitions of the functions of the program,
-            // which other definitions can call
-            val modelFunDefs = smodel.collect {
-              case me @ DefineFun(SMTFunDef(a, args, _, _)) if args.nonEmpty || (functions `containsB` a) =>
-                a -> me
-            }.toOrderedMap
+            if (aborted) Unknown
+            else {
+              // first-pass to gather functions, and the definitions of the functions of the program,
+              // which other definitions can call
+              val modelFunDefs = smodel.collect {
+                case me @ DefineFun(SMTFunDef(a, args, _, _)) if args.nonEmpty || (functions `containsB` a) =>
+                  a -> me
+              }.toOrderedMap
 
-            val ctx = new Context(variables.bToA, OrderedMap(), modelFunDefs)
+              val ctx = new Context(variables.bToA, OrderedMap(), modelFunDefs)
 
-            val vars = smodel.flatMap {
-              case DefineFun(SMTFunDef(s, args, _, e)) if syms(s) =>
-                try {
-                  val v = variables.getA(s).getOrElse(predicates.toA(s))
-                  val vargs = args.map(fromSMT(_)(using ctx).toVariable)
-                  val value = fromSMT(e, v.getType)(using ctx.withVariables(args.map(_.name) zip vargs))
-                  Some(v.toVal -> value) 
-                } catch {
-                  case _: Unsupported => None
-                  case _: java.lang.StackOverflowError => None
-                }
-              case _ => None
-            }.toOrderedMap
+              val rawVars = smodel.flatMap {
+                case DefineFun(SMTFunDef(s, args, _, e)) =>
+                  variables.getA(s).orElse(predicates.getA(s)).map(v => v.toVal -> (args, e))
+                case _ => None
+              }.toOrderedMap
 
-            val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = MutableOrderedMap.empty
-            interpretations ++= ctx.getInterpretations.map(p => (p._1, Seq.empty[Type]) -> p._2)
-            interpretations ++= ctx.getClosures.map(p => (p._1, Seq.empty[Type]) -> p._2)
-
-            SatWithModel(inox.Model(program)(vars, interpretations.toOrderedMap))
+              val shared = new SharedLazyModel(rawVars, ctx)
+              lastLazyModel = new java.lang.ref.WeakReference(shared)
+              SatWithModel(inox.Model(program)(new LazyModelVars(shared), new LazyInterpretations(shared)))
+            }
 
           case _ =>
             Unknown
@@ -228,6 +318,7 @@ abstract class SMTLIBSolver private(override val program: Program,
   }
 
   def push(): Unit = {
+    schemaSizesStack.push(schemaSizes)
     adtManager.push()
     constructors.push()
     selectors.push()
@@ -244,6 +335,12 @@ abstract class SMTLIBSolver private(override val program: Program,
   }
 
   def pop(): Unit = {
+    val schemaChanged = schemaSizesStack.nonEmpty && schemaSizesStack.pop() != schemaSizes
+    if (lastLazyModel != null && schemaChanged) {
+      Option(lastLazyModel.get()).foreach(_.decodeAll())
+      lastLazyModel = null
+    }
+
     adtManager.pop()
     constructors.pop()
     selectors.pop()
@@ -258,5 +355,4 @@ abstract class SMTLIBSolver private(override val program: Program,
 
     emit(Pop(1))
   }
-
 }
