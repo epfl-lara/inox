@@ -3172,12 +3172,47 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       · exact absurd ‹_› (no_disp' vs2 hvs2)
       · rfl
 
+private theorem has_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
+    {Cd : Id → Inox.Semantics.Value → Prop}
+    (hCd : ∀ g0 w, Cd g0 w → NotColl w) {k : Inox.Lowered.LK} {x : Inox.Semantics.Value}
+    (hk : ArgKind k) (hfk : Inox.Lowered.FK k = true) (h : Inox.Lowered.Has T Cd k x) :
+    NotColl x := by
+  cases h with
+  | prim hp => cases x <;> simp [Inox.Encoded.IsPrim] at hp <;> trivial
+  | any _ | mset _ _ _ => simp [Inox.Lowered.FK] at hfk
+  | set _ _ _ | map _ _ _ _ _ _ | mmap _ _ _ _ _ _ => exact absurd hk id
+  | code hc | fn hc => exact hCd _ _ hc
+  | int _ | tupleNil | tupleCons _ _ | data _ _ | wrap _ | bool _ | bv _ | char _ | unit
+  | real _ | sbv _ | fp _ _ | rm _ | str _ => trivial
+
+private theorem has_tuple_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
+    {Cd : Id → Inox.Semantics.Value → Prop}
+    (hCd : ∀ g0 w, Cd g0 w → NotColl w) :
+    ∀ {ks : List Inox.Lowered.LK} {vs : List Inox.Semantics.Value},
+      (∀ k ∈ ks, ArgKind k) → (∀ k ∈ ks, Inox.Lowered.FK k = true) →
+      Inox.Lowered.Has T Cd (.tuple ks) (.TupleV vs) →
+      List.Forall₂ (fun k x => (∀ e, k ≠ .mset e) → NotColl x) ks vs := by
+  intro ks
+  induction ks with
+  | nil =>
+    intro vs _ _ h
+    cases h
+    exact .nil
+  | cons k ks ih =>
+    intro vs hk hfk h
+    cases h with
+    | tupleCons h1 hr =>
+      exact .cons (fun _ => has_notColl hCd (hk k List.mem_cons_self) (hfk k List.mem_cons_self) h1)
+        (ih (fun k' hk' => hk k' (List.mem_cons_of_mem _ hk'))
+          (fun k' hk' => hfk k' (List.mem_cons_of_mem _ hk')) hr)
+
 /-- `dispG` answers sets of the same elements alike when its parameter kinds read them by their
 members. -/
 private theorem dispG_congr_el' {O : Inox.Semantics.Oracle} {Ps : Inox.Semantics.Program}
     {S : Inox.Lowered.LSig} {C : Inox.Lowered.Codes} {Cd : Id → Inox.Semantics.Value → Prop}
     {Dm : Id → List Inox.Semantics.Value → Prop} {g : Id} {ks : List Inox.Lowered.LK}
-    {k : Inox.Lowered.LK} (hk : ∀ k ∈ ks, ArgKind k) :
+    {k : Inox.Lowered.LK} (hk : ∀ k ∈ ks, ArgKind k)
+    (hfk : ∀ k ∈ ks, Inox.Lowered.FK k = true) (hCd : ∀ g0 w, Cd g0 w → NotColl w) :
     ∀ {vs vs' : List Inox.Semantics.Value}, List.Forall₂ SameEl vs vs' →
       Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs = Inox.Lowered.dispG O Ps S C Cd Dm g ks k vs'
   | [], [], .nil => rfl
@@ -3190,9 +3225,11 @@ private theorem dispG_congr_el' {O : Inox.Semantics.Oracle} {Ps : Inox.Semantics
         intro r
         constructor
         · rintro ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, h6, h7, h8⟩
-          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, vks_sameEl hk h6 hr, h7, h8⟩
+          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5,
+            vks_sameEl hk (has_tuple_notColl hCd hk hfk h4) h6 hr, h7, h8⟩
         · rintro ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, h6, h7, h8⟩
-          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5, vks_sameEl hk h6 (sameEls_symm hr), h7, h8⟩
+          exact ⟨B, w, vs, fuel, r0, h1, h2, h3, h4, h5,
+            vks_sameEl hk (has_tuple_notColl hCd hk hfk h4) h6 (sameEls_symm hr), h7, h8⟩
       | _ => simp [Inox.Lowered.dispG]
     · simp [Inox.Lowered.dispG]
     · simp [Inox.Lowered.dispG]
@@ -3281,6 +3318,16 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
         rw [hp] at hfk; simp [Inox.Lowered.FK] at hfk
       | _ => simp [mapArg] at hm
     · exact argKind_paramKind _ _ _ T (by simpa using hm)
+  have hFT := Inox.Lowered.dispCheck_funTys (fun _ _ => intendedTg_mem) hDisp
+  have hCd : ∀ g0 w, Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L) g0 w →
+      NotColl w := by
+    intro g0 w ⟨T0, hTg0, hTy0⟩
+    obtain ⟨As, B0, rfl⟩ := hFT _ _ hTg0
+    obtain ⟨ps, b, e0, rfl⟩ := Inox.Joined.fn_of_has_type hO hTW
+      (sizeOf (Inox.Semantics.env_types (Inox.Semantics.Env.Env [] [])) +
+        sizeOf (Inox.Semantics.Ty.FunctionType As B0) + 1)
+      (.FunctionType As B0) (.Env [] []) w (by omega) hTy0.2 (by rw [hO.resolve]; rfl)
+    trivial
   have hTg : intendedTg R L s.name = some (.FunctionType Ts U) := by
     simp only [intendedTg, hAppT]
   refine ⟨Inox.Lowered.dispG O R.program (L.sig R) Inox.Lowered.classCodes
@@ -3309,7 +3356,7 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
           rcases List.mem_cons.mp hT with rfl | hT
           · simp [qArg, plainQField]
           · exact hTs' T hT) (hasVs_of_forall₂ hvs1) (hasVs_of_forall₂ hvs2) htr
-        rw [← dispG_congr_el' hks hinj, hgv] at hgv'
+        rw [← dispG_congr_el' hks (fk_mem hFKs) hCd hinj, hgv] at hgv'
         cases hgv'
         rfl
       · refine ⟨by rw [hret]; trivial, fun vs' v' hvs2 htr hgv' => ?_⟩
@@ -3321,7 +3368,7 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
           rcases List.mem_cons.mp hT with rfl | hT
           · simp [qArg, plainQField]
           · exact hTs' T hT) (hasVs_of_forall₂ hvs1) (hasVs_of_forall₂ hvs2) htr
-        rw [← dispG_congr_el' hks hinj, hgv] at hgv'
+        rw [← dispG_congr_el' hks (fk_mem hFKs) hCd hinj, hgv] at hgv'
         cases hgv'
         rfl
 
