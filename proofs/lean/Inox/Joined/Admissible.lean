@@ -207,10 +207,15 @@ theorem tcv_of_checks {O : Oracle} {P : Program} {gt : List Instance} (hGT : GTO
           rw [field_types_eq] at hfs
           obtain ⟨Fs', hF', he⟩ := ctorTys_erase hfs
           simp only [erase]
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨rfl, h⟩ := h
           have := tcvl_of_checks (fun a ha t h => IHv a
             (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h
           rw [erase_all_erase_all, ← he] at this
-          exact .adt hF' this
+          exact .adt hF' this fun h0 => by
+            cases t' with
+            | nil => rfl
+            | cons _ _ => simp at h0
         · cases h
       | PropType =>
         dsimp only at h

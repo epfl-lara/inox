@@ -206,7 +206,7 @@ theorem lowerT_cstep
   | _, _, _, .tuple h1, h2, h3, h4 => by
     simp only [lowerT]
     rw [lowerTs_cstep hF hX h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4)]
-  | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4 => by
+  | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _, h2, h3, h4 => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
     obtain ⟨-, -, Fs4, hF4, h4⟩ := tr_adt_inv h4
@@ -357,7 +357,8 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | base {T : Ty} {v : Value} (h : baseV T v = true) : TCV O P T v
   | tuple {Ts : List Ty} {xs : List Value} (h : TCVL O P Ts xs) : TCV O P (.TupleType Ts) (.TupleV xs)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs) :
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs)
+      (hta : tps = [] → t = []) :
       TCV O P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
@@ -405,7 +406,7 @@ mutual
 theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
-  | _, _, .adt hF h => .adt hF (tcvl_tr h) (fun _ => rfl)
+  | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
   | _, _, .prop Γ hfv hval => .prop Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)

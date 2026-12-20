@@ -164,7 +164,7 @@ theorem tr_mapS : ∀ {i : Ty} {k t : Ty} {xs : List MapEntry} {d w : Value},
 theorem tr_adtS : ∀ {i : Ty} {c : Id} {tps : List Ty} {xs : List Value} {w : Value},
     ¬ foI P i → TR O P i (.ADTV c tps xs) w → ∃ ys, w = .ADTV c tps ys ∧ RLi (TR O P) (adtI P i c) xs ys
   | _, _, _, _, _, _, .base h => by simp [baseV] at h
-  | _, _, _, _, _, _, .adt hF h _ => ⟨_, rfl, by simp only [adtI, hF, Option.getD_some]; exact trl_rli h⟩
+  | _, _, _, _, _, _, .adt hF h _ _ => ⟨_, rfl, by simp only [adtI, hF, Option.getD_some]; exact trl_rli h⟩
   | _, _, _, _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, hn, .refine h => by simp only [adtI]; exact tr_adtS (by simpa only [foI, foTy] using hn) h
   | _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
@@ -222,7 +222,7 @@ theorem tr_eq_sortEqU : ∀ {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TR 
   | _, _, _, _, _, .base h, hT, _ => by
     rename_i T0 _
     cases T0 <;> simp_all [baseV]
-  | _, _, _, _, _, .adt _ _ heq, hT, hs => by
+  | _, _, _, _, _, .adt _ _ heq _, hT, hs => by
     simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
   | _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
   | _, _, _, _, _, .perm hf _ _ _, hT, hs => by rw [foTy_unref hf hT] at hs; cases hs
@@ -241,7 +241,7 @@ theorem tr_adt_sortEq {f : Id} : ∀ {T : Ty} {c : Id} {tps : List Ty} {xs : Lis
     ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true ∧ a = .ADTV c tps xs
   | _, _, _, _, _, .base h, _ => by simp [baseV] at h
   | _, _, _, _, _, .fo _ _ _ _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
-  | _, _, _, _, _, .adt hF _ heq, hf => by
+  | _, _, _, _, _, .adt hF _ heq _, hf => by
     have hs := sortEq_of_ctorTys hF hf
     exact ⟨_, _, rfl, hs, by rw [heq hs]⟩
   | _, _, _, _, _, .refine h, hf => by
@@ -256,7 +256,7 @@ mutual
 theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closure a = has_closure b
   | _, _, _, .base _ => rfl
   | _, _, _, .tuple h => by simp only [has_closure]; exact trl_has_closure h
-  | _, _, _, .adt _ h _ => by simp only [has_closure]; exact trl_has_closure h
+  | _, _, _, .adt _ h _ _ => by simp only [has_closure]; exact trl_has_closure h
   | _, _, _, .fo _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, .clo .. => rfl

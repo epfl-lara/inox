@@ -2744,7 +2744,8 @@ another order. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
-scalar of the type, data, tuples and collections whose parts check at the
+scalar of the type, data of the type arguments of the type, as evaluation
+records them in the value, tuples and collections whose parts check at the
 types of their parts, propositions whose captured values check, and closures
 whose bodies type check, at the type that `type-of` gives them, with the values
 they capture and read checked at the types that `value-type` gives them.
@@ -3535,11 +3536,11 @@ they capture and read checked at the types that `value-type` gives them.
     ((TupleType ts) (match v ((TupleV xs) (values-check P gt ts xs)) (_ false)))
     ((ADTType s tps)
       (match v
-        ((ADTV c _ xs)
+        ((ADTV c vtps xs)
           (match P
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
-                ((Some fs) (values-check P gt (erase-all fs) xs))
+                ((Some fs) (and (= vtps tps) (values-check P gt (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
     ((PropType)

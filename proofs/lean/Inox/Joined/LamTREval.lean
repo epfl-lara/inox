@@ -273,10 +273,19 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
 arguments. -/
 theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
-    (heq : sortEq (pSs P) s = true → ys = xs) :
+    (heq : sortEq (pSs P) s = true → ys = xs) (hta : tps = [] → t = []) :
     TR O P (.ADTType s (erase_all tps)) (.ADTV c t xs) (.ADTV c t ys) := by
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
-  exact .adt hF' (he ▸ h) heq
+  exact .adt hF' (he ▸ h) heq fun h0 => hta (by cases tps <;> simp_all)
+
+/-- A construction whose type has no type arguments records none. -/
+theorem construct_tags (hO : O.SoundRest) (tys : List TypeBinding) (σ : List (Id × Ty))
+    (tps : List Ty) :
+    erase_all (tps.map (esubst fun x => σ.lookup x)) = [] →
+      erase_all (O.resolve_all tys tps) = [] := by
+  cases tps with
+  | nil => intro _; rw [hO.resolve_all]; rfl
+  | cons _ _ => intro h; simp at h
 
 theorem select_tr {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : List Ty}
     {xs ys : List Value} {v : Value},
@@ -1820,7 +1829,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         cases hv
                         exact closeV 0 _ (fun m _ h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hyx)
+                          simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
                       | some inv =>
                         dsimp only at hni hv
                         split at hni
@@ -1831,6 +1840,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                           split at hv
                           · rename_i holds hh
                             have hta := tr_adt_erase (t := erase_all (O.resolve_all tys tps)) hF hys hyx
+                              (construct_tags hO tys σ tps)
                             rw [erase_all_erase_all] at hta
                             refine absorbV (tr_call hpred hGT hfi _ _
                               (by rw [hTs]; exact .cons hta .nil)
@@ -1843,11 +1853,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx)
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
                             · cases hv
                               exact closeV 0 _ (fun m _ h2 h1 => by
                                 dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx)
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hyx (construct_tags hO tys σ tps))
                             · cases hv
                           all_goals cases hv
                         · cases hni

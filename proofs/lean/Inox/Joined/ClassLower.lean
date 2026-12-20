@@ -197,7 +197,7 @@ mutual
 theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ NoColl b)
   | _, _, _, .base _ => Iff.rfl
   | _, _, _, .tuple h => by simp only [NoColl]; exact noColls_trl h
-  | _, _, _, .adt _ h _ => by simp only [NoColl]; exact noColls_trl h
+  | _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, .prop .. => by simp [NoColl]
   | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ | _, _, _, .mapS .. => by simp [NoColl]
@@ -239,7 +239,7 @@ theorem lowerT_cstepN
     simp only [erase, Ty.TupleType.injEq] at hT
     simp only [lowerT]
     rw [lowerTs_cstepN hF hT h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4) hN]
-  | _, _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4, hN => by
+  | _, _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _, h2, h3, h4, hN => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
     obtain ⟨-, -, Fs4, hF4, h4⟩ := tr_adt_inv h4

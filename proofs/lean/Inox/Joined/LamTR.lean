@@ -250,7 +250,7 @@ data values and collections of values of the types of their parts, and closures 
 types. The typed relation relates values of `valTy` (`tr_valTy`). -/
 def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
   | .TupleType Ts, .TupleV xs => valTys cs ss Ts xs
-  | .ADTType s tps, .ADTV c _ xs => match ctorTys cs ss s tps c with
+  | .ADTType s tps, .ADTV c t xs => (!tps.isEmpty || t.isEmpty) && match ctorTys cs ss s tps c with
     | some Fs => valTys cs ss (erase_all Fs) xs
     | none => false
   | .SetType T, .SetV _ xs => valAll cs ss T xs
@@ -829,7 +829,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       TR O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) :
+      (heq : sortEq (pSs P) s = true → ys = xs) (hta : tps = [] → t = []) :
       TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg O P (Rk O P d) d Ts U f g)
       (res : Int → List Value → List Value → Value → Value)
@@ -992,7 +992,7 @@ mutual
 theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T a b
   | _, _, _, .base h, d => by rw [trk_def]; exact .base h
   | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
-  | _, _, _, .adt hF h heq, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
+  | _, _, _, .adt hF h heq _, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
   | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
   | _, _, _, .perm hT ha hb h, d => by rw [trk_def]; exact .perm hT ha hb h
   | _, _, _, .prop Γ hfv hdom hval hstk, d => by
@@ -1353,7 +1353,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
   | _, _, _, .tuple h, hT => by
     simp only [eqTy] at hT
     rw [trl_eq h hT]
-  | _, _, _, .adt hF h heq, hT => by
+  | _, _, _, .adt hF h heq _, hT => by
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
     rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
     · rw [heq hT]
@@ -1402,7 +1402,12 @@ mutual
 theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
   | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
-  | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys h
+  | _, _, _, @TR.adt _ _ s tps c t _ _ _ hF h _ hta => by
+    simp only [valTy, hF, Bool.and_eq_true]
+    refine ⟨?_, trl_valTys h⟩
+    cases tps with
+    | nil => simp [hta rfl]
+    | cons _ _ => simp
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
   | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩

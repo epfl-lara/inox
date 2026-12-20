@@ -48,7 +48,7 @@ mutual
 theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_oracle h)
-  | _, _, .adt hF h => .adt hF (tcvl_oracle h)
+  | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
   | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
   | _, _, .set h => .set (tcve_oracle h)
   | _, _, .bag h => .bag (tcvb_oracle h)
@@ -314,6 +314,99 @@ theorem resAll_ofTy_tr (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
   refine resAll_type_of_tr hO hgt hU hE hxs fun _ r h => ?_
   rw [hB] at h
   exact ofTy_of_tr hIB h cs ss
+
+end
+
+/-! ## Values of the types of integers, Booleans and sorts without type parameters -/
+
+theorem esubst_mono (σ : Id → Option Ty) : ∀ {T : Ty}, monoTy T = true → esubst σ T = T
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => rfl
+
+theorem erase_mono : ∀ {T : Ty}, monoTy T = true → erase T = T
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => rfl
+
+mutual
+/-- Where the sorts have no type parameters and fields of the integer, the Boolean or such sorts
+(`MonoSorts`), a value of the shape of such a type (`valTy`) is a value of that type. -/
+theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSorts cs ss) :
+    ∀ {T : Ty} {v : Value}, monoTy T = true → valTy cs ss T v = true →
+      Inox.Simplified.OfTy cs ss T v
+  | .IntegerType, v, _, h | .BooleanType, v, _, h => by
+    cases v <;> simp [valTy, baseV] at h; constructor
+  | .ADTType s [], .ADTV c t xs, _, h => by
+    simp only [valTy, Bool.and_eq_true] at h
+    obtain ⟨ht, h⟩ := h
+    have ht : t = [] := by simpa using ht
+    subst ht
+    split at h
+    · rename_i Fs heq
+      unfold ctorTys at heq
+      split at heq
+      · rename_i c' s' fs nm tparams inv eq hc hs
+        split at heq
+        · rename_i hss
+          simp only [Option.some.injEq] at heq
+          subst heq
+          have hss : s' = s := by simpa using hss
+          subst hss
+          obtain ⟨-, k0, fs0, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
+          cases hk
+          obtain ⟨hfm, hsm⟩ := hM _ _ _ _ hc
+          have htp := hsm _ _ _ _ hs
+          subst htp
+          have hnm := lookup_sort_name hs
+          subst hnm
+          refine .adt hc hs rfl ?_
+          rw [List.zip_nil_left, Inox.Simplified.substParams_nil]
+          exact ofTys_of_valTys hM hfm (by simpa only [List.zip_nil_left] using h)
+        · cases heq
+      · cases heq
+    · simp at h
+  | .ADTType _ [], .IntV _, _, h | .ADTType _ [], .BoolV _, _, h | .ADTType _ [], .UnitV, _, h
+  | .ADTType _ [], .CharV _, _, h | .ADTType _ [], .RealV _ _, _, h
+  | .ADTType _ [], .StringV _, _, h | .ADTType _ [], .BVV _ _ _, _, h
+  | .ADTType _ [], .FPV _ _ _, _, h | .ADTType _ [], .RoundingModeV _, _, h
+  | .ADTType _ [], .TupleV _, _, h | .ADTType _ [], .ClosureV _ _ _, _, h
+  | .ADTType _ [], .SetV _ _, _, h | .ADTType _ [], .BagV _ _, _, h
+  | .ADTType _ [], .MapV _ _ _ _, _, h | .ADTType _ [], .PropV _ _, _, h => by
+    simp [valTy, baseV] at h
+/-- `ofTy_of_valTy` of the fields of a constructor. -/
+theorem ofTys_of_valTys {cs : List Constructor} {ss : List ADTSort} (hM : MonoSorts cs ss) :
+    ∀ {fs : List Param} {xs : List Value}, (∀ f T, Param.Param f T ∈ fs → monoTy T = true) →
+      valTys cs ss (erase_all ((param_types fs).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) xs
+        = true → Inox.Simplified.OfTys cs ss fs xs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by simp [param_types, valTys] at h
+  | .Param _ _ :: _, [], _, h => by simp [param_types, valTys] at h
+  | .Param f T :: fs, x :: xs, hm, h => by
+    simp only [param_types, List.map_cons, erase_all_cons, valTys, Bool.and_eq_true] at h
+    have hT := hm f T List.mem_cons_self
+    rw [esubst_mono _ hT, erase_mono hT] at h
+    exact .cons (ofTy_of_valTy hM hT h.1)
+      (ofTys_of_valTys hM (fun g U hg => hm g U (List.mem_cons_of_mem _ hg)) h.2)
+end
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- `resAll_valTy` at a type of `monoTy`, up to its refinements, where the sorts are of
+`MonoSorts`: the values of the closure are values of that type. -/
+theorem resAll_ofTy_mono (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    (hM : MonoSorts (pCs P) (pSs P)) {sub ctx : List Param} {ps : List Param} {ts : List Ty}
+    {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some (erase U))
+    (hmono : monoTy (baseTy U) = true) {tys : List TypeBinding} {vs : List Binding}
+    (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs) :
+    ResAll O P (.ClosureV ps b (.Env tys vs)) xs
+      (Inox.Simplified.OfTy (pCs P) (pSs P) (baseTy U)) := by
+  have hB : erase (erase U) = baseTy U := by
+    rw [erase_erase, erase_baseTy, erase_mono hmono]
+  refine resAll_type_of_tr hO hgt hU hE hxs fun _ r h => ?_
+  rw [hB] at h
+  exact ofTy_of_valTy hM hmono (tr_valTy h)
 
 end
 

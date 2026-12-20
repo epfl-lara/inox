@@ -4743,12 +4743,12 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       false)
   | (Ty.ADTType s tps) =>
     (match v with
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c vtps xs) =>
       (match P with
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          (values_check O P gt (erase_all fs) xs)
+          ((decide (vtps = tps)) && (values_check O P gt (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>

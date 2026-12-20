@@ -372,9 +372,12 @@ theorem tr_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v �
     cases T
     case RefinementType _ B _ =>
       exact .refine (tr_of_cloFree (.adt h) (by simpa only [valTy] using hT))
-    all_goals simp only [valTy, baseV, Bool.false_eq_true] at hT
+    all_goals simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hT
+    obtain ⟨htag, hT⟩ := hT
     split at hT
-    · next Fs hF => exact .adt hF (trl_of_cloFree h hT) fun _ => rfl
+    · next tps' Fs hF =>
+      refine .adt hF (trl_of_cloFree h hT) (fun _ => rfl) fun h0 => ?_
+      subst h0; simpa using htag
     · cases hT
   | .TupleV vs, .tuple h, T, hT => by
     cases T
@@ -411,7 +414,7 @@ theorem tr_cloFree_eq {O : Oracle} {P : Program} : ∀ {T : Ty} {a b : Value}, T
     CloFree a → b = a
   | _, _, _, .base _, _ => rfl
   | _, _, _, .tuple h, hc => by rw [trl_cloFree_eq h (cloFree_tuple hc)]
-  | _, _, _, .adt _ h _, hc => by rw [trl_cloFree_eq h (cloFree_adt hc)]
+  | _, _, _, .adt _ h _ _, hc => by rw [trl_cloFree_eq h (cloFree_adt hc)]
   | _, _, _, .refine h, hc => tr_cloFree_eq h hc
   | _, _, _, .fo _ _ _ _ _ hf _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; exact absurd hc not_cloFree_closure
@@ -509,7 +512,8 @@ theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
     have hfp := hcs c s fs hcm rfl
     rw [erase_adt, herase, valTy]
-    simp only [ctorTys, hc, hs, beq_self_eq_true, ite_true]
+    simp only [ctorTys, hc, hs, beq_self_eq_true, ite_true, Bool.and_eq_true]
+    refine ⟨by cases A s <;> simp, ?_⟩
     exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
