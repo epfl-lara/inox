@@ -619,12 +619,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | some (a', .data s), some (b', .data s') =>
           if s == s' && S.eqSorts s then some (.Equals a' b', .prim) else none
         | some (a', .tuple ka), some (b', .tuple kb) =>
-          match ka.mapM (ekOfLK S) with
-          | some es =>
-            if LK.eqBs ka kb && LK.eqBs (es.map EK.lk) ka && es.all (fun e => e.ok S.eqSorts) then
-              some (.Equals a' b', .prim)
-            else none
-          | none => none
+          if LK.eqBs ka kb && eqLKs S.eqSorts ka then some (.Equals a' b', .prim) else none
         | some (_, ka), some (_, kb) =>
           match setKindOf ka, setKindOf kb with
           | some (ea, _), some (eb, _) =>

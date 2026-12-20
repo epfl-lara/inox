@@ -584,12 +584,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .weaken (.eqMapM h.1.1.1 h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) hs
           · cases h
         · split at h
-          · split at h
-            · simp only [Bool.and_eq_true] at h
-              obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-              obtain rfl := LK.eqBs_eq _ _ h1
-              exact .weaken (.eqTuple h2 (ih _ _ _ _ h3) (ih _ _ _ _ h4)) hs
-            · cases h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨h1, h3⟩, h4⟩ := h
+            exact .weaken (.eqKept (k := .tuple _) (by simpa [eqLK] using h1) (ih _ _ _ _ h3)
+              (ih _ _ _ _ h4)) hs
           · cases h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h

@@ -668,10 +668,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n Γ a a' (.mmap kk w) && lowersCheck S n Γ b b' (.mmap kk w)
         | none => false) ||
       (Sub .prim k && match tupKindOf S Γ a with
-        | some ks => match ks.mapM (ekOfLK S) with
-          | some es => LK.eqBs (es.map EK.lk) ks && es.all (fun e => e.ok S.eqSorts) &&
-            lowersCheck S n Γ a a' (.tuple ks) && lowersCheck S n Γ b b' (.tuple ks)
-          | none => false
+        | some ks => eqLKs S.eqSorts ks &&
+          lowersCheck S n Γ a a' (.tuple ks) && lowersCheck S n Γ b b' (.tuple ks)
         | none => false)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>
@@ -1460,10 +1458,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hk : kk.ok S.eqSorts = true) (hw : w.ok S.eqSorts = true)
       (ha : Lowers S Γ a a' (.mmap kk w)) (hb : Lowers S Γ b b' (.mmap kk w)) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
-  /-- The equality of tuples whose components are of kinds whose equality the lowering keeps. -/
-  | eqTuple {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {es : List EK}
-      (hok : es.all (fun e => e.ok S.eqSorts) = true)
-      (ha : Lowers S Γ a a' (.tuple (es.map EK.lk))) (hb : Lowers S Γ b b' (.tuple (es.map EK.lk))) :
+  /-- The equality of values of a kind whose equality the lowering keeps (`eqLK`), composite
+  kinds such as tuples included. -/
+  | eqKept {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK}
+      (hk : eqLK S.eqSorts k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
   lowered to, in any order, with or without repetitions: member by member. -/

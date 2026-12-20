@@ -135,9 +135,9 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
     (hdh : Has T Cd w.lk d) (heh : Has T Cd w.lk e)
     (hxr : xr ⊆ xs) (hxs : KeyStableD d xr xs) (hyr : yr ⊆ ys) (hys : KeyStableD e yr ys)
     (rx : VEntries K C kk w xr xs') (ry : VEntries K C kk w yr ys')
-    (rd : VE K C w d d') (re : VE K C w e e') {r : Bool}
-    (h : O.value_eq Ps fuel (.MapV A B xs d) (.MapV A2 B2 ys e) = .Ok r) :
-    O.value_eq P fuel (.MapV A' B' xs' d') (.MapV A2' B2' ys' e') = .Ok r := by
+    (rd : VE K C w d d') (re : VE K C w e e') :
+    ∃ r : Bool, O.value_eq Ps fuel (.MapV A B xs d) (.MapV A2 B2 ys e) = .Ok r ∧
+      O.value_eq P fuel (.MapV A' B' xs' d') (.MapV A2' B2' ys' e') = .Ok r := by
   -- the comparisons of the input, by `keyNF`
   have veqK : ∀ {a b : Value}, Has T Cd kk.lk a → Has T Cd kk.lk b →
       O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)) := fun ha hb =>
@@ -169,8 +169,7 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
     rw [veqW (hasL hxw hdh) (hasL hyw heh), hgS]
   have e0 := value_eq_mapV hO (A := A) (B := B) (A' := A2) (B' := B2) (veqW hdh heh)
     (hS hxk) (hS hyk)
-  rw [e0] at h
-  cases h
+  refine ⟨_, e0, ?_⟩
   -- the comparison of the lowering
   have hxrk : ∀ k b, MapEntry.MapEntry k b ∈ xr → Has T Cd kk.lk k ∧ Has T Cd w.lk b :=
     fun k b hm => hxh k b (hxr hm)

@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
 import Inox.Lowered.MapEq
-import Inox.Lowered.TupleEq
+import Inox.Lowered.EqKinds
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
 import Inox.Lowered.FpCanon
@@ -2400,23 +2400,21 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [VK] at ra rb
         obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
         obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
-        split at hv
-        · next r hr =>
-          cases hv
-          have hl := mapeq_mmap hO (P := P) hC.eqKinds hC.eqSrc hok hokw (hQ hok) (hQ hokw)
-            (A' := A') (B' := B') (A2' := A2') (B2' := B2')
-            (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
-            hxd hyd hzs hzst hws hwst rz rw' rd re hr
-          refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
-              fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-          simp only [fevalA, e1 f (by omega), e2 f (by omega),
-            Inox.Bridge.value_eq_fuel hO hC.noEq f fuel, hl]
-        all_goals cases hv
+        obtain ⟨q, q1, q2⟩ := mapeq_mmap hO (P := P) (fuel := fuel) hC.eqKinds hC.eqSrc hok hokw
+          (hQ hok) (hQ hokw) (A' := A') (B' := B') (A2' := A2') (B2' := B2')
+          (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
+          hxd hyd hzs hzst hws hwst rz rw' rd re
+        rw [q1] at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA, e1 f (by omega), e2 f (by omega), q2,
+          Inox.Bridge.value_eq_fuel hO hC.noEq f fuel]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | @eqTuple _ a a' b b' es hok _ _ iha ihb =>
+  | @eqKept _ a a' b b' k hk _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ihb := ihb.1
@@ -2428,13 +2426,15 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · next vb hb =>
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
-        obtain ⟨q, q1, q2⟩ := tupeq_ek hO (fuel := fuel) (P := P) (fun h => hQ h) hok hka hkb ra rb
-        rw [q1] at hv
-        cases hv
-        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
-            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-        simp only [fevalA, e1 f (by omega), e2 f (by omega), q2,
-          Inox.Bridge.value_eq_fuel hO hC.noEq f fuel]
+        split at hv
+        · next r hr =>
+          cases hv
+          have hr' := eqK_of hO hC.eqKinds hC.eqSrc (fun h => hQ h) k hk hka hkb ra rb hr
+          refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+              fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hr',
+            Inox.Bridge.value_eq_fuel hO hC.noEq f fuel]
+        all_goals cases hv
       · cases hv
       · cases hv
     · cases hv

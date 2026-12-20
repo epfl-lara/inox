@@ -955,16 +955,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           · cases h
         · next a' ka b' kb ha hb =>
           split at h
-          · next es hes =>
-            split at h
-            · next hc =>
-              simp only [Bool.and_eq_true] at hc
-              obtain ⟨⟨h1, h2⟩, h3⟩ := hc
-              obtain rfl := LK.eqBs_eq _ _ h1
-              obtain rfl := LK.eqBs_eq _ _ h2
-              cases h
-              exact .eqTuple h3 (ih ha) (ih hb)
-            · cases h
+          · next hc =>
+            simp only [Bool.and_eq_true] at hc
+            obtain ⟨h1, h2⟩ := hc
+            obtain rfl := LK.eqBs_eq _ _ h1
+            cases h
+            exact .eqKept (k := .tuple ka) (by simpa [eqLK] using h2) (ih ha) (ih hb)
           · cases h
         · next a' ka b' kb ha hb =>
           split at h
