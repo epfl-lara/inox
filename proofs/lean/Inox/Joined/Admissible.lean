@@ -122,7 +122,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
       simp only [lookup_var] at ha
       by_cases hxy : x = y
       · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
-      · simp only [hxy, ite_false, dite_false] at ha
+      · simp only [hxy, dite_false] at ha
         exact captured_vals hc hk x T a hx ha
 
 theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :

@@ -221,7 +221,7 @@ theorem tr_eq_sortEqU : ∀ {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TR 
     unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → b = a
   | _, _, _, _, _, .base h, hT, _ => by
     rename_i T0 _
-    cases T0 <;> simp_all [baseV, unrefTy]
+    cases T0 <;> simp_all [baseV]
   | _, _, _, _, _, .adt _ _ heq, hT, hs => by
     simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
   | _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
@@ -997,15 +997,15 @@ theorem er_map_put {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' w w' : Value
     by_cases hκ : eqKey k = κ
     · subst hκ
       have e1 : clsE (eqKey k) (.MapEntry k w :: r) = .MapEntry k w :: clsE (eqKey k) r := by
-        simp [clsE, List.filter_cons, entryKey]
+        simp [clsE, entryKey]
       have e2 : clsE (eqKey k) (.MapEntry k' w' :: r') = .MapEntry k' w' :: clsE (eqKey k) r' := by
-        simp [clsE, List.filter_cons, entryKey, hke]
+        simp [clsE, entryKey, hke]
       rw [e1, e2, hrc, hrc', if_pos rfl, if_pos hke]
       exact .cons hkk hww (trm_tail (hX _))
     · have e1 : clsE κ (.MapEntry k w :: r) = clsE κ r := by
-        simp [clsE, List.filter_cons, entryKey, hκ]
+        simp [clsE, entryKey, hκ]
       have e2 : clsE κ (.MapEntry k' w' :: r') = clsE κ r' := by
-        simp [clsE, List.filter_cons, entryKey, ← hke, hκ]
+        simp [clsE, entryKey, ← hke, hκ]
       rw [e1, e2, hrc, hrc', if_neg (Ne.symm hκ), if_neg (by rw [← hke]; exact Ne.symm hκ)]
       exact hX κ
   · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu

@@ -233,7 +233,7 @@ theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : In
   cases h : fevalA Am G O P f env x with
   | Ok v =>
     obtain ⟨b, rfl⟩ := feval_cmpShaped hx h
-    cases b <;> simp [feval_orA]
+    cases b <;> simp
   | Stuck => rfl
   | OutOfFuel => rfl
 
@@ -295,7 +295,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
         exact ih _ _ h
       · next hd =>
         simp only [fevalA, feval_boolA, ih _ _ hd]
-        try simp only [dite_false, Bool.false_eq_true, ↓reduceDIte]
+        try simp only [Bool.false_eq_true, ↓reduceDIte]
         exact ih _ _ h
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
@@ -303,7 +303,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨a', h1, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1])
+      | (obtain ⟨a', h1, rfl⟩ := h; simp only [fevalA, ih _ _ h1])
       | (cases h; done)
       | (cases h; simp only [fevalA]; done)
       | (obtain ⟨c', h1, a', h2, b', h3, rfl⟩ := h
@@ -530,7 +530,7 @@ theorem bin_signed {o : BvBin} {w x w' y : Int} {v : Value}
   cases o
   all_goals
     simp only [BvBin.f, bv_binary, arith_plus, arith_minus, arith_times, same_bv,
-      decide_true, Bool.true_and, Bool.and_true, decide_eq_true_eq] at h ⊢
+      decide_true, Bool.true_and, decide_eq_true_eq] at h ⊢
     split at h
     · next hw =>
       subst hw
@@ -1880,7 +1880,7 @@ theorem map_remove_eraseP {O : Oracle} {Ps : Program} {a : Value} :
     · simp [hk, keyIs, mapEntryKey]
     · simp only [hk, decide_false, Bool.false_eq_true, dite_false, keyIs, mapEntryKey]
       rw [map_remove_eraseP fun k' b' hm => h k' b' (.tail _ hm)]
-      simp [keyIs]
+      simp
 
 theorem filter_eraseP_keyIs (a : Value) (v : Value) :
     ∀ xs : List MapEntry,
@@ -2249,7 +2249,7 @@ theorem map_without_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
         · simp only [hb', dite_true] at h ⊢
           cases h
           exact ⟨_, rfl, hzr⟩
-        · simp only [hb', dite_false] at h ⊢
+        · simp only [hb'] at h ⊢
           cases h
           exact ⟨_, rfl, hx, hy, hzr⟩
       · cases h

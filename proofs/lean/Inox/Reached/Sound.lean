@@ -855,7 +855,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     · rfl
   | isCons hc _ ih => simpa [tr, hc, noVarB] using ih
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
-  | frac _ => simp only [tr, lit, noVarB]; split <;> (try split) <;> (try split) <;> simp [noVarB]
+  | frac _ => simp only [tr, lit]; split <;> (try split) <;> (try split) <;> simp [noVarB]
   | setEmpty _ => simp [tr, trs, noVarB]
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
@@ -2853,7 +2853,7 @@ theorem sel_vals (hty : LogosTyping) {D : List Data} (hD : DataOk D) {M : SmtMod
               some (pn, .Apply (.DtSel (nm d.name) d.decl 0 j) u) := by
             simp [selT1, hxu, htyu]
           rw [hst]
-          exact ⟨_, by simp [List.lookup_cons], eval_sel_tuple hD hT hev hwj hf' hs⟩
+          exact ⟨_, by simp, eval_sel_tuple hD hT hev hwj hf' hs⟩
         | _ => simp [HasV] at hT
     · rw [lookup_filterMap_cons_ne (fun p hp => hVk _ p hp) hn] at h
       rw [lookup_filterMap_cons_ne (fun p hp => hTk _ p hp) hn]

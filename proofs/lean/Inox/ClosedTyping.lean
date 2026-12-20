@@ -547,7 +547,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun _ _ => off _ rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, resolve_all_closed hO _ hc.1,
-      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, es, eh, et, eu, z1, z2, z3, z4]
+      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, et, eu, z1, z2, z3, z4]
     simp only [ea]
   | function_has_shape P env f ts u =>
     obtain ⟨t, w⟩ := env

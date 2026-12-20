@@ -58,7 +58,7 @@ theorem lookup_binds_some : ∀ {l : List (Id × Value)} {E : List Binding} {x :
       subst h
       simp
     · simp only [List.lookup_cons, show (x == y) = false from by simpa using hx] at h
-      simp only [hx, Ne.symm hx, ↓reduceDIte, dite_false]
+      simp only [hx, ↓reduceDIte]
       exact lookup_binds_some h
 
 /-- The bindings of the pairs `l` before `E` give a variable that `l` doesn't have its value in
@@ -74,7 +74,7 @@ theorem lookup_binds_none : ∀ {l : List (Id × Value)} {E : List Binding} {x :
       rintro rfl
       simp at h
     simp only [List.lookup_cons, show (x == y) = false from by simpa using hx] at h
-    simp only [hx, Ne.symm hx, ↓reduceDIte, dite_false]
+    simp only [hx, ↓reduceDIte]
     exact lookup_binds_none h
 
 /-- The parameters of `piNamesD` are integers, under their refinements. -/

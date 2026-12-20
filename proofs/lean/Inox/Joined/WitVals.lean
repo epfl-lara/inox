@@ -513,7 +513,7 @@ theorem witDefOk_spec {R : InputRead} {L : Link} {W Γt : List (Id × Ty)} {Qt :
       refine ⟨d, a, b, ws, f, g, hp, hf, hg, h1, h2, h3, fun z hz => ?_, h5, fun q hq => ?_,
         h7, h8, h9, h10⟩
       · have := h4 z hz
-        simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, bne_iff_ne,
+        simp only [beq_iff_eq, Option.isNone_iff_eq_none, bne_iff_ne,
           ne_eq] at this
         obtain ⟨⟨⟨⟨hz1, hz2⟩, hz3⟩, hz4⟩, hz5⟩ := this
         refine ⟨hz1, hz2, ?_, hz4, hz5⟩

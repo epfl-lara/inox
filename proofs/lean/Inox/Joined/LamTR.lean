@@ -327,23 +327,23 @@ def etysEq (Ts Us : List Ty) : Bool := ebeqs (erase_all Ts) (erase_all Us)
 mutual
 theorem ebeq_sound : ∀ {a b : Ty}, ebeq a b = true → a = b
   | .TupleType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.TupleType.injEq] at h ⊢
     exact ebeqs_sound h
   | .SetType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.SetType.injEq] at h ⊢
     exact ebeq_sound h
   | .BagType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.BagType.injEq] at h ⊢
     exact ebeq_sound h
   | .MapType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true, Ty.MapType.injEq] at h ⊢
     exact ⟨ebeq_sound h.1, ebeq_sound h.2⟩
   | .FunctionType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true, Ty.FunctionType.injEq] at h ⊢
     exact ⟨ebeqs_sound h.1, ebeq_sound h.2⟩
   | .ADTType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true,
-      beq_iff_eq, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true,
+      beq_iff_eq, Ty.ADTType.injEq] at h ⊢
     exact ⟨h.1, ebeqs_sound h.2⟩
   | .IntegerType, b, h | .BooleanType, b, h | .UnitType, b, h | .CharType, b, h
   | .RealType, b, h | .StringType, b, h | .RoundingModeType, b, h | .PropType, b, h

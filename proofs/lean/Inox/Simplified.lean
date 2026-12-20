@@ -1262,43 +1262,43 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
       · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
@@ -3109,7 +3109,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
     · exact ⟨_, ‹_›⟩
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3119,7 +3119,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3129,7 +3129,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3139,7 +3139,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3149,7 +3149,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3159,7 +3159,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3169,7 +3169,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3179,7 +3179,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3189,7 +3189,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3199,7 +3199,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3209,7 +3209,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>

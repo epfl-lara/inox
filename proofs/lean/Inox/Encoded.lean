@@ -3112,7 +3112,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       intro tys h
       rw [hr tys h]
       cases p
-      · simp [erase_all]
+      · simp
       · exact SimpleTy.erase_all hB.simple
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
@@ -3686,7 +3686,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           obtain ⟨m2, bd2, e2⟩ := operand_truth hkb (ihb.1 env env' hT hΓ)
             (fun hp => ihb.2 hp env env' hT hΓ) fuel hfn r hr
           exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
-            fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt, dite_false]; exact e2 f (by omega)⟩
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt]; exact e2 f (by omega)⟩
       · cases hr
       · cases hr
   | propAndNil =>
@@ -3759,7 +3759,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               have e2' := e2 f (by omega)
               rw [ftruthA] at e2'
               rw [ftruthA, ftruth_anyA, e1 f (by omega)]
-              simp only [hct, dite_false]
+              simp only [hct]
               exact e2'⟩
       · cases hr
       · cases hr

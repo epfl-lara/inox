@@ -115,7 +115,7 @@ theorem eqK_of : ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
     obtain ⟨rfl, rfl⟩ := ra
     obtain ⟨rfl, rfl⟩ := rb
     rw [← hr, hO.value_eq, hO.value_eq (P := Ps)]
-    simp only [Result.Ok.injEq, decide_true]
+    simp only [decide_true]
     rw [hO.values_eq]
   | .tuple ks, h => by
     rename_i fuel a a' b b' r

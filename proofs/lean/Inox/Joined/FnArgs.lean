@@ -59,8 +59,7 @@ theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
     O.has_type P env r (erase U) = true := by
   rw [erase_of_intOrBool U hU]
   revert h hU
-  cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, imp_false, not_true_eq_false,
-    IsEmpty.forall_iff, implies_true, forall_const]
+  cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, IsEmpty.forall_iff, forall_const]
   · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
   · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
 

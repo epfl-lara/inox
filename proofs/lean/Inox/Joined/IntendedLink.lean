@@ -471,13 +471,13 @@ private theorem isSafeKey_ev {v w : Value} (h : Inox.Equivalent.EV v w) :
         cases xs' with
         | cons _ _ =>
           cases ys' with
-          | nil => simp [Inox.Equivalent.EVs] at hvs
+          | nil => simp at hvs
           | cons _ _ =>
             simp only [isSafeKey]
             exact ⟨rfl, fun h' => by cases h'⟩
         | nil =>
           cases ys' with
-          | cons _ _ => simp [Inox.Equivalent.EVs] at hvs
+          | cons _ _ => simp at hvs
           | nil =>
             have hx : isSafeKey (.ADTV c tps [x]) = isIntV x := by cases x <;> rfl
             have hy : isSafeKey (.ADTV c tps [y]) = isIntV y := by cases y <;> rfl
@@ -793,10 +793,10 @@ private theorem constG_rl {K V : Ty} {vs ws : List Value} (h : Inox.Equivalent.E
         | nil =>
           simp only [constG, Inox.FEquivalent.RL, Inox.Equivalent.RR]
           exact Or.inr (Inox.Equivalent.ev_map' rfl rfl Inox.Equivalent.map_nil h.1)
-        | cons _ _ => simp [Inox.Equivalent.EVs] at h
+        | cons _ _ => simp at h
       | cons _ _ =>
         cases ws1 with
-        | nil => simp [Inox.Equivalent.EVs] at h
+        | nil => simp at h
         | cons _ _ => simp only [constG]; exact Inox.FEquivalent.RL.refl_ev _
 
 private theorem fpFn_prim_or_stuck (o : FpFn) (vs : List Value) :
@@ -1899,7 +1899,7 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
             simp only [hcnd, ↓reduceIte]
             rw [Bool.and_eq_true] at hcnd
             have hfields := List.all_eq_true.mp hcnd.2 (c, c0) (mem_of_lookup_eq_some h1)
-            simp only [h2, hs, ↓reduceIte] at hfields
+            simp only [h2, hs] at hfields
             simpa [List.all_map] using hfields
           · simp at hs
   · intro s hs c
@@ -2647,12 +2647,12 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
       | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm | str => simp at hnd
     rcases hk_cases with ⟨i, rfl, rfl, rfl⟩ | ⟨b, rfl, rfl, rfl⟩ | ⟨g0, rfl⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inl rfl))
-      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes, Bool.false_and, Bool.or_false, Bool.and_true, Bool.and_false, Bool.or_self] at hr0
+      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes, Bool.false_and, Bool.or_false, Bool.and_true, Bool.and_false] at hr0
       have hsret : s.ret = .IntegerType := Inox.Lowered.tyEq_eq _ _ _ hr0
       rw [Inox.Lowered.vr_prim hvk_v rfl]
       exact .inl ⟨_, rfl, hsret⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inr rfl))
-      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes, Bool.false_or, Bool.and_true, Bool.false_and, Bool.or_false, Bool.and_false, Bool.or_self] at hr0
+      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes, Bool.false_or, Bool.and_true, Bool.false_and, Bool.or_false, Bool.and_false] at hr0
       have hsret : s.ret = .BooleanType := Inox.Lowered.tyEq_eq _ _ _ hr0
       rw [Inox.Lowered.vr_prim hvk_v rfl]
       exact .inr ⟨_, rfl, hsret⟩
@@ -2757,7 +2757,7 @@ private theorem argL_base_plainDispK {S : List Inox.Semantics.Id}
     | _ => simp [wrapTy] at h
   · cases T with
     | BVType sg w =>
-      cases sg <;> simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
+      cases sg <;> simp_all [primArg, paramKind0, wrapTy, PlainDispK]
     | _ => simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
 
 private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semantics.Ty}
@@ -3308,7 +3308,7 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
   have hks : ∀ k ∈ ks, ArgKind k := by
     intro k hk
     have hfk := fk_mem hFKs k hk
-    simp only [Link.sig, hAppT, Option.bind_some, funKinds, Option.some.injEq, Prod.mk.injEq] at happs
+    simp only [Link.sig, hAppT, Option.bind_some, funKinds] at happs
     obtain ⟨rfl, -⟩ := happs
     obtain ⟨T, -, rfl⟩ := List.mem_map.mp hk
     by_cases hm : mapArg T = true
@@ -4438,7 +4438,7 @@ private theorem inl_intended {R : InputRead} {L : Link} :
         subst heq
         refine ⟨tps, ⟨_, _, by simpa [InputRead.program] using hl⟩,
           fun ts hts => ?_⟩
-        simp only [Link.sig, hl, beq_self_eq_true, ite_true, Option.some.injEq] at hts
+        simp only [Link.sig, hl, ite_true, Option.some.injEq] at hts
         exact hts.symm
       · cases h
   | Stuck => simp [hl] at h
@@ -4951,7 +4951,7 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
             simp only [queryVal, hpre, hA, hW]
             rcases hc with ((hc | ⟨-, hok⟩) | hc) | hc
             · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;>
-                simp [Inox.Bridge.HasV, witFnKind, hW]
+                simp [Inox.Bridge.HasV, witFnKind]
             · obtain ⟨v, hv⟩ := hAWadt y hok
               obtain ⟨b, hb, -⟩ := Inox.Joined.lookup_of_mem hv
               simp only [hA] at hb

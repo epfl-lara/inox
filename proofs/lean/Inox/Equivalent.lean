@@ -2330,7 +2330,7 @@ theorem _root_.Inox.Semantics.Oracle.Respects.guard {O : Oracle} (hR : O.Respect
   have := hR.assumption P (capture (.Env ta v1) p) p (capture (.Env tb v2) q) q
   have hev : EV _ _ := prop_ev h
   simp only [respects_assumption, hev, Bool.not_true, Bool.false_or, Bool.and_eq_true,
-    beq_iff_eq, decide_eq_true_eq] at this
+    decide_eq_true_eq] at this
   exact this
 
 section
@@ -2472,7 +2472,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       eqv_pre
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws
       obtain ⟨_, hpt⟩ := G.some (by assumption : G _ _ _ (pair_types ta tb _ tps _))
-      simp only [env_types, resolve_all_eq hR hpt]
+      simp only [resolve_all_eq hR hpt]
       split
       · exact trivial
       · cases P with

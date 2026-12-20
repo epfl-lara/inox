@@ -94,7 +94,7 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [noBinder]
   | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
   | sel hx _ ih => simpa [tr, hx, noBinder] using ih
-  | frac _ => simp only [tr, lit, noBinder]; split <;> (try split) <;> (try split) <;> simp [noBinder]
+  | frac _ => simp only [tr, lit]; split <;> (try split) <;> (try split) <;> simp [noBinder]
   | setEmpty _ => simp [tr, trs, noBinder]
   | setOne _ _ ih => simpa [tr, trs, noBinder] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
@@ -720,7 +720,7 @@ theorem hasV_bv_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} {env : Env
     HasV D u (.BVType sg wd) := by
   rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
   simp only [FragTy] at hw
-  cases u <;> simp [Oracle.rhsWith, prim_has_type] at h
+  cases u <;> simp [prim_has_type] at h
   next s2 w2 x =>
     obtain ⟨⟨rfl, rfl⟩, h0, hx⟩ := h
     exact hasV_bv_of hw h0 (by rw [← pow2_eq (Int.le_of_lt hw)]; exact hx)
@@ -733,7 +733,7 @@ theorem has_type_bv_of_hasV {O : Oracle} (hO : O.Sound) {P : Program} {env : Env
   cases u <;> simp [HasV] at h
   next s2 w2 x =>
     obtain ⟨rfl, rfl, hw, h0, hx⟩ := h
-    simp [Oracle.rhsWith, prim_has_type, h0, pow2_eq (Int.le_of_lt hw), hx]
+    simp [prim_has_type, h0, pow2_eq (Int.le_of_lt hw), hx]
 
 theorem valid_chars_iff : ∀ cs : List Int, valid_chars cs = true ↔ ∀ c ∈ cs, 0 ≤ c ∧ c < 196608
   | [] => by simp [valid_chars]
@@ -748,7 +748,7 @@ theorem valid_chars_iff : ∀ cs : List Int, valid_chars cs = true ↔ ∀ c ∈
 theorem str_has_type_iff {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {u : Value} :
     O.has_type P env u .StringType = true ↔ HasV D u .StringType := by
   rw [hO.has_type _ _ _ _ (by wf_leaf)]
-  cases u <;> simp [Oracle.rhsWith, prim_has_type, HasV, valid_chars_iff]
+  cases u <;> simp [prim_has_type, HasV, valid_chars_iff]
 
 /-! ## Distinct values -/
 
@@ -771,7 +771,7 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {�
         simp only [h y (.tail _ (hys y (.head _))) x (.head _)]
         by_cases hy : κ y = κ x
         · have : ∃ z ∈ y :: ys, κ z = κ x := ⟨y, by simp, hy⟩
-          simp [hy, this]
+          simp [hy]
         · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
           rw [ih (fun z hz => hys z (.tail _ hz))]
           simp [hy]
@@ -1086,7 +1086,7 @@ theorem real_has_type_iff {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} 
   rw [hO.has_type _ _ _ _ (by wf_leaf)]
   cases u
   case RealV n d =>
-    simp only [Oracle.rhsWith, prim_has_type, Bool.and_eq_true, decide_eq_true_eq]
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq]
     have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
       unfold Inox.Semantics.abs; split <;> omega
     constructor
@@ -1101,7 +1101,7 @@ theorem real_has_type_iff {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} 
       refine ⟨by exact_mod_cast q.den_pos, ?_⟩
       rw [ha, gcd_nat]
       exact_mod_cast q.reduced
-  all_goals simp [Oracle.rhsWith, prim_has_type, HasV]
+  all_goals simp [prim_has_type, HasV]
 
 theorem set_sizes {B : Ty} {xs : List Value} {k : Nat} (hk : sizeOf (Value.SetV B xs) < k + 1) :
     ∀ v ∈ xs, sizeOf v < k := fun v hv => by
@@ -1549,7 +1549,7 @@ theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data
       case TupleV vs =>
         rw [hO.has_type _ _ _ _ (wf_tuple_of (ht_wf (has_type_wf_k (O := O) hD hsd hPD hpl k) vs Ts env
           (tup_sizes hk) (fieldTyN_fields hs hT)))]
-        simp only [Oracle.rhsWith, HasV, NodupV, hT, true_and]
+        simp only [HasV, NodupV, hT, true_and]
         rw [← forall₂_hasV_nodup]
         exact ht_iffR hO (has_type_wf_k (O := O) hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs Ts
           env (tup_sizes hk) (fieldTyN_fields hs hT)
@@ -1701,10 +1701,8 @@ theorem hasV_of_has_type_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List 
           hO.wf_sub' hw _ (by
             have h' := h
             rw [hO.has_type _ _ _ _ hw] at h'
-            simp only [Oracle.rhsWith] at h'
             simp [Oracle.rhsWith, Oracle.answer, flipAt, h', h])
         rw [hO.has_type _ _ _ _ hw] at h
-        simp only [Oracle.rhsWith] at h
         simp only [HasV]
         exact ⟨hT, hasVs_iff.mpr (hasVs_iff.mp (ht_hasV hO (hasV_of_has_type_k hO hD hsd hPD k) vs Ts
           env (tup_sizes hk) (fieldTyN_fields hs hT) hw' h))⟩
@@ -1937,7 +1935,6 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Pro
       cases u
       case TupleV vs =>
         rw [(hTW.so hO).has_type _ _ _ _ hw] at h
-        simp only [Oracle.rhsWith] at h
         simp only [HasV]
         exact ⟨hT, hasVs_iff.mpr (hasVs_iff.mp (ht_hasVC hO hTW (hasV_of_has_type_kC hO hTW hD hsd hPD k) vs Ts
           env (tup_sizes hk) (fieldTyN_fields hs hT) h))⟩

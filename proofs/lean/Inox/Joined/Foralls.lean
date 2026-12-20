@@ -714,7 +714,7 @@ theorem wf_params_qd {O : Oracle} (hO : O.Sound) {P : Program} {qd : Id → Bool
         rename_i s args
         cases args with
         | nil => exact hQW s hq env v
-        | cons _ _ => simp [qdTy] at hq
+        | cons _ _ => simp at hq
       · exact wf_tupTy ht
     exact wf_params_cons (hO.det_answer hw) fun _ => wf_params_qd hO hQW ps _ vs h.2
 
@@ -821,7 +821,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
     ∀ {ps : List Param} {E : Env}, env_types E = [] → ps.all (pickOk M S.wraps ω tps) = true →
       O.params_have_types Ps E (pick up S.wraps ω vars ps) ps = true ∧
         UOk S.ctors C S.kinds Cd S.wraps ω vars CT ps (pick up S.wraps ω vars ps)
-  | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [pick, UOk]⟩
+  | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [UOk]⟩
   | .Param x T :: ps, E, hty, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨hp, hr⟩ := h
@@ -2225,8 +2225,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · next x T body g b'' =>
         split at h
         · next k rs hk hrs =>
-          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-            List.all_eq_true] at h
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
           obtain ⟨⟨⟨⟨hpk, hne⟩, hlen⟩, hcomp⟩, hb⟩ := h
           have hux : uwitVar S.wraps ω x .IntegerType = some (k, .int) := by
             simp [uwitVar, hk, pwitKind, uwitKind, witKind]
@@ -3748,8 +3747,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
   unfold waCheck at h
   split at h
   · next Ts U hp =>
-    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, beq_iff_eq,
-      Option.isNone_iff_eq_none] at h
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,       Option.isNone_iff_eq_none] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hf⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩,
       hlm⟩, hgt⟩, hfn⟩ := h
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres

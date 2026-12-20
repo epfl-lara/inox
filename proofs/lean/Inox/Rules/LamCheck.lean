@@ -1621,10 +1621,10 @@ private theorem pairsIfB_eq {c : Bool} {P : Prop} {d : Decidable P}
   cases b : c with
   | false =>
     have hnp : ¬ P := fun hp => Bool.false_ne_true (b ▸ hc.mpr hp)
-    simp [pairsIfB, b, pairs_if, decide_eq_false hnp]
+    simp [pairs_if, decide_eq_false hnp]
   | true =>
     have hp : P := hc.mp b
-    simp [pairsIfB, b, pairs_if, decide_eq_true hp]
+    simp [pairs_if, decide_eq_true hp]
 
 /-- Lifts a three-valued equality result to `pairs_if`. -/
 def pairsIfOpt : Option Bool → Option (Option (List IdPair))

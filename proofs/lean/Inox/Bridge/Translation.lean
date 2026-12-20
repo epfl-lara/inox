@@ -363,7 +363,7 @@ theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree 
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
   · exact .inr (.inr (.inr rfl))
-  · cases T <;> simp_all [qTopN, dataFree, QPrimTy]
+  · cases T <;> simp_all [qTopN, dataFree]
 
 /-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
 types, nested to any depth. -/
@@ -939,9 +939,9 @@ theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = som
   rw [fevalA]
   simp only [feval_boolA]
   rw [fevalA]
-  simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true]
+  simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true]
   rw [fcall_graph hg (by omega), ← liar, hb]
-  cases b <;> simp [fevalA]
+  cases b <;> simp
 
 /-- No graph answers the calls of a function `fl` by whether the applications fail (`Fails`) in the
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
@@ -965,7 +965,7 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
         rw [fevalA] at ha
         simp only [feval_boolA] at ha
         rw [fevalA] at ha
-        simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true] at ha
+        simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
 

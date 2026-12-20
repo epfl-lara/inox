@@ -105,8 +105,8 @@ theorem bvsdiv_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, __smtx_model_eval_ite,
-      ↓reduceIte, ↓reduceDIte] at h ⊢
+      Bool.and_true, Bool.and_false, __smtx_model_eval_ite,
+      ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
     (simp only [Result.Ok.injEq] at h; subst h; refine ⟨hasV_bvmk hw _, ?_⟩
@@ -195,8 +195,8 @@ theorem bvsrem_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, __smtx_model_eval_ite,
-      ↓reduceIte, ↓reduceDIte] at h ⊢
+      Bool.and_true, Bool.and_false, __smtx_model_eval_ite,
+      ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
     (simp only [Result.Ok.injEq] at h; subst h
@@ -314,7 +314,7 @@ theorem bvsmod_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, ite_boolean,
+      Bool.and_true, Bool.and_false, ite_boolean,
       Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
@@ -353,8 +353,8 @@ theorem bvsgt_eq {w x y : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNa
     msb_eq hw hx0 hx, msb_eq hw hy0 hy, __smtx_model_eval_not, __smtx_model_eval_and,
     __smtx_model_eval_bvugt, native_not, native_and, native_zlt, twos, pow2_eq (Int.le_of_lt hw),
     pow2_eq (show (0 : Int) ≤ w - 1 by omega)]
-  simp only [__smtx_model_eval_or, __smtx_model_eval_eq, __smtx_model_eval_and, native_veq,
-    native_or, native_and]
+  simp only [__smtx_model_eval_or, __smtx_model_eval_eq, native_veq,
+    native_or]
   rw [pow_half hw] at hx hy ⊢
   congr 1
   generalize (2 : Int) ^ (w - 1).toNat = H at *
@@ -373,7 +373,7 @@ theorem bvsge_eq {w x y : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNa
   congr 1
   generalize (2 : Int) ^ (w - 1).toNat = H at *
   by_cases hxn : H ≤ x <;> by_cases hyn : H ≤ y <;>
-    simp only [hxn, hyn, ↓reduceDIte, ↓reduceIte] <;>
+    simp only [hxn, hyn, ↓reduceDIte] <;>
     (rw [Bool.eq_iff_iff]
      simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
      rw [show (@Eq native_Int x y) = (@Eq Int x y) from rfl]

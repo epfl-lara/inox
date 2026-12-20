@@ -154,7 +154,7 @@ theorem lookK_without {w d : Value} (ks : List Value) :
       by_cases haw : κ a = κ w
       · obtain ⟨x, hx, hxa⟩ := ha
         have : ∃ x ∈ ks, κ x = κ w := ⟨x, hx, hxa.trans haw⟩
-        simp [this, haw]
+        simp [this]
       · simp [haw]
     · simp only [ha, if_false, lookK, lookK_without ks es]
       by_cases haw : κ a = κ w
@@ -248,7 +248,7 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
         simp only [h y (.tail _ (hys y (.head _))) x (.head _)]
         by_cases hy : κ y = κ x
         · have : ∃ z ∈ y :: ys, κ z = κ x := ⟨y, by simp, hy⟩
-          simp [hy, this]
+          simp [hy]
         · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
           rw [ih (fun z hz => hys z (.tail _ hz))]
           simp [hy]
@@ -273,7 +273,7 @@ theorem set_contains_eq {w : Value} (hw : KeyV e w) :
     simp only [key_eq hO hne (h x (by simp)) hw]
     by_cases hx : κ x = κ w
     · have : ∃ y ∈ x :: ks, κ y = κ w := ⟨x, by simp, hx⟩
-      simp [hx, this]
+      simp [hx]
     · simp only [hx, decide_false, Bool.false_eq_true, dite_false]
       rw [set_contains_eq hw (fun y hy => h y (by simp [hy]))]
       simp [hx]
@@ -713,7 +713,6 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
       exact wf_params_cons (hO.det_answer (hWT _ v)) fun _ => by cases rest <;> wf_leaf
   have hfa := Inox.FLocal.asmC_true hO (fun vs => hTW.wfc (hw _ vs)) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
   rw [mergeBody, fevalA, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hfa]
-  simp only [if_true]
   exact hcall _ []
 
 /-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,

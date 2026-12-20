@@ -1567,7 +1567,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
             (P := .Program R.funs R.ctors R.sorts R.interps
               (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
             [] [.ADTV d tps' ws]).ok (hIH _ _ _ _ _ hs' _ _ _ _ _ hN)
-          simp [invTyping, fevalA, feval_boolA, feval_listA, lookup_var, hx, hc', hw, hcall, env_types,
+          simp [invTyping, fevalA, feval_boolA, feval_listA, hx, hc', hw, hcall, env_types,
             env_vars]
         · simp at hwt
       | _ => simp at hwt
@@ -1604,7 +1604,7 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
         (P := .Program R.funs R.ctors R.sorts R.interps
           (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
         [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
-      simp [invVarTyping, fevalA, feval_listA, lookup_var, hx, hcall, env_types, env_vars]
+      simp [invVarTyping, fevalA, feval_listA, hx, hcall, env_types, env_vars]
     · simp at hv
   | _ => simp at hv
 
@@ -1628,8 +1628,8 @@ theorem erase_all_map_baseTy : ∀ Ts : List Ty, erase_all (Ts.map baseTy) = era
     simp only [List.map_cons, erase_all, ← erase_baseTy T, erase_all_map_baseTy Ts]
 
 theorem erase_params_types : ∀ ps : List Param, erase_params ps = erase_all (param_types ps)
-  | [] => by simp [erase_params, erase_all, param_types]
-  | .Param _ _ :: ps => by simp [erase_params, erase_all, param_types, erase_params_types ps]
+  | [] => by simp [erase_params, param_types]
+  | .Param _ _ :: ps => by simp [erase_params, param_types, erase_params_types ps]
 
 /-- The refinements of the type `U` hold of the value `r` in the environment `env`, as Inox
 checks them where it types `r` (`has_type`). -/
@@ -2433,7 +2433,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       unfold plainRes
       revert hA
       cases baseTy U <;> simp [isFunArrow, FunInner]
-  all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
+  all_goals first | (simp at h; done) | skip
   next ps U =>
     refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩
     · obtain ⟨qs, b, e, hv, he⟩ := h.1
@@ -2596,7 +2596,7 @@ theorem bind_lookup {ss : List ADTSort} {tenv : List TypeBinding} {a : Id} :
   | b :: tps, T :: args, G :: Gs, .cons hT hr, hl, hm => by
     by_cases hab : a = b
     · subst hab
-      exact ⟨T, G, by simp [bind_types, lookup_type], by simp [List.lookup], hT⟩
+      exact ⟨T, G, by simp [bind_types, lookup_type], by simp, hT⟩
     · have hm' : a ∈ tps := by simpa [hab] using hm
       obtain ⟨u, G', h1, h2, h3⟩ := bind_lookup hr (by simpa using hl) hm'
       refine ⟨u, G', ?_, ?_, h3⟩
@@ -2897,7 +2897,7 @@ theorem has_type_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
       refine Oracle.Det.adt hc hs (by simp only [env_types, hO.resolve_all, erase_all]) ?_
         (fun f hf => by cases hf)
       simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
-      simp only [env_types, bind_types]
+      simp only [bind_types]
       refine pht_plain (fun w U e hw hU hwt => has_type_plain hO hC k w U e ?_ hU hwt)
         fs _ hfs hvs
       have := List.sizeOf_lt_of_mem hw
@@ -4195,13 +4195,13 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       simp [instances_ok, erase, value_checks, value_type, captured_ctx, captured_check,
         hwt, param_types_map, hU, hpl]
       rw [erase_subst_resolve_all hO [] Ts]
-      simp [erase_erase, erase_all_erase_all]
+      simp [erase_all_erase_all]
     have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
-      Bool.true_and, hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
+      hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
       Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT
@@ -5289,7 +5289,7 @@ theorem readInput_sigs {certificate : Sexp} {sk ms gd ps : Bool} {R : InputRead}
     obtain ⟨R0, sigsAt, plain⟩ := p
     rw [hk] at h
     refine ⟨R0, rfl, ?_⟩
-    simp only [bind, Except.bind, pure, Except.pure, ite_true] at h
+    simp only [bind, Except.bind, pure, Except.pure] at h
     split at h
     · cases hs : sigsAt sk ms gd with
       | error e => rw [hs] at h; cases h

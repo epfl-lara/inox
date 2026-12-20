@@ -269,7 +269,7 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
 theorem eval_with_pure {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p) (qa : Question → Bool)
     (g : Bool) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
   induction h <;>
-    simp only [eval_with, eval, eval_bool_with, eval_bool, eval_int_with, eval_int, *]
+    simp only [eval_with, eval, eval_bool_with, eval_bool, *]
 
 /-- Sorts: their type parameters and their constructors, with their fields. -/
 abbrev Sorts := Id → Option (List Id × List (Id × List Param))

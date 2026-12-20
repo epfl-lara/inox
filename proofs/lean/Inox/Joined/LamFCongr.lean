@@ -319,7 +319,7 @@ theorem ev_and : ∀ {es : List Expr},
       · refine ⟨N1, fun m hm => ?_⟩
         dsimp only
         rw [eval_and, h1 m hm]
-        simp only [hbt, dite_false] at hv ⊢
+        simp only [hbt] at hv ⊢
         exact hv
     all_goals cases hv
 
@@ -345,7 +345,7 @@ theorem ev_or : ∀ {es : List Expr},
         refine ⟨max N1 N2, fun m hm => ?_⟩
         dsimp only at h2 ⊢
         rw [eval_or, h1 m (by omega)]
-        simp only [hbt, dite_false]
+        simp only [hbt]
         exact h2 m (by omega)
     all_goals cases hv
 

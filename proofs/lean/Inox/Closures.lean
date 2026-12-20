@@ -332,7 +332,7 @@ theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs
     simp only at h ⊢
     by_cases hb : b = true
     · simp only [hb, dite_true] at h ⊢; cases h; exact ⟨_, rfl, hs⟩
-    · simp only [hb, dite_false] at h ⊢; cases h; exact ⟨_, rfl, .cons he hs⟩
+    · simp only [hb] at h ⊢; cases h; exact ⟨_, rfl, .cons he hs⟩
   | _ => rw [hc] at h; cases h
 
 theorem refinesX_Not {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
@@ -832,43 +832,43 @@ theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
       · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
@@ -1034,7 +1034,7 @@ theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel x
     simp only at h
     by_cases hb : b = true
     · simp only [hb, dite_true] at h; cases h; exact .inl hy
-    · simp only [hb, dite_false] at h
+    · simp only [hb] at h
       cases h
       rcases List.mem_cons.mp hy with h | h
       · exact .inr h
@@ -1053,7 +1053,7 @@ theorem contains_true (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
       simp only at h
       by_cases hb : b = true
       · subst hb; exact ⟨x, List.mem_cons_self, he⟩
-      · simp only [hb, dite_false] at h
+      · simp only [hb] at h
         obtain ⟨y, hy, hyv⟩ := contains_true hO h
         exact ⟨y, List.mem_cons_of_mem _ hy, hyv⟩
     | _ => rw [he] at h; cases h
@@ -1755,7 +1755,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
           simp only at hv ⊢
           by_cases hbc : bc = true
           · simp only [hbc, dite_true] at hv ⊢; exact ih X a hca hR hv
-          · simp only [hbc, dite_false] at hv ⊢; exact ih X b hcb hR hv
+          · simp only [hbc] at hv ⊢; exact ih X b hcb hR hv
         | _ => simp at hv
       | _ => rw [hcv] at hv; cases hv
     · next a c =>
@@ -2002,7 +2002,7 @@ theorem refinesG_IfExpr_2 {Fs : List Fact} {G : List (Id × Expr)} {c a a' b : E
     simp only at hv ⊢
     by_cases hbc : bc = true
     · simp only [hbc, dite_true] at hv ⊢; exact h fuel env v hF hG hv
-    · simp only [hbc, dite_false] at hv ⊢; exact ⟨v, hv, .refl v⟩
+    · simp only [hbc] at hv ⊢; exact ⟨v, hv, .refl v⟩
   | _ => rw [hcv] at hv; cases hv
 
 theorem refinesG_IfExpr_3 {Fs : List Fact} {G : List (Id × Expr)} {c a b b' : Expr}
@@ -2016,7 +2016,7 @@ theorem refinesG_IfExpr_3 {Fs : List Fact} {G : List (Id × Expr)} {c a b b' : E
     simp only at hv ⊢
     by_cases hbc : bc = true
     · simp only [hbc, dite_true] at hv ⊢; exact ⟨v, hv, .refl v⟩
-    · simp only [hbc, dite_false] at hv ⊢; exact h fuel env v hF hG hv
+    · simp only [hbc] at hv ⊢; exact h fuel env v hF hG hv
   | _ => rw [hcv] at hv; cases hv
 
 theorem refinesG_LetV (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)

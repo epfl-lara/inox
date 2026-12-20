@@ -241,7 +241,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     fun qa => by
       funext P g n f vs
       refine apply_with_congr' (fun _ => ⟨fun _ _ _ => ?_, fun _ _ _ => ?_⟩) n f vs <;>
-        simp [gsw, Good, swQ, envQ]
+        simp [gsw, Good, envQ]
   have hga' : ∀ qa : Question → Bool, apply_with O (qa ∘ gsw v1 v2) = apply_with O qa := hga
   have hcap : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) →
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
@@ -361,7 +361,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | Forall ps b =>
       have h2 := hcap (.Forall ps (.BooleanLiteral true)) (fun z hz => by
         simp only [fvQ, occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hz ⊢
-        exact hz.imp_right fun h => ⟨h.1, by simp [occurs_free] at h⟩)
+        exact hz.imp_right fun h => ⟨h.1, by simp at h⟩)
       simp only [Oracle.rhsWith, Function.comp_id]
       rw [h1, h2]
     | _ => simp only [Oracle.rhsWith, Function.comp_id] <;> rw [h1]
@@ -374,7 +374,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | Forall ps b =>
       have h2 := hcap (.Forall ps (.BooleanLiteral true)) (fun z hz => by
         simp only [fvQ, occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hz ⊢
-        exact hz.imp_right fun h => ⟨h.1, by simp [occurs_free] at h⟩)
+        exact hz.imp_right fun h => ⟨h.1, by simp at h⟩)
       simp only [Oracle.rhsWith, Function.comp_id]
       rw [h1, h2]
     | _ => simp only [Oracle.rhsWith, Function.comp_id] <;> rw [h1]
@@ -420,8 +420,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
           .has_type P (.Env t (append_env bs (l ++ v2))) r u := by
         simp only [append_env_app]
         refine gsw_sub h bs rfl (fun z hz hz' => ?_)
-        simp only [fvQ, occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
-          mem_id] at hz ⊢
+        simp only [fvQ, occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hz ⊢
         refine .inr ⟨?_, hz⟩
         cases hm : mem_id z (param_ids ps)
         · rfl
@@ -566,7 +565,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | _ =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh1, sh2, sh3, sh4, sh5, sh6,
-        sh1', sh2', sh6'] <;> rfl
+        sh2', sh6'] <;> rfl
   | function_has_shape P env f ts u =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]

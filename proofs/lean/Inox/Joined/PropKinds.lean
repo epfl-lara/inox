@@ -85,7 +85,7 @@ theorem fkL_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt 
     simp only [Bool.and_eq_true, List.all_eq_true] at hT
     obtain ⟨⟨hTs, hib⟩, hU⟩ := hT
     refine ⟨x, y, Ts, U, rfl, rfl, hpre, hx, tysEqB_eq hTs, hib, hU, ?_⟩
-    cases k <;> simp only [Bool.false_eq_true, reduceCtorEq] at hk
+    cases k <;> simp only [Bool.false_eq_true] at hk
     · exact .inr ⟨_, rfl⟩
     · exact .inl ⟨_, _, rfl, hk⟩
   · cases hT
@@ -142,7 +142,7 @@ theorem fkLamC_spec {R : InputRead} {L : Link} {a a' : Expr} {k : LK}
       L.la.lookup c = none := by
   match a, a', k, h with
   | .Lambda ps b, .Variable c, .code g, h =>
-    simp only [fkLamC, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
+    simp only [fkLamC, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
     obtain ⟨⟨hm, hTs⟩, hla⟩ := h
     split at hm
     · next ps' b' h' hl =>

@@ -906,7 +906,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inr (.inl ⟨g [], g t2, hg [], hg t2, fun qa => ?_⟩)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     simp (disch := (intros; simp [g, fnMap])) only [apply_with_comp]
-    simp only [ea, ea', eb, eb', g, fnMap, true_and, and_self, true_or, or_true, ↓reduceIte]
+    simp only [ea, ea', eb, eb', g, fnMap, and_self, true_or, or_true, ↓reduceIte]
     apply Bool.eq_iff_iff.2
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact forall_split_and _ _ _ _
@@ -1380,10 +1380,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         by_cases he : Question.has_type P (.Env t2 w2) k (tsubst σ T) =
             .has_type P (.Env t2 w2) v (tsubst σ U)
         · rw [← he, hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
-          cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [he, hk]
+          simp (disch := simp) only [hone_ne, hone_of]
+          cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [hk]
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
+          simp (disch := simp) only [hone_ne, hone_of]
           cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [he, hk]
   | map_has_shape P env xs T U =>
     obtain ⟨tenv, w⟩ := env
@@ -1413,10 +1413,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         by_cases he : Question.has_shape P (.Env t2 w2) k (tsubst σ T) =
             .has_shape P (.Env t2 w2) v (tsubst σ U)
         · rw [← he, hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
-          cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [he, hk]
+          simp (disch := simp) only [hone_ne, hone_of]
+          cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [hk]
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
+          simp (disch := simp) only [hone_ne, hone_of]
           cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [he, hk]
   | function_has_type P env f ts u =>
     obtain ⟨tenv, w⟩ := env
@@ -1498,7 +1498,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       h1, h2, ?_⟩)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     simp (disch := (intros; simp [h, fnMap])) only [apply_with_comp]
-    simp only [ea, ea', eb, eb', h, fnMap, true_and, and_self, true_or, or_true, ↓reduceIte]
+    simp only [ea, ea', eb, eb', h, fnMap, and_self, true_or, or_true, ↓reduceIte]
     apply Bool.eq_iff_iff.2
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact forall_split_and _ _ _ _

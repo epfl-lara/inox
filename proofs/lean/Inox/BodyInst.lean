@@ -328,7 +328,7 @@ theorem substVar_noVar (s : native_String) (T : SmtType) (k : SmtTerm) (t : SmtT
   all_goals
     (try simp only [noVarB, Bool.and_eq_true] at h)
     (try simp only [substVar, substVar_noVar s T k, h])
-    (try simp_all [noVarB])
+    (try simp_all)
 termination_by structural t
 
 theorem substVar_subst (s : native_String) (T : SmtType) (k : SmtTerm)
@@ -353,7 +353,7 @@ theorem substVar_subst (s : native_String) (T : SmtType) (k : SmtTerm)
     (try simp only [noVarB, Bool.and_eq_true] at h)
     (try simp only [substSmt, substVar])
     (try simp only [substVar_subst s T k hσ, h])
-    (try simp_all [noVarB])
+    (try simp_all)
 termination_by structural t
 
 /-- Whether a term has no binder other than quantifiers (`forall`, `exists`). -/
@@ -511,8 +511,8 @@ theorem noBinder_of_noVarB (t : SmtTerm) (h : noVarB t = true) : noBinder t = tr
   cases t
   all_goals
     (try simp only [noVarB, Bool.and_eq_true] at h)
-    (try simp only [noBinder, Bool.and_eq_true, noBinder_of_noVarB _ h])
-    (try simp_all [noBinder, noVarB, noBinder_of_noVarB])
+    (try simp only [noBinder, noBinder_of_noVarB _ h])
+    (try simp_all [noBinder, noBinder_of_noVarB])
 termination_by structural t
 
 /-- A term without binders has no binders other than quantifiers. -/
@@ -520,8 +520,8 @@ theorem quantOnly_of_noBinder (t : SmtTerm) (h : noBinder t = true) : quantOnly 
   cases t
   all_goals
     (try simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [quantOnly, Bool.and_eq_true, quantOnly_of_noBinder _ h])
-    (try simp_all [noBinder, quantOnly, quantOnly_of_noBinder])
+    (try simp only [quantOnly, quantOnly_of_noBinder _ h])
+    (try simp_all [quantOnly, quantOnly_of_noBinder])
 termination_by structural t
 
 /-- Substituting terms whose binders are quantifiers keeps the binders quantifiers. -/
@@ -536,7 +536,7 @@ theorem quantOnly_substSmt {σ : List (native_String × SmtType × SmtTerm)}
     | some e => exact hσ e (List.mem_of_find?_eq_some he)
   all_goals
     (try simp only [quantOnly, Bool.and_eq_true] at h)
-    (try simp only [substSmt, quantOnly, Bool.and_eq_true, quantOnly_substSmt hσ _ h])
+    (try simp only [substSmt, quantOnly, quantOnly_substSmt hσ _ h])
     (try simp_all [quantOnly, substSmt, quantOnly_substSmt hσ])
 termination_by structural t
 
@@ -551,7 +551,7 @@ theorem noBinder_substSmt {σ : List (native_String × SmtType × SmtTerm)}
     | some e => exact hσ e (List.mem_of_find?_eq_some he)
   all_goals
     (try simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [substSmt, noBinder, Bool.and_eq_true, noBinder_substSmt hσ _ h])
+    (try simp only [substSmt, noBinder, noBinder_substSmt hσ _ h])
     (try simp_all [noBinder, substSmt, noBinder_substSmt hσ])
 termination_by structural t
 

@@ -167,7 +167,7 @@ theorem eval_trF {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
     · next i ha =>
       cases h
       simp only [trF, __smtx_model_eval, eval_trF hσ a _ ha, trV, __smtx_model_eval_uneg,
-        native_zneg, Int.zero_sub]
+        native_zneg]
     · cases h
   case Not a =>
     split at h
@@ -221,7 +221,7 @@ theorem lookup_zip_params {β : Type} {R : β → Ty → Prop} :
     · subst hxy
       simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
       subst h
-      exact ⟨v, by simp [List.lookup], hr⟩
+      exact ⟨v, by simp, hr⟩
     · simp only [List.lookup, beq_false_of_ne hxy] at h
       obtain ⟨w, hw, hR⟩ := lookup_zip_params hrs x T h
       exact ⟨w, by simp [List.lookup, beq_false_of_ne hxy, hw], hR⟩

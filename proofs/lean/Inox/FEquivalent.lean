@@ -687,7 +687,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         feqv_pre
         rl_step' (rl_list _ _ fih_list (by assumption)) with vs ws hws
         obtain ⟨_, hpt⟩ := G.some (by assumption : G _ _ _ (pair_types ta tb _ tps _))
-        simp only [env_types, resolve_all_eq hR hpt]
+        simp only [resolve_all_eq hR hpt]
         split
         · exact Or.inl rfl
         · cases P with

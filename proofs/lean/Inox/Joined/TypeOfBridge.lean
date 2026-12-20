@@ -236,9 +236,9 @@ theorem eq_type_eq (ss : List ADTSort) (es vs : List Id) : ∀ t : Ty, eq_type s
     exact Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
       fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
   | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es vs ts]
-  | .SetType u => by simp only [eq_type, eqTy, eq_type_eq ss es vs u]
+  | .SetType u => by simp only [eq_type, eqTy]
   | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es vs u]
-  | .MapType u w => by simp only [eq_type, eqTy, eq_type_eq ss es vs u, eq_type_eq ss es vs w]
+  | .MapType u w => by simp only [eq_type, eqTy]
   | .ADTType s tps => by
     have hm : mem_id s es = decide (s ∈ es) :=
       Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
@@ -433,7 +433,7 @@ theorem selector_types_eq (s : Id) (sub : List Param) (sel : Id) : ∀ cs : List
     simp only [selector_types, List.filterMap_cons, field_type_eq, beq_iff_eq,
       selector_types_eq s sub sel cs, subst_type_eq]
     by_cases h : s2 = s
-    · simp only [h, dite_true, beq_self_eq_true, ite_true]
+    · simp only [h, dite_true, ite_true]
       cases pTyOf sel fs <;> rfl
     · simp only [h, dite_false, if_false]
 
@@ -649,8 +649,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
     all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) (erase_erase _)] at *)
     all_goals clear IHP
     all_goals add_erased
-    all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, ebeqs_eq_r, erase, erase_erase, erase_all_erase_all, tysSame, all_same_type_eq, type_at_eq', subst_type_eq, invariant_ok_eq, sort_has_equality_eq, eq_types_eq,
-      eq_sorts_eq, subst_types_map, field_types_eq])
+    all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, erase, erase_erase, tysSame, all_same_type_eq, type_at_eq'])
     all_goals grind
 
 end Inox.Joined

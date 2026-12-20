@@ -2913,7 +2913,7 @@ theorem sigOf_prop_of_check {D : List Data} {S : List Sig} {e : Equation}
   have hn : infer D S (sigOf e).params (bodyOf e) = none := by
     generalize bodyOf e = b at hb
     cases b <;> (try simp only [BackHints.propE, Bool.false_eq_true] at hb) <;> (try simp [infer])
-    all_goals (rename_i tps _; cases tps <;> simp [BackHints.propE] at hb)
+    all_goals (rename_i tps _; cases tps <;> simp at hb)
   rw [hn] at hi
   rw [← hi] at hk; cases hk
 

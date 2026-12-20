@@ -456,7 +456,7 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
       ] at hsc)
     all_goals (try (casesm* _ ∧ _))
     all_goals (simp only [substC]; constructor)
-    all_goals (first | exact Sim.refl _ | (rw [fevalA, fevalA]; (try simp only [env_types, env_vars, env_bind])))
+    all_goals (first | exact Sim.refl _ | (rw [fevalA, fevalA]; (try simp only [env_types, env_bind])))
     all_goals subst_auto
 
 /-- An expression of `subOk cs` has the values of its substitute `substC cs`, at positive fuel,

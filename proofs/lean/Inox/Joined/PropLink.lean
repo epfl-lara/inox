@@ -440,7 +440,7 @@ theorem set_insert_ints {O : Oracle} (hO : O.Sound) (is : List Int) (i : Int) :
     simp only [set_insert, has_closure, reduceCtorEq, dite_false, set_contains_ints hO is i, hi,
       decide_true, dite_true]
   · refine ⟨i :: is, fun _ => List.mem_cons, fun Q m => ?_⟩
-    simp only [set_insert, has_closure, reduceCtorEq, dite_false, set_contains_ints hO is i, hi,
+    simp only [set_insert, has_closure, dite_false, set_contains_ints hO is i, hi,
       decide_false, Bool.false_eq_true, dite_false, List.map_cons]
 
 /-- Inserting a list of integers into another produces a list with the union of elements. -/

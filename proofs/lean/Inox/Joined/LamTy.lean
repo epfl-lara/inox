@@ -509,7 +509,7 @@ theorem admissible_closed_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : Li
   have hnf : ∀ x, occurs_free x (.Lambda ps b) = false := by
     intro x
     simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_false_iff,
-      Bool.not_eq_eq_eq_not, Bool.not_true]
+      Bool.not_eq_eq_eq_not]
     by_cases hb : occurs_free x b = true
     · left
       have := Inox.Scoped.free_of_inScope hsc hb

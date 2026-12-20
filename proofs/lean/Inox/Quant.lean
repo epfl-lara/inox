@@ -1203,7 +1203,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       | foralls hne hB hn hb =>
         obtain ⟨p, ps, rfl⟩ := List.exists_cons_of_ne_nil hne
         simp [tr, isQuant, exs, ptys, paramPairs]
-    · simp [assumesW] at hr
+    · simp at hr
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr

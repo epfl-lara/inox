@@ -104,12 +104,12 @@ theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v 
   | _, _, i, _, .cons h1 hs, h => by
     rw [nth] at h
     by_cases hi : i = 1
-    · simp only [hi, ↓reduceIte, ↓reduceDIte, Result.Ok.injEq] at h
+    · simp only [hi, ↓reduceDIte, Result.Ok.injEq] at h
       subst h
       exact ⟨_, by rw [nth]; simp [hi], h1⟩
-    · simp only [hi, ↓reduceIte, ↓reduceDIte] at h
+    · simp only [hi, ↓reduceDIte] at h
       obtain ⟨v', h', r⟩ := nth_vrs hs h
-      exact ⟨v', by rw [nth]; simp only [hi, ↓reduceIte, ↓reduceDIte]; exact h', r⟩
+      exact ⟨v', by rw [nth]; simp only [hi, ↓reduceDIte]; exact h', r⟩
 
 /-- The component of index `i` of a tuple of components of the kinds `ks` is of the kind at
 that index, and relates to that of the tuple it is lowered to. -/
@@ -130,7 +130,7 @@ theorem nth_vks {K : Id → Option Id} {T : Id → Option (Id × List Ty × List
       exact ⟨h1, v0', by rw [nth]; simp [hi], hv.1⟩
     · simp only [hi, ↓reduceIte, ↓reduceDIte] at hk hn
       obtain ⟨h', v', hv', r⟩ := nth_vks hr hv.2 hk hn
-      exact ⟨h', v', by rw [nth]; simp only [hi, ↓reduceIte, ↓reduceDIte]; exact hv', r⟩
+      exact ⟨h', v', by rw [nth]; simp only [hi, ↓reduceDIte]; exact hv', r⟩
   | _ :: _, [], _, _, _, _, hh, _, _, _ => by cases hh
   | _ :: _, _ :: _, [], _, _, _, _, hv, _, _ => by simp [VKs] at hv
 

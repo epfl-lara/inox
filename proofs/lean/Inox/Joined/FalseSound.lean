@@ -85,7 +85,7 @@ theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK
         chainCodeT O P (erase (kindTy R L (.code g))) w := fun hj => by
       rw [relK_ext_of_code hO hEC hE hv hw rfl hj] at h
       cases h
-    simp only [kindVal, hne, decide_false] at this
+    simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
 
 end Kinds

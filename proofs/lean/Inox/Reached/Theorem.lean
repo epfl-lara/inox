@@ -149,7 +149,7 @@ theorem codeOf_some {Γ : List (Id × Ty)} {e : Equation} {p : Id × Ty} (h : co
 
 theorem codesOf_cons (Γ : List (Id × Ty)) (e : Equation) (es : List Equation) :
     codesOf Γ (e :: es) = (codeOf Γ e).toList ++ codesOf Γ es := by
-  cases h : codeOf Γ e <;> simp [codesOf, List.filterMap_cons, h]
+  cases h : codeOf Γ e <;> simp [codesOf, h]
 
 theorem lookup_var_append_ok : ∀ {bs : List Binding} {x : Id} {w : Value} (cs : List Binding),
     lookup_var bs x = .Ok w → lookup_var (bs ++ cs) x = .Ok w

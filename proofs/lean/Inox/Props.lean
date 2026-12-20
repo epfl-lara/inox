@@ -191,7 +191,7 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
-  cases h : feval_list G O P n env args <;> simp only [h] <;> rfl
+  cases h : feval_list G O P n env args <;> rfl
 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree. -/

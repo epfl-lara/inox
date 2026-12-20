@@ -192,7 +192,7 @@ theorem rr_sub_bag {ys ys' : List BagEntry} (hsy : ∀ y k, BagEntry.BagEntry y 
         exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.sub_bag]; simp only [h1, dite_true]; exact h2)
           rfl
       · rw [dif_neg hs] at hr
-        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.sub_bag]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
+        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.sub_bag]; simp only [h1, hs, dite_false]; exact hr)
           rfl
     · cases hr
     · cases hr
@@ -404,7 +404,7 @@ theorem rr_set_filter (keep : Bool) {ys ys' : List Value} (hy : RL R ys ys') :
             dsimp only; rw [set_filter]; simp only [h1, h2, hk, dite_true]) (.cons hx hzz)
         · rw [dif_neg hk] at hr; cases hr
           exact closeV 0 _ (fun m _ h2 h1 => by
-            dsimp only; rw [set_filter]; simp only [h1, h2, hk, Bool.false_eq_true, dite_false]) hzz
+            dsimp only; rw [set_filter]; simp only [h1, h2, hk, dite_false]) hzz
       · cases hr
       · cases hr
     · cases hr
@@ -454,7 +454,7 @@ theorem rr_bag_set (k : Int) {xs ys : List BagEntry} {v v' : Value} (hx : RB R x
         dsimp only; rw [bag_set]; simp only [h1, hk, dite_true]) (.cons hv hzz)
     · rw [dif_neg hk] at hr; cases hr
       exact closeV 0 _ (fun m _ h1 => by
-        dsimp only; rw [bag_set]; simp only [h1, hk, Bool.false_eq_true, dite_false]) hzz
+        dsimp only; rw [bag_set]; simp only [h1, hk, dite_false]) hzz
   · cases hr
   · cases hr
 
@@ -856,7 +856,7 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
               dsimp only; rw [hO.value_eq]; simp only [hf, dite_true]; exact h1) rfl
           · rename_i hcd
             exact closeV 0 r (fun m _ => by
-              dsimp only; rw [hO.value_eq]; simp only [hf, hcd, Bool.false_eq_true, dite_false]; exact hr) rfl
+              dsimp only; rw [hO.value_eq]; simp only [hf, hcd, dite_false]; exact hr) rfl
       · cases hr
     case ClosureV => cases hr
     case PropV => cases hr

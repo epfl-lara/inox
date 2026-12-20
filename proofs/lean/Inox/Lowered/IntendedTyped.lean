@@ -822,7 +822,7 @@ theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetTy
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
-  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true]
     at ht'
   rename_i A xs
   have hwa : O.WF (.all_have_type Ps env xs U) :=
@@ -839,7 +839,7 @@ theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.Map
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
-  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true]
     at ht'
   rename_i A B xs d
   have hwd : O.WF (.has_type Ps env d W) :=

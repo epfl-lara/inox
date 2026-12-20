@@ -74,8 +74,8 @@ theorem inv_call (qa : Question → Bool) (hN : N.Distinct) (hP : HasBags N P) (
   rw [call_with, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
   rcases hv with ⟨tv, args, rfl⟩ | ⟨tv, rfl⟩ | ⟨tv, k, n, rfl, hn⟩
-  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
-  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.elem_leaf, hN.elem_leaf.symm]
+  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.node_elem.symm]
+  · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, hN.elem_leaf]
   · simp [eval_with, eval_or_with, eval_bool_with, lookup_var, env_vars, helem, select_field, hN.key_value,
       arith_le, arith_lt, Int.not_lt.2 hn]
 

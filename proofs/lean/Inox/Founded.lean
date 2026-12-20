@@ -1332,7 +1332,7 @@ theorem Oracle.rhs_has_type_mono_lt {qa qa' : Question → Bool}
     ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
      (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
      (try simp_all [Bool.and_eq_true, Question.IsExt])
-     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp [Question.IsExt]) h3)))
+     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp) h3)))
 
 theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
@@ -1507,7 +1507,7 @@ theorem Oracle.TypingWF.have_types_cons_up {P' : Program} (hT : O.TypingWF P') (
     (h1 : O.has_type P env v t = true) (h2 : O.have_types P env rest ts = true) :
     O.have_types P env (v :: rest) (t :: ts) = true :=
   hT.have_types_up hO (by
-    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
+    simp only [Oracle.rhsWith, Oracle.answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
@@ -1515,7 +1515,7 @@ theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO :
     (h2 : O.params_have_types P (env_bind env x v) rest ps = true) :
     O.params_have_types P env (v :: rest) (.Param x t :: ps) = true :=
   hT.params_up hO (by
-    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
+    simp only [Oracle.rhsWith, Oracle.answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}

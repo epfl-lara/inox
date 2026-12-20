@@ -468,18 +468,17 @@ theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) 
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
-  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
+  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · intro s w _
-    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
-  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
+    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
+  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · intro d hd
     rw [trT_data hD hd]
     have := hD.wf d hd
     simpa only [__smtx_type_wf] using this
   · intro A _ ih
     simp only [__smtx_type_wf_component, native_and, Bool.and_eq_true] at ih
-    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, ih.1, ih.2,
-      __smtx_inhabited_type]
+    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, ih.1, ih.2]
   · intro A B _ _ _ iha ihb
     simp only [__smtx_type_wf_component, native_and, Bool.and_eq_true] at iha ihb
     simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, iha.1, iha.2, ihb.1,
@@ -1352,7 +1351,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
           have := List.sizeOf_lt_of_mem hx
           simp only [Value.SetV.sizeOf_spec] at hk
           omega) (hxs x hx)
-      simp only [ValueOk, trV, trT, trVl_eq, hB, erase_frag hA]
+      simp only [ValueOk, trV, trT, trVl_eq, hB]
       refine ⟨?_, setOf_value_canonical uc _ _ fun w hw => (hall w hw).2⟩
       simp only [__smtx_typeof_value, setOf_typeof _ _ fun w hw => (hall w hw).1,
         __smtx_map_to_set_type]
@@ -1376,7 +1375,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
       have hdc : __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
         simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA uc,
           hdo.2]
-      simp only [ValueOk, trV, trT, hA', erase_frag hA]
+      simp only [ValueOk, trV, trT, hA']
       refine ⟨?_, mapOf_value_canonical uc _ _ hdc _ fun e he =>
         ⟨(hent e he).2.2.1, (hent e he).2.2.2⟩⟩
       simp only [__smtx_typeof_value]

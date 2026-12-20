@@ -106,7 +106,7 @@ theorem noBinder_substVar (s : native_String) (T : SmtType) {k : SmtTerm}
     · rfl
   all_goals
     (try simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [substVar, noBinder, Bool.and_eq_true, noBinder_substVar s T hk _ h])
+    (try simp only [substVar, noBinder, noBinder_substVar s T hk _ h])
     (try simp_all [noBinder, substVar, noBinder_substVar s T hk])
 termination_by structural t
 

@@ -163,8 +163,7 @@ theorem instImp_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {fres
   obtain ⟨⟨⟨hnb, hbt⟩, hT⟩, st, hst, h⟩ := h
   cases st with
   | defineGuarded c' g' rhs' =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.or_eq_true,
-      List.contains_iff_mem] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.or_eq_true] at h
     obtain ⟨⟨hc', hg'⟩, kc, -, hkT, hr⟩ := h
     have hcl := hfr _ hst (Extend.mkImp g' (Extend.mkEq c' rhs')) (by simp [Step.clauses])
     rw [eo_to_smt_mkImp, eo_to_smt_mkEq] at hcl

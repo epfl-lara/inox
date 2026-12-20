@@ -198,7 +198,7 @@ theorem er_and {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
         exact ⟨max N1 N2, w, hw, fun m hm => by
           dsimp only at *; rw [eval_and, h1 m (by omega)]; simp only [hbt, dite_true]
           exact h2 m (by omega)⟩
-      · simp only [hbt, dite_false] at hv; cases hv
+      · simp only [hbt] at hv; cases hv
         exact ⟨N1, _, .base rfl, fun m hm => by
           dsimp only at *; rw [eval_and, h1 m (by omega)]; simp [hbt]⟩
     all_goals cases hv
@@ -221,10 +221,10 @@ theorem er_or {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
       · simp only [hbt, dite_true] at hv; cases hv
         exact ⟨N1, _, .base rfl, fun m hm => by
           dsimp only at *; rw [eval_or, h1 m (by omega)]; simp only [hbt, dite_true]⟩
-      · simp only [hbt, dite_false] at hv
+      · simp only [hbt] at hv
         obtain ⟨N2, w, hw, h2⟩ := er_or (fun x hx => h x (.tail _ hx)) v hv
         exact ⟨max N1 N2, w, hw, fun m hm => by
-          dsimp only at *; rw [eval_or, h1 m (by omega)]; simp only [hbt, dite_false]
+          dsimp only at *; rw [eval_or, h1 m (by omega)]; simp only [hbt]
           exact h2 m (by omega)⟩
     all_goals cases hv
 
@@ -655,7 +655,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           have kf : b ≠ true → ∀ m w, eval O P true m (.Env tys vs2) f = .Ok w →
               eval_bool O P true m (.Env tys vs2) c = .Ok b →
               eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
-            rw [eval, h1]; simp only [hbt, dite_false]; exact h2
+            rw [eval, h1]; simp only [hbt]; exact h2
           have errv : ∀ x, isError x = true → eval O P true n (.Env tys vs1) x = .Ok v → False :=
             fun x hx h => by cases x <;> simp [isError] at hx; rw [eval] at h; cases h
           split at hok
@@ -697,7 +697,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             intro w hw
             exact closeV 0 w (fun m _ h2 h1 => by
               dsimp only at *; rw [eval, h1]; simp only [hxt, dite_true]; exact h2) hw
-          · simp only [hxt, dite_false] at hv; cases hv
+          · simp only [hxt] at hv; cases hv
         all_goals cases hv
       · cases hok
     case And es =>
@@ -1375,7 +1375,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               exact ⟨max N1 N2, _, .base rfl, fun m hm => by
                 dsimp only; rw [eval]; simp only [hx2 m (by omega), hxt, dite_true, hy2 m (by omega)]⟩
             all_goals cases hv
-          · simp only [hxt, dite_false] at hv
+          · simp only [hxt] at hv
             cases hv
             exact ⟨N1, _, .base rfl, fun m hm => by
               dsimp only; rw [eval]; simp [hx2 m (by omega), hxt]⟩

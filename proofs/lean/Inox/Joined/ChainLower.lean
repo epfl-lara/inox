@@ -158,7 +158,7 @@ theorem lowerT_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s →
       | cons U Us ihs =>
         intro xs ys hsz hT hx hy hc
         cases xs <;> cases ys <;> simp only [valTys, Bool.false_eq_true] at hx hy
-        simp only [valTys, foTys, canonPs, Bool.and_eq_true, List.cons.injEq] at hx hy hT hc
+        simp only [foTys, canonPs, Bool.and_eq_true, List.cons.injEq] at hx hy hT hc
         simp only [lowerTs]
         rw [ih U _ _ (hsz _ List.mem_cons_self) hT.1 hx.1 hy.1 hc.1,
           ihs _ _ (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hT.2 hx.2 hy.2 hc.2]

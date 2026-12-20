@@ -305,7 +305,7 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     intro q hq hne hv
     simp only [pathsOf, List.mem_filterMap] at hq
     obtain ⟨st, hst, hq⟩ := hq
-    cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hq
+    cases st <;> simp only [reduceCtorEq] at hq
     case enables c bs =>
       by_cases hc : (cycTargets r).contains (__eo_to_smt c) = true
       · rw [if_pos hc] at hq; cases hq
@@ -2666,7 +2666,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt] <;> rfl⟩
       all_goals (rename_i hb'; cases hb')
     | GreaterThan a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2675,7 +2675,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt] <;> rfl⟩
       all_goals (rename_i hb'; cases hb')
     | LessEquals a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2845,7 +2845,7 @@ theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
       rw [fcall_body hbd (by omega), hps]
       show feval G O P 1 _ (bodyOf e) = _
       rw [hbody, fevalA]
-      simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true]
+      simp only [feval_listA, fevalA, env_vars, lookup_var]
       exact hcall
     exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 2, w, .inl ⟨hprop, hcall2⟩⟩
 
@@ -2918,8 +2918,7 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
     rw [fcall_body hbd (by omega), hps]
     show feval G O P (max n 1 + 1 - 1) _ (bodyOf e) = _
     rw [hbody, fevalA]
-    simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true,
-      add_sub_cancel_right]
+    simp only [feval_listA, fevalA, env_vars, lookup_var, add_sub_cancel_right]
     exact hcall'
   exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hus], hvs', _, w, .inl ⟨hprop, hcall2⟩⟩
 

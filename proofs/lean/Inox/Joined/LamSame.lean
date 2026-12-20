@@ -182,7 +182,7 @@ theorem ev_scoped_clo {ps : List Param} {b : Expr}
     exact (bind_pairs_diag ps h)) b
   have hpo := pairs_scoped (T := tys) _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
   unfold equiv_value
-  simp only [decide_true, Bool.true_and, pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
+  simp only [pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
     List.nil_append]
   rw [captures_iff]
   intro x y hm

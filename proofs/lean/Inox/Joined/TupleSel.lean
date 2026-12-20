@@ -310,7 +310,7 @@ theorem argTyOk0_of {cs : List Constructor} {ss : List ADTSort} {T : Ty}
   simp only [argOk0, Bool.or_eq_true] at h
   rcases h with h | h
   · cases T <;> simp_all [fieldPlain, argTyOk0]
-    next s args => cases args <;> simp_all [argTyOk0]
+    next s args => cases args <;> simp_all
   · cases T <;> simp_all [argTyOk0]
 
 theorem argTyOk_of {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : argOk cs ss T = true) :

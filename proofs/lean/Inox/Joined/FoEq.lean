@@ -247,8 +247,7 @@ theorem mem_firstKeys {δ : Value} : ∀ {es : List MapEntry} {κ w : Value},
     MapEntry.MapEntry κ w ∈ firstKeys es ↔ κ ∈ es.map entryKey ∧ lookupC es κ δ = w
   | [], _, _ => by simp [firstKeys]
   | .MapEntry k v :: es, κ, w => by
-    simp only [firstKeys, List.mem_cons, List.mem_filter, entryKey, decide_eq_true_eq,
-      List.map_cons, lookupC, MapEntry.MapEntry.injEq]
+    simp only [firstKeys, List.mem_cons, List.mem_filter, entryKey,       List.map_cons, lookupC, MapEntry.MapEntry.injEq]
     by_cases hk : k = κ
     · subst hk; simp [eq_comm]
     · rw [mem_firstKeys (δ := δ)]; simp [hk, Ne.symm hk]
@@ -259,7 +258,7 @@ noncomputable def mapNF (es : List MapEntry) (δ : Value) : List MapEntry :=
 
 theorem mem_mapNF {es : List MapEntry} {δ κ w : Value} :
     MapEntry.MapEntry κ w ∈ mapNF es δ ↔ lookupC es κ δ = w ∧ w ≠ δ := by
-  simp only [mapNF, List.mem_filter, entryVal, decide_eq_true_eq, mem_firstKeys (δ := δ)]
+  simp only [mapNF, List.mem_filter, entryVal, mem_firstKeys (δ := δ)]
   constructor
   · rintro ⟨⟨-, h⟩, hw⟩; exact ⟨h, of_decide_eq_true hw⟩
   · rintro ⟨h, hw⟩
@@ -981,7 +980,7 @@ theorem set_insert_all_fo : ∀ {vs xs : List Value},
     ∃ r, set_insert_all O P n xs vs = .Ok r ∧ (∀ z ∈ r, valTy (pCs P) (pSs P) T z = true) ∧
       ∀ κ, cls κ r = if cls κ xs = [] then (cls κ vs).take 1 else cls κ xs
   | [], xs, hx, _ => ⟨xs, by unfold set_insert_all; rfl, hx, fun κ => by
-      by_cases h : cls κ xs = [] <;> simp [h, cls]⟩
+      by_cases h : cls κ xs = [] <;> simp [cls]⟩
   | v :: vs, xs, hx, hv => by
     have hv0 := hv v List.mem_cons_self
     have hx1 : ∀ z ∈ (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs),
@@ -1234,7 +1233,7 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
         have hxk : eqKey x ≠ eqKey k := fun h' => h (eqKey_eq_iff.mp h')
         by_cases hκ : κ = eqKey k
         · subst hκ; simp [hxk]
-        · by_cases hxκ : eqKey x = κ <;> simp [hκ, hxκ, Ne.symm hκ]
+        · by_cases hxκ : eqKey x = κ <;> simp [hκ, hxκ]
 
 end FoMaps
 

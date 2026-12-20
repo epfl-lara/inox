@@ -1150,7 +1150,7 @@ theorem lowerIn_primEK {cs : List Constructor} {ss : List ADTSort} {K : Id → O
     {τ : List (Id × Id)} {E : Ty} {p : PK} (hp : primEK E = some p) {x : Value}
     (hx : OfTy cs ss E x) : lowerIn cs ss cd K τ E x = x := by
   cases E <;> simp [primEK] at hp <;> (try rename_i sg w; cases sg) <;> cases hx <;>
-    simp_all [lowerIn, wrapTy, lowerT, lowerV, primEK]
+    simp_all [lowerIn, wrapTy, lowerT, lowerV]
 
 /-- A type of `primEK` is lowered to itself. -/
 theorem lowTy_primEK {τs : List (Id × Id)} {μ : List (Ty × Id)} {E : Ty} {p : PK}
@@ -1543,7 +1543,7 @@ theorem convRes_lower {D : List Data} {M : List (Ty × Id)} {cs : List Construct
     refine ⟨?_, by simp [NoColl]⟩
     simp [lowerT, lowerV, HasV]; omega
   | unit =>
-    simp only [convEq, sbvEq, or_false] at h
+    simp only [convEq, sbvEq] at h
     refine ⟨?_, by simp [NoColl]⟩
     cases T' <;> simp [tupTyOk] at h
     rename_i Ts'
@@ -1695,7 +1695,7 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
         (Cd := fun _ _ => True) (C := fun _ => none) (τ := τ) (τs := τs) (μ := M) hcl hr).2.1
       rwa [lowerR_other hL, lowerIn_none hw] at this
     · exfalso
-      cases U <;> simp_all [lowR]
+      cases U <;> simp_all
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
       rcases hU with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;>
         simp_all [lowerT, lowerV, HasV]
@@ -1751,7 +1751,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
         (T := fun _ => none) (τ := []) (τs := []) (μ := [])
         (Cd := fun _ _ => True) (C := fun _ => none) hcl hr).1
     · exfalso
-      cases U <;> simp_all [lowR]
+      cases U <;> simp_all
     · rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
     · exact noColl_tupTy hM hr hf
@@ -3535,7 +3535,7 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
       split at hT0'
       · next hc =>
         cases hT0'
-        simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true,
+        simp only [Bool.and_eq_true, List.all_eq_true,
           Option.isNone_iff_eq_none] at hc
         exact .inr ⟨g, Ts, U, hg, hA, hc.1.1, hc.1.2, hc.2, hT0, hpre, ⟨T, hT, hfT⟩,
           T', hT'⟩
@@ -4845,7 +4845,7 @@ theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   refine ⟨h.1, fun f c hm => ?_⟩
   have h2 := h.2 _ hm
-  simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, List.any_eq_true,
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.any_eq_true,
     Option.any_eq_true, beq_iff_eq, List.isEmpty_iff] at h2
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨f', tps, T⟩, hfd, htps⟩, hv⟩, hψ⟩, he⟩, hφ⟩, hψ'⟩, hψr⟩, hgt⟩, s, hs,
     ⟨hn, hp⟩, hr⟩ := h2
@@ -5361,7 +5361,7 @@ theorem occurs_params_ib {z : Id} : ∀ {ps : List Param}, (param_types ps).all 
     occurs_free_params z ps = false
   | [], _ => by simp [occurs_free_params]
   | .Param y T :: ps, h => by
-    simp only [param_types, List.map_cons, List.all_cons, Bool.and_eq_true] at h
+    simp only [param_types, List.all_cons, Bool.and_eq_true] at h
     have ih := occurs_params_ib (z := z) (ps := ps) (by simpa [param_types] using h.2)
     have hT : occurs_free_type z T = false := by
       cases T <;> simp_all [intOrBool, occurs_free_type]
@@ -5622,8 +5622,7 @@ numbers are bit-vectors. -/
 theorem fpFn_params_bv (o : Inox.Lowered.FpFn) :
     ∀ T ∈ o.params, (∃ w, T = .BVType false w) ∨ T = .RealType := by
   intro T hT
-  cases o <;> simp only [Inox.Lowered.FpFn.params, List.mem_cons, List.mem_singleton,
-    List.not_mem_nil, or_false] at hT <;>
+  cases o <;> simp only [Inox.Lowered.FpFn.params, List.mem_cons,     List.not_mem_nil, or_false] at hT <;>
     first
       | exact .inl ⟨_, List.eq_of_mem_replicate hT⟩
       | (rcases hT with rfl | hT
@@ -6036,7 +6035,7 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         (τs := τs) (μ := M) hcl hr).2.2
       rwa [lowerR_other hL, lowerIn_none hw] at this
     · exfalso
-      cases U <;> simp_all [lowR]
+      cases U <;> simp_all
     · have hp : IsPrim r = true := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [IsPrim]
       have hl : lowerT cs ss cd K U r = r := by
@@ -6209,7 +6208,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
           (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
         (args_of_ofTy hxs1 fun T h => argL_isFnTy (hTs T h))
         (args_self_of_has hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hv .fn (by simp [NoCollR, NoColl])]
-      simp [lowerR, lowerIn, wrapTy, lowerT, lowerV]
+      simp [lowerR, lowerIn, wrapTy, lowerT]
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
     rw [hgT0] at hT
@@ -7466,7 +7465,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   swap
   · cases hpr
   next hc =>
-  simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  simp only [Bool.and_eq_true] at hc
   have hB := hc.1.1.1.1.1.1.1.1.1.1.1.1
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   rw [fnPsAux_types] at hbase
@@ -7527,7 +7526,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   swap
   · cases hpr
   next hc =>
-  simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  simp only [Bool.and_eq_true] at hc
   have hB := hc.1.1.1.1.1.1.1.1.1.1.1.1
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   have hfun : isFunTy (plainTy (.PiType ps0 (.RefinementType y B p))) = true := by
@@ -8562,10 +8561,10 @@ theorem has_prims {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
     | tupleCons h1 h2 =>
       refine .cons ?_ (has_prims hT.2 h2)
       cases T <;> simp at hT
-      · simp only [paramKind, wrapTy, fieldKindOfTy] at h1
+      · simp only [paramKind] at h1
         cases h1
         exact .inl ⟨rfl, _, rfl⟩
-      · simp only [paramKind, wrapTy] at h1
+      · simp only [paramKind] at h1
         cases h1
         exact .inr ⟨rfl, _, rfl⟩
 
@@ -8636,8 +8635,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
       have := List.all_eq_true.mp hpt T h; revert this; cases T <;> simp [baseTy])] at hxT
     simp only [Option.some.injEq, Ty.FunctionType.injEq] at hxT
     obtain ⟨rfl, rfl⟩ := hxT
-    simp only [Link.sig, hgT, Option.bind_some, funKinds, Option.some.injEq,
-      Prod.mk.injEq] at hg
+    simp only [Link.sig, hgT, Option.bind_some, funKinds] at hg
     obtain ⟨rfl, -⟩ := hg
     have hpr := has_prims hpt hHas
     unfold unintEval at hv
@@ -9501,7 +9499,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       cases T <;> simp [wrapTy] at hw
       cases hv2 with
       | tparam _ i =>
-        simp only [lowerR, lowerIn, wrapTy, hw] at hgv
+        simp only [lowerIn, wrapTy, hw] at hgv
         refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
         simp only [fevalA, env_vars, hl, hgv]
      · next hw =>
@@ -9656,7 +9654,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
         have hv := typed_of_not_fun hv hpT
         have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [primEq] at hT
         rw [lowerQ_none (by cases T' <;> first | rfl | simp [primEq] at hT), lowerIn_none hw,
-          lowerT_noClo (cd T') (by cases hv <;> first | rfl | simp [isPrimTy, primEq] at hT),
+          lowerT_noClo (cd T') (by cases hv <;> first | rfl | simp [primEq] at hT),
           lowerV_prim (primEq_prim hT) hv]
         exact hasV_query hT hv
       · simp only [not_fun_of_field hT, Bool.false_eq_true, ↓reduceIte]
@@ -9690,7 +9688,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
           cases typed_of_not_fun hv hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerR, lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw]
             rw [hT2]
             exact wrapOk_hasV hT i
         · cases hT
@@ -9727,7 +9725,6 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
       cases hK : (L.wkeys R).lookup y with
       | none =>
         rw [hK] at hc
-        simp only [hA, hK]
         dsimp only at hc
         split at hc
         · -- a variable that names the closures of a lambda
@@ -9764,7 +9761,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
           obtain ⟨hT, k, hk⟩ := hc
           have hT : T = .IntegerType := by revert hT; cases T <;> simp
           subst hT
-          obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp [hK, hk, HasV]
+          obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp [hk, HasV]
         · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> simp [HasV, witFnKind]
         · obtain ⟨v, hv⟩ := hAWadt y hok
           obtain ⟨b, hb, -⟩ := lookup_of_mem hv
@@ -9839,7 +9836,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
         have hv := typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT
         have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [primEq] at hT
         rw [lowerQ_none (by cases T' <;> first | rfl | simp [primEq] at hT), lowerIn_none hw,
-          lowerT_noClo (cd T') (by cases hv <;> first | rfl | simp [isPrimTy, primEq] at hT),
+          lowerT_noClo (cd T') (by cases hv <;> first | rfl | simp [primEq] at hT),
           lowerV_prim (primEq_prim hT) hv]
         exact prim_has_type hO hT hv
       · simp only [not_fun_of_field hT, Bool.false_eq_true, ↓reduceIte]
@@ -9878,7 +9875,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           cases typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerR, lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw]
             rw [hT2]
             show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
               (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
@@ -9960,7 +9957,6 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
       cases hK : (L.wkeys R).lookup y with
       | none =>
         rw [hK] at hc
-        simp only [hA, hK]
         dsimp only at hc
         split at hc
         · -- a lambda's closures are function-typed, which the condition excludes
@@ -9995,7 +9991,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           obtain ⟨hT, k, hk⟩ := hc
           have hT : T = .IntegerType := by revert hT; cases T <;> simp
           subst hT
-          obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp only [hA, hK, hk,
+          obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp only [hk,
             Option.isSome_some, if_true] <;> (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
         · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
         · obtain ⟨v, hv⟩ := hAWadt y hok
@@ -10283,7 +10279,7 @@ theorem progPure_programWithR {D : List Data} {R : List Refinement} {eqs : List 
 theorem has_type_propV_false {O : Oracle} {P : Program} {env : Env} {t : Expr} {e : Env}
     {ns : List Id} {T : Ty} (hs : simpleTyN ns T = true) :
     O.Det (.has_type P env (.PropV t e) T) false := by
-  cases T <;> simp only [simpleTyN, List.isEmpty_iff] at hs <;> (try cases hs) <;>
+  cases T <;> simp only [simpleTyN] at hs <;> (try cases hs) <;>
     exact Oracle.Det.leaf fun _ _ => rfl
 
 theorem pht_wf_r {ns : List Id} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
@@ -12049,7 +12045,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         · simpa [hsF, hsA] using h0
         · simp [hsF, failSigOk, hsA] at h0
       simp only [appSigOk, Bool.and_eq_true, Bool.not_eq_true',
-        List.any_eq_false, beq_iff_eq, Bool.or_eq_false_iff] at h
+        List.any_eq_false, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨hnψ, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hnfp⟩, hSD, hps⟩ := h
       split at hps
       · next As B As' hps0 =>
@@ -12148,7 +12144,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       swap
       · have hnil : (L.appRefsC R r).filter (fun e => (sigsR r).any (·.name == e.g)) = [] := by
           have h := hfnT
-          simp only [fnTCheck, appRefsOf, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at h
+          simp only [fnTCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at h
           rcases h.2 with ⟨h, -⟩ | ⟨h, -⟩
           · exact absurd (hLfnT ▸ h) hfE
           · rw [show L.appRefsC R r = L0.appRefsC R r by rcases hLL with rfl | rfl <;> rfl]
@@ -12250,7 +12246,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       refine ⟨v, L.witCodeTy R y', ?_, by simp only [Link.witCodeTy, hT', Option.getD_some, hwb], hft'⟩
       have hclo : ∃ qs b e, v = .ClosureV qs b e := by
         revert hft'
-        cases baseTy T0 <;> simp only [FunTypedE, false_imp_iff, imp_false, not_false_eq_true]
+        cases baseTy T0 <;> simp only [FunTypedE]
         all_goals first
           | (intro h; obtain ⟨-, ⟨qs, b, e, h1, -⟩, -⟩ := h; exact ⟨qs, b, e, h1⟩)
           | (intro h; exact h.2.elim)
@@ -12269,7 +12265,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       obtain ⟨b, hp⟩ := exists_zip_left hbodies.1.symm hs
       have h : failSigOk r L s = true := by simpa [hsF] using hfree _ hp
       simp only [failSigOk, Bool.and_eq_true, Bool.not_eq_true',
-        List.any_eq_false, beq_iff_eq, Bool.or_eq_false_iff] at h
+        List.any_eq_false, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨hret, hsA⟩, hnψ⟩, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hnfp⟩, hSD, hps⟩ := h
       split at hps
       · next As B As' hps0 =>
@@ -12396,7 +12392,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hpA : p ∈ AW := List.mem_flatMap.mpr ⟨e, he, hp⟩
       obtain ⟨T, hT, hwv⟩ := hAWty p hpA
       have hk := hwk _ hT
-      simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hk
+      simp only [beq_iff_eq, List.any_eq_true] at hk
       obtain ⟨hpre, y1, hy1, hy⟩ := hk
       have hl := hl' p.1 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       simp only [g, queryVal, hpre, lookup_nodup hAWnd hpA] at hl
@@ -13007,7 +13003,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           intro y hy hyq
           obtain ⟨⟨y', T⟩, hyT, rfl⟩ := List.mem_map.mp hy
           have h1 := hgk _ hyT
-          simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at h1
+          simp only [Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at h1
           obtain ⟨⟨y'', T'⟩, hm, he⟩ := List.mem_map.mp hyq
           exact h1.2 _ hm he
         have hlgo : ∀ y ∈ (L.gkeys R).map Prod.fst,
@@ -13049,7 +13045,6 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           · have hpA : p ∈ AWg := List.mem_flatMap.mpr ⟨e, he, hp⟩
             obtain ⟨T, hT, hwv⟩ := hAWgty p hpA
             have hTI := hgk _ hT
-            simp only [Bool.and_eq_true] at hTI
             have hTI' : T = .IntegerType := by
               have := hTI.1; revert this; cases T <;> simp
             subst hTI'
@@ -13441,7 +13436,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (linkProgram R r L0) f (Env.Env [] bs') (lamSub L q') = .Ok (.BoolV true) by
       obtain ⟨N, hN⟩ := hLS q' hsub
       exact ⟨N, hN N (le_refl _)⟩
-    simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hqq
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at hqq
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hLamC hInl
         hRef hMerge hBase hNT (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
@@ -13495,8 +13490,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               lowET (cd (.SetType .IntegerType)) (L.sig R).ctors L.τs L.μ (EK.prim .int) .IntegerType w = w := fun w hw => by
             obtain ⟨a, rfl⟩ := hints w hw; rfl
           simp only [gS, queryVal, hpre', hxT, hv1, isFunTy, Bool.false_eq_true, ite_false, lowerQ,
-            smKind, ekOf, Option.map_some, lowTy, List.map_congr_left hid, List.map_id_fun, id_eq,
-            List.map_id']
+            smKind, ekOf, Option.map_some, lowTy, List.map_congr_left hid, List.map_id']
         · obtain ⟨a, rfl⟩ := hints w hw
           obtain ⟨n, hn⟩ := hsol _ hqm
           exact ⟨⟨a, rfl⟩, setForall_members hO hTW hxy hsh hpv hv1 hints hn a hw⟩

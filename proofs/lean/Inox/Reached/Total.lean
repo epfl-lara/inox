@@ -1047,7 +1047,7 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
       (.FunctionInvocation g [] [.Variable y]) = .Ok r := by
     rw [fevalA]
     cases E'
-    simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ↓reduceIte, ← hsgn]
+    simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
     exact hrN
   have hev := Inox.Truth.feval_sound_guarded hO hTW hfe
   have hrw : r = w := by

@@ -870,7 +870,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
   | _ =>
     intro env M hE hV hwf hC hVars hAp t ht
     first
-      | (simp only [failT, Option.bind_eq_some_iff, reduceCtorEq, false_and, exists_false] at ht
+      | (simp only [failT, reduceCtorEq] at ht
          done)
       | (simp only [failT, tyE_eq (by assumption : HasTy D S _ _ _), reduceCtorEq] at ht
          done)

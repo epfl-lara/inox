@@ -326,7 +326,7 @@ theorem congPair_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
           (by simp [eqKnown, known, hn, hr])
     rw [hA, hB]
     simp only [one, Instantiate.mkList, congVar, InstantiateRule.pushSubstModel,
-      InstantiateRule.pushSubstModel_nil_left, hs]
+      hs]
   · simp at h
 
 /-- What `cxValue` decides: the value of `c` is that of `q`, where `g` holds. -/
