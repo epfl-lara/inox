@@ -371,6 +371,35 @@ theorem TysRel.bind {N : Names} {tys tys' : List TypeBinding} (h : TysRel N tys 
     simp [nbTBs, nbTB, hn.1, h3, h2]
 
 
+mutual
+/-- `decTy` of the types of a binding. -/
+def decTB (N : Names) : TypeBinding → TypeBinding
+  | .TypeBinding x t env => .TypeBinding x (decTy N t) (decTBs N env)
+/-- `decTB` of each binding. -/
+def decTBs (N : Names) : List TypeBinding → List TypeBinding
+  | [] => []
+  | b :: bs => decTB N b :: decTBs N bs
+end
+
+mutual
+theorem decTB_encTB (N : Names) : ∀ b : TypeBinding, nbTB N b = true → decTB N (encTB N b) = b
+  | .TypeBinding x t env, h => by
+    simp only [nbTB, Bool.and_eq_true] at h
+    simp only [encTB, decTB, dec_enc N t h.1, decTBs_encTBs N env h.2]
+theorem decTBs_encTBs (N : Names) : ∀ bs : List TypeBinding, nbTBs N bs = true →
+    decTBs N (encTBs N bs) = bs
+  | [], _ => rfl
+  | b :: bs, h => by
+    simp only [nbTBs, Bool.and_eq_true] at h
+    simp only [encTBs, decTBs, decTB_encTB N b h.1, decTBs_encTBs N bs h.2]
+end
+
+/-- Encoded type bindings determine the bindings they encode. -/
+theorem TysRel.inj {N : Names} {tys1 tys2 tys' : List TypeBinding} (h1 : TysRel N tys1 tys')
+    (h2 : TysRel N tys2 tys') : tys1 = tys2 := by
+  rw [← decTBs_encTBs N tys1 h1.2, ← h1.1, h2.1, decTBs_encTBs N tys2 h2.2]
+
+
 section
 variable {O : Oracle} (hO : O.Sound)
 include hO
