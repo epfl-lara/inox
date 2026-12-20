@@ -662,6 +662,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .prim k && match (convKindOf Γ a).orElse fun _ => convKindOf Γ b with
         | some kc => kc.conv && lowersCheck S n Γ a a' kc &&
           lowersCheck S n Γ b b' kc
+        | none => false) ||
+      (Sub .prim k && match (mapKindOf Γ 100 a).orElse fun _ => mmapKindOf S Γ 100 a with
+        | some (kk, w) => kk.ok S.eqSorts && w.ok S.eqSorts &&
+          lowersCheck S n Γ a a' (.mmap kk w) && lowersCheck S n Γ b b' (.mmap kk w)
         | none => false)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>
@@ -1443,6 +1447,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | eqSetM {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {e : EK}
       (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
       (hb : Lowers S Γ b b' (.mset e)) :
+      Lowers S Γ (.Equals a b) (.Equals a' b') .prim
+  /-- The equality of maps related member by member, of keys and values of kinds whose equality
+  the lowering keeps. -/
+  | eqMapM {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {kk w : EK}
+      (hk : kk.ok S.eqSorts = true) (hw : w.ok S.eqSorts = true)
+      (ha : Lowers S Γ a a' (.mmap kk w)) (hb : Lowers S Γ b b' (.mmap kk w)) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
   lowered to, in any order, with or without repetitions: member by member. -/

@@ -963,8 +963,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
               obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
               exact .eqSetM hok (ihk ha') (ihk hb')
             · cases h
-          · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-            exact .eq (ihk ha') (ihk hb')
+          · split at h
+            · next ka1 wa kb1 wb hka hkb =>
+              split at h
+              · next hc =>
+                simp only [Bool.and_eq_true, beq_iff_eq] at hc
+                obtain ⟨⟨⟨rfl, rfl⟩, hok⟩, hokw⟩ := hc
+                obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
+                exact .eqMapM hok hokw (ihk ha') (ihk hb')
+              · cases h
+            · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
+              exact .eq (ihk ha') (ihk hb')
         · cases h
     case Not => exact lowerNot_lowers ihr h
     case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).1

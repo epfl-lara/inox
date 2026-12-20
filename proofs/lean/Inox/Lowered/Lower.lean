@@ -298,6 +298,11 @@ def hasVar : Expr → Bool
   | .Lambda _ b | .Forall _ b => hasVar b
   | _ => false
 
+/-- The kinds of the keys and values of a map of the kind `k`. -/
+def mapKindsOf : LK → Option (EK × EK)
+  | .map kk w | .mmap kk w => some (kk, w)
+  | _ => none
+
 /-- The set kind `(e, direct?)` of a lowered set expression. -/
 def setKindOf : LK → Option (EK × Bool)
   | .set e => some (e, true)
@@ -629,7 +634,12 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           | some (ea, _), some (eb, _) =>
             if ea == eb && ea.ok S.eqSorts then bin2 ra rb (.mset ea) (.mset ea) .Equals .prim
             else none
-          | _, _ => bin2 ra rb .prim .prim .Equals .prim
+          | _, _ => match mapKindsOf ka, mapKindsOf kb with
+            | some (ka1, wa), some (kb1, wb) =>
+              if ka1 == kb1 && wa == wb && ka1.ok S.eqSorts && wa.ok S.eqSorts then
+                bin2 ra rb (.mmap ka1 wa) (.mmap ka1 wa) .Equals .prim
+              else none
+            | _, _ => bin2 ra rb .prim .prim .Equals .prim
         | _, _ => none
     | .Not a => lowerNot (lower S lc n Γ) a
     | .And es => do

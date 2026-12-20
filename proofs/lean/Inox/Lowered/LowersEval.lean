@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
+import Inox.Lowered.MapEq
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
 import Inox.Lowered.FpCanon
@@ -2370,6 +2371,45 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr,
             Inox.Bridge.value_eq_fuel hO hC.noEq f fuel]
+        all_goals cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @eqMapM _ a a' b b' kk w hok hokw _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        cases hka with
+        | mmap hxk hxw hxd =>
+        cases hkb with
+        | mmap hyk hyw hyd =>
+        cases va' <;> try (simp only [VK] at ra; done)
+        next A' B' xs' d' =>
+        cases vb' <;> try (simp only [VK] at rb; done)
+        next A2' B2' ys' e' =>
+        simp only [VK] at ra rb
+        obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
+        obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
+        split at hv
+        · next r hr =>
+          cases hv
+          have hl := mapeq_mmap hO (P := P) hC.eqKinds hC.eqSrc hok hokw (hQ hok) (hQ hokw)
+            (A' := A') (B' := B') (A2' := A2') (B2' := B2')
+            (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
+            hxd hyd hzs hzst hws hwst rz rw' rd re hr
+          refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+              fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega),
+            Inox.Bridge.value_eq_fuel hO hC.noEq f fuel, hl]
         all_goals cases hv
       · cases hv
       · cases hv
