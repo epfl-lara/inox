@@ -228,9 +228,9 @@ include hO hTW hLE hLS hfk in
 theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
     {g : Expr} (hg : typingGuardOk S fk x T g = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
-    {vars : List Binding} {m : Int} {b : Bool}
+    {vars : List Binding} {m : Int} {b : Bool} (tenv : List TypeBinding)
     (hm : feval G O P m (.Env tys (.Binding x (.IntV n) :: vars)) g = .Ok (.BoolV b)) :
-    ∃ k, fcall G O P k sym [] [] [.IntV n] = .Ok (.BoolV b) := by
+    ∃ k, fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
   simp only [typingGuardOk, Bool.and_eq_true] at hg
   obtain ⟨hT, hg⟩ := hg
   obtain ⟨τs, rfl⟩ : ∃ τs, g = .And τs := by
@@ -253,6 +253,24 @@ theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x :
     rw [hty] at this; cases this
   · symm; apply decide_eq_true
     exact ((has_type_intRef hO hTW 100 T hT).mp hty).2
+
+end
+
+section
+variable {G : Graph} {O : Oracle} {P Ps : Program}
+
+/-- The typing symbol of a refined type of integers has a Boolean value at every integer, with any
+fuel and in any environment of types. -/
+theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
+    {K : Id → Option Id} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
+    (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) (n : Int)
+    (tenv : List TypeBinding) :
+    ∃ b : Bool, ∀ k : Int, 0 < k → fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
+  refine ⟨O.has_type Ps (.Env [] []) (.IntV n) T, fun k hk => ?_⟩
+  unfold fcallA
+  rw [dif_neg (by omega), hG]
+  simp only
+  exact typingGS_intRef hO hTW hT n
 
 end
 
@@ -342,8 +360,11 @@ theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   simp only [Bool.and_true] at hck
   refine ⟨⟨s, List.mem_of_find?_eq_some hs, by simpa using List.find?_some hs, hpar, hret⟩,
     infer_sound hD hF Ss _ gd .bool hinf, ?_⟩
-  intro n tys' vars m b hm
-  exact guard_agree hO hTW hLE hLS (fkOf_ok Ps) hck (hTG g g0 .int T hf) hm
+  intro n tenv
+  refine ⟨fun tys' vars m b hm =>
+    guard_agree hO hTW hLE hLS (fkOf_ok Ps) hck (hTG g g0 .int T hf) tenv hm, ?_⟩
+  simp only [typingGuardOk, Bool.and_eq_true] at hck
+  exact typing_total hO hTW hck.1 (hTG g g0 .int T hf) n tenv
 
 end
 
