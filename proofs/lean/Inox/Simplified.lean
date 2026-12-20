@@ -95,6 +95,12 @@ theorem substParams_length (σ : List (Id × Ty)) :
   | [] => rfl
   | .Param _ _ :: fs => by simp [substParams, substParams_length σ fs]
 
+/-- An integer, a Boolean, a real or a bit-vector: a value that the equality of the semantics
+compares as a value. -/
+def eqPrim : Value → Bool
+  | .IntV _ | .BoolV _ | .RealV _ _ | .BVV _ _ _ => true
+  | _ => false
+
 mutual
 /-- `v` is a value of the type `T` for the constructors `cs` and the sorts `ss`: an integer, a
 boolean, a real, a bit-vector, a construction of a datatype, of the type arguments of the
@@ -117,8 +123,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : OfTy cs ss .CharType (.CharV c)
   /-- The value of the unit type. -/
   | unit : OfTy cs ss .UnitType .UnitV
-  /-- A floating-point number: of bits below `2 ^ (e + s)`. -/
-  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : OfTy cs ss (.FPType e s) (.FPV e s x)
+  /-- A floating-point number: of bits below `2 ^ (e + s)`, canonical (no NaN other than the
+  NaN of the semantics), as Inox types it. -/
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x) :
+      OfTy cs ss (.FPType e s) (.FPV e s x)
   /-- A rounding mode. -/
   | rm (m : RoundingMode) : OfTy cs ss .RoundingModeType (.RoundingModeV m)
   /-- A string: of characters of codes below `196608`, as Inox types them. -/
@@ -133,14 +141,20 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A function value: a closure. What its applications are is what `has_type` checks. -/
   | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
       OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
-  /-- A set: of elements of the type of its elements. -/
-  | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) :
+  /-- A set: of elements of the type of its elements, and of a stored type of the erasure of
+  that type, as Inox types it, of distinct elements where they are integers, Booleans, reals or
+  bit-vectors, which the equality of the semantics compares as values. -/
+  | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) (he : erase A' = erase A)
+      (hn : (∀ x ∈ xs, eqPrim x = true) → xs.Nodup) :
       OfTy cs ss (.SetType A) (.SetV A' xs)
   /-- A map: of keys and values of the types of its keys and its values, and a default of the
-  type of its values. -/
+  type of its values, and of stored types of the erasures of those types, as Inox types it, of
+  distinct keys where they are integers, Booleans, reals or bit-vectors. -/
   | map {A B A' B' : Ty} {es : List MapEntry} {d : Value}
       (hk : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss A k)
-      (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d) :
+      (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d)
+      (hek : erase A' = erase A) (hew : erase B' = erase B)
+      (hn : (∀ k ∈ map_keys es, eqPrim k = true) → (map_keys es).Nodup) :
       OfTy cs ss (.MapType A B) (.MapV A' B' es d)
   /-- A tuple: of components of the types of its components, as fields without names. -/
   | tuple {Ts : List Ty} {vs : List Value} (h : OfTys cs ss (Ts.map (Param.Param "")) vs) :
@@ -4508,7 +4522,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bv _, _ => by rw [hO.value_eq]; simp
   | _, _, .char _, _ => by rw [hO.value_eq]; simp
   | _, _, .unit, _ => by rw [hO.value_eq]; simp
-  | _, _, .fp _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
+  | _, _, .fp _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
   | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT => by simp [noFnTy] at hT
@@ -4555,11 +4569,11 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _) | _, _, h@(.rm _)
+  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _) | _, _, h@(.rm _)
   | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
-  | _, _, .set h => ⟨_, .set h, rfl⟩
-  | _, _, .map hk hw hd => ⟨_, .map hk hw hd, rfl⟩
+  | _, _, .set h he hn => ⟨_, .set h he hn, rfl⟩
+  | _, _, .map hk hw hd hek hew hn => ⟨_, .map hk hw hd hek hew hn, rfl⟩
   | _, _, .tuple h => ⟨_, .tuple h, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
@@ -4747,13 +4761,13 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | bv _ => simp at hw0
           | char _ => simp at hw0
           | unit => simp at hw0
-          | fp _ => simp at hw0
+          | fp _ _ => simp at hw0
           | rm _ => simp at hw0
           | str _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
-          | set _ => simp at hw0
-          | map _ _ _ => simp at hw0
+          | set _ _ _ => simp at hw0
+          | map _ _ _ _ _ _ => simp at hw0
           | tuple _ => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0

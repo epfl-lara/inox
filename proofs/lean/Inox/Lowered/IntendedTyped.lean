@@ -788,9 +788,37 @@ theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
     · cases e; exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
     · exact typed_entries hw3 h'.2 a b hx
 
+omit hO in
+/-- The kind of elements of a type is of the stored types of that type. -/
+theorem ke_storedOk {D : Id → Prop} {Ta : Id → List Ty} :
+    ∀ {e : EK} {U : Ty}, KE D Ta e U → e.StoredOk U
+  | _, _, .int | _, _, .bool | _, _, .real | _, _, .bv _ => rfl
+  | _, _, .data _ _ | _, _, .set _ => trivial
+  | _, _, .ref h => by
+    have := ke_storedOk h
+    revert this; cases ‹EK› <;> simp [EK.StoredOk, erase]
+
+theorem ke_storedOk_resolve {D : Id → Prop} {Ta : Id → List Ty} {e : EK} {U A : Ty}
+    {tenv : List TypeBinding} (he : KE D Ta e U) (hA : erase A = erase (O.resolve tenv U)) :
+    e.StoredOk A := by
+  have := ke_storedOk he
+  cases e with
+  | prim p => exact hA.trans (erase_resolve_pk hO this)
+  | _ => trivial
+
+theorem ke_distinct {D : Id → Prop} {Ta : Id → List Ty} {e : EK} {U : Ty}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {xs : List Value}
+    {fuel : Int} (_he : KE D Ta e U) (hx : ∀ x ∈ xs, Has T Cd e.lk x)
+    (hd : distinct_values O Ps fuel xs = .Ok true) : e.Distinct xs := by
+  cases e with
+  | prim p => exact nodup_of_distinct_pk hO (fun x hx' => has_ek_pk (hx x hx')) hd
+  | _ => trivial
+
 /-- A typed set is a set of typed elements. -/
 theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetType U)) :
-    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
+    ∃ A xs, r = .SetV A xs ∧ (∀ x ∈ xs, Typed O Ps env x U) ∧
+      erase A = erase (O.resolve (env_types env) U) ∧
+      ∃ fuel, distinct_values O Ps fuel xs = .Ok true := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
@@ -799,12 +827,15 @@ theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetTy
   rename_i A xs
   have hwa : O.WF (.all_have_type Ps env xs U) :=
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
-  exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
+  exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1, ht'.1, ht'.2.2⟩
 
 /-- A typed map is a map of typed keys, values and default. -/
 theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.MapType U W)) :
     ∃ A B xs d, r = .MapV A B xs d ∧ Typed O Ps env d W ∧
-      ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W := by
+      (∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W) ∧
+      erase A = erase (O.resolve (env_types env) U) ∧
+      erase B = erase (O.resolve (env_types env) W) ∧
+      ∃ fuel, distinct_values O Ps fuel (map_keys xs) = .Ok true := by
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
@@ -817,7 +848,8 @@ theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.Map
   have hwm : O.WF (.map_has_type Ps env xs U W) :=
     hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1.1, ht'.1.2, ht'.2.1,
       ht'.2.2.1, ht'.2.2.2, ht])
-  exact ⟨A, B, xs, d, rfl, ⟨hwd, ht'.2.1⟩, typed_entries hO hwm ht'.2.2.1⟩
+  exact ⟨A, B, xs, d, rfl, ⟨hwd, ht'.2.1⟩, typed_entries hO hwm ht'.2.2.1, ht'.1.1, ht'.1.2,
+    ht'.2.2.2⟩
 
 omit hO in
 theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
@@ -856,10 +888,11 @@ theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
       (.data hs (tsubsts_noS _) hg) h
     exact ⟨hh, r', hr⟩
   | _, _, .set he, r, h => by
-    obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+    obtain ⟨A, xs, rfl, hxs, hAe, fuel, hd⟩ := typed_set hO h
     have hx := fun x hx => typed_elem hF hA hTW hD he (hxs x hx)
     obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
-    exact ⟨.mset fun x hx' => (hx x hx').1, .SetV A zs, pw_pm hz⟩
+    exact ⟨.mset (fun x hx' => (hx x hx').1) (ke_storedOk_resolve hO he hAe)
+      (ke_distinct hO he (fun x hx' => (hx x hx').1) hd), .SetV A zs, pw_pm hz⟩
   | _, _, .ref he, r, h => typed_elem hF hA hTW hD he (typed_refinement hO h).1
 
 omit hO in
@@ -923,17 +956,20 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     exact ⟨hh, .TupleV vs', by simpa [VK] using hvk⟩
   | _, _, .ref hk, r, h => typed_kind hF hA hTW hD hk (typed_refinement hO h).1
   | _, _, .set he, r, h => by
-    obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+    obtain ⟨A, xs, rfl, hxs, hAe, fuel, hd⟩ := typed_set hO h
     have hx := fun x hx => typed_elem hO hF hA hTW hD he (hxs x hx)
     obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
-    exact ⟨.set fun x hx' => (hx x hx').1, .SetV A zs, hz⟩
+    exact ⟨.set (fun x hx' => (hx x hx').1) (ke_storedOk_resolve hO he hAe)
+      (ke_distinct hO he (fun x hx' => (hx x hx').1) hd), .SetV A zs, hz⟩
   | _, _, .map ha hb, r, h => by
-    obtain ⟨A, B, xs, d, rfl, hd, hxs⟩ := typed_map hO h
+    obtain ⟨A, B, xs, d, rfl, hd, hxs, hA', hB', fuel, hn⟩ := typed_map hO h
     have hk := fun a b hm => typed_elem hO hF hA hTW hD ha (hxs a b hm).1
     have hw := fun a b hm => typed_elem hO hF hA hTW hD hb (hxs a b hm).2
     obtain ⟨hhd, d', hd'⟩ := typed_elem hO hF hA hTW hD hb hd
     obtain ⟨zs, hz⟩ := pwE_exists (fun a b hm => ⟨(hk a b hm).2, (hw a b hm).2⟩)
-    exact ⟨.map (fun a b hm => (hk a b hm).1) (fun a b hm => (hw a b hm).1) hhd,
+    exact ⟨.map (fun a b hm => (hk a b hm).1) (fun a b hm => (hw a b hm).1) hhd
+        (ke_storedOk_resolve hO ha hA') (ke_storedOk_resolve hO hb hB')
+        (ke_distinct hO ha (keys_has fun a b hm => (hk a b hm).1) hn),
       .MapV A B zs d', hz, hd'⟩
 
 /-- Typed values of types of the kinds `ks` are of these kinds and have lowerings. -/

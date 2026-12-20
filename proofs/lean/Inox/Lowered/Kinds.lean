@@ -270,6 +270,11 @@ def EK.ok (E : Id → Bool) : EK → Bool
   | .set e => e.ok E
   | _ => true
 
+/-- Whether an element kind is not a set kind (so its lowering is injective on classes). -/
+def EK.noSet : EK → Bool
+  | .set _ => false
+  | _ => true
+
 /-- The kinds of elements that are lowered to keys of the merges of maps: primitive values and
 wrapped integers. -/
 def EK.key : EK → Bool
@@ -627,6 +632,9 @@ inductive LK where
   /-- sets of elements of the kind `e`, related to what they are lowered to by their members
   and not by the positions of their elements -/
   | mset (e : EK)
+  /-- maps of keys of the kind `k` and values of the kind `w`, related to what they are lowered to
+  up to the order of their entries -/
+  | mmap (k w : EK)
   /-- bit-vectors of the signedness `s` and of the width `w`, whose bits are below `2 ^ w` -/
   | bv (s : Bool) (w : Int)
   /-- characters, lowered to the unsigned bit-vectors of 16 bits of their codes -/
@@ -646,16 +654,18 @@ inductive LK where
   | fp (e s : Int)
   /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
   | rm
+  /-- strings, of characters of codes below `196608`, lowered to themselves -/
+  | str
 
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
   | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
-  | .real, .real => true
+  | .real, .real | .str, .str => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
-  | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | .map k w, .map k' w' | .mmap k w, .mmap k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
@@ -672,9 +682,9 @@ end
 mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
-  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
+  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .mmap _ _, b, h | .bv _ _, b, h
   | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
-  | .rm, b, h => by
+  | .rm, b, h | .str, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -698,6 +708,218 @@ def EK.lk : EK → LK
   | .data s => .data s
   | .set e => .mset e
 
+/-- The erased type of the values of the primitive kind `p`. -/
+def PK.ty : PK → Ty
+  | .int => .IntegerType
+  | .bool => .BooleanType
+  | .real => .RealType
+  | .bv s w => .BVType s w
+
+/-- The stored type `A` of a set of elements of the kind `e`, or of the keys or the values of a
+map, erases to the type of its elements where they are primitive, as Inox's typing asks. -/
+def EK.StoredOk : EK → Ty → Prop
+  | .prim p, A => erase A = p.ty
+  | _, _ => True
+
+/-- The type `T` is the type of the values of the primitive kind `p`. -/
+def PK.isTy : PK → Ty → Bool
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType => true
+  | .bv s w, .BVType s' w' => s == s' && w == w'
+  | _, _ => false
+
+theorem PK.isTy_eq {p : PK} {T : Ty} (h : p.isTy T = true) : T = p.ty := by
+  cases p <;> cases T <;> simp_all [PK.isTy, PK.ty]
+
+/-- `EK.StoredOk`, as a check. -/
+def EK.storedOkB : EK → Ty → Bool
+  | .prim p, A => p.isTy (erase A)
+  | _, _ => true
+
+theorem EK.storedOk_of {e : EK} {A : Ty} (h : e.storedOkB A = true) : e.StoredOk A := by
+  cases e with
+  | prim p => exact PK.isTy_eq h
+  | _ => trivial
+
+/-- The elements `xs` of a set of elements of the kind `e`, or the keys of a map, are distinct
+where they are primitive, as Inox's typing asks: the equality of the semantics compares
+primitive values as values. -/
+def EK.Distinct : EK → List Value → Prop
+  | .prim _, xs => xs.Nodup
+  | _, _ => True
+
+/-- The keys of the entries of a map, as the semantics lists them. -/
+abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
+
+/-- A list with the elements of `l`, the same for lists with the same elements: the normal form of
+the elements of a set of keys. -/
+noncomputable def setRep (l : List Value) : List Value :=
+  Classical.epsilon fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l
+
+theorem mem_setRep {l : List Value} {v : Value} : v ∈ setRep l ↔ v ∈ l :=
+  Classical.epsilon_spec (p := fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l)
+    ⟨l, fun _ => Iff.rfl⟩ v
+
+theorem setRep_eq_iff {L1 L2 : List Value} : setRep L1 = setRep L2 ↔ ∀ v, v ∈ L1 ↔ v ∈ L2 := by
+  constructor
+  · intro h v
+    rw [← mem_setRep, h, mem_setRep]
+  · intro h
+    have : (fun r : List Value => ∀ v, v ∈ r ↔ v ∈ L1) = fun r => ∀ v, v ∈ r ↔ v ∈ L2 :=
+      funext fun r => propext (forall_congr' fun v => iff_congr Iff.rfl (h v))
+    simp only [setRep, this]
+
+mutual
+/-- A value with the type arguments of its datatype values dropped and the elements of its sets
+in a normal form of their normal forms (`setRep`): the equality of the semantics compares the values of the kinds whose
+equality the lowering keeps as these. -/
+noncomputable def keyNF : Value → Value
+  | .ADTV c _ vs => .ADTV c [] (keyNFs vs)
+  | .TupleV vs => .TupleV (keyNFs vs)
+  | .SetV _ xs => .SetV .UnitType (setRep (keyNFs xs))
+  | v => v
+/-- `keyNF` of each value. -/
+noncomputable def keyNFs : List Value → List Value
+  | [] => []
+  | v :: vs => keyNF v :: keyNFs vs
+end
+
+theorem keyNFs_eq_map : ∀ vs : List Value, keyNFs vs = vs.map keyNF
+  | [] => by simp [keyNFs]
+  | v :: vs => by simp [keyNFs, keyNFs_eq_map vs]
+
+/-- Sets have the same normal form when each element of one has an element of the other of the
+same normal form. -/
+theorem keyNF_set_eq {t t' : Ty} {xs ys : List Value} :
+    keyNF (.SetV t xs) = keyNF (.SetV t' ys) ↔
+      (∀ x ∈ xs, ∃ y ∈ ys, keyNF y = keyNF x) ∧ (∀ y ∈ ys, ∃ x ∈ xs, keyNF x = keyNF y) := by
+  simp only [keyNF, Value.SetV.injEq, true_and, setRep_eq_iff, keyNFs_eq_map,
+    List.mem_map]
+  constructor
+  · intro h
+    refine ⟨fun x hx => ?_, fun y hy => ?_⟩
+    · obtain ⟨y, hy, e⟩ := (h (keyNF x)).mp ⟨x, hx, rfl⟩
+      exact ⟨y, hy, e⟩
+    · obtain ⟨x, hx, e⟩ := (h (keyNF y)).mpr ⟨y, hy, rfl⟩
+      exact ⟨x, hx, e⟩
+  · rintro ⟨h1, h2⟩ v
+    constructor
+    · rintro ⟨x, hx, rfl⟩
+      exact h1 x hx
+    · rintro ⟨y, hy, rfl⟩
+      exact h2 y hy
+
+/-- The key of an entry of a map. -/
+def mapEntryKey : MapEntry → Value
+  | .MapEntry k _ => k
+
+open Classical in
+/-- `ys` has the entries of `xs`, those of keys equal up to type arguments (`keyNF`) in the order
+they come in `xs`: lookups, which find the first entry of an equal key, find the same entry in
+both. -/
+def KeyStable (ys xs : List MapEntry) : Prop :=
+  ∀ v, ys.filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
+    xs.filter (fun e => decide (keyNF (mapEntryKey e) = v))
+
+theorem keyStable_refl (xs : List MapEntry) : KeyStable xs xs := fun _ => rfl
+
+theorem keyStable_perm {ys xs : List MapEntry} (h : KeyStable ys xs) : ys.Perm xs := by
+  classical
+  rw [List.perm_iff_count]
+  intro e
+  have := congrArg (List.count e) (h (keyNF (mapEntryKey e)))
+  rwa [List.count_filter (by simp), List.count_filter (by simp)] at this
+
+section DropDefault
+open Classical
+
+/-- The entries of `l` whose key is of the class `v` (of the normal form `v`). -/
+noncomputable def keyCls (v : Value) (l : List MapEntry) : List MapEntry :=
+  l.filter fun e => decide (keyNF (mapEntryKey e) = v)
+
+/-- The value of an entry of a map. -/
+def mapEntryVal : MapEntry → Value
+  | .MapEntry _ b => b
+
+/-- The entries of a class of keys, without a lone entry of the value `d`: a lookup of the class
+finds `d` either way, and removing its key empties the class either way. -/
+noncomputable def dropC (d : Value) : List MapEntry → List MapEntry
+  | [e] => if mapEntryVal e = d then [] else [e]
+  | l => l
+
+/-- `ys` has the entries of each class of keys of `xs` in their order, but for lone entries of the
+value `d` (the default of the map), which a lookup can't tell from no entry. -/
+def KeyStableD (d : Value) (ys xs : List MapEntry) : Prop :=
+  ∀ v, dropC d (keyCls v ys) = dropC d (keyCls v xs)
+
+/-- The entries of `es` but those alone in their class of keys of the value `d`. -/
+noncomputable def dropX (d : Value) (es : List MapEntry) : List MapEntry :=
+  es.filter fun e => !decide ((keyCls (keyNF (mapEntryKey e)) es).length = 1 ∧ mapEntryVal e = d)
+
+theorem keyStableD_of {ys xs : List MapEntry} (h : KeyStable ys xs) (d : Value) :
+    KeyStableD d ys xs := fun v => by
+  simp only [keyCls]
+  rw [h v]
+
+theorem keyStableD_refl (d : Value) (xs : List MapEntry) : KeyStableD d xs xs := fun _ => rfl
+
+theorem mem_keyCls {v : Value} {l : List MapEntry} {e : MapEntry} :
+    e ∈ keyCls v l ↔ e ∈ l ∧ keyNF (mapEntryKey e) = v := by
+  simp [keyCls]
+
+theorem dropC_idem (d : Value) : ∀ l : List MapEntry, dropC d (dropC d l) = dropC d l
+  | [] => rfl
+  | [e] => by by_cases h : mapEntryVal e = d <;> simp [dropC, h]
+  | _ :: _ :: _ => rfl
+
+/-- Classes of the same entries but for lone entries of `d` have the same entries after their
+first. -/
+theorem dropC_tail {d : Value} : ∀ {C1 C2 : List MapEntry}, dropC d C1 = dropC d C2 →
+    C1.tail = C2.tail
+  | [], [], _ => rfl
+  | [], [_], _ => rfl
+  | [_], [], _ => rfl
+  | [_], [_], _ => rfl
+  | [], _ :: _ :: _, h => by
+    simp only [dropC] at h; cases h
+  | _ :: _ :: _, [], h => by
+    simp only [dropC] at h; cases h
+  | [e], _ :: _ :: _, h => by
+    simp only [dropC] at h
+    split at h <;> simp at h
+  | _ :: _ :: _, [e], h => by
+    simp only [dropC] at h
+    split at h <;> simp at h
+  | _ :: _ :: _, _ :: _ :: _, h => by
+    simp only [dropC] at h
+    rw [h]
+
+theorem keyCls_dropX (d v : Value) (es : List MapEntry) :
+    keyCls v (dropX d es) = dropC d (keyCls v es) := by
+  have h1 : keyCls v (dropX d es) = (keyCls v es).filter
+      (fun e => !decide ((keyCls v es).length = 1 ∧ mapEntryVal e = d)) := by
+    simp only [keyCls, dropX, List.filter_filter]
+    apply List.filter_congr
+    intro e _
+    by_cases he : keyNF (mapEntryKey e) = v
+    · subst he; simp
+    · simp [he]
+  rw [h1]
+  generalize keyCls v es = C
+  match C with
+  | [] => simp [dropC]
+  | [e] => by_cases h : mapEntryVal e = d <;> simp [dropC, h]
+  | a :: b :: l => simp [dropC]
+
+theorem dropX_subset (d : Value) (es : List MapEntry) : dropX d es ⊆ es :=
+  fun _ h => (List.mem_filter.mp h).1
+
+end DropDefault
+
+theorem entryKeys_eq_map : ∀ xs : List MapEntry,
+    entryKeys xs = xs.map fun | .MapEntry k _ => k
+  | [] => by simp [map_keys]
+  | .MapEntry k _ :: xs => by simp [map_keys, entryKeys_eq_map xs]
+
 /-- The kind at the position `i` of `ks`, from 1, as `nth` finds a value. -/
 def nthK : List LK → Int → Option LK
   | [], _ => none
@@ -718,14 +940,26 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
-  | set {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
+  /-- a set of elements of the kind `e`, of a stored type of their type and of distinct elements
+  where they are primitive (`EK.StoredOk`, `EK.Distinct`) -/
+  | set {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x)
+      (hA : e.StoredOk A) (hn : e.Distinct xs) :
       Has T Cd (.set e) (.SetV A xs)
+  /-- a map of keys of the kind `k` and values of the kind `w`, of stored types of their types
+  and of distinct keys where they are primitive -/
   | map {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
       (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a)
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w.lk b)
-      (hd : Has T Cd w.lk d) : Has T Cd (.map k w) (.MapV A B xs d)
-  | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
+      (hd : Has T Cd w.lk d) (hA : k.StoredOk A) (hB : w.StoredOk B)
+      (hn : k.Distinct (entryKeys xs)) : Has T Cd (.map k w) (.MapV A B xs d)
+  | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x)
+      (hA : e.StoredOk A) (hn : e.Distinct xs) :
       Has T Cd (.mset e) (.SetV A xs)
+  | mmap {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
+      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a)
+      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w.lk b)
+      (hd : Has T Cd w.lk d) (hA : k.StoredOk A) (hB : w.StoredOk B)
+      (hn : k.Distinct (entryKeys xs)) : Has T Cd (.mmap k w) (.MapV A B xs d)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
@@ -735,13 +969,15 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd .real (.RealV n d)
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
-  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x) :
+      Has T Cd (.fp e s) (.FPV e s x)
   | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
+  | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : Has T Cd .str (.StringV xs)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
-  | .fp _ _ | .rm => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .mmap _ _ | .char | .unit | .sbv _
+  | .fn _ _ | .fp _ _ | .rm => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -758,9 +994,12 @@ def Sub : LK → LK → Bool
   | .set e, .mset e' => decide (e = e')
   | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | .map k w, .mmap k' w' => decide (k = k') && decide (w = w')
+  | .mmap k w, .mmap k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .real, .real | .real, .prim | .real, .any => true
+  | .str, .str | .str, .prim | .str, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
@@ -779,7 +1018,9 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (cases h; exact .prim rfl)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
-    | (subst hs; cases h with | set h => exact .mset h)
+    | (subst hs; cases h with | set h hA hn => exact .mset h hA hn)
+    | (obtain ⟨rfl, rfl⟩ := hs; cases h with
+        | map hk hw hd hA hB hn => exact .mmap hk hw hd hA hB hn)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
@@ -1089,8 +1330,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .data _ _, hk => by simp at hk
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
-  | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
+  | _, .bool _, hk | _, .set .., hk | _, .map .., hk | _, .mset .., hk | _, .mmap .., hk | _, .bv _, hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _ _, hk | _, .rm _, hk =>
     by simp at hk
 
 /-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
@@ -1163,6 +1404,10 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .map _ _, _, _ => False
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
+  | .mmap k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
+    VE K C w d d' ∧ ∃ ys, ys ⊆ xs ∧ KeyStableD d ys xs ∧ VEntries K C k w ys xs' ∧
+      (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT w.lk) ys xs' ∧ DF CT w.lk d d')
+  | .mmap _ _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
   | .real, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
@@ -1172,6 +1417,7 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .str, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
     (CT : DCodes := DCodes.all) : Prop :=
@@ -1431,9 +1677,13 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
       first | exact h.1 | exact h
   | .set _, v, v', h | .mset _, v, v', h => by
     cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+  | .mmap _ _, v, v', h => by
+    cases v <;> cases v' <;> try exact (h : False).elim
+    obtain ⟨hd, ys, hsub, hs, he, -⟩ := h
+    exact ⟨hd, ys, hsub, hs, he, .inl rfl⟩
   | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
-  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h => h
+  | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h | .str, _, _, h => h
 /-- `vk_all` of each value. -/
 theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
@@ -1454,6 +1704,10 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs
        cases v <;> cases v' <;> simp only [VK, MS] at h ⊢ <;> first | exact h | exact pw_pm h)
+    | (obtain ⟨rfl, rfl⟩ := hs
+       cases v <;> cases v' <;> try exact (h : False).elim
+       obtain ⟨⟨he, hd⟩, hdf⟩ := vk_map_iff.mp h
+       exact ⟨hd, _, List.Subset.refl _, keyStableD_refl _ _, he, hdf⟩)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;>
         exact .tuple (vks_vrs (List.all_eq_true.mpr hs) h))
@@ -2094,6 +2348,20 @@ def flat : Expr → Option (List Expr)
   | .SetAdd t a => (flat t).map (a :: ·)
   | _ => none
 
+/-- The stored type of the finite set that a set built of elements (`flat`) starts from. -/
+def flatTy : Expr → Option Ty
+  | .FiniteSet _ T => some T
+  | .SetAdd t _ => flatTy t
+  | _ => none
+
+theorem flatTy_of_flat : ∀ {t : Expr} {es : List Expr}, flat t = some es → ∃ T, flatTy t = some T
+  | .FiniteSet _ T, _, _ => ⟨T, rfl⟩
+  | .SetAdd t _, _, h => by
+    simp only [flat, Option.map_eq_some_iff] at h
+    obtain ⟨_, h, -⟩ := h
+    simp only [flatTy]
+    exact flatTy_of_flat h
+
 /-- For each expression of `es`, the first of `es'` that `chk` relates it to. -/
 def foldPick (chk : Expr → Expr → Bool) (es es' : List Expr) : Option (List Expr) :=
   es.mapM fun x => es'.find? (chk x)
@@ -2169,6 +2437,23 @@ def mapKindOf (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK ×
   | _ + 1, .FiniteMap [] _ K V => match primEK K, primEK V with
     | some kk, some w => some (kk, w)
     | _, _ => none
+  | _ + 1, _ => none
+
+/-- The kinds of the keys and of the values of the map `e` that is lowered member by member
+(`.mmap`): a variable of such a map, an application of a function value whose result is such a
+map, or such a map with the value of a key updated. -/
+def mmapKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK × EK)
+  | 0, _ => none
+  | _ + 1, .Variable x => match Γ x with
+    | some (_, .mmap kk w) => some (kk, w)
+    | _ => none
+  | _ + 1, .Application (.Variable f) _ => match Γ f with
+    | some (_, .code g) | some (_, .fn g _) => match S.apps g with
+      | some (_, .mmap kk w) => some (kk, w)
+      | _ => none
+    | _ => none
+  | n + 1, .MapUpdated m _ _ => mmapKindOf S Γ n m
+  | n + 1, .MapMerge _ a _ => mmapKindOf S Γ n a
   | _ + 1, _ => none
 
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
@@ -2259,7 +2544,8 @@ of sets that are related member by member. -/
 def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → Expr → Bool) (k : LK)
     (e e' : Expr) : Bool :=
   match elemKindOf S Γ 100 e, flat e, flat e' with
-  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es'
+  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es' &&
+    (flatTy e).all el.storedOkB
   | _, _, _ => false
 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of
@@ -2337,6 +2623,7 @@ def lkEqB : LK → LK → Bool
   | .sbv w, .sbv w' => w == w'
   | .fp e s, .fp e' s' => e == e' && s == s'
   | .rm, .rm => true
+  | .str, .str => true
   | .wrap c, .wrap c' => c == c'
   | .code g, .code g' => g == g'
   | .fn g n, .fn g' n' => g == g' && n == n'
@@ -2368,6 +2655,7 @@ theorem lkEqB_eq : ∀ {a b : LK}, lkEqB a b = true → a = b
   | .fp e s, .fp e' s', h => by
     simp only [lkEqB, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
   | .rm, .rm, _ => rfl
+  | .str, .str, _ => rfl
   | .wrap c, .wrap c', h => by
     simp only [lkEqB, beq_iff_eq] at h; rw [h]
   | .code g, .code g', h => by
@@ -2460,6 +2748,14 @@ theorem lkEqB_eq : ∀ {a b : LK}, lkEqB a b = true → a = b
   | .map _ _, .real, h | .map _ _, .char, h | .map _ _, .unit, h | .map _ _, .sbv _, h | .map _ _, .fp _ _, h
   | .map _ _, .rm, h | .map _ _, .wrap _, h | .map _ _, .code _, h | .map _ _, .fn _ _, h | .map _ _, .data _, h
   | .map _ _, .tuple _, h | .map _ _, .set _, h | .map _ _, .mset _, h => by simp [lkEqB] at h
+  | .str, .int, h | .str, .prim, h | .str, .any, h | .str, .bool, h | .str, .bv _ _, h
+  | .str, .real, h | .str, .char, h | .str, .unit, h | .str, .sbv _, h | .str, .fp _ _, h
+  | .str, .rm, h | .str, .wrap _, h | .str, .code _, h | .str, .fn _ _, h | .str, .data _, h
+  | .str, .tuple _, h | .str, .set _, h | .str, .mset _, h | .str, .map _ _, h | .int, .str, h
+  | .prim, .str, h | .any, .str, h | .bool, .str, h | .bv _ _, .str, h | .real, .str, h
+  | .char, .str, h | .unit, .str, h | .sbv _, .str, h | .fp _ _, .str, h | .rm, .str, h
+  | .wrap _, .str, h | .code _, .str, h | .fn _ _, .str, h | .data _, .str, h | .tuple _, .str, h
+  | .set _, .str, h | .mset _, .str, h | .map _ _, .str, h => by simp [lkEqB] at h
 
 theorem lksEqB_eq : ∀ {ks ks' : List LK}, lkEqB.lksEqB ks ks' = true → ks = ks'
   | [], [], _ => rfl

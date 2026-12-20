@@ -283,17 +283,15 @@ theorem rr_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
         · rename_i same heq
           refine absorbV (HVs a b a' b' hsa hsb haa hbb same heq) ?_
           intro c hc; subst hc
-          by_cases hs : same = true
-          · subst hs
-            rw [dif_pos rfl] at hr
+          split at hr
+          · rename_i others ho
             refine absorbV (rr_same_entries hsxs hsys hsd hse hx hy hd he
-              (fun z j hz => hsk z j (.tail _ hz)) tk r hr) ?_
+              (fun z j hz => hsk z j (.tail _ hz)) tk others ho) ?_
             intro c hc; subst hc
             exact closeV 0 r (fun m _ h4 h3 h2 h1 => by
-              dsimp only; rw [hO.same_entries]; simp only [h1, h2, h3, dite_true]; exact h4) rfl
-          · rw [dif_neg hs] at hr
-            exact closeV 0 r (fun m _ h3 h2 h1 => by
-              dsimp only; rw [hO.same_entries]; simp only [h1, h2, h3, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
+              dsimp only; rw [hO.same_entries]; simp only [h1, h2, h3, h4]; exact hr) rfl
+          · cases hr
+          · cases hr
         · cases hr
         · cases hr
       · cases hr
@@ -667,30 +665,36 @@ theorem rr_values_eq_i {I : Type} {O : Oracle} {P : Program} {R : I → Value �
 and tuples, sets, bags, maps and data values only to values of the same shape whose parts are
 related at the indices that the index gives them (`tup`, `el`, `key`, `val`, `adt`). On
 closures and propositions it may relate anything, since the oracle's equality is stuck on them.
-The oracle compares two values related at one index, so their parts too. -/
-structure Structural {I : Type} (R : I → Value → Value → Prop) (tup : I → List I) (el key val : I → I)
-    (adt : I → Id → List I) : Prop where
-  leaf : ∀ {i : I} {a w : Value}, R i a w → leafV a = true → w = a
-  tuple : ∀ {i : I} {xs : List Value} {w : Value}, R i (.TupleV xs) w →
+The oracle compares two values related at one index, so their parts too. At the indices `fo`, the
+relation may be anything that the oracle's equality respects (`hFo` of `rr_value_eq_s`), such as
+sets and maps that list their elements in another order; at the indices `mc`, maps may be related
+otherwise, as long as the equality of values related at smaller sizes gives the equality of those
+(`hMc`). -/
+structure Structural {I : Type} (R : I → Value → Value → Prop) (fo mc : I → Prop) (tup : I → List I)
+    (el key val : I → I) (adt : I → Id → List I) : Prop where
+  leaf : ∀ {i : I} {a w : Value}, ¬ fo i → R i a w → leafV a = true → w = a
+  tuple : ∀ {i : I} {xs : List Value} {w : Value}, ¬ fo i → R i (.TupleV xs) w →
     ∃ ys, w = .TupleV ys ∧ RLi R (tup i) xs ys
-  set : ∀ {i : I} {t : Ty} {xs : List Value} {w : Value}, R i (.SetV t xs) w →
+  set : ∀ {i : I} {t : Ty} {xs : List Value} {w : Value}, ¬ fo i → R i (.SetV t xs) w →
     ∃ ys, w = .SetV t ys ∧ RL (R (el i)) xs ys
-  bag : ∀ {i : I} {t : Ty} {xs : List BagEntry} {w : Value}, R i (.BagV t xs) w →
+  bag : ∀ {i : I} {t : Ty} {xs : List BagEntry} {w : Value}, ¬ fo i → R i (.BagV t xs) w →
     ∃ ys, w = .BagV t ys ∧ RB (R (el i)) xs ys
-  map : ∀ {i : I} {k t : Ty} {xs : List MapEntry} {d w : Value}, R i (.MapV k t xs d) w →
+  map : ∀ {i : I} {k t : Ty} {xs : List MapEntry} {d w : Value}, ¬ fo i → ¬ mc i → R i (.MapV k t xs d) w →
     ∃ ys d', w = .MapV k t ys d' ∧ RM (R (key i)) (R (val i)) xs ys ∧ R (val i) d d'
-  adt : ∀ {i : I} {c : Id} {tps : List Ty} {xs : List Value} {w : Value}, R i (.ADTV c tps xs) w →
+  adt : ∀ {i : I} {c : Id} {tps : List Ty} {xs : List Value} {w : Value}, ¬ fo i → R i (.ADTV c tps xs) w →
     ∃ ys, w = .ADTV c tps ys ∧ RLi R (adt i c) xs ys
 
 section
 variable {I : Type} {O : Oracle} {P : Program} {R : I → Value → Value → Prop} {tup : I → List I}
   {el key val : I → I} {adt : I → Id → List I} (hO : O.Sound) {n : Int}
-  (hS : Structural R tup el key val adt)
+  {fo mc : I → Prop} (hS : Structural R fo mc tup el key val adt)
+  (hFo : ∀ i, fo i → ∀ s, HVr O P (R i) n s)
+  (hMc : ∀ i s, ¬ fo i → mc i → (∀ j, HVr O P (R j) n s) → HVr O P (R i) n (s + 1))
   (hEq : ∀ i f c tps xs d tps2 ys a' b', sort_equality P c = some f →
     R i (.ADTV c tps xs) a' → R i (.ADTV d tps2 ys) b' → ∀ v,
     call O P false n f tps [] [.ADTV c tps xs, .ADTV d tps2 ys] = .Ok (.BoolV v) →
     ∃ N, ∀ m, N ≤ m → call O P false m f tps [] [a', b'] = .Ok (.BoolV v))
-include hO hS hEq
+include hO hS hFo hMc hEq
 
 set_option maxHeartbeats 4000000 in
 theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
@@ -699,14 +703,18 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
   | zero => intro i a _ _ _ ha; omega
   | succ s ih =>
     intro i a b a' b' hsa hsb ha hb r hr
+    by_cases hfi : fo i
+    · exact hFo i hfi _ a b a' b' hsa hsb ha hb r hr
+    by_cases hmi : mc i
+    · exact hMc i s hfi hmi ih a b a' b' hsa hsb ha hb r hr
     rw [hO.value_eq] at hr
     cases a
     all_goals dsimp only at hr
     case TupleV xs =>
-      obtain ⟨xs', rfl, hxs⟩ := hS.tuple ha
+      obtain ⟨xs', rfl, hxs⟩ := hS.tuple hfi ha
       split at hr
       · rename_i ys
-        obtain ⟨ys', rfl, hys⟩ := hS.tuple hb
+        obtain ⟨ys', rfl, hys⟩ := hS.tuple hfi hb
         simp only [Value.TupleV.sizeOf_spec] at hsa hsb
         refine absorbV (rr_values_eq_i hO ih
           (fun z hz => by have := List.sizeOf_lt_of_mem hz; omega)
@@ -715,10 +723,10 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.value_eq]; exact h1) rfl
       · cases hr
     case SetV t xs =>
-      obtain ⟨xs', rfl, hxs⟩ := hS.set ha
+      obtain ⟨xs', rfl, hxs⟩ := hS.set hfi ha
       split at hr
       · rename_i u ys
-        obtain ⟨ys', rfl, hys⟩ := hS.set hb
+        obtain ⟨ys', rfl, hys⟩ := hS.set hfi hb
         simp only [Value.SetV.sizeOf_spec] at hsa hsb
         have sx : ∀ z ∈ xs, sizeOf z < s := fun z hz => by
           have := List.sizeOf_lt_of_mem hz; omega
@@ -742,10 +750,10 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
         · cases hr
       · cases hr
     case BagV t xs =>
-      obtain ⟨xs', rfl, hxs⟩ := hS.bag ha
+      obtain ⟨xs', rfl, hxs⟩ := hS.bag hfi ha
       split at hr
       · rename_i u ys
-        obtain ⟨ys', rfl, hys⟩ := hS.bag hb
+        obtain ⟨ys', rfl, hys⟩ := hS.bag hfi hb
         simp only [Value.BagV.sizeOf_spec] at hsa hsb
         have sx : ∀ z k, BagEntry.BagEntry z k ∈ xs → sizeOf z < s := fun z k hz => by
           have := List.sizeOf_lt_of_mem hz; simp only [BagEntry.BagEntry.sizeOf_spec] at this
@@ -771,10 +779,10 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
         · cases hr
       · cases hr
     case MapV kt vt xs d =>
-      obtain ⟨xs', d', rfl, hxs, hd⟩ := hS.map ha
+      obtain ⟨xs', d', rfl, hxs, hd⟩ := hS.map hfi hmi ha
       split at hr
       · rename_i kt2 vt2 ys e
-        obtain ⟨ys', e', rfl, hys, he⟩ := hS.map hb
+        obtain ⟨ys', e', rfl, hys, he⟩ := hS.map hfi hmi hb
         simp only [Value.MapV.sizeOf_spec] at hsa hsb
         have sx : ∀ z w, MapEntry.MapEntry z w ∈ xs → sizeOf z < s ∧ sizeOf w < s :=
           fun z w hz => by
@@ -817,11 +825,11 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
       · cases hr
     case ADTV c tps xs =>
       have ha0 := ha
-      obtain ⟨xs', rfl, hxs⟩ := hS.adt ha
+      obtain ⟨xs', rfl, hxs⟩ := hS.adt hfi ha
       split at hr
       · rename_i d tps2 ys
         have hb0 := hb
-        obtain ⟨ys', rfl, hys⟩ := hS.adt hb
+        obtain ⟨ys', rfl, hys⟩ := hS.adt hfi hb
         simp only [Value.ADTV.sizeOf_spec] at hsa hsb
         split at hr
         · rename_i f hf
@@ -853,11 +861,11 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
     case ClosureV => cases hr
     case PropV => cases hr
     all_goals
-      have ha := hS.leaf ha rfl
+      have ha := hS.leaf hfi ha rfl
       subst ha
       split at hr
       · rename_i heqb
-        have hb := hS.leaf hb rfl
+        have hb := hS.leaf hfi hb rfl
         subst hb
         exact ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.value_eq]; exact hr⟩
       · cases hr

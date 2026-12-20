@@ -233,9 +233,9 @@ def ekStr : Inox.Lowered.EK → String
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
-  | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset"
+  | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset" | .mmap _ _ => "mmap"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
-  | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm"
+  | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>

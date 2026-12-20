@@ -2092,8 +2092,10 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
   | .SetType A, hD, _, he, _, hx => by
     obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
-    | @set _ A' xs hall =>
-      refine ⟨.mset fun y hy => (ekOf_ve hD he' (hall y hy)).1,
+    | @set _ A' xs hall hA' hn =>
+      refine ⟨.mset (fun y hy => (ekOf_ve hD he' (hall y hy)).1)
+        (EK.storedOk_erase (ekOf_storedOk he') hA')
+        (EK.distinct_of_ofTy (fun y hy => (ekOf_ve hD he' (hall y hy)).1) hn),
         fun y hy => ⟨lowE cd K e' y, List.mem_map.mpr ⟨y, hy, rfl⟩, (ekOf_ve hD he' (hall y hy)).2⟩,
         fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy'; ⟨y, hy, heq ▸ (ekOf_ve hD he' (hall y hy)).2⟩⟩
   | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
@@ -2128,8 +2130,10 @@ theorem ekOf_veT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
   | .SetType A, hD, _, he, _, hx => by
     obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
-    | @set _ A' xs hall =>
-      refine ⟨.mset fun y hy => (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).1,
+    | @set _ A' xs hall hA' hn =>
+      refine ⟨.mset (fun y hy => (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).1)
+        (EK.storedOk_erase (ekOf_storedOk he') hA')
+        (EK.distinct_of_ofTy (fun y hy => (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).1) hn),
         fun y hy => ⟨lowET cd K τs M e' A y, List.mem_map.mpr ⟨y, hy, rfl⟩,
           (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).2⟩,
         fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy';
@@ -2248,8 +2252,10 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
   | SetType A =>
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
-    | @set _ A' xs h =>
-      refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
+    | @set _ A' xs h hA' hn =>
+      refine ⟨.set (fun x hx => (ekOf_ve hD he (h x hx)).1)
+        (EK.storedOk_erase (ekOf_storedOk he) hA')
+        (EK.distinct_of_ofTy (fun x hx => (ekOf_ve hD he (h x hx)).1) hn), ?_⟩
       have hq : lowerQ cs ss cdT K τ τs ds M (.SetType A) (.SetV A' xs) =
           .SetV (lowTy τs M A) (xs.map (lowET (cdT (.SetType A)) K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
@@ -2261,10 +2267,12 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
     · next kk ww hk hw =>
       cases hs
       cases hv with
-      | @map _ _ A' B' es d h1 h2 hd =>
+      | @map _ _ A' B' es d h1 h2 hd hA' hB' hn =>
         refine ⟨.map (fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1)
           (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
-          (ekOf_ve hD hw hd).1, ?_⟩
+          (ekOf_ve hD hw hd).1 (EK.storedOk_erase (ekOf_storedOk hk) hA')
+          (EK.storedOk_erase (ekOf_storedOk hw) hB')
+          (EK.distinct_of_ofTy (keys_has fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1) hn), ?_⟩
         have hq : lowerQ cs ss cdT K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
             .MapV (lowTy τs M A) (lowTy τs M B)
               (es.map (lowEntryT (cdT (.MapType A B)) K τs M kk ww A B))

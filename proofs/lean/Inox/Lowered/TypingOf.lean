@@ -488,8 +488,8 @@ theorem vk_tuple {K : Id → Option Id} {C : Codes} {k : LK} {vs : List Value} {
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | set _ | map _ _ | mset _ => cases v' <;> simp [VK] at h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | set _ | map _ _ | mset _ | mmap _ _ => cases v' <;> simp [VK] at h
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -510,8 +510,8 @@ theorem vk_adt {K : Id → Option Id} {C : Codes} {k : LK} {c : Id} {tps : List 
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | set _ | map _ _ | mset _ => cases v' <;> simp [VK] at h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | set _ | map _ _ | mset _ | mmap _ _ => cases v' <;> simp [VK] at h
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -541,7 +541,7 @@ theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List V
   | mset e =>
     cases v' <;> simp only [VK, MS] at h
     exact ⟨e, _, _, .inr rfl, rfl, pm_mono (fun _ _ => vk_of_ve) h⟩
-  | tuple _ | map _ _ => cases v' <;> simp [VK] at h
+  | tuple _ | map _ _ | mmap _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
   | unit => obtain ⟨h, -⟩ := h; cases h
@@ -549,7 +549,7 @@ theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List V
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -563,13 +563,18 @@ theorem pwE_mono {Rk Rw Rk' Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a 
 position by position. -/
 theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : List MapEntry}
     {d v' : Value} (h : VK K C k (.MapV kt vt xs d) v') :
-    ∃ a b kt' vt' xs' d', k = .map a b ∧ v' = .MapV kt' vt' xs' d' ∧
-      PwE (VK K C a.lk) (VK K C b.lk) xs xs' ∧ VK K C b.lk d d' := by
+    ∃ a b kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧ v' = .MapV kt' vt' xs' d' ∧
+      (∃ ys, ys ⊆ xs ∧ PwE (VK K C a.lk) (VK K C b.lk) ys xs') ∧ VK K C b.lk d d' := by
   cases k with
   | map a b =>
     cases v' <;> simp only [VK] at h
-    refine ⟨a, b, _, _, _, _, rfl, rfl, ?_, vk_of_ve h.2⟩
+    refine ⟨a, b, _, _, _, _, .inl rfl, rfl, ⟨xs, List.Subset.refl _, ?_⟩, vk_of_ve h.2⟩
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) h.1
+  | mmap a b =>
+    cases v' <;> simp only [VK] at h
+    obtain ⟨hd, ys, hp, -, he, -⟩ := h
+    refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, hp, ?_⟩, vk_of_ve hd⟩
+    exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) he
   | tuple _ | set _ | mset _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
@@ -578,7 +583,7 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | int | prim | any | data _ | code _ | bool | bv _ _ | real =>
+  | int | prim | any | data _ | code _ | bool | bv _ _ | real | str =>
     simp only [VK] at h
     cases h with
     | prim hp => simp [IsPrim] at hp
@@ -660,12 +665,14 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
   | .SetType u, v, v' => ∃ e b xs b' xs', (k = .set e ∨ k = .mset e) ∧ v = .SetV b xs ∧
     v' = .SetV b' xs' ∧ erase b = erase (O.resolve (env_types env) u) ∧
     (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (LTyped O P K C env e.lk u) xs xs'
-  | .MapType u w, v, v' => ∃ a b kt vt xs d kt' vt' xs' d', k = .map a b ∧
+  | .MapType u w, v, v' => ∃ a b kt vt xs d kt' vt' xs' d', (k = .map a b ∨ k = .mmap a b) ∧
     v = .MapV kt vt xs d ∧ v' = .MapV kt' vt' xs' d' ∧
     erase kt = erase (O.resolve (env_types env) u) ∧
     erase vt = erase (O.resolve (env_types env) w) ∧
     (∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true) ∧
-    PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) xs xs' ∧
+    (∀ x y, MapEntry.MapEntry x y ∈ xs →
+      O.has_type P env x u = true ∧ O.has_type P env y w = true) ∧
+    (∃ ys, ys ⊆ xs ∧ PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) ys xs') ∧
     LTyped O P K C env b.lk w d d'
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
     erase b = erase (O.resolve (env_types env) u) ∧
@@ -728,9 +735,9 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
     exact ⟨e, b, xs, b', xs', hke, rfl, rfl, he, hd, pm_typed hxs hm⟩
   | .MapType u w, v, v', ⟨h, hk⟩ => by
     obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
-    obtain ⟨a, b, kt', vt', xs', d', rfl, rfl, hes, hdk⟩ := vk_map hk
-    exact ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', rfl, rfl, rfl, hu, hw, hdist,
-      pwE_typed hxs hes, hd, hdk⟩
+    obtain ⟨a, b, kt', vt', xs', d', hka, rfl, ⟨ys, hp, hes⟩, hdk⟩ := vk_map hk
+    exact ⟨a, b, kt, vt, xs, d, kt', vt', xs', d', hka, rfl, rfl, hu, hw, hdist, hxs,
+      ⟨ys, hp, pwE_typed (fun x y hm => hxs x y (hp hm)) hes⟩, hd, hdk⟩
   | .BagType u, v, v', ⟨h, hk⟩ => ⟨hk, (has_type_bag hO hTW).mp h⟩
   | .ADTType s args, v, v', ⟨h, hk⟩ => by
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
@@ -837,8 +844,8 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
     obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
     exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
   | .MapType u w, v, v', hk, h => by
-    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, rfl, rfl, rfl, hu, hw, hdist, hes, hd⟩ := h
-    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, entries_of_pwE hes, hdist⟩, hk⟩
+    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, _, rfl, rfl, hu, hw, hdist, hxs, -, hd⟩ := h
+    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, hxs, hdist⟩, hk⟩
   | .BagType u, _, _, _, ⟨hk, h⟩ => ⟨(has_type_bag hO hTW).mpr h, hk⟩
   | .ADTType s args, _, _, hk, h => by
     revert h

@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
+import Inox.Lowered.SetDistinct
 
 namespace Inox.Lowered
 
@@ -874,20 +874,33 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (kk, w) =>
         Sub w.lk k && lowersCheck S n Γ m m' (.map kk w) && lowersCheck S n Γ x x' kk.lk &&
           kk.ok S.eqSorts
-      | none => false
+      | none => match mmapKindOf S Γ 100 m with
+        | some (kk, w) =>
+          Sub w.lk k && lowersCheck S n Γ m m' (.mmap kk w) && lowersCheck S n Γ x x' kk.lk &&
+            kk.ok S.eqSorts
+        | none => false
     | .MapUpdated m x y, .MapUpdated m' x' y' =>
       match mapKindOf Γ 100 m with
       | some (kk, w) =>
         Sub (.map kk w) k && lowersCheck S n Γ m m' (.map kk w) && lowersCheck S n Γ x x' kk.lk &&
           lowersCheck S n Γ y y' w.lk && kk.ok S.eqSorts
-      | none => false
+      | none => match mmapKindOf S Γ 100 m with
+        | some (kk, w) =>
+          Sub (.mmap kk w) k && lowersCheck S n Γ m m' (.mmap kk w) &&
+            lowersCheck S n Γ x x' kk.lk && lowersCheck S n Γ y y' w.lk && kk.ok S.eqSorts
+        | none => false
     | .MapMerge t a b, .FunctionInvocation g _ [t', a', b'] =>
       match mapKindOf Γ 100 a with
       | some (kk, w) =>
         S.merges g kk && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
           kk.key && w.key
-      | none => false
+      | none => match mmapKindOf S Γ 100 a with
+        | some (kk, w) =>
+          S.merges g kk && Sub (.mmap kk w) k && lowersCheck S n Γ t t' (.set kk) &&
+            lowersCheck S n Γ a a' (.mmap kk w) && lowersCheck S n Γ b b' (.mmap kk w) &&
+            kk.key && w.key
+        | none => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match primEK K, primEK V with
       | some kk, some w => S.consts g && Sub (.map kk w) k && lowersCheck S n Γ d d' w.lk
@@ -1434,14 +1447,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
   lowered to, in any order, with or without repetitions: member by member. -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {e : EK} (hok : e.ok S.eqSorts = true) (hf : flat t = some es)
+      {e : EK} {T : Ty} (hok : e.ok S.eqSorts = true) (hf : flat t = some es)
+      (hT : flatTy t = some T) (hTo : e.StoredOk T)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e.lk)))
       (hf' : flat t' = some es')
       (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es') :
       Lowers S Γ t t' (.mset e)
   /-- The empty set with one more element is lowered to the set of that element. -/
   | addEmpty {Γ : Id → Option (Expr × LK)} {a a' : Expr} {T T' : Ty} {e : EK}
-      (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' e.lk) :
+      (hok : e.ok S.eqSorts = true) (hT : e.StoredOk T) (ha : Lowers S Γ a a' e.lk) :
       Lowers S Γ (.SetAdd (.FiniteSet [] T) a) (.FiniteSet [a'] T') (.set e)
   /-- A set with one more element, of elements of a kind of `EK`. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {e : EK}
@@ -1478,9 +1492,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
       (hb : Lowers S Γ b b' (.mset e)) :
       Lowers S Γ (.SetDifference a b) (.SetDifference a' b') (.mset e)
-  /-- The set of elements of a kind of `EK`, of any type of elements. -/
+  /-- The set of elements of a kind of `EK`, of a type of elements of their type where they are
+  primitive. -/
   | finiteSet {Γ : Id → Option (Expr × LK)} {es es' : List Expr} {T T' : Ty} {e : EK}
-      (hok : e.ok S.eqSorts = true)
+      (hok : e.ok S.eqSorts = true) (hT : e.StoredOk T)
       (h : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple (es.map fun _ => e.lk))) :
       Lowers S Γ (.FiniteSet es T) (.FiniteSet es' T') (.set e)
   /-- The value of a key in a map, of keys and values of kinds of `EK`. -/
@@ -1492,6 +1507,17 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.map kk w))
       (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
       Lowers S Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.map kk w)
+  /-- The value of a key in a map lowered member by member (`.mmap`): a
+  lookup finds the first entry of an equal key, and the entries of equal keys keep their order. -/
+  | mapApplyM {Γ : Id → Option (Expr × LK)} {m m' x x' : Expr} {kk w : EK}
+      (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.mmap kk w))
+      (hx : Lowers S Γ x x' kk.lk) :
+      Lowers S Γ (.MapApply m x) (.MapApply m' x') w.lk
+  /-- A map lowered member by member with the value of a key updated. -/
+  | mapUpdatedM {Γ : Id → Option (Expr × LK)} {m m' x x' y y' : Expr} {kk w : EK}
+      (hok : kk.ok S.eqSorts = true) (hm : Lowers S Γ m m' (.mmap kk w))
+      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
+      Lowers S Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.mmap kk w)
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
   arguments (`MergeOk`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
@@ -1499,10 +1525,18 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)
+  /-- A merge of maps lowered member by member, lowered to a call of a function that evaluates to
+  the merge of its arguments (`MergeOk`): the entries of each class of keys keep their order. -/
+  | mapMergeM {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
+      {tps : List Ty} (hg : S.merges g kk = true) (hkk : kk.key = true) (hw : w.key = true)
+      (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.mmap kk w))
+      (hb : Lowers S Γ b b' (.mmap kk w)) :
+      Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.mmap kk w)
   /-- A constant map, lowered to a call of a function that evaluates to the constant map of its
   argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
-      {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
+      {tps : List Ty} (hg : S.consts g = true) (hK : kk.StoredOk K) (hV : w.StoredOk V)
+      (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
   /-- A non-empty finite map, updating a finite map prefix with each key-value pair
   left-to-right (matching `eval_map_entries`). -/

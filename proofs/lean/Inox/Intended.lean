@@ -419,10 +419,11 @@ def sameEntries (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List
         | Result.Ok b =>
           (match (eq a b) with
           | Result.Ok same =>
-            (if _h : same = true then
-              (sameEntries rest xs d ys e)
-            else
-              (Result.Ok false))
+            (match (sameEntries rest xs d ys e) with
+            | Result.Ok others =>
+              (Result.Ok (same && others))
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel)
         | Result.Stuck => Result.Stuck

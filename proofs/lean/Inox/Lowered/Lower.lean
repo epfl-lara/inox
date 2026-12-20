@@ -696,7 +696,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
     | .FiniteSet es T =>
       let mkSet (ek : EK) : Option (Expr × LK) :=
-        if ek.ok S.eqSorts then do
+        if ek.ok S.eqSorts && ek.storedOkB T then do
           let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek.lk)
           pure (.FiniteSet es' (lowSetTy S T), .set ek)
         else none
@@ -717,7 +717,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         if direct then
           match t with
           | .FiniteSet [] T =>
-            if !hasVar a then pure (.FiniteSet [a'] (lowSetTy S T), .set ek)
+            if !hasVar a && ek.storedOkB T then pure (.FiniteSet [a'] (lowSetTy S T), .set ek)
             else pure (.SetAdd t' a', .set ek)
           | _ => pure (.SetAdd t' a', .set ek)
         else pure (.SetAdd t' a', .mset ek)
@@ -762,6 +762,11 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           let x' ← atK (lower S lc n Γ x) kk.lk
           pure (.MapApply m' x', w.lk)
         else none
+      | .mmap kk w =>
+        if kk.ok S.eqSorts then do
+          let x' ← atK (lower S lc n Γ x) kk.lk
+          pure (.MapApply m' x', w.lk)
+        else none
       | _ => none
     | .MapUpdated m x y => do
       let (m', km) ← lower S lc n Γ m
@@ -771,6 +776,12 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           let x' ← atK (lower S lc n Γ x) kk.lk
           let y' ← atK (lower S lc n Γ y) w.lk
           pure (.MapUpdated m' x' y', .map kk w)
+        else none
+      | .mmap kk w =>
+        if kk.ok S.eqSorts then do
+          let x' ← atK (lower S lc n Γ x) kk.lk
+          let y' ← atK (lower S lc n Γ y) w.lk
+          pure (.MapUpdated m' x' y', .mmap kk w)
         else none
       | _ => none
     | .MapMerge t a b => do
@@ -784,6 +795,17 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
               let t' ← atK (lower S lc n Γ t) (.set kk)
               let b' ← atK (lower S lc n Γ b) (.map kk w)
               pure (.FunctionInvocation g [] [t', a', b'], .map kk w)
+            else none
+          | none => none
+        else none
+      | .mmap kk w =>
+        if kk.key && w.key then
+          match S.mergeOf kk w with
+          | some g =>
+            if S.merges g kk then do
+              let t' ← atK (lower S lc n Γ t) (.set kk)
+              let b' ← atK (lower S lc n Γ b) (.mmap kk w)
+              pure (.FunctionInvocation g [] [t', a', b'], .mmap kk w)
             else none
           | none => none
         else none

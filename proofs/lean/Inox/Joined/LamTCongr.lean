@@ -156,6 +156,15 @@ theorem relL_ib {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ 
     rw [trk_def] at h
     cases h with
     | base hb => exact ⟨rfl, .cons (ibv_of_baseV hT0 hb) ht⟩
+    | perm _ ha hb hc =>
+      have hb' : baseV T y = true := by
+        cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT0 <;> simpa only [valTy] using hb
+      have hxy : x = y := by
+        cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT0 <;>
+          (cases x <;> simp [valTy, baseV] at ha) <;> (cases y <;> simp [valTy, baseV] at hb) <;>
+          simp_all [canonP]
+      subst hxy
+      exact ⟨rfl, .cons (ibv_of_baseV hT0 hb') ht⟩
     | _ => simp_all [intOrBool]
 
 open Classical in

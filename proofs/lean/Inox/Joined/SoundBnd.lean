@@ -225,10 +225,8 @@ theorem same_entries_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (ks : Li
       (bnd (O.map_get P fuel xs k d) (fun a =>
         (bnd (O.map_get P fuel ys k e) (fun b =>
           (bnd (O.value_eq P fuel a b) (fun same =>
-            (if _h : same = true then
-              (O.same_entries P fuel rest xs d ys e)
-            else
-              (Result.Ok false))))))))) := by
+            (bnd (O.same_entries P fuel rest xs d ys e) (fun others =>
+              (Result.Ok (same && others))))))))))) := by
   rw [hS.same_entries]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
 
 end Inox.Joined

@@ -40,8 +40,10 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : EK →
   split at hc
   · next el es es' _ hf hf' =>
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.2
-    exact .weaken (.foldSet hc.1.1 hf (lowers_tuple (h el) h1) hf' h2 h3) hc.1.2
+    obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.1.2
+    obtain ⟨T, hT⟩ := flatTy_of_flat hf
+    have hTo : el.StoredOk T := EK.storedOk_of (by simpa [hT] using hc.2)
+    exact .weaken (.foldSet hc.1.1.1 hf hT hTo (lowers_tuple (h el) h1) hf' h2 h3) hc.1.1.2
   · cases hc
 
 /-- The rules of the operations on bit-vectors are sound where the check of the operands is. -/
@@ -822,30 +824,45 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · exact .weaken (.setDiffM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
-        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        · next e he =>
+          simp only [Bool.or_eq_true, Bool.and_eq_true] at h
           rcases h with h | h
-          · exact .weaken (.finiteSet h.2 (ihs _ _ _ _ h.1.2)) h.1.1
+          · exact .weaken (.finiteSet h.2 (elemKindOf_finiteSet_storedOk he) (ihs _ _ _ _ h.1.2))
+              h.1.1
           · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
         · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨hs, hm⟩, hx⟩, hok⟩ := h
           exact .weaken (.mapApply hok (ih _ _ _ _ hm) (ih _ _ _ _ hx)) hs
-        · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨hs, hm⟩, hx⟩, hok⟩ := h
+            exact .weaken (.mapApplyM hok (ih _ _ _ _ hm) (ih _ _ _ _ hx)) hs
+          · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨⟨hs, hm⟩, hx⟩, hy⟩, hok⟩ := h
           exact .weaken (.mapUpdated hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
-        · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨⟨hs, hm⟩, hx⟩, hy⟩, hok⟩ := h
+            exact .weaken (.mapUpdatedM hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
+          · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩ := h
           exact .weaken (.mapMerge hg hkk hw (ih _ _ _ _ ht) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
-        · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩ := h
+            exact .weaken (.mapMergeM hg hkk hw (ih _ _ _ _ ht) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+          · cases h
       · split at h
-        · simp only [Bool.and_eq_true] at h
+        · next kk w hK hV =>
+          simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hg, hs⟩, hd⟩ := h
-          exact .weaken (.constMap hg (ih _ _ _ _ hd)) hs
+          exact .weaken (.constMap hg (primEK_storedOk hK) (primEK_storedOk hV) (ih _ _ _ _ hd)) hs
         · cases h
       · split at h
         · next x y revInit hrev =>
@@ -861,8 +878,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · split at h
-          · simp only [Bool.and_eq_true] at h
-            exact .weaken (.addEmpty h.2 (ih _ _ _ _ h.1.2)) h.1.1
+          · next he =>
+            simp only [Bool.and_eq_true] at h
+            exact .weaken (.addEmpty h.2 (elemKindOf_addEmpty_storedOk he) (ih _ _ _ _ h.1.2))
+              h.1.1
           · cases h
         · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h

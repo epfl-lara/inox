@@ -30,7 +30,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {Ts : List Ty} {U : Ty}
     {v : Value} (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (he : erase (.FunctionType Ts U) = erase T)
-    (hTs : ∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) (hU : resTyOk U = true)
+    (hTs : ∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) (hU : resTyOk R.ctors R.sorts U = true)
     (hI : ∀ r, FunInner O R U r)
     (h : O.has_type R.program (.Env [] vars) v T = true) :
     FunPlain O R (.FunctionType Ts U) v := by

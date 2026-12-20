@@ -353,7 +353,7 @@ theorem ibv_of_ofTy {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .int _, _ | _, _, .bool _, _ => trivial
   | _, _, .refine h, hp => by rw [baseTy] at hp ⊢; exact ibv_of_ofTy h hp
   | _, _, .real _, hp | _, _, .adt .., hp | _, _, .bv _, hp | _, _, .char _, hp | _, _, .unit, hp
-  | _, _, .tparam .., hp | _, _, .fn, hp | _, _, .set _, hp | _, _, .map .., hp
+  | _, _, .tparam .., hp | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map .., hp
   | _, _, .tuple _, hp => by simp [baseTy, isIB] at hp
 
 theorem ofTy_of_ibv {cs : List Constructor} {ss : List ADTSort} :

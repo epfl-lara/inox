@@ -333,10 +333,6 @@ end Shapes
 
 /-! ## The kinds whose lowering keeps values of different classes apart -/
 
-/-- Whether an element kind is not a set kind (so its lowering is injective on classes). -/
-def EK.noSet : EK → Bool
-  | .set _ => false
-  | _ => true
 
 mutual
 /-- The kinds whose lowering keeps values of different classes apart, and whose lowerings are
@@ -491,8 +487,8 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     cases hj2
     exact (hF.classes _ _ hj _ _ hB).1 hB2
   | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
-  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
-  | rm _ | fn _ =>
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
+  | rm _ | str _ | fn _ | mmap =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' h2 r1 r2
@@ -556,8 +552,8 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure r1 rfl
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
   | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
-  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
-  | rm _ | fn _ =>
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _ _
+  | rm _ | str _ | fn _ | mmap =>
     first
       | (intro hk; simp [FK] at hk; done)
       | (intro _ v2 v' _ hs r1
@@ -710,6 +706,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
   | bool b => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bool b) hk h2 r1 r2
   | bv h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bv h) hk h2 r1 r2
   | real h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.real h) hk h2 r1 r2
+  | str _ => intro hk; simp [FK] at hk
   | data hc h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.data hc h) hk h2 r1 r2
   | code hcd => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.code hcd) hk h2 r1 r2
   | tupleNil => intro _ v2 v' h2 _ _ _; cases h2; exact .refl _
@@ -758,7 +755,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     cases e1; cases e2
     simp only [Value.BVV.injEq, true_and] at e3
     rw [e3]; exact .refl _
-  | fp _ =>
+  | fp _ _ =>
     intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨x1, e1, rfl⟩ := r1
@@ -797,7 +794,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
       exact same_map_of hb.1 hb.2 (ents_inj hF hfk.1 hfk.2 hk hw hk2 hw2 r1.1 r2.1)
         (ve_inj hF hfk.2 hd hd2 r1.2 r2.2)
     | _ => simp [VK] at r1
-  | mset _ | fn _ => intro hk; simp [FK] at hk
+  | mset _ | fn _ | mmap => intro hk; simp [FK] at hk
 
 /-- Values of one class of a kind of `FK` have the same lowerings. -/
 theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
@@ -810,6 +807,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
   | bool b => intro hk v2 v' h2 hs r1; exact vr_same hF (.bool b) hk h2 hs r1
   | bv h => intro hk v2 v' h2 hs r1; exact vr_same hF (.bv h) hk h2 hs r1
   | real h => intro hk v2 v' h2 hs r1; exact vr_same hF (.real h) hk h2 hs r1
+  | str _ => intro hk; simp [FK] at hk
   | data hc h => intro hk v2 v' h2 hs r1; exact vr_same hF (.data hc h) hk h2 hs r1
   | code hcd => intro hk v2 v' h2 hs r1; exact vr_same hF (.code hcd) hk h2 hs r1
   | tupleNil => intro _ v2 v' h2 _ r1; cases h2; exact r1
@@ -831,7 +829,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
           simpa [VK] using ihr (by simpa [FK] using hk.2) h2r (same_tuple_of hws)
             (v' := .TupleV us) (by simpa [VK] using r1.2)⟩
     | _ => simp [VK] at r1
-  | wrap _ | char _ | unit | sbv _ | fp _ | rm _ =>
+  | wrap _ | char _ | unit | sbv _ | fp _ _ | rm _ =>
     intro _ v2 v' _ hs r1
     rw [hs.scalar (by simp [scalar])]; exact r1
   | @set e A xs h =>
@@ -856,7 +854,7 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
       simp only [VK] at r1 ⊢
       exact ⟨ents_same hF hfk.1 hfk.2 hys hk hw hk2 hw2 r1.1, ve_same hF hfk.2 hd hd2 hd' r1.2⟩
     | _ => simp [VK] at r1
-  | mset _ | fn _ => intro hk; simp [FK] at hk
+  | mset _ | fn _ | mmap => intro hk; simp [FK] at hk
 
 /-- `vk_inj` of each argument. -/
 theorem vks_inj (hF : Faithful T Cd K C) {ks : List LK} {vs1 : List Value}
@@ -1005,9 +1003,9 @@ theorem ba_free : ∀ {k : LK}, BaseFree k = true → ∀ v w, BA k v w
     · trivial
   | .set _, h, _, _ | .map _ _, h, _, _ => by simp [BaseFree] at h
   | .int, _, _, _ | .prim, _, _, _ | .any, _, _, _ | .data _, _, _, _ | .code _, _, _, _
-  | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _
+  | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _ | .mmap _ _, _, _, _
   | .bv _ _, _, _, _ | .char, _, _, _ | .real, _, _, _ | .unit, _, _, _ | .sbv _, _, _, _
-  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ => by simp [BA]
+  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ | .str, _, _, _ => by simp [BA]
 theorem bas_free : ∀ {k : List LK}, BaseFrees k = true → ∀ vs ws, BAs k vs ws
   | [], _, _, _ => by simp [BAs]
   | k :: ks, h, v :: vs, w :: ws => by
