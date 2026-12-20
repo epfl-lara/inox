@@ -282,7 +282,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | TupleType ts =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
-      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types P (.Env t (l ++ v1)) vs ts) =
           .have_types P (.Env t (l ++ v2)) vs ts := by gsub []
       simp only [e1]
@@ -325,7 +324,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | SigmaType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
-      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.sigma_has_type P (.Env t (l ++ v1)) vs ps u) =
           .sigma_has_type P (.Env t (l ++ v2)) vs ps u := by gsub []
       simp only [e1]
@@ -364,7 +362,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
         exact hz.imp_right fun h => ⟨h.1, by simp at h⟩)
       simp only [Oracle.rhsWith, Function.comp_id]
       rw [h1, h2]
-    | _ => simp only [Oracle.rhsWith, Function.comp_id] <;> rw [h1]
+    | PropAnd | PropOr | PropImplies | PropNot | PropEquals
+    | PropIf | ExtEquals | ExtElementOfSet | ExtSubsetOf =>
+      simp only [Oracle.rhsWith, Function.comp_id]; rw [h1]
+    | _ => simp only [Oracle.rhsWith]
   | prop_fails P env e =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
@@ -377,13 +378,15 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
         exact hz.imp_right fun h => ⟨h.1, by simp at h⟩)
       simp only [Oracle.rhsWith, Function.comp_id]
       rw [h1, h2]
-    | _ => simp only [Oracle.rhsWith, Function.comp_id] <;> rw [h1]
+    | PropAnd | PropOr | PropImplies | PropNot | PropEquals
+    | PropIf | ExtEquals | ExtElementOfSet | ExtSubsetOf =>
+      simp only [Oracle.rhsWith, Function.comp_id]; rw [h1]
+    | _ => simp only [Oracle.rhsWith]
   | function_has_type P env f ts u =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
-    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.FunctionType ts u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
@@ -400,7 +403,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
-    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.PiType ps u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
@@ -442,7 +444,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
-      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ts) =
           .have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ts := by gsub []
       rw [hga' qa]
@@ -456,7 +457,6 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
-      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ps) =
           .params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ps := by gsub []
       rw [hga' qa]
@@ -562,16 +562,19 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases T with
     | TypeParameter a => exact ⟨id, hid, fun qa => by simp only [Oracle.rhsWith, env_types]; rfl⟩
     | ADTType s args => exact ⟨id, hid, fun qa => by simp only [Oracle.rhsWith, env_types]; rfl⟩
+    | FunctionType _ _ | PiType _ _ =>
+      refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
+      simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh6, sh6']
+      rfl
     | _ =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
-      simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh1, sh2, sh3, sh4, sh5, sh6,
-        sh2', sh6']
+      simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, sh1, sh2, sh3, sh4, sh5,
+        sh2']
   | function_has_shape P env f ts u =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
-    try rw [hga qa]
     rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2]

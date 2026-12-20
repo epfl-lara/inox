@@ -1243,7 +1243,6 @@ theorem pair_resolve_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding),
             Ty.ADTType.sizeOf_spec, Ty.RefinementType.sizeOf_spec, Ty.PiType.sizeOf_spec,
             Ty.SigmaType.sizeOf_spec] at ht)
           all_goals first
-            | rfl
             | rw [ihI.1 _ _ _ _ (by omega) hp]
             | rw [ihI.2.1 _ _ _ _ (by omega) hp]
             | (obtain ⟨xs, ys, h1', h2', -⟩ := join_some hp

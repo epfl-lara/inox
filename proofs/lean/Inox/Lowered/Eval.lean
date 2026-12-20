@@ -300,17 +300,14 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
         simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    all_goals first
+    all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])
       | (obtain ⟨a', h1, rfl⟩ := h; simp only [fevalA, ih _ _ h1])
       | (cases h; done)
       | (cases h; simp only [fevalA]; done)
-      | (obtain ⟨c', h1, a', h2, b', h3, rfl⟩ := h
-         simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3])
       | (obtain ⟨es', hes, rfl⟩ := h
          simp only [fevalA]
          first | exact (eval_lists_eq ih _ _ hes).1)
-      | skip
     split at h
     · next q =>
       by_cases hq : q = p
@@ -678,15 +675,13 @@ theorem bin_bits {o : BvBin} {s : Bool} {w x w' y : Int} {v : Value}
       first
       | (obtain ⟨r, hr, h0, h1⟩ := bv_bits s hw _; exact ⟨r, hr, hw, h0, h1⟩)
       | (simp only [bit_op]
+         refine ⟨_, rfl, hw, ?_⟩
          first
-         | (obtain ⟨r, hr, h0, h1⟩ := bv_bits s hw _)
-         | (refine ⟨_, rfl, hw, ?_⟩
-            first
-            | (have := bit_and_le _ x y rfl hx0; exact ⟨this.1, Int.lt_of_le_of_lt this.2 hx1⟩)
-            | exact bit_or_lt _ x y hx0 hy.1 hx1 hy.2
-            | exact bit_xor_lt _ x y hx0 hy.1 hx1 hy.2
-            | exact ⟨Int.ediv_nonneg hx0 (Int.le_of_lt (pow2_pos' _)),
-                Int.lt_of_le_of_lt (Int.ediv_le_self _ hx0) hx1⟩))
+         | (have := bit_and_le _ x y rfl hx0; exact ⟨this.1, Int.lt_of_le_of_lt this.2 hx1⟩)
+         | exact bit_or_lt _ x y hx0 hy.1 hx1 hy.2
+         | exact bit_xor_lt _ x y hx0 hy.1 hx1 hy.2
+         | exact ⟨Int.ediv_nonneg hx0 (Int.le_of_lt (pow2_pos' _)),
+             Int.lt_of_le_of_lt (Int.ediv_le_self _ hx0) hx1⟩)
     · cases h
 
 /-- The operation `o` on an unsigned bit-vector of the width `w` and the neutral element of `o`
@@ -1026,7 +1021,7 @@ theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
     · rcases hT' with rfl | rfl <;> cases h
   | _ => rcases hT' with rfl | rfl <;> cases h
 termination_by sizeOf tenv
-decreasing_by (simp_wf; first | assumption | omega)
+decreasing_by assumption
 
 /-- A value is of the type of a parameter of a quantifier of the input as it is of the type of
 the parameter of the quantifier of the query. -/

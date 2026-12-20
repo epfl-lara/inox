@@ -646,7 +646,6 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
           · simp [tysSame, ebeqs_eq_l (tcL_erased' hA)]
     all_goals (repeat' split) <;> (simp_all)
     all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) rfl] at *)
-    all_goals (try rw [IHP _ (by omega) _ _ (erase_erase _) (erase_erase _)] at *)
     all_goals clear IHP
     all_goals add_erased
     all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, erase, erase_erase, tysSame, all_same_type_eq, type_at_eq'])

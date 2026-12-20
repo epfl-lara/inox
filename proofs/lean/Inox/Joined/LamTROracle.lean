@@ -867,7 +867,7 @@ theorem er_set_filter (keep : Bool) {T : Ty} {u u' w w' : Value} (huu : TR O P (
     simp only [TSetRel, set_with]
     exact tr_set_of_classEq hfo het (fun z hz => hx z (List.mem_filter.mp hz).1)
       (fun z hz => hx' z (List.mem_filter.mp hz).1) (classEq_filter keep hcx hcy)
-  · exact er_mono (rr_set_filter hO (tr_hv hO _) (tr_hc _) keep (tr_set_elems hfo hww)
+  · exact er_mono (rr_set_filter hO (tr_hv hO _) keep (tr_set_elems hfo hww)
       (tr_set_elems hfo huu)) fun _ _ h => tr_set_with hfo huu h
 
 end
@@ -1011,7 +1011,7 @@ theorem er_map_put {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' w w' : Value
       exact hX κ
   · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu
     cases h0
-    exact ⟨_, _, ys, d', rfl, er_mono (rr_map_put hO (tr_hv hO _) (tr_hc _) hys hkk hww)
+    exact ⟨_, _, ys, d', rfl, er_mono (rr_map_put (tr_hv hO _) hys hkk hww)
       fun _ _ h => .map (rm_trm h) hd⟩
 
 end

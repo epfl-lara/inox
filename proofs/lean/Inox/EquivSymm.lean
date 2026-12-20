@@ -22,9 +22,7 @@ theorem lookup_symm {x y : Id} {v1 v2 : List Binding}
   revert h hv
   cases lookup_var v1 x <;> cases lookup_var v2 y <;> simp only [lk] <;> intro hv h
   · exact hv _ _ rfl rfl h
-  all_goals first
-    | exact h.symm
-    | exact h
+  all_goals exact h
 
 theorem captures_symm {ps qs : List IdPair} {v1 v2 : List Binding}
     (hsub : ∀ x y, IdPair.IdPair x y ∈ qs → IdPair.IdPair y x ∈ ps)

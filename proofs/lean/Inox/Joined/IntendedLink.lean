@@ -3732,8 +3732,6 @@ private theorem ktCheck_code_not_resOk {D : List Inox.Bridge.Data}
   all_goals first
     | (simp [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes] at hres; done)
     | (simp [Inox.Lowered.ktCheck, hTg] at hkt; exact nomatch Inox.Lowered.tyEq_eq _ _ _ hkt)
-    | (simp only [Inox.Lowered.ktCheck, hTg] at hkt
-       exact nomatch Inox.Lowered.tyEq_eq _ _ _ hkt)
 
 private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}
     {R : InputRead} {r : Inox.TermSteps} {L L0 : Link}
@@ -4399,7 +4397,7 @@ private theorem intendedPlain_domHyps {O : Inox.Semantics.Oracle} (hO : O.Sound)
   intro g ks k hg vs hvs
   obtain ⟨As, U, hT, hktas⟩ :=
     Inox.Lowered.appsPlainCheck_sound (fun _ _ _ => sig_apps_mem) h.2 g ks k hg
-  exact ⟨As, U, hT, hO.det (Inox.Lowered.have_typed
+  exact ⟨As, U, hT, hO.det (Inox.Lowered.have_typed hO
     (Inox.Lowered.dataArgsCheck_sound (fun _ _ _ _ => sig_kinds_mem) h.1.2) hktas hvs)⟩
 
 private theorem lm_nil_of_fnT_empty {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
@@ -4605,8 +4603,6 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
   have hψ := hL.ψ
   have hdm := hL.dataMap
   have hC := hL.ctors
-  have hwr := hL.wrap
-  rw [← hLp0] at hwr
   have hcsh := classCodes_hit
   have hdk : ∀ (s : Inox.Semantics.Id), L.dataKind R s = true →
       L.dataSorts R = [] → False := fun _ h _ => by simp_all [Link.dataKind]

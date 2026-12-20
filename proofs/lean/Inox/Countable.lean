@@ -1,9 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-module
-
-public import Inox.MonoAll
-public import Mathlib.Tactic.DeriveCountable
-public import Mathlib.Logic.Equiv.List
+import Inox.MonoAll
+import Inox.Mathlib.Countable
 
 /-!
 # The values of Inox are countable
@@ -17,8 +14,6 @@ constructor of `Expr` among those of that shape, so the handler has fewer constr
 apart. So there is an injection of the values into the integers (`valueCode`), the codes that
 the query of the solver gives to closures.
 -/
-
-@[expose] public section
 
 namespace Inox.Countable
 open Inox.Semantics

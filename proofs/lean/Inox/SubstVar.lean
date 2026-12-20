@@ -105,9 +105,7 @@ theorem noBinder_substVar (s : native_String) (T : SmtType) {k : SmtTerm}
     · exact hk
     · rfl
   all_goals
-    (simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [substVar, noBinder, noBinder_substVar s T hk _ h])
-    (simp_all [noBinder, substVar, noBinder_substVar s T hk])
+    simp_all [noBinder, substVar, noBinder_substVar s T hk]
 termination_by structural t
 
 /-- The instance of a universal quantifier of two variables that holds, at constants of the sorts

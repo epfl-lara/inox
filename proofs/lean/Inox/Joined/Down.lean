@@ -301,7 +301,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         = true
   | [], [], [], [], _, _, _, _, _, _, _, _ => by
     simp only [refineParams, List.map_nil]
-    (rw [(hTW.so hO).params_have_types]; (first | twf | rfl))
+    (rw [(hTW.so hO).params_have_types]; twf)
   | [], [], _ :: _, _, _, _, _, _, _, _, h, _ => by
     (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
   | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, _, h, _ => by
@@ -345,7 +345,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         show O.has_type _ _ _ _ = true
         unfold refineTy
         split at href
-        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl)) <;> simp [lowerV]
+        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
         · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
@@ -374,7 +374,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
       show O.has_type _ _ _ _ = true
       unfold refineTy
       split at href
-      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl)) <;> simp [lowerV]
+      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
       · next a b y q hf =>
         split at href
         · next y' U p hsub => rw [hsub] at hsT; subst hsT; simp [isArrow] at hm1

@@ -1720,12 +1720,12 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
   induction hT generalizing tenv vars with
   | int =>
     intro _ h
-    (rw [hO.has_type] at h <;> try (first | ewf | pwf))
+    (rw [hO.has_type] at h <;> try (first | ewf))
     cases v <;> simp at h
     exact .int _
   | bool =>
     intro _ h
-    (rw [hO.has_type] at h <;> try (first | ewf | pwf))
+    (rw [hO.has_type] at h <;> try (first | ewf))
     cases v <;> simp at h
     exact .bool _
   | @tparam a h =>
@@ -1736,7 +1736,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC'⟩ := hC a h
       rw [h1] at h2
       cases h2
-      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [env_types] at hty
       rw [h1] at hty
       have hr := ihn m (Nat.lt_succ_self m) [] hu hC' hty
@@ -1767,15 +1767,15 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         intro _ _ hps
         cases fs with
         | nil => exact .tupleNil
-        | cons _ _ => (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf)); simp at hps
+        | cons _ _ => (rw [hO.params_have_types] at hps <;> try (first | ewf)); simp at hps
       | cons w rest ih =>
         intro hfs hsz hps
         cases fs with
-        | nil => (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf)); simp at hps
+        | nil => (rw [hO.params_have_types] at hps <;> try (first | ewf)); simp at hps
         | cons p fs =>
           cases p with
           | Param x t =>
-          (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf))
+          (rw [hO.params_have_types] at hps <;> try (first | pwf))
           simp only [Bool.and_eq_true, env_bind] at hps
           simp only [List.map_cons, Function.comp, paramTy]
           exact .tupleCons
@@ -1783,12 +1783,12 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
               (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC2 hps.1)
             (ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
               hps.2)
-    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | @map t ht hf ih =>
     intro hC hty
     cases v
     case MapV kt vt xs d =>
-      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [Bool.and_eq_true] at hty
       obtain ⟨_, hdt, hmt, _⟩ := hty
       have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
@@ -1802,16 +1802,16 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
       exact .map kt vt xs d rfl (flat_setKind hf)
         (fun k w hm => by
           have hk := (hent k w hm).1
-          (rw [hO.has_type] at hk <;> try (first | ewf | pwf))
+          (rw [hO.has_type] at hk <;> try (first | ewf))
           cases k <;> simp at hk
           exact .int _)
         (fun k w hm => ihs (sizeOf w) (hsz.2 k w hm) w (Nat.le_refl _) n vars ht hC
           (hent k w hm).2)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
-    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | refine ht hp ih =>
     intro hC hty
-    (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+    (rw [hO.has_type] at hty <;> try (first | pwf))
     simp only [Bool.and_eq_true] at hty
     exact ih vars hC hty.1
 
@@ -3478,7 +3478,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
             refine ⟨_, max (max (max n1 n2) n3) fuel, fun hu => by bnd hu,
               .map kt vt ys d hkk hkv (fun k w hm => ?_) (fun k w hm => ?_) hd,
               fun f hf => by
-                have hput := (Inox.Bridge.le_map_put hO (ve_up hO (by omega : fuel ≤ f))).ok hput
+                have hput := (Inox.Bridge.le_map_put (ve_up hO (by omega : fuel ≤ f))).ok hput
                 simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hput]⟩
             · rcases hsub _ hm with e | e
               · cases e; exact hR2

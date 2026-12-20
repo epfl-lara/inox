@@ -498,7 +498,7 @@ theorem fpFnEqB_eq {a b : FpFn} (h : fpFnEqB a b = true) : a = b := by
   all_goals first
     | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
     | (obtain ⟨⟨hc, rfl⟩, rfl⟩ := h; rw [fpClassEqB_eq hc])
-    | (obtain ⟨rfl, rfl⟩ := h; rfl)
+    | (obtain ⟨rfl, rfl⟩ := h)
     | (obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h; rfl)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
@@ -1717,7 +1717,7 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs
-       cases v <;> cases v' <;> simp only [VK, MS] at h ⊢; first | exact h | exact pw_pm h)
+       cases v <;> cases v' <;> simp only [VK, MS] at h ⊢; exact pw_pm h)
     | (obtain ⟨rfl, rfl⟩ := hs
        cases v <;> cases v' <;> try exact (h : False).elim
        obtain ⟨⟨he, hd⟩, hdf⟩ := vk_map_iff.mp h
@@ -2003,12 +2003,10 @@ theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
     split at h <;>
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
       first
-      | rfl
       | (subst h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | (obtain ⟨⟨h0, h1⟩, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨h0, h1, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
       | cases h
 
@@ -2177,7 +2175,6 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       first
       | rfl
       | (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | (subst h; rfl)
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2, ih _ _ h3])
       | (obtain ⟨rfl, h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
@@ -2243,9 +2240,9 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
       first
       | rfl
+      | (subst h; rfl)
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [ih _ _ h1, ih _ _ h2, ih _ _ h3])
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨rfl, h1, h2⟩ := h)
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨rfl, h1⟩ := h; rw [ih _ _ h1])
       | (obtain ⟨rfl, rfl⟩ := h; rfl)
@@ -2253,7 +2250,6 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (rw [ih _ _ h])
       | (rw [tyEq_eq _ _ _ h])
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [ih _ _ h1, ih _ _ h2, tyEq_eq _ _ _ h3])
-      | (subst h; rfl)
       | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [paramsEq_eq h1, ih _ _ h2])
       | (obtain ⟨h1, h2, h3⟩ := h; rw [ih _ _ h1, list_eq_of_all ih (by simpa using h2) h3])

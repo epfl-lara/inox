@@ -262,9 +262,9 @@ theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) {PW : P
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (fun t => (sourceFacts r).contains t)
       (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies _M r.base :=
+    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_intended sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hbase
-    hE halls (factsHold_of_except_sub (fun _t ht _assums hsub M hM hsat =>
+    hE halls (factsHold_of_except_sub (fun _t ht _assums hsub _M hM hsat =>
       holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
         (List.contains_iff_mem.mp ht)) (fun _ h => h) hfacts)
 

@@ -129,7 +129,7 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     subst h
     cases as with
     | nil =>
-      exact ⟨fun _ _ => (by (rw [(hTW.so hO).params_have_types]; (first | twf | rfl))),
+      exact ⟨fun _ _ => (by (rw [(hTW.so hO).params_have_types]; twf)),
         fun _ _ h => (by cases h)⟩
     | cons _ _ => simp at hl
   | _, .Param z T :: ps, d, [], h, _, hl, _, _ => by simp at hl
@@ -150,7 +150,7 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · exact hnd.1
         · exact hpre' y hy)
       refine ⟨fun hd env => ?_, fun x q hd => ?_⟩
-      · (up_typing; try rfl)
+      · up_typing
         simp only [Bool.and_eq_true]
         exact ⟨by (up_typing; rfl), h1 hd _⟩
       obtain ⟨ys, hq, hys, hh⟩ := h2 x q hd
@@ -170,7 +170,7 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
           · exact .inr ⟨i, by simp [param_ids]⟩
           · exact .inl hy'
         · exact .inr ⟨j, hskip y _ hj⟩
-      (up_typing; try rfl)
+      up_typing
       simp only [Bool.and_eq_true]
       refine ⟨by (up_typing; rfl), hh _ fun env' hy' hag => hex env' (fun y w hy hw => ?_)
         fun o ho => ?_⟩
@@ -204,13 +204,13 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · rcases List.mem_cons.mp hy with rfl | hy
           · exact .inr ⟨i, by simp [param_ids]⟩
           · exact .inl hy
-        (up_typing; try rfl)
+        up_typing
         simp only [Bool.and_eq_true]
         refine ⟨?_, params_have_types_ints hO hTW ps as _ (all_int hints) ha' hl'⟩
-        (up_typing; try rfl)
+        up_typing
         simp only [Bool.and_eq_true]
         refine ⟨by (up_typing; rfl), ?_⟩
-        (up_typing; try rfl)
+        up_typing
         obtain ⟨fuel, hf⟩ := hex (env_bind env z (.IntV i))
           (fun y w hy hw => by
             rcases List.mem_cons.mp hy with rfl | hy

@@ -559,7 +559,7 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
     subst h
     cases hs
     exact ⟨fun _ _ _ h => (by cases h),
-      fun _ _ => (by (rw [hO.params_have_types]; (first | twf | rfl)))⟩
+      fun _ _ => (by (rw [hO.params_have_types]; twf))⟩
   | pre, .Param z T :: ps, d, a :: as, h, .cons ha hs, hnd, hpre => by
     simp only [param_ids, List.nodup_cons] at hnd
     have hpre' : ∀ y ∈ z :: pre, y ∉ param_ids ps := fun y hy hm => by
@@ -624,7 +624,7 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
       have hbT := (hok0 T hT).2
       rw [hbT] at ha
       refine ⟨htail d h1, fun vars hex => ?_⟩
-      (up_typing; try rfl)
+      up_typing
       simp only [Bool.and_eq_true]
       simp only [env_bind]
       exact ⟨(hok0 T hT).1 _ _ ha,
@@ -649,16 +649,16 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
             · exact htail d' h1 x q' ys hd
           have hbB := (hok0 B hB).2
           simp only [baseTy, hbB] at ha
-          (up_typing; try rfl)
+          up_typing
           simp only [Bool.and_eq_true]
           refine ⟨?_, by
             simp only [env_bind]
             exact h2 _ fun x q' ys hd => henv vars ys q'
               (hex x q' ys (List.mem_cons_of_mem _ hd))⟩
-          (up_typing; try rfl)
+          up_typing
           simp only [Bool.and_eq_true]
           refine ⟨(hok0 B hB).1 _ _ ha, ?_⟩
-          (up_typing; try rfl)
+          up_typing
           simp only [decide_eq_true_eq]
           obtain ⟨fuel, hf⟩ := hex z q (z :: pre) List.mem_cons_self
             (env_bind (.Env [] vars) z a)
@@ -730,7 +730,7 @@ theorem piNamesT_spec1 {ok0 : Ty → Bool}
       rw [hbT] at ha
       refine ⟨htail d h1, fun vars hex => ?_⟩
       simp only [param_types]
-      (up_typing; try rfl)
+      up_typing
       simp only [Bool.and_eq_true]
       exact ⟨(hok0 T hT).1 _ _ ha,
         h2 _ fun x q ys hd w hw => hex x q ys hd w (hskip x w hw)⟩
@@ -754,14 +754,14 @@ theorem piNamesT_spec1 {ok0 : Ty → Bool}
           have hbB := (hok0 B hB).2
           simp only [baseTy, hbB] at ha
           simp only [param_types]
-          (up_typing; try rfl)
+          up_typing
           simp only [Bool.and_eq_true]
           refine ⟨?_, h2 _ fun x q' ys hd w hw =>
             hex x q' ys (List.mem_cons_of_mem _ hd) w (hskip x w hw)⟩
-          (up_typing; try rfl)
+          up_typing
           simp only [Bool.and_eq_true]
           refine ⟨(hok0 B hB).1 _ _ ha, ?_⟩
-          (up_typing; try rfl)
+          up_typing
           simp only [decide_eq_true_eq]
           obtain ⟨fuel, hf⟩ := hex z q (z :: pre) List.mem_cons_self a hza
           refine ⟨fuel, .BoolV true, ?_⟩

@@ -38,12 +38,11 @@ theorem erase_all_append' : ∀ (ts us : List Ty),
   | t :: ts, us => by simp [append_types, erase_all, erase_all_append' ts us]
 
 section
-variable (hO : O.SoundRest) (tys : List TypeBinding)
-include hO
+variable (tys : List TypeBinding)
 
 mutual
 /-- The substitution of the check erases to what `resolve` does. -/
-theorem erase_subst_resolveT : ∀ t : Ty,
+theorem erase_subst_resolveT (hO : O.SoundRest) : ∀ t : Ty,
     erase (subst_type (env_subst O tys) t) = erase (resolveT tys t)
   | .TypeParameter x => by
     simp only [subst_type, ctx_type_env_subst']
@@ -54,42 +53,40 @@ theorem erase_subst_resolveT : ∀ t : Ty,
       rw [Intended.resolveT_tp_some hl]
       simp only [Option.map_some, Intended.soundRest_resolve_eq hO]
   | .TupleType ts => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts]
-  | .SetType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u]
-  | .BagType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts]
+  | .SetType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u]
+  | .BagType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u]
   | .MapType u w => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u, erase_subst_resolveT w]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u, erase_subst_resolveT hO w]
   | .FunctionType ts u => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts, erase_subst_resolveT u]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts, erase_subst_resolveT hO u]
   | .ADTType _ ts => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts]
   | .RefinementType _ u _ => by
-    rw [resolveT]; simp only [subst_type, erase]; exact erase_subst_resolveT u
+    rw [resolveT]; simp only [subst_type, erase]; exact erase_subst_resolveT hO u
   | .PiType ps u => by
     rw [resolveT]
-    simp only [subst_type, erase, erase_subst_resolveP ps, erase_subst_resolveT u]
+    simp only [subst_type, erase, erase_subst_resolveP hO ps, erase_subst_resolveT hO u]
   | .SigmaType ps u => by
     rw [resolveT]
-    simp only [subst_type, erase, erase_all_append', erase_subst_resolveP ps, erase_all,
-      erase_subst_resolveT u]
+    simp only [subst_type, erase, erase_all_append', erase_subst_resolveP hO ps, erase_all,
+      erase_subst_resolveT hO u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
     simp only [subst_type]; unfold resolveT; simp
-omit hO in
-theorem erase_subst_resolveA : ∀ ts : List Ty,
+theorem erase_subst_resolveA (hO : O.SoundRest) : ∀ ts : List Ty,
     erase_all (subst_types (env_subst O tys) ts) = erase_all (resolveA tys ts)
   | [] => by rw [resolveA]; rfl
   | t :: ts => by
     rw [resolveA]
-    simp only [subst_types, erase_all, erase_subst_resolveT t, erase_subst_resolveA ts]
-omit hO in
-theorem erase_subst_resolveP : ∀ ps : List Param,
+    simp only [subst_types, erase_all, erase_subst_resolveT hO t, erase_subst_resolveA hO ts]
+theorem erase_subst_resolveP (hO : O.SoundRest) : ∀ ps : List Param,
     erase_all (subst_params (env_subst O tys) ps) = erase_params (resolveP tys ps)
   | [] => by rw [resolveP]; rfl
   | .Param _ t :: ps => by
     rw [resolveP]
-    simp only [subst_params, erase_all, erase_params, erase_subst_resolveT t,
-      erase_subst_resolveP ps]
+    simp only [subst_params, erase_all, erase_params, erase_subst_resolveT hO t,
+      erase_subst_resolveP hO ps]
 end
 end
 
@@ -101,7 +98,7 @@ include hO
 theorem subst_pair {ta tb : List TypeBinding} {rho ps : List IdPair} {t u : Ty}
     (h : pair_type ta tb rho t u = some ps) :
     erase (subst_type (env_subst O ta) t) = erase (subst_type (env_subst O tb) u) := by
-  rw [erase_subst_resolveT hO, erase_subst_resolveT hO]
+  rw [erase_subst_resolveT _ hO, erase_subst_resolveT _ hO]
   exact (Intended.pair_resolve_k _ ta tb (Nat.lt_succ_self _) _).1 t u rho ps
     (Nat.lt_succ_self _) h
 
@@ -724,10 +721,9 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
     all_goals (try casesm* ∃ _, _, _ ∧ _)
     all_goals (subst_vars)
     all_goals unfold type_of
-    all_goals (try dsimp only)
+    all_goals dsimp only
     all_goals pair_rw
     all_goals first
-      | rfl
       | (rw [IHP _ (by omega) _ _ ‹pair_entries _ _ _ _ _ = some _› c1 c2
           (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
       | (split
@@ -735,7 +731,6 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
            exact IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (IdPair.IdPair _ _ :: _) _ _ = some _›
              (CRel.cons (CRel.mono hc fun q hq => List.mem_append_right _ hq) _ _ t)
          · rfl)
-      | (rw [HS.types _ _ _ _ ‹pair_types _ _ _ _ _ = some _›])
       | (rw [HS.params _ _ _ _ ‹pair_params _ _ _ _ _ = some _›,
             IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (bind_pairs _ _ _) _ _ = some _›
               (CRel.binds _ _ _ (pair_params_length ‹pair_params _ _ _ _ _ = some _›)
@@ -1024,9 +1019,9 @@ section
 variable {O : Oracle} (hO : O.SoundRest) (P : Program) (gt : List Instance)
 include hO
 
+omit hO in
 /-- The variables that a closure's lambda reads have values that check alike, by those of
 smaller values. -/
-omit hO in
 theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w)
     {pairs : List IdPair} {vars1 vars2 : List Binding} (hs : sizeOf vars1 < n)
     (hc : equiv_captures pairs vars1 vars2 = true) : LkRel O P gt pairs vars1 vars2 := by
@@ -1083,19 +1078,21 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       cases t <;> simp only [value_checks]
       case FunctionType ts u => rw [hvt, cck]
       case RefinementType => exact absurd rfl (hnr _ _ _)
-      simp [base_value]
+      all_goals simp [base_value]
     · intro t u xs ys he hvs hs
       simp only [Value.SetV.sizeOf_spec] at hs
       have hr := vs_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (simp only [value_checks]) <;> (simp only [hr.2.2]) <;> (try simp [base_value])
-      exact absurd rfl (hnr _ _ _)
+      cases t with
+      | SetType _ => simp only [value_checks, hr.2.2]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro t u xs ys he hvs hs
       simp only [Value.BagV.sizeOf_spec] at hs
       have hr := bag_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> simp only [value_checks] <;> (try simp only [hr]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro k t k2 t2 xs ys d e hk ht hvs hd hs
       simp only [Value.MapV.sizeOf_spec] at hs
       have hr := map_rel IH xs ys (by omega) hvs
@@ -1107,17 +1104,18 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.ADTV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
       refine ⟨rfl, vc_lift fun t hnr => ?_⟩
-      cases t <;> (simp only [value_checks]) <;> (try simp [base_value])
-      case ADTType s tps' =>
+      cases t with
+      | ADTType s tps' =>
         cases P
         rw [value_checks, value_checks]
-        split <;> (simp only [hr.2.1])
-      case RefinementType => exact absurd rfl (hnr _ _ _)
+        split <;> simp only [hr.2.1]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro t ta vars u tb vars2 pairs hm hcap hs
       simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
       obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
       refine ⟨rfl, vc_lift fun t' hnr => ?_⟩
-      cases t' <;> (try simp only [value_checks]) <;> (try simp [base_value])
+      cases t' <;> simp only [value_checks] <;> (try simp [base_value])
       case RefinementType => exact absurd rfl (hnr _ _ _)
       case PropType =>
         cases h1 : captured_ctx O P gt t [] vars with

@@ -127,8 +127,9 @@ theorem boolApps_eq (e : Expr) : Inox.Bridge.boolApps e = appsE e := by
   | case2 f es => simp only [Inox.Bridge.boolApps, appsE, mapM_lits_eq]; cases boolLits es <;> rfl
   | _ =>
     unfold Inox.Bridge.boolApps appsE
-    simp only [mapM_lits_eq]
-    (split <;> (try split) <;> simp_all)
+    first
+    | (simp only [mapM_lits_eq]; done)
+    | (simp only [mapM_lits_eq]; split <;> split <;> simp_all)
 
 /-- The applications at Boolean literals of a constraint of the query that holds, in the reading
 `QH` or in that of the evaluator, have values. -/

@@ -826,9 +826,7 @@ theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     split at h
     · next y =>
       exact hvar y e' h
-    all_goals first
-      | (cases h; simp only [fevalA])
-      | skip
+    all_goals try (cases h; simp only [fevalA])
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -2646,7 +2644,7 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
       | simp_all
 
 termination_by _ _ p => p.length
-decreasing_by all_goals (simp_wf; (simp_all); (try omega))
+decreasing_by all_goals (simp_wf; first | (simp_all; done) | (simp_all; omega))
 end
 
 /-- The subterm at the position `p`, through the operands of `rewriteX`. -/
@@ -3429,7 +3427,7 @@ theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       exact refinesT_PropImplies_2 hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
     · exact refinesT_of hO (hfb _ _ _ _ h)
 termination_by _ p => p.length
-decreasing_by all_goals (simp_wf; (simp_all))
+decreasing_by all_goals (simp_all)
 
 end
 

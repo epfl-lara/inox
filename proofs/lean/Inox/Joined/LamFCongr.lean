@@ -372,7 +372,7 @@ theorem ev_bag_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Bag
           have hve : ∀ a b, VeLe O P n m a b := fun a b => value_eq_mono_all hO (by omega) a b
           rw [eval_bag_entries, h1 m (by omega), h2 m (by omega)]
           dsimp only
-          rw [(le_bag_set hO hve).ok hacc]
+          rw [(le_bag_set hve).ok hacc]
           exact h3 m (by omega)
         all_goals cases hv
       all_goals cases hv
@@ -401,7 +401,7 @@ theorem ev_map_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Map
           have hve : ∀ a b, VeLe O P n m a b := fun a b => value_eq_mono_all hO (by omega) a b
           rw [eval_map_entries, h1 m (by omega), h2 m (by omega)]
           dsimp only
-          rw [(le_map_put hO hve).ok hacc]
+          rw [(le_map_put hve).ok hacc]
           exact h3 m (by omega)
         all_goals cases hv
       all_goals cases hv
@@ -525,7 +525,6 @@ theorem fcOk_app {Γ : List (Id × Ty)} {c : Expr} {args : List Expr}
     · rename_i hf
       refine .inr ?_
       simp only [fcOk, Bool.not_eq_true', isFnVar]
-      all_goals (split <;> first | rfl | (rename_i Ts U h'; exact absurd h' (hf Ts U)))
   all_goals
     rw [fcOk.eq_def] at h
     simp only [Bool.and_eq_true] at h
@@ -567,11 +566,11 @@ macro "fc_absorb " heq:ident : tactic => `(tactic| first
   | refine absorb ⟨n, fun m hm => (le_subset' hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_set_filter hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_get' hO (hve m hm)).ok $heq⟩ ?_
-  | refine absorb ⟨n, fun m hm => (le_bag_set hO (hve m hm)).ok $heq⟩ ?_
+  | refine absorb ⟨n, fun m hm => (le_bag_set (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_merge hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_add_all hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_get' hO (hve m hm)).ok $heq⟩ ?_
-  | refine absorb ⟨n, fun m hm => (le_map_put hO (hve m hm)).ok $heq⟩ ?_
+  | refine absorb ⟨n, fun m hm => (le_map_put (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_without hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_take hO (hve m hm)).ok $heq⟩ ?_)
 
@@ -743,7 +742,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
         all_goals cases hv
       · rw [eval] at hv
         fc_split
-        (try fc_absorb hv)
+        fc_absorb hv
         fc_close
     all_goals (fc_generic; all_goals fc_close)
 end
@@ -780,7 +779,7 @@ theorem frel_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : FRel O P 
         simp only [isFnVar, ibVarTy, ite_true]
         split
         · rename_i As B hAB
-          first | exact absurd hAB (this As B) | exact absurd hAB.symm (this As B) | exact absurd (Option.some.inj hAB) (this As B)
+          exact absurd (Option.some.inj hAB) (this As B)
         · rfl
       exact frel_cons (frel_bind h (fun U hU => hT U (.tail _ hU)) (by simpa using hl) hbs)
         hnf v

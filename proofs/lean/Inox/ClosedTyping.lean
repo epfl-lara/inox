@@ -306,7 +306,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
-      (try simp only [resolve_closed hO t hc, resolve_closed hO t2 hc])
+      simp only [resolve_closed hO t hc, resolve_closed hO t2 hc]
     | BagType u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ xs, gt t t2 (.bag_has_type P (.Env t w) xs u) =
@@ -314,7 +314,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
-      (try simp only [resolve_closed hO t hc, resolve_closed hO t2 hc])
+      simp only [resolve_closed hO t hc, resolve_closed hO t2 hc]
     | MapType u u' =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ d, gt t t2 (.has_type P (.Env t w) d u') = .has_type P (.Env t2 w) d u' := by
@@ -324,8 +324,8 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, e2, env_types]
-      (try simp only [resolve_closed hO t hc.1, resolve_closed hO t2 hc.1,
-        resolve_closed hO t hc.2, resolve_closed hO t2 hc.2])
+      simp only [resolve_closed hO t hc.1, resolve_closed hO t2 hc.1,
+        resolve_closed hO t hc.2, resolve_closed hO t2 hc.2]
     | FunctionType ts u =>
       refine ⟨gt t t2, hg, fun qa => ?_⟩
       have e1 : ∀ f, gt t t2 (.function_has_type P (.Env t w) f ts u) =
@@ -335,9 +335,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, e2, env_types]
-      (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
         resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
-        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])])
+        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])]
     | ADTType s args =>
       simp only [tyClosed, List.isEmpty_iff] at hc
       subst hc
@@ -389,9 +389,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       simp only [tyClosed, Bool.and_eq_true] at hc
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
         e1, env_types]
-      (try simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
         resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
-        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])])
+        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])]
     | ADTType s args =>
       simp only [tyClosed, List.isEmpty_iff] at hc
       subst hc

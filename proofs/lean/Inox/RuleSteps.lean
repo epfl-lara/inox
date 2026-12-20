@@ -251,7 +251,7 @@ theorem mentions_of_mentionsName {s : SmtEval.native_String} {T : SmtType} (t : 
     simp only [mentionsName] at h
     simp only [mentions, h, Bool.false_and]
   all_goals
-    simp only [mentions, mentionsName, Bool.or_eq_false_iff] at h ⊢
+    simp_all only [mentions, mentionsName, Bool.or_eq_false_iff, mentions_of_mentionsName, and_self]
 termination_by structural t
 
 theorem mentionsName_of_mentions {s : SmtEval.native_String} {T : SmtType} {t : SmtTerm}

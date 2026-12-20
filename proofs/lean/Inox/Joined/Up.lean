@@ -745,12 +745,12 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨by (rw [(hTW.so hO).has_type] <;> (first | twf)) <;> rfl, .prim rfl, (by rw [hO.resolve]; exact .int _), by simp [upV, has_closure]⟩
+      exact ⟨by rw [(hTW.so hO).has_type] <;> (first | twf | rfl), .prim rfl, (by rw [hO.resolve]; exact .int _), by simp [upV, has_closure]⟩
     | BooleanType =>
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨by (rw [(hTW.so hO).has_type] <;> (first | twf)) <;> rfl, .prim rfl, (by rw [hO.resolve]; exact .bool _), by simp [upV, has_closure]⟩
+      exact ⟨by rw [(hTW.so hO).has_type] <;> (first | twf | rfl), .prim rfl, (by rw [hO.resolve]; exact .bool _), by simp [upV, has_closure]⟩
     | RealType =>
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)

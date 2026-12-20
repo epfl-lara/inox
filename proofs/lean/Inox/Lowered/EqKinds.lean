@@ -70,11 +70,14 @@ theorem eqK_mmap {kk w : EK} (hk : kk.ok E = true) (hw : w.ok E = true) :
     hxd hyd hzs hzst hws hwst rz rw' rd re
   rw [h] at q1; cases q1; exact q2
 
-include hO hE hs hQ
-
+include hO in
 mutual
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do. -/
-theorem eqK_of : ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
+theorem eqK_of
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
+    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
+    ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
   | .int, h0 => eqK_ek hQ (e := .prim .int) rfl
   | .bool, h0 => eqK_ek hQ (e := .prim .bool) rfl
   | .real, h0 => eqK_ek hQ (e := .prim .real) rfl
@@ -120,16 +123,18 @@ theorem eqK_of : ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
   | .tuple ks, h => by
     rename_i fuel a a' b b' r
     intro ha hb ra rb hr
-    cases a <;> cases a' <;> simp only [VK] at ra; try (cases ra; done)
-    cases b <;> cases b' <;> simp only [VK] at rb <;> try (cases rb; done)
-    (try (cases ha; done)) <;> (try (cases hb; done))
+    cases a <;> cases a' <;> simp only [VK] at ra
+    cases b <;> cases b' <;> simp only [VK] at rb
     rw [hO.value_eq] at hr
     rw [hO.value_eq]
-    exact eqKs_of ks (by simpa [eqLK] using h) ha hb ra rb hr
+    exact eqKs_of hE hs hQ ks (by simpa [eqLK] using h) ha hb ra rb hr
   | .any, h | .code _, h | .fn _ _, h | .sbv _, h | .fp _ _, h | .rm, h => by simp [eqLK] at h
 
-omit hE hs hQ in
-theorem eqKs_of : ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C CT ks
+theorem eqKs_of
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
+    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
+    ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C CT ks
   | [], h0 => by
     rename_i fuel vs vs' ws ws' r
     intro hv hw rv rw hr
@@ -153,11 +158,11 @@ theorem eqKs_of : ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C
     simp only [] at hr ⊢
     split at hr
     · next b hb =>
-      rw [eqK_of k h.1 hv1 hw1 rv.1 rw.1 hb]
+      rw [eqK_of hE hs hQ k h.1 hv1 hw1 rv.1 rw.1 hb]
       cases b
       · simpa using hr
       · simp only [dite_true] at hr ⊢
-        exact eqKs_of ks h.2 hvr hwr rv.2 rw.2 hr
+        exact eqKs_of hE hs hQ ks h.2 hvr hwr rv.2 rw.2 hr
     · cases hr
     · cases hr
 end

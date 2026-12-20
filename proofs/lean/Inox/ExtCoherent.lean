@@ -78,11 +78,10 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
   case SetV.SetV =>
     simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨ext_subset_with_mono h _ _ _ hr.1, ext_subset_with_mono h _ _ _ hr.2⟩
-  all_goals
-    split at hr
-    · exact hr
-    · simp only [Bool.and_eq_true] at hr ⊢
-      exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
+  split at hr
+  · exact hr
+  · simp only [Bool.and_eq_true] at hr ⊢
+    exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
 
 section Gfp
 

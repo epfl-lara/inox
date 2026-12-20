@@ -415,13 +415,13 @@ theorem dtcNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
   | .unit, _ => by simp [__smtx_dtc_resolve, dtcNoReal]
   | .cons T c, h => by
     simp only [dtcNoReal, Bool.and_eq_true] at h
-    cases T <;> simp only [__smtx_dtc_resolve, dtcNoReal, smtNoReal, Bool.and_eq_true] <;>
-      first
-        | exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨by simp [smtNoReal], dtcNoReal_resolve hdd h.2⟩
-       
-       
+    cases T with
+    | TypeRef _ =>
+      simp only [__smtx_dtc_resolve, dtcNoReal, smtNoReal, Bool.and_eq_true]
+      exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
+    | _ =>
+      simp only [__smtx_dtc_resolve, dtcNoReal, Bool.and_eq_true]
+      exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
 
 theorem dtNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
     ∀ {d : SmtDatatype}, dtNoReal d = true → dtNoReal (__smtx_dt_resolve d dd) = true

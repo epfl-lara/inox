@@ -308,7 +308,6 @@ theorem free_of_inScope_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ X z, inSco
       simp only [occurs_free, Bool.or_eq_false_iff, occurs_free_types] <;>
       (try and_intros) <;>
       (try first
-        | rfl
         | trivial
         | exact ih _ (by omega) X z (by assumption) hz
         | exact ihL _ (fun a ha => by have := List.sizeOf_lt_of_mem ha; omega) (by assumption))

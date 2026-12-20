@@ -455,14 +455,15 @@ theorem lower_tysL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
       cases T <;> simp [isArrow] at h1a
       all_goals
         cases T' <;> simp at h1b
-        cases hv
-        all_goals
-          cases hw with
-          | clo U =>
-            refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) h3, ?_⟩
-            simp only [List.map_cons, HasVs]
-            exact ⟨trivial, h4⟩
-          | other hc => exact absurd rfl (hc _ _ _)
+        first
+        | (cases hv; done)
+        | (cases hv
+           cases hw with
+           | clo U =>
+             refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) h3, ?_⟩
+             simp only [List.map_cons, HasVs]
+             exact ⟨trivial, h4⟩
+           | other hc => exact absurd rfl (hc _ _ _))
 end
 
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)

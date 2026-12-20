@@ -225,16 +225,20 @@ variable {c : Ty → Value → Int} {K : Id → Option Id}
 
 include hF
 
+omit hF in
 mutual
 /-- Values of one step of a class at an erased type, without collections, are lowered alike. -/
-theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b → TR O P T b a →
+theorem lowerT_cstepN
+    (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
+    ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b → TR O P T b a →
     TR O P T a a → TR O P T b b → NoColl a →
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, hT, .tuple h1, h2, h3, h4, hN => by
     simp only [erase, Ty.TupleType.injEq] at hT
     simp only [lowerT]
-    rw [lowerTs_cstepN hT h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4) hN]
+    rw [lowerTs_cstepN hF hT h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4) hN]
   | _, _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4, hN => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
@@ -243,7 +247,7 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
     cases hF2; cases hF3; cases hF4
     simp only [lowerT, hF1]
     rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys,
-      lowerTs_cstepN (erase_all_erase_all Fs) h1 h2 h3 h4 hN]
+      lowerTs_cstepN hF (erase_all_erase_all Fs) h1 h2 h3 h4 hN]
   | _, _, _, hT, .fo hlev res bnd hrel hev ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
     subst hf hg
     simp only [lowerT]
@@ -261,8 +265,10 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
     have e : a = b := by rw [← canonP_noColl a hN, h, canonP_noColl b hb]
     rw [e]
 /-- `lowerT_cstepN` position by position. -/
-omit hF in
-theorem lowerTs_cstepN : ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
+theorem lowerTs_cstepN
+    (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
+    ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
     TRL O P Ts xs ys → TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
       lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
@@ -274,7 +280,7 @@ theorem lowerTs_cstepN : ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts =
     obtain ⟨h4, t4⟩ := trl_inv h4
     simp only [NoColls] at hN
     simp only [lowerTs]
-    rw [lowerT_cstepN hT.1 h h2 h3 h4 hN.1, lowerTs_cstepN hT.2 t t2 t3 t4 hN.2]
+    rw [lowerT_cstepN hF hT.1 h h2 h3 h4 hN.1, lowerTs_cstepN hF hT.2 t t2 t3 t4 hN.2]
 end
 
 /-- Values of one class at an erased type, the first without collections, are lowered alike. -/

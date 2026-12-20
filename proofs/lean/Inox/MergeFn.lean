@@ -867,6 +867,7 @@ theorem mem_withoutK {ks : List Value} {e : MapEntry} :
       · exact .head _
       · exact .tail _ (mem_withoutK h)
 
+omit [FunTyping] in
 theorem mem_takeK {xs : List MapEntry} {d : Value} {e : MapEntry} :
     ∀ {ks : List Value} {acc : List MapEntry}, e ∈ takeK xs d ks acc →
       e ∈ acc ∨ ∃ x ∈ ks, e = .MapEntry x (lookK x d xs)

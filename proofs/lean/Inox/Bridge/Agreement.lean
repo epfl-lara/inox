@@ -218,7 +218,8 @@ private theorem ev_cmp {a b e : Expr} (ha : HasTy D S Γ a .IntegerType)
       haM M hw hc hV, hbM M hw hc hV, trV, __smtx_model_eval_lt, __smtx_model_eval_leq,
           __smtx_model_eval_gt, __smtx_model_eval_geq,
       native_zlt, native_zleq]
-    all_goals (congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm)
+  · congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm
+  · congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm
 
 /-- The agreement for the bit-vector operations that never fail. -/
 private theorem ev_bvarith {a b e : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
@@ -368,12 +369,16 @@ private theorem ev_bvcmp {a b e : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType 
     simp [__smtx_model_eval_bvult, __smtx_model_eval_bvule, __smtx_model_eval_bvugt,
       __smtx_model_eval_bvuge, __smtx_model_eval_or, __smtx_model_eval_eq, native_veq, native_or,
       native_zlt]
-    all_goals
-      simp only [← Bool.decide_or, ← decide_not]
-      exact decide_eq_decide.mpr
-        ⟨fun h => h.elim (fun h => Int.not_lt.mpr (Int.le_of_lt h))
-            (fun h => by rw [h]; exact Int.lt_irrefl _),
-          fun h => (Int.lt_or_eq_of_le (Int.not_lt.mp h)).imp id Eq.symm⟩
+  · simp only [← Bool.decide_or, ← decide_not]
+    exact decide_eq_decide.mpr
+      ⟨fun h => h.elim (fun h => Int.not_lt.mpr (Int.le_of_lt h))
+          (fun h => by rw [h]; exact Int.lt_irrefl _),
+        fun h => (Int.lt_or_eq_of_le (Int.not_lt.mp h)).imp id Eq.symm⟩
+  · simp only [← Bool.decide_or, ← decide_not]
+    exact decide_eq_decide.mpr
+      ⟨fun h => h.elim (fun h => Int.not_lt.mpr (Int.le_of_lt h))
+          (fun h => by rw [h]; exact Int.lt_irrefl _),
+        fun h => (Int.lt_or_eq_of_le (Int.not_lt.mp h)).imp id Eq.symm⟩
 
 /-- The agreement for the modulo of unsigned bit-vectors. -/
 private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
@@ -640,6 +645,7 @@ private theorem ev_rarith {a b e : Expr} (ha : HasTy D S Γ a .RealType)
       __smtx_model_eval__, __smtx_model_eval_mult, native_rplus, native_rneg, native_rmult,
       native_rat_to_real, ratOf_add, ratOf_sub, ratOf_mul]
     congr 1
+  · rw [Rat.cast_sub, sub_eq_add_neg]
 
 /-- The agreement for the division of reals. -/
 private theorem ev_rDiv {a b : Expr} (ha : HasTy D S Γ a .RealType)
@@ -711,12 +717,11 @@ private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
       haM M hwf hc hV, hbM M hwf hc hV, trV, ratOf_num_den, __smtx_model_eval_lt,
       __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_rlt, native_rleq,
       native_rat_to_real, Rat.cast_lt, Rat.cast_le]
-    all_goals
-      congr 1
-      first
-        | exact decide_eq_decide.mpr (Rat.lt_iff _ _)
-        | (rw [← decide_not]
-           exact decide_eq_decide.mpr (not_lt.symm.trans (not_congr (Rat.lt_iff _ _))))
+    congr 1
+    first
+      | exact decide_eq_decide.mpr (Rat.lt_iff _ _)
+      | (rw [← decide_not]
+         exact decide_eq_decide.mpr (not_lt.symm.trans (not_congr (Rat.lt_iff _ _))))
 
 /-- The agreement for a call of a function of the program. -/
 private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr}

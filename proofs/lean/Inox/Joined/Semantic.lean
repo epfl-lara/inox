@@ -41,9 +41,9 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
         O.holds R.program (Env.Env [] bs) q = true ∧
         ∃ n r, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok r
 
+omit [FunTyping] in
 /-- The solutions of the input are the solutions of the semantics whose constraints the
 evaluator of the proofs decides. -/
-omit [FunTyping] in
 theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {vs : List Value} :
     InputSolution O R vs ↔ DecidedSolution O R vs := by
   constructor
@@ -57,6 +57,7 @@ theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     obtain ⟨_, ht, hdec⟩ := hq q hmem
     exact (Inox.Truth.holds_iff_ftruth hO hTW hdec).1 ht
 
+omit [FunTyping] in
 /-- An input without solutions has no solution of the semantics whose constraints the evaluator
 of the proofs decides. -/
 theorem no_decided_solution {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead}

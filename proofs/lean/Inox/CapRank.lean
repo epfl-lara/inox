@@ -406,12 +406,12 @@ def InvR : Value → Value → Prop
 theorem ev_invR {v w : Value} (h : EV v w) : InvR v w := by
   apply eqv_elim (motive := InvR) v w h
   · intro v hv; cases v <;> simp_all [InvR, scalar]
-  all_goals (intros; simp only [InvR]; first
-    | trivial
-    | exact ⟨_, rfl, by assumption⟩
-    | exact ⟨_, _, rfl, by assumption⟩
-    | exact ⟨_, _, rfl, by assumption, by assumption⟩
-    | exact ⟨_, _, _, _, rfl, by assumption, by assumption⟩)
+  all_goals (intros; first
+    | (simp only [InvR]; done)
+    | (simp only [InvR]; first
+      | exact ⟨_, rfl, by assumption⟩
+      | exact ⟨_, _, rfl, by assumption⟩
+      | exact ⟨_, _, _, _, rfl, by assumption, by assumption⟩))
 
 theorem within_fwd {k w : Value} (h : Within k w) : ∀ {w'}, EV w w' →
     ∃ k', Within k' w' ∧ EV k k' := by

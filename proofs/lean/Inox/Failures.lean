@@ -191,7 +191,6 @@ theorem eval_trF {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
         native_zneg, native_zmult, Int.sub_eq_add_neg, __smtx_model_eval_lt,
         __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_zlt,
         native_zleq]
-      all_goals (congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm)
     · cases h
 
 /-! ## Lookups in zipped lists -/
@@ -279,7 +278,10 @@ theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     · next i j ha hb =>
       cases h
       rw [fevalA, feval_pv hO hρ _ _ ha, feval_pv hO hρ _ _ hb]
-      simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]
+      first
+      | (simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]; done)
+      | (simp [arith_lt, arith_le]
+         simp only [← decide_not, Int.not_le])
     · cases h
 
 /-- A binding of values to parameters gives each parameter its value. -/

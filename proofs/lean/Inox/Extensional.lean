@@ -157,7 +157,7 @@ open Classical in
 theorem value_eq_rt (hO : O.Sound) {U : Ty} {a b : Value} (ha : RT U a) (hb : RT U b) :
     O.value_eq P fuel a b = .Ok (decide (a = b)) := by
   rcases ha with ⟨rfl, i, rfl⟩ | ⟨rfl, i, rfl⟩ <;> rcases hb with ⟨h, j, rfl⟩ | ⟨h, j, rfl⟩ <;>
-    cases h <;> rw [hO.value_eq] <;> try simp
+    cases h <;> rw [hO.value_eq]
 
 /-- The equality of the semantics at a value of `BaseV`, at some fuel, is that of the values. -/
 theorem value_eq_base' (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
@@ -609,7 +609,7 @@ exactly when they are of the same class. -/
 theorem trV_closure_iff {f g : Value} {As Bs : List Ty} (hf : ptypes O f = some As)
     (hg : ptypes O g = some Bs) :
     (let := extCodes O P; trV D f = trV D g) ↔ XSame O P f g := by
-  letI := extCodes O P
+  let := extCodes O P
   cases f <;> try (simp [ptypes] at hf; done)
   cases g <;> try (simp [ptypes] at hg; done)
   simp only [trV, Smtm.SmtValue.Numeral.injEq]
@@ -665,7 +665,7 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
     (h : ∀ n vs, fapply noGraph O P n f vs = fapply noGraph O P n g vs) :
     let := oracleTyping O P; letI := extCodes O P; trV D f = trV D g := by
   let := oracleTyping O P
-  letI := extCodes O P
+  let := extCodes O P
   obtain ⟨hpf, hbf⟩ :=
     typed_fun hO hAb hBb (det_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)
   obtain ⟨hpg, -⟩ :=
@@ -697,7 +697,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (_hE : IsExt P) {s : Sig} {A
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
     let := oracleTyping O P; letI := extCodes O P; AppSig noGraph O P D s := by
   let := oracleTyping O P
-  letI := extCodes O P
+  let := extCodes O P
   have htyped : ∀ {f : Value}, HasV D f (.FunctionType As B) →
       ptypes O f = some As ∧ BaseFun O P As f := fun hf =>
     typed_fun hO hAb hBb (det_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)

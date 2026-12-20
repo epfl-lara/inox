@@ -977,7 +977,6 @@ theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
     cases h2 with
     | cons hab t =>
     rw [bind_all] at hb
-    try dsimp only at hb
     split at hb
     · rename_i bs1 hbs
       cases hb

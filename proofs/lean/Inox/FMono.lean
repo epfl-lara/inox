@@ -104,7 +104,7 @@ theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    le_step (Inox.Bridge.le_bag_set hO hve)
+    le_step (Inox.Bridge.le_bag_set hve)
     exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a b) {env : Env} :
@@ -119,7 +119,7 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    le_step (Inox.Bridge.le_map_put hO hve)
+    le_step (Inox.Bridge.le_map_put hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 /-- Whether the value of an expression that isn't read as a proposition holds or fails, given
@@ -140,7 +140,7 @@ theorem ftruthA_leaf (A : Asm) (G : Graph) (O : Oracle) (P : Program) (n : Int) 
       if n ≤ 0 then .OutOfFuel else if propForm t then ftruthA A G O P (n - 1) penv t
       else .Stuck := by
   cases e <;> first
-    | (simp [propForm] at h)
+    | (simp [propForm] at h; done)
     | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all) | simp)
 
 theorem le_leafT {r r' : Result Value} {k k' : Expr → Env → Result Bool} (h : Le r r')
@@ -240,12 +240,12 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (Inox.Bridge.le_subset' hO hve)
   | le_step (Inox.Bridge.le_set_filter hO hve)
   | le_step (Inox.Bridge.le_bag_get' hO hve)
-  | le_step (Inox.Bridge.le_bag_set hO hve)
+  | le_step (Inox.Bridge.le_bag_set hve)
   | le_step (Inox.Bridge.le_bag_merge hO hve)
   | le_step (Inox.Bridge.le_bag_add_all hO hve)
   | le_step (Inox.Bridge.le_sub_bag' hO hve)
   | le_step (Inox.Bridge.le_map_get' hO hve)
-  | le_step (Inox.Bridge.le_map_put hO hve)
+  | le_step (Inox.Bridge.le_map_put hve)
   | le_step (Inox.Bridge.le_map_remove hve)
   | le_step (Inox.Bridge.le_map_without hO hve)
   | le_step (Inox.Bridge.le_map_take hO hve)

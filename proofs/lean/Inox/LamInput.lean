@@ -241,12 +241,19 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
       rw [hO.value_eq]
       simp [evalLP]
     · cases h
-  all_goals
+  case LessThan a b | GreaterThan a b =>
     split at h
     · next L L' ha hb =>
       cases h
       rw [eval, eval_linE hρ _ _ ha, eval_linE hρ _ _ hb]
-      simp [arith_lt, arith_le, evalLP]
+      simp [arith_lt, evalLP]
+    · cases h
+  case LessEquals a b | GreaterEquals a b =>
+    split at h
+    · next L L' ha hb =>
+      cases h
+      rw [eval, eval_linE hρ _ _ ha, eval_linE hρ _ _ hb]
+      simp [arith_lt, arith_le, evalLP, ← decide_not]
     · cases h
 
 theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
@@ -314,12 +321,19 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       rw [hO.value_eq]
       simp [evalLP]
     · cases h
-  all_goals
+  case LessThan a b | GreaterThan a b =>
     split at h
     · next L L' ha hb =>
       cases h
       rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
-      simp [arith_lt, arith_le, evalLP]
+      simp [arith_lt, evalLP]
+    · cases h
+  case LessEquals a b | GreaterEquals a b =>
+    split at h
+    · next L L' ha hb =>
+      cases h
+      rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
+      simp [arith_lt, arith_le, evalLP, ← decide_not]
     · cases h
 
 theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
@@ -1369,7 +1383,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
-    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
+    (fun _ hv => by exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
     (capture (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)])

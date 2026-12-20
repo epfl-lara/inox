@@ -465,6 +465,7 @@ theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
     · exact Le.refl _
     · le_step (le_map_remove (xs := rest)); exact Le.refl _
 
+omit hO in
 theorem le_map_put {xs : List MapEntry} {k v : Value} :
     Le (map_put O P n xs k v) (map_put O P m xs k v) := by
   rw [map_put, map_put]
@@ -489,6 +490,7 @@ theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
     · exact Le.refl _
     · le_step (le_bag_remove (xs := rest)); exact Le.refl _
 
+omit hO in
 theorem le_bag_set {xs : List BagEntry} {v : Value} {k : Int} :
     Le (bag_set O P n xs v k) (bag_set O P m xs v k) := by
   rw [bag_set, bag_set]
@@ -501,7 +503,7 @@ theorem le_bag_merge {op : BagOp} {ys : List BagEntry} : ∀ {acc xs : List BagE
   | acc, .BagEntry x k :: rest => by
     rw [bag_merge, bag_merge]
     le_step (le_bag_get' hO hve (xs := ys) (v := x))
-    le_step (le_bag_set hO hve (xs := acc) (v := x))
+    le_step (le_bag_set hve (xs := acc) (v := x))
     exact le_bag_merge
 
 theorem le_bag_add_all : ∀ {acc xs : List BagEntry},
@@ -510,7 +512,7 @@ theorem le_bag_add_all : ∀ {acc xs : List BagEntry},
   | acc, .BagEntry x k :: rest => by
     rw [bag_add_all, bag_add_all]
     le_step (le_bag_get' hO hve (xs := acc) (v := x))
-    le_step (le_bag_set hO hve (xs := acc) (v := x))
+    le_step (le_bag_set hve (xs := acc) (v := x))
     exact le_bag_add_all
 
 theorem le_map_without {ks : List Value} : ∀ {xs : List MapEntry},
@@ -528,7 +530,7 @@ theorem le_map_take {xs : List MapEntry} {d : Value} : ∀ {acc : List MapEntry}
   | acc, k :: rest => by
     rw [map_take, map_take]
     le_step (le_map_get' hO hve (xs := xs) (k := k) (d := d))
-    le_step (le_map_put hO hve (xs := acc) (k := k))
+    le_step (le_map_put hve (xs := acc) (k := k))
     exact le_map_take
 
 theorem le_distinct_values : ∀ {xs : List Value},
@@ -584,7 +586,7 @@ theorem map_remove_fuel {xs : List MapEntry} {k : Value} :
 
 theorem map_put_fuel {xs : List MapEntry} {k v : Value} :
     map_put O P n xs k v = map_put O P m xs k v :=
-  Le.antisymm (le_map_put hO (veLe_fuel hO hEq n m)) (le_map_put hO (veLe_fuel hO hEq m n))
+  Le.antisymm (le_map_put (veLe_fuel hO hEq n m)) (le_map_put (veLe_fuel hO hEq m n))
 
 theorem map_without_fuel {xs : List MapEntry} {ks : List Value} :
     map_without O P n xs ks = map_without O P m xs ks :=
@@ -661,7 +663,7 @@ theorem frag_mono (hO : O.Sound)
     repeat' (first | exact Le.refl _ | exact Or.inl rfl | exact le_map_get' hO hve | split)
   | mapUpdated _ _ _ ihm ihk ihw =>
     intro env; rw [eval, eval]; le_step (ihm env); le_step (ihk env); le_step (ihw env)
-    repeat' (first | exact Le.refl _ | exact Or.inl rfl | le_step (le_map_put hO hve) | split)
+    repeat' (first | exact Le.refl _ | exact Or.inl rfl | le_step (le_map_put hve) | split)
   | _ => intro env; rw [eval, eval]; exact Le.refl _
 
 theorem call_zero (h : n ≤ 0) (g f tps tenv vs) :

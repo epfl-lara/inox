@@ -1084,7 +1084,7 @@ theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wr
       · next k w _ _ => exact .inr (.inr ⟨A, B, k, w, rfl, hAB, rfl⟩)
       · exact .inl rfl
     · exact .inl rfl
-  first | (split <;> simp) | (split <;> (try split) <;> simp)
+  split <;> simp
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
@@ -2153,8 +2153,8 @@ theorem eval_pevalVB {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : L
     · exact ⟨h1, fun w hw => .inr ⟨b, hw.symm⟩⟩
   | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
     intro hs hρ v hv
-    have iha := ih _ (by subst hn; first | (simp) | (simp; omega)) a rfl
-    have ihb := ih _ (by subst hn; first | (simp)) b rfl
+    have iha := ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl
+    have ihb := ih _ (by subst hn; simp) b rfl
     simp only [pShape, Bool.and_eq_true] at hs
     simp only [eval] at hv
     split at hv
@@ -2433,7 +2433,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       unfold plainRes
       revert hA
       cases baseTy U <;> simp [isFunArrow, FunInner]
-  all_goals first | (simp at h; done) | skip
+  all_goals try (simp at h; done)
   next ps U =>
     refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩
     · obtain ⟨qs, b, e, hv, he⟩ := h.1
@@ -3160,7 +3160,8 @@ theorem primEK_eq_ty {E : Ty} {p : PK} (h : primEK E = some p) : E = p.ty := by
       · cases h; rfl
       · cases h
     · cases h
-  | _ => simp [primEK] at h; subst h; rfl
+  | IntegerType | BooleanType | RealType => simp [primEK] at h; subst h; rfl
+  | _ => simp [primEK] at h
 
 theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
   cases p with
@@ -3800,7 +3801,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     (h : O.has_type R.program (Env.Env [] E) v T = true) :
     FunTypedE O R E T v := by
   cases T <;> simp only [fnTyOk, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at hT <;>
-    first | (cases hT; done) | skip
+    try (cases hT; done)
   · next Ts U =>
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with

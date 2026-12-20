@@ -955,7 +955,7 @@ theorem dispPlainCheck_hApp {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
   intro g ks k hg w hw j B hj hB vs vs' hvs hvk fuel r hr
   obtain ⟨As, U, hT, hktas⟩ := hPlain g ks k hg
   exact dispCheck_hApp_classes hO hR hTW hG hDs hCsK hCsC hTg hGs h.1.1 g ks k hg w hw j B hj hB
-    vs vs' hvs ⟨As, U, hT, hO.det (have_typed hDA hktas hvs)⟩ hvk fuel r hr
+    vs vs' hvs ⟨As, U, hT, hO.det (have_typed hO hDA hktas hvs)⟩ hvk fuel r hr
 
 end Checks
 
@@ -1415,7 +1415,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 n hl B env env'
     hE hTy fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
-  exact ⟨As, U, hT, hO.det (have_typed (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩
+  exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩
 
 end TopLevel
 

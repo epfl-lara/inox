@@ -384,7 +384,6 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
-    | exact hO.has_shape _ _ _ _ hq
     | exact hO.function_has_shape _ _ _ _ _ hq
     | exact hO.have_shapes _ _ _ _ hq
     | exact hO.all_have_shape _ _ _ _ hq
@@ -1329,10 +1328,10 @@ theorem Oracle.rhs_has_type_mono_lt {qa qa' : Question → Bool}
   all_goals simp only [Oracle.rhsWith] at h ⊢
   all_goals (try exact h)
   all_goals (repeat' split) <;>
-    ((simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
-     (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
-     (simp_all [Bool.and_eq_true, Question.IsExt])
-     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp) h3)))
+    first
+      | (simp_all [Bool.and_eq_true, Question.IsExt, decide_eq_true_eq]; done)
+      | (simp_all [Bool.and_eq_true, Question.IsExt, decide_eq_true_eq]
+         exact hm _ (by simp) (h.1.2 ▸ h.2.2))
 
 theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)

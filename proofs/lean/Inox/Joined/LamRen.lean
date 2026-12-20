@@ -94,8 +94,7 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
          · next a' b' ha hb =>
            cases h
            first
-             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb];
-                done)
+             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb])
              | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb]; done)
              | (rw [eval_with, eval_with, ih _ _ ha, ih _ _ hb]; done)
              | (obtain ⟨l1, -, -⟩ := esubst_list ih _ _ hb

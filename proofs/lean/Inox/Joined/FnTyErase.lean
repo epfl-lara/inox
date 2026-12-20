@@ -21,8 +21,8 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics
 open Inox.Simplified (OfTy)
 
-/-- Typings at an erased type are equivalent questions in all environments of the same types. -/
 omit [Bridge.FunTyping] in
+/-- Typings at an erased type are equivalent questions in all environments of the same types. -/
 theorem sq_has_type_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Value} :
     QEquiv.SQ (.has_type P (.Env [] E) v (erase T)) (.has_type P (.Env [] E') v (erase T)) := by
   refine .inr (.step (.has_type (Equivalent.eqv_refl v)
@@ -32,6 +32,7 @@ theorem sq_has_type_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Valu
   subst h
   exact absurd (hm (.IdPair x y) List.mem_cons_self) (by simp)
 
+omit [Bridge.FunTyping] in
 /-- A value of an erased type in an environment is of it in any environment of the same types. -/
 theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
     {T : Ty} {E E' : List Binding} {v : Value}
@@ -42,9 +43,9 @@ theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P :
   simp only [Oracle.answer] at this
   rw [← this]; exact h
 
+omit [Bridge.FunTyping] in
 /-- A closure that Inox gives a type of function values, in an environment without types, is of
 its erasure. -/
-omit [Bridge.FunTyping] in
 theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {As : List Ty} {W : Ty} {v : Value}
     (h : O.has_type R.program (.Env [] vars) v (.FunctionType As W) = true) :
@@ -95,8 +96,8 @@ theorem resolve_all_length {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) 
   | T :: Ts => by
     rw [hO.resolve_all]; simp only [List.length_cons, resolve_all_length hO tys Ts]
 
-/-- The arguments of a closure that has a value are as many as its parameters. -/
 omit [Bridge.FunTyping] in
+/-- The arguments of a closure that has a value are as many as its parameters. -/
 theorem apply_with_length {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int}
     {ps : List Param} {b : Expr} {e : Env} {vs : List Value} {r : Value}
     (ha : apply_with O qa P true fuel (.ClosureV ps b e) vs = .Ok r) :
@@ -247,6 +248,7 @@ theorem isFnTy_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : isFnTy T = true := by
   cases T <;> simp_all [FunPlain, isFnTy]
 
+omit [Bridge.FunTyping] in
 /-- `typed_vars`, with the function values of the erasure of their types in every environment
 without types. -/
 theorem typed_vars_erased {O : Oracle} {R : InputRead} :

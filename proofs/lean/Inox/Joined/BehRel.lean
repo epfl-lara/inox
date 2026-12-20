@@ -282,7 +282,6 @@ theorem isBisim_comp {S T : Value → Value → Prop} (hS : IsBisim O P S) (hT :
     | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, mapRel_comp h1.2.2.1 h2.2.2.1,
         _, h1.2.2.2, h2.2.2.2⟩
     | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, bindRel_comp h1.2.2 h2.2.2⟩
-    | exact fun gd xs => alike_comp (h1 gd xs) (h2 gd xs)
     | exact ⟨fun xs => alike_comp (h1.1 xs) (h2.1 xs), fun xs => alike_comp (h1.2 xs) (h2.2 xs)⟩
 
 theorem bisim_trans {u v w : Value} (h1 : Bisim O P u v) (h2 : Bisim O P v w) :

@@ -35,7 +35,7 @@ theorem erase_all_append : ∀ (ts us : List Ty),
   | [], _ => rfl
   | t :: ts, us => by
     show erase t :: erase_all (append_types ts us) = erase t :: _
-    rw [erase_all_append ts us] <;> try rfl
+    rw [erase_all_append ts us]
 
 mutual
 /-- Erasing the refinements of a type twice erases them once. -/
@@ -252,7 +252,8 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
   | not _ | implies _ _ | eq _ _ _ =>
     simp only [eval, eval_bool] at hw
     repeat' split at hw
-    all_goals (cases hw); (intro _ _ h; cases h)
+    all_goals (cases hw)
+    all_goals (intro _ _ h; cases h)
   | assume _ _ _ ihb =>
     simp only [eval, eval_bool] at hw
     repeat' split at hw

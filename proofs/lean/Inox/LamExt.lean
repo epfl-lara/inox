@@ -405,7 +405,6 @@ theorem det_ext_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext 
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
   rw [hP]
   simp only [Oracle.rhsWith, decide_eq_true_eq]
-  try simp only [apply_with_answer']
   rw [← hP, hres]
   intro vs
   obtain ⟨β, hβ⟩ := have_types_det_int (O := O) (P := R.program) (env := .Env [] []) x1 vs

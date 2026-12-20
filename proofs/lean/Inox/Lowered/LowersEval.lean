@@ -1905,11 +1905,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · next r hr =>
           cases hv
           have hp : IsPrim va = true ∧ IsPrim vb = true := by
-            first
-              | exact lt_args hr
-              | exact (lt_args hr).symm
-             
-             
+            exact (lt_args hr).symm
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -1936,11 +1932,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · next r hr =>
           cases hv
           have hp : IsPrim va = true ∧ IsPrim vb = true := by
-            first
-              | exact lt_args hr
-              | exact (lt_args hr).symm
-              | exact le_args hr
-             
+            exact le_args hr
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -1967,11 +1959,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         · next r hr =>
           cases hv
           have hp : IsPrim va = true ∧ IsPrim vb = true := by
-            first
-              | exact lt_args hr
-              | exact (lt_args hr).symm
-              | exact le_args hr
-              | exact (le_args hr).symm
+            exact (le_args hr).symm
           rw [vr_prim ra hp.1] at e1; rw [vr_prim rb hp.2] at e2
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩

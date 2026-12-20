@@ -58,7 +58,7 @@ theorem eval_bnd_UninterpretedCall (O : Oracle) (P : Program) (guarded : Bool) (
             | (Interpretation.Interpretation _ _ params body) =>
               (bnd (bind_all params vs) (fun bs =>
                 (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)))))))))) := by
-  rw [eval]
+  rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_Error (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env)  :
     eval O P guarded fuel env (Expr.Error) =
@@ -202,7 +202,7 @@ theorem eval_bnd_Implies (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int
           (Result.Ok (Value.BoolV b))))
       else
         (Result.Ok (Value.BoolV true))))) := by
-  rw [eval]
+  rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_Not (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (expr) :
     eval O P guarded fuel env (Expr.Not expr) =

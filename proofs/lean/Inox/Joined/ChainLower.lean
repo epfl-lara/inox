@@ -132,8 +132,8 @@ variable {c : Ty → Value → Int} {K : Id → Option Id}
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b)
 include hF hX
 
-/-- Values of a first-order type with the same normal forms up to order are lowered alike. -/
 omit hF in
+/-- Values of a first-order type with the same normal forms up to order are lowered alike. -/
 theorem lowerT_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → valTy (pCs P) (pSs P) T a = true →
     valTy (pCs P) (pSs P) T b = true → canonP a = canonP b →
@@ -192,13 +192,20 @@ theorem lowerT_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s →
       exact hX _ a b ⟨.perm hT0 ha0 hb0 hc, .perm hT0 hb0 ha0 hc.symm, .perm hT0 ha0 ha0 rfl,
         .perm hT0 hb0 hb0 rfl⟩ (by simp) (by simp) (by simp)
 
+omit hF hX in
 mutual
 /-- Values of one step of a class at `T` are lowered alike at `T`. -/
-theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a → TR O P T a a →
+theorem lowerT_cstep
+    (hF : ∀ Ts U a b, CStep O P (.FunctionType Ts U) a b →
+      c (erase (.FunctionType Ts U)) a = c (erase (.FunctionType Ts U)) b)
+    (hX : ∀ T a b, CStep O P T a b → (∀ Ts, T ≠ .TupleType Ts) → (∀ s tps, T ≠ .ADTType s tps) →
+      (∀ Ts U, T ≠ .FunctionType Ts U) →
+      lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b) :
+    ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a → TR O P T a a →
     TR O P T b b → lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, .tuple h1, h2, h3, h4 => by
     simp only [lowerT]
-    rw [lowerTs_cstep h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4)]
+    rw [lowerTs_cstep hF hX h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4)]
   | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4 => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
@@ -206,7 +213,7 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
     rw [hF1] at hF2 hF3 hF4
     cases hF2; cases hF3; cases hF4
     simp only [lowerT, hF1]
-    rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys, lowerTs_cstep h1 h2 h3 h4]
+    rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys, lowerTs_cstep hF hX h1 h2 h3 h4]
   | _, _, _, .fo hlev res bnd hrel hev ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4 => by
     subst hf hg
     simp only [lowerT]
@@ -217,7 +224,7 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
   | _, _, _, h1@(.base _), h2, h3, h4 => rfl
   | _, _, _, .refine h1, h2, h3, h4 => by
     simp only [lowerT]
-    exact lowerT_cstep h1 (tr_refine_inv h2) (tr_refine_inv h3) (tr_refine_inv h4)
+    exact lowerT_cstep hF hX h1 (tr_refine_inv h2) (tr_refine_inv h3) (tr_refine_inv h4)
   | _, _, _, h1@(.prop ..), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.set _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.bag _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
@@ -225,8 +232,13 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
   | _, _, _, h1@(.mapS _ _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, .perm hT ha hb hc, _, _, _ => lowerT_fo hX _ _ _ _ (Nat.lt_succ_self _) hT ha hb hc
 /-- `lowerT_cstep` position by position. -/
-omit hF hX in
-theorem lowerTs_cstep : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem lowerTs_cstep
+    (hF : ∀ Ts U a b, CStep O P (.FunctionType Ts U) a b →
+      c (erase (.FunctionType Ts U)) a = c (erase (.FunctionType Ts U)) b)
+    (hX : ∀ T a b, CStep O P T a b → (∀ Ts, T ≠ .TupleType Ts) → (∀ s tps, T ≠ .ADTType s tps) →
+      (∀ Ts U, T ≠ .FunctionType Ts U) →
+      lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a = lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b) :
+    ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs = lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
   | _, _, _, .nil, _, _, _ => rfl
@@ -235,7 +247,7 @@ theorem lowerTs_cstep : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs y
     obtain ⟨h3, t3⟩ := trl_inv h3
     obtain ⟨h4, t4⟩ := trl_inv h4
     simp only [lowerTs]
-    rw [lowerT_cstep h h2 h3 h4, lowerTs_cstep t t2 t3 t4]
+    rw [lowerT_cstep hF hX h h2 h3 h4, lowerTs_cstep hF hX t t2 t3 t4]
 end
 
 /-- Values of one class at `T` are lowered alike at `T`. -/

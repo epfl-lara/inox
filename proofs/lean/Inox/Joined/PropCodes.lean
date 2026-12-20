@@ -222,7 +222,6 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
   have hft := isFunTy_intOrBool hib hU
   cases hx; cases hy
   rw [show (1000 : Nat) = 999 + 1 from rfl, Inox.Lowered.lowersCheck] at hlc
-  try simp only at hlc
   split at hlc
   · next y0 k0 hΓ =>
     simp only [Bool.and_eq_true] at hlc
