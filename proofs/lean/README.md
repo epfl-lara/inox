@@ -115,4 +115,5 @@ job).
 - [What is proved of it so far](doc/bridge-proved.md): the theorems of the bridge, module by module, and how `inox-solution` runs their checks.
 - [The input and the encoders](doc/input.md): what is checked and proved between the input of a certificate and the script: the encoders, the steps of the simplification, function values, the lowering to the query.
 - [What the checker covers of what Inox can emit](doc/coverage.md): each expression of the semantics, kind of rule and rule of a step of the simplification, with what the checker has of it; written and checked by [`coverage.py`](coverage.py).
+- [The lowering as one theorem: where it stands](doc/lowering-status.md): which inputs the lowering function relates to the query, which it still rejects, and the plan for the rest.
 - [What is not proved yet](doc/not-proved.md): what the theorems leave out: the rules, the input and the encoders, the link between the proof and the script.
