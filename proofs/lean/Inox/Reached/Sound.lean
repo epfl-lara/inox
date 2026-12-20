@@ -46,7 +46,7 @@ termination_by structural t
 sort gives back a bit vector or a tuple. -/
 theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : DataOk D)
     (hB : QBinder D S x T) (hA : tyOfD D (trT D T) = some A) : A = T := by
-  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | hsd) | hq | hm | _
+  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩) | hq | hm | _
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA
@@ -70,8 +70,8 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
       rw [(tupSorts_spec hts).1] at h
       cases h
     case ADTType a targs =>
-      simp only [simpleTy, List.isEmpty_iff] at hsd
-      obtain rfl := hsd.1
+      simp only [qTopN, List.isEmpty_iff, Bool.and_eq_true] at hsd
+      obtain rfl := hsd.1.1
       simp only [FragTy] at hT
       obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hT
       obtain ⟨_, rfl⟩ := findData_spec hd
@@ -82,7 +82,7 @@ theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : Da
       split at h
       · cases h
       · cases h; rw [nm_inj this]
-    all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [simpleTy] at hsd)
+    all_goals first | (simp [trT, tyOfD] at hA; exact hA.symm) | (simp [trT, tyOfD] at hA; done) | (simp [qTopN] at hsd)
   · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA

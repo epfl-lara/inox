@@ -203,12 +203,136 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   simp only [simpleData, List.all_eq_true] at h
   exact h d hd c hc f hf
 
+mutual
+/-- The types of the fields of the datatypes that a quantifier may range over: integers,
+Booleans, strings, reals, bit vectors of positive widths, datatypes named in `ns` and tuples of
+these. -/
+def simpleTyN (ns : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .StringType | .RealType => true
+  | .BVType _ w => decide (0 < w)
+  | .ADTType s args => args.isEmpty && ns.contains s
+  | .TupleType Ts => simpleTyNL ns Ts
+  | _ => false
+
+/-- The types `Ts` are of `simpleTyN ns`. -/
+def simpleTyNL (ns : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => simpleTyN ns T && simpleTyNL ns Ts
+end
+
+theorem simpleTyNL_mem {ns : List Id} :
+    ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → ∀ T ∈ Ts, simpleTyN ns T = true
+  | [], _, _, h => by cases h
+  | U :: Us, h, T, hT => by
+    simp only [simpleTyNL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact simpleTyNL_mem h.2 T hT
+
+
+/-- The fields of the datatypes of `D` named in `ns` are of the types of `simpleTyN ns`: the
+datatypes of `ns` are closed under their fields, whatever the other datatypes of `D`. -/
+def simpleDataN (ns : List Id) (D : List Data) : Bool :=
+  D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2
+
+theorem simpleTyN_field {ns : List Id} {D : List Data} (h : simpleDataN ns D = true) {d : Data}
+    (hd : d ∈ D) (hn : ns.contains d.name = true) {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors)
+    {f : Id × Ty} (hf : f ∈ c.2) : simpleTyN ns f.2 = true := by
+  simp only [simpleDataN, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h d hd with h | h
+  · rw [hn] at h; cases h
+  · exact h c hc f hf
+
+/-- The datatypes of `D` that `simpleDataN` can close over: starting from all of them, those
+some of whose fields are not of `simpleTyN` of the current names are dropped, as many times as
+`D` has datatypes. `simpleDataN` checks the result, so it needn't be the largest such set. -/
+def simpleNames (D : List Data) : List Id :=
+  (List.range (D.length + 1)).foldl (fun ns _ =>
+    (D.filter fun d => ns.contains d.name &&
+      d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2).map Data.name) (D.map Data.name)
+
+mutual
+/-- The types of the fields of the datatypes that a quantifier may range over: those of
+`simpleTyN ns`, the reals, and sets and maps of these, nested. -/
+def fieldTyN (ns : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .StringType | .RealType => true
+  | .BVType _ w => decide (0 < w)
+  | .ADTType s args => args.isEmpty && ns.contains s
+  | .TupleType Ts => fieldTyNL ns Ts
+  | .SetType A => fieldTyN ns A
+  | .MapType A B => fieldTyN ns A && fieldTyN ns B
+  | _ => false
+
+/-- The types `Ts` are of `fieldTyN ns`. -/
+def fieldTyNL (ns : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => fieldTyN ns T && fieldTyNL ns Ts
+end
+
+theorem fieldTyNL_mem {ns : List Id} :
+    ∀ {Ts : List Ty}, fieldTyNL ns Ts = true → ∀ T ∈ Ts, fieldTyN ns T = true
+  | [], _, _, h => by cases h
+  | U :: Us, h, T, hT => by
+    simp only [fieldTyNL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact fieldTyNL_mem h.2 T hT
+
+mutual
+theorem fieldTyN_of_simple {ns : List Id} : ∀ {T : Ty}, simpleTyN ns T = true → fieldTyN ns T = true
+  | .TupleType Ts, h => by
+    simp only [simpleTyN] at h
+    simpa [fieldTyN] using fieldTyNL_of_simple h
+  | .IntegerType, _ | .BooleanType, _ | .StringType, _ => rfl
+  | .BVType _ _, h | .ADTType _ _, h => by simpa [simpleTyN, fieldTyN] using h
+  | .RealType, _ => rfl
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [simpleTyN] at h
+
+theorem fieldTyNL_of_simple {ns : List Id} :
+    ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → fieldTyNL ns Ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [simpleTyNL, Bool.and_eq_true] at h
+    simp [fieldTyNL, fieldTyN_of_simple h.1, fieldTyNL_of_simple h.2]
+end
+
+/-- The fields of the datatypes of `D` named in `ns` are of the types of `fieldTyN ns`. -/
+def fieldDataN (ns : List Id) (D : List Data) : Bool :=
+  D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => fieldTyN ns f.2
+
+theorem fieldTyN_field {ns : List Id} {D : List Data} (h : fieldDataN ns D = true) {d : Data}
+    (hd : d ∈ D) (hn : ns.contains d.name = true) {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors)
+    {f : Id × Ty} (hf : f ∈ c.2) : fieldTyN ns f.2 = true := by
+  simp only [fieldDataN, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h d hd with h | h
+  · rw [hn] at h; cases h
+  · exact h c hc f hf
+
+/-- The types of the parameters of quantifiers and of the elements of their sets, other than the
+primitive types: a datatype named in `ns`, or a tuple whose components are of `fieldTyN ns`. -/
+def qTopN (ns : List Id) : Ty → Bool
+  | .ADTType s args => args.isEmpty && ns.contains s
+  | .TupleType Ts => fieldTyNL ns Ts
+  | _ => false
+
+theorem fieldTyN_of_top {ns : List Id} {T : Ty} (h : qTopN ns T = true) : fieldTyN ns T = true := by
+  cases T <;> simp_all [qTopN, fieldTyN]
+
+/-- `simpleNames`, for `fieldTyN`: the datatypes of `D` that `fieldDataN` can close over. -/
+def fieldNames (D : List Data) : List Id :=
+  (List.range (D.length + 1)).foldl (fun ns _ =>
+    (D.filter fun d => ns.contains d.name &&
+      d.ctors.all fun c => c.2.all fun f => fieldTyN ns f.2).map Data.name) (D.map Data.name)
+
 /-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
-Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
-integers, Booleans or datatypes (`simpleTy`). -/
+Boolean, a bit vector, a string, or a type of `qTopN ns` (a datatype, or a tuple of types of
+`fieldTyN ns`) for names `ns` closed under the fields of their datatypes (`fieldDataN`). The other datatypes of `D` may have fields of any type. -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
-    (simpleTy T = true ∧ simpleData D = true)
+    (∃ ns, qTopN ns T = true ∧ fieldDataN ns D = true)
 
 /-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
 refinements of the fields of a program's constructors don't change it: `T` is built from the
@@ -234,12 +358,12 @@ theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := b
 /-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
 theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
     QPrimTy T := by
-  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨ns, hs, -⟩
   · exact .inl rfl
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
   · exact .inr (.inr (.inr rfl))
-  · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
+  · cases T <;> simp_all [qTopN, dataFree, QPrimTy]
 
 /-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
 types, nested to any depth. -/
@@ -251,13 +375,93 @@ inductive QBindTy (D : List Data) : Ty → Prop
   reals holds only at its instances at fractions (`NoReal` where it must hold at every SMT value). -/
   | real : QBindTy D .RealType
 
-/-- A sort without the reals, in its sets and maps: the sort of a type of `QBindTy` each of whose
-SMT values is that of a value of Inox (`QBindTy.value_of_typeof`). -/
+mutual
+/-- A sort without the reals, in its sets and maps and in the fields of its datatypes: the sort of
+a type of `QBindTy` each of whose SMT values is that of a value of Inox
+(`QBindTy.value_of_typeof`). -/
 def smtNoReal : SmtType → Bool
   | .Real => false
   | .Set A => smtNoReal A
   | .Map A B => smtNoReal A && smtNoReal B
+  | .Datatype _ dd => ddNoReal dd
   | _ => true
+/-- The datatypes of a declaration have no reals in their fields. A reference to a datatype of the
+declaration (`TypeRef`) passes: the declaration is read whole. -/
+def ddNoReal : SmtDatatypeDecl → Bool
+  | .nil => true
+  | .cons _ d dd => dtNoReal d && ddNoReal dd
+/-- The constructors of a datatype have no reals in their fields. -/
+def dtNoReal : SmtDatatype → Bool
+  | .null => true
+  | .sum c d => dtcNoReal c && dtNoReal d
+/-- The fields of a constructor have no reals. -/
+def dtcNoReal : SmtDatatypeCons → Bool
+  | .unit => true
+  | .cons T c => smtNoReal T && dtcNoReal c
+end
+
+theorem dtNoReal_lookup (s : native_String) :
+    ∀ {dd : SmtDatatypeDecl}, ddNoReal dd = true → dtNoReal (__smtx_dd_lookup s dd) = true
+  | .nil, _ => by simp [__smtx_dd_lookup, dtNoReal]
+  | .cons s2 d dd, h => by
+    simp only [ddNoReal, Bool.and_eq_true] at h
+    simp only [__smtx_dd_lookup, native_ite]
+    split
+    · exact h.1
+    · exact dtNoReal_lookup s h.2
+
+theorem dtcNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
+    ∀ {c : SmtDatatypeCons}, dtcNoReal c = true → dtcNoReal (__smtx_dtc_resolve c dd) = true
+  | .unit, _ => by simp [__smtx_dtc_resolve, dtcNoReal]
+  | .cons T c, h => by
+    simp only [dtcNoReal, Bool.and_eq_true] at h
+    cases T <;> simp only [__smtx_dtc_resolve, dtcNoReal, smtNoReal, Bool.and_eq_true] <;>
+      first
+        | exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
+        | exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
+        | exact ⟨by simpa [smtNoReal] using h.1, dtcNoReal_resolve hdd h.2⟩
+        | exact ⟨trivial, dtcNoReal_resolve hdd h.2⟩
+        | exact dtcNoReal_resolve hdd h.2
+
+theorem dtNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
+    ∀ {d : SmtDatatype}, dtNoReal d = true → dtNoReal (__smtx_dt_resolve d dd) = true
+  | .null, _ => by simp [__smtx_dt_resolve, dtNoReal]
+  | .sum c d, h => by
+    simp only [dtNoReal, Bool.and_eq_true] at h
+    simp only [__smtx_dt_resolve, dtNoReal, Bool.and_eq_true]
+    exact ⟨dtcNoReal_resolve hdd h.1, dtNoReal_resolve hdd h.2⟩
+
+theorem consFields_noReal : ∀ {c : SmtDatatypeCons}, dtcNoReal c = true →
+    ∀ T ∈ consFields c, smtNoReal T = true
+  | .unit, _, _, hT => by simp [consFields] at hT
+  | .cons U c, h, T, hT => by
+    simp only [dtcNoReal, Bool.and_eq_true] at h
+    simp only [consFields, List.mem_cons] at hT
+    rcases hT with rfl | hT
+    · exact h.1
+    · exact consFields_noReal h.2 T hT
+
+theorem ctorFields_noReal : ∀ {d : SmtDatatype}, dtNoReal d = true → ∀ {i : Nat} {Fs : List SmtType},
+    ctorFields d i = some Fs → ∀ T ∈ Fs, smtNoReal T = true
+  | .null, _, _, _, h => by simp [ctorFields] at h
+  | .sum c d, hd, 0, Fs, h => by
+    simp only [dtNoReal, Bool.and_eq_true] at hd
+    simp only [ctorFields, Option.some.injEq] at h
+    subst h
+    exact consFields_noReal hd.1
+  | .sum c d, hd, i + 1, Fs, h => by
+    simp only [dtNoReal, Bool.and_eq_true] at hd
+    simp only [ctorFields] at h
+    exact ctorFields_noReal hd.2 h
+
+/-- The sorts of the fields of the constructors of a datatype without reals, once resolved, have
+none. -/
+theorem fields_noReal {s : native_String} {dd : SmtDatatypeDecl}
+    (h : smtNoReal (.Datatype s dd) = true) {i : Nat} {Fs : List SmtType}
+    (hF : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd) i = some Fs) :
+    ∀ T ∈ Fs, smtNoReal T = true := by
+  simp only [smtNoReal] at h
+  exact ctorFields_noReal (dtNoReal_resolve h (dtNoReal_lookup s h)) hF
 
 /-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
 a name that Logos doesn't reserve. -/

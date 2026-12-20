@@ -721,22 +721,29 @@ private theorem hasEs_ofFunAny (inst : FunTyping) (D : List Data) (hD : noFunDat
 end
 
 mutual
-private theorem noFunTy_of_simple : ∀ (T : Ty), Inox.Bridge.simpleTy T = true → noFunTy T = true
+private theorem noFunTy_of_field {ns : List Id} :
+    ∀ (T : Ty), Inox.Bridge.fieldTyN ns T = true → noFunTy T = true
   | T, h => by
     cases T with
     | TupleType Ts =>
-      simp only [Inox.Bridge.simpleTy] at h
+      simp only [Inox.Bridge.fieldTyN] at h
       simp only [noFunTy]
-      exact noFunTyList_of_simple Ts h
-    | _ => simp_all [Inox.Bridge.simpleTy, noFunTy, noFunTyList]
+      exact noFunTyList_of_field Ts h
+    | SetType A =>
+      simp only [Inox.Bridge.fieldTyN] at h
+      simpa [noFunTy] using noFunTy_of_field A h
+    | MapType A B =>
+      simp only [Inox.Bridge.fieldTyN, Bool.and_eq_true] at h
+      simp [noFunTy, noFunTy_of_field A h.1, noFunTy_of_field B h.2]
+    | _ => simp_all [Inox.Bridge.fieldTyN, noFunTy, noFunTyList]
 
-private theorem noFunTyList_of_simple :
-    ∀ (Ts : List Ty), Inox.Bridge.simpleTyL Ts = true → noFunTyList Ts = true
+private theorem noFunTyList_of_field {ns : List Id} :
+    ∀ (Ts : List Ty), Inox.Bridge.fieldTyNL ns Ts = true → noFunTyList Ts = true
   | [], _ => by simp [noFunTyList]
   | T :: Ts, h => by
-    simp only [Inox.Bridge.simpleTyL, Bool.and_eq_true] at h
+    simp only [Inox.Bridge.fieldTyNL, Bool.and_eq_true] at h
     simp only [noFunTyList, Bool.and_eq_true]
-    exact ⟨noFunTy_of_simple T h.1, noFunTyList_of_simple Ts h.2⟩
+    exact ⟨noFunTy_of_field T h.1, noFunTyList_of_field Ts h.2⟩
 end
 
 /-- The types of the parameters of quantifiers have no functions. -/
@@ -744,12 +751,12 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     (hB : QBinder D S x T) : noFunTy T = true := by
   have base : ∀ {U}, QBaseTy D U → noFunTy U = true := by
     intro U hb
-    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨_, hs, -⟩
     · rfl
     · rfl
     · rfl
     · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
-    · exact noFunTy_of_simple U hs
+    · exact noFunTy_of_field U (Inox.Bridge.fieldTyN_of_top hs)
   have hrec : ∀ {U}, QBindTy D U → noFunTy U = true := by
     intro U hq
     induction hq with

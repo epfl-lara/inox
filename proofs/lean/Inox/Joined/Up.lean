@@ -307,6 +307,8 @@ of type arguments and a sort that `M` matches, or refinements of the integers or
 the same predicate on the value alone. -/
 def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
+  | .RealType, .RealType | .StringType, .StringType => true
+  | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
   | .ADTType s Ts, .ADTType s' [] =>
     M.any fun (a, Us, b) => a == s && tyEq 100 (.ADTType s Ts) (.ADTType a Us) && b == s'
   | .RefinementType y T p, .RefinementType y' T' p' =>
@@ -684,6 +686,34 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
       exact ⟨by (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> rfl, .prim rfl, (by rw [hO.resolve]; exact .bool _), by simp [upV, has_closure]⟩
+    | RealType =>
+      cases T' <;> simp [fieldPair] at hp
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      cases v <;> simp at h
+      refine ⟨?_, .prim rfl, ?_, by simp [upV, has_closure]⟩
+      · (rw [(hTW.so hO).has_type] <;> try twf)
+        simpa [upV] using h
+      · rw [hO.resolve]
+        exact .real (by simpa using h)
+    | StringType =>
+      cases T' <;> simp [fieldPair] at hp
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      cases v <;> simp at h
+      refine ⟨?_, .prim rfl, ?_, by simp [upV, has_closure]⟩
+      · (rw [(hTW.so hO).has_type] <;> try twf)
+        simpa [upV] using h
+      · rw [hO.resolve]
+        exact .any _
+    | BVType sg w =>
+      cases T' <;> simp [fieldPair] at hp
+      obtain ⟨rfl, rfl⟩ := hp
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      cases v <;> simp at h
+      refine ⟨?_, .prim rfl, ?_, by simp [upV, has_closure]⟩
+      · (rw [(hTW.so hO).has_type] <;> try twf)
+        simpa [upV] using h
+      · rw [hO.resolve]
+        exact .any _
     | TypeParameter a =>
       simp only at hp
       split at hp

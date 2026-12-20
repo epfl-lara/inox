@@ -1071,7 +1071,7 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
     (heq : trT D B = trT D A) : B = A := by
   rcases nonTupleADT_cases hnt with
     rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, hta⟩ | ⟨EA, rfl, _⟩ | ⟨KA, VA, rfl, _, _⟩
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · rfl
     · cases heq
     · cases heq
@@ -1087,8 +1087,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · rfl
     · cases heq
@@ -1104,8 +1104,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
@@ -1120,8 +1120,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
@@ -1136,8 +1136,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | rfl | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
@@ -1162,8 +1162,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         have hEqD := Option.some.inj hfdb
         rw [← hEqD, hta] at hdb_is_tup
         cases hdb_is_tup
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT, hfa] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT, hfa] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
@@ -1178,8 +1178,8 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
-  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+  · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
@@ -1194,7 +1194,7 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
 
 private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
     ∀ {B : Ty}, QBindTy D B → FragTy D B → ∀ {A : Ty}, nonTupleADT D A = true →
@@ -1247,7 +1247,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
   · cases A with
     | IntegerType =>
       refine Or.inl ⟨rfl, ?_⟩
-      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
       · rfl
       · cases heq
       · cases heq
@@ -1263,10 +1263,10 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | TupleType Ts =>
           obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hQB.ty.2
           simp [trT, hfb] at heq
-        | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
+        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
     | BooleanType =>
       refine Or.inr (Or.inl ⟨rfl, ?_⟩)
-      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
       · cases heq
       · rfl
       · cases heq
@@ -1282,10 +1282,10 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | TupleType Ts =>
           obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hQB.ty.2
           simp [trT, hfb] at heq
-        | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
+        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
     | BVType sg w =>
       refine Or.inr (Or.inr ?_)
-      rcases hBase with rfl | rfl | ⟨sg', w', rfl⟩ | rfl | ⟨hsym, _⟩
+      rcases hBase with rfl | rfl | ⟨sg', w', rfl⟩ | rfl | ⟨_, hsym, _⟩
       · cases heq
       · cases heq
       · simp only [trT, SmtType.BitVec.injEq] at heq
@@ -1301,7 +1301,9 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | TupleType Ts =>
           obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hQB.ty.2
           simp [trT, hfb] at heq
-        | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
+        | _ => first | exact False.elim hQB.ty |
+            (rename_i sgB wB; simp only [trT, SmtType.BitVec.injEq] at heq
+             exact ⟨sg, w, sgB, wB, rfl, rfl, heq, hQB.ty⟩) | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
     | _ => simp [primTy] at hp
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
@@ -1378,7 +1380,7 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List 
       have hwfQ : O.WF (.has_type P envQ (.BoolV b) .BooleanType) := Oracle.WF.leaf fun _ _ => rfl
       simpa [prim_has_type] using hO.has_type P envQ (.BoolV b) .BooleanType hwfQ
     · have hBaseB : QBaseTy D (.BVType sg' wd') := Or.inr (Or.inr (Or.inl ⟨sg', wd', rfl⟩))
-      obtain ⟨v, htrv, hv⟩ := value_of_typeof_base hS.data hQB.ty hBaseB hw_ty
+      obtain ⟨v, htrv, hv, -⟩ := value_of_typeof_base hS.data hQB.ty hBaseB (by simp [trT, smtNoReal]) hw_ty hcan
       exact ⟨v, hv, htrv, fun envQ _ => has_type_bv_of_hasV hO hv, hnb, hnv, hph, huTyB, hcan⟩
   · obtain rfl := nonTupleADT_trT_eq hS.data hQB hnt hT
     obtain ⟨v, hgv'⟩ := Option.isSome_iff_exists.mp hgv

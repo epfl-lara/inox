@@ -2903,11 +2903,13 @@ def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
     (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality
 
-/-- The sorts of the query whose typing is well-founded: those of Logos, where their fields are of
-integers, Booleans or sorts, refined only by predicates of `PureExpr`, such as `y > 0`. -/
+/-- The sorts of the query whose typing is well-founded: those of Logos whose fields, as those of
+the sorts they reach, are of integers, Booleans, strings, bit vectors, sorts or tuples
+(`Inox.Bridge.simpleNames`), refined only by predicates of `PureExpr`, such as `y > 0`. -/
 def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
   (L.refinements R).all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) &&
-    Inox.Bridge.simpleData (dataOf r) && (findData (dataOf r) s).isSome
+    Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames (dataOf r)) (dataOf r) &&
+    (Inox.Bridge.simpleNames (dataOf r)).contains s && (findData (dataOf r) s).isSome
 
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
