@@ -3127,9 +3127,10 @@ which `appCheck` checks. -/
 def unintsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   decide (L.υ.map Prod.snd).Nodup &&
   L.υ.all fun (f, c) =>
-    (R.unintTys.find? (·.1 == f)).any (fun (_, tps, _) => match L.θs.lookup f with
+    (R.unintTys.find? (·.1 == f)).any (fun (_, tps, T) => (match L.θs.lookup f with
       | none => tps.isEmpty
       | some θ => θ.length == tps.length && (L.fieldFnTy R f).isNone) &&
+      (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
     (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
     (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
     L.ψr.all (·.2 != c) && L.gt.all (·.1 != c) &&
@@ -3153,9 +3154,10 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
           ((dataOf r).map fun d => .Sort d.name [] none none) c c'
       | none => true
     υ := L.υ.filter fun (f, c) =>
-      (R.unintTys.find? (·.1 == f)).any (fun (_, tps, _) => match L.θs.lookup f with
+      (R.unintTys.find? (·.1 == f)).any (fun (_, tps, T) => (match L.θs.lookup f with
         | none => tps.isEmpty
         | some θ => θ.length == tps.length && (L.fieldFnTy R f).isNone) &&
+        (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
       (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }

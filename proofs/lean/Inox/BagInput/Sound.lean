@@ -209,9 +209,11 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     subst hk
     obtain ⟨t, xs, rfl, hxs⟩ := hv
     have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hP
+        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
+        (if Re.total then .TotalFunctions else .PartialFunctions)) := hP
     have hS' : HasSort N inv bi eq (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hS
+        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
+        (if Re.total then .TotalFunctions else .PartialFunctions)) := hS
     refine ⟨⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
       hO.det (has_type_entries hO hN hP hS (erase_int hO)
         (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩, ?_⟩
@@ -363,7 +365,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       have h' : C.sig.extEq = false := h
       rw [h'] at hext
       simp only [Bool.false_or, Bool.not_eq_eq_eq_not, Bool.not_true] at hext
-      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps, .PartialFunctions,
+      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps,
+        (if R0.total then .TotalFunctions else .PartialFunctions),
         by simp [InputRead.program, hext]⟩
     sortsS := by
       simp only [InputRead.program, Inox.Typing.SortsIn]

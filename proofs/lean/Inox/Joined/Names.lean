@@ -865,7 +865,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
 /-- The types of parameters and of the result of a type of function values that `wg` applies:
 parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
 def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U &&
+  Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U && !R.total &&
     match U with
     | .FunctionType _ _ => false
     | _ => true
@@ -888,7 +888,7 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
       (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk R.ctors R.sorts U = true ∧
-      (∀ As W, U ≠ .FunctionType As W) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+      (∀ As W, U ≠ .FunctionType As W) ∧ R.total = false ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
@@ -901,8 +901,8 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
       obtain ⟨rfl, rfl⟩ := hq
       simp only [wgOk, Bool.and_eq_true, List.all_eq_true] at hc
-      obtain ⟨⟨hTs, hU⟩, hF⟩ := hc
-      refine ⟨Ts, U, hT, he, hTs, hU, ?_, T1, hg⟩
+      obtain ⟨⟨⟨hTs, hU⟩, hP⟩, hF⟩ := hc
+      refine ⟨Ts, U, hT, he, hTs, hU, ?_, by simpa using hP, T1, hg⟩
       rintro As W rfl; simp at hF
     · simp [hc] at hq
   · cases hq
@@ -1121,7 +1121,7 @@ refinements: the lowering of the calls of `f` assumes it of the code of the inte
 def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   match R.unintTys.find? (·.1 == f) with
   | some (_, [], T) =>
-    if isFnTy T then
+    if isFnTy T && (!R.total || totalFnTy T) then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
         | some (_, .prim, U) => if tyEq 100 U (erase T) then some t else none
         | _ => none

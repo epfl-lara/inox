@@ -1903,7 +1903,8 @@ theorem ctors_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
                         exact ⟨R.funs, R.ctors, R.sorts, R.interps,
                           (if R.extEq = true then Inox.Semantics.FunctionEquality.ExtensionalEquality
                            else Inox.Semantics.FunctionEquality.NoFunctionEquality),
-                          Inox.Semantics.FunctionTypes.PartialFunctions, c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, ⟨_, _, h3⟩⟩
+                          (if R.total then Inox.Semantics.FunctionTypes.TotalFunctions
+                           else Inox.Semantics.FunctionTypes.PartialFunctions), c0, s, s0, tps, eq, inv, tp, rfl, h1, h2, ⟨_, _, h3⟩⟩
                       · simp [hginv] at hinv
   · intro c; exact sortEq_programWithR _ _ _ _ c
   · intro c s tps ks hk hs
@@ -4634,7 +4635,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (cd := Inox.Classes.classCodeT) (I := invLowFn R r L) hO hTW
       (invsBool_sound (cs := R.ctors) (is := R.interps)
         (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (ft := .PartialFunctions) hO hLink.invs)
+        (ft := if R.total then .TotalFunctions else .PartialFunctions) hO hLink.invs)
       (invsHeld_of_heldOk hLink.held)
       (by simpa only [linkProgram] using hF)
       (by simpa only [linkProgram] using hC)
@@ -5740,13 +5741,13 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   have hBI := invsBool_sound (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hO hL.invs
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hO hL.invs
   have hIH := invsHeld_of_heldOk (O := O) (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hL.held
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hL.held
   have hRH := refsHeld_of_heldOk (O := O) (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (ft := .PartialFunctions) hL.held
+    (ft := if R.total then .TotalFunctions else .PartialFunctions) hL.held
   have hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := by
@@ -5898,11 +5899,11 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro U g0 hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, -⟩ := fnTyGraph_wg hf
+    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, hP, -⟩ := fnTyGraph_wg hf
     exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW (fun r0 => by
       cases W with
       | FunctionType As W' => exact absurd rfl (hWF As W')
-      | _ => trivial) ht, fun E => by rw [he]; exact has_type_erase_fn hO hTW hs ht E⟩
+      | _ => trivial) ht, fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
       WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p (L.wg R) L.ω := by
     intro e he p hp

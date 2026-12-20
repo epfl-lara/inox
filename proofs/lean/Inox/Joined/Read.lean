@@ -1287,6 +1287,9 @@ structure InputRead where
   /-- the type that a sort of the input reads as, with its refinements, such as the type of a
   typing symbol of the query (`Inox.typingSymbolType`) -/
   sortTy : Logos.Sexp → Option Ty := fun _ => none
+  /-- whether the functions of the input are total (`function-types total`): the front-end has
+  checked that nothing fails or diverges (`--assume-checked`) -/
+  total : Bool := false
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -1298,7 +1301,8 @@ def InputRead.funEq (R : InputRead) : FunctionEquality :=
 /-- The program of the input. -/
 def InputRead.program (R : InputRead) : Program :=
   .Program R.funs R.ctors R.sorts R.interps
-    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions
+    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R.total then .TotalFunctions else .PartialFunctions)
 
 /-- A program with the datatypes of the input only, which is all that the checks of the link
 read of it: unlike `InputRead.program`, it doesn't depend on the interpretations. -/
@@ -1592,7 +1596,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           refine ⟨N, fun m hm => ?_⟩
           have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
-              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
+              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f []
             [] [.ADTV d tps' ws]).ok (hIH _ _ _ _ _ hs' _ _ _ _ _ hN)
           simp [invTyping, fevalA, feval_boolA, feval_listA, hx, hc', hw, hcall, env_types,
             env_vars]
@@ -1629,7 +1633,7 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
-          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f tps
         [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
       simp [invVarTyping, fevalA, feval_listA, hx, hcall, env_types, env_vars]
     · simp at hv
@@ -4187,13 +4191,44 @@ def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
-/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
+/-- The types of function values, possibly refined, whose parameters have no refinements (of
+integers or Booleans, where they are dependent): under total functions, their typing gives the
+termination of their values at their erasure. -/
+def totalFnTy : Ty → Bool
+  | .RefinementType _ B _ => totalFnTy B
+  | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
+  | .PiType qs _ => (param_types qs).all intOrBool
+  | _ => false
+
+theorem erase_all_of_all : ∀ {As : List Ty}, (As.all fun A => tyEq 100 (erase A) A) = true →
+    erase_all As = As
+  | [], _ => rfl
+  | A :: As, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [erase_all, Inox.Lowered.tyEq_eq _ _ _ h.1, erase_all_of_all h.2]
+
+theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
+    (∃ As W, baseTy T = .FunctionType As W ∧ erase_all As = As) ∨
+      ∃ qs W, baseTy T = .PiType qs W ∧ ∀ A ∈ param_types qs, intOrBool A = true
+  | .RefinementType _ B _, h => by
+    simp only [totalFnTy] at h; simp only [baseTy]; exact totalFnTy_spec h
+  | .FunctionType As W, h => .inl ⟨As, W, rfl, erase_all_of_all h⟩
+  | .PiType qs W, h => .inr ⟨qs, W, rfl, List.all_eq_true.mp h⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .ADTType _ _, h | .PropType, h | .SigmaType _ _, h => by
+    simp [totalFnTy] at h
+
+/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). Under total
+functions, the function values of the variables are of types of `totalFnTy`. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
     | some T' => tyEq 100 (plainTy T') T
     | none => true) &&
   (R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)) &&
-  R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)
+  R.vars.all fun (x, T) => (isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)) &&
+    (!R.total || !isFnTy (R.tyOf x T) || totalFnTy (R.tyOf x T))
 
 /-- Values of the types of the variables of the input in an environment of variables are of
 them in the one without variables, where their refinements mention no variable of it
@@ -4213,7 +4248,8 @@ theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   | [], _, _, h => by simpa using h
   | (x, T) :: ps, v :: vs, hm, .cons h hs => by
     refine .cons ?_ (closed_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
-    have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).2 (x, T) (hm (x, T) (by simp))
+    have hx := (Bool.and_eq_true_iff.mp
+      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).2 (x, T) (hm (x, T) (by simp)))).1
     simp only [Bool.or_eq_true] at hx
     rcases h with ⟨ho, ht, hf⟩ | ⟨ht, hf⟩
     · refine .inl ⟨ho, ?_, hf⟩
@@ -4506,7 +4542,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => !R.total && neverTop 1000 (R.partialOf q) || R.neEmpty q
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) :
@@ -4728,6 +4764,11 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     | .Not _, _ =>
       simp only [fevalA] at hv
       split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  rw [Bool.and_eq_true] at hn
+  obtain ⟨hpart, hn⟩ := hn
+  have hPf : Inox.Typing.PartialFns R.program := by
+    simp only [Bool.not_eq_true'] at hpart
+    simp [InputRead.program, Inox.Typing.PartialFns, hpart]
   have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
@@ -4736,7 +4777,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm
+  exact neverTop_sound hO hTW (P := R.program) hPf 1000 bs _ hn m hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -5506,6 +5547,9 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
+      -- the functions are total where the front-end has checked that nothing fails or diverges
+      total := (sectionOf certificate "simplifications").contains
+        (.expr [.atom "function-types", .atom "total"])
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts

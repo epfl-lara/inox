@@ -80,7 +80,7 @@ as `FunPlain` reads it, is of the type without refinements as Inox types it, in 
 the functions of the input are partial. -/
 theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {Ts : List Ty} {U : Ty}
     {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
-    (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
+    (hP : R.total = false) (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
   obtain ⟨hadm, ⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
   have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType Ts U)))
@@ -149,7 +149,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rw [hpe]; simp only [env_types]
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
-        (by simp [InputRead.program, Inox.Typing.PartialFns])), by
+        (by simp [InputRead.program, Inox.Typing.PartialFns, hP])), by
       rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
 
 omit [Bridge.FunTyping] in
@@ -175,12 +175,12 @@ theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (
     {Ts' : List Ty} {U' : Ty} {x : Value}
     (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
       intOrBool (baseTy B) = true)
-    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x)
-    (E : List Binding) :
+    (he : erase (.FunctionType Ts' U') = erase T) (hP : R.total = false)
+    (h : FunPlain O R (.FunctionType Ts' U') x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase T) = true := by
   obtain ⟨As, B, rfl, hAs, hB⟩ := hT
   simp only [erase, Ty.FunctionType.injEq] at he
-  have := has_type_of_funPlain hO hTW (fun T0 h0 => ?_) ?_ h E
+  have := has_type_of_funPlain hO hTW (fun T0 h0 => ?_) ?_ hP h E
   · simp only [erase] at this ⊢
     rw [he.1, he.2] at this
     exact this

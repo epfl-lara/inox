@@ -306,7 +306,7 @@ theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
     (by simp [lookup_var])
   have ho := eval_out (i := i) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts) (x3 := R.interps)
     (x4 := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (x5 := .PartialFunctions) (O := O) hO b hρ h
+    (x5 := if R.total then .TotalFunctions else .PartialFunctions) (O := O) hO b hρ h
   refine ⟨fun hd fuel hf => ?_, fun fuel v hv => ?_⟩
   · rw [apply_lam, ite_eq_right (by omega)]
     exact ho.1 hd (fuel - 1) (by omega)
@@ -399,7 +399,7 @@ theorem det_ext_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext 
   rw [hEC]
   have hqa : O.Consistent O.answer := hO.consistent
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
-      .PartialFunctions := by simp [InputRead.program, hext]
+      (if R.total then .TotalFunctions else .PartialFunctions) := by simp [InputRead.program, hext]
   have hres : erase_all (O.resolve_all (env_types (.Env [] bs1))
       (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
@@ -460,8 +460,8 @@ theorem det_ext_differ (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} {x1 
   simp only [hq, Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq, not_or,
     not_forall, not_exists, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
     not_and, Classical.not_not]
-  have hP : (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions :
-      Program) = R.program := by simp [InputRead.program, hE]
+  have hP : (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
+      (if R.total then .TotalFunctions else .PartialFunctions) : Program) = R.program := by simp [InputRead.program, hE]
   simp only [↓reduceIte]
   rw [hP]
   simp only [apply_with_answer']
@@ -690,7 +690,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   have hq := appInputX_spec hin
   have hT := isIntFn_spec hT
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
-      .PartialFunctions := by simp [InputRead.program, hext]
+      (if R.total then .TotalFunctions else .PartialFunctions) := by simp [InputRead.program, hext]
   have hE : Inox.Bridge.IsExt R.program := by rw [hP]; rfl
   obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
   rw [hvars] at hty hbs
