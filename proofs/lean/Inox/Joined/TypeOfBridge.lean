@@ -183,7 +183,7 @@ theorem find_instance_eq (g : Id) (tps : List Ty) : ∀ gt : List Instance,
     by_cases hc : h = g ∧ erase_all us = tps
     · obtain ⟨rfl, rfl⟩ := hc
       simp [ebeqs_erase]
-    · rw [dif_neg hc]
+    · rw [dite_eq_right hc]
       have : (h == g && ebeqs (erase_all us) tps) = false := by
         cases hb : (h == g && ebeqs (erase_all us) tps)
         · rfl
@@ -435,7 +435,7 @@ theorem selector_types_eq (s : Id) (sub : List Param) (sel : Id) : ∀ cs : List
     by_cases h : s2 = s
     · simp only [h, dite_true, ite_true]
       cases pTyOf sel fs <;> rfl
-    · simp only [h, dite_false, if_false]
+    · simp only [h, dite_false, ite_false]
 
 theorem selector_type_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
     (sel : Id) : selector_type cs ss s tps sel = selTy cs ss s tps sel := by

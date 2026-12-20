@@ -398,7 +398,7 @@ theorem tr_skip {p : Id → Bool} : ∀ (bs : List Binding) (s : List Id) (l : L
   | [], _, _, _ => rfl
   | .Binding y v :: bs, s, l, h => by
     have hy : p y = false := h y (by simp [Inox.Scoped.bkeys])
-    simp only [List.cons_append, Inox.Local.tr, hy, Bool.false_eq_true, false_and, if_false]
+    simp only [List.cons_append, Inox.Local.tr, hy, Bool.false_eq_true, false_and, ite_false]
     rw [tr_skip bs (y :: s) l (fun x hx => h x (by simp [Inox.Scoped.bkeys, hx]))]
     refine Inox.Local.tr_seen l fun z hz => ?_
     have hne : z ≠ y := by intro e; subst e; rw [hy] at hz; cases hz

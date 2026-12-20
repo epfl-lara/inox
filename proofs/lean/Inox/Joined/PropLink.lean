@@ -1010,7 +1010,7 @@ theorem plow_sound : ∀ n,
                 cases ps' with
                 | nil => simp [plowPs] at hP0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons₂, plowNs, Bool.and_eq_true] at hN0
+                  simp only [List.dropLast_cons_cons, plowNs, Bool.and_eq_true] at hN0
                   obtain ⟨N1, h1⟩ := ihN p p' hN0.1 hb
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hP0.2 hN0.2 hh
                   refine ⟨max N1 N2, fun m hm => ⟨?_, fun hs => ?_⟩⟩
@@ -1061,7 +1061,7 @@ theorem plow_sound : ∀ n,
                 cases ps' with
                 | nil => simp [plowNs] at hN0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons₂, plowPs, Bool.and_eq_true] at hP0
+                  simp only [List.dropLast_cons_cons, plowPs, Bool.and_eq_true] at hP0
                   obtain ⟨N1, h1⟩ := ihP p p' hP0.1 hb
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hN0.2 hP0.2 hh
                   refine ⟨max N1 N2, fun m hm hs => ?_⟩

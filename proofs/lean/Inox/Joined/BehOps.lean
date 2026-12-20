@@ -198,8 +198,8 @@ theorem er2_pass {x y : Value} (hxy : HV O P x y) (k : Nat) :
       (fun _ => if vkind y = k then .Ok y else .Stuck) := by
   rw [hv_kind hxy]
   by_cases hk : vkind x = k
-  · simp only [hk, if_true]; exact er2_const hxy
-  · simp only [hk, if_false]; exact er2_const trivial
+  · simp only [hk, ite_true]; exact er2_const hxy
+  · simp only [hk, ite_false]; exact er2_const trivial
 
 theorem er2_set (h : EvH O P gd n e1 e2 a) :
     ER2 (HV O P) (eval_set O P gd n e1 a) (fun m => eval_set O P gd m e2 a) := by

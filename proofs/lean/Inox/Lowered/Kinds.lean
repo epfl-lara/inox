@@ -1933,8 +1933,8 @@ theorem lookup_append_of {z : Id} {w : Value} :
   | .Binding y u :: bs, vars, h => by
     simp only [append_env, lookup_var] at h ⊢
     split
-    · next hz => rw [dif_pos hz] at h; exact h
-    · next hz => rw [dif_neg hz] at h; exact lookup_append_of vars h
+    · next hz => rw [dite_eq_left hz] at h; exact h
+    · next hz => rw [dite_eq_right hz] at h; exact lookup_append_of vars h
 
 theorem lookup_append_not {z : Id} :
     ∀ {ps : List Id} {vs : List Value} {bs : List Binding} (vars : List Binding),
@@ -1952,7 +1952,7 @@ theorem lookup_append_not {z : Id} :
       · next rest hrest =>
         cases h
         have hq : z ≠ q := fun e => hz (e ▸ List.mem_cons_self)
-        simp only [append_env, lookup_var, dif_neg hq]
+        simp only [append_env, lookup_var, dite_eq_right hq]
         exact lookup_append_not vars hrest (fun hm => hz (List.mem_cons_of_mem _ hm))
       · cases h
       · cases h

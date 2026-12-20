@@ -2500,7 +2500,7 @@ theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
       cases h
       refine ⟨fun e he => hxs e (.tail _ he), fun dd x hx => ?_⟩
       simp only [trEs, lookupE]
-      rw [if_neg (by rw [hak]; exact Ne.symm hx)]
+      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx)]
     · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
       cases hr : map_remove O P fuel xs k with
       | Ok zs =>
@@ -2806,7 +2806,7 @@ theorem ratOf_num (n d : Int) : (ratOf n d).num = d.sign * n / (d.gcd n : Int) :
 
 theorem ratOf_den (n d : Int) (h : d ≠ 0) :
     ((ratOf n d).den : Int) = d.sign * d / (d.gcd n : Int) := by
-  rw [ratOf, ← Rat.divInt_eq_div, Rat.den_divInt, if_neg h, Int.sign_mul_self_eq_natAbs]; simp
+  rw [ratOf, ← Rat.divInt_eq_div, Rat.den_divInt, ite_eq_right h, Int.sign_mul_self_eq_natAbs]; simp
 
 /-- A fraction of the semantics is the rational that it is, in lowest terms. -/
 theorem real_eq {n d : Int} (h : d ≠ 0) :
@@ -2818,7 +2818,7 @@ theorem real_eq {n d : Int} (h : d ≠ 0) :
     rfl
   have hdn : ((d.gcd n : Nat) : Int) ∣ n := Int.gcd_dvd_right _ _
   have hdd : ((d.gcd n : Nat) : Int) ∣ d := Int.gcd_dvd_left _ _
-  simp only [real, dif_neg h, hg, sign_eq h, ratOf_num, ratOf_den n d h,
+  simp only [real, dite_eq_right h, hg, sign_eq h, ratOf_num, ratOf_den n d h,
     Int.mul_ediv_assoc _ hdn, Int.mul_ediv_assoc _ hdd]
 
 /-! ## Bit-vectors -/
@@ -2831,7 +2831,7 @@ theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → 0 ≤ w → pow2 w
   | k + 1, w, hk, hw => by
     rw [pow2]
     have hn : ¬ w ≤ 0 := by omega
-    rw [dif_neg hn, pow2_toNat k (w - 1) (by omega) (by omega), Int.pow_succ, Int.mul_comm]
+    rw [dite_eq_right hn, pow2_toNat k (w - 1) (by omega) (by omega), Int.pow_succ, Int.mul_comm]
 
 /-- The power of two of the semantics is that of the integers. -/
 theorem pow2_eq {w : Int} (hw : 0 ≤ w) : pow2 w = 2 ^ w.toNat := pow2_toNat _ w rfl hw

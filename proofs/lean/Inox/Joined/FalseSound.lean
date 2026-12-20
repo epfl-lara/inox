@@ -267,8 +267,8 @@ theorem lookup_app_ok {bs l : List Binding} {z : Id} {v : Value} (h : lookup_var
     rw [List.cons_append, lookup_var]
     rw [lookup_var] at h
     split
-    · next hz => rw [dif_pos hz] at h; exact h
-    · next hz => rw [dif_neg hz] at h; exact ih h
+    · next hz => rw [dite_eq_left hz] at h; exact h
+    · next hz => rw [dite_eq_right hz] at h; exact ih h
 
 theorem lookup_app_stuck {bs l : List Binding} {z : Id} (h : lookup_var bs z = .Stuck) :
     lookup_var (bs ++ l) z = lookup_var l z := by
@@ -279,8 +279,8 @@ theorem lookup_app_stuck {bs l : List Binding} {z : Id} (h : lookup_var bs z = .
     rw [List.cons_append, lookup_var]
     rw [lookup_var] at h
     split
-    · next hz => rw [dif_pos hz] at h; cases h
-    · next hz => rw [dif_neg hz] at h; exact ih h
+    · next hz => rw [dite_eq_left hz] at h; cases h
+    · next hz => rw [dite_eq_right hz] at h; exact ih h
 
 theorem lookup_stuck_of_bind {xs : List Id} {as : List Value} {bs : List Binding} {z : Id}
     (h : bind_all xs as = .Ok bs) (hz : z ∉ xs) : lookup_var bs z = .Stuck := by

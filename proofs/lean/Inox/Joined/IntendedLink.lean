@@ -5056,13 +5056,13 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
           simp only [Bool.or_eq_true, Bool.and_eq_true] at hc1
           rcases hc1 with (((((hT | hT) | ⟨hft, hT⟩) | hT) | hT) | hT) | hT
           · have hpT : (isPrimTy T' || isDataTy T') = true := by simp [primEq_prim hT]
-            simp only [not_fun_of_prim hpT, Bool.false_eq_true, if_false]
+            simp only [not_fun_of_prim hpT, Bool.false_eq_true, ite_false]
             have hvo := typed_of_not_fun ((hv.imp_left (And.imp_right And.right)).imp_right And.left) hpT
             have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [primEq] at hT
             rw [lowerQ_none (by cases T' <;> first | rfl | simp [primEq] at hT),
               lowerIn_none hw, lowerT_classCodeT, lowerV_prim (primEq_prim hT) hvo]
             exact prim_has_type hO hT hvo
-          · simp only [not_fun_of_field hT, Bool.false_eq_true, if_false]
+          · simp only [not_fun_of_field hT, Bool.false_eq_true, ite_false]
             have hw : wrapTy L.τ T' = none := by cases T' <;> first | rfl | simp [fieldTyOk] at hT
             rw [lowerQ_none (by cases T' <;> first | rfl | simp [fieldTyOk] at hT),
               lowerIn_none hw, lowerT_classCodeT]
@@ -5078,7 +5078,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                 (by rw [show Inox.Semantics.env_types (.Env [] []) = [] from rfl,
                   resolve_nil hO]; exact hT) _ (by first | exact lowerV_low _ _ .UnitType _ | exact lowerT_low _ _ _ _ _ _)
             · cases T' <;> simp [FunPlain] at hf <;> simp [fieldTyOk] at hT
-          · simp only [hft, if_true]
+          · simp only [hft, ite_true]
             rcases hT with ⟨hT, hfc⟩ | hTy
             · rw [fnVal_code hfc]
               cases T <;> simp at hT
@@ -5415,7 +5415,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
   have hjEq : j = Inox.Classes.classCode (.ClosureV ps b (.Env [] (capEnv ps b (as.map Prod.fst)
       (decArgs Inox.Classes.classCodeT (L.laFlags as) ws)))) := by
     have hbA : Inox.Classes.classCode (.ClosureV ps b envA) = j := by
-      simp only [Inox.Lowered.codesAt, Inox.Lowered.DCodes.all, Bool.true_or, if_true,
+      simp only [Inox.Lowered.codesAt, Inox.Lowered.DCodes.all, Bool.true_or, ite_true,
         Inox.Lowered.classCodes] at hj
       split at hj
       · cases hj; exact hB

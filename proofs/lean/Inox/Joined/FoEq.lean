@@ -232,7 +232,7 @@ theorem lookupC_not_mem {κ δ : Value} : ∀ {es : List MapEntry}, κ ∉ es.ma
   | [], _ => rfl
   | .MapEntry k v :: es, h => by
     simp only [List.map_cons, entryKey, List.mem_cons, not_or] at h
-    simp only [lookupC, if_neg (Ne.symm h.1)]
+    simp only [lookupC, ite_eq_right (Ne.symm h.1)]
     exact lookupC_not_mem h.2
 
 theorem firstKeys_nodup : ∀ es : List MapEntry, ((firstKeys es).map entryKey).Nodup
@@ -510,13 +510,13 @@ theorem ve_step (hO : O.Sound) {s : Nat}
         rw [sort_equality_none_of_fo hF hT]; dsimp only
         by_cases hcd : c = d
         · subst hcd
-          rw [dif_pos rfl]
+          rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
           rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha hb
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
           simp [canonD]
-        · rw [dif_neg hcd]; simp [canonD, hcd]
+        · rw [dite_eq_right hcd]; simp [canonD, hcd]
       · cases hb
     · cases ha
   | .SetType U, a, b, hs, hT, ha, hb => by
@@ -535,11 +535,11 @@ theorem ve_step (hO : O.Sound) {s : Nat}
     rw [subset_c hO fun x hx y hy => (hc x hx y hy).1]
     dsimp only
     by_cases h1 : ∀ x ∈ xs, ∃ y ∈ ys, canonD y = canonD x
-    · rw [dif_pos (decide_eq_true h1)]
+    · rw [dite_eq_left (decide_eq_true h1)]
       rw [subset_c hO fun y hy x hx => (hc x hx y hy).2]
       congr 1; rw [decide_eq_decide, canonD_set_eq]
       exact ⟨fun h => ⟨h1, h⟩, fun h => h.2⟩
-    · rw [dif_neg (by simpa only [decide_eq_true_eq] using h1)]
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h1)]
       congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_set_eq]; simp [h1]
   | .MapType K V, a, b, hs, hT, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
@@ -592,21 +592,21 @@ theorem ve_step (hO : O.Sound) {s : Nat}
     rw [hvs d e (.inl rfl) (.inl rfl)]
     dsimp only
     by_cases hd : canonD d = canonD e
-    · rw [dif_pos (decide_eq_true hd)]
+    · rw [dite_eq_left (decide_eq_true hd)]
       rw [same_entries_c hO hvs (hkk xs fun z hz => List.mem_append_left _ hz)]
       dsimp only
       by_cases h1 : ∀ k ∈ xs, lookupC (canonDE xs) (canonD (entryKey k)) (canonD d) =
           lookupC (canonDE ys) (canonD (entryKey k)) (canonD e)
-      · rw [dif_pos (decide_eq_true h1)]
+      · rw [dite_eq_left (decide_eq_true h1)]
         rw [same_entries_c hO hvs (hkk ys fun z hz => List.mem_append_right _ hz)]
         congr 1; rw [decide_eq_decide, canonD_map_eq]
         constructor
         · intro h; exact ⟨hd, h1, fun y hy => (h y hy).symm⟩
         · intro h y hy; exact (h.2.2 y hy).symm
-      · rw [dif_neg (by simpa only [decide_eq_true_eq] using h1)]
+      · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h1)]
         congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
         exact fun h => h1 h.2.1
-    · rw [dif_neg (by simpa only [decide_eq_true_eq] using hd)]
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd)]
       congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
       exact fun h => hd h.1
   | .BagType _, _, _, _, hT, _, _ | .FunctionType _ _, _, _, _, hT, _, _
@@ -668,7 +668,7 @@ theorem lookupC_filter (κ δ : Value) : ∀ es : List MapEntry, lookupC (canonD
     by_cases hk : canonD k = canonD κ
     · simp [hk, eqKey_eq_iff.mpr hk]
     · have : ¬eqKey k = eqKey κ := fun h => hk (eqKey_eq_iff.mp h)
-      simp only [hk, if_false, this, decide_false, Bool.false_eq_true]
+      simp only [hk, ite_false, this, decide_false, Bool.false_eq_true]
       exact lookupC_filter κ δ es
 
 theorem canonDE_keys_canonD (es : List MapEntry) :
@@ -700,7 +700,7 @@ theorem clsE_dropD (δ : Value) (κ : Int) (L : List MapEntry) :
         · have h2 : scalarK (entryKey x) = false := by simpa [h1] using hx
           simp [h2]
         · simp [h1]
-      simp [dropC, if_neg hx, this]
+      simp [dropC, ite_eq_right hx, this]
   | x :: y :: r => simp [dropC]
 
 theorem dropC_of_ne_single {δ : Value} {l : List MapEntry} (h : ∀ x, l ≠ [x]) : dropC δ l = l := by
@@ -718,8 +718,8 @@ theorem head_dropC (δ D : Value) (g : Value → Value) (hg : g δ = D) (l : Lis
   | [] => rfl
   | [x] =>
     by_cases hx : entryVal x = δ ∧ scalarK (entryKey x) = true
-    · simp only [dropC, if_pos hx]; simp [hx.1, hg]
-    · simp only [dropC, if_neg hx]
+    · simp only [dropC, ite_eq_left hx]; simp [hx.1, hg]
+    · simp only [dropC, ite_eq_right hx]
   | x :: y :: r => rfl
 
 /-- Classes with the same entries once lone entries of `δ` are dropped have the same entries
@@ -969,11 +969,11 @@ theorem set_insert_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     set_insert O P n xs v = .Ok (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs) := by
   unfold set_insert
-  rw [dif_neg (by rw [fo_no_closure hT hv]; simp), set_contains_fo hO hT hx hv]
+  rw [dite_eq_right (by rw [fo_no_closure hT hv]; simp), set_contains_fo hO hT hx hv]
   dsimp only
   by_cases h : ∃ x ∈ xs, canonD x = canonD v
-  · rw [dif_pos (decide_eq_true h), if_pos h]
-  · rw [dif_neg (by simpa only [decide_eq_true_eq] using h), if_neg h]
+  · rw [dite_eq_left (decide_eq_true h), ite_eq_left h]
+  · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h), ite_eq_right h]
 
 theorem set_insert_all_fo : ∀ {vs xs : List Value},
     (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) → (∀ v ∈ vs, valTy (pCs P) (pSs P) T v = true) →
@@ -996,13 +996,13 @@ theorem set_insert_all_fo : ∀ {vs xs : List Value},
     · unfold set_insert_all; rw [set_insert_fo hO hT hx hv0]; exact hr
     · rw [hrc κ, cls_cons]
       by_cases he : ∃ x ∈ xs, canonD x = canonD v
-      · rw [if_pos he]
+      · rw [ite_eq_left he]
         by_cases hk : eqKey v = κ
         · subst hk
           have hne := exists_iff_cls.mp he
           simp [hne]
         · simp [hk]
-      · rw [if_neg he, cls_cons]
+      · rw [ite_eq_right he, cls_cons]
         by_cases hk : eqKey v = κ
         · subst hk
           have hn : cls (eqKey v) xs = [] := by simpa using (not_congr exists_iff_cls).mp he
@@ -1031,9 +1031,9 @@ theorem classEq_insert_all {xs ys vs ws r r' : List Value} (hxy : ClassEq xs ys)
     ClassEq r r' := fun κ => by
   rw [hr κ, hr' κ]
   by_cases h : cls κ xs = []
-  · rw [if_pos h, if_pos ((cls_nil_iff hxy κ).mp h), canonPs_eq_map, canonPs_eq_map,
+  · rw [ite_eq_left h, ite_eq_left ((cls_nil_iff hxy κ).mp h), canonPs_eq_map, canonPs_eq_map,
       List.map_take, List.map_take, ← canonPs_eq_map, ← canonPs_eq_map, hvw κ]
-  · rw [if_neg h, if_neg (fun h' => h ((cls_nil_iff hxy κ).mpr h')), hxy κ]
+  · rw [ite_eq_right h, ite_eq_right (fun h' => h ((cls_nil_iff hxy κ).mpr h')), hxy κ]
 
 theorem set_filter_fo {ys : List Value} (keep : Bool)
     (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) : ∀ {xs : List Value},
@@ -1049,8 +1049,8 @@ theorem set_filter_fo {ys : List Value} (keep : Bool)
     dsimp only
     rw [List.filter_cons]
     by_cases h : decide (∃ y ∈ ys, canonD y = canonD x) = keep
-    · rw [dif_pos h]; simp [h]
-    · rw [dif_neg h]; simp [h]
+    · rw [dite_eq_left h]; simp [h]
+    · rw [dite_eq_right h]; simp [h]
 
 end FoSets
 
@@ -1186,11 +1186,11 @@ theorem map_get_fo {k d : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ {
     rw [value_eq_canonD hO hK hx0 hk, clsE_cons]
     dsimp only
     by_cases h : canonD x = canonD k
-    · rw [dif_pos (decide_eq_true h),
-        if_pos (show eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from eqKey_eq_iff.mpr h)]
+    · rw [dite_eq_left (decide_eq_true h),
+        ite_eq_left (show eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from eqKey_eq_iff.mpr h)]
       rfl
-    · rw [dif_neg (by simpa only [decide_eq_true_eq] using h),
-        if_neg (show ¬eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h),
+        ite_eq_right (show ¬eqKey (entryKey (MapEntry.MapEntry x v)) = eqKey k from
           fun h' => h (eqKey_eq_iff.mp h'))]
       exact map_get_fo hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
 
@@ -1219,7 +1219,7 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
     by_cases h : canonD x = canonD k
     · refine ⟨es, ?_, List.sublist_cons_self _ _, fun κ => ?_⟩
       · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
-        rw [dif_pos (decide_eq_true h)]
+        rw [dite_eq_left (decide_eq_true h)]
       · rw [clsE_cons]; simp only [entryKey]
         have hxk := eqKey_eq_iff.mpr h
         by_cases hκ : κ = eqKey k
@@ -1228,7 +1228,7 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
     · obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
       refine ⟨.MapEntry x v :: r, ?_, hs.cons_cons _, fun κ => ?_⟩
       · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
-        rw [dif_neg (by simpa only [decide_eq_true_eq] using h), hr]
+        rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h), hr]
       · rw [clsE_cons, clsE_cons, hc κ]; simp only [entryKey]
         have hxk : eqKey x ≠ eqKey k := fun h' => h (eqKey_eq_iff.mp h')
         by_cases hκ : κ = eqKey k
@@ -1249,7 +1249,7 @@ theorem mapClassEq_remove {δ : Value} {es fs r r' : List MapEntry} {k k' : Valu
     split
     · rename_i hκ; subst hκ; rw [ht]
     · exact h κ
-  · rw [hr, hr', ← hk, if_pos rfl, if_pos rfl, ht]
+  · rw [hr, hr', ← hk, ite_eq_left rfl, ite_eq_left rfl, ht]
 
 theorem mapClassEq_cons {δ : Value} {es fs : List MapEntry} {x y : MapEntry} (h : MapClassEq δ es fs)
     (hx : canonPE (clsE (eqKey (entryKey x)) es) = canonPE (clsE (eqKey (entryKey x)) fs))
@@ -1320,8 +1320,8 @@ theorem mapClassEq_without {δ : Value} {es fs : List MapEntry} {ks ks' : List V
     MapClassEq δ (withoutC ks es) (withoutC ks' fs) := fun κ => by
   rw [clsE_without, clsE_without]
   by_cases hc : cls κ ks = []
-  · rw [if_pos hc, if_pos ((cls_nil_iff hk κ).mp hc)]; exact h κ
-  · rw [if_neg hc, if_neg (fun h' => hc ((cls_nil_iff hk κ).mpr h'))]
+  · rw [ite_eq_left hc, ite_eq_left ((cls_nil_iff hk κ).mp hc)]; exact h κ
+  · rw [ite_eq_right hc, ite_eq_right (fun h' => hc ((cls_nil_iff hk κ).mpr h'))]
 
 theorem takeK_congr {δ : Value} {κ : Int} {xs xs' : List MapEntry} {d d' : Value}
     (hl : canonP (lookupK κ xs d) = canonP (lookupK κ xs' d')) :
@@ -1355,8 +1355,8 @@ theorem map_without_fo {ks : List Value} (hks : ∀ x ∈ ks, valTy (pCs P) (pSs
     rw [map_without_fo hks fun z hz => hx z (List.mem_cons_of_mem _ hz)]; dsimp only
     simp only [withoutC, List.filter_cons, entryKey]
     by_cases h : ∃ y ∈ ks, canonD y = canonD x
-    · rw [dif_pos (decide_eq_true h)]; simp [h]
-    · rw [dif_neg (by simpa only [decide_eq_true_eq] using h)]; simp [h]
+    · rw [dite_eq_left (decide_eq_true h)]; simp [h]
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h)]; simp [h]
 
 /-- Putting the keys `ks` with their values in `xs` puts them class by class. -/
 theorem map_take_fo {xs : List MapEntry} {d : Value}

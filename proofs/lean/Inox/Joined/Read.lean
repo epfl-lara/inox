@@ -1495,10 +1495,10 @@ theorem select_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
       simp only [Bool.and_eq_true] at h
       simp only [fieldTy] at hU
       by_cases hf : f = sel
-      · simp only [hf, if_true, Option.some.injEq] at hU
+      · simp only [hf, ite_true, Option.some.injEq] at hU
         subst hU
         exact ⟨v, env, by simp [select_field, hf], h.1, rfl⟩
-      · simp only [hf, if_false] at hU
+      · simp only [hf, ite_false] at hU
         obtain ⟨w, env', hw, ht, he⟩ := select_typed hO hTW fs vs _ h.2 hU
         refine ⟨w, env', by simp [select_field, hf, hw], ht, ?_⟩
         rw [he]; cases env; rfl
@@ -2423,7 +2423,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       · exact he
       · rw [erase_all_map_baseTy]; exact he
     by_cases hA : isFunArrow (baseTy U) = true
-    · simp only [hA, if_true] at hxs ⊢
+    · simp only [hA, ite_true] at hxs ⊢
       have h1 := plainRes_of (O := O) (h.2 xs hxs qa hqa n r ha).1
       exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO hTW
         (has_type_base hO hTW U ((h.2 xs hxs qa hqa n r ha).2 (have_types_intOrBool hO hTW (args_ofTy hxs) hTs))))⟩
@@ -2445,7 +2445,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       · rfl
       · rw [erase_all_map_baseTy]
     by_cases hA : isFunArrow (baseTy U) = true
-    · simp only [hA, if_true] at hxs ⊢
+    · simp only [hA, ite_true] at hxs ⊢
       refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs qa hqa n r ha).1, fun hTs => ?_⟩
       obtain ⟨bs, -, ht⟩ := (h.2 xs hxs qa hqa n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
       exact funInner_of hO hTW (has_type_base hO hTW U ht)
@@ -2908,7 +2908,7 @@ theorem has_type_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
 theorem pow2_eq_toNat (w : Int) : pow2 w = 2 ^ w.toNat := by
   by_cases hw : 0 ≤ w
   · exact pow2_eq hw
-  · unfold pow2; rw [dif_pos (by omega)]; simp [show w.toNat = 0 by omega]
+  · unfold pow2; rw [dite_eq_left (by omega)]; simp [show w.toNat = 0 by omega]
 
 theorem rat_canon (q : ℚ) :
     0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
@@ -3236,7 +3236,7 @@ theorem nodup_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Program} {fuel
     have hc : ¬ has_closure x = true := by
       have := hx x List.mem_cons_self
       cases x <;> simp_all [eqPrim, has_closure]
-    rw [dif_neg hc] at h
+    rw [dite_eq_right hc] at h
     split at h
     · next b hb =>
       split at h

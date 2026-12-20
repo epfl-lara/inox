@@ -1133,9 +1133,9 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
         cases bind_all ps (argVals O (.Program fns cs ss is eqs ft) env es) with
         | Ok bs =>
           by_cases ht : tps = []
-          · simp only [ht, if_true]
+          · simp only [ht, ite_true]
             exact wits_ty hO hTW cg ω _ _ (.inr (by simp [env_types, bind_types_nil]))
-          · simp only [ht, if_false]
+          · simp only [ht, ite_false]
             exact wits_ty hO hTW [] ω _ _ (.inl rfl)
         | _ => simp
     | _ => simp
@@ -1359,7 +1359,7 @@ theorem argVals_eq {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {es : L
   have h' : ∃ n : Nat, ∃ vs, feval noGraph O P n env (.Tuple es) = .Ok (.TupleV vs) :=
     ⟨fuel.toNat, vs, by rwa [Int.toNat_of_nonneg h0]⟩
   unfold argVals
-  rw [dif_pos h']
+  rw [dite_eq_left h']
   have hs := Classical.choose_spec (Classical.choose_spec h')
   have e1 := (Inox.FMono.feval_mono_all hO (le_max_left ((Classical.choose h' : Nat) : Int) fuel)
     _ _).ok hs
@@ -1976,7 +1976,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               | Program fns cs ss is eqs ft =>
                 intro hFS hav
                 obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simp only [witsC, hl', hav, hbs, if_true, List.zip_nil_right, instQ_nil]
+                simp only [witsC, hl', hav, hbs, ite_true, List.zip_nil_right, instQ_nil]
                 exact hp
             have hk : KeysIn CT (witKeys cg ω body) := by
               have := hKW _ he
@@ -1985,7 +1985,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               | Program fns cs ss is eqs ft =>
                 intro hFS this
                 obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simpa only [witKeysP, witKeysC, hl', if_true, List.zip_nil_right, instQ_nil] using this
+                simpa only [witKeysP, witKeysC, hl', ite_true, List.zip_nil_right, instQ_nil] using this
             obtain ⟨B1, h1⟩ :=
               false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hPc hDK hBI hIH hRH hCg 1000 _ _ body b'
                 (fuel - 1) (by omega) (by cases tparams <;> simp [env_types, bind_types]) hE' hfc
@@ -2512,7 +2512,7 @@ noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop)
 
 theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
-  simp only [codes, exists_apply_eq_apply, if_true]
+  simp only [codes, exists_apply_eq_apply, ite_true]
 
 open Classical in
 /-- The function values by their codes at types: a code stands for the function values that `cd`
@@ -2522,7 +2522,7 @@ noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value �
 
 theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
-  simp only [codesT, if_pos (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
+  simp only [codesT, ite_eq_left (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
 
 theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     ∃ B, codesT cd (cd T v) = some B ∧ B v :=

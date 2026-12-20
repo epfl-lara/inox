@@ -535,8 +535,8 @@ theorem le_distinct_values : ∀ {xs : List Value},
   | x :: rest => by
     rw [distinct_values, distinct_values]
     by_cases hc : has_closure x = true
-    · rw [dif_pos hc, dif_pos hc]; exact le_distinct_values
-    · rw [dif_neg hc, dif_neg hc]
+    · rw [dite_eq_left hc, dite_eq_left hc]; exact le_distinct_values
+    · rw [dite_eq_right hc, dite_eq_right hc]
       le_step (le_set_contains' hO hve (xs := rest) (v := x))
       split
       · exact Le.refl _

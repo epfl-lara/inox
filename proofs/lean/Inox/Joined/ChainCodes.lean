@@ -209,18 +209,18 @@ noncomputable def chainCode (O : Oracle) (P : Program) (T : Ty) (v : Value) : In
 theorem chainCode_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
     chainCode O P T v = chainCode O P T w := by
   unfold chainCode
-  rw [if_pos (csame_self h).1, if_pos (csame_self h).2, crep_eq h]
+  rw [ite_eq_left (csame_self h).1, ite_eq_left (csame_self h).2, crep_eq h]
 
 /-- Values of one code at `T` are the same value or of one class at `T`. -/
 theorem chainCode_inv {T : Ty} {v w : Value} (h : chainCode O P T v = chainCode O P T w) :
     v = w ∨ CSame O P T v w := by
   unfold chainCode at h
   by_cases hv : TR O P T v v <;> by_cases hw : TR O P T w w
-  · rw [if_pos hv, if_pos hw] at h
+  · rw [ite_eq_left hv, ite_eq_left hw] at h
     have hr : crep O P T v = crep O P T w := Inox.Countable.valueCode_inj (by omega)
     exact .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))
-  · rw [if_pos hv, if_neg hw] at h; simp only [vcode] at h; omega
-  · rw [if_neg hv, if_pos hw] at h; simp only [vcode] at h; omega
-  · rw [if_neg hv, if_neg hw] at h; exact .inl (vcode_inj h)
+  · rw [ite_eq_left hv, ite_eq_right hw] at h; simp only [vcode] at h; omega
+  · rw [ite_eq_right hv, ite_eq_left hw] at h; simp only [vcode] at h; omega
+  · rw [ite_eq_right hv, ite_eq_right hw] at h; exact .inl (vcode_inj h)
 
 end Inox.Joined

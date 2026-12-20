@@ -466,7 +466,7 @@ theorem witArgs_spec {O : Oracle} {P : Program} {bs : List Binding} {f g : Id} {
     ∃ m, fevalA (asmC noGraph O P) noGraph O P m
       (.Env [] (witBinds ws (witArgs O P bs f g ws) ++ bs)) (witNe f g ws) = .Ok (.BoolV true) := by
   unfold witArgs
-  rw [dif_pos h]
+  rw [dite_eq_left h]
   exact h.choose_spec.2
 
 /-- The value that the query gives a variable `y` of a definition of whether two function values

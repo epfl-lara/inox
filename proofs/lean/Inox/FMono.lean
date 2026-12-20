@@ -305,11 +305,11 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
     · rw [ftruthA_leaf _ _ _ _ _ _ hf, ftruthA_leaf _ _ _ _ _ _ hf]
       refine le_leafT hE fun t penv => ?_
       by_cases h0 : n ≤ 0
-      · rw [if_pos h0]; exact Or.inl rfl
-      · rw [if_neg h0, if_neg (show ¬ m ≤ 0 by omega)]
+      · rw [ite_eq_left h0]; exact Or.inl rfl
+      · rw [ite_eq_right h0, ite_eq_right (show ¬ m ≤ 0 by omega)]
         by_cases hp : propForm t = true
-        · rw [if_pos hp, if_pos hp]; exact hpredT (by omega) _ _
-        · rw [if_neg hp, if_neg hp]; exact Le.refl _
+        · rw [ite_eq_left hp, ite_eq_left hp]; exact hpredT (by omega) _ _
+        · rw [ite_eq_right hp, ite_eq_right hp]; exact Le.refl _
     · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
       case Forall ps b =>
         cases h' : A env ps b with
@@ -533,7 +533,7 @@ theorem asmD_node_false {g : Env → List Param → Expr → List Value → Dept
     asmD G O P (.node g) env ps b = some false := by
   rw [asmD]
   dsimp only
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List Value → Depth}
     {env : Env} {ps : List Param} {b : Expr}
@@ -542,7 +542,7 @@ theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List 
     asmD G O P (.node g) env ps b = some true := by
   rw [asmD]
   dsimp only
-  rw [if_neg, if_pos h]
+  rw [ite_eq_right, ite_eq_left h]
   rintro ⟨vs, _, hvs, m, hm⟩
   obtain ⟨m', hm'⟩ := h vs fun _ => hvs
   cases ftinstance_det hO hm hm'

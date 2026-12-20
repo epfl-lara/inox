@@ -140,10 +140,10 @@ theorem codeOf_some {Γ : List (Id × Ty)} {e : Equation} {p : Id × Ty} (h : co
   split at h
   · next c C xs hps =>
     by_cases hn : (Γ.lookup c).isNone = true
-    · rw [if_pos hn] at h
+    · rw [ite_eq_left hn] at h
       cases h
       exact ⟨xs, hps, Option.isNone_iff_eq_none.mp hn⟩
-    · rw [if_neg hn] at h
+    · rw [ite_eq_right hn] at h
       cases h
   · cases h
 
@@ -181,8 +181,8 @@ theorem lookup_var_one {x y : Id} {v : Value} :
     lookup_var [.Binding y v] x = if x = y then .Ok v else .Stuck := by
   by_cases hxy : x = y
   · subst hxy
-    rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl), if_pos rfl]
-  · rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy), if_neg hxy]
+    rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl), ite_eq_left rfl]
+  · rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy), ite_eq_right hxy]
     rfl
 
 theorem append_env_eq : ∀ (bs vars : List Binding), append_env bs vars = bs ++ vars
@@ -306,7 +306,7 @@ theorem lamEnvsFrom_struct (Γ : List (Id × Ty)) (env : Env) :
             · subst hxc
               obtain ⟨xs, -, hΓ⟩ := codeOf_some hcd
               refine ⟨hΓ, closOf1 (envAfter env acc0) e, ?_⟩
-              rw [lookup_var_append_stuck _ (h2 x h0), lookup_var_one, if_pos rfl]
+              rw [lookup_var_append_stuck _ (h2 x h0), lookup_var_one, ite_eq_left rfl]
             · have hb : (x == c) = false := beq_false_of_ne hxc
               simp [List.lookup, hb] at hx
       · intro x hx
@@ -325,7 +325,7 @@ theorem lamEnvsFrom_struct (Γ : List (Id × Ty)) (env : Env) :
               intro hxc
               subst hxc
               simp [List.lookup] at hx
-            rw [lookup_var_append_stuck _ (h2 x h0), lookup_var_one, if_neg hxc]
+            rw [lookup_var_append_stuck _ (h2 x h0), lookup_var_one, ite_eq_right hxc]
       · intro c C hcd
         rw [hcd] at hnd ⊢
         simp only [Option.toList, List.cons_append, List.nil_append, List.map_cons,
@@ -338,7 +338,7 @@ theorem lamEnvsFrom_struct (Γ : List (Id × Ty)) (env : Env) :
         refine ⟨?_, ?_⟩
         · rw [lookup_append_none hc0]
           simp [List.lookup]
-        · rw [lookup_var_append_stuck _ (h2 c hc0), lookup_var_one, if_pos rfl]
+        · rw [lookup_var_append_stuck _ (h2 c hc0), lookup_var_one, ite_eq_left rfl]
     obtain ⟨Λ1, acc1, hl, hcb, hΛ, h1', h2', hown⟩ := hnext
     rw [hl] at hq
     rw [hcb, hΛ]

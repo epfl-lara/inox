@@ -254,11 +254,11 @@ theorem constsOk_cons {cs : List (Id × List Id)} {vs : List Binding} (h : Const
     | cons hh _ ih =>
       refine .cons ?_ (ih fun a ha => hn a (.tail _ ha))
       simp only [lookup_var]
-      rw [dif_neg fun he => hn _ (.head _) he]
+      rw [dite_eq_right fun he => hn _ (.head _) he]
       exact hh
   refine ⟨gc, w, ws, h1, hl (fun a ha he => hy'.2 (he ▸ ha)) h2, h3, ?_⟩
   · simp only [lookup_var]
-    rw [dif_neg hy'.1]
+    rw [dite_eq_right hy'.1]
     exact h4
 
 theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)

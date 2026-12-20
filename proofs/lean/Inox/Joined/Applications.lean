@@ -64,7 +64,7 @@ noncomputable def decode (cd : Value → Int) (j : Int) : Value :=
 
 theorem cd_decode (cd : Value → Int) (v : Value) : cd (decode cd (cd v)) = cd v := by
   have h : ∃ u, cd u = cd v := ⟨v, rfl⟩
-  simp only [decode, dif_pos h]
+  simp only [decode, dite_eq_left h]
   exact Classical.choose_spec h
 
 open Classical in
@@ -75,7 +75,7 @@ noncomputable def decodeT (cd : Ty → Value → Int) (j : Int) : Value :=
 theorem cd_decodeT (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     ∃ T', cd T' (decodeT cd (cd T v)) = cd T v := by
   have h : ∃ u, ∃ T', cd T' u = cd T v := ⟨v, T, rfl⟩
-  simp only [decodeT, dif_pos h]
+  simp only [decodeT, dite_eq_left h]
   exact Classical.choose_spec h
 
 /-- The values `ws` of the variables that a lambda captures, as the query passes them, where
@@ -509,7 +509,7 @@ theorem valTy_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
     have hfp := hcs c s fs hcm rfl
     rw [erase_adt, herase, valTy]
-    simp only [ctorTys, hc, hs, beq_self_eq_true, if_true]
+    simp only [ctorTys, hc, hs, beq_self_eq_true, ite_true]
     exact valTys_plain hS hvs hfp fs rfl fun f T hf => plainSort_erase hps hs hcm hf
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
@@ -822,7 +822,7 @@ theorem getE_plain {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (pl
     by_cases hab : a = k
     · subst hab; simp
     · have hne : trV D a ≠ trV D k := fun e => hab (trV_inj_plain hD hS a k A hq ha hk e)
-      simp only [hne, hab, if_false]
+      simp only [hne, hab, ite_false]
       exact getE_plain hD hS hq hk xs fun e he => h e (List.mem_cons_of_mem _ he)
 
 theorem lookupC_not_key {κ δ : Value} : ∀ {es : List MapEntry}, (∀ e ∈ es, entKey e ≠ κ) →
@@ -830,7 +830,7 @@ theorem lookupC_not_key {κ δ : Value} : ∀ {es : List MapEntry}, (∀ e ∈ e
   | [], _ => rfl
   | .MapEntry k v :: es, h => by
     have hk : k ≠ κ := h _ List.mem_cons_self
-    simp only [lookupC, hk, if_false]
+    simp only [lookupC, hk, ite_false]
     exact lookupC_not_key fun e he => h e (List.mem_cons_of_mem _ he)
 
 /-- Maps of keys and values of `plainQField` that are the same SMT value have the same default and
@@ -856,7 +856,7 @@ theorem trV_map_members {D : List Data} (hD : DataOk D) {S : List Id}
       ← getE_plain hD hS hqA hke ys fun e he => (hys e he).1]
     exact trV_inj_plain hD hS _ _ B hqB (getE_props hd hxs A1 B1).1 (getE_props hd hys A2 B2).1
       (hl e0 he0)
-  · push_neg at hm
+  · push Not at hm
     rw [lookupC_not_key fun e he => hm e (List.mem_append_left _ he),
       lookupC_not_key fun e he => hm e (List.mem_append_right _ he)]
 
@@ -948,7 +948,7 @@ theorem vk_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} {k : LK} (hk 
       exact absurd h (fun h => vr_not_map (by simpa [VK] using h) (hnc (by simp)))
     | data s | code g =>
       simp only [VK] at h
-      cases hp : CT.plain <;> simp only [hp, cond_true, cond_false] at h <;>
+      cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
         first | exact (vr_not_map h.1 (hnc (by simp))).elim | exact (vr_not_map h (hnc (by simp))).elim
     | wrap c => obtain ⟨_, _, _, h⟩ := h; cases h
     | tuple _ => cases x <;> simp [VK] at h
@@ -967,7 +967,7 @@ theorem vk_sameEl {K : Id → Option Id} {C : Codes} {CT : DCodes} {k : LK} (hk 
     exact absurd h (fun h => vr_not_set (by simpa [VK] using h) (hnc (by simp)))
   | data s | code g =>
     simp only [VK] at h
-    cases hp : CT.plain <;> simp only [hp, cond_true, cond_false] at h <;>
+    cases hp : CT.plain <;> simp only [hp, Bool.cond_true, Bool.cond_false] at h <;>
       first | exact (vr_not_set h.1 (hnc (by simp))).elim | exact (vr_not_set h (hnc (by simp))).elim
   | wrap c => obtain ⟨_, _, _, h⟩ := h; cases h
   | tuple _ => cases x <;> simp [VK] at h
@@ -1659,7 +1659,7 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
     · exact (smRes_res (T := fun _ => none) (Cd := fun _ _ => True)
         (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
         h1 h2 hr).2.1 hF
-  push_neg at hS
+  push Not at hS
   by_cases hMp : ∃ A B, U = .MapType A B
   · obtain ⟨A, B, rfl⟩ := hMp
     by_cases hAB : smMapTy A B = true
@@ -1670,7 +1670,7 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
       rw [Inox.Lowered.tyEq_eq _ _ _ h1]
       exact (collRes_res (cd := cd) (D := D) (K := K) (T := fun _ => none)
         (Cd := fun _ _ => True) (C := fun _ => none) h2 hr).2.1
-  push_neg at hMp
+  push Not at hMp
   have hL := lowR_false hS hMp
   rw [lowerR_other hL]
   unfold resOk at h
@@ -1723,7 +1723,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     · exact (smRes_res (cd := fun _ _ => 0) (T := fun _ => none) (Cd := fun _ _ => True)
         (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hDs hNC
         h1 h2 hr).1
-  push_neg at hS
+  push Not at hS
   by_cases hMp : ∃ A B, U = .MapType A B
   · obtain ⟨A, B, rfl⟩ := hMp
     by_cases hAB : smMapTy A B = true
@@ -1734,7 +1734,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
         (τ := []) (τs := []) (μ := [])
         (Cd := fun _ _ => True) (C := fun _ => none) (resOk_map_coll (by simpa using hAB) h).2
         hr).1
-  push_neg at hMp
+  push Not at hMp
   have hL := lowR_false hS hMp
   rw [noCollR_other hL]
   unfold resOk at h
@@ -2156,7 +2156,7 @@ theorem lookupF_eq_lookupC (k d : Value) : ∀ l : List MapEntry,
     by_cases h : a = k
     · subst h; simp [lookupC, Inox.Lowered.mapEntryKey, Inox.Lowered.mapEntryVal]
     · rw [List.find?_cons_of_neg (by simp [Inox.Lowered.mapEntryKey, h])]
-      simp only [lookupC, h, if_false]
+      simp only [lookupC, h, ite_false]
       exact ih
 
 /-- A map of `mapArg` is related to itself at its erased type. -/
@@ -4107,7 +4107,7 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
       (∃ w n, B w ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
     ⟨r, xs, ⟨xs', sameEls_refl xs', hvr⟩, hxs, hxsS, ⟨w, n, hbw, ha⟩, hr⟩
   simp only [appFun, hw]
-  rw [dite_cond_eq_true (eq_true h)]
+  rw [dite_eq_left_of_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, -, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
   rw [hdet w0 xs0 m _ hb0 hvr0 (args_ofTy hxs0) hm]
 
@@ -4966,7 +4966,7 @@ theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
   unfold appGraph
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
-  rw [if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
+  rw [ite_eq_left (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
   rfl
 
 theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
@@ -4981,7 +4981,7 @@ theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     intro h'
     obtain ⟨m', hm', he⟩ := List.any_eq_true.mp h'
     exact hc m' hm' (by simpa using he)
-  rw [if_neg (by simp only [hn]; decide), if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
+  rw [ite_eq_right (by simp only [hn]; decide), ite_eq_left (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
   rfl
 
 theorem constCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {K V : Ty}
@@ -5027,7 +5027,7 @@ theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     Bool.eq_false_iff.mpr fun h => by
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
-  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide), hf]
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide), hf]
   rfl
 
 /-- What `tysCheck` checks of a typing symbol `g`: the free functions of the query named `g`
@@ -5105,7 +5105,7 @@ theorem typing_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g g0 :
     Bool.eq_false_iff.mpr fun h => by
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
-  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl,
     List.find?_eq_none.mpr fun q hq he => hfp q hq (by simpa using he), hlc]
   simp only [typingGraph, hf] <;> rfl
@@ -5336,7 +5336,7 @@ theorem lookup_zipB {P : Id × Id → Value → Prop} : ∀ {as : List (Id × Id
       have hne : p.1 ≠ q.1 := fun he => hnd.1 (he ▸ List.mem_map_of_mem hp)
       refine ⟨u, hu, ?_⟩
       simp only [lookup_var]
-      rw [dif_neg hne]
+      rw [dite_eq_right hne]
       exact hl
 
 theorem forall₂_mem {P : Id × Id → Value → Prop} : ∀ {as : List (Id × Id)} {ws : List Value},
@@ -5403,7 +5403,7 @@ theorem lam_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
     Bool.eq_false_iff.mpr fun h => by
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
-  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl]
   rfl
 
@@ -5453,7 +5453,7 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     Bool.eq_false_iff.mpr fun h => by
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
-  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl, hf]
   rfl
 
@@ -5612,7 +5612,7 @@ theorem lc_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
     Bool.eq_false_iff.mpr fun h => by
       obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
       exact (hm m hm').2 (by simpa using he)
-  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+  rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hlm,
     List.find?_eq_none.mpr fun q hq he => hfp q hq (by simpa using he), hl]
   rfl
@@ -5812,12 +5812,12 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       simp only [baseTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
       obtain ⟨rfl, rfl⟩ := hxT
       have hn : ¬ n ≤ 0 := by
-        intro h0; rw [fcallA, dif_pos h0] at hv; cases hv
+        intro h0; rw [fcallA, dite_eq_left h0] at hv; cases hv
       rw [fcall_graph (by simp only [appGraph, hgT]; rfl) hn] at hv
       refine ⟨⟨1, _, fcall_graph (unint_graph hυ hwa hm hθ') (by omega) _ _ _⟩, ?_⟩
       intro m w hwm w' hw' htr
       have hm0 : ¬ m ≤ 0 := by
-        intro h0; rw [fcallA, dif_pos h0] at hwm; cases hwm
+        intro h0; rw [fcallA, dite_eq_left h0] at hwm; cases hwm
       rw [fcall_graph (unint_graph hυ hwa hm hθ') hm0] at hwm
       cases hwm
       simp only [List.zip_cons_cons, List.lookup_cons, beq_self_eq_true,
@@ -5995,7 +5995,7 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     · have := smRes_res (T := T) (Cd := Cd) (C := C) hM hC hDs hNC h1
         h2 hr
       exact ⟨this.2.2.1 hDk, vk_resKind (by simp) this.2.2.2⟩
-  push_neg at hS
+  push Not at hS
   by_cases hMp : ∃ A B, U = .MapType A B
   · obtain ⟨A, B, rfl⟩ := hMp
     by_cases hAB : smMapTy A B = true
@@ -6009,7 +6009,7 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         (τs := τs) (μ := M) h2 hr).2.2
       rw [← hR] at this
       exact ⟨this.1, vk_resKind (fun _ _ h => by cases h; exact hAB') this.2⟩
-  push_neg at hMp
+  push Not at hMp
   have hL := lowR_false hS hMp
   suffices H : Has T Cd (resKind τ ds U) r ∧
       VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) from
@@ -6346,7 +6346,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   replace hw := hw.call_of_head (by intro _ _ _ h; cases h)
   rw [hshn] at hw
   have hm0 : ¬ m ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hw; cases hw
+    intro h0; rw [fcallA, dite_eq_left h0] at hw; cases hw
   rw [fcall_graph (by simp only [appGraph, hg1T]; rfl) hm0] at hw
   simp only [trV] at htr
   cases htr
@@ -6405,7 +6405,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
   rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcallA, dite_eq_left h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1, -⟩ := appFun_ok hv'
   rw [codesT_eq] at hw2
@@ -6753,7 +6753,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
   rw [hsn] at hv'
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcallA, dite_eq_left h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2A, ⟨fuel1, ha1⟩, hr1, hlow, hxs2S⟩ := appFun_okA hv'
   have hxs2 := args_ofTy hxs2A
@@ -7417,7 +7417,7 @@ theorem raOk_fnRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   replace hv' := hv'.call_of_head (by intro _ _ _ h; cases h)
   rw [hsn, hg] at hv'
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcallA, dite_eq_left h0] at hv'; cases hv'
   have hgh : appGraph cd O R L (codesT cd) (dataOf r) g1 =
       some (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts B) := by
     simp only [appGraph, hgT]
@@ -8491,7 +8491,7 @@ of the field at the instance, have one erasure. -/
 theorem erase_fnField {tparams : List Id} {Us : List Ty} {T0 : Ty} (h : isArrow T0 = true) :
     erase (esubst (fun x => (tparams.zip Us).lookup x) T0) =
       erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) := by
-  rw [erase_fnFieldTy, arrowAt, if_pos h]
+  rw [erase_fnFieldTy, arrowAt, ite_eq_left h]
   exact erase_esubst_zip tparams Us T0
 
 /-- The kind of a field of function values: of their codes, or any value. -/
@@ -8641,7 +8641,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     unfold unintEval at hv
     by_cases hpos : fuel ≤ 0
     · simp [hpos] at hv
-    simp only [hpos, if_false, InputRead.program] at hv
+    simp only [hpos, ite_false, InputRead.program] at hv
     split at hv
     · next f0 tps0 ps' b hl =>
       obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
@@ -9992,7 +9992,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           have hT : T = .IntegerType := by revert hT; cases T <;> simp
           subst hT
           obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp only [hk,
-            Option.isSome_some, if_true] <;> (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
+            Option.isSome_some, ite_true] <;> (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
         · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
         · obtain ⟨v, hv⟩ := hAWadt y hok
           obtain ⟨b, hb, -⟩ := lookup_of_mem hv
@@ -10413,7 +10413,7 @@ theorem feval_graph_call {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x :
   have hl : lookup_var (.Binding x u :: vars) x = .Ok u := by simp [lookup_var]
   simp only [fevalA, feval_listA, env_vars, hl]
   unfold fcallA
-  simp only [dif_neg hn, hG]
+  simp only [dite_eq_right hn, hG]
 
 /-- Without fuel, a call is out of fuel. -/
 theorem feval_call_nofuel {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x : Id}
@@ -10423,7 +10423,7 @@ theorem feval_call_nofuel {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x 
   have hl : lookup_var (.Binding x u :: vars) x = .Ok u := by simp [lookup_var]
   simp only [fevalA, feval_listA, env_vars, hl]
   unfold fcallA
-  simp only [dif_pos hn]
+  simp only [dite_eq_left hn]
 
 theorem codesT_some {cd : Ty → Value → Int} {j : Int} {B : Value → Prop} {u : Value}
     (h : codesT cd j = some B) (hb : B u) : ∃ T, cd T u = j := by
@@ -10945,7 +10945,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have hl' := hl
         unfold Link.eqList at hl' ⊢
         dsimp only at hl' ⊢
-        rw [if_pos (by simp only [Bool.and_eq_true]; exact hok)] at hl' ⊢
+        rw [ite_eq_left (by simp only [Bool.and_eq_true]; exact hok)] at hl' ⊢
         simp only [Link.sig] at hk
         split at hk
         · next c' c0 s0 fs h1 h2 =>
@@ -11363,7 +11363,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       unfold unintEvalAt at hr
       by_cases hpos : fuel ≤ 0
       · simp [hpos] at hr
-      simp only [hpos, if_false, InputRead.program] at hr
+      simp only [hpos, ite_false, InputRead.program] at hr
       split at hr
       · next f0 tps0 ps b hl =>
         obtain ⟨hmi, ps', b', hi⟩ := lookup_interpretation_mem hl
@@ -12343,7 +12343,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         rcases hw2 with ⟨-, hht, -⟩ | ⟨h, -⟩
         · exact hht
         · unfold tyEnv at h
-          rw [if_pos hcl] at h
+          rw [ite_eq_left hcl] at h
           exact h
       obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
       have hy := hfe 0 (le_refl _)
@@ -12467,7 +12467,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
               obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
               rw [hl]
-              simp only [g, queryVal, hpq, hT, hv1, hfT, if_true, Link.fnVal, hψq, hfT0, laVal,
+              simp only [g, queryVal, hpq, hT, hv1, hfT, ite_true, Link.fnVal, hψq, hfT0, laVal,
                 Option.isSome_some]
           refine ⟨_, _, _, lc_graph hlk hTn hυc hmc hcsc' hlmn hfpc,
             hF (laVal cd R L bs (AW ++ AWg)) _ hgv, rfl, ?_⟩
@@ -12649,7 +12649,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rcases hty with ⟨h, -⟩ | ⟨h, hf1⟩
           · exact h
           · unfold tyEnv at h
-            rw [if_pos (hfn hf1)] at h
+            rw [ite_eq_left (hfn hf1)] at h
             exact h
         refine ⟨1, fun m hm => typingSym_call hTG hf (by omega) (hfe m (by omega))
           ⟨hty0, hvk' _ _ (Inox.Lowered.vk_all hvk)⟩⟩
@@ -12936,7 +12936,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         refine ⟨g y, ⟨?_, (relK_of_funPlain (L := L) (k := k) hO hTW hkTy' hib hU hfp).2⟩, 0,
           fun m hm => ?_⟩
         · simp only [g, queryVal, hpre, hxT, hv]
-          rw [if_pos (isFunTy_intOrBool hib hU)]
+          rw [ite_eq_left (isFunTy_intOrBool hib hU)]
           rw [hfv, hkTy]
           simp only [Link.xCodeTy, hgx, Link.dTy]
           rfl

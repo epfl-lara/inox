@@ -1113,7 +1113,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
             simp only []
             rw [hB.sound.values_eq (P := P)]
             simp only [e1 f (by omega)]
-            rw [dite_cond_eq_true (eq_true hs)]
+            rw [dite_eq_left_of_eq_true (eq_true hs)]
             exact e2'
         · next hs =>
           cases he
@@ -1124,7 +1124,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
             simp only []
             rw [hB.sound.values_eq (P := P)]
             simp only [e1 f hf]
-            rw [dite_cond_eq_false (eq_false hs)]
+            rw [dite_eq_right_of_eq_false (eq_false hs)]
       · cases he
       · cases he
   | @adt c s fs tps tps' vs vs' h hr ih =>
@@ -2473,12 +2473,12 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         (fun y k hy => by
           by_cases hyx : y = x
           · subst hyx
-            simp only [if_true, Option.some.injEq] at hy
+            simp only [ite_true, Option.some.injEq] at hy
             subst hy
             cases env; cases env'
             exact ⟨w, w', by simp [env_bind, env_vars, lookup_var],
               by simp [env_bind, env_vars, lookup_var], hR⟩
-          · simp only [hyx, if_false] at hy
+          · simp only [hyx, ite_false] at hy
             obtain ⟨u, u', h1, h2, hRu⟩ := hΓ y k hy
             cases env; cases env'
             exact ⟨u, u', by simpa [env_bind, env_vars, lookup_var, hyx] using h1,
@@ -2532,7 +2532,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
         obtain ⟨rfl, hk⟩ := rel_bagKind hB hek hR2
         simp only [feval_intA, fevalA, bag_set_eq hB.keyS (xs := []) trivial hk,
-          Bags.set, Bags.remove, if_pos hn, Result.Ok.injEq] at hxs
+          Bags.set, Bags.remove, ite_eq_left hn, Result.Ok.injEq] at hxs
         subst hxs
         refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]],
           max n2 1, fun hu => by bnd hu,

@@ -912,13 +912,13 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       rw [ftruthA_leaf _ _ _ _ _ _ hf, ftruthA_leaf _ _ _ _ _ _ hf']
       refine rl_leafT hE fun t tys' vars u tys2' vars2 pairs hp hc => ?_
       by_cases h0 : n ≤ 0
-      · rw [if_pos h0]; exact Or.inl rfl
-      · rw [if_neg h0, if_neg h0]
+      · rw [ite_eq_left h0]; exact Or.inl rfl
+      · rw [ite_eq_right h0, ite_eq_right h0]
         have hpu := propForm_pair hp
         by_cases hpt : propForm t = true
-        · rw [if_pos hpt, if_pos (by rwa [← hpu])]
+        · rw [ite_eq_left hpt, ite_eq_left (by rwa [← hpu])]
           exact hpredT (by omega) t u [] vars vars2 tys' tys2' ⟨pairs, hp, Rel.of_captures hc⟩
-        · rw [if_neg hpt, if_neg (by rwa [← hpu])]
+        · rw [ite_eq_right hpt, ite_eq_right (by rwa [← hpu])]
           exact Or.inr trivial
     · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs)
       case Forall ps b =>
@@ -936,9 +936,9 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rl_step' (ih r (by omega) _ _ _ _ _ _ h.2) with b b' hb
         by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b)
         · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
-          rw [dif_pos hd, dif_pos hd', he]
+          rw [dite_eq_left hd, dite_eq_left hd', he]
           exact Or.inr rfl
-        · rw [dif_neg hd]
+        · rw [dite_eq_right hd]
           exact Or.inl rfl
       case ExtElementOfSet l r =>
         ftruth_pre
@@ -957,9 +957,9 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
             dsimp only
             by_cases hd : ExtMemDet O P xs a
             · obtain ⟨hd', he⟩ := ext_mem_rl hX ha xs ys hxy hd
-              rw [dif_pos hd, dif_pos hd', he]
+              rw [dite_eq_left hd, dite_eq_left hd', he]
               exact Or.inr rfl
-            · rw [dif_neg hd]
+            · rw [dite_eq_right hd]
               exact Or.inl rfl
           all_goals (intros; exact Or.inr trivial)
         · exact Or.inr trivial
@@ -991,9 +991,9 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
                 dsimp only
                 by_cases hd : ExtSubDet O P xs ys
                 · obtain ⟨hd', he⟩ := ext_sub_rl hX hyy xs xs' hxx hd
-                  rw [dif_pos hd, dif_pos hd', he]
+                  rw [dite_eq_left hd, dite_eq_left hd', he]
                   exact Or.inr rfl
-                · rw [dif_neg hd]
+                · rw [dite_eq_right hd]
                   exact Or.inl rfl
               all_goals (intros; exact Or.inr trivial)
             · exact Or.inr trivial

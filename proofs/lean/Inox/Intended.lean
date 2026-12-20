@@ -1198,14 +1198,14 @@ theorem pair_resolve_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding),
       by_cases h1 : bound tys1 t = true
       · obtain ⟨x, rfl⟩ := bound_tp h1
         obtain ⟨a, t1, tenv, hl1⟩ := bound_iff.1 h1
-        rw [if_pos h1] at hp
+        rw [ite_eq_left h1] at hp
         rw [resolveT_tp_some hl1]
         have s1 := Inox.Equivalent.lookup_type_size hl1
         by_cases h2 : bound tys2 u = true
         · obtain ⟨y, rfl⟩ := bound_tp h2
           obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
           have s2 := Inox.Equivalent.lookup_type_size hl2
-          rw [if_pos h2, bound_left_eq, hl1] at hp
+          rw [ite_eq_left h2, bound_left_eq, hl1] at hp
           dsimp only at hp
           rw [bound_right_eq, hl2] at hp
           dsimp only at hp
@@ -1213,23 +1213,23 @@ theorem pair_resolve_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding),
           cases hq : pair_type tenv uenv [] t1 u1 with
           | none => rw [hq] at hp; cases hp
           | some qs => exact ihO _ _ (by omega) _ _ _ hq
-        · rw [if_neg h2, unfold_left_eq, hl1] at hp
+        · rw [ite_eq_right h2, unfold_left_eq, hl1] at hp
           dsimp only at hp
           cases hq : pair_type tenv tys2 [] t1 u with
           | none => rw [hq] at hp; cases hp
           | some qs => exact ihO _ _ (by omega) _ _ _ hq
-      · rw [if_neg h1] at hp
+      · rw [ite_eq_right h1] at hp
         by_cases h2 : bound tys2 u = true
         · obtain ⟨y, rfl⟩ := bound_tp h2
           obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
           have s2 := Inox.Equivalent.lookup_type_size hl2
-          rw [if_pos h2, unfold_right_eq, hl2] at hp
+          rw [ite_eq_left h2, unfold_right_eq, hl2] at hp
           dsimp only at hp
           rw [resolveT_tp_some hl2]
           cases hq : pair_type tys1 uenv [] t u1 with
           | none => rw [hq] at hp; cases hp
           | some qs => exact ihO _ _ (by omega) _ _ _ hq
-        · rw [if_neg h2] at hp
+        · rw [ite_eq_right h2] at hp
           cases t <;> cases u <;> simp only [pair_shape, reduceCtorEq] at hp
           case TypeParameter.TypeParameter x y =>
             have e := pairs_if_some hp
@@ -1443,7 +1443,7 @@ theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
     rw [Oracle.detAnswer_eq hb, Oracle.detAnswer_eq (hb.of_rhs e)]
   · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
     unfold Oracle.detAnswer
-    rw [dif_neg h, dif_neg h']
+    rw [dite_eq_right h, dite_eq_right h']
 
 namespace Intended
 

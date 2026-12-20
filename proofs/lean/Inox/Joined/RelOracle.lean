@@ -80,13 +80,13 @@ theorem rr_values_eq : ∀ {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x
       intro b hb; subst hb
       by_cases hs : same = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         refine absorbV (rr_values_eq (fun z hz => hsx z (.tail _ hz))
           (fun z hz => hsy z (.tail _ hz)) tx ty r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, dite_true]; exact h2)
           rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
           rfl
     · cases hr
@@ -107,10 +107,10 @@ theorem rr_set_contains {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
       intro b hb; subst hb
       by_cases hs : same = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.set_contains]; simp only [h1, dite_true]; exact hr)
           rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         refine absorbV (rr_set_contains hv hvv (fun z hz => hsx z (.tail _ hz)) tx r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by
@@ -133,12 +133,12 @@ theorem rr_subset {ys ys' : List Value} (hsy : ∀ y ∈ ys, sizeOf y < s) (hy :
       intro b hb; subst hb
       by_cases hs : inn = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         refine absorbV (rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, dite_true]; exact h2)
           rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.subset]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
           rfl
     · cases hr
@@ -159,10 +159,10 @@ theorem rr_bag_get {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
       intro b hb; subst hb
       by_cases hs : same = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.bag_get]; simp only [h1, dite_true]; exact hr)
           rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         refine absorbV (rr_bag_get hv hvv (fun z j hz => hsx z j (.tail _ hz)) tx r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by
@@ -186,12 +186,12 @@ theorem rr_sub_bag {ys ys' : List BagEntry} (hsy : ∀ y k, BagEntry.BagEntry y 
       intro b hb; subst hb
       by_cases hs : k = j
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         refine absorbV (rr_sub_bag hsy hy (fun z i hz => hsx z i (.tail _ hz)) tx r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.sub_bag]; simp only [h1, dite_true]; exact h2)
           rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.sub_bag]; simp only [h1, hs, dite_false]; exact hr)
           rfl
     · cases hr
@@ -213,10 +213,10 @@ theorem rr_map_get {k k' d d' : Value} (hk : sizeOf k < s) (hkk : R k k') (hd : 
       intro b hb; subst hb
       by_cases hs : same = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         cases hr
         exact closeV 0 w' (fun m _ h1 => by dsimp only; rw [hO.map_get]; simp only [h1, dite_true]) hw
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         refine absorbV (rr_map_get hk hkk hd (fun z j hz => hsx z j (.tail _ hz)) tx r hr) ?_
         intro c hc
         exact closeV 0 c (fun m _ h2 h1 => by
@@ -340,22 +340,22 @@ theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
   rw [set_insert] at hr
   have hc := hRc _ _ hv
   by_cases hcl : has_closure v = true
-  · rw [dif_pos hcl] at hr
+  · rw [dite_eq_left hcl] at hr
     cases hr
-    exact closeV 0 _ (fun m _ => by dsimp only; rw [set_insert, dif_pos (hc ▸ hcl)]) (.cons hv hx)
-  · rw [dif_neg hcl] at hr
+    exact closeV 0 _ (fun m _ => by dsimp only; rw [set_insert, dite_eq_left (hc ▸ hcl)]) (.cons hv hx)
+  · rw [dite_eq_right hcl] at hr
     have hcl' : ¬ has_closure v' = true := hc ▸ hcl
     split at hr
     · rename_i inn heq
       refine absorbV (rr_set_contains' hO HV hRc hx hv inn heq) ?_
       intro b hb; subst hb
       by_cases hi : inn = true
-      · rw [dif_pos hi] at hr; cases hr
+      · rw [dite_eq_left hi] at hr; cases hr
         exact closeV 0 _ (fun m _ h1 => by
-          dsimp only; rw [set_insert, dif_neg hcl']; simp only [h1, hi, dite_true]) hx
-      · rw [dif_neg hi] at hr; cases hr
+          dsimp only; rw [set_insert, dite_eq_right hcl']; simp only [h1, hi, dite_true]) hx
+      · rw [dite_eq_right hi] at hr; cases hr
         exact closeV 0 _ (fun m _ h1 => by
-          dsimp only; rw [set_insert, dif_neg hcl']; simp only [h1, hi, Bool.false_eq_true, dite_false])
+          dsimp only; rw [set_insert, dite_eq_right hcl']; simp only [h1, hi, Bool.false_eq_true, dite_false])
           (.cons hv hx)
     · cases hr
     · cases hr
@@ -399,10 +399,10 @@ theorem rr_set_filter (keep : Bool) {ys ys' : List Value} (hy : RL R ys ys') :
         refine absorbV (rr_set_filter keep hy t zs hz) ?_
         intro zs' hzz
         by_cases hk : inn = keep
-        · rw [dif_pos hk] at hr; cases hr
+        · rw [dite_eq_left hk] at hr; cases hr
           exact closeV 0 _ (fun m _ h2 h1 => by
             dsimp only; rw [set_filter]; simp only [h1, h2, hk, dite_true]) (.cons hx hzz)
-        · rw [dif_neg hk] at hr; cases hr
+        · rw [dite_eq_right hk] at hr; cases hr
           exact closeV 0 _ (fun m _ h2 h1 => by
             dsimp only; rw [set_filter]; simp only [h1, h2, hk, dite_false]) hzz
       · cases hr
@@ -424,10 +424,10 @@ theorem rr_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs ys : List BagEntry}
       refine absorbV (rr_value_eq' hO HV hRc hx hv same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
-      · rw [dif_pos hs] at hr; cases hr
+      · rw [dite_eq_left hs] at hr; cases hr
         exact closeV 0 _ (fun m _ h1 => by
           dsimp only; rw [bag_remove]; simp only [h1, hs, dite_true]) t
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         split at hr
         · rename_i zs hz
           cases hr
@@ -449,10 +449,10 @@ theorem rr_bag_set (k : Int) {xs ys : List BagEntry} {v v' : Value} (hx : RB R x
     refine absorbV (rr_bag_remove hO HV hRc hv hx zs hz) ?_
     intro zs' hzz
     by_cases hk : (0 : Int) < k
-    · rw [dif_pos hk] at hr; cases hr
+    · rw [dite_eq_left hk] at hr; cases hr
       exact closeV 0 _ (fun m _ h1 => by
         dsimp only; rw [bag_set]; simp only [h1, hk, dite_true]) (.cons hv hzz)
-    · rw [dif_neg hk] at hr; cases hr
+    · rw [dite_eq_right hk] at hr; cases hr
       exact closeV 0 _ (fun m _ h1 => by
         dsimp only; rw [bag_set]; simp only [h1, hk, dite_false]) hzz
   · cases hr
@@ -525,10 +525,10 @@ theorem rr_map_remove {k k' : Value} (hk : R k k') : ∀ {xs ys : List MapEntry}
       refine absorbV (rr_value_eq' hO HV hRc hx hk same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
-      · rw [dif_pos hs] at hr; cases hr
+      · rw [dite_eq_left hs] at hr; cases hr
         exact closeV 0 _ (fun m _ h1 => by
           dsimp only; rw [map_remove]; simp only [h1, hs, dite_true]) t
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         split at hr
         · rename_i zs hz
           cases hr
@@ -573,10 +573,10 @@ theorem rr_map_without {ks ks' : List Value} (hks : RL R ks ks') : ∀ {xs ys : 
         refine absorbV (rr_map_without hks t zs hz) ?_
         intro zs' hzz
         by_cases hi : inn = true
-        · rw [dif_pos hi] at hr; cases hr
+        · rw [dite_eq_left hi] at hr; cases hr
           exact closeV 0 _ (fun m _ h2 h1 => by
             dsimp only; rw [map_without]; simp only [h1, h2, hi, dite_true]) hzz
-        · rw [dif_neg hi] at hr; cases hr
+        · rw [dite_eq_right hi] at hr; cases hr
           exact closeV 0 _ (fun m _ h2 h1 => by
             dsimp only; rw [map_without]; simp only [h1, h2, hi, Bool.false_eq_true, dite_false]) (.cons hx hw hzz)
       · cases hr
@@ -648,13 +648,13 @@ theorem rr_values_eq_i {I : Type} {O : Oracle} {P : Program} {R : I → Value �
       intro b hb; subst hb
       by_cases hs : same = true
       · subst hs
-        rw [dif_pos rfl] at hr
+        rw [dite_eq_left rfl] at hr
         refine absorbV (rr_values_eq_i hO HV (fun z hz => hsx z (.tail _ hz))
           (fun z hz => hsy z (.tail _ hz)) tx ty r hr) ?_
         intro c hc; subst hc
         exact closeV 0 r (fun m _ h2 h1 => by
           dsimp only; rw [hO.values_eq]; simp only [h1, dite_true]; exact h2) rfl
-      · rw [dif_neg hs] at hr
+      · rw [dite_eq_right hs] at hr
         exact closeV 0 r (fun m _ h1 => by
           dsimp only; rw [hO.values_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]
           exact hr) rfl
@@ -738,12 +738,12 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
           intro c hc; subst hc
           by_cases hs : sub = true
           · subst hs
-            rw [dif_pos rfl] at hr
+            rw [dite_eq_left rfl] at hr
             refine absorbV (rr_subset hO (ih _) sx hxs sy hys r hr) ?_
             intro c hc; subst hc
             exact closeV 0 r (fun m _ h2 h1 => by
               dsimp only; rw [hO.value_eq]; simp only [h1, dite_true]; exact h2) rfl
-          · rw [dif_neg hs] at hr
+          · rw [dite_eq_right hs] at hr
             exact closeV 0 r (fun m _ h1 => by
               dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
         · cases hr
@@ -767,12 +767,12 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
           intro c hc; subst hc
           by_cases hs : sub = true
           · subst hs
-            rw [dif_pos rfl] at hr
+            rw [dite_eq_left rfl] at hr
             refine absorbV (rr_sub_bag hO (ih _) sx hxs sy hys r hr) ?_
             intro c hc; subst hc
             exact closeV 0 r (fun m _ h2 h1 => by
               dsimp only; rw [hO.value_eq]; simp only [h1, dite_true]; exact h2) rfl
-          · rw [dif_neg hs] at hr
+          · rw [dite_eq_right hs] at hr
             exact closeV 0 r (fun m _ h1 => by
               dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
         · cases hr
@@ -798,7 +798,7 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
           intro c hc; subst hc
           by_cases hs : same = true
           · subst hs
-            rw [dif_pos rfl] at hr
+            rw [dite_eq_left rfl] at hr
             split at hr
             · rename_i l hl
               refine absorbV (rr_same_entries hO (ih _) (ih _) sx sy (by omega) (by omega) hxs hys hd he
@@ -806,18 +806,18 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
               intro c hc; subst hc
               by_cases hl2 : l = true
               · subst hl2
-                rw [dif_pos rfl] at hr
+                rw [dite_eq_left rfl] at hr
                 refine absorbV (rr_same_entries hO (ih _) (ih _) sx sy (by omega) (by omega) hxs hys hd he
                   (fun z w hz => (sy z w hz).1) hys r hr) ?_
                 intro c hc; subst hc
                 exact closeV 0 r (fun m _ h3 h2 h1 => by
                   dsimp only; rw [hO.value_eq]; simp only [h1, h2, dite_true]; exact h3) rfl
-              · rw [dif_neg hl2] at hr
+              · rw [dite_eq_right hl2] at hr
                 exact closeV 0 r (fun m _ h2 h1 => by
                   dsimp only; rw [hO.value_eq]; simp only [h1, h2, hl2, dite_true, Bool.false_eq_true, dite_false]; exact hr) rfl
             · cases hr
             · cases hr
-          · rw [dif_neg hs] at hr
+          · rw [dite_eq_right hs] at hr
             exact closeV 0 r (fun m _ h1 => by
               dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
         · cases hr

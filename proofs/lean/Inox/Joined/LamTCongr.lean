@@ -142,7 +142,7 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
       alike_lamNorm hO (alike vs1 vs2 h12 h21),
       alike_lamNorm hO (alike vs2 vs1 h21 h12)⟩
   unfold lamCode linkCode
-  rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
+  rw [ite_eq_left ⟨hX, _, lamNorm_abase hO h1⟩, ite_eq_left ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
 /-- At integer and Boolean types, values related at a level are the same integers and Booleans. -/
 theorem relL_ib {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
@@ -188,7 +188,7 @@ theorem tr_fo_ib {Ts : List Ty} {U : Ty} {f g : Value} (hTs : ∀ T ∈ Ts, intO
     (fun n xs ys r hxy hr => .base (ibv_baseV (hF n xs r (relL_ib hTs (hxy 0)).2 hr)))
     (fun n xs ys r hxy hr m hm => by
       have h : (∀ j, RelL (TRk O P j) Ts xs ys) ∧ apply O P true n f xs = .Ok r := ⟨hxy, hr⟩
-      simp only [dif_pos h] at hm
+      simp only [dite_eq_left h] at hm
       rw [(relL_ib hTs (hxy 0)).1]
       exact Classical.choose_spec (hag n xs r (relL_ib hTs (h.1 0)).2 h.2) m hm)
     hf hg

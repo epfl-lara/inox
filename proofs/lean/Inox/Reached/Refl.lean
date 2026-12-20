@@ -84,7 +84,7 @@ theorem totT_ty {done : List Id} {self x : Id} {ys : List Id} {Γ0 : List (Id ×
     · cases ht
   | invoke hfind _ _ _ =>
     intro hΓe c A ht
-    simp only [totT, hfind, List.isEmpty_nil, if_true] at ht
+    simp only [totT, hfind, List.isEmpty_nil, ite_true] at ht
     repeat' split at ht
     all_goals first | (cases ht; done) | exact (Option.some.inj ht).symm
   | bvPlus _ _ iha _ | bvMinus _ _ iha _ | rPlus _ _ iha _ | rMinus _ _ iha _ =>
@@ -635,7 +635,7 @@ theorem totT_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) (hF : FoD
   case invoke Γ s args hfind hlen hargs hprop ih =>
     intro hΓe c A ht hc
     subst hΓe
-    simp only [totT, hfind, List.isEmpty_nil, if_true, hprop, Bool.false_eq_true, if_false]
+    simp only [totT, hfind, List.isEmpty_nil, ite_true, hprop, Bool.false_eq_true, ite_false]
       at ht
     split at ht
     · next hdn =>

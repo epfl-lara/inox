@@ -321,10 +321,10 @@ theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs
   unfold set_insert at h ⊢
   rw [← ext_has_closure he]
   by_cases hcl : has_closure v = true
-  · rw [dif_pos hcl] at h ⊢
+  · rw [dite_eq_left hcl] at h ⊢
     cases h
     exact ⟨_, rfl, .cons he hs⟩
-  rw [dif_neg hcl] at h ⊢
+  rw [dite_eq_right hcl] at h ⊢
   rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
   cases hc : O.set_contains P fuel xs' v' with
   | Ok b =>
@@ -1022,12 +1022,12 @@ theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel x
     (hy : y ∈ ys) : y ∈ xs ∨ y = v := by
   unfold set_insert at h
   by_cases hcl : has_closure v = true
-  · rw [dif_pos hcl] at h
+  · rw [dite_eq_left hcl] at h
     cases h
     rcases List.mem_cons.mp hy with h | h
     · exact .inr h
     · exact .inl h
-  rw [dif_neg hcl] at h
+  rw [dite_eq_right hcl] at h
   cases hc : O.set_contains P fuel xs v with
   | Ok b =>
     rw [hc] at h
@@ -2150,11 +2150,11 @@ theorem refinesG_Implies_2 {Fs : List Fact} {G : List (Id × Expr)} {a b b' : Ex
     simp only at hv ⊢
     split at hv
     · next hx =>
-      rw [dite_cond_eq_true (eq_true hx)]
+      rw [dite_eq_left_of_eq_true (eq_true hx)]
       cases hb : feval_bool noGraph O P fuel env b with
       | Ok y => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact ⟨v, hv, .refl v⟩
       | _ => rw [hb] at hv; cases hv
-    · next hx => rw [dite_cond_eq_false (eq_false hx)]; exact ⟨v, hv, .refl v⟩
+    · next hx => rw [dite_eq_right_of_eq_false (eq_false hx)]; exact ⟨v, hv, .refl v⟩
   | _ => rw [ha] at hv; cases hv
 
 theorem refinesG_Assume_1 {Fs : List Fact} {G : List (Id × Expr)} {q q' a : Expr}
@@ -2220,8 +2220,8 @@ theorem eval_and_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
       rw [hb] at hv
       simp only at hv ⊢
       split at hv
-      · next hb' => rw [dite_cond_eq_true (eq_true hb')]; exact eval_and_at h hF hG i es post hd hv
-      · next hb' => rw [dite_cond_eq_false (eq_false hb')]; exact hv
+      · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact eval_and_at h hF hG i es post hd hv
+      · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact hv
     | _ => rw [hb] at hv; cases hv
 
 theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
@@ -2248,8 +2248,8 @@ theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
       rw [hb] at hv
       simp only at hv ⊢
       split at hv
-      · next hb' => rw [dite_cond_eq_true (eq_true hb')]; exact hv
-      · next hb' => rw [dite_cond_eq_false (eq_false hb')]; exact eval_or_at h hF hG i es post hd hv
+      · next hb' => rw [dite_eq_left_of_eq_true (eq_true hb')]; exact hv
+      · next hb' => rw [dite_eq_right_of_eq_false (eq_false hb')]; exact eval_or_at h hF hG i es post hd hv
     | _ => rw [hb] at hv; cases hv
 
 theorem refinesG_And {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat}
@@ -2364,7 +2364,7 @@ theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r
         (show n ≤ ((n.toNat + k.toNat + 1 : Nat) : Int) by omega) a env).ok hv
       rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf, hv']
       simp only [Inox.FMono.leafT]
-      rw [if_neg (by omega), if_pos hpf]
+      rw [ite_eq_right (by omega), ite_eq_left hpf]
       exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) p e).ok hk
     · have hp : Inox.FMono.propForm a = true := by simpa using hf
       rw [Inox.FMono.feval_propForm hp] at hv
@@ -2815,9 +2815,9 @@ theorem all_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P F
       rw [ftruth_allA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
       split at ht
       · next hx1 =>
-        dsimp only; rw [dif_pos hx1]
+        dsimp only; rw [dite_eq_left hx1]
         exact all_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
-      · next hx1 => dsimp only; rw [dif_neg hx1]; exact ht
+      · next hx1 => dsimp only; rw [dite_eq_right hx1]; exact ht
     · cases ht
     · cases ht
   | a :: pre, r, ht => by
@@ -2831,10 +2831,10 @@ theorem all_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P F
         refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
         rw [ftruth_allA,
           truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
-        dsimp only; rw [dif_pos hx1]
+        dsimp only; rw [dite_eq_left hx1]
         exact all_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
       · next hx1 =>
-        exact ⟨fuel, by rw [ftruth_allA, hx]; dsimp only; rw [dif_neg hx1]; exact ht⟩
+        exact ⟨fuel, by rw [ftruth_allA, hx]; dsimp only; rw [dite_eq_right hx1]; exact ht⟩
     · cases ht
     · cases ht
 
@@ -2851,9 +2851,9 @@ theorem any_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P F
       refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
       rw [ftruth_anyA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
       split at ht
-      · next hx1 => dsimp only; rw [dif_pos hx1]; exact ht
+      · next hx1 => dsimp only; rw [dite_eq_left hx1]; exact ht
       · next hx1 =>
-        dsimp only; rw [dif_neg hx1]
+        dsimp only; rw [dite_eq_right hx1]
         exact any_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
     · cases ht
     · cases ht
@@ -2864,13 +2864,13 @@ theorem any_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P F
     · next x hx =>
       split at ht
       · next hx1 =>
-        exact ⟨fuel, by rw [ftruth_anyA, hx]; dsimp only; rw [dif_pos hx1]; exact ht⟩
+        exact ⟨fuel, by rw [ftruth_anyA, hx]; dsimp only; rw [dite_eq_left hx1]; exact ht⟩
       · next hx1 =>
         obtain ⟨m, hm⟩ := any_at hO h hF post pre ht
         refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
         rw [ftruth_anyA,
           truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
-        dsimp only; rw [dif_neg hx1]
+        dsimp only; rw [dite_eq_right hx1]
         exact any_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
     · cases ht
     · cases ht
@@ -2902,9 +2902,9 @@ theorem refinesT_PropImplies_1 (hO : O.Sound) {Fs : List Fact} {a a' b : Expr}
     rw [ftruthA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
     split at ht
     · next hx1 =>
-      dsimp only; rw [dif_pos hx1]
+      dsimp only; rw [dite_eq_left hx1]
       exact truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
-    · next hx1 => dsimp only; rw [dif_neg hx1]; exact ht
+    · next hx1 => dsimp only; rw [dite_eq_right hx1]; exact ht
   · cases ht
   · cases ht
 
@@ -2919,9 +2919,9 @@ theorem refinesT_PropImplies_2 (hO : O.Sound) {Fs : List Fact} {a b b' : Expr}
       obtain ⟨m, hm⟩ := h fuel env r hF ht
       refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
       rw [ftruthA, truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
-      dsimp only; rw [dif_pos hx1]
+      dsimp only; rw [dite_eq_left hx1]
       exact truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
-    · next hx1 => exact ⟨fuel, by rw [ftruthA, hx]; dsimp only; rw [dif_neg hx1]; exact ht⟩
+    · next hx1 => exact ⟨fuel, by rw [ftruthA, hx]; dsimp only; rw [dite_eq_right hx1]; exact ht⟩
   · cases ht
   · cases ht
 

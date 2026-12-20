@@ -263,7 +263,7 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
   split at h
   · split at h
     · cases h
-      refine ⟨_, by simp only [*, if_true]; rfl, ?_⟩
+      refine ⟨_, by simp only [*, ite_true]; rfl, ?_⟩
       rw [erase_all_map, erase_all_map]
       exact List.map_congr_left fun T _ => (erase_esubst_zip _ _ T).symm
     · cases h

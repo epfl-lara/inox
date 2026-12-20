@@ -507,23 +507,23 @@ theorem cv_all_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding), sizeOf tys1 + s
         · obtain ⟨x, rfl⟩ := bound_tp h1
           obtain ⟨a, t1, tenv, hl1⟩ := bound_iff.1 h1
           have s1 := Inox.Equivalent.lookup_type_size hl1
-          rw [if_pos h1]
+          rw [ite_eq_left h1]
           by_cases h2 : bound tys2 u = true
           · obtain ⟨y, rfl⟩ := bound_tp h2
-            rw [if_pos h2]
+            rw [ite_eq_left h2]
             exact (Cv.false _).iff (by simp [occurs_free_type]) (by simp [occurs_free_type])
-          · rw [if_neg h2, unfold_left_eq, hl1]
+          · rw [ite_eq_right h2, unfold_left_eq, hl1]
             exact closed_pairs_cv (ihO tenv tys2 (by omega) t1 u) _ _
               (by simp [occurs_free_type]) (fun w hw => hw)
-        · rw [if_neg h1]
+        · rw [ite_eq_right h1]
           by_cases h2 : bound tys2 u = true
           · obtain ⟨y, rfl⟩ := bound_tp h2
             obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
             have s2 := Inox.Equivalent.lookup_type_size hl2
-            rw [if_pos h2, unfold_right_eq, hl2]
+            rw [ite_eq_left h2, unfold_right_eq, hl2]
             exact closed_pairs_cv' (ihO tys1 uenv (by omega) t u1) _ _
               (fun z hz => hz) (by simp [occurs_free_type])
-          · rw [if_neg h2]
+          · rw [ite_eq_right h2]
             cases t <;> (try simp at hs) <;> unfold pair_shape <;> split <;> cv_step
 
 theorem cv_expr {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
@@ -776,7 +776,7 @@ theorem cc_none_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
     have ih := cc_none_iff e (y :: seen) rest
     unfold captured_ctx
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc)]
+    · rw [dite_eq_left_of_eq_true (eq_true hc)]
       cases hv : value_type O P gt v with
       | none =>
         simp only [true_iff]
@@ -798,7 +798,7 @@ theorem cc_none_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
           · subst hxy; simp [lookup_var] at h3; subst h3; rw [hv] at h4; cases h4
           · have := ih.2 ⟨x, w, h1, by simp [mem_id, hxy, h2], by simpa [lookup_var, hxy] using h3, h4⟩
             rw [hr] at this; cases this
-    · rw [dite_cond_eq_false (eq_false hc), ih]
+    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
       constructor
       · rintro ⟨x, w, h1, h2, h3, h4⟩
         have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at h2
@@ -817,7 +817,7 @@ theorem cc_type (e : Expr) : ∀ (seen : List Id) (bs : List Binding) (C : List 
   | seen, .Binding y v :: rest, C, h, x, hx, hs => by
     unfold captured_ctx at h
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc)] at h
+    · rw [dite_eq_left_of_eq_true (eq_true hc)] at h
       cases hv : value_type O P gt v with
       | none => rw [hv] at h; cases h
       | some t =>
@@ -831,7 +831,7 @@ theorem cc_type (e : Expr) : ∀ (seen : List Id) (bs : List Binding) (C : List 
           · subst hxy; simp [ctx_type, lookup_var, hv]
           · simp only [ctx_type, hxy, dite_false, lookup_var]
             exact cc_type e (y :: seen) rest C' hr x hx (by simp [mem_id, hxy, hs])
-    · rw [dite_cond_eq_false (eq_false hc)] at h
+    · rw [dite_eq_right_of_eq_false (eq_false hc)] at h
       by_cases hxy : x = y
       · subst hxy; exact absurd ⟨hx, by simp [hs]⟩ hc
       · simp only [lookup_var, hxy, dite_false]
@@ -845,7 +845,7 @@ theorem ck_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
     have ih := ck_iff e (y :: seen) rest
     unfold captured_check
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc), Bool.and_eq_true, ih]
+    · rw [dite_eq_left_of_eq_true (eq_true hc), Bool.and_eq_true, ih]
       constructor
       · rintro ⟨h1, h2⟩ x w hx hs hl
         by_cases hxy : x = y
@@ -860,7 +860,7 @@ theorem ck_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
         have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at hs
         simp [mem_id] at hs
         exact H x w hx hs.2 (by simp [lookup_var, hxy, hl])
-    · rw [dite_cond_eq_false (eq_false hc), ih]
+    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
       constructor
       · intro H x w hx hs hl
         by_cases hxy : x = y

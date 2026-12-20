@@ -90,7 +90,7 @@ theorem lookupC_mem {k v d : Value} : ∀ {es : List MapEntry}, (es.map entryKey
     rcases List.mem_cons.mp h with he | he
     · cases he; simp [lookupC]
     · have hk : k' ≠ k := fun e => hn.1 (e ▸ List.mem_map.mpr ⟨_, he, rfl⟩)
-      simp only [lookupC, hk, if_false]
+      simp only [lookupC, hk, ite_false]
       exact lookupC_mem hn.2 he
 
 /-- The entries of a class of keys of a map of distinct primitive keys: none or one. -/

@@ -554,13 +554,13 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
         cases hx : tcE cs ss GT σ Γ c with
         | none => simp [hx, isTy] at hc
         | some X => rw [tcE_mono hA c Γ X hx]; rw [hx] at hc; exact hc
-      rw [if_pos hc']
+      rw [ite_eq_left hc']
       split at h
-      · rename_i he; rw [if_pos he]; exact tcE_mono hA f Γ T h
-      · rename_i he; rw [if_neg he]
+      · rename_i he; rw [ite_eq_left he]; exact tcE_mono hA f Γ T h
+      · rename_i he; rw [ite_eq_right he]
         split at h
-        · rename_i hf; rw [if_pos hf]; exact tcE_mono hA t Γ T h
-        · rename_i hf; rw [if_neg hf]
+        · rename_i hf; rw [ite_eq_left hf]; exact tcE_mono hA t Γ T h
+        · rename_i hf; rw [ite_eq_right hf]
           msub t
           all_goals msub f
           all_goals mfin

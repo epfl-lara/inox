@@ -498,7 +498,7 @@ theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) 
   generalize List.foldl _ _ _ = fs at h ⊢
   split at h
   · next hall =>
-    rw [if_pos hall]
+    rw [ite_eq_left hall]
     obtain ⟨e, he, hb⟩ := List.any_eq_true.mp (List.all_eq_true.mp hall f h)
     simp only [Bool.and_eq_true, beq_iff_eq] at hb
     exact ⟨e, he, hb.1, hb.2⟩

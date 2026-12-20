@@ -511,7 +511,7 @@ theorem sortKeys_eq {xs ys : List MapEntry} (h : ∀ κ, clsE κ xs = clsE κ ys
       · simp [he, hk e he]
       · simp [he]
     rw [hf xs, hf ys, h]
-  · push_neg at hx
+  · push Not at hx
     rw [List.filter_eq_nil_iff.mpr, List.filter_eq_nil_iff.mpr]
     · intro e he; simpa using hx e (List.mem_append_right _ he)
     · intro e he; simpa using hx e (List.mem_append_left _ he)
@@ -557,7 +557,7 @@ theorem plainE_of_dropC {δ : Value} (hδ : Plain δ) :
       obtain ⟨rfl, rfl⟩ := hm
       simp only [entryVal, entryKey] at hx
       exact ⟨plain_of_scalarK hx.2, hx.1 ▸ hδ⟩
-    · simpa only [dropC, if_neg hx] using h
+    · simpa only [dropC, ite_eq_right hx] using h
   | _ :: _ :: _, h => h
 
 open Classical in
@@ -594,8 +594,8 @@ theorem lowDropC_dropC (d : Value) : ∀ l : List MapEntry,
   | [e] => by
     by_cases hx : entryVal e = d ∧ scalarK (entryKey e) = true
     · have hv : Lowered.mapEntryVal e = d := by cases e; exact hx.1
-      simp only [dropC, if_pos hx]; simp [Lowered.dropC, hv]
-    · simp only [dropC, if_neg hx]
+      simp only [dropC, ite_eq_left hx]; simp [Lowered.dropC, hv]
+    · simp only [dropC, ite_eq_right hx]
   | _ :: _ :: _ => rfl
 
 /-- Entries of the same classes of keys up to order and lone entries of the plain default `d`

@@ -182,7 +182,7 @@ theorem Flat.tp_right (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t : Ty
   by_cases ht : ∃ x, t = .TypeParameter x
   · obtain ⟨x, rfl⟩ := ht; exact Flat.tp_left _ _ _ _ _
   rw [pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   split
   · exact Flat.unfold_right _ _ _ _
   · rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]; exact Or.inl rfl
@@ -207,7 +207,7 @@ theorem pair_type_tp_right (tys1 tys2 : List TypeBinding) (rho rho' : List IdPai
   by_cases ht : ∃ x, t = .TypeParameter x
   · obtain ⟨x, rfl⟩ := ht; exact pair_type_tp_left _ _ _ _ _ _
   rw [pair_type_unfold, pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   split
   · rfl
   rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩),
@@ -384,7 +384,7 @@ theorem restr_all (rho : List IdPair) : ∀ s : Nat,
         exact Restr.flat (Flat.tp_left _ _ _ _ _)
       have hb1 := not_bound (tys := tys1) (fun x h => ht ⟨x, h⟩)
       rw [pair_type_unfold, pair_type_unfold, hb1]
-      simp only [Bool.false_eq_true, if_false]
+      simp only [Bool.false_eq_true, ite_false]
       split
       · exact Restr.flat (Flat.unfold_right _ _ _ _)
       cases t <;> (try simp at hs) <;>
@@ -564,7 +564,7 @@ theorem unfold_left_eq (tys2 : List TypeBinding) (x : Id) (u : Ty) : ∀ bs : Li
     simp only [pair_unfold_left, lookup_type, Ty.TypeParameter.injEq]
     by_cases h : x = y
     · subst h; simp
-    · rw [dif_neg (Ne.symm h), dif_neg h]; exact unfold_left_eq tys2 x u rest
+    · rw [dite_eq_right (Ne.symm h), dite_eq_right h]; exact unfold_left_eq tys2 x u rest
 
 theorem unfold_right_eq (tys1 : List TypeBinding) (t : Ty) (y : Id) : ∀ bs : List TypeBinding,
     pair_unfold_right tys1 bs t (.TypeParameter y) =
@@ -576,7 +576,7 @@ theorem unfold_right_eq (tys1 : List TypeBinding) (t : Ty) (y : Id) : ∀ bs : L
     simp only [pair_unfold_right, lookup_type, Ty.TypeParameter.injEq]
     by_cases h : y = z
     · subst h; simp
-    · rw [dif_neg (Ne.symm h), dif_neg h]; exact unfold_right_eq tys1 t y rest
+    · rw [dite_eq_right (Ne.symm h), dite_eq_right h]; exact unfold_right_eq tys1 t y rest
 
 theorem bound_right_eq (tenv : List TypeBinding) (t : Ty) (y : Id) : ∀ bs : List TypeBinding,
     pair_bound_right tenv t bs (.TypeParameter y) =
@@ -588,7 +588,7 @@ theorem bound_right_eq (tenv : List TypeBinding) (t : Ty) (y : Id) : ∀ bs : Li
     simp only [pair_bound_right, lookup_type, Ty.TypeParameter.injEq]
     by_cases h : y = z
     · subst h; simp
-    · rw [dif_neg (Ne.symm h), dif_neg h]; exact bound_right_eq tenv t y rest
+    · rw [dite_eq_right (Ne.symm h), dite_eq_right h]; exact bound_right_eq tenv t y rest
 
 theorem bound_left_eq (tys2 : List TypeBinding) (x y : Id) : ∀ bs : List TypeBinding,
     pair_bound_left bs tys2 (.TypeParameter x) (.TypeParameter y) =
@@ -600,7 +600,7 @@ theorem bound_left_eq (tys2 : List TypeBinding) (x y : Id) : ∀ bs : List TypeB
     simp only [pair_bound_left, lookup_type, Ty.TypeParameter.injEq]
     by_cases h : x = z
     · subst h; simp
-    · rw [dif_neg (Ne.symm h), dif_neg h]; exact bound_left_eq tys2 x y rest
+    · rw [dite_eq_right (Ne.symm h), dite_eq_right h]; exact bound_left_eq tys2 x y rest
 
 /-- The environment of a type that a type parameter is bound to is smaller. -/
 theorem lookup_type_size : ∀ {tys : List TypeBinding} {x a : Id} {u : Ty} {uenv : List TypeBinding},
@@ -623,7 +623,7 @@ theorem pair_type_bound {tys1 tys2 : List TypeBinding} (rho : List IdPair) {x y 
     (h2 : lookup_type tys2 y = some (.TypeBinding b u uenv)) :
     pair_type tys1 tys2 rho (.TypeParameter x) (.TypeParameter y) =
       forget_pairs (pair_type tenv uenv [] t u) := by
-  rw [pair_type_unfold, if_pos (bound_iff.2 ⟨_, _, _, h1⟩), if_pos (bound_iff.2 ⟨_, _, _, h2⟩),
+  rw [pair_type_unfold, ite_eq_left (bound_iff.2 ⟨_, _, _, h1⟩), ite_eq_left (bound_iff.2 ⟨_, _, _, h2⟩),
     bound_left_eq, h1]
   dsimp only
   rw [bound_right_eq, h2]
@@ -633,7 +633,7 @@ theorem pair_type_unbound {tys1 tys2 : List TypeBinding} (rho : List IdPair) {x 
     (h1 : lookup_type tys1 x = none) (h2 : lookup_type tys2 y = none) :
     pair_type tys1 tys2 rho (.TypeParameter x) (.TypeParameter y) = pairs_if (decide (x = y)) := by
   rw [pair_type_unfold, bound_none h1, bound_none h2]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   exact pair_shape_tp _ _ _ _ _
 
 /-- Each type parameter of an environment matches itself. -/
@@ -702,7 +702,7 @@ theorem lookup_bind2 (x : Id) : ∀ (ids : List Id) (ts us : List Ty) {ps : List
     simp only [bind_types, lookup_type]
     by_cases hxy : x = y
     · subst hxy; simp only [dite_true]; exact Or.inr ⟨x, t, u, p1, rfl, rfl, h1⟩
-    · simp only [dif_neg hxy]; exact lookup_bind2 x ids ts us h2
+    · simp only [dite_eq_right hxy]; exact lookup_bind2 x ids ts us h2
 
 /-- Matching type arguments bind type parameters that match themselves. -/
 theorem TEq.bind {rho : List IdPair} (ids : List Id) {ts us : List Ty} {ps : List IdPair}
@@ -978,7 +978,7 @@ theorem fr_all : ∀ s : Nat,
         exact Fr.flat (Flat.tp_left _ _ _ _ _)
       have hb1 := not_bound (tys := tys1) (fun x h => ht ⟨x, h⟩)
       rw [pair_type_unfold, hb1]
-      simp only [Bool.false_eq_true, if_false]
+      simp only [Bool.false_eq_true, ite_false]
       split
       · exact Fr.flat (Flat.unfold_right _ _ _ _)
       cases t <;> (try simp at hs) <;>

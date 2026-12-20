@@ -188,7 +188,7 @@ theorem closedN_shape {t : Ty} (h : ∀ rho, pair_shape [] [] rho t t = some [])
   fun rho => by
     rw [pair_type_unfold]
     have hb : bound [] t = false := by cases t <;> simp [bound, lookup_type]
-    rw [if_neg (by simp [hb]), if_neg (by simp [hb])]
+    rw [ite_eq_right (by simp [hb]), ite_eq_right (by simp [hb])]
     exact h rho
 
 /-- An erased type reads no variable. -/
@@ -837,7 +837,7 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
         cases hp : pair_type tenv uenv [] t1 u1 with
         | none => rw [hp] at hx; cases hx
         | some ps => exact ih tenv uenv (by omega) hv ⟨ps, hp, rel_nil_any _ _⟩
-      · rw [pair_type_unfold, if_pos hbt, if_neg hbu] at hG
+      · rw [pair_type_unfold, ite_eq_left hbt, ite_eq_right hbu] at hG
         simp only [unfold_left_eq, hl1] at hG
         obtain ⟨xs, hx, -⟩ := hG
         cases hp : pair_type tenv tb [] t1 u with
@@ -852,7 +852,7 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
         obtain ⟨a2, u1, uenv, hl2⟩ := bound_iff.1 hbu
         have hs2 := lookup_type_size hl2
         rw [Oracle.rhsWith_tparam qa (env := .Env tb v2) hl2]
-        rw [pair_type_unfold, if_neg hbt, if_pos hbu] at hG
+        rw [pair_type_unfold, ite_eq_right hbt, ite_eq_left hbu] at hG
         simp only [unfold_right_eq, hl2] at hG
         obtain ⟨xs, hx, -⟩ := hG
         cases hp : pair_type ta uenv [] t u1 with
@@ -874,12 +874,12 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
             rw [Oracle.rhsWith_tparam_none qa (env := .Env ta v1) hl1,
               Oracle.rhsWith_tparam_none qa (env := .Env tb v2) hl2]
             apply eqv_elim _ _ hv <;> intros <;> rfl
-          · rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+          · rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)] at hG
             exact absurd hG G.not_none
         · by_cases hu : ∃ y, u = .TypeParameter y
           · obtain ⟨y, rfl⟩ := hu
-            rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+            rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)] at hG
             exact absurd hG G.not_none
           · exact rhs_has_type_shape hR hqa hO (fun x h => ht ⟨x, h⟩) (fun y h => hu ⟨y, h⟩) hv hG
@@ -1162,7 +1162,7 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
         cases hp : pair_type tenv uenv [] t1 u1 with
         | none => rw [hp] at hG; cases hG
         | some qs => exact ih tenv uenv (by omega) hv hp
-      · rw [pair_type_unfold, if_pos hbt, if_neg hbu] at hG
+      · rw [pair_type_unfold, ite_eq_left hbt, ite_eq_right hbu] at hG
         simp only [unfold_left_eq, hl1] at hG
         cases hp : pair_type tenv tb [] t1 u with
         | none => rw [hp] at hG; cases hG
@@ -1172,7 +1172,7 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
         obtain ⟨a2, u1, uenv, hl2⟩ := bound_iff.1 hbu
         have hs2 := lookup_type_size hl2
         rw [Oracle.rhsWith_hs_tparam qa (env := .Env tb v2) hl2]
-        rw [pair_type_unfold, if_neg hbt, if_pos hbu] at hG
+        rw [pair_type_unfold, ite_eq_right hbt, ite_eq_left hbu] at hG
         simp only [unfold_right_eq, hl2] at hG
         cases hp : pair_type ta uenv [] t u1 with
         | none => rw [hp] at hG; cases hG
@@ -1189,12 +1189,12 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
             rw [Oracle.rhsWith_hs_tparam_none qa (env := .Env ta v1) hl1,
               Oracle.rhsWith_hs_tparam_none qa (env := .Env tb v2) hl2]
             apply eqv_elim _ _ hv <;> intros <;> rfl
-          · rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+          · rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)] at hG
             cases hG
         · by_cases hu : ∃ y, u = .TypeParameter y
           · obtain ⟨y, rfl⟩ := hu
-            rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+            rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)] at hG
             cases hG
           · exact rhs_has_shape_shape hR hqa hO (fun x h => ht ⟨x, h⟩) (fun y h => hu ⟨y, h⟩) hv hG

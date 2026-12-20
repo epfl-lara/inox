@@ -3037,7 +3037,7 @@ theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.na
     rw [freeDefs_cons]
     rcases List.mem_cons.mp hp with rfl | hp
     · simp only at ha
-      rw [ha, if_neg (by simp), lookup_fun]
+      rw [ha, ite_eq_right (by simp), lookup_fun]
       simp
     · have hne : p.1.name ≠ s.name := fun heq =>
         hnd.1 (heq ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
@@ -3075,7 +3075,7 @@ theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Si
     simp only [List.map_cons, List.nodup_cons] at hnd
     rw [freeDefs_cons]
     rcases List.mem_cons.mp hs with rfl | hs
-    · rw [if_pos ha]
+    · rw [ite_eq_left ha]
       exact lookup_fun_none_of _ fun fd' hfd' heq => hnd.1 (by rw [← heq]; exact fdName_freeDefs hfd')
     · have ih := lookup_freeDefs_app (bodies := bodies) hnd.2 s hs ha fd
       split

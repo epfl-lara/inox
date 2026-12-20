@@ -54,7 +54,7 @@ theorem captured_ctx_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List I
         value_type O P gt' a = some T := fun z a hm => ih z a (.tail _ hm)
     simp only [captured_ctx] at h ⊢
     by_cases hy : occurs_free y e = true ∧ ¬mem_id y seen = true
-    · rw [dif_pos hy] at h ⊢
+    · rw [dite_eq_left hy] at h ⊢
       cases hw : value_type O P gt w with
       | none => simp [hw] at h
       | some t =>
@@ -63,7 +63,7 @@ theorem captured_ctx_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List I
         | none => simp [hr] at h
         | some c =>
           rw [captured_ctx_mono_of ih' hr]; rw [hr] at h; exact h
-    · rw [dif_neg hy] at h ⊢
+    · rw [dite_eq_right hy] at h ⊢
       exact captured_ctx_mono_of ih' h
 
 theorem sizeOf_binding_lt {y : Id} {a : Value} {bs : List Binding} (h : Binding.Binding y a ∈ bs) :
@@ -125,7 +125,7 @@ theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List
         value_checks O P gt' t a = true := fun z a hm => ih z a (.tail _ hm)
     simp only [captured_check] at h ⊢
     by_cases hy : occurs_free y e = true ∧ ¬mem_id y seen = true
-    · rw [dif_pos hy, Bool.and_eq_true] at h ⊢
+    · rw [dite_eq_left hy, Bool.and_eq_true] at h ⊢
       refine ⟨?_, captured_check_mono_of ih' hvt h.2⟩
       have h1 := h.1
       cases hw : value_type O P gt w with
@@ -133,7 +133,7 @@ theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List
       | some t =>
         rw [hvt w t hw]; rw [hw] at h1
         exact ih y w (.head _) _ h1
-    · rw [dif_neg hy] at h ⊢
+    · rw [dite_eq_right hy] at h ⊢
       exact captured_check_mono_of ih' hvt h
 
 theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},

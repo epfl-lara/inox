@@ -31,7 +31,7 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
   simp only [hO.resolve_all, unintEval, erase_all]
   by_cases hf : fuel ≤ 0
   · simp [hf]
-  · simp only [hf, dite_false, if_false]
+  · simp only [hf, dite_false, ite_false]
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only
@@ -67,7 +67,7 @@ theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
   simp only [ht, unintEvalAt]
   by_cases hf : fuel ≤ 0
   · simp [hf]
-  · simp only [hf, dite_false, if_false]
+  · simp only [hf, dite_false, ite_false]
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only
@@ -93,10 +93,10 @@ theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
         simp only [pick] at hp
         simp only [select_field] at hs
         by_cases hf : f = sel
-        · simp only [hf, if_true, Option.some.injEq] at hp
+        · simp only [hf, ite_true, Option.some.injEq] at hp
           simp only [hf, dite_true, Result.Ok.injEq] at hs
           subst hp; subst hs; exact hb
-        · simp only [hf, if_false] at hp
+        · simp only [hf, ite_false] at hp
           simp only [hf, dite_false] at hs
           exact fpick_eval fs bs ws sel hs hws hp
       · cases hl
@@ -120,10 +120,10 @@ theorem pick_eval {fuel : Int} {env : Env} :
         simp only [pick] at hp
         simp only [select_field] at hs
         by_cases hf : f = sel
-        · simp only [hf, if_true, Option.some.injEq] at hp
+        · simp only [hf, ite_true, Option.some.injEq] at hp
           simp only [hf, dite_true, Result.Ok.injEq] at hs
           subst hp; subst hs; exact hb
-        · simp only [hf, if_false] at hp
+        · simp only [hf, ite_false] at hp
           simp only [hf, dite_false] at hs
           exact pick_eval fs bs ws sel hs hws hp
       · cases hl
@@ -155,9 +155,9 @@ theorem pick_eq {fuel : Int} {env : Env} :
         simp only [pick] at hp
         simp only [select_field]
         by_cases hf : f = sel
-        · simp only [hf, if_true, Option.some.injEq] at hp
+        · simp only [hf, ite_true, Option.some.injEq] at hp
           subst hp; simp [hf, hb]
-        · simp only [hf, if_false] at hp
+        · simp only [hf, ite_false] at hp
           simp only [hf, dite_false]
           exact pick_eq fs bs ws sel hws hp
       · cases hl
@@ -189,9 +189,9 @@ theorem fpick_eq {Am : Asm} {fuel : Int} {env : Env} :
         simp only [pick] at hp
         simp only [select_field]
         by_cases hf : f = sel
-        · simp only [hf, if_true, Option.some.injEq] at hp
+        · simp only [hf, ite_true, Option.some.injEq] at hp
           subst hp; simp [hf, hb]
-        · simp only [hf, if_false] at hp
+        · simp only [hf, ite_false] at hp
           simp only [hf, dite_false]
           exact fpick_eq fs bs ws sel hws hp
       · cases hl
@@ -255,7 +255,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · next q =>
         by_cases hq : q = p
         · subst hq
-          simp only [if_true, Option.some.injEq] at h
+          simp only [ite_true, Option.some.injEq] at h
           subst h
           simp [fevalA, hp]
         · simp [hq] at h
@@ -316,7 +316,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     · next q =>
       by_cases hq : q = p
       · subst hq
-        simp only [if_true] at h
+        simp only [ite_true] at h
         obtain ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ := hc
         simp only [fevalA, hp, hcs]
         exact (fpick_eq fields args vs _ ha h).symm
@@ -397,10 +397,10 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
   | Env tys bs =>
   by_cases hzx : z = x
   · subst hzx
-    simp only [bindCtx, if_true, Option.some.injEq, Prod.mk.injEq] at hz
+    simp only [bindCtx, ite_true, Option.some.injEq, Prod.mk.injEq] at hz
     obtain ⟨rfl, rfl⟩ := hz
     exact ⟨va, by simp [env_bind, env_vars, lookup_var], hk, va', hr, he⟩
-  · simp only [bindCtx, hzx, if_false] at hz
+  · simp only [bindCtx, hzx, ite_false] at hz
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
@@ -415,7 +415,7 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
   by_cases hzx : z = x
   · subst hzx
     simp [bindCtx] at hz
-  · simp only [bindCtx, hzx, if_false] at hz
+  · simp only [bindCtx, hzx, ite_false] at hz
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
@@ -1270,7 +1270,7 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
           (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk) h1 h2 r1 r2
         exact ⟨q, by simpa using e1, by simpa using e2⟩
       · refine ⟨false, by simp [hcd], ?_⟩
-        rw [dif_neg]
+        rw [dite_eq_right]
         intro h
         subst h
         exact hcd (hK _ _ _ hKc hKd)
@@ -1698,16 +1698,16 @@ theorem set_insert_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {xs xs' ys : List Value} (hx : Pw R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pw R ys ys' := by
   unfold set_insert at h ⊢
-  rw [dif_neg (by simp [(hn hv).1])] at h
-  rw [dif_neg (by simp [(hn hv).2])]
+  rw [dite_eq_right (by simp [(hn hv).1])] at h
+  rw [dite_eq_right (by simp [(hn hv).2])]
   rw [← set_contains_pw (Ps := Ps) hO hq hv hx]
   split at h
   · next b hb =>
     by_cases hbt : b = true
-    · simp only [dif_pos hbt, Result.Ok.injEq] at h ⊢
+    · simp only [dite_eq_left hbt, Result.Ok.injEq] at h ⊢
       subst h
       exact ⟨_, rfl, hx⟩
-    · simp only [dif_neg hbt, Result.Ok.injEq] at h ⊢
+    · simp only [dite_eq_right hbt, Result.Ok.injEq] at h ⊢
       subst h
       exact ⟨_, rfl, hv, hx⟩
   all_goals cases h
@@ -1753,10 +1753,10 @@ theorem set_filter_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
         obtain ⟨ws', hws', hw⟩ := set_filter_pw (Ps := Ps) (P := P) hO hq hr hy hws
         simp only [hws']
         by_cases hk : b = keep
-        · simp only [dif_pos hk, Result.Ok.injEq] at h ⊢
+        · simp only [dite_eq_left hk, Result.Ok.injEq] at h ⊢
           subst h
           exact ⟨_, rfl, hx, hw⟩
-        · simp only [dif_neg hk, Result.Ok.injEq] at h ⊢
+        · simp only [dite_eq_right hk, Result.Ok.injEq] at h ⊢
           subst h
           exact ⟨_, rfl, hw⟩
       all_goals cases h
@@ -2074,9 +2074,9 @@ theorem subset_put {d a : Value} {e : MapEntry} {ys xs : List MapEntry} (hsub : 
     suffices x ∈ keyCls (keyNF (mapEntryKey x)) (xs.eraseP (keyIs a)) from (mem_keyCls.mp this).1
     rw [keyCls_eraseP] at hx' ⊢
     split at hx'
-    · next hv => rw [if_pos hv, ← dropC_tail (h _)]; exact hx'
+    · next hv => rw [ite_eq_left hv, ← dropC_tail (h _)]; exact hx'
     · next hv =>
-      rw [if_neg hv]
+      rw [ite_eq_right hv]
       have := mem_keyCls.mp hx'
       exact mem_keyCls.mpr ⟨hsub this.1, this.2⟩
 
@@ -2519,16 +2519,16 @@ theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
-  rw [dif_neg (by simp [(hn hv).1])] at h
-  rw [dif_neg (by simp [(hn hv).2])]
+  rw [dite_eq_right (by simp [(hn hv).1])] at h
+  rw [dite_eq_right (by simp [(hn hv).2])]
   rw [← set_contains_pm (Ps := Ps) hO hq hv hx]
   split at h
   · next b hb =>
     by_cases hbt : b = true
-    · simp only [dif_pos hbt, Result.Ok.injEq] at h ⊢
+    · simp only [dite_eq_left hbt, Result.Ok.injEq] at h ⊢
       subst h
       exact ⟨_, rfl, hx⟩
-    · simp only [dif_neg hbt, Result.Ok.injEq] at h ⊢
+    · simp only [dite_eq_right hbt, Result.Ok.injEq] at h ⊢
       subst h
       exact ⟨_, rfl, pm_cons hv hx⟩
   all_goals cases h
@@ -2560,10 +2560,10 @@ theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
         split at hys
         · next b hb =>
           by_cases hbt : b = true
-          · simp only [dif_pos hbt, Result.Ok.injEq] at hys
+          · simp only [dite_eq_left hbt, Result.Ok.injEq] at hys
             subst hys hbt
             exact ⟨fun _ h => h, fun _ h => .inr h, .inr (contains_true hO hb)⟩
-          · simp only [dif_neg hbt, Result.Ok.injEq] at hys
+          · simp only [dite_eq_right hbt, Result.Ok.injEq] at hys
             subst hys
             exact ⟨fun _ h => .tail _ h, fun _ h => List.mem_cons.mp h, .inl (.head _)⟩
         all_goals cases hys
@@ -2597,12 +2597,12 @@ theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
     have hy : ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
       unfold set_insert
       by_cases hcl : has_closure v = true
-      · rw [dif_pos hcl]
+      · rw [dite_eq_left hcl]
         refine ⟨v :: xs, rfl, fun y hy => ?_⟩
         rcases List.mem_cons.mp hy with rfl | hy
         · exact hv _ (.head _)
         · exact hx y hy
-      rw [dif_neg hcl, hc]
+      rw [dite_eq_right hcl, hc]
       by_cases hin : ∃ x ∈ xs, O.value_eq P fuel x v = .Ok true
       · simp only [hin, decide_true, dite_true]
         exact ⟨xs, rfl, hx⟩

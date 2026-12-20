@@ -23,7 +23,7 @@ theorem var_push_other (M : SmtModel) {s x : native_String} {T X : SmtType} (w :
     (h : ¬(x = s ∧ X = T)) :
     native_model_var_lookup (native_model_push M s T w) x X = native_model_var_lookup M x X := by
   simp only [native_model_var_lookup, native_model_push, SmtModelKey.mk.injEq, true_and]
-  rw [if_neg h]
+  rw [ite_eq_right h]
 
 /-- The value of an instance of a term without binders at a term without variables is that of the
 term with its variable bound to the value of that term. -/

@@ -440,7 +440,7 @@ theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x
 theorem ibTy_not_fn {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : ibTy Γ e = some T) :
     isFnVar ((y, T) :: Γ) y = false := by
   have hs := ibTy_ib h
-  simp only [isFnVar, ibVarTy, if_true]
+  simp only [isFnVar, ibVarTy, ite_true]
   cases T <;> simp_all [intOrBool]
 
 theorem letTy_not_fn (Γ : List (Id × Ty)) (v : Expr) (y : Id) :
@@ -484,7 +484,7 @@ theorem frel_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (hR : FRel O P
     · subst hxy
       simp [isFnVar, ibVarTy] at hT hx
       rw [hx] at hT; simp at hT
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact hR.2 x Ts U hx hU w1 hw
 
@@ -689,14 +689,14 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
           intro x T hx hib w' hw'
           by_cases hxy : x = y
           · subst hxy
-            simp only [ibVarTy, if_true, Option.some.injEq] at hx
+            simp only [ibVarTy, ite_true, Option.some.injEq] at hx
             simp only [lookup_var, dite_true, Result.Ok.injEq] at hw'
             subst hw' hx
             unfold letTy at hib ⊢
             cases hT : ibTy Γ a with
             | none => simp [hT, isIB] at hib
             | some T0 => exact eval_primTy hT hE hF (by rw [eval_with_answer]; exact hw)
-          · simp only [ibVarTy, hxy, if_false] at hx
+          · simp only [ibVarTy, hxy, ite_false] at hx
             simp only [lookup_var, hxy, dite_false] at hw'
             exact hE x T hx hib w' hw'
         have hF' : IBFEnv O O.answer P ((y, letTy Γ a) :: Γ) (.Binding y w :: vs1) := by
@@ -705,7 +705,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
           · subst hxy
             have := letTy_not_fn Γ a x
             simp [isFnVar, hx] at this
-          · simp only [ibVarTy, hxy, if_false] at hx
+          · simp only [ibVarTy, hxy, ite_false] at hx
             simp only [lookup_var, hxy, dite_false] at hw'
             exact hF x Ts U hx hU w' hw'
         obtain ⟨N2, h2⟩ := ih b (by omega) _ hokb tys _ _ hE' hF'
@@ -777,7 +777,7 @@ theorem frel_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : FRel O P 
       simp only [ibCtx, List.cons_append, append_env]
       have hnf : isFnVar ((x, baseTy T) :: (ibCtx ids Ts ++ Γ)) x = false := by
         have := hT T (.head _)
-        simp only [isFnVar, ibVarTy, if_true]
+        simp only [isFnVar, ibVarTy, ite_true]
         split
         · rename_i As B hAB
           first | exact absurd hAB (this As B) | exact absurd hAB.symm (this As B) | exact absurd (Option.some.inj hAB) (this As B)
@@ -807,7 +807,7 @@ theorem apply_fc_congr (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty}
       obtain ⟨N, hN⟩ := fc_congr hO hok (ibEnv_bindV hE hxs hbs) (ibfEnv_bind hF hTs hl hbs)
         (frel_bind hR hTs hl hbs) h
       refine ⟨max (N + 1) 1, fun m hm => ?_⟩
-      rw [apply, dif_neg (by omega), hbs]
+      rw [apply, dite_eq_right (by omega), hbs]
       exact hN (m - 1) (by omega)
     · cases h
     · cases h
@@ -859,7 +859,7 @@ theorem lamCode_fc_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {T
       alike_lamNorm hO (alike vs1 vs2 hE1 hF1 hE2 hF2 hR12 hR21),
       alike_lamNorm hO (alike vs2 vs1 hE2 hF2 hE1 hF1 hR21 hR12)⟩
   unfold lamCode linkCode
-  rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
+  rw [ite_eq_left ⟨hX, _, lamNorm_abase hO h1⟩, ite_eq_left ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
 theorem ibVarTy_map_some {f : Id → Ty} : ∀ {as : List (Id × Id)} {p : Id × Id}, p ∈ as →
     ∃ T, ibVarTy (as.map fun p => (p.1, f p.1)) p.1 = some T

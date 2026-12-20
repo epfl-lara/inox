@@ -308,7 +308,7 @@ theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
     (x4 := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (x5 := .PartialFunctions) (O := O) hO b hρ h
   refine ⟨fun hd fuel hf => ?_, fun fuel v hv => ?_⟩
-  · rw [apply_lam, if_neg (by omega)]
+  · rw [apply_lam, ite_eq_right (by omega)]
     exact ho.1 hd (fuel - 1) (by omega)
   · rw [apply_lam] at hv
     split at hv
@@ -368,7 +368,7 @@ theorem appOut_bool (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {p : LP}
   have he := fun fuel => eval_linP hO (P := R.program) (fuel := fuel) hρ b p h
   refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
   · cases hv
-    rw [apply_lam, if_neg (by omega)]
+    rw [apply_lam, ite_eq_right (by omega)]
     exact he _
   · rw [apply_lam] at hv
     split at hv

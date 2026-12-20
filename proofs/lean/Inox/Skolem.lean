@@ -57,7 +57,7 @@ theorem forall_counterexample {M : SmtModel} {s : native_String} {T F : Term}
   have hex : __smtx_model_eval M (SmtTerm.exists s (__eo_to_smt_type T)
       (SmtTerm.not (__eo_to_smt F))) = .Boolean false := by
     rw [__smtx_model_eval]
-    exact dif_neg key
+    exact dite_eq_right key
   show __smtx_model_eval_not (__smtx_model_eval M (SmtTerm.exists s (__eo_to_smt_type T)
       (SmtTerm.not (__eo_to_smt F)))) = .Boolean true
   rw [hex]

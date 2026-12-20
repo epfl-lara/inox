@@ -547,7 +547,7 @@ theorem witness_spec {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {ps :
     exact ⟨m.toNat, vs, hvs, (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _)
       (Int.self_le_toNat m) _ _ _ _).ok hm⟩
   unfold witness
-  rw [dif_pos h']
+  rw [dite_eq_left h']
   have hs := Classical.choose_spec (Nat.find_spec h')
   exact ⟨hs.1, _, Int.natCast_nonneg _, hs.2⟩
 

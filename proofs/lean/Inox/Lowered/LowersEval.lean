@@ -75,7 +75,7 @@ theorem operand_truth {A : Asm} {a a' : Expr} {n : Nat} {Bf : Int} {env env' : E
     | Ok v =>
       obtain ⟨hk, v', hR, B', bd, e⟩ := h1 fuel hfn v hv
       rw [hv] at hr
-      simp only [propK, hf', Bool.false_eq_true, if_false] at hk hR
+      simp only [propK, hf', Bool.false_eq_true, ite_false] at hk hR
       cases hk with
       | prim hp =>
       rw [vr_prim hR hp] at e
@@ -224,7 +224,7 @@ theorem fevalA_toReal_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
       unfold fpToReal
       split at h
       · cases h
-      · rw [if_neg ‹_›]
+      · rw [ite_eq_right ‹_›]
         split
         rename_i n d heq
         rw [heq] at h
@@ -341,7 +341,7 @@ end
 
 theorem bvBits_ok {w x : Int} (hw : 0 < w) (h : 0 ≤ x ∧ x < 2 ^ w.toNat) :
     bvBits w x = .Ok (.BVV false w x) := by
-  unfold bvBits; rw [if_pos ⟨hw, h⟩]
+  unfold bvBits; rw [ite_eq_left ⟨hw, h⟩]
 
 theorem bv_mod_range {w x : Int} (hw : 0 < w) : 0 ≤ x % pow2 w ∧ x % pow2 w < 2 ^ w.toNat := by
   have hp := FpRange.pow2_pos w
@@ -431,30 +431,30 @@ theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v :
 theorem real_self {n d : Int} (hd : 0 < d) (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
     real n d = .Ok (.RealV n d) := by
   have had : Inox.Semantics.abs d = d := by rw [sem_abs_nat]; omega
-  simp only [real, dif_neg (show ¬ d = 0 by omega), had, hg, dif_neg (show ¬ d < 0 by omega),
+  simp only [real, dite_eq_right (show ¬ d = 0 by omega), had, hg, dite_eq_right (show ¬ d < 0 by omega),
     Int.ediv_one, Int.one_mul]
 
 theorem real_self_div {d : Int} (hd : d ≠ 0) : real d d = .Ok (.RealV 1 1) := by
   have hg : Inox.Semantics.gcd (Inox.Semantics.abs d) (Inox.Semantics.abs d) =
       (d.natAbs : Int) := by
     rw [sem_abs_nat, sem_gcd_nat, Nat.gcd_self]
-  simp only [real, dif_neg hd, hg]
+  simp only [real, dite_eq_right hd, hg]
   by_cases hn : d < 0
   · have : (d.natAbs : Int) = -d := by omega
-    rw [dif_pos hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
+    rw [dite_eq_left hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
   · have : (d.natAbs : Int) = d := by omega
-    rw [dif_neg hn, this, Int.ediv_self hd]; rfl
+    rw [dite_eq_right hn, this, Int.ediv_self hd]; rfl
 
 theorem real_zero_div {d : Int} (hd : d ≠ 0) : real 0 d = .Ok (.RealV 0 1) := by
   have hg : Inox.Semantics.gcd (Inox.Semantics.abs 0) (Inox.Semantics.abs d) =
       (d.natAbs : Int) := by
     rw [sem_abs_nat, sem_abs_nat, sem_gcd_nat]; simp
-  simp only [real, dif_neg hd, hg, Int.zero_ediv, Int.mul_zero]
+  simp only [real, dite_eq_right hd, hg, Int.zero_ediv, Int.mul_zero]
   by_cases hn : d < 0
   · have : (d.natAbs : Int) = -d := by omega
-    rw [dif_pos hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
+    rw [dite_eq_left hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
   · have : (d.natAbs : Int) = d := by omega
-    rw [dif_neg hn, this, Int.ediv_self hd]; rfl
+    rw [dite_eq_right hn, this, Int.ediv_self hd]; rfl
 
 /-- A sum, difference, product or quotient of the input evaluates to a reduced fraction of a
 positive denominator where its operands evaluate to some. -/
@@ -514,7 +514,7 @@ theorem fp_has {T : Id → Option (Id × List Ty × List LK)} {e s x : Int}
 
 theorem fpBits_ok {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) :
     fpBits e s x = .Ok (.BVV false (e + s) x) := by
-  unfold fpBits; rw [if_pos ⟨by omega, h⟩]
+  unfold fpBits; rw [ite_eq_left ⟨by omega, h⟩]
 
 /-- The bits that an operation on floating-point numbers gives on bits of the format are bits of
 the format (`Inox/Lowered/FpRange.lean`). -/

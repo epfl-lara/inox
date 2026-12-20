@@ -606,10 +606,10 @@ theorem lookup_filter_key {P : Id → Bool} {x : Id} (hx : P x = true) :
   | [] => rfl
   | (y, k) :: Γ => by
     by_cases hy : P y = true
-    · simp only [List.filter_cons, hy, if_true, List.lookup_cons]
+    · simp only [List.filter_cons, hy, ite_true, List.lookup_cons]
       split <;> simp [lookup_filter_key hx Γ]
     · have hxy : x ≠ y := fun h => by subst h; exact hy hx
-      simp only [List.filter_cons, hy, Bool.false_eq_true, if_false, List.lookup_cons,
+      simp only [List.filter_cons, hy, Bool.false_eq_true, ite_false, List.lookup_cons,
         lookup_filter_key hx Γ]
       split
       · next h => exact absurd (by simpa using h) hxy
@@ -1509,7 +1509,7 @@ def roundingMode : String → Option Expr
 
 /-- The bits of `v` at the width `w`, as a binary literal. -/
 def binOf (w : Nat) (v : Int) : String :=
-  "#b" ++ String.mk ((List.range w).reverse.map fun i =>
+  "#b" ++ String.ofList ((List.range w).reverse.map fun i =>
     if (v % (2 ^ w : Int)).toNat.testBit i then '1' else '0')
 
 /-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/

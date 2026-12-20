@@ -141,8 +141,8 @@ theorem lookK_remove {k w d : Value} (h : κ k ≠ κ w) :
   | .MapEntry a v :: es => by
     simp only [removeK]
     by_cases ha : κ a = κ k
-    · simp only [ha, if_true, lookK, h, if_false]
-    · simp only [ha, if_false, lookK, lookK_remove h es]
+    · simp only [ha, ite_true, lookK, h, ite_false]
+    · simp only [ha, ite_false, lookK, lookK_remove h es]
 
 theorem lookK_without {w d : Value} (ks : List Value) :
     ∀ es, lookK w d (withoutK ks es) = if ∃ x ∈ ks, κ x = κ w then d else lookK w d es
@@ -150,13 +150,13 @@ theorem lookK_without {w d : Value} (ks : List Value) :
   | .MapEntry a v :: es => by
     simp only [withoutK]
     by_cases ha : ∃ x ∈ ks, κ x = κ a
-    · simp only [ha, if_true, lookK_without ks es, lookK]
+    · simp only [ha, ite_true, lookK_without ks es, lookK]
       by_cases haw : κ a = κ w
       · obtain ⟨x, hx, hxa⟩ := ha
         have : ∃ x ∈ ks, κ x = κ w := ⟨x, hx, hxa.trans haw⟩
         simp [this]
       · simp [haw]
-    · simp only [ha, if_false, lookK, lookK_without ks es]
+    · simp only [ha, ite_false, lookK, lookK_without ks es]
       by_cases haw : κ a = κ w
       · have : ¬ ∃ x ∈ ks, κ x = κ w := fun ⟨x, hx, hxw⟩ => ha ⟨x, hx, hxw.trans haw.symm⟩
         simp [this, haw]
@@ -171,17 +171,17 @@ theorem lookK_take {w d d1 : Value} (xs : List MapEntry) :
     by_cases hks : ∃ x ∈ ks, κ x = κ w
     · have : ∃ x ∈ k :: ks, κ x = κ w := by
         obtain ⟨x, hx, h⟩ := hks; exact ⟨x, by simp [hx], h⟩
-      simp only [hks, this, if_true]
-    · simp only [hks, if_false, lookK]
+      simp only [hks, this, ite_true]
+    · simp only [hks, ite_false, lookK]
       by_cases hk : κ k = κ w
       · have : ∃ x ∈ k :: ks, κ x = κ w := ⟨k, by simp, hk⟩
-        simp only [hk, this, if_true, lookK_congr hk xs]
+        simp only [hk, this, ite_true, lookK_congr hk xs]
       · have : ¬ ∃ x ∈ k :: ks, κ x = κ w := by
           intro ⟨x, hx, h⟩
           rcases List.mem_cons.mp hx with rfl | hx
           · exact hk h
           · exact hks ⟨x, hx, h⟩
-        simp only [hk, this, if_false, lookK_remove hk]
+        simp only [hk, this, ite_false, lookK_remove hk]
 
 /-- The value of a key in the merge: that in the first map where the key is in the set, else
 that in the second map. -/
@@ -287,7 +287,7 @@ theorem map_get_eq {w d : Value} (hw : KeyV e w) :
     simp only [key_eq hO hne hk hw]
     by_cases hkw : κ k = κ w
     · simp [hkw, lookK]
-    · simp only [hkw, decide_false, Bool.false_eq_true, dite_false, lookK, if_false]
+    · simp only [hkw, decide_false, Bool.false_eq_true, dite_false, lookK, ite_false]
       exact map_get_eq hw hr
 
 theorem map_remove_eq {w : Value} (hw : KeyV e w) :
@@ -298,7 +298,7 @@ theorem map_remove_eq {w : Value} (hw : KeyV e w) :
     simp only [map_remove, key_eq hO hne hk hw]
     by_cases hkw : κ k = κ w
     · simp [hkw, removeK]
-    · simp only [hkw, decide_false, Bool.false_eq_true, dite_false, removeK, if_false,
+    · simp only [hkw, decide_false, Bool.false_eq_true, dite_false, removeK, ite_false,
         map_remove_eq hw hr]
 
 theorem map_without_eq {ks : List Value} (hks : ∀ x ∈ ks, KeyV e x) :
@@ -691,7 +691,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     simp only [fevalA, feval_boolA, feval_setA, env_vars] at ec ⊢
     simp only [ec, mergeG, lx, lp1, lp2, lp3, set_elems, sc, g0, g1, g2, lookK_merge]
     by_cases hc : ∃ y ∈ kl, κ y = κ u
-    · simp only [hc, if_true, decide_true, dite_true, key_eq hO hne hv1 hv1]
+    · simp only [hc, ite_true, decide_true, dite_true, key_eq hO hne hv1 hv1]
     · simp only [hc, ite_false, decide_false, Bool.false_eq_true, dite_false,
         key_eq hO hne hv2 hv2]
       simp
@@ -1000,10 +1000,10 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
     have hmem := set_mem_of_trV hD hkD hks hks' hu
       (by rwa [trV_retag ks hb hfA, trV_retag ks' hb' hfA] at hks_eq)
     by_cases hin : ∃ x ∈ ks, κ x = κ u
-    · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true hin), ite_eq_left_of_eq_true _ _ (eq_true (hmem.mp hin))]
       exact map_get_of_trV hD hfA hkA.1 hd1 hd1' hxs hxs' hx_eq
-    · rw [ite_cond_eq_false _ _ (eq_false hin),
-        ite_cond_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false hin),
+        ite_eq_right_of_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
       exact map_get_of_trV hD hfA hkA.1 hd2 hd2' hys hys' hy_eq
   rcases List.mem_append.mp ‹e ∈ _› with he | he
   · exact hval _ (hm e he).1

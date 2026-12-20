@@ -501,7 +501,7 @@ theorem seq_char_of_typeof : ∀ {q : SmtSeq}, __smtx_typeof_seq_value q = .Seq 
   | .cons v vs, h => by
     simp only [__smtx_typeof_seq_value, native_ite, native_Teq] at h
     by_cases hc : SmtType.Seq (__smtx_typeof_value v) = __smtx_typeof_seq_value vs
-    · simp only [hc, decide_true, if_true] at h
+    · simp only [hc, decide_true, ite_true] at h
       rw [h] at hc
       simp only [SmtType.Seq.injEq] at hc
       obtain ⟨c, rfl, hcv⟩ := char_of_typeof hc

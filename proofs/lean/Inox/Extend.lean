@@ -133,7 +133,7 @@ theorem lookup_not_key : ∀ {m : SmtMap} {v : SmtValue}, v ∉ mapKeys m →
     have hj : j ≠ v := fun hjv => h (by simp [mapKeys, hjv])
     have hm : v ∉ mapKeys m := fun hv => h (by simp [mapKeys, hv])
     simp only [__smtx_map_lookup, __smtx_map_get_default, native_ite, native_veq,
-      decide_eq_true_eq, hj, if_false]
+      decide_eq_true_eq, hj, ite_false]
     exact lookup_not_key hm
   | .default _ _, _, _ => rfl
 
@@ -147,7 +147,7 @@ def valueKeys : SmtValue → List SmtValue
 theorem exists_inj_not_mem {f : Nat → SmtValue} (hf : Function.Injective f)
     (ks : List SmtValue) : ∃ n, f n ∉ ks := by
   by_contra h
-  push_neg at h
+  push Not at h
   have hfin : (Set.univ : Set Nat).Finite :=
     ((List.finite_toSet ks).preimage hf.injOn).subset fun n _ => h n
   exact Set.infinite_univ hfin

@@ -277,7 +277,7 @@ theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hx := hK _ h.1.2
     simp only [bag_elems] at hd
-    rw [distinct_values, dif_neg (by simp [hnc _ hx])] at hd
+    rw [distinct_values, dite_eq_right (by simp [hnc _ hx])] at hd
     split at hd
     · next c hc =>
       split at hd

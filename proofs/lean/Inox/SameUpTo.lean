@@ -188,7 +188,7 @@ theorem lookup_append_bind : ∀ (ids : List Id) (ws : List Value) (bs vars : Li
     · next bs' hb =>
       cases h
       simp only [List.mem_cons, not_or] at hx
-      simp only [append_env, lookup_var, dif_neg hx.1]
+      simp only [append_env, lookup_var, dite_eq_right hx.1]
       exact lookup_append_bind ids ws bs' vars hb x hx.2
     · cases h
     · cases h
@@ -215,7 +215,7 @@ theorem lookup_zip_bind : ∀ (ids1 ids2 : List Id) (ws : List Value) (bs1 bs2 v
         · simp [append_env, lookup_var]
         · have hx : x ≠ a := fun e => hn1.1 (e ▸ (List.of_mem_zip hm).1)
           have hy : y ≠ b := fun e => hn2.1 (e ▸ (List.of_mem_zip hm).2)
-          simp only [append_env, lookup_var, dif_neg hx, dif_neg hy]
+          simp only [append_env, lookup_var, dite_eq_right hx, dite_eq_right hy]
           exact lookup_zip_bind ids1 ids2 ws bs1' bs2' vars1 vars2 hn1.2 hn2.2 hb1 hb2 x y hm
       · cases h2
       · cases h2

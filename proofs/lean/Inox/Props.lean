@@ -363,7 +363,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
       | OutOfFuel => rw [hv] at h; cases h
     · have hp : propForm body = true := by simpa using hf
       rw [feval_propForm hp] at h
-      simp only [leafT, hp, if_true] at h
+      simp only [leafT, hp, ite_true] at h
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at h
       exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) body _).ok h
 
@@ -403,7 +403,7 @@ noncomputable def interpP (G : Graph) (O : Oracle) (P : Program) (D : List Data)
 
 theorem predInterp_other (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop = false)
     (ws : List SmtValue) (I : SmtValue) : predInterp G O P D S (s.toDef D) ws I = I := by
-  rw [predInterp, if_neg]
+  rw [predInterp, ite_eq_right]
   rintro ⟨s', hs', hp', hd⟩
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
   subst this
@@ -450,7 +450,7 @@ theorem pcallsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨-, -, -, hret, body, hb⟩ := (hP.1 s hs).2 hpr
   have hv : HasV D (.BoolV b) s.ret := by rw [hret]; trivial
   refine star_apply hS (interpP G O P D S) M0 N cd hs hvs hv ?_
-  rw [interpP, predInterp, if_pos ⟨s, hs, hpr, rfl⟩]
+  rw [interpP, predInterp, ite_eq_left ⟨s, hs, hpr, rfl⟩]
   show SmtValue.Boolean _ = SmtValue.Boolean b
   congr 1
   cases b

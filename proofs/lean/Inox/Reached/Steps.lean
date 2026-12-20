@@ -308,8 +308,8 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     cases st <;> simp only [reduceCtorEq] at hq
     case enables c bs =>
       by_cases hc : (cycTargets r).contains (__eo_to_smt c) = true
-      · rw [if_pos hc] at hq; cases hq
-      rw [if_neg hc] at hq
+      · rw [ite_eq_left hc] at hq; cases hq
+      rw [ite_eq_right hc] at hq
       cases hq
       obtain ⟨b, hb, hbv⟩ := honly _ hst
         (Or.inr fun h => hc (List.contains_iff_mem.mpr h)) (by intro h0; simp [h0] at hne) hv
@@ -1074,8 +1074,8 @@ theorem failClause_sound (hO : O.Sound) (hS : SigOk D S) {Γ : List (Id × Ty)} 
       feval_list_pv (env := .Env (bind_types [] [] []) bs) hO (bind_zip hbs) hvas]
     simp only
     by_cases hm : m ≤ 0
-    · rw [if_pos hm, fcallA, dif_pos hm]
-    · rw [if_neg hm, ← hfname, fcall_assume hO hBf (by rw [hqlen]; exact hvas.length_eq)
+    · rw [ite_eq_left hm, fcallA, dite_eq_left hm]
+    · rw [ite_eq_right hm, ← hfname, fcall_assume hO hBf (by rw [hqlen]; exact hvas.length_eq)
         hm _ hvc hva]
   have hb : b = !bc := by
     have hi := hiff n b hcall bs hbs
@@ -1400,7 +1400,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     split at h
     swap
     · exact ih X hw hC hV hk (fun q' hq' => hH q' (List.mem_cons_of_mem _ hq')) c As B ts vs
-        hcx hvT hts (by beta_reduce; rw [if_neg hcX]; exact h)
+        hcx hvT hts (by beta_reduce; rw [ite_eq_right hcX]; exact h)
     next hcm =>
     simp only [decide_eq_true_eq] at hcm
     subst hcm
@@ -1495,7 +1495,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       cases hw'
       rw [hfa] at ha
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dif_pos hn] at ha
+      · rw [fapplyA, dite_eq_left hn] at ha
         cases ha
       · rw [fapply_closure hbs hn] at ha
         exact ⟨_, _, ha⟩
@@ -1639,7 +1639,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact this
     · intro h n a hna
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dif_pos hn] at hna
+      · rw [fapplyA, dite_eq_left hn] at hna
         cases hna
       · rw [fapply_closure hbs hn] at hna
         exact h ⟨_, _, hna⟩
@@ -2441,7 +2441,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         simp [hs1p.1]
     refine hX s1 hs1 happ1 C1 _ _ hhd hclo1 hclo2 fun n vs => ?_
     by_cases hn : n ≤ 0
-    · rw [fapplyA, fapplyA, dif_pos hn, dif_pos hn]
+    · rw [fapplyA, fapplyA, dite_eq_left hn, dite_eq_left hn]
     rcases Inox.Equivalent.bind_cases (xs1.map Prod.fst) vs with ⟨bs1, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
       rcases Inox.Equivalent.bind_cases (xs2.map Prod.fst) vs with ⟨bs2, hb2, hl2⟩ | ⟨hb2, hl2⟩
     · rw [fapply_closure hb1 hn, fapply_closure hb2 hn]
@@ -2451,7 +2451,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         (fun q hq' => hq q (hle q hq')) (n - 1)
     · omega
     · omega
-    · rw [fapplyA, fapplyA, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
+    · rw [fapplyA, fapplyA, dite_eq_right hn, dite_eq_right hn, param_ids_lamParams, param_ids_lamParams,
         hb1, hb2]
   have hM1 : __smtx_model_eval M (.UConst (nm c1) (trT D C1)) =
       trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars1)) := hcM1

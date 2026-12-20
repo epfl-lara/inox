@@ -266,7 +266,7 @@ private theorem ev_bvDiv {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV,
       hbM M hwf hc hV, trV]
-    rw [bvudiv_eq hw hi0, ite_cond_eq_true _ _ (eq_true hz)]
+    rw [bvudiv_eq hw hi0, ite_eq_left_of_eq_true _ _ (eq_true hz)]
   · simp only [arith_div, same_bv, bv_int, decide_true, Bool.and_self, ↓reduceDIte, hz,
       Bool.false_eq_true, Result.Ok.injEq] at he
     subst he
@@ -274,7 +274,7 @@ private theorem ev_bvDiv {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV,
       hbM M hwf hc hV, trV]
-    rw [bvudiv_eq hw hi0, ite_cond_eq_false _ _ (eq_false hz)]
+    rw [bvudiv_eq hw hi0, ite_eq_right_of_eq_false _ _ (eq_false hz)]
 
 /-- The agreement for the remainder of unsigned bit-vectors. -/
 private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType false w))
@@ -298,7 +298,7 @@ private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV,
       hbM M hwf hc hV, trV]
-    rw [bvurem_eq (D := D) hw hi0 hi, ite_cond_eq_true _ _ (eq_true hz)]
+    rw [bvurem_eq (D := D) hw hi0 hi, ite_eq_left_of_eq_true _ _ (eq_true hz)]
     rfl
   · simp only [arith_rem, same_bv, bv_int, decide_true, Bool.and_self, ↓reduceDIte, hz,
       Bool.false_eq_true, Result.Ok.injEq] at he
@@ -307,7 +307,7 @@ private theorem ev_bvRem {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV,
       hbM M hwf hc hV, trV]
-    rw [bvurem_eq hw hi0 hi, ite_cond_eq_false _ _ (eq_false hz)]
+    rw [bvurem_eq hw hi0 hi, ite_eq_right_of_eq_false _ _ (eq_false hz)]
 
 /-- The agreement for the negation of a bit-vector. -/
 private theorem ev_bvNeg {a : Expr} {s : Bool} {w : Int} (ha : HasTy D S Γ a (.BVType s w))
@@ -396,7 +396,7 @@ private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     refine ⟨hxT, fun M hwf hc hV => ?_⟩
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV, hbM M hwf hc hV, trV]
-    rw [bvurem_eq (D := D) hw hi0 hi, ite_cond_eq_true _ _ (eq_true hz)]
+    rw [bvurem_eq (D := D) hw hi0 hi, ite_eq_left_of_eq_true _ _ (eq_true hz)]
     rfl
   · have hneg : ¬(j < 0 ∧ ¬i % j = 0) := fun h => by omega
     simp only [arith_mod, same_bv, bv_int, decide_true, Bool.and_self, ↓reduceDIte, hz,
@@ -405,7 +405,7 @@ private theorem ev_bvMod {a b : Expr} {w : Int} (ha : HasTy D S Γ a (.BVType fa
     refine ⟨hasV_bvmk hw _, fun M hwf hc hV => ?_⟩
     simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, Bool.false_eq_true,
       ↓reduceIte, __smtx_model_eval, haM M hwf hc hV, hbM M hwf hc hV, trV]
-    rw [bvurem_eq (D := D) hw hi0 hi, ite_cond_eq_false _ _ (eq_false hz)]
+    rw [bvurem_eq (D := D) hw hi0 hi, ite_eq_right_of_eq_false _ _ (eq_false hz)]
     simp [trem, tdiv, hi0, Int.emod_def]
 
 /-- The agreement for the division, remainder and modulo of signed bit-vectors. -/
@@ -1289,7 +1289,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hw hc hV, trV, __smtx_model_eval_str_len,
       native_pack_string, unpack_pack, native_seq_len, length_eq, List.length_map,
-      Int.ofNat_eq_coe]
+      Int.ofNat_eq_natCast]
   | @substr Γ a b c _ _ _ iha ihb ihc =>
     intro env v hE he
     rw [fevalA] at he
@@ -1315,14 +1315,14 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     split at he
     · cases he
       refine ⟨by simp [HasV], fun M hw hc hV => ?_⟩
-      rw [hM M hw hc hV, if_pos (by omega)]
+      rw [hM M hw hc hV, ite_eq_left (by omega)]
       rfl
     · cases he
       refine ⟨?_, fun M hw hc hV => ?_⟩
       · simp only [HasV, take_eq, drop_eq]
         intro c hc
         exact hxT c (List.mem_of_mem_drop (List.mem_of_mem_take hc))
-      · rw [hM M hw hc hV, if_neg (by omega)]
+      · rw [hM M hw hc hV, ite_eq_right (by omega)]
         simp only [trV, take_eq, drop_eq, native_pack_string, strL]
   | u2s _ ih | s2u _ ih =>
     intro env v hE he
@@ -1652,7 +1652,7 @@ theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (h
     failInterp G O P D S (s.toDef D) ((f :: vs).map (trV D)) I =
       .Boolean (decide (Fails G O P f vs)) := by
   have h1 : ∃ s' ∈ S, s'.fail = true ∧ s'.toDef D = s.toDef D := ⟨s, hs, hfl, rfl⟩
-  rw [failInterp, if_pos h1, Smtm.SmtValue.Boolean.injEq]
+  rw [failInterp, ite_eq_left h1, Smtm.SmtValue.Boolean.injEq]
   refine decide_eq_decide.mpr ⟨fun hn => Classical.byContradiction fun hnf => hn
     ⟨s, hs, f, vs, rfl, hvs, rfl, hnf⟩, fun hfa ⟨s', hs', f', vs', hd, hvs', hm, hnf⟩ => ?_⟩
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))

@@ -119,7 +119,7 @@ theorem lamCode_same (hE : ¬IsExt P) {u w : Value} (hS : SafeClass O P u) (h : 
     lamCode O P u = lamCode O P w := by
   have hu : SafeClass O P (lamNorm P u) := hS.same (same_lamNorm P u)
   have hw : SafeClass O P (lamNorm P w) := hS.same (h.trans (same_lamNorm P w))
-  simp only [lamCode, linkCode, hE, false_and, if_false, if_pos hu, if_pos hw]
+  simp only [lamCode, linkCode, hE, false_and, ite_false, ite_eq_left hu, ite_eq_left hw]
   rw [Inox.Classes.classCode_eq_iff.2
     ((same_lamNorm P u).symm.trans (h.trans (same_lamNorm P w)))]
 

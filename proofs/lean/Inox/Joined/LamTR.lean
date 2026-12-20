@@ -934,20 +934,20 @@ theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
   refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_, fun x U hx hw => ?_⟩
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var]
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact h.1 x U w hx hw
   · by_cases hxy : x = y
     · subst hxy
-      simp only [ibVarTy, if_true, Option.some.injEq] at hx
+      simp only [ibVarTy, ite_true, Option.some.injEq] at hx
       simp only [lookup_var, dite_true, Result.Ok.injEq] at hw hw'
       subst hx hw hw'; exact hab
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw hw'
       exact h.2.1 x U w w' hx hw hw'
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var] at hw
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact h.2.2 x U hx hw
 
@@ -1164,7 +1164,7 @@ theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s �
   dsimp only at h ⊢
   split at h
   · rename_i hall
-    rw [if_pos hall]
+    rw [ite_eq_left hall]
     exact List.all_eq_true.mp hall s h
   · simp at h
 
@@ -1389,7 +1389,7 @@ theorem valMap_cls {cs : List Constructor} {ss : List ADTSort} {K V : Ty} : ∀ 
   | [], _ => by simp [valMap]
   | .MapEntry k v :: xs, h => by
     have h1 := h (eqKey k)
-    simp only [clsE, List.filter_cons, entryKey, decide_true, if_true] at h1
+    simp only [clsE, List.filter_cons, entryKey, decide_true, ite_true] at h1
     simp only [valMap, Bool.and_eq_true] at h1 ⊢
     refine ⟨h1.1, valMap_cls fun κ => ?_⟩
     have := h κ
@@ -1534,7 +1534,7 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
-        rw [apply, dif_neg (by omega), hbs']
+        rw [apply, dite_eq_right (by omega), hbs']
         exact hN (m - 1) (by omega)
       · cases hr
       · cases hr
@@ -1576,7 +1576,7 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
             rw [erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
-            rw [call, dif_neg (by omega)]
+            rw [call, dite_eq_right (by omega)]
             simp only [hfd, hbs']
             exact hN (m - 1) (by omega)
           · cases hr

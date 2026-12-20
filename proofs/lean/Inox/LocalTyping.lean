@@ -182,7 +182,7 @@ theorem gsw_sub {v1 v2 : List Binding} {p : Id → Bool} {t : List TypeBinding} 
     refine lookup_append_of bs fun hb => hq z (hs z hz fun b hb' => ?_)
     cases b with
     | Binding x _ => exact fun e => hb _ hb' e.symm⟩
-  simp only [gsw, if_pos hg, swQ, he]
+  simp only [gsw, ite_eq_left hg, swQ, he]
   rw [← List.append_assoc, sw_app, List.append_assoc]
 
 /-- The identifiers of bindings. -/
