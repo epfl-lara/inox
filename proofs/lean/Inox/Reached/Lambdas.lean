@@ -410,7 +410,7 @@ same application at a first argument `u`, where `c` and `u` are the same integer
 def guardedAtEq (t : SmtTerm) : SmtTerm → List SmtTerm
   | .eq l r =>
     match smtArgs l, smtArgs t with
-    | c :: cs, u :: us =>
+    | c :: _cs, u :: us =>
       if (decide (spine (smtHead t) (u :: us) = t) && decide (l = spine (smtHead t) (c :: us)) &&
           plainHead (smtHead t) && decide (__smtx_typeof c = .Int) &&
           decide (__smtx_typeof u = .Int)) = true then

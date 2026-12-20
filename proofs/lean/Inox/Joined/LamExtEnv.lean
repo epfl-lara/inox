@@ -73,7 +73,7 @@ def ExtCap (O : Oracle) (P : Program) (τ : Id → Ty) (u d : Value) (x : Id) : 
 
 /-- The environment that a term captures from the second bindings of `ExtCap` of the variables
 `as` is of `IBEnv` where the first is, and of `IBFEnv`. -/
-theorem ext_env_rel (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_rel (_hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)

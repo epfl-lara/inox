@@ -2954,10 +2954,10 @@ def noInv (ss : List ADTSort) (s : Id) : Bool :=
 
 /-- The constructor `c` of the input is the constructor `c'` of `cs'`, with the fields of `S`
 at the same positions, both of sorts without invariants. -/
-def ctorCheck (S : LSig) (cs : List Constructor) (ss : List ADTSort) (cs' : List Constructor)
+def ctorCheck (S : LSig) (cs : List Constructor) (_ss : List ADTSort) (cs' : List Constructor)
     (ss' : List ADTSort) (c c' : Id) : Bool :=
   match lookup_ctor cs c, lookup_ctor cs' c' with
-  | .Ok (.Constructor c0 s fs), .Ok (.Constructor c1 s' fs') =>
+  | .Ok (.Constructor c0 _s fs), .Ok (.Constructor c1 s' fs') =>
     c0 == c && c1 == c' && noInv ss' s' &&
       fieldsOkB S.fields (fieldNames fs) (fieldNames fs')
   | _, _ => false

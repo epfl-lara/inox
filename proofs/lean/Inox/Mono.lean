@@ -454,6 +454,7 @@ theorem le_map_get' {xs : List MapEntry} {k d : Value} :
     Le (O.map_get P n xs k d) (O.map_get P m xs k d) :=
   le_map_get hO fun _ _ _ => hve _ _
 
+omit hO in
 theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
     Le (map_remove O P n xs k) (map_remove O P m xs k)
   | [] => by rw [map_remove, map_remove]; exact Le.refl _
@@ -467,7 +468,7 @@ theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
 theorem le_map_put {xs : List MapEntry} {k v : Value} :
     Le (map_put O P n xs k v) (map_put O P m xs k v) := by
   rw [map_put, map_put]
-  le_step (le_map_remove hO hve (xs := xs) (k := k))
+  le_step (le_map_remove hve (xs := xs) (k := k))
   exact Le.refl _
 
 theorem le_bag_get' {xs : List BagEntry} {v : Value} :
@@ -477,6 +478,7 @@ theorem le_bag_get' {xs : List BagEntry} {v : Value} :
 theorem le_sub_bag' {xs ys : List BagEntry} : Le (O.sub_bag P n xs ys) (O.sub_bag P m xs ys) :=
   le_sub_bag hO fun _ _ _ _ _ _ => hve _ _
 
+omit hO in
 theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
     Le (bag_remove O P n xs v) (bag_remove O P m xs v)
   | [] => by rw [bag_remove, bag_remove]; exact Le.refl _
@@ -490,7 +492,7 @@ theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
 theorem le_bag_set {xs : List BagEntry} {v : Value} {k : Int} :
     Le (bag_set O P n xs v k) (bag_set O P m xs v k) := by
   rw [bag_set, bag_set]
-  le_step (le_bag_remove hO hve (xs := xs) (v := v))
+  le_step (le_bag_remove hve (xs := xs) (v := v))
   exact Le.refl _
 
 theorem le_bag_merge {op : BagOp} {ys : List BagEntry} : ∀ {acc xs : List BagEntry},
@@ -578,7 +580,7 @@ theorem map_get_fuel {xs : List MapEntry} {k d : Value} :
 
 theorem map_remove_fuel {xs : List MapEntry} {k : Value} :
     map_remove O P n xs k = map_remove O P m xs k :=
-  Le.antisymm (le_map_remove hO (veLe_fuel hO hEq n m)) (le_map_remove hO (veLe_fuel hO hEq m n))
+  Le.antisymm (le_map_remove (veLe_fuel hO hEq n m)) (le_map_remove (veLe_fuel hO hEq m n))
 
 theorem map_put_fuel {xs : List MapEntry} {k v : Value} :
     map_put O P n xs k v = map_put O P m xs k v :=
@@ -666,7 +668,7 @@ theorem call_zero (h : n ≤ 0) (g f tps tenv vs) :
     Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) := by
   rw [call, dite_eq_left_of_eq_true (eq_true h)]; exact Or.inl rfl
 
-theorem call_mono (hO : O.Sound) (hP : ProgFrag P) (k : Nat)
+theorem call_mono (_hO : O.Sound) (hP : ProgFrag P) (k : Nat)
     (ih : ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e, Frag e → ∀ env,
       Le (eval O P g n env e) (eval O P g m env e))
     (hn : n.toNat ≤ k + 1) (hnm : n ≤ m) (g f tps tenv vs) :

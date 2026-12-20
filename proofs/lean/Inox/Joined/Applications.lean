@@ -394,7 +394,7 @@ theorem trl_of_cloFree {O : Oracle} {P : Program} : ∀ {xs : List Value}, (∀ 
       simp only [valTys, Bool.and_eq_true] at h
       exact .cons (tr_of_cloFree (hc x List.mem_cons_self) h.1)
         (trl_of_cloFree (fun y hy => hc y (List.mem_cons_of_mem _ hy)) h.2)
-termination_by xs _ Ts => (sizeOf xs, 0, 0)
+termination_by xs _ _Ts => (sizeOf xs, 0, 0)
 
 end
 
@@ -1094,12 +1094,12 @@ theorem keyInf_keyRes {D : List Data} {A : Ty} (h : keyRes A = true) : KeyInf D 
 
 theorem pw_refl {R : Value → Value → Prop} : ∀ {xs : List Value}, (∀ x ∈ xs, R x x) → Pw R xs xs
   | [], _ => trivial
-  | x :: xs, h => ⟨h x (.head _), pw_refl fun y hy => h y (.tail _ hy)⟩
+  | x :: _xs, h => ⟨h x (.head _), pw_refl fun y hy => h y (.tail _ hy)⟩
 
 theorem pwE_refl {Rk Rw : Value → Value → Prop} : ∀ {es : List MapEntry},
     (∀ k w, MapEntry.MapEntry k w ∈ es → Rk k k ∧ Rw w w) → PwE Rk Rw es es
   | [], _ => trivial
-  | .MapEntry k w :: es, h =>
+  | .MapEntry k w :: _es, h =>
     ⟨(h k w (.head _)).1, (h k w (.head _)).2, pwE_refl fun a b hm => h a b (.tail _ hm)⟩
 
 theorem noColl_of_prim {v : Value} (h : IsPrim v = true) : NoColl v := by
@@ -1397,7 +1397,7 @@ theorem pwE_map {Rk Rw : Value → Value → Prop} {cs : List Constructor} {ss :
       Rk a (lowerIn cs ss cd K τ A a) ∧ Rw b (lowerIn cs ss cd K τ B b)) →
     PwE Rk Rw es (es.map (lowEntIn cs ss cd K τ A B))
   | [], _ => trivial
-  | .MapEntry a b :: es, h =>
+  | .MapEntry a b :: _es, h =>
     ⟨(h a b (.head _)).1, (h a b (.head _)).2, pwE_map fun a b hm => h a b (.tail _ hm)⟩
 
 /-- A key or value of a map of `smMapTy`: of its kind, related to its lowering, plain where the
@@ -3839,7 +3839,7 @@ theorem erase_of_ibTy {Γ : List (Id × Ty)} {b : Expr} {U : Ty} (h : ibTy Γ b 
 /-- The closures of a lambda of `lamCheck` have the code of its closure in the empty environment. -/
 theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {h : Id}
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
-    (hpi : (param_types ps).all intOrBool = true) (hcaps : capsOf ps b = [])
+    (hpi : (param_types ps).all intOrBool = true) (_hcaps : capsOf ps b = [])
     (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hT0 : ibTy (ibCtx (param_ids ps) Ts) b = some (baseTy U))
@@ -4129,7 +4129,7 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
   appFun_appL hw hbw (fun w0 xs0 n0 r0 hb hv hx hm => by rw [hdet w0 xs0 n0 r0 hb hv hx hm])
     hvr hxs hxsS ha hr
 
-theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem appFun_app {O : Oracle} (_hO : O.Sound) {R : InputRead}
     {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
@@ -6677,7 +6677,7 @@ of a value of the type: an application that has a value has that of the applicat
 which is of the type of its result, where the refinements of the refined parameters hold. -/
 theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes O R.program cd) {r : TermSteps} {L : Link}
     {P : Program} (hTW : O.TypingWF R.program) {env : Env} {bs0 : List Binding}
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (_hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     {x g1 z : Id} {T : Ty} {e : AppRef} (he : L.piRefM R r x g1 T z = some e)
     (hxT0 : L.xTy R x = some (plainTy T))
     (hz : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
@@ -7381,7 +7381,7 @@ of a value of the type: an application that has a value has that of the applicat
 which is of the type of its result, where the refinements of the refined parameters hold. -/
 theorem raOk_fnRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes O R.program cd) {r : TermSteps} {L : Link}
     {P : Program} (hTW : O.TypingWF R.program) {env : Env} {bs0 : List Binding}
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (_hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     {x g1 z : Id} {T : Ty} {e : AppRef} (he : L.fnRefM R r x g1 T z = some e)
     (hxT0 : L.xTy R x = some (plainTy T))
     (hz : ∃ v U, lookup_var (env_vars env) z = .Ok (.IntV (cd U v)) ∧
@@ -7854,8 +7854,8 @@ theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is
 end
 
 /-- `conv_hasV` in the refined program of Logos. -/
-theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M) {T : Ty} {v : Value} {T' : Ty}
+theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (_hM : dataMapOk cs ss K D M = true)
+    (_hRC : RefCtors fns cs ss K D Rf I M) {T : Ty} {v : Value} {T' : Ty}
     (hv : OfTy cs ss T v) (h : convEq D M T T' = true) :
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV cd K v) T' = true := by
   cases hv <;> simp only [convEq, Bool.false_eq_true] at h
@@ -8014,7 +8014,7 @@ theorem ekOf_vhs {cd : Value → Int} {Tk : Id → Option (Id × List Ty × List
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → Pw (VH Tk Cd K C e) xs (xs.map (lowE cd K e))
   | [], _ => trivial
-  | x :: xs, h => ⟨ekOf_ve hD he (h x (.head _)), ekOf_vhs hD he fun y hy => h y (.tail _ hy)⟩
+  | x :: _xs, h => ⟨ekOf_ve hD he (h x (.head _)), ekOf_vhs hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
@@ -8024,7 +8024,7 @@ theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → Option (Id × List Ty × Lis
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
       Pw (VH Tk Cd K C e) xs (xs.map (lowET cd K τs M e A))
   | [], _ => trivial
-  | x :: xs, h => ⟨ekOf_veT hD he (h x (.head _)), ekOf_vhsT hD he fun y hy => h y (.tail _ hy)⟩
+  | x :: _xs, h => ⟨ekOf_veT hD he (h x (.head _)), ekOf_vhsT hD he fun y hy => h y (.tail _ hy)⟩
 
 /-- Values related one by one by a relation that the equality of the semantics follows are
 distinct where they are related to distinct values. -/
@@ -9776,7 +9776,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
     (hTQ : O.TypingWF (linkProgram R r L0))
     (htyped : typedCheck R r L0 = true) (hlink : linkCheckAt R r L = true)
     (hLc : (L0.sig R).ctors = (L.sig R).ctors) (hLrefs : L0.refinements R = L.refinements R)
-    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (hLτs : L0.τs = L.τs) (hLed : L0.elemData R = L.elemData R)
+    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.elemData R = L.elemData R)
     (hLfnT : L0.fnT = L.fnT)
     (hLp0 : linkProgram R r L0 = linkProgram R r L)
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
@@ -10813,7 +10813,7 @@ theorem sameSetV_lowET (cd : Value → Int) (K : Id → Option Id) (τ : List (I
 set_option maxHeartbeats 800000 in
 /-- Shared core of `input_link_model_base_nest` and `input_link_model_base_nest_typed`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
-private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (_hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hplain : plainCheck r = true)

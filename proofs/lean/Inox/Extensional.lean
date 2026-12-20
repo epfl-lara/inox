@@ -371,7 +371,7 @@ theorem gen_iff {α : Type} {R : α → α → Prop} {p : α → Prop} (h : ∀ 
 
 /-- Equivalent values have parameters of the same erased types, where these are of `BaseTy`. -/
 theorem ev_ptypes (hO : O.Sound) {h h' : Value} (hev : EV h h') {As : List Ty}
-    (hAs : ∀ T ∈ As, BaseTy T) :
+    (_hAs : ∀ T ∈ As, BaseTy T) :
     ptypes O h = some As ↔ ptypes O h' = some As := by
   refine eqv_elim (motive := fun v w => ptypes O v = some As ↔ ptypes O w = some As) h h' hev
     (fun _ _ => Iff.rfl) (fun _ _ _ => by simp [ptypes]) ?_ (fun _ _ _ _ => by simp [ptypes])
@@ -519,7 +519,7 @@ theorem alike_of_value_eq (hO : O.Sound) {As : List Ty} {f g : Value}
 /-- Function values that are equal, of functions whose values are of `BaseV`, have the same
 values. -/
 theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
-    (hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes O f = some As)
+    (_hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes O f = some As)
     (hf : BaseFun O P As f)
     (hw : ExtEqn O P f g) (h : O.ext_equal P f g = true) : Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
@@ -574,6 +574,7 @@ theorem xcode_eq_iff {v w : Value} : xcode O P v = xcode O P w ↔ XSame O P v w
   · intro h; simp only [xcode, xrep_eq h]
 
 /-- The coding of the function values by the classes of closures with the same values. -/
+@[instance_reducible]
 noncomputable def extCodes (O : Oracle) (P : Program) : FunCodes :=
   ⟨xcode O P, fun h => xcode_eq_iff.2 (Gen.map id (fun _ _ h => .inl h) h)⟩
 
@@ -607,7 +608,7 @@ theorem eqs_of_trV_base [FunTyping] [FunCodes] : ∀ {vs ws : List Value} {Ts : 
 exactly when they are of the same class. -/
 theorem trV_closure_iff {f g : Value} {As Bs : List Ty} (hf : ptypes O f = some As)
     (hg : ptypes O g = some Bs) :
-    (letI := extCodes O P; trV D f = trV D g) ↔ XSame O P f g := by
+    (let := extCodes O P; trV D f = trV D g) ↔ XSame O P f g := by
   letI := extCodes O P
   cases f <;> try (simp [ptypes] at hf; done)
   cases g <;> try (simp [ptypes] at hg; done)
@@ -662,8 +663,8 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
     (hf : letI := oracleTyping O P; letI := extCodes O P; HasV D f (.FunctionType As B))
     (hg : letI := oracleTyping O P; letI := extCodes O P; HasV D g (.FunctionType As B))
     (h : ∀ n vs, fapply noGraph O P n f vs = fapply noGraph O P n g vs) :
-    letI := oracleTyping O P; letI := extCodes O P; trV D f = trV D g := by
-  letI := oracleTyping O P
+    let := oracleTyping O P; letI := extCodes O P; trV D f = trV D g := by
+  let := oracleTyping O P
   letI := extCodes O P
   obtain ⟨hpf, hbf⟩ :=
     typed_fun hO hAb hBb (det_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)
@@ -689,13 +690,13 @@ their values, where the oracle types the function values and answers alike on eq
 and the integers of the function values are those of the classes of closures with the same
 values: function values with the same integer have the same values, and the semantics compares
 two of them equal exactly when they have the same integer. -/
-theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As : List Ty}
+theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (_hE : IsExt P) {s : Sig} {As : List Ty}
     {B : Ty} (happ : s.app = true) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
     (hret : s.ret = B) (hAs : ArgTys As) (hAb : ∀ T ∈ As, BaseTy T) (hB : ArgTy B)
     (hBb : BaseTy B)
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
-    letI := oracleTyping O P; letI := extCodes O P; AppSig noGraph O P D s := by
-  letI := oracleTyping O P
+    let := oracleTyping O P; letI := extCodes O P; AppSig noGraph O P D s := by
+  let := oracleTyping O P
   letI := extCodes O P
   have htyped : ∀ {f : Value}, HasV D f (.FunctionType As B) →
       ptypes O f = some As ∧ BaseFun O P As f := fun hf =>

@@ -75,12 +75,14 @@ theorem erase_subst_resolveT : ∀ t : Ty,
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
     simp only [subst_type]; unfold resolveT; simp
+omit hO in
 theorem erase_subst_resolveA : ∀ ts : List Ty,
     erase_all (subst_types (env_subst O tys) ts) = erase_all (resolveA tys ts)
   | [] => by rw [resolveA]; rfl
   | t :: ts => by
     rw [resolveA]
     simp only [subst_types, erase_all, erase_subst_resolveT t, erase_subst_resolveA ts]
+omit hO in
 theorem erase_subst_resolveP : ∀ ps : List Param,
     erase_all (subst_params (env_subst O tys) ps) = erase_params (resolveP tys ps)
   | [] => by rw [resolveP]; rfl
@@ -612,7 +614,7 @@ theorem resolveP_nil : ∀ ps : List Param, resolveP [] ps = ps
 end
 
 /-- Without type environments, matching types erase alike, and so do their substitutions. -/
-theorem subPair_nil (hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub sub := by
+theorem subPair_nil (_hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub sub := by
   intro rho t u ps h
   have e := (Intended.pair_resolve_k _ [] [] (Nat.lt_succ_self _) _).1 t u rho ps
     (Nat.lt_succ_self _) h
@@ -1024,6 +1026,7 @@ include hO
 
 /-- The variables that a closure's lambda reads have values that check alike, by those of
 smaller values. -/
+omit hO in
 theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w)
     {pairs : List IdPair} {vars1 vars2 : List Binding} (hs : sizeOf vars1 < n)
     (hc : equiv_captures pairs vars1 vars2 = true) : LkRel O P gt pairs vars1 vars2 := by
@@ -1057,7 +1060,7 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       have hm : pair_expr ta tb [] (.Lambda ps b) (.Lambda qs c) = some pairs := by
         unfold pair_expr; exact hj
       obtain ⟨xs, ys, hp, hb, rfl⟩ := join_some hj
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel hO P gt IH (by omega) hcap)
+      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
       have HS := subPair_env hO ta tb
       have hts := HS.params ps qs [] xs hp
       have hvt : value_type O P gt (.ClosureV ps b (.Env ta vars)) =
@@ -1112,7 +1115,7 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       case RefinementType => exact absurd rfl (hnr _ _ _)
     · intro t ta vars u tb vars2 pairs hm hcap hs
       simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel hO P gt IH (by omega) hcap)
+      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
       refine ⟨rfl, vc_lift fun t' hnr => ?_⟩
       cases t' <;> (try simp only [value_checks]) <;> (try simp [base_value])
       case RefinementType => exact absurd rfl (hnr _ _ _)

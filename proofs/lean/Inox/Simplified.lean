@@ -1389,7 +1389,7 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 1, .GreaterEquals a b => (rewriteAt r qr Fs p a).map (.GreaterEquals · b)
     | 2, .GreaterEquals a b => (rewriteAt r qr Fs p b).map (.GreaterEquals a ·)
     | 1, .Equals (.Lambda ps b) c =>
-      match hp : p with
+      match _hp : p with
       | 2 :: p' =>
         (rewriteAt (fun Fs t => (r Fs t).filter (qr Fs t)) qr (paramFacts ps) p' b).map fun b' =>
           .Equals (.Lambda ps b') c

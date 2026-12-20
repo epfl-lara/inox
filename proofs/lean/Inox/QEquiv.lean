@@ -1703,6 +1703,7 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
   · simp [hb1, hb2]
 
 omit hR in
+omit hqa in
 theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
     O.rhsWith qa (.assumption_holds P e1 p) = O.rhsWith qa (.assumption_holds P e2 q) := by
@@ -1717,6 +1718,7 @@ theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     exact ⟨ws, e', q', n, v, hw, rest⟩
 
 omit hR in
+omit hqa in
 theorem rhs_assumption_fails {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
     O.rhsWith qa (.assumption_fails P e1 p) = O.rhsWith qa (.assumption_fails P e2 q) := by
@@ -1827,8 +1829,8 @@ theorem rhs_qe (hO : O.SoundRest) (hR : O.Respects) {q q' : Question} {qa : Ques
   | all_have_shape hv he => exact rhs_all_have_shape hqa hv he
   | bag_has_shape hv he => exact rhs_bag_has_shape hqa hv he
   | map_has_shape hv he => exact rhs_map_has_shape hqa hv he
-  | assumption_holds h => exact rhs_assumption_holds hqa h
-  | assumption_fails h => exact rhs_assumption_fails hqa h
+  | assumption_holds h => exact rhs_assumption_holds h
+  | assumption_fails h => exact rhs_assumption_fails h
   | prop_holds h => exact rhs_prop_holds hR hqa h
   | prop_fails h => exact rhs_prop_fails hR hqa h
   | ext_equal ha hb => exact rhs_ext_equal hR hqa hO ha hb

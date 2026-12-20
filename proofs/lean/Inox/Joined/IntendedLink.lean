@@ -4399,7 +4399,7 @@ private theorem intendedPlain_domHyps {O : Inox.Semantics.Oracle} (hO : O.Sound)
   intro g ks k hg vs hvs
   obtain ⟨As, U, hT, hktas⟩ :=
     Inox.Lowered.appsPlainCheck_sound (fun _ _ _ => sig_apps_mem) h.2 g ks k hg
-  exact ⟨As, U, hT, hO.det (Inox.Lowered.have_typed hO
+  exact ⟨As, U, hT, hO.det (Inox.Lowered.have_typed
     (Inox.Lowered.dataArgsCheck_sound (fun _ _ _ _ => sig_kinds_mem) h.1.2) hktas hvs)⟩
 
 private theorem lm_nil_of_fnT_empty {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
@@ -4484,7 +4484,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       Inox.Bridge.EqBody (linkIntendedGraph O R L) (linkProgram R r L0)
         (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) e)
     (hLp0 : linkProgram R r L0 = linkProgram R r L)
-    (hRefEq : L0.refinements R = L.refinements R)
+    (_hRefEq : L0.refinements R = L.refinements R)
     (_hFreeEq : freeBodies R r L0 = freeBodies R r L)
     (hInvEq : invLowFn R r L0 = invLowFn R r L) :
     Inox.Joined.InvLow Inox.Classes.classCodeT O R.program (linkProgram R r L0)
@@ -4581,8 +4581,8 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
     {g : Inox.Semantics.Id → Inox.Semantics.Value}
     (hlink : linkCheckWith qOk R r L = true)
     (hfn : L.fnT.isEmpty = true)
-    (hLp0 : linkProgram R r L0 = linkProgram R r L)
-    (hFb0 : freeBodies R r L0 = freeBodies R r L)
+    (_hLp0 : linkProgram R r L0 = linkProgram R r L)
+    (_hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hbs : Inox.Semantics.bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hff : List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd))
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
@@ -5509,7 +5509,7 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
 
 private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {qOk : Inox.Semantics.Expr → Bool} {r : Inox.TermSteps}
-    (hty : Inox.Extend.LogosTyping) (hsrc : Inox.Bridge.sourceCheck r = true)
+    (_hty : Inox.Extend.LogosTyping) (hsrc : Inox.Bridge.sourceCheck r = true)
     {R : InputRead} {L0 L : Link}
     (_hplain : Inox.Bridge.plainCheck r = true)
     (hlink : linkCheckWith qOk R r L = true)

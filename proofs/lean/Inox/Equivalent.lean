@@ -1017,7 +1017,7 @@ theorem lookup_not_oof (vars : List Binding) (x : Id) : lookup_var vars x ≠ .O
   | cons b vars ih => cases b; simp only [lookup_var]; split <;> simp [ih]
 
 /-- What `equiv_lookup` says of the values of two variables. -/
-noncomputable def lk (x y : Id) (r s : Result Value) : Bool :=
+noncomputable def lk (_x _y : Id) (r s : Result Value) : Bool :=
   match r, s with
   | .Ok v, .Ok w => equiv_value v w
   | .Stuck, .Stuck => true

@@ -1759,7 +1759,7 @@ private theorem pairEntriesWith_eq {exP : List IdPair → Expr → Expr → Opti
       (fun r hr => pairEntriesWith_eq hex rho es2 fs2 r hr) h
 
 /-- One step of computable `pair_shape`. -/
-def pairShapeStep (tyEq : Ty → Ty → Option Bool)
+def pairShapeStep (_tyEq : Ty → Ty → Option Bool)
     (tyP : List IdPair → Ty → Ty → Option (Option (List IdPair)))
     (exP : List IdPair → Expr → Expr → Option (Option (List IdPair)))
     (rho : List IdPair) (t u : Ty) : Option (Option (List IdPair)) :=
@@ -1786,7 +1786,7 @@ def pairShapeStep (tyEq : Ty → Ty → Option Bool)
   | .SigmaType ps1 t1 => match u with | .SigmaType ps2 t2 => joinPairsM (pairParamsWith tyP rho ps1 ps2) (tyP (bindPairsSeq ps1 ps2 rho) t1 t2) | _ => some none
 
 private theorem pairShapeStep_eq {tyEq : Ty → Ty → Option Bool}
-    (htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
+    (_htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
     {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
     (hty : ∀ rho a b res, tyP rho a b = some res → pair_type T T rho a b = res)
     {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}
@@ -1931,7 +1931,7 @@ private theorem pairTypeStep_eq {tyEq : Ty → Ty → Option Bool}
     exact pairShapeStep_eq htEq hty hex rho t u h
 
 /-- One step of computable `pair_expr`. -/
-def pairExprStep (tyEq : Ty → Ty → Option Bool)
+def pairExprStep (_tyEq : Ty → Ty → Option Bool)
     (tyP : List IdPair → Ty → Ty → Option (Option (List IdPair)))
     (exP : List IdPair → Expr → Expr → Option (Option (List IdPair)))
     (rho : List IdPair) (e f : Expr) : Option (Option (List IdPair)) :=
@@ -2052,7 +2052,7 @@ def pairExprStep (tyEq : Ty → Ty → Option Bool)
   | .ExtSubsetOf l1 r1 => match f with | .ExtSubsetOf l2 r2 => joinPairsM (exP rho l1 l2) (exP rho r1 r2) | _ => some none
 
 private theorem pairExprStep_eq {tyEq : Ty → Ty → Option Bool}
-    (htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
+    (_htEq : ∀ a b r, tyEq a b = some r → (r = true ↔ a = b))
     {tyP : List IdPair → Ty → Ty → Option (Option (List IdPair))}
     (hty : ∀ rho a b res, tyP rho a b = some res → pair_type T T rho a b = res)
     {exP : List IdPair → Expr → Expr → Option (Option (List IdPair))}

@@ -455,6 +455,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
     hfnT hinst hit hTW hTQ vs' hs'
 
+omit [FunTyping] in
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
   unfold check at h

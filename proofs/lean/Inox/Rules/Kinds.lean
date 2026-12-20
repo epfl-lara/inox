@@ -102,7 +102,7 @@ theorem ctx_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
     Ctx G O P D S Γ env (pathsI r) M :=
   ctx_sem (all := r.fresh) (cands := startCands r) hM.1
-    (fun st hst t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
+    (fun _st hst _t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
     (fun st hst => (semOnly_mix_all hst).mpr (hM.2 st hst)) hbase hE halls
 
 /-- The calls of the starts give values where their targets hold, in the intended models. -/

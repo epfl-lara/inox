@@ -3003,7 +3003,7 @@ theorem det_have_types_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars 
       (∀ T ∈ Ts, argTyOk cs ss T = true) →
       O.Det (.have_types (.Program fns cs ss is eqs ft) (.Env [] vars) xs Ts) true
   | [], [], .nil, _ => Oracle.Det.have_types_nil
-  | _ :: _, T :: Ts, .cons h hs, hT =>
+  | _ :: _, T :: _Ts, .cons h hs, hT =>
     Oracle.Det.have_types_cons (det_has_type_arg hO h (hT T List.mem_cons_self))
       (det_have_types_arg hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
 
@@ -3653,7 +3653,7 @@ theorem have_shapes_ofTy {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
       (∀ T ∈ Ts, fieldShape ss T = true) →
       O.Det (.have_shapes (.Program fns cs ss is eqs ft) (.Env [] vars) xs (erase_all Ts)) true
   | [], [], .nil, _ => Oracle.Det.shapes_nil
-  | _ :: _, T :: Ts, .cons h hs, hT =>
+  | _ :: _, T :: _Ts, .cons h hs, hT =>
     Oracle.Det.shapes_cons
       (has_shape_ofTy_erase hO hC _ T vars (hT T List.mem_cons_self) h)
       (have_shapes_ofTy hO hC hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
@@ -3917,7 +3917,7 @@ theorem bind_all_mem : ∀ {xs : List Id} {as : List Value} {bs : List Binding} 
 
 /-- A value of a type whose refinements mention no variable of the input in the environment
 of the variables is of it in the one without variables. -/
-theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : List Binding} {v : Value}
+theorem has_type_closed {O : Oracle} (_hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : List Binding} {v : Value}
     {T : Ty} (h : closedIn 100 [] T = true) (ht : O.has_type P (.Env [] E) v T = true) :
     O.has_type P (.Env [] []) v T = true :=
   has_type_closedC hTW h ht

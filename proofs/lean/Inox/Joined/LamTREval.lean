@@ -470,7 +470,7 @@ theorem er_tbag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
           refine absorbV (er_int (er_eq_of_tr (by simp)
             (h k c (.head _) c (.tail _ (.head _)) _ hc)) i hi) ?_
           intro i' hii; subst hii
-          refine absorbV (rr_bag_set hO (tr_hv hO (erase T)) (tr_hc hO (erase T)) i ha hww acc2 hacc) ?_
+          refine absorbV (rr_bag_set hO (tr_hv hO (erase T)) (tr_hc (erase T)) i ha hww acc2 hacc) ?_
           intro acc2' ha2
           refine absorbV (er_tbag_entries ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
           intro w2 hw2
@@ -506,7 +506,7 @@ theorem er_tmap_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
           intro w' hww
           refine absorbV (h k c (.head _) c (.tail _ (.head _)) _ hc x hx) ?_
           intro x' hxx
-          refine absorbV (rr_map_put hO (tr_hv hO (erase K)) (tr_hc hO (erase K)) ha hww hxx acc2 hacc) ?_
+          refine absorbV (rr_map_put hO (tr_hv hO (erase K)) (tr_hc (erase K)) ha hww hxx acc2 hacc) ?_
           intro acc2' ha2
           refine absorbV (er_tmap_entries ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
           intro w2 hw2
@@ -1876,7 +1876,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i same heq
                 cases hv
-                refine absorbV (rr_value_eq' hO (tr_hv hO _) (tr_hc hO _) hxx hyy same heq) ?_
+                refine absorbV (rr_value_eq' (tr_hv hO _) hxx hyy same heq) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -1900,7 +1900,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             split at hv
             · rename_i zs hzs
               cases hv
-              refine absorbV (rr_set_insert_all hO (tr_hv hO _) (tr_hc hO _) .nil
+              refine absorbV (rr_set_insert_all hO (tr_hv hO _) (tr_hc _) .nil
                 (trl_all hys hall) zs hzs) ?_
               intro zs' hzz
               exact closeV 0 _ (fun m _ h2 h1 => by
@@ -2104,7 +2104,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_merge hO (tr_hv hO _) (tr_hc hO _) _ (tr_bag_entries hww) .nil (tr_bag_entries huu) zs hzs) ?_
+                refine absorbV (rr_bag_merge hO (tr_hv hO _) (tr_hc _) _ (tr_bag_entries hww) .nil (tr_bag_entries huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2133,7 +2133,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_merge hO (tr_hv hO _) (tr_hc hO _) _ (tr_bag_entries hww) .nil (tr_bag_entries huu) zs hzs) ?_
+                refine absorbV (rr_bag_merge hO (tr_hv hO _) (tr_hc _) _ (tr_bag_entries hww) .nil (tr_bag_entries huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2162,7 +2162,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_add_all hO (tr_hv hO _) (tr_hc hO _) (tr_bag_entries huu) (tr_bag_entries hww) zs hzs) ?_
+                refine absorbV (rr_bag_add_all hO (tr_hv hO _) (tr_hc _) (tr_bag_entries huu) (tr_bag_entries hww) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2213,12 +2213,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro w' hww
               split at hv
               · rename_i k hk
-                refine absorbV (rr_bag_get' hO (tr_hv hO _) (tr_hc hO _) (tr_bag_entries huu) hww k hk) ?_
+                refine absorbV (rr_bag_get' hO (tr_hv hO _) (tr_bag_entries huu) hww k hk) ?_
                 intro c hc; subst hc
                 split at hv
                 · rename_i zs hzs
                   cases hv
-                  refine absorbV (rr_bag_set hO (tr_hv hO _) (tr_hc hO _) _ (tr_bag_entries huu) hww zs hzs) ?_
+                  refine absorbV (rr_bag_set hO (tr_hv hO _) (tr_hc _) _ (tr_bag_entries huu) hww zs hzs) ?_
                   intro zs' hzz
                   exact closeV 0 _ (fun m _ h4 h3 h2 h1 => by
                     dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
@@ -2248,7 +2248,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               split at hv
               · rename_i k hk
                 cases hv
-                refine absorbV (rr_bag_get' hO (tr_hv hO _) (tr_hc hO _)
+                refine absorbV (rr_bag_get' hO (tr_hv hO _)
                   (tr_bag_entries huu) hww k hk) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2420,12 +2420,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                     cases h0
                     split at hv
                     · rename_i rest hrest
-                      refine absorbV (rr_map_without hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfs huu) hys rest hrest) ?_
+                      refine absorbV (rr_map_without hO (tr_hv hO _) (tr_hc _) (tr_set_elems hfs huu) hys rest hrest) ?_
                       intro rest' hrr
                       split at hv
                       · rename_i zs hzs
                         cases hv
-                        refine absorbV (rr_map_take hO (tr_hv hO _) (tr_hc hO _) hxs hd1 hrr (tr_set_elems hfs huu)
+                        refine absorbV (rr_map_take hO (tr_hv hO _) (tr_hc _) hxs hd1 hrr (tr_set_elems hfs huu)
                           zs hzs) ?_
                         intro zs' hzz
                         exact closeV 0 _ (fun m _ h5 h4 h3 h2 h1 => by
@@ -2520,7 +2520,7 @@ end
 
 theorem tr_step {O : Oracle} {P : Program} (hO : O.Sound) {n : Int}
     (hpred : 0 < n → TvH O P (n - 1)) : TvH O P n :=
-  fun GT hGT σ Γ e T tys vs1 vs2 hok hE =>
+  fun _GT hGT σ Γ e T tys vs1 vs2 hok hE =>
     tr_step_s hO hpred hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs1 vs2 hok hE
 
 theorem tr_congr_k {O : Oracle} {P : Program} (hO : O.Sound) :

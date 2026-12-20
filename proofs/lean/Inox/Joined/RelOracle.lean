@@ -306,23 +306,27 @@ variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.Sou
   (HV : ∀ s, HVr O P R n s) (hRc : ∀ a b, R a b → has_closure a = has_closure b)
 include hO HV hRc
 
+omit hRc in
 theorem rr_set_contains' {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     (hv : R v v') : ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v') :=
   rr_set_contains hO (HV (sizeOf xs + sizeOf v + 1)) (by omega) hv
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hx
 
+omit hRc in
 theorem rr_subset' {xs xs' ys ys' : List Value} (hx : RL R xs xs') (hy : RL R ys ys') :
     ER Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys') :=
   rr_subset hO (HV (sizeOf xs + sizeOf ys + 1))
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hy
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hx
 
+omit hRc in
 theorem rr_bag_get' {xs xs' : List BagEntry} {v v' : Value} (hx : RB R xs xs')
     (hv : R v v') : ER Eq (O.bag_get P n xs v) (fun m => O.bag_get P m xs' v') :=
   rr_bag_get hO (HV (sizeOf xs + sizeOf v + 1)) (by omega) hv
     (fun x k hm => by
       have := List.sizeOf_lt_of_mem hm; simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega) hx
 
+omit hRc in
 theorem rr_map_get' {xs xs' : List MapEntry} {k k' d d' : Value} (hx : RM R S xs xs')
     (hk : R k k') (hd : S d d') :
     ER S (O.map_get P n xs k d) (fun m => O.map_get P m xs' k' d') :=
@@ -330,6 +334,7 @@ theorem rr_map_get' {xs xs' : List MapEntry} {k k' d d' : Value} (hx : RM R S xs
     (fun x w hm => by
       have := List.sizeOf_lt_of_mem hm; simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega) hx
 
+omit hO hRc in
 theorem rr_value_eq' {a b a' b' : Value} (ha : R a a') (hb : R b b') :
     ER Eq (O.value_eq P n a b) (fun m => O.value_eq P m a' b') :=
   HV (max (sizeOf a) (sizeOf b) + 1) a b a' b' (by omega) (by omega) ha hb
@@ -347,7 +352,7 @@ theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     have hcl' : ¬ has_closure v' = true := hc ▸ hcl
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV hRc hx hv inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV hx hv inn heq) ?_
       intro b hb; subst hb
       by_cases hi : inn = true
       · rw [dite_eq_left hi] at hr; cases hr
@@ -392,7 +397,7 @@ theorem rr_set_filter (keep : Bool) {ys ys' : List Value} (hy : RL R ys ys') :
     try dsimp only at hr
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV hRc hy hx inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV hy hx inn heq) ?_
       intro b hb; subst hb
       split at hr
       · rename_i zs hz
@@ -421,7 +426,7 @@ theorem rr_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs ys : List BagEntry}
     try dsimp only at hr
     split at hr
     · rename_i same heq
-      refine absorbV (rr_value_eq' hO HV hRc hx hv same heq) ?_
+      refine absorbV (rr_value_eq' HV hx hv same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
       · rw [dite_eq_left hs] at hr; cases hr
@@ -470,7 +475,7 @@ theorem rr_bag_merge (op : BagOp) {ys ys' : List BagEntry} (hy : RB R ys ys') :
     try dsimp only at hr
     split at hr
     · rename_i j hj
-      refine absorbV (rr_bag_get' hO HV hRc hy hx j hj) ?_
+      refine absorbV (rr_bag_get' hO HV hy hx j hj) ?_
       intro b hb; subst hb
       split at hr
       · rename_i acc2 h2
@@ -496,7 +501,7 @@ theorem rr_bag_add_all : ∀ {xs xs' acc acc' : List BagEntry}, RB R acc acc' �
     try dsimp only at hr
     split at hr
     · rename_i j hj
-      refine absorbV (rr_bag_get' hO HV hRc ha hx j hj) ?_
+      refine absorbV (rr_bag_get' hO HV ha hx j hj) ?_
       intro b hb; subst hb
       split at hr
       · rename_i acc2 h2
@@ -522,7 +527,7 @@ theorem rr_map_remove {k k' : Value} (hk : R k k') : ∀ {xs ys : List MapEntry}
     try dsimp only at hr
     split at hr
     · rename_i same heq
-      refine absorbV (rr_value_eq' hO HV hRc hx hk same heq) ?_
+      refine absorbV (rr_value_eq' HV hx hk same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
       · rw [dite_eq_left hs] at hr; cases hr
@@ -566,7 +571,7 @@ theorem rr_map_without {ks ks' : List Value} (hks : RL R ks ks') : ∀ {xs ys : 
     try dsimp only at hr
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV hRc hks hx inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV hks hx inn heq) ?_
       intro b hb; subst hb
       split at hr
       · rename_i zs hz
@@ -597,7 +602,7 @@ theorem rr_map_take {xs xs' : List MapEntry} {d d' : Value} (hx : RM R S xs xs')
     try dsimp only at hr
     split at hr
     · rename_i v hv
-      refine absorbV (rr_map_get' hO HV hRc hx hk hd v hv) ?_
+      refine absorbV (rr_map_get' hO HV hx hk hd v hv) ?_
       intro v' hvv
       split at hr
       · rename_i acc2 h2

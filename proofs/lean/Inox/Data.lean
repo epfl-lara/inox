@@ -698,6 +698,7 @@ theorem trEs_eq (D : List Data) : ∀ es : List MapEntry,
   | [] => rfl
   | .MapEntry k v :: es => by rw [trEs, trEs_eq D es]; rfl
 
+omit [FunCodes] in
 theorem sizeOf_entries {es : List MapEntry} {e : MapEntry} (he : e ∈ es) :
     sizeOf (entKey e) < sizeOf es ∧ sizeOf (entVal e) < sizeOf es := by
   have := List.sizeOf_lt_of_mem he
@@ -2174,7 +2175,7 @@ def ProgPlain (D : List Data) : Program → Prop
 theorem fieldParams_map : ∀ fs : List (Id × Ty),
     List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
   | [] => .nil
-  | f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
+  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
 
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},

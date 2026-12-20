@@ -1651,7 +1651,7 @@ theorem LamIn.tyQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {en
 /-- A lambda of `lamEnvs` is that of `LamClos` in a model where the variables of the query agree
 and the codes of the lambdas that are not variables are their closures. -/
 theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
-    {q : Equation × List (Id × Ty) × Env} (hq : q ∈ lamEnvs Γ env Lc)
+    {q : Equation × List (Id × Ty) × Env} (_hq : q ∈ lamEnvs Γ env Lc)
     (hc : LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) (hV : VarsOk D Γ env M)
     (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M q.2.1 q.2.2 q.1 := by
   have hVe := varsOk_lamEnv hc hV hk

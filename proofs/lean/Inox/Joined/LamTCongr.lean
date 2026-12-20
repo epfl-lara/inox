@@ -199,7 +199,7 @@ theorem clo_of_ptypes {v : Value} {As : List Ty} (h : ptypes O v = some As) :
   cases v <;> simp [ptypes] at h
   exact ⟨_, _, _, rfl⟩
 
-theorem ext_env_tr (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_tr (_hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)

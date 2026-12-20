@@ -552,7 +552,7 @@ theorem mult_set (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) 
 theorem canon_addAll (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry}, Canon E K acc →
     Canon E K xs → Canon E K (addAll E acc xs)
   | [], _, hacc, _ => hacc
-  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
+  | .BagEntry x n :: _rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
     canon_addAll hE (acc := set E acc x (mult E acc x + n)) (canon_set hE hacc hx _) hrest
 
 theorem mult_addAll (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry}, Canon E K acc →
@@ -574,7 +574,7 @@ theorem canon_merge (hE : KeyEq O P K E) (op : BagOp) (ys : List BagEntry) :
     ∀ {xs acc : List BagEntry}, Canon E K acc → Canon E K xs →
       Canon E K (merge E op acc xs ys)
   | [], _, hacc, _ => hacc
-  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
+  | .BagEntry x n :: _rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
     canon_merge hE op ys (acc := set E acc x (bag_combine op n (mult E ys x)))
       (canon_set hE hacc hx _) hrest
 

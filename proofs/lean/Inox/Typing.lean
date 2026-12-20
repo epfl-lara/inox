@@ -552,7 +552,7 @@ theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program
 open Classical in
 /-- The truth of a predicate on `x`, of a value that is not a suspended proposition, is
 well-founded: its evaluation gives no proposition. -/
-theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Expr}
+theorem holds_pure_wf (_hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Expr}
     (hp : PureExpr x p) (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
     (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
   Oracle.WF.intro fun qa _ => by

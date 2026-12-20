@@ -27,7 +27,7 @@ def EqKs (O : Oracle) (Ps P : Program) (T : Id → Option (Id × List Ty × List
 
 /-- Primitive values compare alike in every program. -/
 theorem value_eq_prims (hO : O.Sound) {Ps P : Program} {fuel : Int} {a b : Value}
-    (ha : IsPrim a = true) (hb : IsPrim b = true) :
+    (ha : IsPrim a = true) (_hb : IsPrim b = true) :
     O.value_eq Ps fuel a b = O.value_eq P fuel a b := by
   rw [hO.value_eq, hO.value_eq (P := P)]
   cases a <;> simp_all [IsPrim]
@@ -128,6 +128,7 @@ theorem eqK_of : ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
     exact eqKs_of ks (by simpa [eqLK] using h) ha hb ra rb hr
   | .any, h | .code _, h | .fn _ _, h | .sbv _, h | .fp _ _, h | .rm, h => by simp [eqLK] at h
 
+omit hE hs hQ in
 theorem eqKs_of : ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C CT ks
   | [], h0 => by
     rename_i fuel vs vs' ws ws' r

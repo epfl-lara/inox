@@ -763,7 +763,7 @@ theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. -/
 def WitL (K : Id → Option Id) (C : Codes) (env' : Env) (p : Id × Value)
-    (cg : List (Ty × Id) := []) (ω : List (Id × Id) := []) (CT : DCodes := DCodes.all) : Prop :=
+    (cg : List (Ty × Id) := []) (_ω : List (Id × Id) := []) (CT : DCodes := DCodes.all) : Prop :=
   ∃ v', lookup_var (env_vars env') p.1 = .Ok v' ∧ VR K C p.2 v' ∧
     (CT.plain = true ∨
       ∀ T g, CT.wk.lookup p.1 = some T → witFnKind cg T = some (.code g) → DF CT (.code g) p.2 v')

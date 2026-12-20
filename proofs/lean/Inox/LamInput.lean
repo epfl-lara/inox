@@ -695,8 +695,8 @@ values. -/
 theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
     (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
-    (h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
-    (h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
+    (_h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
+    (_h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
     (hsol : InputSolution O R vs) :
     ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by

@@ -618,7 +618,7 @@ theorem lookup_filter_key {P : Id → Bool} {x : Id} (hx : P x = true) :
 /-- The variables kept from those of a context that satisfy `P` satisfy it. -/
 theorem keep_free {P : Id → Bool} {Γ : List (Id × Kind)} :
     ∀ p ∈ keep (Γ.filter fun q => P q.1), P p.1 = true :=
-  fun p hp => (List.mem_filter.1 (List.mem_filter.1 hp).1).2
+  fun _p hp => (List.mem_filter.1 (List.mem_filter.1 hp).1).2
 
 /-- The variables that a lambda keeps: those that it and its encoding have free. -/
 def lamKeep (Γ : List (Id × Kind)) (l l' : Expr) : List (Id × Kind) :=
@@ -748,7 +748,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some (_, ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
-  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, u =>
+  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
     decide (param_ids ps = param_ids ps') &&
       encodesCheck N S Te g
         ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k

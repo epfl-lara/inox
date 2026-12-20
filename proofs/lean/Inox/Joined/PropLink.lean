@@ -134,7 +134,7 @@ mutual
 def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
-  | n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
+  | _n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
   -- a negation, or what `H` says of it where it isn't lowered as a proposition (the negation of a
   -- quantifier that a variable of the query witnesses)
   | n + 1, .PropNot p, .Not p' => plowN S Γ H HF Bl FkP FkN n p p' || H (.PropNot p) (.Not p') ||
@@ -168,7 +168,7 @@ def plowPs (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr �
 def plowN (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
-  | n + 1, .ExtEquals a b, .Equals a' b' => extLowN S Γ FkN a b a' b'
+  | _n + 1, .ExtEquals a b, .Equals a' b' => extLowN S Γ FkN a b a' b'
   | n + 1, .PropNot p, .Not p' => plowP S Γ H HF Bl FkP FkN n p p'
   -- a conjunction that doesn't hold: an operand doesn't, after operands that do, where its value
   -- is read

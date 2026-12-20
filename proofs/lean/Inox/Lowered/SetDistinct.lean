@@ -257,7 +257,7 @@ theorem has_map_inv {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
 
 theorem keys_has {k : EK} {xs : List MapEntry}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a) :
-    ∀ a ∈ entryKeys xs, Has T Cd k.lk a := fun a ha =>
+    ∀ a ∈ entryKeys xs, Has T Cd k.lk a := fun _a ha =>
   let ⟨_, hm⟩ := entryKeys_mem ha; hx _ _ hm
 
 theorem distinct_set_insert (hO : O.Sound) {e : EK} {xs ys : List Value} {v : Value}

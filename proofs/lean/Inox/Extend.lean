@@ -414,7 +414,7 @@ theorem enables_extends {bs : List Term}
 `c` of an `OutsideSort` that `g` and the sets do not mention. The sets of Logos are finite (their default is
 `false`), so the model makes `c` a value that none of them contains. -/
 theorem outside_extends {g : Term} {sets : List Term} (hT : OutsideSort T)
-    (hg : mentions s T (__eo_to_smt g) = false)
+    (_hg : mentions s T (__eo_to_smt g) = false)
     (hsets : ∀ S ∈ sets, mentions s T (__eo_to_smt S) = false)
     (hbool : ∀ S ∈ sets, __smtx_typeof (__eo_to_smt (mkImp g (mkNotMember c S))) = SmtType.Bool) :
     ∃ M', Satisfies M' (assums ++ sets.map fun S => mkImp g (mkNotMember c S)) ∧

@@ -43,6 +43,7 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
 
 /-- The solutions of the input are the solutions of the semantics whose constraints the
 evaluator of the proofs decides. -/
+omit [FunTyping] in
 theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {vs : List Value} :
     InputSolution O R vs ↔ DecidedSolution O R vs := by
   constructor

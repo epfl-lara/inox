@@ -1870,7 +1870,7 @@ private theorem infer_sound_application (S : List Sig) (Γ : List (Id × Ty)) (k
   · cases h
 
 /-- `infer_sound` for `Expr.Assume`. -/
-private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+private theorem infer_sound_assume (_hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
     (ih : SoundBelow D S (sizeOf (Expr.Assume p b)))
     (h : infer D S Γ (Expr.Assume p b) = some k) : HasTy D S Γ (Expr.Assume p b) k.ty := by
   simp only [infer] at h

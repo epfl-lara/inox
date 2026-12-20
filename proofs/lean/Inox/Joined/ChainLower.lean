@@ -133,6 +133,7 @@ variable {c : Ty → Value → Int} {K : Id → Option Id}
 include hF hX
 
 /-- Values of a first-order type with the same normal forms up to order are lowered alike. -/
+omit hF in
 theorem lowerT_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → valTy (pCs P) (pSs P) T a = true →
     valTy (pCs P) (pSs P) T b = true → canonP a = canonP b →
@@ -222,8 +223,9 @@ theorem lowerT_cstep : ∀ {T : Ty} {a b : Value}, TR O P T a b → TR O P T b a
   | _, _, _, h1@(.bag _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.map _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.mapS _ _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
-  | _, _, _, .perm hT ha hb hc, _, _, _ => lowerT_fo hF hX _ _ _ _ (Nat.lt_succ_self _) hT ha hb hc
+  | _, _, _, .perm hT ha hb hc, _, _, _ => lowerT_fo hX _ _ _ _ (Nat.lt_succ_self _) hT ha hb hc
 /-- `lowerT_cstep` position by position. -/
+omit hF hX in
 theorem lowerTs_cstep : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs = lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys

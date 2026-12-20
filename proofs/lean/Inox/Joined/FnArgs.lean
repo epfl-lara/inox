@@ -20,6 +20,7 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics
 open Inox.Simplified (OfTy)
 
+omit [Bridge.FunTyping] in
 theorem erase_of_intOrBool : ∀ (T : Ty), intOrBool (baseTy T) = true → erase T = baseTy T
   | .RefinementType _ B _, h => by
     simp only [baseTy] at h ⊢; simp only [erase]; exact erase_of_intOrBool B h
@@ -63,6 +64,7 @@ theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
   · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
 
+omit [Bridge.FunTyping] in
 theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → ∃ T ∈ Ts, erase T = E
   | [], _, h => by simp [erase_all] at h
   | T :: Ts, E, h => by
@@ -149,6 +151,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         (by simp [InputRead.program, Inox.Typing.PartialFns])), by
       rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
 
+omit [Bridge.FunTyping] in
 theorem intOrBool_baseTy_of_erase :
     ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true
   | .RefinementType _ B _, h => by
@@ -160,6 +163,7 @@ theorem intOrBool_baseTy_of_erase :
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, intOrBool] at h
 
+omit [Bridge.FunTyping] in
 theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
   | _ :: _, _, .head _ => by simp only [erase_all]; exact List.mem_cons_self
   | _ :: _, _, .tail _ h => by simp only [erase_all]; exact List.mem_cons_of_mem _ (mem_erase_all h)

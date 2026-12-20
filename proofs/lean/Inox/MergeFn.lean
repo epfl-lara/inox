@@ -844,6 +844,7 @@ theorem getE_lookK (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {w d : Value}
     · have hn : ¬ trV D a = trV D w := fun h => hab (this.mp h)
       simp [hab, hn]
 
+omit [FunTyping] in
 theorem mem_removeK {w : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈ removeK w es → e ∈ es
   | [], h => h
   | .MapEntry a b :: es, h => by
@@ -854,6 +855,7 @@ theorem mem_removeK {w : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈
       · exact .head _
       · exact .tail _ (mem_removeK h)
 
+omit [FunTyping] in
 theorem mem_withoutK {ks : List Value} {e : MapEntry} :
     ∀ {es : List MapEntry}, e ∈ withoutK ks es → e ∈ es
   | [], h => h
@@ -876,6 +878,7 @@ theorem mem_takeK {xs : List MapEntry} {d : Value} {e : MapEntry} :
       · exact .inl (mem_removeK h)
     · exact .inr ⟨y, .tail _ hy, rfl⟩
 
+omit [FunTyping] in
 theorem lookK_cases (w d : Value) : ∀ es : List MapEntry,
     lookK w d es = d ∨ ∃ e ∈ es, lookK w d es = entVal e
   | [] => .inl rfl

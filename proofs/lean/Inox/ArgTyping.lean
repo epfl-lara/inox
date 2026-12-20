@@ -391,8 +391,8 @@ theorem has_type_comm {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
       | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith, hc]⟩
     | _ => exact ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
 /-- The companion of `has_type_comm` over lists of related types, for the recursion. -/
-theorem has_types_comm {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
-    (hP : PlainSorts P ok) : ∀ {e1 e2 : List TypeBinding} {w1 w2 : List Binding}
+theorem has_types_comm {O : Oracle} (_hO : O.Sound) {ok : Id → Bool} {P : Program}
+    (_hP : PlainSorts P ok) : ∀ {e1 e2 : List TypeBinding} {w1 w2 : List Binding}
     {ts1 ts2 : List Ty}, TSs ok e1 w1 ts1 e2 w2 ts2 → True
   | _, _, _, _, _, _, _ => trivial
 end

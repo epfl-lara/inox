@@ -22,6 +22,7 @@ open Inox.Semantics
 open Inox.Simplified (OfTy)
 
 /-- Typings at an erased type are equivalent questions in all environments of the same types. -/
+omit [Bridge.FunTyping] in
 theorem sq_has_type_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Value} :
     QEquiv.SQ (.has_type P (.Env [] E) v (erase T)) (.has_type P (.Env [] E') v (erase T)) := by
   refine .inr (.step (.has_type (Equivalent.eqv_refl v)
@@ -43,6 +44,7 @@ theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P :
 
 /-- A closure that Inox gives a type of function values, in an environment without types, is of
 its erasure. -/
+omit [Bridge.FunTyping] in
 theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {As : List Ty} {W : Ty} {v : Value}
     (h : O.has_type R.program (.Env [] vars) v (.FunctionType As W) = true) :
@@ -86,6 +88,7 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
   | _ => simp at h
 
+omit [Bridge.FunTyping] in
 theorem resolve_all_length {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
     ∀ Ts : List Ty, (O.resolve_all tys Ts).length = Ts.length
   | [] => by rw [hO.resolve_all]
@@ -93,6 +96,7 @@ theorem resolve_all_length {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) 
     rw [hO.resolve_all]; simp only [List.length_cons, resolve_all_length hO tys Ts]
 
 /-- The arguments of a closure that has a value are as many as its parameters. -/
+omit [Bridge.FunTyping] in
 theorem apply_with_length {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int}
     {ps : List Param} {b : Expr} {e : Env} {vs : List Value} {r : Value}
     (ha : apply_with O qa P true fuel (.ClosureV ps b e) vs = .Ok r) :
@@ -170,6 +174,7 @@ theorem has_type_erase_fn {O : Oracle} (hO : O.Sound) {R : InputRead}
   · exact has_type_erase_env hTW (has_type_erase_fun hO hTW h)
   · exact has_type_erase_env hTW (has_type_erase_pi hO hTW h)
 
+omit [Bridge.FunTyping] in
 theorem fnShape_baseTy : ∀ {T : Ty}, isFnTy T = true →
     (∃ As W, baseTy T = .FunctionType As W) ∨ ∃ qs W, baseTy T = .PiType qs W
   | .FunctionType _ _, _ => .inl ⟨_, _, rfl⟩
@@ -192,6 +197,7 @@ theorem has_type_erase_isFn {O : Oracle} (hO : O.Sound) {R : InputRead}
   rw [erase_baseTy T]
   exact has_type_erase_fn hO hTW (fnShape_baseTy hT) (has_type_base hO hTW T h) E
 
+omit [Bridge.FunTyping] in
 theorem isFnTy_plainTy (T : Ty) : isFnTy (plainTy T) = isFnTy T := by
   cases T <;> rfl
 
@@ -236,6 +242,7 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       · rw [h.2.2] at hfT'; cases hfT'
       · exact has_type_erase_isFn hO hTW hfT' h.1 E
 
+omit [Bridge.FunTyping] in
 theorem isFnTy_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : isFnTy T = true := by
   cases T <;> simp_all [FunPlain, isFnTy]
@@ -256,6 +263,7 @@ theorem typed_vars_erased {O : Oracle} {R : InputRead} :
   | _, _, .cons h hs, .cons e es =>
     .cons (h.imp_right fun hf => ⟨hf, e (isFnTy_of_funPlain hf)⟩) (typed_vars_erased hs es)
 
+omit [Bridge.FunTyping] in
 theorem funTyped_ofE {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨
       (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))

@@ -246,7 +246,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (Inox.Bridge.le_sub_bag' hO hve)
   | le_step (Inox.Bridge.le_map_get' hO hve)
   | le_step (Inox.Bridge.le_map_put hO hve)
-  | le_step (Inox.Bridge.le_map_remove hO hve)
+  | le_step (Inox.Bridge.le_map_remove hve)
   | le_step (Inox.Bridge.le_map_without hO hve)
   | le_step (Inox.Bridge.le_map_take hO hve)
   | le_step (hcall _ _ _ _)

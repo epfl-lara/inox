@@ -176,18 +176,18 @@ theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P
     | _ => rfl
 
 theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
-    (hty : funEq P = true →
+    (_hty : funEq P = true →
       ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
         O.have_types P e' vs (erase_all (param_types ps')))
-    (hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
+    (_hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
       (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
-    (hback : funEq P = true → ∀ fuel vs,
+    (_hback : funEq P = true → ∀ fuel vs,
       (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
         (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a))
-    (hoof : funEq P = true → ∀ vs,
+    (_hoof : funEq P = true → ∀ vs,
       (∀ fuel, fapply noGraph O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
         (∀ fuel, fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
-    (hr : ∀ fuel vs a a', fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a →
+    (_hr : ∀ fuel vs a a', fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a →
       fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
     Same O P (.ClosureV ps b e) (.ClosureV ps' b' e') := by
   intro fuel x
@@ -1183,7 +1183,7 @@ theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructo
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
-theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem construct_noinv' (_hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (fuel : Int) (env : Env) (vs : List Value) :
@@ -3484,7 +3484,7 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
 closures. -/
 theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (_hTW : O.TypingWF PW)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by

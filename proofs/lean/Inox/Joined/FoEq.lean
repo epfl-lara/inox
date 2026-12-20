@@ -33,7 +33,7 @@ theorem sortV_pairwise (xs : List Value) :
 
 /-- Lists with the same elements, as many times each, sort alike. -/
 theorem sortV_eq_of_perm {xs ys : List Value} (h : xs.Perm ys) : sortV xs = sortV ys :=
-  List.Perm.eq_of_pairwise (fun a b _ _ h1 h2 => code_antisymm h1 h2)
+  List.Perm.eq_of_pairwise (fun _a _b _ _ h1 h2 => code_antisymm h1 h2)
     (sortV_pairwise xs) (sortV_pairwise ys) (((sortV_perm xs).trans h).trans (sortV_perm ys).symm)
 
 theorem mem_sortV {xs : List Value} {x : Value} : x ∈ sortV xs ↔ x ∈ xs := (sortV_perm xs).mem_iff
@@ -1025,6 +1025,7 @@ theorem set_insert_all_fuel {m : Int} : ∀ {vs xs : List Value},
       · exact hv0
       · exact hx z hz
 
+omit hO hT in
 theorem classEq_insert_all {xs ys vs ws r r' : List Value} (hxy : ClassEq xs ys) (hvw : ClassEq vs ws)
     (hr : ∀ κ, cls κ r = if cls κ xs = [] then (cls κ vs).take 1 else cls κ xs)
     (hr' : ∀ κ, cls κ r' = if cls κ ys = [] then (cls κ ws).take 1 else cls κ ys) :

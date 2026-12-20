@@ -228,7 +228,7 @@ theorem no_input_solution_rulesI {O : Oracle} (sound : LogosSound) (hO : O.Sound
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
-  letI : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
+  let : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
     simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
@@ -1408,7 +1408,7 @@ theorem holds_lamCapINoUnfold {G : Graph} {O : Oracle} {P : Program}
     (letI := Inox.Bridge.FunCodes.classes;
      Holds (fun M => Inox.Rules.IntendedL G O P D S Γ env r (cs.map (·.site)) M ∧
        Inox.Rules.SiteVarsOk D (cs.map (·.site)) M ∧ Inox.Rules.CapVarsOk D cs M) assums t) := by
-  letI := Inox.Bridge.FunCodes.classes
+  let := Inox.Bridge.FunCodes.classes
   intro M ⟨hI, hSV, hCap⟩ hsat
   simp only [lamCapINoUnfold, Bool.or_eq_true] at h
   rcases h with ((h | h) | h) | h
@@ -1437,7 +1437,7 @@ theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
     (letI := Inox.Bridge.FunCodes.classes;
      Holds (fun M => Inox.Rules.IntendedL G O P D S Γ env r sites M ∧
        Inox.Rules.SiteVarsOk D sites M) assums t) := by
-  letI := Inox.Bridge.FunCodes.classes
+  let := Inox.Bridge.FunCodes.classes
   intro M ⟨hI, hSV⟩ hsat
   have hCap := Inox.Rules.capVarsOk_of_sites hI.2 hSiteEnv hSV
   have hI' : Inox.Rules.IntendedL G O P D S Γ env r
@@ -1480,7 +1480,7 @@ theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P PW : Program}
        Inox.Rules.SiteVarsOk D ((Inox.Rules.bodyCapSitesM hS hEnv hΓVals hI.1 hI specs).map (·.site)) M →
        Satisfies M assums →
        __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true) := by
-  letI := Inox.Bridge.FunCodes.classes
+  let := Inox.Bridge.FunCodes.classes
   cases withUnfold
   · simp only [Bool.false_eq_true, ↓reduceIte] at ht
     intro M hI hLS hSV hsat

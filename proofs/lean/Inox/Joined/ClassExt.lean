@@ -112,7 +112,7 @@ theorem csame_ib_iff {As : List Ty} {U : Ty} (hAs : ∀ T ∈ As, intOrBool T = 
     (hU : intOrBool U = true) {v w : Value} (hv : IbFun O P As U v) (hw : IbFun O P As U w) :
     CSame O P (.FunctionType As U) v w ↔ ∀ xs, List.Forall₂ IBV As xs → ∀ a,
       Inox.Bridge.Has O P v xs a ↔ Inox.Bridge.Has O P w xs a :=
-  ⟨fun h xs hxs a => csame_ib_has hO hU h hxs a, fun h => .step
+  ⟨fun h _xs hxs a => csame_ib_has hO hU h hxs a, fun h => .step
     ⟨tr_ibfun hO hAs hv hw fun xs hxs a => (h xs hxs a).1,
       tr_ibfun hO hAs hw hv fun xs hxs a => (h xs hxs a).2,
       tr_ibfun hO hAs hv hv fun _ _ _ => id, tr_ibfun hO hAs hw hw fun _ _ _ => id⟩⟩

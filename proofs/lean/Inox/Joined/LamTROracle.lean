@@ -573,6 +573,7 @@ theorem tr_hv (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fun s =>
     rw [tr_eq_sortEqU hb hT hs]
     exact ⟨n, fun m hm => (call_mono_all hO hm _ _ _ _).ok hv⟩) s T
 
+omit hO in
 theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=
   fun _ _ h => tr_has_closure h
 
@@ -783,7 +784,7 @@ theorem er_set_contains {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) 
     refine ⟨0, _, rfl, fun m _ => ?_⟩
     rw [set_contains_fo hO hT hy (tr_valTy_r hww)]
     exact congrArg _ (decide_eq_decide.mpr (classEq_exists hc (eqKey_of_canonP (tr_fo hww hT))).symm)
-  · exact rr_set_contains' hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfo huu) hww
+  · exact rr_set_contains' hO (tr_hv hO _) (tr_set_elems hfo huu) hww
 
 theorem er_subset {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u u')
     (hww : TR O P (.SetType T) w w') :
@@ -799,7 +800,7 @@ theorem er_subset {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u u')
     rw [subset_fo hO hT hx' hy']
     exact congrArg _ (decide_eq_decide.mpr ⟨classEq_forall_exists_mp (classEq_symm hcx) (classEq_symm hcy),
       classEq_forall_exists_mp hcx hcy⟩)
-  · exact rr_subset' hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfo huu) (tr_set_elems hfo hww)
+  · exact rr_subset' hO (tr_hv hO _) (tr_set_elems hfo huu) (tr_set_elems hfo hww)
 
 theorem er_set_insert {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u u')
     (hww : TR O P T w w') :
@@ -826,7 +827,7 @@ theorem er_set_insert {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u 
       · intro z hz; rcases List.mem_cons.mp hz with rfl | hz
         · exact hw'
         · exact hy z hz
-  · exact er_mono (rr_set_insert hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfo huu) hww)
+  · exact er_mono (rr_set_insert hO (tr_hv hO _) (tr_hc _) (tr_set_elems hfo huu) hww)
       fun _ _ h => tr_set_with hfo huu h
 
 theorem er_set_insert_all {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u u')
@@ -845,9 +846,9 @@ theorem er_set_insert_all {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T
     obtain ⟨r2, h2, hv2, hc2⟩ := set_insert_all_fo hO hT (n := n) hx' hy'
     refine ⟨0, r2, ?_, fun m _ => ?_⟩
     · simp only [TSetRel, set_with]
-      exact tr_set_of_classEq hfo het hv1 hv2 (classEq_insert_all hO hT hcx hcy hc1 hc2)
+      exact tr_set_of_classEq hfo het hv1 hv2 (classEq_insert_all hcx hcy hc1 hc2)
     · rw [set_insert_all_fuel hO hT (n := n) hx' hy', h2]
-  · exact er_mono (rr_set_insert_all hO (tr_hv hO _) (tr_hc hO _) (tr_set_elems hfo huu)
+  · exact er_mono (rr_set_insert_all hO (tr_hv hO _) (tr_hc _) (tr_set_elems hfo huu)
       (tr_set_elems hfo hww)) fun _ _ h => tr_set_with hfo huu h
 
 theorem er_set_filter (keep : Bool) {T : Ty} {u u' w w' : Value} (huu : TR O P (.SetType T) u u')
@@ -866,7 +867,7 @@ theorem er_set_filter (keep : Bool) {T : Ty} {u u' w w' : Value} (huu : TR O P (
     simp only [TSetRel, set_with]
     exact tr_set_of_classEq hfo het (fun z hz => hx z (List.mem_filter.mp hz).1)
       (fun z hz => hx' z (List.mem_filter.mp hz).1) (classEq_filter keep hcx hcy)
-  · exact er_mono (rr_set_filter hO (tr_hv hO _) (tr_hc hO _) keep (tr_set_elems hfo hww)
+  · exact er_mono (rr_set_filter hO (tr_hv hO _) (tr_hc _) keep (tr_set_elems hfo hww)
       (tr_set_elems hfo huu)) fun _ _ h => tr_set_with hfo huu h
 
 end
@@ -947,7 +948,7 @@ theorem er_map_get {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' : Value}
     exact lookupK_rel (hX _) hd
   · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu
     cases h0
-    exact ⟨_, _, ys, d', rfl, rr_map_get' hO (tr_hv hO _) (tr_hc hO _) hys hkk hd⟩
+    exact ⟨_, _, ys, d', rfl, rr_map_get' hO (tr_hv hO _) hys hkk hd⟩
 
 theorem er_map_put {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' w w' : Value}
     (huu : TR O P (.MapType K V) (.MapV kt vt xs d) u') (hkk : TR O P K k k') (hww : TR O P V w w') :
@@ -1010,7 +1011,7 @@ theorem er_map_put {K V kt vt : Ty} {xs : List MapEntry} {d u' k k' w w' : Value
       exact hX κ
   · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu
     cases h0
-    exact ⟨_, _, ys, d', rfl, er_mono (rr_map_put hO (tr_hv hO _) (tr_hc hO _) hys hkk hww)
+    exact ⟨_, _, ys, d', rfl, er_mono (rr_map_put hO (tr_hv hO _) (tr_hc _) hys hkk hww)
       fun _ _ h => .map (rm_trm h) hd⟩
 
 end

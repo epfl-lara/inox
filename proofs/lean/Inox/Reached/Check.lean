@@ -1241,7 +1241,7 @@ definition `(= d c)` names, that the evaluation goes through under the literals 
 known, whose argument of the parameter of the refinement is the constant of its variable of the
 query `Γ`, or a chain of calls of its functions down to it, which the evaluation goes through too
 (`chainB`, `refForm`). -/
-def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+def Paths.refinedA (p : Paths) (D : List Data) (_S : List Sig) (Γ : List (Id × Ty))
     (J : List (SmtTerm × SmtTerm)) (Ra : List AppRef) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&

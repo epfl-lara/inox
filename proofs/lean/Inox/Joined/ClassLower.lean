@@ -261,6 +261,7 @@ theorem lowerT_cstepN : ∀ {T : Ty} {a b : Value}, erase T = T → TR O P T a b
     have e : a = b := by rw [← canonP_noColl a hN, h, canonP_noColl b hb]
     rw [e]
 /-- `lowerT_cstepN` position by position. -/
+omit hF in
 theorem lowerTs_cstepN : ∀ {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
     TRL O P Ts xs ys → TRL O P Ts ys xs → TRL O P Ts xs xs → TRL O P Ts ys ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
@@ -738,7 +739,7 @@ end
 
 /-- The codes by classes give the function values of one class one code. -/
 theorem chainCodeT_cstep {Ts : List Ty} {U : Ty} {a b : Value}
-    (hT : erase (.FunctionType Ts U) = .FunctionType Ts U)
+    (_hT : erase (.FunctionType Ts U) = .FunctionType Ts U)
     (h : CStep O P (.FunctionType Ts U) a b) :
     chainCodeT O P (.FunctionType Ts U) a = chainCodeT O P (.FunctionType Ts U) b := by
   have := chainCodeT_eq (O := O) (P := P) (Gen.step h)

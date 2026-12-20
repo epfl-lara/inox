@@ -1724,7 +1724,7 @@ variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`, `HasTy.assumeAlls`),
 which is true for Inox in `env`. The term of a quantifier has a binder, so `Through` says nothing of it: only its
 instances are facts (`Inox/Reached.lean`). -/
-def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
+def AHolds (_n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧

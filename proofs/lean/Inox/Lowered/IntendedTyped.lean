@@ -547,6 +547,7 @@ theorem typed_tuple {env : Env} {r : Value} {Ts : List Ty}
   rename_i vs
   exact ⟨vs, rfl, hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht', ht]), ht'⟩
 
+omit hO in
 theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by
   cases env; rfl
@@ -1010,6 +1011,7 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta :
 
 /-- A construction of a lowered constructor of a datatype of `D`, of fields of the types of the
 parameters of its constructor, is of the datatype at type arguments that resolve to its own. -/
+omit hO in
 theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env : Env} {s c : Id} {tps : List Ty} {ks : List LK}
     {vs : List Value} {args : List Ty} (hs : D s) (hc : S.kinds c = some (s, tps, ks))
@@ -1048,7 +1050,7 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
   | @data _ s args hs ha hg =>
     match hv : v, h with
     | .ADTV c tps vs, .data hc hh =>
-      exact det_adt hO hD hs hc (by rw [resolve_all_er hO hE (by rw [ha]; exact hg), ha])
+      exact det_adt hD hs hc (by rw [resolve_all_er hO hE (by rw [ha]; exact hg), ha])
         fun fields tparams hk => has_fields hD (env := .Env (bind_types tparams args (env_types env)) [])
           (er_bind hO hE (ids := tparams) ha hg (kpa_transfers args)) hk hh
   | tuple hs =>
@@ -1082,6 +1084,7 @@ decreasing_by
     | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
 
 /-- Values of kinds of `KPAs` are of the types of the kinds. -/
+omit hO in
 theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty}
     {env : Env} {vs : List Value} (hE : ER O (KPA Tg D Ta) σ (env_types env))
@@ -1101,6 +1104,7 @@ decreasing_by
     | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
 
 /-- Fields of kinds of `KPAf` are of the types of the parameters. -/
+omit hO in
 theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {ks : List LK}
     {fields : List Param} {env : Env} {vs : List Value}
@@ -1155,6 +1159,7 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
 
 /-- Arguments of kinds of `KTA` are of the types of the kinds. -/
+omit hO in
 theorem have_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
     ∀ {ks : List LK} {As : List Ty}, KTAs Tg D Ta ks As → ∀ {vs : List Value},
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
@@ -1175,7 +1180,7 @@ theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta
   intro g ks k hg w hw vs hvs _ fuel r hr
   obtain ⟨As, B, hT, hks, hk⟩ := hK g ks k hg
   refine appTyped_dom hO hF hA hTW hD (fun g' ks' k' hg' As' B' hT' => ?_) g ks k hg w hw vs hvs
-    ⟨As, B, hT, hO.det (have_typed hO hDA hks hvs)⟩ fuel r hr
+    ⟨As, B, hT, hO.det (have_typed hDA hks hvs)⟩ fuel r hr
   obtain ⟨As2, B2, hT2, -, hk2⟩ := hK g' ks' k' hg'
   rw [hT'] at hT2
   cases hT2

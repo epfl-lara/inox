@@ -82,7 +82,7 @@ theorem sdiv_pn {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y < P) :
   simp only [tdiv, hx0, ↓reduceDIte]
   rw [show y - P = -(P - y) by ring, Int.ediv_neg]
 
-theorem sdiv_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy : y < P) :
+theorem sdiv_nn {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy : y < P) :
     (if P - y = 0 then P + -1 else (P - x) / (P - y)) % P = tdiv (x - P) (y - P) % P := by
   rw [ite_eq_right (by omega)]
   simp only [tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
@@ -147,7 +147,7 @@ theorem srem_p0 {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y = 0) :
     (if y = 0 then x else x % y) % P = x := by
   rw [ite_eq_left hy, Int.emod_eq_of_lt hx0 hx]
 
-theorem srem_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem srem_np {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     -((if y = 0 then P - x else (P - x) % y) % P) % P = trem (x - P) y % P := by
   rw [ite_eq_right (by omega), emod_small hy0 (by omega)]
   simp only [trem, tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
@@ -169,7 +169,7 @@ theorem srem_pn {P x y : Int} (hx0 : 0 ≤ x) (hy : y < P) :
   rw [show y - P = -(P - y) by ring, Int.ediv_neg, Int.emod_def]
   ring
 
-theorem srem_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem srem_nn {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     -((if P - y = 0 then P - x else (P - x) % (P - y)) % P) % P = trem (x - P) (y - P) % P := by
   rw [ite_eq_right (by omega), emod_small (by omega) (by omega)]
   simp only [trem, tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
@@ -248,7 +248,7 @@ theorem smod_p0 {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y = 0) :
       else (if y = 0 then x else x % y) % P) = x := by
   rw [ite_self, ite_eq_left hy, Int.emod_eq_of_lt hx0 hx]
 
-theorem smod_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem smod_np {P x y : Int} (_hx0 : 0 < x) (_hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     (if (if y = 0 then P - x else (P - x) % y) % P = 0 then
         (if y = 0 then P - x else (P - x) % y) % P
       else (-((if y = 0 then P - x else (P - x) % y) % P) % P + y) % P) =
@@ -283,7 +283,7 @@ theorem smod_pn {P x y : Int} (hy0 : 0 < y) (hy : y < P) :
       show x % (P - y) + -(P - y) = (x % (P - y) + y) + P * (-1) by ring,
       Int.add_mul_emod_self_left]
 
-theorem smod_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem smod_nn {P x y : Int} (_hx0 : 0 < x) (_hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     (if (if P - y = 0 then P - x else (P - x) % (P - y)) % P = 0 then
         (if P - y = 0 then P - x else (P - x) % (P - y)) % P
       else -((if P - y = 0 then P - x else (P - x) % (P - y)) % P) % P) =

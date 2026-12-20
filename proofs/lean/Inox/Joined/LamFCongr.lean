@@ -423,7 +423,7 @@ theorem construct_ok (hO : O.Sound) {tys : List TypeBinding} {vs1 vs2 : List Bin
     {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
     (h : construct O P true n (.Env tys vs1) c tps xs = .Ok w) :
     ∃ N, ∀ m, N ≤ m → construct O P true m (.Env tys vs2) c tps xs = .Ok w :=
-  ⟨n, fun m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
+  ⟨n, fun _m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
 end
 
 theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T →
@@ -875,7 +875,7 @@ theorem ibVarTy_map_some {f : Id → Ty} : ∀ {as : List (Id × Id)} {p : Id ×
 
 /-- The environments that a term whose free variables are among `as` captures from bindings of
 `ExtCap` are of `FRel` either way. -/
-theorem ext_env_frel (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_frel (_hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)
