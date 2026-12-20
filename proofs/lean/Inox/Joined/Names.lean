@@ -1238,6 +1238,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
+  tysI t := match L.tys.find? (·.1 == t) with
+    | some (_, .int, T) => some T
+    | _ => none
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none

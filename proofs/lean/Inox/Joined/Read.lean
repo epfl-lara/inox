@@ -2352,7 +2352,7 @@ theorem qSort_eval (hO : O.Sound)
         simp only [Option.some.injEq] at h; subst h
         obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
         obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
-        exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩,
+        exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩,
           by rw [eval, ea, eb]; simp [arith_lt, arith_le]⟩
       · cases h
     case Plus a b | Minus a b | Times a b =>
@@ -2363,7 +2363,7 @@ theorem qSort_eval (hO : O.Sound)
         simp only [Option.some.injEq] at h; subst h
         obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
         obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
-        exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩,
+        exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩,
           by rw [eval, ea, eb]; simp [arith_plus, arith_minus, arith_times]⟩
       · cases h
     case Not a =>
@@ -2373,7 +2373,7 @@ theorem qSort_eval (hO : O.Sound)
         simp only [beq_iff_eq] at ha
         simp only [Option.some.injEq] at h; subst h
         obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true ha
-        exact ⟨_, by simp only [pevalE, pa] <;> rfl, ⟨_, rfl⟩, by rw [eval, Semantics.eval_bool, ea]⟩
+        exact ⟨_, by simp only [pevalE, pa] ; rfl, ⟨_, rfl⟩, by rw [eval, Semantics.eval_bool, ea]⟩
       · cases h
     case Implies a b =>
       simp only [qSort] at h
@@ -2383,7 +2383,7 @@ theorem qSort_eval (hO : O.Sound)
         simp only [Option.some.injEq] at h; subst h
         obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true hab.1
         obtain ⟨vb, pb, ⟨d, rfl⟩, eb⟩ := qSort_eval hO hσ b true hab.2
-        refine ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, ?_⟩
+        refine ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, ?_⟩
         rw [eval, Semantics.eval_bool, Semantics.eval_bool, ea, eb]
         cases c <;> simp
       · cases h
@@ -2400,10 +2400,10 @@ theorem qSort_eval (hO : O.Sound)
           cases t
           · obtain ⟨m, rfl⟩ := sa
             obtain ⟨k, rfl⟩ := sb
-            exact ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, by rw [eval, ea, eb]; simp [hO.value_eq]⟩
+            exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, by rw [eval, ea, eb]; simp [hO.value_eq]⟩
           · obtain ⟨m, rfl⟩ := sa
             obtain ⟨k, rfl⟩ := sb
-            refine ⟨_, by simp only [pevalE, pa, pb] <;> rfl, ⟨_, rfl⟩, ?_⟩
+            refine ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, ?_⟩
             rw [eval, ea, eb]
             cases m <;> cases k <;> simp [hO.value_eq]
         · cases h

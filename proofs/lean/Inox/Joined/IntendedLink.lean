@@ -3995,16 +3995,16 @@ private theorem same_bool_eq {v : Inox.Semantics.Value} {m : Bool}
       refine ⟨?_, ?_⟩
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, u = .BoolV m → w = .BoolV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
       · exact Inox.Equivalent.eqv_elim (motive := fun u w => ∀ m, w = .BoolV m → u = .BoolV m) x y hev
           (fun _ _ _ h => h) (fun _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ h => by cases h)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
-          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ h => by cases h)
+          (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ _ _ h => by cases h)
     | symm _ ih => exact ⟨ih.2, ih.1⟩
     | trans _ _ ih1 ih2 =>
       exact ⟨fun m hm => ih2.1 m (ih1.1 m hm), fun m hm => ih1.2 m (ih2.2 m hm)⟩
@@ -5987,7 +5987,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     obtain ⟨bs2, m, hE2, hTy2, hb⟩ := Inox.Lowered.inline_env inl_intended hO hNT hf ht hθ
       (by simp [Inox.FMono.propForm]) hEnv (tyOk_nil _ _) he
     refine ⟨_, m, hb, ?_, ?_, ?_, ?_⟩
-    · exact Inox.Lowered.truthSound_at hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+    · exact Inox.Lowered.truthSound_at (CT := Inox.Lowered.DCodes.all) (C := Inox.Lowered.classCodes) hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hFun.gfuns_eval hLam hLamC
         inl_intended hRef hMerge hBase hNT (fun h => nomatch h) hE2 hTy2
     · intro hz
       have hz' : tparams.zip tps = [] := hz
@@ -6007,14 +6007,14 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         have hQd : ∀ s Ts s', (s, Ts, s') ∈ lowM R r L → ∀ E v,
                   O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])) := (fun s Ts s' hm => qdOf_wf hO hD hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
-        exact dataTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+        exact dataTruthSound_of (CT := Inox.Lowered.DCodes.all) (C := Inox.Lowered.classCodes) hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hFun.gfuns_eval hLam hLamC
           inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hUp' hQd
           (wraps_wf hO (progData_programWithR _ _ _ _ _) (hLp0 ▸ hL.wrap)) rfl hE2
-      · exact refTruthSound_of hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hLam hLamC
+      · exact refTruthSound_of (CT := Inox.Lowered.DCodes.all) (C := Inox.Lowered.classCodes) hO hTW hF hC hGf hApp hFun.unints_eval hFun.unintsT_eval hFun.gfuns_eval hLam hLamC
           inl_intended hRef hMerge hBase hNT (fun h => nomatch h) rfl hE2
     · intro e e' h fuel b0 hv
-      obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval hO hTW hF hC hGf hApp hFun.unints_eval
-        hFun.unintsT_eval hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) fuel.toNat h _ _ _ hE2 hTy2
+      obtain ⟨-, v', hvk, B', -, hev⟩ := Inox.Lowered.lowers_eval (CT := Inox.Lowered.DCodes.all) (C := Inox.Lowered.classCodes) hO hTW hF hC hGf hApp hFun.unints_eval
+        hFun.unintsT_eval hFun.gfuns_eval hLam hLamC inl_intended hRef hMerge hBase hNT (fun h => nomatch h) fuel.toNat h _ _ _ hE2 hTy2
         fuel (Int.self_le_toNat fuel) _ hv
       rw [show v' = .BoolV b0 from Inox.Lowered.vr_bool hvk] at hev
       exact ⟨max fuel B', hev⟩

@@ -1086,6 +1086,9 @@ structure LSig where
   program of Logos that the graph answers as the function of the input (`hGF`), with the kinds of
   its parameters and of its result, integers and Booleans -/
   gfuns : Id → Option (Id × List LK × LK) := fun _ => none
+  /-- the typing symbols of the program of Logos of integers, with the types of the input whose
+  typing at integers the graph answers them by (`hTI`) -/
+  tysI : Id → Option Ty := fun _ => none
   /-- the uninterpreted functions of the input without type arguments whose results are refined,
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/

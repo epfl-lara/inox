@@ -2693,6 +2693,11 @@ private theorem pairFuel_eq : ∀ n : Nat,
     ⟨fun rho t u _ h => pairTypeStep_eq (fullEqFuel_spec n).1 ht he rho t u h,
      fun rho e f _ h => pairExprStep_eq (fullEqFuel_spec n).1 ht he rho e f h⟩
 
+/-- A match of types that `pairTypeFuel` computes is `pair_type`'s. -/
+theorem pairTypeFuel_eq {n : Nat} {rho : List IdPair} {t u : Ty} {res : Option (List IdPair)}
+    (h : pairTypeFuel n rho t u = some res) : pair_type T T rho t u = res :=
+  (pairFuel_eq n).1 rho t u res h
+
 /-- Computable test that `pair_expr T T rho e f = none`. -/
 def pairExprIsNone (rho : List IdPair) (e f : Expr) : Bool :=
   match pairExprFuel (exprDepth e + 1) rho e f with
