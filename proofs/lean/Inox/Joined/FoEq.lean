@@ -186,7 +186,7 @@ theorem sort_equality_none_of_fo {P : Program} {s : Id} {tps : List Ty} {c : Id}
 /-! ## The collection operations at comparisons by normal forms -/
 
 section Ops
-variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int}
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}
 include hO
 
 /-- Where the equality compares an element and a value by their normal forms, so does
@@ -297,7 +297,7 @@ theorem sortE_mapNF_eq {xs ys : List MapEntry} {δ : Value} :
     rw [mapEntry_eta e, mem_mapNF, mem_mapNF, h]
 
 section MapOps
-variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int}
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}
 include hO
 
 /-- Where the equality compares the keys of the entries and the key looked up by their normal
@@ -426,7 +426,7 @@ theorem valMap_iff {cs : List Constructor} {ss : List ADTSort} {K V : Ty} :
   | [] => by simp [valMap]
   | .MapEntry k v :: es => by simp [valMap, valMap_iff (es := es), entryKey, entryVal]
 
-theorem values_eq_c {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} : ∀ {xs ys : List Value},
+theorem values_eq_c {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} : ∀ {xs ys : List Value},
     List.Forall₂ (fun x y => O.value_eq P n x y = .Ok (decide (canonD x = canonD y))) xs ys →
     O.values_eq P n xs ys = .Ok (decide (canonDs xs = canonDs ys))
   | [], [], .nil => by rw [hO.values_eq]; simp [canonDs]
@@ -464,7 +464,7 @@ theorem forall2_of_valTys {s : Nat}
   | [], _ :: _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, hy, _, _ => by simp [valTys] at *
   | _ :: _, [], _, _, hx, _, _, _ | _ :: _, _, [], _, _, hy, _, _ => by simp [valTys] at *
 
-theorem ve_step (hO : O.Sound) {s : Nat}
+theorem ve_step (hO : O.SoundRest) {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
       foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
@@ -512,13 +512,14 @@ theorem ve_step (hO : O.Sound) {s : Nat}
         · subst hcd
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha hb
+          simp only [Bool.and_eq_true] at ha hb
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
           simp [canonD]
         · rw [dite_eq_right hcd]; simp [canonD, hcd]
-      · cases hb
-    · cases ha
+      · simp at hb
+    · simp at ha
   | .SetType U, a, b, hs, hT, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     rename_i t xs
@@ -614,7 +615,7 @@ theorem ve_step (hO : O.Sound) {s : Nat}
   | .SigmaType _ _, _, _, _, hT, _, _ => by simp [foTy] at hT
 
 /-- At a first-order type, the semantics compares values by their normal forms. -/
-theorem value_eq_canonD (hO : O.Sound) {T : Ty} {a b : Value}
+theorem value_eq_canonD (hO : O.SoundRest) {T : Ty} {a b : Value}
     (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
     (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true) :
     O.value_eq P n a b = .Ok (decide (canonD a = canonD b)) := by
@@ -839,9 +840,10 @@ theorem no_closure_step {s : Nat}
     · rename_i Fs hF
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [has_closure]
+      simp only [Bool.and_eq_true] at hv
       exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-        (ctorTys_foTys hF hT) hv
-    · cases hv
+        (ctorTys_foTys hF hT) hv.2
+    · simp at hv
   | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
   | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
   | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
@@ -950,7 +952,7 @@ theorem classEq_mem {xs ys : List Value} (h : ClassEq xs ys) {x : Value} (hx : x
   exact ⟨y, hy, he⟩
 
 section FoSets
-variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {T : Ty}
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
   (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
 include hO hT
 
@@ -1171,7 +1173,7 @@ theorem mapClassEq_of_forall2 : ∀ {es fs : List MapEntry},
     · exact mapClassEq_of_forall2 t κ
 
 section FoMaps
-variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {K : Ty}
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
   (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
 include hO hK
 
@@ -1340,7 +1342,7 @@ theorem takeK_congr {δ : Value} {κ : Int} {xs xs' : List MapEntry} {d d' : Val
     simp only [canonPE, h.1, hl, ht]
 
 section FoMerge
-variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {K : Ty}
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
   (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
 include hO hK
 
@@ -1431,7 +1433,7 @@ theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonP a = canonP b
   | _, _, _, .base _, _ => rfl
   | _, _, _, .tuple h, hT => by simp only [canonP]; rw [trl_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .adt hF h _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
+  | _, _, _, .adt hF h _ _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
   | _, _, _, .set h, hT => by simp only [canonP]; rw [tre_fo h (by simpa only [foTy] using hT)]
   | _, _, _, .map h hd, hT => by
     simp only [foTy, Bool.and_eq_true] at hT

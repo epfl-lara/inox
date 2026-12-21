@@ -110,16 +110,40 @@ encoded program.
 
 **What it covers.**
 
-- Variables, literals, sums, differences, comparisons, equalities, connectives,
-  conditionals, lets, assumptions and errors.
+- Variables, literals, the arithmetic of integers (sums, differences,
+  products, quotients, remainders, moduli and negations), comparisons,
+  equalities, connectives, conditionals, lets, assumptions and errors.
 - The bag operations above and multiplicities, where integers may be the
-  elements of bags when the elements are integers.
-- The operations of sets of elements, integers or booleans, the inclusion of
-  such sets in others, and the operations of maps from these to these, which
-  the encoders keep.
+  elements of bags when the elements are integers. A bag of one element has
+  any multiplicity: a positive literal, a literal that isn't positive (the
+  empty bag), or an expression that the encoder tests. A bag of several
+  elements is printed as the unions of the bags of its elements that no later
+  element overrides (`bagUnions`), and the encoder encodes it as that print,
+  so that the operations above cover it.
+- Bags of the values of a sort of the program, whose fields are integers,
+  booleans, primitive values, tuples or values of such sorts (`FlatKind`): the
+  elements are then the values of that sort (`elemKind` is `.adt s`), and a
+  value of the sort is an element of a bag as integers are where the elements
+  are integers (`BagKind`). Values of such kinds relate only to themselves
+  (`rel_flat`), since constructions keep their type arguments, which are those
+  of the elements (`Encodes.adt`). The reader tries the sorts of the elements
+  of the bags of the variables as the elements (`covers`, `bestAt`).
+- The operations of sets of elements, integers, booleans, other primitive
+  values or sets of these, nested to any depth, the inclusion of such sets in
+  others, and the operations of maps from these to these, which the encoders
+  keep. Sets of sets are equal alike in both programs, as their elements are
+  (`elem_value_eq`).
 - The merges of maps, which the encoder of merges makes calls of its function.
-- The divisions of reals and of bitvectors and the casts of bitvectors between
-  signed and unsigned, which the encoders keep too.
+- The operators on primitive values, which the encoders keep: the literals of
+  characters, of the unit, of floating-point numbers and of rounding modes,
+  the arithmetic and the comparisons of reals and bit-vectors, the bitwise
+  operations, shifts and casts of bit-vectors and their conversions from and
+  to integers, and all the operations, comparisons and tests of floating-point
+  numbers. `PrimOp.lean` lists them (`PrimOp`) and proves that each is a
+  function of the values of its operands alone (`primOp_cong`), of the kind
+  of its result (`primOp_has`), so that one rule of `Encodes` covers them all.
+  The divisions of reals and of bitvectors and the casts of bitvectors between
+  signed and unsigned have rules of their own.
 - Tuples, and the constructors, selectors and testers of the sorts of the
   program, at any type arguments for sorts with type parameters, whose fields
   have the kinds of these.
@@ -132,6 +156,50 @@ encoded program.
   these or refinements of these by predicates on integers, which both programs
   define as the input does. [`Typing.lean`](../Inox/Typing.lean) proves that
   their values are typed alike in both.
+- Refinements whose predicates call functions of the program, such as
+  `{ x: BigInt | pre(x) }`, at the top of the type of a parameter as in the
+  arguments of its sorts (`List[{ x: BigInt | pre(x) }]`), in the values of its
+  maps and in the fields of the sorts, where the bodies of these functions are
+  the same in both programs and call only such functions (`Sig.calls`). The
+  predicates combine integer arithmetic (with negation), comparisons,
+  conjunctions, disjunctions, implications, negations, conditionals,
+  assumptions, constructor tests, field selections and such calls
+  (`CallExpr`). A field selection reads the same field in both programs on
+  values whose constructors, through their fields, are those of the sorts of
+  the quantifiers (`Good`, `DCtor`), which are the values of the types of
+  these sorts in both programs (`has_type_bad_det`).
+  [`CallPred.lean`](../Inox/CallPred.lean) proves that such a predicate
+  evaluates alike in both programs, asking no question (`pred_wf`,
+  `pred_same`), and `Typing.lean` proves that the values of the types whose
+  refinements have predicates of a class with these two properties are typed
+  alike in both (`PureTy`, `PredWF`, `PredSame`).
+- Quantifiers over sorts without type parameters that have invariants, where
+  the invariant is a function of the program that the certificate gives as
+  the invariant of the sort (`datatype-invariant`, `invs`), whose body is what
+  the encoder makes of the body in the input, and which calls functions of the
+  program such as recursive ones. Its calls then hold alike of the values of
+  the sort in both programs (`InvCalls`, `inv_wf`, `inv_same`), and
+  `Typing.lean` proves that the values of such sorts are typed alike in both
+  (the second part of `PredWF` and `PredSame`). The fields of such a sort may
+  be of sorts applied to the elements.
+- Quantifiers over the other primitive types (units, characters, reals,
+  strings, bit-vectors, floating-point numbers and rounding modes), as
+  parameters and as fields of sorts (`PrimTy`), whose values are typed alike
+  in any program.
+- Quantifiers over tuples of these types, as parameters, in the arguments of
+  sorts and as fields of sorts.
+- Quantifiers over dependent tuples of these types (`SigmaType`), such as
+  `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
+  have refinements whose predicates mention the earlier components, of the
+  class above (`SigOk`, `sigCheck`). A predicate is then evaluated where the
+  earlier components are bound (`PredWF` and `PredSame` take these bindings,
+  `pre`), and a value of such a type is related as the tuple of its
+  components (`pureKind`). Elsewhere, the predicates of refinements mention
+  their own variable only (`predVars`).
+- Quantifiers over sets of integers, booleans, primitive values and their
+  refinements (`FlatTy`), whose elements are pairwise distinct scalar values
+  in any program, so that a set is typed alike in both; and maps whose keys
+  and values are of these types, whose keys are distinct alike.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose
@@ -155,7 +223,8 @@ functions whose bodies are of these.
 **What it assumes.**
 
 - The invariant of the datatype as the encoder defines it.
-- Sorts of the program without invariants nor equalities.
+- Sorts of the program without equalities, and without invariants other than
+  those the certificate gives.
 - An input without equality on functions when the certificate says so.
 - Values of other type parameters than that of the elements on which both
   programs have the same equality.
@@ -167,7 +236,8 @@ functions whose bodies are of these.
   booleans or a type parameter (integers where the input has no type
   parameter), in the input as in the encoded program.
 
-**What it doesn't cover yet.** Bag literals with elements, bags of bags,
+**What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
+sorts with other fields, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))

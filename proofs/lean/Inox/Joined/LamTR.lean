@@ -1,6 +1,7 @@
 import Inox.Joined.RelOracle
 import Inox.BoundTyping
 import Inox.Joined.FreeVars
+import Inox.Intended
 
 /-!
 # A type check of bodies and a typed relation of values
@@ -248,9 +249,9 @@ mutual
 /-- `v` is a value of the type `T`, as far as its shape goes: scalars of their types, tuples,
 data values and collections of values of the types of their parts, and closures at function
 types. The typed relation relates values of `valTy` (`tr_valTy`). -/
-def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
+noncomputable def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
   | .TupleType Ts, .TupleV xs => valTys cs ss Ts xs
-  | .ADTType s tps, .ADTV c _ xs => match ctorTys cs ss s tps c with
+  | .ADTType s tps, .ADTV c t xs => @decide (t = tps) (Classical.propDecidable _) && match ctorTys cs ss s tps c with
     | some Fs => valTys cs ss (erase_all Fs) xs
     | none => false
   | .SetType T, .SetV _ xs => valAll cs ss T xs
@@ -263,26 +264,26 @@ def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
 termination_by T v => (sizeOf v, sizeOf T)
 
 /-- `valTy` position by position. -/
-def valTys (cs : List Constructor) (ss : List ADTSort) : List Ty → List Value → Bool
+noncomputable def valTys (cs : List Constructor) (ss : List ADTSort) : List Ty → List Value → Bool
   | [], [] => true
   | T :: Ts, x :: xs => valTy cs ss T x && valTys cs ss Ts xs
   | _, _ => false
 termination_by Ts xs => (sizeOf xs, sizeOf Ts)
 
 /-- `valTy` of each value. -/
-def valAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List Value → Bool
+noncomputable def valAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List Value → Bool
   | [] => true
   | x :: xs => valTy cs ss T x && valAll cs ss T xs
 termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each element of a bag. -/
-def valBag (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List BagEntry → Bool
+noncomputable def valBag (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List BagEntry → Bool
   | [] => true
   | .BagEntry x _ :: xs => valTy cs ss T x && valBag cs ss T xs
 termination_by xs => (sizeOf xs, sizeOf T)
 
 /-- `valTy` of each key and value of a map. -/
-def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntry → Bool
+noncomputable def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntry → Bool
   | [] => true
   | .MapEntry k v :: xs => valTy cs ss K k && valTy cs ss V v && valMap cs ss K V xs
 termination_by xs => (sizeOf xs, sizeOf K + sizeOf V)
@@ -695,6 +696,164 @@ def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _, _ => none
 end
 
+/-- The type parameters of the typing substitution `σ` stand, without refinements, for what the
+type environment `tys` of the evaluation resolves them to; those that `σ` leaves are left by
+`tys`, as the type parameters of the input. -/
+def TyAgree (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
+  ∀ x, erase (Intended.resolveT tys (.TypeParameter x)) =
+    erase (esubst (fun y => σ.lookup y) (.TypeParameter x))
+
+theorem erase_all_tsubsts_append (σ : Id → Option Ty) : ∀ (A B : List Ty),
+    erase_all (Inox.Local.tsubsts σ (append_types A B)) =
+      append_types (erase_all (Inox.Local.tsubsts σ A)) (erase_all (Inox.Local.tsubsts σ B))
+  | [], B => by simp [append_types, Inox.Local.tsubsts]
+  | a :: A, B => by
+    simp only [append_types, Inox.Local.tsubsts, erase_all]
+    rw [erase_all_tsubsts_append σ A B]
+
+mutual
+/-- Under `TyAgree`, the resolution of a type and its substitution agree without refinements. -/
+theorem tyAgree_erase {σ : List (Id × Ty)} {tys : List TypeBinding} (h : TyAgree σ tys) :
+    ∀ T : Ty, erase (Intended.resolveT tys T) = erase (esubst (fun y => σ.lookup y) T)
+  | .TypeParameter x => h x
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
+    simp [Intended.resolveT, esubst, erase, Inox.Local.tsubst]
+  | .TupleType ts => by
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst]
+    rw [tyAgree_erase_all h ts]
+  | .SetType u => by
+    have := tyAgree_erase h u
+    simp only [esubst] at this
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst, this]
+  | .BagType u => by
+    have := tyAgree_erase h u
+    simp only [esubst] at this
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst, this]
+  | .MapType u w => by
+    have h1 := tyAgree_erase h u
+    have h2 := tyAgree_erase h w
+    simp only [esubst] at h1 h2
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst, h1, h2]
+  | .FunctionType ts u => by
+    have h1 := tyAgree_erase h u
+    simp only [esubst] at h1
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst, h1]
+    rw [tyAgree_erase_all h ts]
+  | .ADTType s ts => by
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst]
+    rw [tyAgree_erase_all h ts]
+  | .RefinementType x u p => by
+    have h1 := tyAgree_erase h u
+    simp only [esubst] at h1
+    simp only [Intended.resolveT, esubst, erase, h1]
+  | .PiType ps u => by
+    have h1 := tyAgree_erase h u
+    simp only [esubst] at h1
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst, h1]
+    rw [tyAgree_erase_params h ps]
+  | .SigmaType ps u => by
+    have h1 := tyAgree_erase h u
+    simp only [esubst] at h1
+    simp only [Intended.resolveT, esubst, erase, Inox.Local.tsubst]
+    rw [erase_all_tsubsts_append, tyAgree_erase_params h ps]
+    simp [Inox.Local.tsubsts, erase_all, h1]
+/-- `tyAgree_erase` of each type. -/
+theorem tyAgree_erase_all {σ : List (Id × Ty)} {tys : List TypeBinding} (h : TyAgree σ tys) :
+    ∀ Ts : List Ty, erase_all (Intended.resolveA tys Ts) =
+      erase_all (Inox.Local.tsubsts (fun y => σ.lookup y) (erase_all Ts))
+  | [] => by simp [Intended.resolveA, erase_all, Inox.Local.tsubsts]
+  | T :: Ts => by
+    have h1 := tyAgree_erase h T
+    simp only [esubst] at h1
+    simp only [Intended.resolveA, erase_all, Inox.Local.tsubsts, h1]
+    rw [tyAgree_erase_all h Ts]
+/-- `tyAgree_erase` of the types of parameters. -/
+theorem tyAgree_erase_params {σ : List (Id × Ty)} {tys : List TypeBinding} (h : TyAgree σ tys) :
+    ∀ ps : List Param, erase_params (Intended.resolveP tys ps) =
+      erase_all (Inox.Local.tsubsts (fun y => σ.lookup y) (erase_params ps))
+  | [] => by simp [Intended.resolveP, erase_params, Inox.Local.tsubsts]
+  | .Param x T :: ps => by
+    have h1 := tyAgree_erase h T
+    simp only [esubst] at h1
+    simp only [Intended.resolveP, erase_params, erase_all, Inox.Local.tsubsts, h1]
+    rw [tyAgree_erase_params h ps]
+end
+
+theorem tyAgree_map {σ : List (Id × Ty)} {tys : List TypeBinding} (h : TyAgree σ tys) :
+    ∀ Ts : List Ty, erase_all (Intended.resolveA tys Ts) =
+      erase_all (Ts.map (esubst fun y => σ.lookup y))
+  | [] => by simp [Intended.resolveA]
+  | T :: Ts => by
+    simp only [Intended.resolveA, erase_all, List.map_cons, tyAgree_erase h T]
+    rw [tyAgree_map h Ts]
+
+theorem tyAgree_nil : TyAgree [] [] := fun x => by
+  simp [Intended.resolveT, lookup_type, esubst, erase, Inox.Local.tsubst]
+
+theorem resolveT_tp_some {tenv : List TypeBinding} {x y : Id} {u : Ty} {uenv : List TypeBinding}
+    (h : lookup_type tenv x = some (.TypeBinding y u uenv)) :
+    Intended.resolveT tenv (.TypeParameter x) = Intended.resolveT uenv u := by
+  rw [Intended.resolveT]; split <;> simp_all
+
+theorem resolveT_tp_none {tenv : List TypeBinding} {x : Id} (h : lookup_type tenv x = none) :
+    Intended.resolveT tenv (.TypeParameter x) = .TypeParameter x := by
+  rw [Intended.resolveT]; split <;> simp_all
+
+theorem esubst_tp (σ : Id → Option Ty) (x : Id) :
+    esubst σ (.TypeParameter x) = (σ x).getD (.TypeParameter x) := by
+  simp only [esubst, erase, Inox.Local.tsubst]; cases σ x <;> rfl
+
+theorem zip_lookup_erase (x : Id) : ∀ (tparams : List Id) (Us : List Ty),
+    (tparams.zip (erase_all Us)).lookup x = ((tparams.zip Us).lookup x).map erase
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | y :: tparams, U :: Us => by
+    simp only [erase_all, List.zip_cons_cons, List.lookup_cons]
+    split
+    · rfl
+    · exact zip_lookup_erase x tparams Us
+
+/-- Only the type arguments without refinements matter to `TyAgree`. -/
+theorem tyAgree_zip_erase {tparams : List Id} {Us : List Ty} {tenv : List TypeBinding}
+    (h : TyAgree (tparams.zip (erase_all Us)) tenv) : TyAgree (tparams.zip Us) tenv := fun x => by
+  have := h x
+  rw [esubst_tp, zip_lookup_erase] at this
+  rw [this, esubst_tp]
+  cases (tparams.zip Us).lookup x <;> simp [erase_erase]
+
+/-- A call at the type arguments `tps0`, resolved in `tenv`, binds the type parameters of the
+callee to them: the substitution of the callee's typing agrees with its type environment. -/
+theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgree σ tenv) :
+    ∀ (tparams : List Id) (tps0 : List Ty),
+      TyAgree (tparams.zip (erase_all (tps0.map (esubst fun y => σ.lookup y))))
+        (bind_types tparams tps0 tenv)
+  | [], _ => fun x => by
+    rw [resolveT_tp_none (by simp [bind_types, lookup_type]), esubst_tp]; rfl
+  | _ :: _, [] => fun x => by
+    rw [resolveT_tp_none (by simp [bind_types, lookup_type]), esubst_tp]
+    simp
+  | y :: tparams, T :: tps0 => fun x => by
+    by_cases hx : x = y
+    · subst hx
+      rw [resolveT_tp_some (y := x) (u := T) (uenv := tenv) (by simp [bind_types, lookup_type]),
+        esubst_tp, tyAgree_erase h T]
+      simp [erase_erase]
+    · have ih := tyAgree_bind h tparams tps0 x
+      have e1 : lookup_type (bind_types (y :: tparams) (T :: tps0) tenv) x =
+          lookup_type (bind_types tparams tps0 tenv) x := by
+        simp [bind_types, lookup_type, hx]
+      have e2 : Intended.resolveT (bind_types (y :: tparams) (T :: tps0) tenv) (.TypeParameter x) =
+          Intended.resolveT (bind_types tparams tps0 tenv) (.TypeParameter x) := by
+        cases hl : lookup_type (bind_types tparams tps0 tenv) x with
+        | none => rw [resolveT_tp_none (e1.trans hl), resolveT_tp_none hl]
+        | some b =>
+          cases b with
+          | TypeBinding z u uenv => rw [resolveT_tp_some (e1.trans hl), resolveT_tp_some hl]
+      have hb : (x == y) = false := by simpa using hx
+      rw [e2, ih, esubst_tp, esubst_tp]
+      simp [List.lookup_cons, hb]
+
 /-- The bodies of the instances of `GT` type check at their result types, in the context of the
 types of their parameters, with their type parameters bound to the type arguments. -/
 def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
@@ -770,7 +929,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x = .Ok a' → TRg O P R d (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
-        lookup_var vs2 x = .Stuck) :
+        lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys) :
       TRg O P R d (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -829,7 +988,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       TR O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) :
+      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
       TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg O P (Rk O P d) d Ts U f g)
       (res : Int → List Value → List Value → Value → Value)
@@ -879,7 +1038,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x = .Ok a' → TR O P (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
-        lookup_var vs2 x = .Stuck) :
+        lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys) :
       TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -919,6 +1078,7 @@ def TEnv (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs1 vs2 : List Bindi
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvH (O : Oracle) (P : Program) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 →
+    TyAgree σ tys →
     ER (TR O P (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
 
 section
@@ -992,7 +1152,7 @@ mutual
 theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T a b
   | _, _, _, .base h, d => by rw [trk_def]; exact .base h
   | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
-  | _, _, _, .adt hF h heq, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
+  | _, _, _, .adt hF h heq _, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
   | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
   | _, _, _, .perm hT ha hb h, d => by rw [trk_def]; exact .perm hT ha hb h
   | _, _, _, .prop Γ hfv hdom hval hstk, d => by
@@ -1009,10 +1169,10 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
   | _, _, _, .mapS hK h hd, d => by
     rw [trk_def]
     exact .mapS hK (fun κ => trm_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this)
-  | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk, d => by
+  | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
-      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
+      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk hag
 
 theorem trl_trk : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ d,
     TRLg O P (Rk O P d) d Ts xs ys
@@ -1339,9 +1499,10 @@ theorem canonP_id {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T
         simp only [eqTy, hF'.1.1, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hE
         simp only [Value.ADTV.sizeOf_spec] at hs
         simp only [canonP]
+        simp only [Bool.and_eq_true] at hv
         rw [hl _ xs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
-          (eqTys_erase (ctorTys_eqTys hFs hE.1.1 hE.1.2 hE.2)) (ctorTys_foTys hFs hF) hv]
-      · cases hv
+          (eqTys_erase (ctorTys_eqTys hFs hE.1.1 hE.1.2 hE.2)) (ctorTys_foTys hFs hF) hv.2]
+      · simp at hv
     all_goals first
       | (simp [eqTy] at hE; done)
       | (cases v <;> simp_all [valTy, baseV, canonP])
@@ -1353,7 +1514,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
   | _, _, _, .tuple h, hT => by
     simp only [eqTy] at hT
     rw [trl_eq h hT]
-  | _, _, _, .adt hF h heq, hT => by
+  | _, _, _, .adt hF h heq _, hT => by
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
     rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
     · rw [heq hT]
@@ -1402,7 +1563,9 @@ mutual
 theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
   | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
-  | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys h
+  | _, _, _, @TR.adt _ _ s tps c t _ _ _ hF h _ hta => by
+    simp only [valTy, hF, Bool.and_eq_true]
+    exact ⟨by simp [hta], trl_valTys h⟩
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
   | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩
@@ -1441,7 +1604,9 @@ mutual
 theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T b = true
   | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys_r h
-  | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys_r h
+  | _, _, _, .adt hF h _ hta => by
+    simp only [valTy, hF, Bool.and_eq_true]
+    exact ⟨by simp [hta], trl_valTys_r h⟩
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll_r h
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag_r h
   | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap_r h, tr_valTy_r hd⟩
@@ -1521,7 +1686,7 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
   | fo _ res bnd hrel hev _ _ =>
     exact ⟨_, _, hrel n xs ys r (trl_relL hxy) hr, hev n xs ys r (trl_relL hxy) hr⟩
   | perm hT _ _ _ => simp [foTy] at hT
-  | clo GT hGT σ Γ hb hdom hval hstk =>
+  | clo GT hGT σ Γ hb hdom hval hstk hag =>
     rw [apply] at hr
     split at hr
     · cases hr
@@ -1530,7 +1695,7 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
       · rename_i bs hbs
         obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
           (by rwa [erase_all_erase_all]) hbs
-        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE r hr
+        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
         rw [apply, dite_eq_right (by omega), hbs']
@@ -1542,7 +1707,8 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
 theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
-    (hxy : TRL O P (erase_all Ts) xs ys) :
+    (hxy : TRL O P (erase_all Ts) xs ys)
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
     ER (TR O P (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
   intro r hr
   unfold findInst at hg
@@ -1571,7 +1737,8 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (O := O) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ _ hok hE r hr
+            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ _ hok hE
+              (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) r hr
             rw [erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only

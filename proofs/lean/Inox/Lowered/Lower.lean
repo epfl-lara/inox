@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Kinds
+import Inox.Lowered.SubstA
 
 /-!
 # The lowering of the input, as a function
@@ -444,9 +445,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
   | 0, _, _ => none
   | n + 1, Γ, e => match e with
     | .Variable x => Γ x
-    | .Let x a b => do
-      let (a', ka) ← lower S lc n Γ a
-      lower S lc n (bindCtx Γ x (some (a', ka))) b
+    | .Let x a b =>
+      (do
+        let (a', ka) ← lower S lc n Γ a
+        lower S lc n (bindCtx Γ x (some (a', ka))) b) <|>
+      (match a with
+        | .Lambda _ _ => (Inox.Simplified.subst x a 1000 b).bind (lower S lc n Γ)
+        | _ => none)
     | .IntegerLiteral i => some (.IntegerLiteral i, .int)
     | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
     | .FractionLiteral a b => some (.FractionLiteral a b, .real)
@@ -653,7 +658,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           let es' ← argsAt (lower S lc n Γ) es ks
           pure (.FunctionInvocation g [] es', k)
         else none
-      | none => none
+      | none => match S.gfuns f with
+        | some (g, ks, k) =>
+          if k.primLike && ks.all LK.primLike then do
+            let es' ← argsAt (lower S lc n Γ) es ks
+            pure (.FunctionInvocation g [] es', k)
+          else none
+        | none => none
     | .ADT c tps es => match S.ctors c with
       | some c' =>
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map

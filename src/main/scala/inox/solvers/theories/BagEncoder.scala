@@ -153,6 +153,12 @@ def bagEnc(sourceProgram: Program)
     import evaluator.context._
 
     override def transform(e: Expr): Expr = e match {
+      // A bag of several elements is the union of the bags of each of its elements that no
+      // later element overrides, as certificates print it (`bagUnions`), so that its encoding is
+      // the encoding of its print.
+      case fb @ FiniteBag(elems, _) if elems.size > 1 =>
+        transform(bagUnions(fb))
+
       case FiniteBag(elems, tpe) =>
         val newTpe = transform(tpe)
         val newElems = elems.map(p => transform(p._1) -> transform(p._2))

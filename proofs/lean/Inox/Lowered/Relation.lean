@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.SetDistinct
+import Inox.Lowered.SubstA
 
 namespace Inox.Lowered
 
@@ -554,6 +555,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (y, k0) => exprEq 1000 y e' && Sub k0 k
       | none => false
     | .Let x a b, e' =>
+      (match a with
+        | .Lambda _ _ => match Inox.Simplified.subst x a 1000 b with
+          | some b' => lowersCheck S n Γ b' e' k
+          | none => false
+        | _ => false) ||
       match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
@@ -675,7 +681,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Implies a b, .Implies a' b' =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any ||
       Sub .prim k && isTrueLit a' && lowersCheck S n Γ (.Implies a b) b' .any
-    | .And es, .And es' => Sub .prim k && lowersAll S n Γ es es'
+    | .And es, .And es' => Sub .prim k && (lowersAll S n Γ es es' ||
+      match es, es' with
+      | [a, b], [a', .IfExpr c' b' (.BooleanLiteral false)] =>
+        lowersCheck S n Γ a a' .any && lowersCheck S n Γ a c' .any && lowersCheck S n Γ b b' .any
+      | _, _ => false)
     | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es'
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' k &&
@@ -684,9 +694,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
     | .FunctionInvocation f tps es, .FunctionInvocation g _ es' =>
-      match S.funs f with
+      (match S.funs f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && finstOk S f tps && lowersArgs S n Γ es es' ks
-      | none => false
+      | none => false) ||
+      (match S.gfuns f with
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
+        lowersArgs S n Γ es es' ks
+      | none => false)
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
       | some (ks, k0) =>
@@ -718,14 +732,34 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         tysAtB S.tenv tps θ && g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks
       | _, _ => false)
-    | .UninterpretedCall f tps es, .Assume p' (.FunctionInvocation g tps' (c' :: es')) =>
-      match S.unints f, S.apps g, S.urefs.lookup f with
-      | some (c, g'), some (ks, k0), some (xs, r, pred) =>
-        tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
-          lowersArgs S n Γ es es' ks &&
-          lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
-            pred p' .any
-      | _, _, _ => false
+    | .UninterpretedCall f tps es, .Assume p' e0 =>
+      (match e0 with
+      | .FunctionInvocation g tps' (c' :: es') =>
+        match S.unints f, S.apps g, S.urefs.lookup f with
+        | some (c, g'), some (ks, k0), some (xs, r, pred) =>
+          tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
+            lowersArgs S n Γ es es' ks &&
+            (lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
+              pred p' .any ||
+            match p', S.rtyp f with
+            | .And (.FunctionInvocation t _ [.FunctionInvocation g2 _ (c2 :: es2)] :: ps'),
+                some t' =>
+              t' == t && g2 == g && nullaryOf c2 == some c && k0.primLike &&
+                lowersArgs S n Γ es es2 ks &&
+                (lowersCheck S.base n (refCtx xs ks es' r k0
+                    (.FunctionInvocation g tps' (c' :: es'))) pred (.And ps') .any ||
+                  match ps' with
+                  | [q'] => lowersCheck S.base n (refCtx xs ks es' r k0
+                      (.FunctionInvocation g tps' (c' :: es'))) pred q' .any
+                  | _ => false)
+            | _, _ => false)
+        | _, _, _ => false
+      | _ => false) ||
+      (match p', S.unints f, S.utyp f with
+      | .FunctionInvocation t _ [c'], some (c, _), some t' =>
+        tps.isEmpty && t' == t && nullaryOf c' == some c &&
+          lowersCheck S n Γ (.UninterpretedCall f [] es) e0 k
+      | _, _, _ => false)
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
@@ -951,7 +985,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       fpArm S (lowersCheck S n) Γ e e' k ||
       (match e with
         | .Plus a (.IntegerLiteral 0) => Sub .int k && lowersCheck S n Γ a e' .any
-        | _ => false)
+        | _ => false) ||
+      (match e, e' with
+        | .Minus (.IntegerLiteral 0) a, .UMinus a' => Sub .int k && lowersCheck S n Γ a a' .int
+        | _, _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -990,6 +1027,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A let whose variable the lowering drops. -/
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (bindCtx Γ x none) b e' k) : Lowers S Γ (.Let x a b) e' k
+  /-- A let of a lambda, which the lowering inlines in the body of the let, of no binders
+  (`subst`): applications of the lambda are then those of `beta`. -/
+  | letLam {Γ : Id → Option (Expr × LK)} {x : Id} {ps : List Param} {lb b b' e' : Expr} {k : LK}
+      {m : Nat} (hs : Inox.Simplified.subst x (.Lambda ps lb) m b = some b')
+      (hb : Lowers S Γ b' e' k) : Lowers S Γ (.Let x (.Lambda ps lb) b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
@@ -1122,6 +1164,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Times a b) (.Times a' b') .prim
   | uminusInt {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
       Lowers S Γ (.UMinus a) (.UMinus a') .int
+  /-- The difference of zero and an integer, as its negation, which Logos prints it as. -/
+  | minusZeroNeg {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
+      Lowers S Γ (.Minus (.IntegerLiteral 0) a) (.UMinus a') .int
   /-- The integer of a bit-vector, which is that of the bit-vector it is lowered to, the same
   value. -/
   | bv2int {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
@@ -1244,6 +1289,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | andCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : Lowers S Γ a a' .any) (hr : Lowers S Γ (.And es) (.And es') .prim) :
       Lowers S Γ (.And (a :: es)) (.And (a' :: es')) .prim
+  /-- The second of two conjuncts, lowered under the condition that the first holds, as where
+  Logos guards a call by its path. -/
+  | andGuard {Γ : Id → Option (Expr × LK)} {a a' c' b b' : Expr}
+      (ha : Lowers S Γ a a' .any) (hc : Lowers S Γ a c' .any) (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.And [a, b]) (.And [a', .IfExpr c' b' (.BooleanLiteral false)]) .prim
   | orNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Or []) (.Or []) .prim
   | orCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : Lowers S Γ a a' .any) (hr : Lowers S Γ (.Or es) (.Or es') .prim) :
@@ -1306,6 +1356,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hi : ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
+  /-- A call of a function of the input that is lowered to a call of a free function of the
+  program of Logos that the graph answers as the function (`LSig.gfuns`), of integers and
+  Booleans. -/
+  | callG {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
+      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k)) (hk : k.primLike = true)
+      (hks : ks.all LK.primLike = true)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
   its code and the arguments. -/
   | app {Γ : Id → Option (Expr × LK)} {f f' : Expr} {g : Id} {ks : List LK} {k : LK}
@@ -1360,6 +1418,35 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred p' .any = true) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume p' (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
+  /-- A call of an uninterpreted function without type arguments whose refined result is also
+  guarded by its typing: as `unintRef`, where the lowered refinement is a conjunction of the
+  typing symbol of the integers or the Booleans that the result refines, applied to the call
+  (whose arguments are lowered again), and of the conjuncts of the lowering of the refinement, or
+  of the lowering of the refinement alone. -/
+  | unintRefTyp {Γ : Id → Option (Expr × LK)} {f c g r t : Id} {xs : List Id} {ks : List LK}
+      {k : LK} {tps' tpc tps2 tpc2 tpt : List Ty} {es es' es2 ps' : List Expr} {pred : Expr}
+      {n : Nat}
+      (hu : S.unints f = some (c, g)) (hg : S.apps g = some (ks, k)) (hkp : k.primLike = true)
+      (hr : S.urefs.lookup f = some (xs, r, pred)) (ht : S.rtyp f = some t)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (ha2 : Lowers S Γ (.Tuple es) (.Tuple es2) (.tuple ks))
+      (hp : lowersCheck S.base n (refCtx xs ks es' r k
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred (.And ps') .any
+          = true ∨
+        ∃ q', ps' = [q'] ∧ lowersCheck S.base n (refCtx xs ks es' r k
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) pred q' .any = true) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.Assume (.And (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps2 (.FunctionInvocation c tpc2 [] :: es2)] :: ps'))
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es'))) k
+  /-- A call of an uninterpreted function without type arguments under the assumption that the
+  code of its interpretation, which a function of no parameters gives, has its typing: the call
+  lowered as without it. -/
+  | unintTyp {Γ : Id → Option (Expr × LK)} {f c g t : Id} {k : LK} {tpt tpc : List Ty}
+      {es : List Expr} {e' : Expr} (hu : S.unints f = some (c, g)) (ht : S.utyp f = some t)
+      (h : Lowers S Γ (.UninterpretedCall f [] es) e' k) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.Assume (.FunctionInvocation t tpt [.FunctionInvocation c tpc []]) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}

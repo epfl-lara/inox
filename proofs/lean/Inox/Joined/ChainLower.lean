@@ -183,9 +183,10 @@ theorem lowerT_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s →
       · rename_i Fs hF
         rw [hF] at hb0
         simp only [lowerT, hF]
+        simp only [Bool.and_eq_true] at ha0 hb0
         rw [lowerTs_erase Fs, lowerTs_erase Fs,
-          hLs _ _ _ (hsz (by omega)) (ctorTys_foTys hF hT0) ha0 hb0 hc]
-      · cases ha0
+          hLs _ _ _ (hsz (by omega)) (ctorTys_foTys hF hT0) ha0.2 hb0.2 hc]
+      · simp at ha0
     case RefinementType x U p => exact absurd rfl (hnr x U p)
     all_goals try (simp [foTy] at hT0; done)
     all_goals
@@ -206,7 +207,7 @@ theorem lowerT_cstep
   | _, _, _, .tuple h1, h2, h3, h4 => by
     simp only [lowerT]
     rw [lowerTs_cstep hF hX h1 (tr_tuple_inv h2) (tr_tuple_inv h3) (tr_tuple_inv h4)]
-  | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _, h2, h3, h4 => by
+  | _, _, _, .adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _, h2, h3, h4 => by
     obtain ⟨-, -, Fs2, hF2, h2⟩ := tr_adt_inv h2
     obtain ⟨-, -, Fs3, hF3, h3⟩ := tr_adt_inv h3
     obtain ⟨-, -, Fs4, hF4, h4⟩ := tr_adt_inv h4
@@ -357,7 +358,8 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | base {T : Ty} {v : Value} (h : baseV T v = true) : TCV O P T v
   | tuple {Ts : List Ty} {xs : List Value} (h : TCVL O P Ts xs) : TCV O P (.TupleType Ts) (.TupleV xs)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} {Fs : List Ty}
-      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs) :
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TCVL O P (erase_all Fs) xs)
+      (hta : t = tps) :
       TCV O P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
@@ -374,7 +376,8 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
+      (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
+      (hag : TyAgree σ tys) :
       TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U))
         (.ClosureV ps b (.Env tys vs))
@@ -405,7 +408,7 @@ mutual
 theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
-  | _, _, .adt hF h => .adt hF (tcvl_tr h) (fun _ => rfl)
+  | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
   | _, _, .prop Γ hfv hval => .prop Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)
@@ -413,9 +416,9 @@ theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .bag h => .bag (tcvb_tr h)
   | _, _, .map h hd => .map (tcvm_tr h) (tcv_tr hd)
   | _, _, .refine h => .refine (tcv_tr h)
-  | _, _, .clo GT hGT σ Γ hb hval => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
+  | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
-      (fun _ _ _ h => h)
+      (fun _ _ _ h => h) hag
 theorem tcvl_tr : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRL O P Ts xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvl_tr t)

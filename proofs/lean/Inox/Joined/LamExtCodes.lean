@@ -20,13 +20,14 @@ variable {O : Oracle} {P : Program}
 /-- The values of a closure of a lambda of `ibTy` at integers and Booleans of the types of its
 parameters are of the type of its body. -/
 theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty}
-    {ps : List Param} {b : Expr} {vs : List Binding}
+    {ps : List Param} {b : Expr} {vs : List Binding} {F : List (Id × List Ty × Ty)}
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
+    (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b F = some (baseTy U))
     (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     {xs : List Value} (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true)
-    {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
+    {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r)
+    (hFk : ibFunsOk P F = true := by first | exact ibFuns_ok _ | rfl) :
     IBV (baseTy U) r := by
   have hA := ib_erase_all _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
@@ -36,7 +37,7 @@ theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : 
   · cases hr
   split at hr
   · rename_i bs hbs
-    exact eval_primTy hU (ibEnv_bindV hE (ibv_baseTy hA hib) hbs)
+    exact eval_primTyF (ibCalls_of_ok hFk _ _ le_rfl) hU (ibEnv_bindV hE (ibv_baseTy hA hib) hbs)
       (ibfEnv_bind hF hTs (by rw [(List.Forall₂.length_eq hib).symm, eraseAll_length]) hbs)
       (by rw [eval_with_answer]; exact hr)
   · cases hr

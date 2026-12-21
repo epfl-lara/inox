@@ -94,7 +94,7 @@ theorem appOut_intE (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr}
   intro i
   have ho := eval_out (i := i) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts) (x3 := R.interps)
     (x4 := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (x5 := .PartialFunctions) (O := O) hO b (hE i) h
+    (x5 := if R.total then .TotalFunctions else .PartialFunctions) (O := O) hO b (hE i) h
   refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
   · unfold gOut at hv
     split at hv

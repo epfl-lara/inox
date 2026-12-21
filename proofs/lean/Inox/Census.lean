@@ -527,7 +527,44 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         s!"true={Inox.Joined.trueCheck S M ω' tps 1000 Γ' e b'} " ++
         s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
+  -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link
+  let F := Inox.Joined.ibFuns R.program
+  let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
+    let as := (L.la.lookup c).getD []
+    let Γl := if (L.lc.lookup c).isSome then L.laCtx R as else as.map fun p => (p.1, .IntegerType)
+    let parts : List (String × Bool) := [
+      ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
+      ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
+      ("int-bool params", (param_types ps).all intOrBool),
+      ("no type parameters", R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty)),
+      ("in scope", Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b),
+      ("captures", (L.la.lookup c).isSome || (capsOf ps b).isEmpty),
+      ("varsOf c is Int", (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c matches some .IntegerType),
+      ("fnT h", (L.fnT.lookup h).isNone),
+      ("appTy h", (L.appTy R h).isSome),
+      ("pre", (L.pre c).isNone), ("wkeys", ((L.wkeys R).lookup c).isNone),
+      ("appTy c", (L.appTy R c).isNone), ("υ", L.υ.all (·.2 != c)),
+      ("mg", L.mg.all (fun m => m.h != c && m.c != c)), ("cs", L.cs.all (·.1 != c)),
+      ("φ", L.φ.all (·.2 != c)), ("equations", r.equations.all (fun e => (sigOf e).name != c)),
+      ("freeSigs", (freeSigs r).all (·.name != c)), ("lm c", (L.lm.lookup c).isNone),
+      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L)),
+      ("nodup", decide (as.map Prod.fst).Nodup)] ++
+      (match L.appTy R h with
+        | some (.FunctionType Ts U) =>
+          [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
+           ("extEq", !R.extEq || Ts.all intOrBool && intOrBool U),
+           ("captured fns", as.all (fun p => (L.ψ.lookup p.1).isNone) ||
+              fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
+              tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b),
+           ("body (lamBodyB)", Inox.Joined.lamBodyB R Γl ps Ts b U),
+           ("ibTy", match Inox.Joined.ibTy (ibCtx (param_ids ps) Ts ++ Γl) b F with
+              | some T => tyEq 100 T (baseTy U) | none => false),
+           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.ibGt R.program)),
+           ("lamTyped with the called instances",
+              Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
+        | _ => [])
+    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; callable {F.map (·.1)}; instances {(Inox.Joined.ibGt R.program).length}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unmatched ++ fdiag
+    unmatched ++ fdiag ++ lamDiag
 
 end Census

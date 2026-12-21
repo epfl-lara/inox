@@ -228,6 +228,10 @@ structure Link where
   reads where it doesn't read constant arrays, with the types of the keys and of the values of
   their maps, whose graph is the constant map of their argument (`Inox.Lowered.constG`) -/
   cs : List (Id × Ty × Ty) := []
+  /-- the functions of the input whose bodies call an uninterpreted function of integers and
+  Booleans on their parameters, with the free functions of the query that they are lowered to
+  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`) -/
+  gf : List (Id × Id) := []
   /-- the functions of `ψ` whose applications the query reads as applications of typed function
   variables (the reading with the hints for function values), with the numbers of their
   arguments: the variables of `ψ` are lowered to closures that apply their values through them
@@ -280,6 +284,10 @@ variable with the code of the closure in the environment of the values of the va
   them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
   the query (`Inox.Joined.typingGS`) -/
   tys : List (Id × LK × Ty) := []
+  /-- the variables of the query that the unfolded typing of a set of integers of the input
+  names: the variable of the input, and those of the query for an element of it and for the rest
+  of it, which the model gives the first element of the set and the others -/
+  sd : List (Id × Id × Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -494,9 +502,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
-    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, _) =>
+    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, pk) =>
       match (sigsR r).find? (·.name == g) with
-        | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
+        | some s => (instOf tps (pos ++ [pk]) (s.params.map Prod.snd ++ [s.ret])).map (f, ·)
         | none => none
     | _, _ => none
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
@@ -508,7 +516,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -857,7 +865,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
 /-- The types of parameters and of the result of a type of function values that `wg` applies:
 parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
 def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U &&
+  Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U && !R.total &&
     match U with
     | .FunctionType _ _ => false
     | _ => true
@@ -880,7 +888,7 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
       (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk R.ctors R.sorts U = true ∧
-      (∀ As W, U ≠ .FunctionType As W) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+      (∀ As W, U ≠ .FunctionType As W) ∧ R.total = false ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
@@ -893,8 +901,8 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
       obtain ⟨rfl, rfl⟩ := hq
       simp only [wgOk, Bool.and_eq_true, List.all_eq_true] at hc
-      obtain ⟨⟨hTs, hU⟩, hF⟩ := hc
-      refine ⟨Ts, U, hT, he, hTs, hU, ?_, T1, hg⟩
+      obtain ⟨⟨⟨hTs, hU⟩, hP⟩, hF⟩ := hc
+      refine ⟨Ts, U, hT, he, hTs, hU, ?_, by simpa using hP, T1, hg⟩
       rintro As W rfl; simp at hF
     · simp [hc] at hq
   · cases hq
@@ -990,7 +998,7 @@ theorem fieldKinds_nfn (L : Link) (R : InputRead) : ∀ {ps : List Param}, noFnP
 
 /-- The kinds `ks` of the parameters and `k` of the result of the function `f`, at its instance,
 if it has one: those of the types of the instance where they are type parameters. -/
-def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
+def Link.instKinds0 (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
   match L.θs.lookup f, R.ptps.lookup f, lookup_fun R.funs f with
   | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
@@ -999,6 +1007,28 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
       | none => k
     ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
   | _, _, _ => (ks, k)
+
+/-- `instKinds0`, where the parameters of function values whose type, at the instance, is one
+that `fg` gives a graph `h` of are closures that apply them through `h` (`.fn`), as `paramKind`
+gives them, or else one that `cg` gives a function to apply its values are of the code kind of
+that function. -/
+def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
+    List LK × LK :=
+  let (ks, k) := L.instKinds0 R f ks k
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef _ tps _ pts _ _) =>
+    if ks.length != pts.length then (ks, k) else
+    let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
+    ((ks.zip pts).map (fun (k, T) => match k, T with
+      | .any, .FunctionType As B =>
+        let T := esubst σ (.FunctionType As B)
+        match fnTyGraph L.fg T with
+        | some h => .fn h As.length
+        | none => match fnTyGraph (L.cg R) T with
+          | some h => .code h
+          | none => k
+      | _, _ => k), k)
+  | _ => (ks, k)
 
 /-- The fields of the constructors of the datatypes of `l` that are matched are of the kinds
 whose equality the lowering keeps, where the equality of the datatypes of `E` is kept. -/
@@ -1084,6 +1114,77 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
   L.dataKind R s && (L.instTargs R s).isEmpty && (L.eqList R).contains s &&
     fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) [])
 
+/-- The typing symbol of the query, of primitive values, whose type is that of the
+interpretation of the uninterpreted function `f` without type parameters and without its
+refinements: the lowering of the calls of `f` assumes it of the code of the interpretation
+(`LSig.utyp`), as Inox does where the result of `f` is refined. -/
+def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  match R.unintTys.find? (·.1 == f) with
+  | some (_, [], T) =>
+    if isFnTy T && (!R.total || totalFnTy T) then
+      L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+        | some (_, .prim, U) => if tyEq 100 U (erase T) then some t else none
+        | _ => none
+    else none
+  | _ => none
+
+/-- The typing symbol of the query, of the integers or the Booleans, whose type is the one that
+the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
+the refinements of the calls of `f` assumes it of their results (`LSig.rtyp`), as Inox does. -/
+def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  match R.unintTys.find? (·.1 == f) with
+  | some (_, [], .PiType _ U) =>
+    if intOrBool (baseTy U) then
+      L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+        | some (_, k, U') => if k.primLike && tyEq 100 U' (baseTy U) then some t else none
+        | _ => none
+    else none
+  | _ => none
+
+/-- The kind of the values of a type of integers or Booleans. -/
+def primK : Ty → LK
+  | .BooleanType => .bool
+  | _ => .int
+
+/-- The parameter types and the result type of a type of function values. -/
+def unintSigTys : Ty → Option (List Ty × Ty)
+  | .FunctionType Ts U => some (Ts, U)
+  | .PiType ps U => some (param_types ps, U)
+  | _ => none
+
+/-- The arguments `es` are the variables `xs`. -/
+def argsAreVars : List Id → List Expr → Bool
+  | [], [] => true
+  | x :: xs, .Variable y :: es => x == y && argsAreVars xs es
+  | _, _ => false
+
+theorem argsAreVars_eq : ∀ {xs : List Id} {es : List Expr}, argsAreVars xs es = true →
+    es = xs.map .Variable
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [argsAreVars] at h
+  | _ :: _, [], h => by simp [argsAreVars] at h
+  | x :: xs, e :: es, h => by
+    cases e <;> simp only [argsAreVars, Bool.false_eq_true] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [List.map_cons, h.1, argsAreVars_eq h.2]
+
+/-- The function `f` of the input, without type parameters, whose body calls the uninterpreted
+function `u`, without type parameters, of the parameter types `Ts` of integers and Booleans and of
+a result type `U` of integers or Booleans (up to its refinements), on its distinct parameters. -/
+def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef f0 [] ps _ _ (.UninterpretedCall u [] es)) =>
+    if f0 == f && argsAreVars ps es && decide ps.Nodup then
+      match R.unintTys.find? (·.1 == u) with
+      | some (_, [], T) => match unintSigTys T with
+        | some (Ts, U) =>
+          if Ts.length == ps.length && Ts.all (· matches .IntegerType | .BooleanType) &&
+            intOrBool (baseTy U) then some (u, Ts, U) else none
+        | none => none
+      | _ => none
+    else none
+  | _ => none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1132,6 +1233,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   unintsT f := match L.υ.lookup f, L.ψ.lookup f, L.θs.lookup f with
     | some c, some g, some θ => some (θ, c, g)
     | _, _, _ => none
+  utyp f := L.utypOf R f
+  rtyp f := L.rtypOf R f
+  gfuns f := match L.gf.lookup f, gfInfo R f with
+    | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
+    | _, _ => none
+  tysI t := match L.tys.find? (·.1 == t) with
+    | some (_, .int, T) => some T
+    | _ => none
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none

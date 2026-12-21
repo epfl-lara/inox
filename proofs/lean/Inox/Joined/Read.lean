@@ -1287,6 +1287,9 @@ structure InputRead where
   /-- the type that a sort of the input reads as, with its refinements, such as the type of a
   typing symbol of the query (`Inox.typingSymbolType`) -/
   sortTy : Logos.Sexp → Option Ty := fun _ => none
+  /-- whether the functions of the input are total (`function-types total`): the front-end has
+  checked that nothing fails or diverges (`--assume-checked`) -/
+  total : Bool := false
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -1298,7 +1301,8 @@ def InputRead.funEq (R : InputRead) : FunctionEquality :=
 /-- The program of the input. -/
 def InputRead.program (R : InputRead) : Program :=
   .Program R.funs R.ctors R.sorts R.interps
-    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions
+    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R.total then .TotalFunctions else .PartialFunctions)
 
 /-- A program with the datatypes of the input only, which is all that the checks of the link
 read of it: unlike `InputRead.program`, it doesn't depend on the interpretations. -/
@@ -1325,6 +1329,33 @@ def MonoSorts (cs : List Constructor) (ss : List ADTSort) : Prop :=
   ∀ c c' s fs, lookup_ctor cs c = .Ok (.Constructor c' s fs) →
     (∀ f T, Param.Param f T ∈ fs → monoTy T = true) ∧
     ∀ s' tps inv eq, lookup_sort ss s = .Ok (.Sort s' tps inv eq) → tps = []
+
+theorem erase_monoTy : ∀ {T : Ty}, monoTy T = true → erase T = T
+  | .IntegerType, _ => rfl
+  | .BooleanType, _ => rfl
+  | .ADTType _ [], _ => by simp [erase, erase_all]
+  | .ADTType _ (_ :: _), h => by simp [monoTy] at h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [monoTy] at h
+
+/-- `MonoSorts`, decided: the fields of the constructors are of `monoTy` types and the sorts
+have no type parameters. -/
+def monoSortsB (cs : List Constructor) (ss : List ADTSort) : Bool :=
+  cs.all (fun | .Constructor _ _ fs => fs.all fun | .Param _ T => monoTy T) &&
+    ss.all fun | .Sort _ tps _ _ => tps.isEmpty
+
+theorem monoSorts_of {cs : List Constructor} {ss : List ADTSort} (h : monoSortsB cs ss = true) :
+    MonoSorts cs ss := by
+  simp only [monoSortsB, Bool.and_eq_true, List.all_eq_true] at h
+  intro c c' s fs hc
+  refine ⟨fun f T hf => ?_, fun s' tps inv eq hs => ?_⟩
+  · have := h.1 _ (Inox.Simplified.lookup_ctor_mem hc).1
+    exact this _ hf
+  · have := h.2 _ (Inox.Simplified.lookup_sort_mem hs)
+    simpa using this
 
 theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
     lookup_sort ss s = .Ok (.Sort t tps inv eq) → t = s
@@ -1565,7 +1596,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           refine ⟨N, fun m hm => ?_⟩
           have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
-              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
+              (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f []
             [] [.ADTV d tps' ws]).ok (hIH _ _ _ _ _ hs' _ _ _ _ _ hN)
           simp [invTyping, fevalA, feval_boolA, feval_listA, hx, hc', hw, hcall, env_types,
             env_vars]
@@ -1602,7 +1633,7 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
-          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R.total then .TotalFunctions else .PartialFunctions)) hm f tps
         [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
       simp [invVarTyping, fevalA, feval_listA, hx, hcall, env_types, env_vars]
     · simp at hv
@@ -2254,6 +2285,221 @@ theorem eval_pevalEB_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (p : Expr) (hp : pShape p = true) {w : Value} (hev : eval O P true fuel env p = .Ok w)
     (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) :=
   eval_pevalVB_holds p hp (fun x _ => hρ x) hev hw
+
+mutual
+/-- The sort of a predicate that `pevalE` evaluates wherever its variables have values of their
+sorts `σ`: `some true` for Booleans, `some false` for integers. It is of literals, variables,
+comparisons, arithmetic, equalities of values of one sort, negations, implications,
+conjunctions, disjunctions and conditionals. -/
+def qSort (σ : Id → Option Bool) : Expr → Option Bool
+  | .IntegerLiteral _ => some false
+  | .BooleanLiteral _ => some true
+  | .Variable x => σ x
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    if qSort σ a == some false && qSort σ b == some false then some true else none
+  | .Plus a b | .Minus a b | .Times a b =>
+    if qSort σ a == some false && qSort σ b == some false then some false else none
+  | .Not a => if qSort σ a == some true then some true else none
+  | .Implies a b => if qSort σ a == some true && qSort σ b == some true then some true else none
+  | .Equals a b => match qSort σ a with
+    | some s => if qSort σ b == some s then some true else none
+    | none => none
+  | .And es => if qSorts σ es then some true else none
+  | .Or es => if qSorts σ es then some true else none
+  | .IfExpr c a b => if qSort σ c == some true then
+      match qSort σ a with
+      | some s => if qSort σ b == some s then some s else none
+      | none => none
+    else none
+  | _ => none
+
+/-- Each of the predicates `es` is of Booleans (`qSort`). -/
+def qSorts (σ : Id → Option Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => qSort σ e == some true && qSorts σ es
+end
+
+/-- A value of the sort `s`: a Boolean where `s`, an integer otherwise. -/
+def SortV : Bool → Value → Prop
+  | true, v => ∃ b, v = .BoolV b
+  | false, v => ∃ i, v = .IntV i
+
+section
+variable {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
+  {σ : Id → Option Bool}
+
+mutual
+/-- Where the variables of sorts `σ` have values of their sorts in `ρ` and in the environment,
+a predicate of a sort (`qSort`) has a value of that sort, the value that `pevalE` gives it. -/
+theorem qSort_eval (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (e : Expr) (s : Bool), qSort σ e = some s →
+      ∃ v, pevalE ρ e = some v ∧ SortV s v ∧ eval O P true fuel env e = .Ok v
+  | e, s, h => by
+    cases e
+    case IntegerLiteral i =>
+      simp only [qSort, Option.some.injEq] at h; subst h
+      exact ⟨_, by simp [pevalE], ⟨i, rfl⟩, by rw [eval]⟩
+    case BooleanLiteral b =>
+      simp only [qSort, Option.some.injEq] at h; subst h
+      exact ⟨_, by simp [pevalE], ⟨b, rfl⟩, by rw [eval]⟩
+    case Variable x =>
+      simp only [qSort] at h
+      obtain ⟨w, h1, h2, h3⟩ := hσ x s h
+      exact ⟨w, by simp [pevalE, h1], h2, by rw [eval]; exact h3⟩
+    case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
+        obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
+        exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩,
+          by rw [eval, ea, eb]; simp [arith_lt, arith_le]⟩
+      · cases h
+    case Plus a b | Minus a b | Times a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨m, rfl⟩, ea⟩ := qSort_eval hO hσ a false hab.1
+        obtain ⟨vb, pb, ⟨k, rfl⟩, eb⟩ := qSort_eval hO hσ b false hab.2
+        exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩,
+          by rw [eval, ea, eb]; simp [arith_plus, arith_minus, arith_times]⟩
+      · cases h
+    case Not a =>
+      simp only [qSort] at h
+      split at h
+      · next ha =>
+        simp only [beq_iff_eq] at ha
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true ha
+        exact ⟨_, by simp only [pevalE, pa] ; rfl, ⟨_, rfl⟩, by rw [eval, Semantics.eval_bool, ea]⟩
+      · cases h
+    case Implies a b =>
+      simp only [qSort] at h
+      split at h
+      · next hab =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hab
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ a true hab.1
+        obtain ⟨vb, pb, ⟨d, rfl⟩, eb⟩ := qSort_eval hO hσ b true hab.2
+        refine ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, ?_⟩
+        rw [eval, Semantics.eval_bool, Semantics.eval_bool, ea, eb]
+        cases c <;> simp
+      · cases h
+    case Equals a b =>
+      simp only [qSort] at h
+      split at h
+      · next t ht =>
+        split at h
+        · next hb =>
+          simp only [beq_iff_eq] at hb
+          simp only [Option.some.injEq] at h; subst h
+          obtain ⟨va, pa, sa, ea⟩ := qSort_eval hO hσ a t ht
+          obtain ⟨vb, pb, sb, eb⟩ := qSort_eval hO hσ b t hb
+          cases t
+          · obtain ⟨m, rfl⟩ := sa
+            obtain ⟨k, rfl⟩ := sb
+            exact ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, by rw [eval, ea, eb]; simp [hO.value_eq]⟩
+          · obtain ⟨m, rfl⟩ := sa
+            obtain ⟨k, rfl⟩ := sb
+            refine ⟨_, by simp only [pevalE, pa, pb] ; rfl, ⟨_, rfl⟩, ?_⟩
+            rw [eval, ea, eb]
+            cases m <;> cases k <;> simp [hO.value_eq]
+        · cases h
+      · cases h
+    case And es =>
+      simp only [qSort] at h
+      split at h
+      · next hes =>
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨c, pc, ec⟩ := qSorts_evalAnd hO hσ es hes
+        exact ⟨_, by simp [pevalE, pc], ⟨c, rfl⟩, by rw [eval]; exact ec⟩
+      · cases h
+    case Or es =>
+      simp only [qSort] at h
+      split at h
+      · next hes =>
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨c, pc, ec⟩ := qSorts_evalOr hO hσ es hes
+        exact ⟨_, by simp [pevalE, pc], ⟨c, rfl⟩, by rw [eval]; exact ec⟩
+      · cases h
+    case IfExpr c a b =>
+      simp only [qSort] at h
+      split at h
+      · next hc =>
+        simp only [beq_iff_eq] at hc
+        split at h
+        · next t ht =>
+          split at h
+          · next hb =>
+            simp only [beq_iff_eq] at hb
+            simp only [Option.some.injEq] at h; subst h
+            obtain ⟨vc, pc, ⟨d, rfl⟩, ec⟩ := qSort_eval hO hσ c true hc
+            obtain ⟨va, pa, sa, ea⟩ := qSort_eval hO hσ a t ht
+            obtain ⟨vb, pb, sb, eb⟩ := qSort_eval hO hσ b t hb
+            cases d
+            · exact ⟨vb, by simp [pevalE, pc, pb], sb,
+                by rw [eval, Semantics.eval_bool, ec]; simpa using eb⟩
+            · exact ⟨va, by simp [pevalE, pc, pa], sa,
+                by rw [eval, Semantics.eval_bool, ec]; simpa using ea⟩
+          · cases h
+        · cases h
+      · cases h
+    all_goals simp [qSort] at h
+
+/-- `qSort_eval` of conjunctions. -/
+theorem qSorts_evalAnd (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (es : List Expr), qSorts σ es = true →
+      ∃ c, pevalAnd ρ es = some (.BoolV c) ∧ eval_and O P true fuel env es = .Ok (.BoolV c)
+  | [], _ => ⟨true, by simp [pevalAnd], by rw [eval_and]⟩
+  | e :: es, h => by
+    simp only [qSorts, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ e true h.1
+    obtain ⟨d, pd, ed⟩ := qSorts_evalAnd hO hσ es h.2
+    refine ⟨c && d, by simp [pevalAnd, pa, pd], ?_⟩
+    rw [eval_and, Semantics.eval_bool, ea]
+    cases c
+    · simp
+    · simpa using ed
+
+/-- `qSort_eval` of disjunctions. -/
+theorem qSorts_evalOr (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w) :
+    ∀ (es : List Expr), qSorts σ es = true →
+      ∃ c, pevalOr ρ es = some (.BoolV c) ∧ eval_or O P true fuel env es = .Ok (.BoolV c)
+  | [], _ => ⟨false, by simp [pevalOr], by rw [eval_or]⟩
+  | e :: es, h => by
+    simp only [qSorts, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨va, pa, ⟨c, rfl⟩, ea⟩ := qSort_eval hO hσ e true h.1
+    obtain ⟨d, pd, ed⟩ := qSorts_evalOr hO hσ es h.2
+    refine ⟨c || d, by simp [pevalOr, pa, pd], ?_⟩
+    rw [eval_or, Semantics.eval_bool, ea]
+    cases c
+    · simpa using ed
+    · simp
+end
+
+/-- A Boolean predicate (`qSort`) that holds partially evaluates to `true`, where its variables
+have values of their sorts. -/
+theorem qSort_holds (hO : O.Sound)
+    (hσ : ∀ x s, σ x = some s → ∃ w, ρ.lookup x = some w ∧ SortV s w ∧
+      lookup_var (env_vars env) x = .Ok w)
+    {p : Expr} (hp : qSort σ p = some true) {w : Value} (hev : eval O P true fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  obtain ⟨v, pv, ⟨b, rfl⟩, ev⟩ := qSort_eval hO hσ p true hp
+  rw [hev] at ev
+  cases ev
+  obtain rfl : b = true := by simpa [value_holds] using hw
+  exact pv
+end
 
 /-- The types of the parameters of a type of function values. -/
 def paramTys : Ty → List Ty
@@ -3677,7 +3923,8 @@ of parameters of `argTyOk`, which a type of function values may refine, or, wher
 dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk cs ss U ||
-    ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U)
+    ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U) ||
+    monoSortsB cs ss && Ts.all (argFnOk cs ss) && monoTy (baseTy U)
   | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk cs ss U
   | _ => false
 
@@ -3814,7 +4061,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO] at F
-      rcases hT with ⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩
+      rcases hT with (⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU (F.2.1 (have_types_argOf hO hTW hxs hTs)),
           fun hht => F.2.2 hht⟩
       · have hargs : O.have_shapes R.program (Env.Env [] E) xs (erase_all Ts) = true :=
@@ -3828,6 +4075,12 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
           (rw [(hTW.so hO).has_shape] at hr <;> try twf) <;> cases r <;> simp [prim_has_type] at hr
         · exact .int _
         · exact .bool _
+      · have hr := F.2.1 (have_types_argOf hO hTW hxs hTs)
+        rw [erase_baseTy] at hr
+        refine ⟨?_, fun hht => F.2.2 hht⟩
+        have he : erase (baseTy U) = baseTy U := erase_monoTy hU
+        rw [he] at hr
+        exact ofTy_of_has_type hO hTW (monoSorts_of hM) (sizeOf r + 1) r _ _ (by omega) hU hr
     | _ => simp at h
   · next qs U =>
     obtain ⟨hTs, hU⟩ := hT
@@ -3938,13 +4191,44 @@ def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
-/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
+/-- The types of function values, possibly refined, whose parameters have no refinements (of
+integers or Booleans, where they are dependent): under total functions, their typing gives the
+termination of their values at their erasure. -/
+def totalFnTy : Ty → Bool
+  | .RefinementType _ B _ => totalFnTy B
+  | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
+  | .PiType qs _ => (param_types qs).all intOrBool
+  | _ => false
+
+theorem erase_all_of_all : ∀ {As : List Ty}, (As.all fun A => tyEq 100 (erase A) A) = true →
+    erase_all As = As
+  | [], _ => rfl
+  | A :: As, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [erase_all, Inox.Lowered.tyEq_eq _ _ _ h.1, erase_all_of_all h.2]
+
+theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
+    (∃ As W, baseTy T = .FunctionType As W ∧ erase_all As = As) ∨
+      ∃ qs W, baseTy T = .PiType qs W ∧ ∀ A ∈ param_types qs, intOrBool A = true
+  | .RefinementType _ B _, h => by
+    simp only [totalFnTy] at h; simp only [baseTy]; exact totalFnTy_spec h
+  | .FunctionType As W, h => .inl ⟨As, W, rfl, erase_all_of_all h⟩
+  | .PiType qs W, h => .inr ⟨qs, W, rfl, List.all_eq_true.mp h⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .ADTType _ _, h | .PropType, h | .SigmaType _ _, h => by
+    simp [totalFnTy] at h
+
+/-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). Under total
+functions, the function values of the variables are of types of `totalFnTy`. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
     | some T' => tyEq 100 (plainTy T') T
     | none => true) &&
   (R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)) &&
-  R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)
+  R.vars.all fun (x, T) => (isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)) &&
+    (!R.total || !isFnTy (R.tyOf x T) || totalFnTy (R.tyOf x T))
 
 /-- Values of the types of the variables of the input in an environment of variables are of
 them in the one without variables, where their refinements mention no variable of it
@@ -3964,7 +4248,8 @@ theorem closed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   | [], _, _, h => by simpa using h
   | (x, T) :: ps, v :: vs, hm, .cons h hs => by
     refine .cons ?_ (closed_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
-    have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).2 (x, T) (hm (x, T) (by simp))
+    have hx := (Bool.and_eq_true_iff.mp
+      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hR).2 (x, T) (hm (x, T) (by simp)))).1
     simp only [Bool.or_eq_true] at hx
     rcases h with ⟨ho, ht, hf⟩ | ⟨ht, hf⟩
     · refine .inl ⟨ho, ?_, hf⟩
@@ -4257,7 +4542,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => !R.total && neverTop 1000 (R.partialOf q) || R.neEmpty q
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) :
@@ -4479,6 +4764,11 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     | .Not _, _ =>
       simp only [fevalA] at hv
       split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  rw [Bool.and_eq_true] at hn
+  obtain ⟨hpart, hn⟩ := hn
+  have hPf : Inox.Typing.PartialFns R.program := by
+    simp only [Bool.not_eq_true'] at hpart
+    simp [InputRead.program, Inox.Typing.PartialFns, hpart]
   have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
@@ -4487,7 +4777,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm
+  exact neverTop_sound hO hTW (P := R.program) hPf 1000 bs _ hn m hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -5257,13 +5547,19 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
+      -- the functions are total where the front-end has checked that nothing fails or diverges
+      total := (sectionOf certificate "simplifications").contains
+        (.expr [.atom "function-types", .atom "total"])
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them
-      sortTy := fun s => (Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s },
+          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
+        -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
+        -- the input are read
+        fun _ => uninterpTy t s },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

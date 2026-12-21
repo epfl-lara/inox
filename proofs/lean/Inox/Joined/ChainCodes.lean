@@ -49,7 +49,7 @@ theorem tr_apply_all (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
     (hfg : TR O P (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRL O P Ts xs ys)
     {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ TR O P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO (n - 1)) hfg hxy a ha
+  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-- Related both ways, and each to itself, at a function type, applied to arguments of one step,
@@ -177,11 +177,11 @@ theorem cstep_clo {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (h12 : TEnv O P Γ vs1 vs2) (h21 : TEnv O P Γ vs2 vs1) (h11 : TEnv O P Γ vs1 vs1)
-    (h22 : TEnv O P Γ vs2 vs2) :
+    (h22 : TEnv O P Γ vs2 vs2) (hag : TyAgree σ tys) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) :=
-  ⟨.clo GT hGT σ Γ hb h12.1 h12.2.1 h12.2.2, .clo GT hGT σ Γ hb h21.1 h21.2.1 h21.2.2,
-    .clo GT hGT σ Γ hb h11.1 h11.2.1 h11.2.2, .clo GT hGT σ Γ hb h22.1 h22.2.1 h22.2.2⟩
+  ⟨.clo GT hGT σ Γ hb h12.1 h12.2.1 h12.2.2 hag, .clo GT hGT σ Γ hb h21.1 h21.2.1 h21.2.2 hag,
+    .clo GT hGT σ Γ hb h11.1 h11.2.1 h11.2.2 hag, .clo GT hGT σ Γ hb h22.1 h22.2.1 h22.2.2 hag⟩
 
 /-! ## Codes by classes, at a type -/
 

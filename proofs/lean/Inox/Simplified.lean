@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered
+import Inox.Lowered.SubstA
 
 /-!
 # The steps of the simplifications
@@ -1115,90 +1116,6 @@ end
 
 /-! ## Substitution -/
 
-/-- `e` where the variable `x` is the expression `w`, for the expressions without binders, `n`
-deep, or nothing. -/
-def subst (x : Id) (w : Expr) : Nat → Expr → Option Expr
-  | 0, _ => none
-  | n + 1, e =>
-    match e with
-    | .Variable y => some (if y = x then w else .Variable y)
-    | .IntegerLiteral i => some (.IntegerLiteral i)
-    | .BooleanLiteral b => some (.BooleanLiteral b)
-    | .FractionLiteral a b => some (.FractionLiteral a b)
-    | .BVLiteral s k v => some (.BVLiteral s k v)
-    | .CharLiteral c => some (.CharLiteral c)
-    | .StringLiteral t => some (.StringLiteral t)
-    | .UnitLiteral => some .UnitLiteral
-    | .Error => some .Error
-    | .Not a => (subst x w n a).map .Not
-    | .UMinus a => (subst x w n a).map .UMinus
-    | .IsConstructor a c => (subst x w n a).map (.IsConstructor · c)
-    | .ADTSelector a f => (subst x w n a).map (.ADTSelector · f)
-    | .Plus a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Plus a' b')
-      | _, _ => none
-    | .Minus a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Minus a' b')
-      | _, _ => none
-    | .Times a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Times a' b')
-      | _, _ => none
-    | .Division a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Division a' b')
-      | _, _ => none
-    | .Remainder a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Remainder a' b')
-      | _, _ => none
-    | .Modulo a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Modulo a' b')
-      | _, _ => none
-    | .LessThan a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.LessThan a' b')
-      | _, _ => none
-    | .GreaterThan a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.GreaterThan a' b')
-      | _, _ => none
-    | .LessEquals a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.LessEquals a' b')
-      | _, _ => none
-    | .GreaterEquals a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.GreaterEquals a' b')
-      | _, _ => none
-    | .Equals a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Equals a' b')
-      | _, _ => none
-    | .Implies a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Implies a' b')
-      | _, _ => none
-    | .Assume a b =>
-      match subst x w n a, subst x w n b with
-      | some a', some b' => some (.Assume a' b')
-      | _, _ => none
-    | .IfExpr c a b =>
-      match subst x w n c, subst x w n a, subst x w n b with
-      | some c', some a', some b' => some (.IfExpr c' a' b')
-      | _, _, _ => none
-    | .And es => (es.mapM (subst x w n)).map .And
-    | .Or es => (es.mapM (subst x w n)).map .Or
-    | .FunctionInvocation f tps es => (es.mapM (subst x w n)).map (.FunctionInvocation f tps)
-    | .ADT c tps es => (es.mapM (subst x w n)).map (.ADT c tps)
-    | .Application f es =>
-      match subst x w n f, es.mapM (subst x w n) with
-      | some f', some es' => some (.Application f' es')
-      | _, _ => none
-    | _ => none
 
 theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by

@@ -980,6 +980,12 @@ def LK.plain : LK → Bool
   | .fn _ _ | .fp _ _ | .rm => false
   | _ => true
 
+/-- The kinds of the integers and of the Booleans, that `VK` takes as `VR`, whose primitive
+values are lowered to themselves. -/
+def LK.primLike : LK → Bool
+  | .int | .prim | .bool => true
+  | _ => false
+
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
 of any value. -/
 def Sub : LK → LK → Bool
@@ -1068,6 +1074,21 @@ structure LSig where
   gives the code of its interpretation, and the function that applications of function values of
   that code call -/
   unintsT : Id → Option (List Ty × Id × Id) := fun _ => none
+  /-- the uninterpreted functions of the input without type arguments whose calls the lowering
+  guards by the typing of the code of their interpretation: the typing symbol of the query of that
+  code, which holds of it (`hUn`) -/
+  utyp : Id → Option Id := fun _ => none
+  /-- the uninterpreted functions of the input without type arguments whose refined results the
+  lowering also guards by their typing: the typing symbol of the query of the integers or the
+  Booleans that they refine, which holds of their results (`hRef`) -/
+  rtyp : Id → Option Id := fun _ => none
+  /-- the functions of the input whose calls are lowered to calls of a free function of the
+  program of Logos that the graph answers as the function of the input (`hGF`), with the kinds of
+  its parameters and of its result, integers and Booleans -/
+  gfuns : Id → Option (Id × List LK × LK) := fun _ => none
+  /-- the typing symbols of the program of Logos of integers, with the types of the input whose
+  typing at integers the graph answers them by (`hTI`) -/
+  tysI : Id → Option Ty := fun _ => none
   /-- the uninterpreted functions of the input without type arguments whose results are refined,
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
@@ -1521,6 +1542,32 @@ theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : V
 
 theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
+
+/-- A value of a kind of `LK.primLike` is primitive. -/
+theorem has_primLike {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {k : LK} (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
+  cases h <;> simp_all [LK.primLike, IsPrim]
+
+/-- A primitive value of a kind of `LK.primLike` is lowered to itself. -/
+theorem vk_primLike_eq {K : Id → Option Id} {k : LK} (hk : k.primLike = true) {v v' : Value}
+    (hp : IsPrim v = true) (h : VK K C k v v' CT) : v' = v := by
+  cases k <;> simp [LK.primLike] at hk <;> exact vr_prim h hp
+
+/-- Values of kinds of `LK.primLike` are lowered to themselves. -/
+theorem vks_primLike_eq {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.primLike = true →
+      Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → vs' = vs
+  | [], [], [], _, _, _ => rfl
+  | [], [], _ :: _, _, _, h => by simp [VKs] at h
+  | [], _ :: _, _, _, h, _ => by cases h
+  | _ :: _, [], _, _, h, _ => by cases h
+  | _ :: _, _ :: _, [], _, _, h => by simp [VKs] at h
+  | k :: ks, v :: vs, v' :: vs', hk, h, hv => by
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    cases h with
+    | tupleCons h1 hr =>
+      simp only [VKs] at hv
+      rw [vk_primLike_eq hk.1 (has_primLike hk.1 h1) hv.1, vks_primLike_eq hk.2 hr hv.2]
 
 /-- `vk_of_vr` at a plain kind of no dispatcher and no data, whatever the codes of the
 dispatchers. -/

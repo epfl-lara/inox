@@ -39,9 +39,9 @@ section
 variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
   (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-    (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+    (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U) (htag : TyAgree σ tys)
 
-include hGT hb
+include hGT hb htag
 
 /-- Closures of environments whose variables of `Γ` have values of one step of a class in both
 are of one step of a class at their type. -/
@@ -53,7 +53,7 @@ theorem clo_cstep {vs1 vs2 : List Binding}
   have tr : ∀ {l1 l2 : List Binding}, TEnv O P Γ l1 l2 →
       TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
-    fun h => TR.clo GT hGT σ Γ hb h.1 h.2.1 h.2.2
+    fun h => TR.clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨tr (tenv_of_vals fun x T hx => ?_), tr (tenv_of_vals fun x T hx => ?_),
     tr (tenv_of_vals fun x T hx => ?_), tr (tenv_of_vals fun x T hx => ?_)⟩ <;>
     obtain ⟨a, a', h1, h2, h3⟩ := h x T hx
@@ -82,7 +82,7 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
   induction zs with
   | nil =>
     intro l hl hag
-    refine .step (clo_cstep GT hGT σ Γ tys hb fun x T hx => ?_)
+    refine .step (clo_cstep GT hGT σ Γ tys hb htag fun x T hx => ?_)
     obtain ⟨a', h2, h3⟩ := self2 x T hx
     exact ⟨a', a', (hag x T hx (by simp)).trans h2, h2, h3, h3, h3, h3⟩
   | cons z zs ih =>
@@ -105,7 +105,7 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
       have h0 : CSame O P (.FunctionType (erase_all ((param_types ps).map
           (esubst fun x => σ.lookup x))) (erase U)) (.ClosureV ps b (.Env tys l))
           (.ClosureV ps b (.Env tys (.Binding z a :: l))) := by
-        refine .step (clo_cstep GT hGT σ Γ tys hb fun x T hx => ?_)
+        refine .step (clo_cstep GT hGT σ Γ tys hb htag fun x T hx => ?_)
         obtain ⟨c, h1, h3⟩ := selfl x T hx
         refine ⟨c, c, h1, ?_, h3, h3, h3, h3⟩
         by_cases hxz : x = z
@@ -120,7 +120,7 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
         intro c c' hc
         induction hc with
         | step hs =>
-          refine .step (clo_cstep GT hGT σ Γ tys hb fun x T hx => ?_)
+          refine .step (clo_cstep GT hGT σ Γ tys hb htag fun x T hx => ?_)
           by_cases hxz : x = z
           · subst hxz
             rw [hz] at hx; cases hx

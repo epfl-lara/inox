@@ -167,9 +167,34 @@ theorem tcvm_of_checks {O : Oracle} {P : Program} {gt : List Instance} {k w : Ty
     exact .cons ((ih a c (.head _) k).1 h.1.1) ((ih a c (.head _) w).2 h.1.2)
       (tcvm_of_checks (fun b d hb => ih b d (.tail _ hb)) h.2)
 
+/-- The substitution that `value-type` types closures with agrees with their type environment. -/
+theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
+    ∀ tys : List TypeBinding, TyAgree (ctxL (env_subst O tys)) tys
+  | [] => fun x => by
+    rw [resolveT_tp_none (by simp [lookup_type]), esubst_tp]; simp [env_subst]
+  | .TypeBinding y u uenv :: rest => fun x => by
+    by_cases hx : x = y
+    · subst hx
+      rw [resolveT_tp_some (y := x) (u := u) (uenv := uenv) (by simp [lookup_type]), esubst_tp]
+      simp [env_subst, ctxL, Intended.soundRest_resolve_eq hO]
+    · have ih := tyAgree_env_subst hO rest x
+      have hb : (x == y) = false := by simpa using hx
+      have e1 : lookup_type (.TypeBinding y u uenv :: rest) x = lookup_type rest x := by
+        simp [lookup_type, hx]
+      have e2 : Intended.resolveT (.TypeBinding y u uenv :: rest) (.TypeParameter x) =
+          Intended.resolveT rest (.TypeParameter x) := by
+        cases hl : lookup_type rest x with
+        | none => rw [resolveT_tp_none (e1.trans hl), resolveT_tp_none hl]
+        | some b =>
+          cases b with
+          | TypeBinding z w wenv => rw [resolveT_tp_some (e1.trans hl), resolveT_tp_some hl]
+      rw [e2, ih, esubst_tp, esubst_tp]
+      simp [env_subst, ctxL, List.lookup_cons, hb]
+
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCV` at the erased `t`. -/
-theorem tcv_of_checks {O : Oracle} {P : Program} {gt : List Instance} (hGT : GTOk P (instL gt)) :
+theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}
+    (hGT : GTOk P (instL gt)) :
     ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, value_checks O P gt t v = true → TCV O P (erase t) v := by
   intro n
   induction n with
@@ -207,10 +232,12 @@ theorem tcv_of_checks {O : Oracle} {P : Program} {gt : List Instance} (hGT : GTO
           rw [field_types_eq] at hfs
           obtain ⟨Fs', hF', he⟩ := ctorTys_erase hfs
           simp only [erase]
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨rfl, h⟩ := h
           have := tcvl_of_checks (fun a ha t h => IHv a
             (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h
           rw [erase_all_erase_all, ← he] at this
-          exact .adt hF' this
+          exact .adt hF' this rfl
         · cases h
       | PropType =>
         dsimp only at h
@@ -279,7 +306,7 @@ theorem tcv_of_checks {O : Oracle} {P : Program} {gt : List Instance} (hGT : GTO
                 (instL gt) hGT (ctxL (env_subst O tys)) (ctxL ctx) hu' (fun y T a hy ha => by
                   have := IHv a (by have := lookup_var_size ha; simp; omega) _
                     (captured_vals hctx hk y T a hy ha)
-                  rwa [erase_erase] at this)
+                  rwa [erase_erase] at this) (tyAgree_env_subst hO tys)
               simp only [erase, erase_all_erase_all] at hft'
               rw [subst_types_map] at hft'
               simp only [erase]
@@ -295,13 +322,13 @@ theorem tcv_of_checks {O : Oracle} {P : Program} {gt : List Instance} (hGT : GTO
 open Classical in
 /-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances
 whose bodies type check. -/
-theorem tcv_of_admissible {O : Oracle} {P : Program} {t : Ty} {v : Value}
+theorem tcv_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
     (h : admissible O P t v = true) : ∃ GT, GTOk P GT ∧ TCV O P (erase t) v := by
   unfold admissible at h
   obtain ⟨gt, hg⟩ := of_decide_eq_true h
   simp only [Bool.and_eq_true] at hg
   have hGT := gtOk_of_instances_ok hg.1
-  have := tcv_of_checks hGT _ v (Nat.lt_succ_self _) _ hg.2
+  have := tcv_of_checks hO hGT _ v (Nat.lt_succ_self _) _ hg.2
   rw [erase_erase] at this
   exact ⟨_, hGT, this⟩
 

@@ -212,9 +212,9 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
           | none => simp [hf] at h
           | some Fs =>
             rw [hf] at h
-            simp only at h ⊢
-            exact values_check_mono_of (fun a ha t h => IHv a
-              (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h
+            simp only [Bool.and_eq_true] at h ⊢
+            exact ⟨h.1, values_check_mono_of (fun a ha t h => IHv a
+              (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.2⟩
         | _ => simp [value_checks] at h
       | PropType =>
         cases v with

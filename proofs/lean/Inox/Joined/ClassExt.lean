@@ -42,7 +42,7 @@ theorem tr_ib_has (hO : O.Sound) {As : List Ty} {U : Ty} (hU : intOrBool U = tru
     (h : TR O P (.FunctionType As U) f g) {xs : List Value} (hxs : List.Forall₂ IBV As xs)
     {n : Int} {r : Value} (ha : apply O P true n f xs = .Ok r) :
     ∃ m, apply O P true m g xs = .Ok r := by
-  obtain ⟨N, r', hr, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO (n - 1)) h (trl_of_ibv hxs) r ha
+  obtain ⟨N, r', hr, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) h (trl_of_ibv hxs) r ha
   obtain ⟨rfl, -⟩ := tr_scalar hr (by cases U <;> simp_all [intOrBool])
   exact ⟨N, hN N le_rfl⟩
 

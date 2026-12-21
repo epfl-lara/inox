@@ -209,9 +209,11 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     subst hk
     obtain ⟨t, xs, rfl, hxs⟩ := hv
     have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hP
+        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
+        (if Re.total then .TotalFunctions else .PartialFunctions)) := hP
     have hS' : HasSort N inv bi eq (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) := hS
+        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
+        (if Re.total then .TotalFunctions else .PartialFunctions)) := hS
     refine ⟨⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
       hO.det (has_type_entries hO hN hP hS (erase_int hO)
         (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩, ?_⟩
@@ -356,11 +358,15 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     simple := trivial
     elemsS := fun v => has_type_int hO _ _ v
     ints := fun _ => rfl
+    sortK := fun s _ v h => by
+      cases h with
+      | adt h' _ => simp [CSig.sig, hc] at h'
     noFunEq := fun h => by
       have h' : C.sig.extEq = false := h
       rw [h'] at hext
       simp only [Bool.false_or, Bool.not_eq_eq_eq_not, Bool.not_true] at hext
-      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps, .PartialFunctions,
+      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps,
+        (if R0.total then .TotalFunctions else .PartialFunctions),
         by simp [InputRead.program, hext]⟩
     sortsS := by
       simp only [InputRead.program, Inox.Typing.SortsIn]
@@ -407,7 +413,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
         rw [hfa] at hm
         cases hm)
       (env := .Env [] bs) (env' := .Env [] (encBinds L.N bs))
-      ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO⟩
+      ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO, TysRel.nil _⟩
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood

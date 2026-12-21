@@ -645,9 +645,23 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     cases e <;> simp only [lower, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
-    case Let =>
-      obtain ⟨a', ka, ha, hb⟩ := h
-      exact .letIn (ih ha) (ih hb)
+    case Let x a b =>
+      cases hl : lower S lc n Γ a with
+      | some p =>
+        obtain ⟨a', ka⟩ := p
+        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_some] at h
+        split at h
+        · next hb => cases h; exact .letIn (ih hl) (ih hb)
+        · split at h
+          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+            exact .letLam hs (ih hb)
+          · cases h
+      | none =>
+        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_none] at h
+        split at h
+        · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+          exact .letLam hs (ih hb)
+        · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
     case FractionLiteral => obtain ⟨rfl, rfl⟩ := h; exact .frac _ _
@@ -1000,7 +1014,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, rfl, rfl⟩ := h
           exact .call hf (finstOk_spec hi) (argsAt_lowers ihr hes)
         · cases h
-      · cases h
+      · split at h
+        · rename_i g ks k0 hf
+          split at h
+          · rename_i hk
+            simp only [Bool.and_eq_true] at hk
+            simp only [Option.bind_eq_some_iff,
+              Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨_, hes, rfl, rfl⟩ := h
+            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
+          · cases h
+        · cases h
     case ADT c tps es =>
       split at h
       · rename_i c' hc

@@ -58,7 +58,7 @@ def HVr (O : Oracle) (P : Program) (R : Value → Value → Prop) (n : Int) (s :
     ER Eq (O.value_eq P n a b) (fun m => O.value_eq P m a' b')
 
 section
-variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.Sound) {n : Int} {s : Nat} (HV : HVr O P R n s)
+variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int} {s : Nat} (HV : HVr O P R n s)
 include hO HV
 
 theorem rr_values_eq : ∀ {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x < s) →
@@ -227,7 +227,7 @@ theorem rr_map_get {k k' d d' : Value} (hk : sizeOf k < s) (hkk : R k k') (hd : 
 end
 
 /-- A value that `map_get` finds is the default or a value of the entries. -/
-theorem map_get_mem {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {k d : Value} :
+theorem map_get_mem {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {k d : Value} :
     ∀ {xs : List MapEntry} {r : Value}, O.map_get P n xs k d = .Ok r →
       r = d ∨ ∃ x, MapEntry.MapEntry x r ∈ xs
   | [], r, hr => by rw [hO.map_get] at hr; cases hr; exact .inl rfl
@@ -244,7 +244,7 @@ theorem map_get_mem {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {k d : V
     · cases hr
 
 section
-variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.Sound) {n : Int} {s : Nat} (HV : HVr O P R n s)
+variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int} {s : Nat} (HV : HVr O P R n s)
   (HVs : HVr O P S n s)
 include hO HV HVs
 
@@ -302,7 +302,7 @@ theorem rr_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
 end
 
 section
-variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.Sound) {n : Int}
+variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int}
   (HV : ∀ s, HVr O P R n s) (hRc : ∀ a b, R a b → has_closure a = has_closure b)
 include hO HV hRc
 
@@ -638,7 +638,7 @@ inductive RLi {I : Type} (R : I → Value → Value → Prop) : List I → List 
       (t : RLi R is as bs) : RLi R (i :: is) (a :: as) (b :: bs)
 
 theorem rr_values_eq_i {I : Type} {O : Oracle} {P : Program} {R : I → Value → Value → Prop}
-    (hO : O.Sound) {n : Int} {s : Nat} (HV : ∀ i, HVr O P (R i) n s) :
+    (hO : O.SoundRest) {n : Int} {s : Nat} (HV : ∀ i, HVr O P (R i) n s) :
     ∀ {is : List I} {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x < s) →
     (∀ y ∈ ys, sizeOf y < s) → RLi R is xs xs' → RLi R is ys ys' →
     ER Eq (O.values_eq P n xs ys) (fun m => O.values_eq P m xs' ys')
@@ -692,7 +692,7 @@ structure Structural {I : Type} (R : I → Value → Value → Prop) (fo mc : I 
 
 section
 variable {I : Type} {O : Oracle} {P : Program} {R : I → Value → Value → Prop} {tup : I → List I}
-  {el key val : I → I} {adt : I → Id → List I} (hO : O.Sound) {n : Int}
+  {el key val : I → I} {adt : I → Id → List I} (hO : O.SoundRest) {n : Int}
   {fo mc : I → Prop} (hS : Structural R fo mc tup el key val adt)
   (hFo : ∀ i, fo i → ∀ s, HVr O P (R i) n s)
   (hMc : ∀ i s, ¬ fo i → mc i → (∀ j, HVr O P (R j) n s) → HVr O P (R i) n (s + 1))

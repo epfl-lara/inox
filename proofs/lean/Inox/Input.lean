@@ -24,15 +24,20 @@ namespace Inox.Input
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing Logos
 
-/-- The types of elements that are read: `Int` and type parameters. -/
+/-- The types of elements that are read: `Int`, type parameters and sorts without type
+arguments. -/
 def sameTy : Ty → Ty → Bool
   | .IntegerType, .IntegerType => true
   | .TypeParameter a, .TypeParameter b => a == b
+  | .ADTType a [], .ADTType b [] => a == b
   | _, _ => false
 
 theorem sameTy_eq : ∀ {a b : Ty}, sameTy a b = true → a = b
   | .IntegerType, .IntegerType, _ => rfl
   | .TypeParameter a, .TypeParameter b, h => by
+    simp only [sameTy, beq_iff_eq] at h
+    rw [h]
+  | .ADTType a [], .ADTType b [], h => by
     simp only [sameTy, beq_iff_eq] at h
     rw [h]
 
@@ -69,13 +74,20 @@ theorem tpsCheck_eq {Te : Ty} {p : Bool} {tps : List Ty} (h : tpsCheck Te p tps 
   | false, [], _ => rfl
 
 /-- The kind `k` is that of the elements of bags (`BagKind`). -/
-def bagKindCheck (κ k : Kind) : Bool := kindEq k .elem || (kindEq k .int && kindEq κ .int)
+def bagKindCheck (κ k : Kind) : Bool :=
+  kindEq k .elem || (kindEq k .int && kindEq κ .int) ||
+    match k with
+    | .adt s => kindEq κ (.adt s)
+    | _ => false
 
 theorem bagKindCheck_sound {κ k : Kind} (h : bagKindCheck κ k = true) : BagKind κ k := by
   simp only [bagKindCheck, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | ⟨h1, h2⟩
+  rcases h with (h | ⟨h1, h2⟩) | h
   · exact .inl (kindEq_eq h)
-  · exact .inr ⟨kindEq_eq h1, kindEq_eq h2⟩
+  · exact .inr (.inl ⟨kindEq_eq h1, kindEq_eq h2⟩)
+  · split at h
+    · next s => exact .inr (.inr ⟨s, rfl, kindEq_eq h⟩)
+    · cases h
 
 theorem lookup_cons (x y : Id) (kx : Kind) (Γ : List (Id × Kind)) :
     ((x, kx) :: Γ).lookup y = if y = x then some kx else Γ.lookup y := by
@@ -112,6 +124,11 @@ structure CSig where
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
   merge : Option (Id × Id) := none
+  /-- The functions that the predicates of refined types of quantified parameters may call,
+  with their parameters and their bodies, the same on both sides of the encoders. -/
+  calls : List (Id × List Id × Expr) := []
+  /-- The invariants of the sorts: the sort and the function of `calls`. -/
+  invs : List (Id × Id) := []
 
 mutual
 /-- The equality of types of `PureTy`. -/
@@ -123,6 +140,10 @@ def tyEq : Ty → Ty → Bool
   | .RefinementType x t p, .RefinementType x' t' p' => x == x' && tyEq t t' && exprEq p p'
   | .FunctionType ts t, .FunctionType ts' t' => tysEq ts ts' && tyEq t t'
   | .MapType k v, .MapType k' v' => tyEq k k' && tyEq v v'
+  | .UnitType, .UnitType | .CharType, .CharType | .RealType, .RealType
+  | .StringType, .StringType | .RoundingModeType, .RoundingModeType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
+  | .FPType e s, .FPType e' s' => e == e' && s == s'
   | _, _ => false
 def tysEq : List Ty → List Ty → Bool
   | [], [] => true
@@ -140,6 +161,11 @@ def exprEq : Expr → Expr → Bool
   | .LessEquals a b, .LessEquals a' b' => exprEq a a' && exprEq b b'
   | .GreaterEquals a b, .GreaterEquals a' b' => exprEq a a' && exprEq b b'
   | .Not a, .Not a' => exprEq a a'
+  | .Times a b, .Times a' b' => exprEq a a' && exprEq b b'
+  | .Implies a b, .Implies a' b' => exprEq a a' && exprEq b b'
+  | .Equals a b, .Equals a' b' => exprEq a a' && exprEq b b'
+  | .Assume a b, .Assume a' b' => exprEq a a' && exprEq b b'
+  | .IfExpr c a b, .IfExpr c' a' b' => exprEq c c' && exprEq a a' && exprEq b b'
   | _, _ => false
 end
 
@@ -163,6 +189,11 @@ theorem tyEq_eq : ∀ {a b : Ty}, tyEq a b = true → a = b
   | .MapType k v, .MapType k' v', h => by
     simp only [tyEq, Bool.and_eq_true] at h
     rw [tyEq_eq h.1, tyEq_eq h.2]
+  | .UnitType, .UnitType, _ | .CharType, .CharType, _ | .RealType, .RealType, _
+  | .StringType, .StringType, _ | .RoundingModeType, .RoundingModeType, _ => rfl
+  | .BVType s w, .BVType s' w', h | .FPType s w, .FPType s' w', h => by
+    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
 theorem tysEq_eq : ∀ {a b : List Ty}, tysEq a b = true → a = b
   | [], [], _ => rfl
   | t :: ts, t' :: ts', h => by
@@ -185,6 +216,12 @@ theorem exprEq_eq : ∀ {a b : Expr}, exprEq a b = true → a = b
   | .GreaterEquals a b, .GreaterEquals a' b', h => by
     simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
   | .Not a, .Not a', h => by simp only [exprEq] at h; rw [exprEq_eq h]
+  | .Times a b, .Times a' b', h | .Implies a b, .Implies a' b', h | .Equals a b, .Equals a' b', h
+  | .Assume a b, .Assume a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
+  | .IfExpr c a b, .IfExpr c' a' b', h => by
+    simp only [exprEq, Bool.and_eq_true] at h
+    rw [exprEq_eq h.1.1, exprEq_eq h.1.2, exprEq_eq h.2]
 end
 
 /-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
@@ -202,6 +239,8 @@ def CSig.sig (S : CSig) : Sig where
   funsAt f tps := S.inst f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
+  calls f := S.calls.lookup f
+  invs s := S.invs.lookup s
 
 
 /-- Whether an expression is a predicate on `x` of `PureExpr`. -/
@@ -256,37 +295,112 @@ theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true 
 
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .RefinementType _ t _ => flatCheck t
   | _ => false
 
 theorem flatCheck_sound : ∀ {t : Ty}, flatCheck t = true → FlatTy t
   | .IntegerType, _ => .int
   | .BooleanType, _ => .bool
+  | .UnitType, _ => .prim .unit
+  | .CharType, _ => .prim .char
+  | .RealType, _ => .prim .real
+  | .StringType, _ => .prim .string
+  | .BVType _ _, _ => .prim (.bv _ _)
+  | .FPType _ _, _ => .prim (.fp _ _)
+  | .RoundingModeType, _ => .prim .rm
   | .RefinementType _ t _, h => .refine (flatCheck_sound (by simpa [flatCheck] using h))
+
+/-- Whether the predicate of a component of a dependent tuple, if it has one, calls only the
+functions of `S.calls` and refers only to its own variable and to those of `X`. -/
+def sigPredCheck (S : CSig) (X : List Id) : Ty → Bool
+  | .RefinementType y _ p => Inox.CallPred.callCheck S.sig.calls (y :: predVars p) p p &&
+      (predVars p).all (fun z => z == y || X.contains z)
+  | _ => true
+
+/-- Whether the predicates of the components of a dependent tuple satisfy `sigPredCheck`, each
+in scope of the earlier components. -/
+def sigCheck (S : CSig) : List Id → List Param → Ty → Bool
+  | X, [], u => sigPredCheck S X u
+  | X, .Param x t :: ps, u => sigPredCheck S X t && sigCheck S (x :: X) ps u
+
+theorem sigPredCheck_sound {S : CSig} {X : List Id} :
+    ∀ {t : Ty}, sigPredCheck S X t = true → SigPred (Inox.CallPred.Pred S.sig.calls) X t
+  | .RefinementType y t p, h => by
+    simp only [sigPredCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq,
+      List.contains_iff_mem] at h
+    exact ⟨(Inox.CallPred.callCheck_sound h.1).2, h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _
+  | .FunctionType _ _, _ | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ => trivial
+
+theorem sigCheck_sound {S : CSig} {u : Ty} :
+    ∀ {X : List Id} {ps : List Param}, sigCheck S X ps u = true →
+      SigOk (Inox.CallPred.Pred S.sig.calls) X ps u
+  | X, [], h => by simp only [sigCheck] at h; exact sigPredCheck_sound h
+  | X, .Param x t :: ps, h => by
+    simp only [sigCheck, Bool.and_eq_true] at h
+    exact ⟨sigPredCheck_sound h.1, sigCheck_sound h.2⟩
+
+theorem sizeOf_baseTy_le (t : Ty) : sizeOf (baseTy t) ≤ sizeOf t := by
+  cases t <;> simp [baseTy]; omega
 
 mutual
 /-- Whether a type is of `PureTy`, with the type parameters `B`. -/
 def pureCheck (S : CSig) (B : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .TypeParameter a => B.contains a
   | .ADTType s args =>
     (match S.sorts.lookup s with
       | some (tps, _) => args.length == tps.length
       | none => false) && pureChecks S B args
-  | .RefinementType x t p => pureCheck S B t && pureExprCheck x p
-  | .MapType .IntegerType t => pureCheck S B t && flatCheck t
+  | .RefinementType x t p => pureCheck S B t &&
+      Inox.CallPred.callCheck S.sig.calls (x :: predVars p) p p && (predVars p).all (· == x)
+  | .MapType k t => pureCheck S B k && flatCheck k && pureCheck S B t && flatCheck t
+  | .TupleType ts => pureAll S B ts
+  | .SetType t => pureCheck S B t && flatCheck t
+  | .SigmaType ps u => pureParams S B ps && pureCheck S B (baseTy u) && sigCheck S [] ps u
   | _ => false
+termination_by t => sizeOf t
+decreasing_by
+  all_goals simp_wf
+  all_goals (try have := sizeOf_baseTy_le u)
+  all_goals omega
+/-- Whether the types of parameters, without their refinements at the top, are of `PureTy`. -/
+def pureParams (S : CSig) (B : List Id) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => pureCheck S B (baseTy t) && pureParams S B ps
+termination_by ps => sizeOf ps
+decreasing_by all_goals (simp_wf; first | omega | (have := sizeOf_baseTy_le t; omega))
+def pureAll (S : CSig) (B : List Id) : List Ty → Bool
+  | [] => true
+  | t :: ts => pureCheck S B t && pureAll S B ts
+termination_by ts => sizeOf ts
+decreasing_by all_goals (simp_wf; omega)
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && kindEq (pureKind S.elemKind t) S.elemKind && pureChecks S B ts
+termination_by ts => sizeOf ts
+decreasing_by all_goals (simp_wf; omega)
 end
 
 mutual
 theorem pureCheck_sound {S : CSig} {B : List Id} :
-    ∀ {t : Ty}, pureCheck S B t = true → PureTy S.sig.sorts S.sig.ok B t
+    ∀ {t : Ty}, pureCheck S B t = true →
+      PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
   | .IntegerType, _ => .int B
   | .BooleanType, _ => .bool B
+  | .UnitType, _ => .prim B .unit
+  | .CharType, _ => .prim B .char
+  | .RealType, _ => .prim B .real
+  | .StringType, _ => .prim B .string
+  | .BVType _ _, _ => .prim B (.bv _ _)
+  | .FPType _ _, _ => .prim B (.fp _ _)
+  | .RoundingModeType, _ => .prim B .rm
   | .TypeParameter a, h => .tparam (by simpa [pureCheck] using h)
   | .ADTType s args, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
@@ -297,18 +411,65 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
       exact .adt (by simpa [CSig.sig] using hl) (by simpa using h1) ha hok
     · cases h1
   | .RefinementType x t p, h => by
+    simp only [pureCheck, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+    exact .refine (pureCheck_sound h.1.1) (Inox.CallPred.callCheck_sound h.1.2).2 h.2
+  | .SigmaType ps u, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .refine (pureCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .MapType .IntegerType t, h => by
+    exact .sigma (pureParams_sound h.1.1) (pureCheck_sound h.1.2) (sigCheck_sound h.2)
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h => by
+    simp [pureCheck] at h
+  | .MapType k t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
+    exact .map (pureCheck_sound h.1.1.1) (flatCheck_sound h.1.1.2) (pureCheck_sound h.1.2)
+      (flatCheck_sound h.2)
+  | .TupleType ts, h => by
+    simp only [pureCheck] at h
+    exact .tuple (pureAll_sound h)
+  | .SetType t, h => by
+    simp only [pureCheck, Bool.and_eq_true] at h
+    exact .set (pureCheck_sound h.1) (flatCheck_sound h.2)
 termination_by t _ => sizeOf t
+decreasing_by
+  all_goals simp_wf
+  all_goals (try have := sizeOf_baseTy_le u)
+  all_goals omega
+theorem pureParams_sound {S : CSig} {B : List Id} :
+    ∀ {ps : List Param}, pureParams S B ps = true →
+      ∀ p ∈ ps, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B (baseTy (paramTy p))
+  | [], _ => by simp
+  | .Param x t :: ps, h => by
+    have key : pureCheck S B (baseTy t) = true ∧ pureParams S B ps = true := by
+      simpa [pureParams] using h
+    have p1 := pureCheck_sound key.1
+    have p2 := pureParams_sound key.2
+    intro p hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · simpa [paramTy] using p1
+    · exact p2 p hp
+termination_by ps _ => sizeOf ps
+decreasing_by
+  all_goals simp_wf
+  all_goals (have := sizeOf_baseTy_le t; omega)
+theorem pureAll_sound {S : CSig} {B : List Id} :
+    ∀ {ts : List Ty}, pureAll S B ts = true →
+      ∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t
+  | [], _ => by simp
+  | t :: ts, h => by
+    simp only [pureAll, Bool.and_eq_true] at h
+    have p1 := pureCheck_sound h.1
+    have p2 := pureAll_sound h.2
+    intro t' ht'
+    rcases List.mem_cons.1 ht' with rfl | ht'
+    · exact p1
+    · exact p2 t' ht'
+termination_by ts _ => sizeOf ts
 decreasing_by
   all_goals simp_wf
   all_goals omega
 theorem pureChecks_sound {S : CSig} {B : List Id} :
     ∀ {ts : List Ty}, pureChecks S B ts = true →
-      (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok B t) ∧ (∀ t ∈ ts, S.sig.ok t)
+      (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok (Inox.CallPred.Pred S.sig.calls) B t) ∧
+        (∀ t ∈ ts, S.sig.ok t)
   | [], _ => ⟨by simp, by simp⟩
   | t :: ts, h => by
     simp only [pureChecks, Bool.and_eq_true] at h
@@ -348,7 +509,37 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
           fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
       | none => false
 
-def sigOk (S : CSig) : Bool := S.sorts.all (sortOk S)
+/-- Whether the values of a kind relate only to themselves (`FlatKind`). -/
+def flatKCheck (S : CSig) : Nat → Kind → Bool
+  | _, .int | _, .bool | _, .prim => true
+  | n + 1, .tuple ks => ks.all fun k => flatKCheck S n k
+  | n + 1, .adt s => S.ctors.all fun (_, s', fs) => s' != s || fs.all fun p => flatKCheck S n p.2
+  | _, _ => false
+
+theorem flatKCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, flatKCheck S n k = true →
+    Inox.Encoded.FlatKind S.sig k
+  | _, .int, _ => .int
+  | _, .bool, _ => .bool
+  | _, .prim, _ => .prim
+  | n + 1, .tuple ks, h => by
+    simp only [flatKCheck, List.all_eq_true] at h
+    exact .tuple fun k hk => flatKCheck_sound n (h k hk)
+  | n + 1, .adt s, h => by
+    simp only [flatKCheck, List.all_eq_true] at h
+    refine .adt fun c fs hc p hp => ?_
+    have hm := mem_of_lookup (by simpa [CSig.sig] using hc)
+    have h1 := h _ hm
+    simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at h1
+    exact flatKCheck_sound n (h1 p hp)
+  | 0, .tuple _, h | 0, .adt _, h => by simp [flatKCheck] at h
+  | _, .elem, h | _, .bag, h | _, .fn _ _, h | _, .set _, h | _, .app _ _, h | _, .param _, h
+  | _, .map _ _, h | _, .prop, h | _, .other _, h => by simp [flatKCheck] at h
+
+def sigOk (S : CSig) : Bool :=
+  S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome) &&
+    match S.elemKind with
+    | .adt s => flatKCheck S 100 (.adt s)
+    | _ => true
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -358,9 +549,22 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
             fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
         | none => false) = true := by
     intro s tps ctors hs c ps hc
-    have h1 := List.all_eq_true.1 h _ (mem_of_lookup (by simpa [CSig.sig] using hs))
+    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1.1) _
+      (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
-  refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_⟩
+  refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
+    fun s f hf => ?_, fun s hs => ?_⟩
+  rotate_left 2
+  · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
+    have := h.1.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
+    simp only [Option.isSome_iff_exists] at this
+    obtain ⟨⟨ps, body⟩, hb⟩ := this
+    exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
+  · simp only [sigOk, Bool.and_eq_true] at h
+    have h3 := h.2
+    simp only [CSig.sig] at hs
+    rw [hs] at h3
+    exact flatKCheck_sound 100 h3
   · have h2 := get s tps ctors hs c ps hc
     simp only [Bool.and_eq_true, List.all_eq_true] at h2
     exact pureCheck_sound (h2.1 p hp)
@@ -436,15 +640,95 @@ theorem lookup_drop (ids : List Id) : ∀ (Γ : List (Id × Kind)) (x : Id),
       · have hb : (x == y) = false := by simpa using hxy
         simp only [List.lookup, hb, ih]
 
+mutual
+/-- Whether two types of quantified parameters are the same: equal types of `tyEq`, where
+refinements, also in the arguments of sorts and in maps, may have equal predicates of
+`CallExpr`. -/
+def paramTyEq (S : CSig) : Ty → Ty → Bool
+  | .RefinementType y b p, .RefinementType y' b' p' =>
+    y == y' && paramTyEq S b b' &&
+      (exprEq p p' || Inox.CallPred.callCheck S.sig.calls (y :: predVars p) p p')
+  | .ADTType s as, .ADTType s' bs => s == s' && paramTysEq S as bs
+  | .MapType k v, .MapType k' v' => paramTyEq S k k' && paramTyEq S v v'
+  | .TupleType as, .TupleType bs => paramTysEq S as bs
+  | .SetType a, .SetType b => paramTyEq S a b
+  | .SigmaType ps u, .SigmaType ps' u' => paramPsEq S ps ps' && paramTyEq S u u'
+  | t, t' => tyEq t t'
+def paramTysEq (S : CSig) : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, t' :: ts' => paramTyEq S t t' && paramTysEq S ts ts'
+  | _, _ => false
+def paramPsEq (S : CSig) : List Param → List Param → Bool
+  | [], [] => true
+  | .Param x t :: ps, .Param x' t' :: ps' => x == x' && paramTyEq S t t' && paramPsEq S ps ps'
+  | _, _ => false
+end
+
+theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t' := by
+  induction t, t' using paramTyEq.induct (motive_3 := fun ts ts' =>
+      paramTysEq S ts ts' = true → ts = ts') (motive_2 := fun ps ps' =>
+      paramPsEq S ps ps' = true → ps = ps') with
+  | case1 y b p y' b' p' ih =>
+    intro h
+    simp only [paramTyEq, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, hb⟩, hp⟩ := h
+    rw [ih hb]
+    rcases hp with hp | hp
+    · rw [exprEq_eq hp]
+    · rw [(Inox.CallPred.callCheck_sound hp).1]
+  | case2 s as s' bs ih =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, ih h.2]
+  | case3 k v k' v' ihk ihv =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true] at h
+    rw [ihk h.1, ihv h.2]
+  | case4 as bs ih =>
+    intro h
+    simp only [paramTyEq] at h
+    rw [ih h]
+  | case5 a b ih =>
+    intro h
+    simp only [paramTyEq] at h
+    rw [ih h]
+  | case6 ps u ps' u' ihp ihu =>
+    intro h
+    simp only [paramTyEq, Bool.and_eq_true] at h
+    rw [ihp h.1, ihu h.2]
+  | case7 =>
+    intro h
+    unfold paramTyEq at h
+    split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim)
+  | case8 => rfl
+  | case9 t ts t' ts' ih ihs =>
+    rename_i h
+    simp only [paramTysEq, Bool.and_eq_true] at h
+    rw [ih h.1, ihs h.2]
+  | case10 =>
+    rename_i h
+    unfold paramTysEq at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+  | case11 => rfl
+  | case12 x t ps x' t' ps' ih ihs =>
+    rename_i h
+    simp only [paramPsEq, Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1, ih h.1.2, ihs h.2]
+  | case13 =>
+    rename_i h
+    unfold paramPsEq at h
+    split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
+
 /-- The kinds of the parameters of a quantifier, the same on both sides, of the type of
-elements `Te` or of `PureTy`. -/
+elements `Te` or of `PureTy`, or refinements of these by predicates that call functions of `S.calls`. -/
 def paramsCheck (S : CSig) (Te : Ty) : List Param → List Param → Option (List Kind)
   | [], [] => some []
   | .Param x t :: ps, .Param x' t' :: ps' =>
-    if x == x' && tyEq t t' then
+    if x == x' && paramTyEq S t t' then
       let k : Option Kind := match t, Te with
         | .TypeParameter a, .TypeParameter b => if a == b then some .elem else none
-        | _, _ => if pureCheck S [] t then some (pureKind S.elemKind t) else none
+        | _, _ =>
+          if pureCheck S [] t then some (pureKind S.elemKind t) else none
       k.bind fun k => (paramsCheck S Te ps ps').map (k :: ·)
     else none
   | _, _ => none
@@ -461,7 +745,7 @@ theorem paramsCheck_sound {S : CSig} {Te : Ty} : ∀ {ps ps' : List Param} {ks :
     · next hc =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hc
       obtain ⟨rfl, ht⟩ := hc
-      cases tyEq_eq ht
+      cases paramTyEq_eq ht
       obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ks', h', rfl⟩ := Option.map_eq_some_iff.1 h
       obtain ⟨rfl, hr⟩ := paramsCheck_sound h'
@@ -653,14 +937,27 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .Minus a b, .Minus a' b', .int, u =>
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Times a b, .Times a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Division a b, .Division a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Remainder a b, .Remainder a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .Modulo a b, .Modulo a' b', .int, u =>
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+  | Γ, .UMinus a, .UMinus a', .int, u => encodesCheck N S Te g Γ a a' .int u
   | Γ, .LessThan a b, .LessThan a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .GreaterThan a b, .GreaterThan a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .LessEquals a b, .LessEquals a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .GreaterEquals a b, .GreaterEquals a' b', .bool, u =>
-    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
+    encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
+      encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .Equals a b, .Equals a' b', .bool, u =>
     (!S.extEq || foKind (foSorts S).contains (g Γ a) && foSig S (foSorts S)) &&
       nbSig S (nbSorts S) && (!u || nbKind (nbSorts S).contains (g Γ a)) &&
@@ -683,13 +980,24 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
   | _, .FiniteBag [] _, .ADT c [t] [], .bag, false => c == N.leaf && sameTy t Te
-  | Γ, .FiniteBag [.ExprPair e (.IntegerLiteral n)] _,
+  | Γ, .FiniteBag [.ExprPair e m] _,
       .IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
-        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], .ADT c2 [t2] [e', .IntegerLiteral m]]),
-      .bag, false =>
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x]), .bag, false =>
     !b && c0 == N.leaf && sameTy t0 Te && c == N.node && sameTy t Te && op == 0 &&
-      c1 == N.leaf && sameTy t1 Te && c2 == N.elem && sameTy t2 Te && m == n && decide (0 < n) &&
-      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+      c1 == N.leaf && sameTy t1 Te &&
+      (match x with
+        | .ADT c2 [t2] [e', .IntegerLiteral n'] =>
+          c2 == N.elem && sameTy t2 Te &&
+            (match m with | .IntegerLiteral n => n' == n && decide (0 < n) | _ => false) &&
+            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+        | .ADT c2 [t2] [] => c2 == N.leaf && sameTy t2 Te &&
+            (match m with | .IntegerLiteral n => decide (n ≤ 0) | _ => false)
+        | .IfExpr (.GreaterThan m' (.IntegerLiteral z)) (.ADT c2 [t2] [e', m''])
+            (.ADT c3 [t3] []) =>
+          z == 0 && c2 == N.elem && sameTy t2 Te && c3 == N.leaf && sameTy t3 Te &&
+            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false &&
+            encodesCheck N S Te g Γ m m' .int false && encodesCheck N S Te g Γ m m'' .int false
+        | _ => false)
   | Γ, .BagAdd b e,
       .ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]], .bag, false =>
     c == N.node && sameTy t Te && op == 0 && c2 == N.elem && sameTy t2 Te && one == 1 &&
@@ -717,13 +1025,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
         (match nthKind ks i with | some k' => kindEq k' k | none => false) &&
           encodesCheck N S Te g Γ t t' (.tuple ks) u
       | _ => false)
-  | Γ, .ADT c _ es, .ADT c' _ es', .adt s, u =>
-    c == c' && (match S.ctors.lookup c with
+  | Γ, .ADT c tps es, .ADT c' tps' es', .adt s, u =>
+    c == c' && tysEq tps tps' && tps.all (fun t => sameTy t Te) && (match S.ctors.lookup c with
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
       | none => false)
-  | Γ, .ADT c _ es, .ADT c' _ es', .app s ks, u =>
-    c == c' && (match S.pctors.lookup c with
+  | Γ, .ADT c tps es, .ADT c' tps' es', .app s ks, u =>
+    c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.pctors.lookup c with
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es')
           (.tuple ((substFields ks fs).map Prod.snd)) u
@@ -743,15 +1051,17 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some ([A], .TypeParameter B, ks, k2), [t0], [t] =>
         A == B && sameTy t0 Te && sameTy t Te && kindEq k2 k &&
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
-      | some ([], _, ks, k2), _, [] =>
+      | some ([], _, ks, k2), [], [] =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _, _, _ => false)) ||
-    (!u && f == f' && tysEq tps tps' && (match S.inst f tps with
+    (!u && f == f' && tysEq tps tps' && tysEq (encTys N tps) tps && noBags N tps &&
+      (match S.inst f tps with
       | some (_, ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
   | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
-    decide (param_ids ps = param_ids ps') &&
+    decide (param_ids ps' = param_ids (encParams N ps)) &&
+      tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
       encodesCheck N S Te g
         ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
         true
@@ -790,6 +1100,66 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       encodesCheck N S Te g Γ c c' .int u
   | Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
+  | _, .CharLiteral c, .CharLiteral c', .prim, _ => c == c'
+  | _, .UnitLiteral, .UnitLiteral, .prim, _ => true
+  | _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim, _ => e == e' && sg == sg' && b == b'
+  | _, .RoundNearestTiesToEven, .RoundNearestTiesToEven, .prim, _ => true
+  | _, .RoundNearestTiesToAway, .RoundNearestTiesToAway, .prim, _ => true
+  | _, .RoundTowardPositive, .RoundTowardPositive, .prim, _ => true
+  | _, .RoundTowardNegative, .RoundTowardNegative, .prim, _ => true
+  | _, .RoundTowardZero, .RoundTowardZero, .prim, _ => true
+  | Γ, .Plus a b, .Plus a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Minus a b, .Minus a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Times a b, .Times a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Remainder a b, .Remainder a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .Modulo a b, .Modulo a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .UMinus a, .UMinus a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVNot a, .BVNot a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVAnd a b, .BVAnd a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVOr a b, .BVOr a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVXor a b, .BVXor a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVShiftLeft a b, .BVShiftLeft a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVAShiftRight a b, .BVAShiftRight a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVLShiftRight a b, .BVLShiftRight a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .BVNarrowingCast a w, .BVNarrowingCast a' w', .prim, u => w == w' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVWideningCast a w, .BVWideningCast a' w', .prim, u => w == w' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .BVToInt a, .BVToInt a', .int, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .IntToBV w sg a, .IntToBV w' sg' a', .prim, u => w == w' && sg == sg' && encodesCheck N S Te g Γ a a' .int u
+  | Γ, .FPEquals a b, .FPEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPAdd m a b, .FPAdd m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPSub m a b, .FPSub m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPMul m a b, .FPMul m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPDiv m a b, .FPDiv m' a' b', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPFMA m a b c, .FPFMA m' a' b' c', .prim, u =>
+    encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u && encodesCheck N S Te g Γ c c' .prim u
+  | Γ, .FPUMinus a, .FPUMinus a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPAbs a, .FPAbs a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPMax a b, .FPMax a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPMin a b, .FPMin a' b', .prim, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPRound m a, .FPRound m' a', .prim, u => encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .Sqrt m a, .Sqrt m' a', .prim, u => encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPCast e sg m a, .FPCast e' sg' m' a', .prim, u =>
+    e == e' && sg == sg' && encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPFromBinary e sg a, .FPFromBinary e' sg' a', .prim, u =>
+    e == e' && sg == sg' && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPToBV w sg m a, .FPToBV w' sg' m' a', .prim, u =>
+    w == w' && sg == sg' && encodesCheck N S Te g Γ m m' .prim u && encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPToReal a, .FPToReal a', .prim, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPLessThan a b, .FPLessThan a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPGreaterThan a b, .FPGreaterThan a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPLessEquals a b, .FPLessEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPGreaterEquals a b, .FPGreaterEquals a' b', .bool, u => encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .FPIsZero a, .FPIsZero a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsInfinite a, .FPIsInfinite a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNaN a, .FPIsNaN a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNegative a, .FPIsNegative a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsPositive a, .FPIsPositive a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsNormal a, .FPIsNormal a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .FPIsSubnormal a, .FPIsSubnormal a', .bool, u => encodesCheck N S Te g Γ a a' .prim u
   | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => sameTy t Te && sameTy t' Te && setKind k
   | Γ, .SetAdd a e, .SetAdd a' e', .set k, u =>
     encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
@@ -870,16 +1240,37 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     exact .minus (iha h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .lt (iha h.1) (ihb h.2)
+    exact .times (iha h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .gt (iha h.1) (ihb h.2)
+    exact .idiv (iha h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .le (iha h.1) (ihb h.2)
+    exact .irem (iha h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .ge (iha h.1) (ihb h.2)
+    exact .imod (iha h.1) (ihb h.2)
+  · next iha => exact .uminus (iha h)
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .lt (iha h.1) (ihb h.2)
+    · exact .primOp (.lt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .gt (iha h.1) (ihb h.2)
+    · exact .primOp (.gt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .le (iha h.1) (ihb h.2)
+    · exact .primOp (.le _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+  · next iha ihb iha' ihb' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    · exact .ge (iha h.1) (ihb h.2)
+    · exact .primOp (.ge _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     obtain ⟨⟨⟨⟨h0, hn⟩, hu⟩, h1⟩, h2⟩ := h
@@ -916,14 +1307,33 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     obtain ⟨rfl, ht⟩ := h
     cases sameTy_eq ht
     exact .empty _
-  · next ihe =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, rfl⟩, ht2⟩, rfl⟩, hn⟩, hk⟩, he⟩ := h
+  · rename_i ihe ihm
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
     cases sameTy_eq ht0
     cases sameTy_eq ht
     cases sameTy_eq ht1
-    cases sameTy_eq ht2
-    exact .single _ _ hn (bagKindCheck_sound hk) (ihe he)
+    split at hx
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨⟨⟨rfl, ht2⟩, hm⟩, hk⟩, he⟩ := hx
+      cases sameTy_eq ht2
+      split at hm
+      · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
+        obtain ⟨rfl, hn⟩ := hm
+        exact .single _ _ hn (bagKindCheck_sound hk) (ihe _ he)
+      · cases hm
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨rfl, ht2⟩, hm⟩ := hx
+      cases sameTy_eq ht2
+      split at hm
+      · exact .singleZero _ _ (by simpa using hm)
+      · cases hm
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hx
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, ht3⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
+      cases sameTy_eq ht2
+      cases sameTy_eq ht3
+      exact .singleIf _ (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
+    · cases hx
   · next ihb ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
@@ -967,21 +1377,22 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, h⟩ := h
+    obtain ⟨⟨⟨rfl, htp⟩, hte⟩, h⟩ := h
+    cases tysEq_eq htp
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨rfl, ha⟩ := h
-      exact .adt _ _ hl (ih fs ha)
+      exact .adt _ hl (fun t ht => sameTy_eq (List.all_eq_true.1 hte t ht)) (ih fs ha)
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, h⟩ := h
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨rfl, ha⟩ := h
-      exact .adtApp _ _ hl (ih fs ha)
+      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb
     · cases h
   · next ih ih2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1006,14 +1417,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     rcases h with h | h
     rotate_left
     · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
-      obtain ⟨⟨⟨rfl, rfl⟩, ht⟩, h⟩ := h
+      obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, he⟩, hnb⟩, h⟩ := h
       cases tysEq_eq ht
       split at h
       · next Tf ks k2 hl =>
         simp only [Bool.and_eq_true] at h
         cases kindEq_eq h.1
         exact .callAt hl
-          (ih' ks h.2)
+          (ih' ks h.2) (tysEq_eq he) hnb
       · cases h
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨hu, rfl⟩, h⟩ := h
@@ -1030,12 +1441,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
       simp only [Bool.and_eq_true] at h
       cases kindEq_eq h.1
       exact .callMono _ hl (fun h1 => by subst h1; simpa [CSig.sig] using hu)
-        (by simp only [hl] at ih; exact ih h.2)
+        (by simp only [hl] at ih; exact ih h.2) rfl
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    have hps := params_eq_of h.1.1.1 (tysEq_eq h.1.1.2)
     exact .lambda _ (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
-      (fun p hp => (lamKeep_free hp).2) h.1 (ih h.2)
+      (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.2
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1.1
@@ -1088,6 +1500,135 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .substr (iha h.1.1) (ihb h.1.2) (ihc h.2)
   · next iha => exact .toUnsigned (iha h)
+  · simp only [beq_iff_eq] at h
+    subst h
+    exact .primOp (.char _) .tupleNil rfl
+  · exact .primOp .unit .tupleNil rfl
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+    exact .primOp (.fpLit _ _ _) .tupleNil rfl
+  · exact .primOp .rne .tupleNil rfl
+  · exact .primOp .rna .tupleNil rfl
+  · exact .primOp .rtp .tupleNil rfl
+  · exact .primOp .rtn .tupleNil rfl
+  · exact .primOp .rtz .tupleNil rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.plus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.minus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.times _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.rem _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.mod _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.uminus _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.bvNot _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvAnd _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvOr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvXor _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvShl _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvAShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.bvLShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    exact .primOp (.narrow _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    exact .primOp (.widen _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.bvToInt _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    exact .primOp (.intToBV _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpEq _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpAdd _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpSub _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMul _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpDiv _ _ _ _ _ _)
+      (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
+  · next ihm iha ihb ihc =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpFMA _ _ _ _ _ _ _ _) (.tupleCons (ihm h.1.1.1)
+      (.tupleCons (iha h.1.1.2) (.tupleCons (ihb h.1.2) (.tupleCons (ihc h.2) .tupleNil)))) rfl
+  · next iha => exact .primOp (.fpNeg _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpAbs _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMax _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpMin _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpRound _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.sqrt _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
+    exact .primOp (.fpCast _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+  · next iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    exact .primOp (.fpFromBinary _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next ihm iha =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
+    exact .primOp (.fpToBV _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpToReal _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpLt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpGt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpLe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .primOp (.fpGe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpIsZero _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsInfinite _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNaN _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNegative _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsPositive _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNormal _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsSubnormal _ _) (.tupleCons (iha h) .tupleNil) rfl
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
     cases sameTy_eq h1
@@ -1226,6 +1767,11 @@ def Table.field (t : Table) (a : String) : Id :=
   | some (_, c :: rest) => c ++ "." ++ rest.getLast!
   | _ => a
 
+/-- Where the elements are the values of the sort `s`, they are given as `#s`, which no atom
+is: the sort `s` then has its own kind. This is that sort, or nothing. -/
+def sortElem (elem : String) : String :=
+  if elem.startsWith "#" then (elem.drop 1).toString else ""
+
 /-- What an expression is read with: the table of its symbols and the sort of the elements. -/
 structure Ctx where
   table : Table
@@ -1263,7 +1809,7 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     match s with
     | .atom "Int" => .ok .int
     | .atom "Bool" => .ok .bool
-    | .atom "Real" | .atom "String" => .ok .prim
+    | .atom "Real" | .atom "String" | .atom "Char" | .atom "UnitTuple" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
     | .expr [.atom "_", .atom "FloatingPoint", _, _] => .ok .prim
     | .atom "RoundingMode" | .atom "Float16" | .atom "Float32" | .atom "Float64"
@@ -1276,7 +1822,8 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
       else if c.table.kind a == "" && a.contains '!' then .ok (.other a)
       else .error s!"the sort {a}"
     | .expr [.atom "Bag", x] =>
-      if x == .atom c.elem then .ok .bag else .error "a bag of other than elements"
+      if x == .atom c.elem || x == .atom (sortElem c.elem) then .ok .bag
+      else .error "a bag of other than elements"
     | .expr [.atom "Set", x] => do
       let k ← kindOfSort c n x
       if elemKind k then pure (.set k) else .error "a set of other than elements"
@@ -1337,6 +1884,8 @@ partial def tyKind : Ty → Kind
   | .FunctionType ts t => .fn (ts.map tyKind) (tyKind t)
   | .SetType t => .set (tyKind t)
   | .MapType k v => .map (tyKind k) (tyKind v)
+  | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
+  | .RoundingModeType => .prim
   | _ => .elem
 
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
@@ -1356,6 +1905,10 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
     | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
     | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
     | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "-", a] => do pure (.UMinus (← readPure c n a))
+    | .expr [.atom "*", a, b] => do pure (.Times (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "ite", a, b, d] => do
+      pure (.IfExpr (← readPure c n a) (← readPure c n b) (← readPure c n d))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c n a) (← readPure c n b))
     | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c n a) (← readPure c n b))
     | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c n a) (← readPure c n b))
@@ -1370,6 +1923,19 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
         pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c n)))
       else if c.table.kind f == "uninterpreted" then do
         pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
+      else if c.table.kind f == "selector" then
+        match args with
+        | [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
+        | _ => none
+      else none
+    | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom k], _], e] => do
+      pure (.IsConstructor (← readPure c n e) (c.table.id k))
+    | .expr [.expr [.atom "_", .atom "is", .atom k], e] => do
+      pure (.IsConstructor (← readPure c n e) (c.table.id k))
+    | .expr [.expr [.atom "as", .atom k, _], e] =>
+      if c.table.kind k == "selector" then do
+        pure (.ADTSelector (← readPure c n e) (c.table.field k))
+      else if k == "@" then do pure (.Application (← readPure c n e) [])
       else none
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readPure c n f) (← args.mapM (readPure c n)))
@@ -1390,7 +1956,16 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
     match s with
     | .atom "Int" => some .IntegerType
     | .atom "Bool" => some .BooleanType
+    | .atom "Real" => some .RealType
+    | .atom "String" => some .StringType
+    | .atom "Char" => some .CharType
+    | .atom "UnitTuple" => some .UnitType
+    | .expr [.atom "_", .atom "BitVec", .atom w] =>
+      if !w.isEmpty && w.all Char.isDigit then some (.BVType true w.toNat!) else none
+    | .expr [.atom "!", .expr [.atom "_", .atom "BitVec", .atom w], .atom ":unsigned"] =>
+      if !w.isEmpty && w.all Char.isDigit then some (.BVType false w.toNat!) else none
     | .atom a =>
+      if let some t := fpSortTy (.atom a) then some t else
       if B.contains a then some (.TypeParameter a)
       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
       else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
@@ -1398,6 +1973,8 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
       pure (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
+    | .expr [.atom "_", .atom "FloatingPoint", e, s] =>
+      fpSortTy (.expr [.atom "_", .atom "FloatingPoint", e, s])
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
@@ -1462,6 +2039,10 @@ def tyOf (c : Ctx) (s : Sexp) : Ty :=
   | .atom a =>
     if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) [] else readTy s
   | _ => (readSortTy c [] 100 s).getD (readTy s)
+
+/-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/
+def elemTy (t : Table) (elem : String) : Ty :=
+  if sortElem elem != "" then .ADTType (t.id (sortElem elem)) [] else readTy (.atom elem)
 
 /-- The sort `s` where the atom `a` is `u`. -/
 partial def substSort (a : String) (u : Sexp) : Sexp → Sexp
@@ -1893,13 +2474,23 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .IsConstructor _ _ | .ElementOfSet _ _ | .SubsetOf _ _ | .FPEquals _ _ | .FPLessThan _ _
+  | .FPGreaterThan _ _ | .FPLessEquals _ _ | .FPGreaterEquals _ _ | .FPIsZero _ | .FPIsInfinite _
+  | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _ | .FPIsNormal _ | .FPIsSubnormal _ => .bool
   | .Forall _ _ | .PropNot _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropEquals _ _ => .prop
   | .FiniteSet _ t => .set (tyKind t)
   | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
-  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim
-  | .StringLength _ => .int
-  | .Division a _ => kindOf S Γ a
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ | .CharLiteral _ | .UnitLiteral
+  | .FPLiteral _ _ _ | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero | .BVNot _ | .BVAnd _ _ | .BVOr _ _ | .BVXor _ _
+  | .BVShiftLeft _ _ | .BVAShiftRight _ _ | .BVLShiftRight _ _ | .BVNarrowingCast _ _
+  | .BVWideningCast _ _ | .IntToBV _ _ _ | .FPAdd _ _ _ | .FPSub _ _ _ | .FPMul _ _ _
+  | .FPDiv _ _ _ | .FPFMA _ _ _ _ | .FPUMinus _ | .FPAbs _ | .FPMax _ _ | .FPMin _ _
+  | .FPRound _ _ | .Sqrt _ _ | .FPCast _ _ _ _ | .FPFromBinary _ _ _ | .FPToBV _ _ _ _
+  | .FPToReal _ => .prim
+  | .StringLength _ | .BVToInt _ => .int
+  | .Division a _ | .Plus a _ | .Minus a _ | .Times a _ | .Remainder a _ | .Modulo a _
+  | .UMinus a => kindOf S Γ a
   | .FiniteMap _ _ kt vt => .map (tyKind kt) (tyKind vt)
   | .MapApply m _ => match kindOf S Γ m with | .map _ v => v | _ => .int
   | .MapUpdated m _ _ => kindOf S Γ m
@@ -1967,7 +2558,8 @@ def ctorsOf (t : Table) (ints : Bool) (definitions : List Sexp) (poly : Bool := 
           if poly then ("", [a], ctors) else (a, [], ctors)
         | .expr [.atom "par", .expr tps, .expr ctors] =>
           ("", tps.filterMap (fun | .atom a => some a | _ => none), ctors)
-        | .expr ctors => ("", [], if poly then [] else ctors)
+        -- where the elements are integers, a sort applied to integers is one of elements
+        | .expr ctors => (if ints then "Int" else "", [], if poly then [] else ctors)
         | _ => ("", [], [])
       ctors.filterMap fun
         | .expr (.atom k :: fields) =>
@@ -2036,7 +2628,7 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with
       | some ps, some k =>
-        some ⟨t.id f, tparams, readTy (.atom elem), ps.map (·.2), k, ps.map (·.1), body, c,
+        some ⟨t.id f, tparams, elemTy t elem, ps.map (·.2), k, ps.map (·.1), body, c,
           params.map (fun | .expr [_, sort] => sort | p => p), ret⟩
       | _, _ => none
     match d with
@@ -2104,10 +2696,22 @@ structure Coverage where
   constraints : Nat
   first : Option String
 
+/-- Whether each function that predicates may call is a function of the signature without
+type parameters, whose body is of `CallExpr` and the same before and after the encoders. -/
+def callsCheck (S : CSig) (defs : List (Id × List Id × Expr × Expr)) : Bool :=
+  S.calls.all fun (f, ps, body) =>
+    Inox.CallPred.callCheck S.sig.calls ps body body &&
+    (match S.funs.lookup f with | some ([], _, _, _) => true | _ => false) &&
+    match defs.lookup f with
+    | some (ps', b, b') =>
+      ps' == ps && Inox.CallPred.callCheck S.sig.calls ps body b &&
+        Inox.CallPred.callCheck S.sig.calls ps body b'
+    | none => false
+
 /-- Whether the body after the encoders of each function of the signature is what the
-encoder makes of its body in the input. -/
+encoder makes of its body in the input, and the functions that predicates may call are checked (`callsCheck`). -/
 def defsCheck (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Expr)) : Bool :=
-  (S.funs.all fun (f, _, Tf, ks, k) =>
+  ((S.funs.all fun (f, _, Tf, ks, k) =>
     match defs.lookup f with
     | some (params, body, body') =>
       encodesCheck N S Tf (kindOf S) (params.zip ks) body body' k (S.flat.contains f)
@@ -2116,7 +2720,8 @@ def defsCheck (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Expr
     match defs.lookup f with
     | some (params, body, body') =>
       encodesCheck N S Tf (kindOf S) (params.zip ks) body body' k false
-    | none => false
+    | none => false) &&
+  callsCheck S defs
 
 theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kind}
     (h : S.inst f tps = some x) : (f, tps, x) ∈ S.funsAt := by
@@ -2137,7 +2742,7 @@ theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kin
     exact hm
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
-  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none⟩, defs := [],
+  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none, [], []⟩, defs := [],
     elem := .UnitType, vars := [],
     covered := [], constraints := n, first := some why }
 
@@ -2167,7 +2772,7 @@ theorem gate_ok (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Ex
   · next h =>
     simp only [Bool.and_eq_true] at h
     exact ⟨h.1, h.2, fun p hp => (List.mem_filter.1 hp).2⟩
-  · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck],
+  · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck, callsCheck],
       fun p hp => by simp [Coverage.none] at hp⟩
 
 /-- `covers` where the elements are of the sort `top`, with the names `names` of the encoder
@@ -2195,13 +2800,15 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     match find "function" "mapMerge", find "uninterpreted" "merged" with
     | some (f, _, _), some (g, _, _) => some (tout.id f, tout.id g)
     | _, _ => none
-  let κ : Kind := if ints then .int else .elem
+  -- the elements are integers, the values of a sort, or those of a type parameter
+  let κ : Kind := if ints then .int else if sortElem top != "" then .adt (tin.id (sortElem top))
+    else .elem
   -- the sorts that are checked, removing the others until none is removed
   let rec okSorts : Nat → List (Id × List Id × List (Id × List Param)) →
       List (Id × List Id × List (Id × List Param))
     | 0, ss => ss
     | n + 1, ss =>
-      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none⟩)
+      let kept := ss.filter (sortOk ⟨ctors, [], [], [], ss, κ, true, [], pctors, none, [], []⟩)
       if kept.length == ss.length then ss else okSorts n kept
   let sorts := okSorts (definitions.length + 1) (sortsOf tin ints top definitions)
   let bodies := encodedBodies input
@@ -2219,8 +2826,27 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr [.atom a],
         .expr [.atom f, .expr params, ret]]] => unint true a f params ret
     | _ => none
+  -- the invariants of the datatypes, by the names of their functions after the encoders
+  let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
+    | .expr (.atom "invariants" :: rows) => rows.filterMap fun
+      | .expr [.atom sort, .atom g] => some (sort, g)
+      | _ => none
+    | _ => []
+  -- their functions, of one parameter of the sort, read on both sides
+  let invFuns := definitions.filterMap fun
+    | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => do
+      let g ← invNames.lookup sort
+      let c : Ctx := ⟨{ tin with sorts := [(p, .atom sort)] ++ tin.sorts }, top, ints, []⟩
+      let k ← (kindOfSort c 100 (.atom sort)).toOption
+      let body' ← bodies.lookup g
+      let f : Fun := ⟨tout.id g, [], elemTy tin top, [k], .bool, [p], body, c, [.atom sort],
+        .atom "Bool"⟩
+      match readExpr c 1000 body, readExpr ⟨tout, top, ints, []⟩ 1000 body' with
+      | .ok b, .ok b' => some (f, b, b')
+      | _, _ => none
+    | _ => none
   -- the functions whose bodies are read on both sides
-  let read := (funsOf tin ints top definitions).filterMap fun f =>
+  let read := invFuns ++ (funsOf tin ints top definitions).filterMap fun f =>
     let symbol := (tin.rows.find? fun (_, k, ds) => k == "function" && ds.head? == some f.name)
     match symbol.bind fun (a, _, _) => bodies.lookup a, readExpr f.ctx 1000 f.body with
     | some body', .ok body =>
@@ -2235,7 +2861,7 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
     | 0, fs, flat => (fs, flat)
     | n + 1, fs, flat =>
       let S : CSig :=
-        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge⟩
+        ⟨ctors, fs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, [], []⟩
       let check (u : Bool) : Fun × Expr × Expr → Bool := fun (f, body, body') =>
         encodesCheck N S f.elem (kindOf S) (f.params.zip f.kinds) body body' f.kind u
       let flat' := unints.map (·.1) ++ (fs.filter (check true)).map (·.1.name)
@@ -2245,9 +2871,9 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let (funs, flat) := keep (2 * read.length + 2) read
     (unints.map (·.1) ++ read.map fun (f, _, _) => f.name)
   let S0 : CSig :=
-    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge⟩
+    ⟨ctors, funs.map (fun (f, _, _) => f.entry), unints, flat, sorts, κ, extEq, [], pctors, merge, [], []⟩
   let cin : Ctx := ⟨tin, top, ints, []⟩
-  let Te := readTy (.atom top)
+  let Te := elemTy tin top
   -- the functions with a type parameter that the constraints call at other types than the
   -- elements, at these types, where their bodies are checked
   let insts := ((constraints.flatMap fun (i, _) => callsIn tin i).eraseDups).filterMap
@@ -2270,7 +2896,21 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
         encodesCheck N S' Tf (kindOf S') (params.zip ks) body body' k false
       if kept.length == is.length then is else keepAt n kept
   let insts := keepAt (insts.length + 1) insts
-  let S : CSig := { S0 with funsAt := insts.map (·.1) }
+  -- the functions that predicates may call: those without type parameters whose bodies are the
+  -- same on both sides and call only such functions, removing the others until none is removed
+  let rec keepCalls : Nat → List (Id × List Id × Expr) → List (Id × List Id × Expr)
+    | 0, cs => cs
+    | n + 1, cs =>
+      let kept := cs.filter fun (_, ps, body) =>
+        Inox.CallPred.callCheck (fun f => cs.lookup f) ps body body
+      if kept.length == cs.length then cs else keepCalls n kept
+  let calls := keepCalls (funs.length + 1) (funs.filterMap fun (f, body, body') =>
+    if f.tparams.isEmpty && Inox.CallPred.callCheck (fun _ => some ([], body)) f.params body body'
+    then some (f.name, f.params, body) else none)
+  -- the invariants of the sorts whose functions predicates may call
+  let invs := invNames.filterMap fun (sort, g) =>
+    if calls.any (·.1 == tout.id g) then some (tin.id sort, tout.id g) else none
+  let S : CSig := { S0 with funsAt := insts.map (·.1), calls := calls, invs := invs }
   let defs := funs.map (fun (f, body, body') => (f.name, f.params, body, body')) ++
     (insts.filter fun ((f, _), _) => !(funs.any fun (g, _, _) => g.name == f)).map
       fun ((f, _), params, body, body') => (f, params, body, body')
@@ -2293,16 +2933,54 @@ theorem coversAt_ok (certificate : Sexp) (top : String) (names : Option Names :=
   unfold coversAt
   exact gate_ok _ _ _ _ _ _ _ _
 
+/-- The coverage that covers the most constraints among `C` and those where the elements are of
+the sorts `tops`. -/
+def bestAt (certificate : Sexp) (C : Coverage) (tops : List String) : Coverage :=
+  tops.foldl (fun C a =>
+    let C' := coversAt certificate a
+    if C.covered.length < C'.covered.length then C' else C) C
+
+theorem bestAt_ok (certificate : Sexp) : ∀ (tops : List String) {C : Coverage}, C.Ok →
+    (bestAt certificate C tops).Ok
+  | [], _, h => h
+  | a :: tops, C, h => by
+    unfold bestAt
+    simp only [List.foldl_cons]
+    apply bestAt_ok certificate tops
+    split
+    · exact coversAt_ok _ _
+    · exact h
+
 /-- The elements are of the first sort of the variables that is a type parameter, or else
-integers. Where no variable has one, they may be of the type parameter of an uninterpreted
-function instead, if more constraints are covered so. -/
+integers, or the values of a sort of the elements of bags, if more constraints are covered so.
+Where no variable has one, they may be of the type parameter of an uninterpreted function
+instead, if more constraints are covered so. -/
 def covers (certificate : Sexp) : Coverage :=
   let symbols := (sectionOf certificate "input").flatMap fun
     | .expr (.atom "symbols" :: rows) => rows
     | _ => []
+  -- the sorts whose values are the elements of bags
+  let t := Table.of symbols
+  -- the datatypes of the input
+  let datatypes := ((sectionOf certificate "input").flatMap fun
+    | .expr (.atom "definitions" :: ds) => ds
+    | _ => []).flatMap fun
+      | .expr (.atom "declare-datatypes" :: .expr heads :: _) => heads.filterMap fun
+        | .expr (.atom a :: _) => some a
+        | _ => none
+      | _ => []
+  let rec bagSorts : Nat → Sexp → List String
+    | 0, _ => []
+    | _ + 1, .expr [.atom "Bag", .atom a] =>
+      if t.kind a == "sort" && datatypes.contains a then ["#" ++ a] else []
+    | n + 1, .expr l => l.flatMap (bagSorts n)
+    | _ + 1, _ => []
+  let sorts := (symbols.flatMap fun
+    | .expr [.atom _, .atom "variable", _, _, sort] => bagSorts 100 sort
+    | _ => []).eraseDups
   match elemOf symbols with
   | "" =>
-    let C := coversAt certificate "Int"
+    let C := bestAt certificate (coversAt certificate "Int") sorts
     let tparams := symbols.filterMap fun
       | .expr [.atom _, .atom "uninterpreted", _, .expr [.atom a]] => some a
       | _ => none
@@ -2320,8 +2998,8 @@ theorem covers_ok (certificate : Sexp) : (covers certificate).Ok := by
   · split
     · split
       · exact coversAt_ok _ _
-      · exact coversAt_ok _ _
-    · exact coversAt_ok _ _
+      · exact bestAt_ok _ _ (coversAt_ok _ _)
+    · exact bestAt_ok _ _ (coversAt_ok _ _)
   · exact coversAt_ok _ _
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
@@ -2349,7 +3027,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
           ∀ tys, O.resolve_all (bind_types tparams tps tys) [Tf] = [T0])
     {env env' : Env}
     (hT : O.resolve_all (env_types env) [C.elem] = [T0] ∧
-      O.resolve_all (env_types env') [C.elem] = [T0])
+      O.resolve_all (env_types env') [C.elem] = [T0] ∧ TysRel C.names (env_types env) (env_types env'))
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names K E T0 Ko C.sig.sig k v v')
     (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
@@ -2357,15 +3035,42 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   have hF : Funs O Ps P C.names T0 C.sig.sig := by
     have hD := hC.2.1
     simp only [defsCheck, Bool.and_eq_true] at hD
-    refine ⟨fun f tparams Tf ks k hf => ?_, hints, fun f tps Tf ks k hf => ?_⟩
-    · have hall := List.all_eq_true.1 hD.1 _ (mem_of_lookup hf)
+    refine ⟨fun f tparams Tf ks k hf => ?_, hints, fun f tps Tf ks k hf => ?_, ?_⟩
+    rotate_left 2
+    · have hc : ∀ f ps body, C.sig.sig.calls f = some (ps, body) →
+          Inox.CallPred.CallExpr C.sig.sig.calls ps body ∧ FunIn f [] ps body Ps ∧
+            FunIn f [] ps body P := by
+        intro f ps body hf
+        have hall := List.all_eq_true.1 hD.2 _ (mem_of_lookup hf)
+        simp only [Bool.and_eq_true] at hall
+        obtain ⟨⟨hb, hfun⟩, hdef⟩ := hall
+        have hcall := (Inox.CallPred.callCheck_sound hb).2
+        split at hfun
+        · next Tf ks k hl =>
+          split at hdef
+          · next ps' b b' hd =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at hdef
+            obtain ⟨⟨rfl, h1⟩, h2⟩ := hdef
+            obtain ⟨rfl, -⟩ := Inox.CallPred.callCheck_sound h1
+            obtain ⟨rfl, -⟩ := Inox.CallPred.callCheck_sound h2
+            obtain ⟨g1, g2, -⟩ := hdefs f [] Tf ks k _ _ _ hl hd
+            exact ⟨hcall, g1, g2⟩
+          · cases hdef
+        · cases hfun
+      refine ⟨fun f ps body hf => ⟨(hc f ps body hf).1, ?_⟩,
+        fun f ps body hf => ⟨(hc f ps body hf).1, ?_⟩⟩
+      · have := (hc f ps body hf).2.1
+        cases Ps; exact this
+      · have := (hc f ps body hf).2.2
+        cases P; exact this
+    · have hall := List.all_eq_true.1 hD.1.1 _ (mem_of_lookup hf)
       simp only [] at hall
       split at hall
       · next params body body' hd =>
         obtain ⟨h1, h2, h3⟩ := hdefs f tparams Tf ks k params body body' hf hd
         exact ⟨params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
       · cases hall
-    · have hall := List.all_eq_true.1 hD.2 _ (inst_mem (S := C.sig) (tps := tps) hf)
+    · have hall := List.all_eq_true.1 hD.1.2 _ (inst_mem (S := C.sig) (tps := tps) hf)
       simp only [] at hall
       split at hall
       · next params body body' hd =>
@@ -2402,7 +3107,8 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
           ∀ tys, O.resolve_all (bind_types tparams tps tys) [Tf] = [T0])
     {env env' : Env}
     (hT : O.resolve_all (env_types env) [(covers certificate).elem] = [T0] ∧
-      O.resolve_all (env_types env') [(covers certificate).elem] = [T0])
+      O.resolve_all (env_types env') [(covers certificate).elem] = [T0] ∧
+      TysRel (covers certificate).names (env_types env) (env_types env'))
     (hΓ : ∀ x k, (covers certificate).vars.lookup x = some k → ∃ v v',
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧
         Rel O P (covers certificate).names K E T0 Ko (covers certificate).sig.sig k v v')
