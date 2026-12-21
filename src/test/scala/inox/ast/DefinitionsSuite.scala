@@ -261,7 +261,7 @@ class DefinitionsSuite extends AnyFunSuite {
 
   test("Sorts, constructors and their typed instances") {
     val cons = box.constructors.head
-    assert(!box.hasEquality && !box.hasInvariant)
+    assert(!box.isQuotient && !box.hasInvariant)
     assert(box.isWellFormed)
     assert(cons.typed.fields.head.tpe == tp)
     assert(cons.copy(fields = Seq()).fields.isEmpty)

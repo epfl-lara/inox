@@ -11,10 +11,7 @@ package unrolling
   * `true` (see `RecursiveEvaluator`). It extends the solution to the symbols that the unfolding
   * introduces:
   *  - a blocker holds iff evaluation reaches the path it guards;
-  *  - a call term is the value of the call;
-  *  - the equality symbol of a type (see [[EqualityTemplates.equalitySymbol]]) is that type's
-  *    equality, its custom equality (see [[ast.Definitions.ADTSort.equality]]) or the structural
-  *    one built from those of its fields.
+  *  - a call term is the value of the call.
   *
   * The rules come in two kinds:
   *  - [[Rule.Define]], [[Rule.Enables]] and [[Rule.Hypothesis]] introduce fresh symbols: any
@@ -22,9 +19,6 @@ package unrolling
   *  - the other rules are facts about the semantics, and each one states why its clauses hold
   *    under that interpretation.
   * The soundness of proofs relies on both. The managers only choose which rules to apply and when.
-  *
-  * The equality rules assume that custom equalities are equivalence relations, and
-  * [[Rule.Congruence]] that functions respect them. Nothing checks either.
   *
   * Every clause that the procedure asserts comes from a rule. The clauses of the finite range check
   * (see [[QuantificationTemplates.getFiniteRangeClauses]]) are not asserted: like the satisfaction
@@ -178,11 +172,10 @@ trait RuleKernel { self: Templates =>
 
     /** `premise1 && ... && premiseN ==> resultEq`, where the premises are the blockers of two calls,
       * applications or quantifications with the same callee or body, and the equalities of their
-      * arguments or closures, and `resultEq` the equality of their results, each compared with the
-      * equality of its type.
+      * arguments or closures, and `resultEq` the equality of their results.
       *
       * A call or application is a function of its callee and arguments, and a quantification of its
-      * body and closures. This assumes that functions respect custom equalities. */
+      * body and closures. */
     case Congruence(premises: Seq[Encoded], resultEq: Encoded)
 
     /** `start ==> distinguished`, where `start` holds iff two functions `f1` and `f2` are distinct
@@ -194,22 +187,6 @@ trait RuleKernel { self: Templates =>
       * can then be interpreted extensionally. Distinct functions then differ on some input, which
       * `ws` stand for. */
     case Witness(start: Encoded, differ: Encoded, failures: Option[(Encoded, Encoded)])
-
-    /** `e1 == e2 ==> eq(e1, e2)`, under `guard` if there is one, where `eq` is the equality
-      * symbol of `tpe`.
-      *
-      * Equalities are reflexive. */
-    case Reflexivity(tpe: Type, e1: Encoded, e2: Encoded, guard: Option[Encoded])
-
-    /** `blocker ==> (eq(e1, e2) == eq(e2, e1))`.
-      *
-      * Equalities are symmetric. */
-    case Symmetry(tpe: Type, blocker: Encoded, e1: Encoded, e2: Encoded)
-
-    /** `guard && eq(e1, e2) && eq(e2, e3) ==> eq(e1, e3)`.
-      *
-      * Equalities are transitive. */
-    case Transitivity(tpe: Type, guard: Encoded, e1: Encoded, e2: Encoded, e3: Encoded)
 
     // First-class functions
 
@@ -248,9 +225,8 @@ trait RuleKernel { self: Templates =>
 
     /** The arguments that the clauses of this rule are built from, by name, as the certificates of
       * the solver's answers give them (see [[certificates.Certificates]]). An argument that the
-      * rule doesn't have is left out, and one that only states a case has no terms. A type is
-      * given by its equality symbol, with the applications that the clauses have, and a template
-      * by the instance that is logged with the rule (see [[RuleChecker.generated]]). */
+      * rule doesn't have is left out, and one that only states a case has no terms. A template
+      * is given by the instance that is logged with the rule (see [[RuleChecker.generated]]). */
     def arguments: Seq[(String, Seq[Encoded])] = {
       def one(name: String, e: Encoded) = Seq(name -> Seq(e))
       def opt(name: String, e: Option[Encoded]) = e.toSeq.map(name -> Seq(_))
@@ -277,14 +253,6 @@ trait RuleKernel { self: Templates =>
             (if (bags.nonEmpty) Seq("bags" -> bags) else Seq.empty)
         case Witness(start, differ, failures) =>
           one("start", start) ++ one("differ", differ) ++ failures.toSeq.map { case (err1, err2) => "failures" -> Seq(err1, err2) }
-        case Reflexivity(tpe, e1, e2, guard) =>
-          opt("guard", guard) ++ one("eq", equalitySymbol(tpe)._2) ++ Seq("terms" -> Seq(e1, e2)) ++ one("eq12", equality(tpe, e1, e2))
-        case Symmetry(tpe, blocker, e1, e2) =>
-          one("blocker", blocker) ++ one("eq", equalitySymbol(tpe)._2) ++ Seq("terms" -> Seq(e1, e2)) ++
-            one("eq12", equality(tpe, e1, e2)) ++ one("eq21", equality(tpe, e2, e1))
-        case Transitivity(tpe, guard, e1, e2, e3) =>
-          one("guard", guard) ++ one("eq", equalitySymbol(tpe)._2) ++ Seq("terms" -> Seq(e1, e2, e3)) ++
-            one("eq12", equality(tpe, e1, e2)) ++ one("eq23", equality(tpe, e2, e3)) ++ one("eq13", equality(tpe, e1, e3))
         case Dispatched(blocker, dispatch) => one("blocker", blocker) ++ one("rest", dispatch.rest)
         case DispatchFailure(enabler, appFailure, bodyFailure) =>
           one("enabler", enabler) ++ one("application", appFailure) ++ one("body", bodyFailure)
@@ -355,16 +323,6 @@ trait RuleKernel { self: Templates =>
         }
         Seq(mkImplies(start, distinguished))
 
-      case Reflexivity(tpe, e1, e2, guard) =>
-        val premise = guard.fold(mkEquals(e1, e2))(g => mkAnd(g, mkEquals(e1, e2)))
-        Seq(mkImplies(premise, equality(tpe, e1, e2)))
-
-      case Symmetry(tpe, blocker, e1, e2) =>
-        Seq(mkImplies(blocker, mkEquals(equality(tpe, e1, e2), equality(tpe, e2, e1))))
-
-      case Transitivity(tpe, guard, e1, e2, e3) =>
-        Seq(mkImplies(mkAnd(guard, equality(tpe, e1, e2), equality(tpe, e2, e3)), equality(tpe, e1, e3)))
-
       case Dispatched(blocker, dispatch) =>
         Seq(mkImplies(mkNot(dispatch.rest), mkNot(blocker)))
 
@@ -385,14 +343,4 @@ trait RuleKernel { self: Templates =>
 
     }
   }
-
-  /** The application of the equality symbol of `tpe` to `e1` and `e2`. */
-  private[unrolling] def equality(tpe: Type, e1: Encoded, e2: Encoded): Encoded =
-    mkApp(equalitySymbol(tpe)._2, FunctionType(Seq(tpe, tpe), BooleanType()), Seq(e1, e2))
-
-  /** The equality of `e1` and `e2` at `tpe`, which is only related to their structural equality
-    * under `blocker` when `tpe` has an equality symbol. */
-  private[unrolling] def guardedEquality(blocker: Encoded, tpe: Type, e1: Encoded, e2: Encoded): (Encoded, Clauses) =
-    if (!unrollEquality(tpe)) (mkEquals(e1, e2), Seq.empty)
-    else (equality(tpe, e1, e2), Rule.Reflexivity(tpe, e1, e2, Some(blocker)).clauses)
 }

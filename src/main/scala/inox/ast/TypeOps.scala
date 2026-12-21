@@ -151,22 +151,17 @@ trait TypeOps {
     rec(tpe)
   }
 
-  /** Whether the equality of values of `tpe` must be unrolled, as it reaches the custom equality of
-    * a sort (see [[Definitions.ADTSort.equality]]): `tpe` has such values in a field, a tuple, a
-    * set, a bag or a map, possibly through other sorts, and its equality isn't the structural one.
-    * Functions are compared through their identifiers, so they hide the values that they capture. */
-  def unrollEquality(tpe: Type): Boolean = {
-    // the sort types already looked into, at their type arguments: the result for a type visited
-    // on the way isn't final until the types that it reaches are, so only the result for `tpe` is
-    // computed
+  /** Whether the values of `tpe` can hold values of a quotient sort (see [[Definitions.IsQuotient]]),
+    * so that structurally distinct values of `tpe` can be equal. The solvers compare them with
+    * their own equality. */
+  def reachesQuotient(tpe: Type): Boolean = {
     val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
     def rec(tpe: Type): Boolean = tpe match {
       case (_: FunctionType) | (_: PiType) => false
       case RefinementType(vd, _) => rec(vd.tpe)
-      // the type deconstructor doesn't return the types of the bound variables
       case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
       case adt @ ADTType(id, tps) => lookupSort(id, tps).exists { sort =>
-        sort.hasEquality || (seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
+        sort.definition.isQuotient || (seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
       }
       case NAryType(tps, _) => tps.exists(rec)
     }

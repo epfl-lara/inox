@@ -63,10 +63,6 @@ class RuleAgreementSuite extends AnyFunSuite {
         Rule.Outside(bool("start"), int("element"), tpe(IntegerType()), Seq(intSet("s1")), Seq(intBag("b1"))),
         Rule.Witness(bool("start"), bool("differ"), None),
         Rule.Witness(bool("start"), bool("differ"), Some((bool("err1"), bool("err2")))),
-        Rule.Reflexivity(tpe(IntegerType()), int("e1"), int("e2"), None),
-        Rule.Reflexivity(tpe(IntegerType()), int("e1"), int("e2"), Some(bool("g"))),
-        Rule.Symmetry(tpe(IntegerType()), bool("b"), int("e1"), int("e2")),
-        Rule.Transitivity(tpe(IntegerType()), bool("g"), int("e1"), int("e2"), int("e3")),
         Rule.Dispatched(bool("b"), t.OpenOr("rest", t.AssumedComplete.ForModels)),
         Rule.DispatchFailure(bool("e"), bool("app"), bool("body")),
         Rule.SameLambda(bool("start"), fun("lambda"), fun("representative")),
@@ -85,7 +81,7 @@ class RuleAgreementSuite extends AnyFunSuite {
       }
       // every kind that doesn't instantiate a template is covered
       assert(rules.map(_.productPrefix).toSet == Set("Define", "Enables", "Hypothesis", "Root", "Typed", "Holds", "Unreachable",
-        "Decreases", "Congruence", "Outside", "Witness", "Reflexivity", "Symmetry", "Transitivity", "Dispatched", "DispatchFailure",
+        "Decreases", "Congruence", "Outside", "Witness", "Dispatched", "DispatchFailure",
         "SameLambda", "LambdaEquality"))
     } finally factory.reclaim(solver)
   }

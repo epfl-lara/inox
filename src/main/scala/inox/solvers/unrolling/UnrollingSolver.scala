@@ -258,7 +258,10 @@ abstract class AbstractUnrollingSolver private
             printer.define(templates.definition)
             printer.defineSteps(templates.definitionSteps)
             certificates.Certificates.certificate(proof,
-              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open), printer,
+              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open,
+                id => templates.quotientClassOf(id).map(t => certificates.Ref.QuotientClass(t.asInstanceOf[inox.trees.Type]))
+                  .orElse(templates.callRepresentationOf(id).map((f, tps) =>
+                    certificates.Ref.CallRepresentation(f, tps.map(_.asInstanceOf[inox.trees.Type]))))), printer,
               functionEquality.toString.toLowerCase, templates.modes.assumeChecked)
           case None => Left("the underlying solver's session doesn't print the solver's terms")
         }
@@ -1507,6 +1510,11 @@ abstract class AbstractUnrollingSolver private
     // Whether the models of the proof checks may still be unrolled (see [[unrollEvaluated]]): not
     // once the evaluation of one fails, or the solver fails to give one
     private var evalUnrollable: Boolean = evalUnrolling
+    // The literals that the model checks assume, each of which says that the representative of a
+    // built quotient value is its representation, and the values whose literals a check refuted,
+    // which are tied with clauses instead (see [[tieQuotients]])
+    private var directTies: Seq[(Encoded, Encoded)] = Seq.empty
+    private var refutedTies: Set[Encoded] = ListSet.empty
 
     def run(): config.Response[Model, Assumptions] =
       try runStates() finally unrollCounts :+= unrollCount
@@ -1655,16 +1663,40 @@ abstract class AbstractUnrollingSolver private
       def check(equalities: Iterable[Encoded]): Response =
         context.timers.solvers.unrolling.check.run {
           // the lambdas that a model makes equal are checked even when models are ignored
-          val model = (getModel && !ignoreModels) || templates.witnesses.hasLambdaPairs
-          val checkConfig = Configuration(model = model, unsatAssumptions = getAssumptions || equalities.nonEmpty)
+          val model = (getModel && !ignoreModels) || templates.witnesses.hasLambdaPairs || templates.quotients.hasWaiting
+          val checkConfig = Configuration(model = model, unsatAssumptions = getAssumptions || equalities.nonEmpty || directTies.nonEmpty)
           // its unsat answer is that of the solver once nothing is left to unroll or to assume
           val refutes = !templates.unfolding.canUnroll && templates.unfolding.satisfactionAssumptions.isEmpty
           checkUnderlying(checkConfig, refutes)(
-            checking(ListSet.from(encodedAssumptions) ++ templates.unfolding.satisfactionAssumptions ++ equalities)
+            checking(ListSet.from(encodedAssumptions) ++ templates.unfolding.satisfactionAssumptions ++ equalities ++ directTies.map(_._2))
           )
         }
 
-      val resWithEqualities = check(equalities.keySet ++ distinctions)
+      // a check that the ties refute is run again without those it blames, so that an UNSAT
+      // answer assumes none of them
+      var resWithEqualities = check(equalities.keySet ++ distinctions)
+      if (resWithEqualities.isInstanceOf[Unsatisfiable] && directTies.nonEmpty) {
+        val assumed = directTies
+        directTies = Seq.empty
+        val resWithoutTies = check(equalities.keySet ++ distinctions)
+        if (resWithoutTies.isInstanceOf[Unsatisfiable]) {
+          // the ties are not to blame, and are assumed again by the next model check
+          directTies = assumed
+        } else {
+          def atom(e: Encoded): Encoded = templates.extractNot(e).getOrElse(e)
+          val blamed = resWithEqualities match {
+            case UnsatWithAssumptions(core) =>
+              val atoms = core.map(atom)
+              val inCore = assumed.filter(p => atoms(atom(p._2)))
+              if (inCore.nonEmpty) inCore else assumed
+            case _ => assumed
+          }
+          reporter.debug(" - Dropping the ties of representatives that the check refutes (" + blamed.size + ")")
+          refutedTies ++= blamed.map(_._1)
+          directTies = assumed.filterNot(blamed.toOrderedSet)
+        }
+        resWithEqualities = resWithoutTies
+      }
 
       reporter.debug(" - Finished search with blocked literals")
 
@@ -1682,6 +1714,21 @@ abstract class AbstractUnrollingSolver private
         case Right(res) => res match {
           case Abort() =>
             CheckResult.cast(Unknown)
+
+          // The representatives of the values of the quotients whose equivalence is evaluated
+          // are tied first: the values of the model are then compared by evaluation, which has
+          // nothing to add to a model that respects the equivalence.
+          case SatWithModel(model) if tieQuotients(model, evaluable = true) =>
+            ModelCheck
+
+          // the model must respect the equivalences of the quotient values that it defines
+          case SatWithModel(model) if relateQuotients(Some(model)) =>
+            ModelCheck
+
+          // the representatives of the built quotient values that the model defines must be
+          // equivalent to the representations of these values before the model is extracted
+          case SatWithModel(model) if tieQuotients(model, evaluable = false) =>
+            ModelCheck
 
           // distinguishing inputs only matter once we have a model, in which distinct functions
           // may still agree on every input: check again with these assumed equal
@@ -2098,6 +2145,10 @@ abstract class AbstractUnrollingSolver private
           case Some(_) if !axioms.exists(_.hasComplexMatchers(modelEq)) &&
               validateModel(model, assumptionsSeq, silenceErrors = true) =>
             sat
+          // The quantifiers may only be those of the refinements of functions that the formula
+          // calls, such as the equivalences of bags: it then evaluates without any quantifier.
+          case Some(_) if validateModel(model, assumptionsSeq, silenceErrors = true, evaluationLimits) =>
+            sat
           // the deferred calls may still refute the model (see above)
           case Some(_) if templates.unfolding.hasDeferred =>
             unrollDeferred()
@@ -2139,13 +2190,54 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
+    /** Whether the closed proposition `e` holds, as the model evaluator evaluates it. */
+    private def evaluated(e: t.Expr): Option[Boolean] = modelEvaluator.eval(e) match {
+      case EvaluationResults.Successful(t.BooleanLiteral(b)) => Some(b)
+      case _ => None
+    }
+
+    /** Relates the quotient values that the model defines and that aren't related yet (all of
+      * those that wait without a model), and returns whether there were any (see
+      * [[QuotientTemplates.modelQuotients]]). */
+    private def relateQuotients(model: Option[underlying.Model]): Boolean =
+      templates.quotients.hasWaiting && {
+        val wrapped = model.map(wrapModel)
+        val clauses = templates.quotients.ofModel(
+          e => wrapped.flatMap(_.eval(e, BooleanType())).collect { case BooleanLiteral(b) => b },
+          (e, tpe) => wrapped.flatMap(_.modelEval(e, tpe)),
+          (tpe, v1, v2) => {
+            val eqv = tpe.getSort(using targetProgram.symbols).definition.quotient(using targetProgram.symbols).get
+            val rep = tpe.getSort(using targetProgram.symbols).definition.representation.id
+            modelEvaluator.eval(t.FunctionInvocation(eqv.id, tpe.tps, Seq(v1, v2).map(t.ADTSelector(_, rep)))) match {
+              case EvaluationResults.Successful(t.BooleanLiteral(b)) => Some(b)
+              case _ => None
+            }
+          }, evaluated)
+        for (cl <- clauses) assertClause(cl)
+        clauses.nonEmpty
+      }
+    /** Ties the representatives of the built quotient values that the model defines, and returns
+      * whether there were any to tie (see [[QuotientTemplates.modelTies]]). */
+    private def tieQuotients(model: underlying.Model, evaluable: Boolean): Boolean = {
+      val wrapped = wrapModel(model)
+      val holds = (e: Encoded) => wrapped.modelEval(e, t.BooleanType()).collect { case t.BooleanLiteral(b) => b }
+      val (definitions, untied) = templates.quotients.untied(holds, evaluable)
+      for (cl <- definitions) assertClause(cl)
+      val assumed = directTies.toOrderedSet
+      val direct = untied.filter(p => !refutedTies(p._1) && !assumed(p))
+      directTies ++= direct
+      val clauses = templates.quotients.tiesOfModel(holds, refutedTies)
+      for (cl <- clauses) assertClause(cl)
+      direct.nonEmpty || clauses.nonEmpty
+    }
+
     /** Checks the query without the blockers: UNSAT proves the query unsatisfiable. */
     private def proofCheck(): CheckState = {
       // The model of a proof check only serves to test whether we got lucky, to prioritize blockers
-      // during unrolling and to find the congruences of calls that it breaks, so we don't request it
-      // when none of these applies.
+      // during unrolling and to relate the values of quotients that it equates, so we don't request
+      // it when none of these applies.
       val guided = feelingLucky || modelFinding || templates.quantifiers.hasInstantiationsWithBlockers ||
-        templates.congruences.hasWaiting
+        templates.quotients.hasWaiting
       if (ignoreModels || !(guided || evalUnrollable)) {
         proofCheckWithoutModel()
       } else {
@@ -2173,10 +2265,7 @@ abstract class AbstractUnrollingSolver private
           CheckResult.cast(res)
 
         case _: Satisfiable =>
-          // without a model, every congruence of calls that waits for one may refute the check
-          val congruences = templates.congruences.ofModel(_ => true)
-          for (cl <- congruences) assertClause(cl)
-          if (congruences.nonEmpty) ProofCheck else Unroll
+          if (relateQuotients(None)) ProofCheck else Unroll
 
         case otherwise => sys.error(s"Unexpected case: $otherwise")
       }
@@ -2233,11 +2322,40 @@ abstract class AbstractUnrollingSolver private
           } else {
             val wrapped = wrapModel(model)
 
-            // the congruences of the calls whose arguments the model makes equal may refute it
-            val congruences = templates.congruences.ofModel(e => wrapped.eval(e, BooleanType()) == Some(BooleanLiteral(true)))
-            for (cl <- congruences) assertClause(cl)
+            // the equivalences of the quotient values that the model defines may refute it
+            val related = templates.quotients.hasWaiting && {
+              val (definitions, literals, pointed) = templates.quotients.equated(
+                e => wrapped.eval(e, BooleanType()).collect { case BooleanLiteral(b) => b },
+                (e, tpe) => wrapped.modelEval(e, tpe), evaluated)
+              for (cl <- definitions) assertClause(cl)
+              pointed || literals.nonEmpty && {
+                reporter.debug(" - Running search with distinct quotient values (" + literals.size + ")")
+                val forced: Set[Encoded] = checkUnderlying(Configuration(model = false, unsatAssumptions = true))(
+                  ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions ++ literals
+                ) match {
+                  case UnsatWithAssumptions(core) =>
+                    def atom(e: Encoded): Encoded = templates.extractNot(e).getOrElse(e)
+                    val atoms = core.map(atom)
+                    val inCore = literals.filter(l => atoms(atom(l))).toOrderedSet
+                    if (inCore.nonEmpty) inCore else literals.toOrderedSet
+                  case _: Unsatisfiable => literals.toOrderedSet
+                  case _ => OrderedSet.empty
+                }
+                val clauses = templates.quotients.forced(forced)
+                for (cl <- clauses) assertClause(cl)
+                clauses.nonEmpty
+              }
+            }
 
-            if (congruences.nonEmpty) ProofCheck else {
+            // and, when nothing else does, those of the quotient values on which its calls differ
+            lazy val differing = {
+              val clauses = templates.congruences.ofQuotients(
+                e => wrapped.eval(e, BooleanType()) == Some(BooleanLiteral(true)), (e, tpe) => wrapped.modelEval(e, tpe))
+              for (cl <- clauses) assertClause(cl)
+              clauses.nonEmpty
+            }
+
+            if (related || differing) ProofCheck else {
               if (modelFinding) {
                 for {
                   b <- templates.unfolding.satisfactionAssumptions
@@ -2259,6 +2377,11 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
+    /** The options of an evaluation of the query that terminates: it doesn't evaluate quantifiers,
+      * and makes at most [[evalUnrollingCalls]] calls. */
+    private def evaluationLimits: Seq[OptionValue[?]] =
+      Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnrollingCalls))
+
     /** Where the model `umodel` of a proof check is a model of the query, as evaluating the query
       * in it shows, unrolls the calls that this evaluation reaches, so that the search finds the
       * model without the rounds of unrolling that it would otherwise take, one generation at a
@@ -2276,8 +2399,7 @@ abstract class AbstractUnrollingSolver private
       // makes at most [[evalUnrollingCalls]] calls: a model whose evaluation needs more, or doesn't
       // terminate, is left to the search
       val model = try { Some(withEmptyTypes(extractSimpleModel(umodel, allowSolver = false, simplifyClosures = false), umodel)) } catch { case _: NoSimpleValue => None }
-      val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnrollingCalls))
-      val evaluation = model.map(m => evaluateModel(m, assumptionsSeq, silenceErrors = true, limits))
+      val evaluation = model.map(m => evaluateModel(m, assumptionsSeq, silenceErrors = true, evaluationLimits))
       // an evaluation that fails, as on a forall, fails as well in the models of the next proof
       // checks, which are then not asked for
       if (evaluation.exists(_.isEmpty)) evalUnrollable = false

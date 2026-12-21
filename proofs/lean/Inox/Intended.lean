@@ -548,15 +548,23 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
       | (Value.ADTV d _ ys) =>
         (match (sort_equality P c) with
         | (Option.some f) =>
-          (match (ce f tps (List.cons a (List.cons b List.nil))) with
-          | Result.Ok r =>
-            (match r with
-            | (Value.BoolV same) =>
-              (Result.Ok same)
+          (match xs with
+          | (List.cons x List.nil) =>
+            (match ys with
+            | (List.cons y List.nil) =>
+              (match (ce f tps (List.cons x (List.cons y List.nil))) with
+              | Result.Ok r =>
+                (match r with
+                | (Value.BoolV same) =>
+                  (Result.Ok same)
+                | _ =>
+                  Result.Stuck)
+              | Result.Stuck => Result.Stuck
+              | Result.OutOfFuel => Result.OutOfFuel)
             | _ =>
               Result.Stuck)
-          | Result.Stuck => Result.Stuck
-          | Result.OutOfFuel => Result.OutOfFuel)
+          | _ =>
+            Result.Stuck)
         | Option.none =>
           (if _h : c = d then
             (valuesEq eq xs ys)
@@ -1097,12 +1105,21 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
       simp only [step]
       split
       · next f _ =>
-        have hrr := hce f tps [.ADTV c tps vs, .ADTV d tps' ys] [.ADTV c tps ws, .ADTV d tps' ys2]
+        -- The equivalence compares the representations: the one field of each value.
+        rcases vs with _ | ⟨x, _ | ⟨x₂, vs⟩⟩ <;> rcases ws with _ | ⟨x', _ | ⟨x₂', ws⟩⟩ <;>
+          (simp only [EVs, values_cons, values_nil, values_nil_cons, values_cons_nil,
+            Bool.and_true, Bool.false_eq_true, Bool.and_false] at hvs) <;>
+          rcases ys with _ | ⟨y, _ | ⟨y₂, ys⟩⟩ <;> rcases ys2 with _ | ⟨y', _ | ⟨y₂', ys2⟩⟩ <;>
+          (simp only [EVs, values_cons, values_nil, values_nil_cons, values_cons_nil,
+            Bool.and_true, Bool.false_eq_true, Bool.and_false] at hys) <;>
+          (try rfl)
+        dsimp only
+        have hrr := hce f tps [x, y] [x', y']
           (by simp only [EVs, values_cons, values_nil, Bool.and_true, Bool.and_eq_true];
-              exact ⟨ev_adt hvs, ev_adt hys⟩)
+              exact ⟨hvs, hys⟩)
         revert hrr
-        generalize ce f tps [.ADTV c tps vs, .ADTV d tps' ys] = r1
-        generalize ce f tps [.ADTV c tps ws, .ADTV d tps' ys2] = r2
+        generalize ce f tps [x, y] = r1
+        generalize ce f tps [x', y'] = r2
         intro hrr
         cases r1 <;> cases r2 <;> simp only [RR] at hrr
         · next v w =>

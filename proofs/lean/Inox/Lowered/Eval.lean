@@ -2157,7 +2157,7 @@ theorem map_take_mem {O : Oracle} (hO : O.Sound) {Ps : Program} {xs : List MapEn
         rcases map_take_mem hO h k r hm with hm | ⟨hk, hr⟩
         · rcases Inox.Encoded.map_put_sub hacc2 _ hm with he | he
           · cases he
-            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO hv⟩
+            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO.toSoundRest hv⟩
           · exact .inl he
         · exact .inr ⟨.tail _ hk, hr⟩
       · cases h

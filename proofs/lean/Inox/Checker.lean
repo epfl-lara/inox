@@ -68,16 +68,6 @@ def only (args : Arguments) (names : List String) : Check Unit :=
 
 end Arguments
 
-/-- Checks that `application` applies `symbol` to `args`, where the session may apply it through
-a function of its own. -/
-def checkApplication (application symbol : Sexp) (args : List Sexp) : Check Unit :=
-  let applied := (symbol :: args).map text
-  match application with
-  | .expr items =>
-    if items.map text == applied || (!items.isEmpty && items.tail.map text == applied) then pure ()
-    else fail s!"{text application} doesn't apply {text symbol} to its arguments"
-  | other => fail s!"{text other} doesn't apply {text symbol} to its arguments"
-
 def guarded (guard : Option Sexp) (e : Sexp) : Sexp :=
   match guard with
   | some g => mkImplies g e
@@ -141,33 +131,6 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
     if sets.any (mentionsSexp element) then fail "a set of an Outside rule mentions its element"
     let start ← args.one "start"
     pure (sets.map fun set => mkImplies start (mkNot (app "set.member" [element, set])))
-  | "Reflexivity" =>
-    args.only ["guard", "eq", "terms", "eq12"]
-    match ← args.several "terms" (some 2) with
-    | [e1, e2] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      let condition := match ← args.opt "guard" with
-        | some g => mkAnd [g, mkEq e1 e2]
-        | none => mkEq e1 e2
-      pure [mkImplies condition (← args.one "eq12")]
-    | _ => fail "a Reflexivity rule has two terms"
-  | "Symmetry" =>
-    args.only ["blocker", "eq", "terms", "eq12", "eq21"]
-    match ← args.several "terms" (some 2) with
-    | [e1, e2] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      checkApplication (← args.one "eq21") (← args.one "eq") [e2, e1]
-      pure [mkImplies (← args.one "blocker") (mkEq (← args.one "eq12") (← args.one "eq21"))]
-    | _ => fail "a Symmetry rule has two terms"
-  | "Transitivity" =>
-    args.only ["guard", "eq", "terms", "eq12", "eq23", "eq13"]
-    match ← args.several "terms" (some 3) with
-    | [e1, e2, e3] =>
-      checkApplication (← args.one "eq12") (← args.one "eq") [e1, e2]
-      checkApplication (← args.one "eq23") (← args.one "eq") [e2, e3]
-      checkApplication (← args.one "eq13") (← args.one "eq") [e1, e3]
-      pure [mkImplies (mkAnd [← args.one "guard", ← args.one "eq12", ← args.one "eq23"]) (← args.one "eq13")]
-    | _ => fail "a Transitivity rule has three terms"
   | "Dispatched" =>
     args.only ["blocker", "rest"]
     pure [mkImplies (mkNot (← args.one "rest")) (mkNot (← args.one "blocker"))]
@@ -318,6 +281,10 @@ structure Rules where
   expressions : Array Sexp := #[]
   /-- the symbols that instances introduce (see `freshSymbol`), each with the instance's template -/
   byInstances : Std.HashMap String Nat := {}
+  /-- the values that the instances of expressions `(= p e)` define each symbol as (see
+  `Facts`), with the blocker of each instance (none for an `Instance` rule) and the witnesses of
+  the value, the terms of the instance that the value is where its blocker holds -/
+  definedAs : Std.HashMap String (List (Option Sexp × Sexp × List Sexp)) := {}
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : Array Nat := #[]
   /-- the counterexamples that each rule of `counterexamples` states -/
@@ -374,6 +341,150 @@ def freshSymbol (isTyping : Sexp → Bool) (i : String) (params : List Sexp) :
   | .expression t _ => pure ((definedBy t).filter (params.contains ·.1) |>.map fun (p, e) => (p, false, isTyping e))
   | _ => pure none
 
+/-- The value `e` of the expression `(= p e)` that the instances of a template of the parameters
+`params` define `p` as. -/
+def definitionValue (params : List Sexp) : Lowering.Source → Option Sexp
+  | .expression t _ =>
+    let rec value : Sexp → Option Sexp
+      | .expr [.atom "assume", _, body] => value body
+      | .expr [.atom "=", p@(.atom a), v] =>
+        if params.contains p && !Lowering.Tables.mentionsAtom a v then some v else none
+      | _ => none
+    value t
+  | _ => none
+
+/-!
+The values that instances define a symbol as. Instances that define a symbol as the same value,
+such as the read of the representation of a value of a quotient under several blockers, define
+it alike, and so do instances under blockers that can't both hold, such as the reads of a value in
+the branches that build it. Instances also define a symbol in turn where each value is that of a
+term of the instance (a witness) where its blocker holds, which the facts show: the reads of the
+representation of a value of a quotient, as the construction that the body of a call builds it
+from, or as the representation of the call, are each the value of the call where they are read.
+This is the port of `definedAs` of the Scala checker.
+-/
+
+/-- The facts that the witnesses are shown from: the clauses of the `Define` rules and of the
+instances that define no symbol, such as the bodies of functions, which hold however the symbols
+that instances define are defined. The blockers that they define as conjunctions of literals are
+the values of these blockers. The representations of the calls of functions are the calls, as
+members of the classes that the calls are (see `Ref.CallRepresentation` in Inox), and the class
+functions are the identity on the classes of the session. -/
+structure Facts where
+  blockers : Std.HashMap String Sexp := {}
+  /-- Each equation holds where all its guards do, such as the equation of the result of a call
+  that may fail, which holds where its path does and the call doesn't fail. -/
+  equations : List (List Sexp × Sexp × Sexp) := []
+  representations : Std.HashMap String String := {}
+  classFunctions : Std.HashSet String := {}
+
+namespace Facts
+
+/-- `e` with its classes as their representations and the representations of calls as the
+calls. -/
+partial def normalized (f : Facts) : Sexp → Sexp
+  | .expr [.atom c, x] =>
+    if f.classFunctions.contains c then f.normalized x
+    else match f.representations.get? c with
+      | some g => .expr [.atom g, f.normalized x]
+      | none => .expr [.atom c, f.normalized x]
+  | .expr (.atom c :: args) =>
+    match f.representations.get? c with
+    | some g => .expr (.atom g :: args.map f.normalized)
+    | none => .expr (.atom c :: args.map f.normalized)
+  | .expr items => .expr (items.map f.normalized)
+  | a => a
+
+/-- `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
+conjunction of literals that `b` entails. -/
+partial def entails (f : Facts) (b x : Sexp) (depth : Nat := 0) : Bool :=
+  depth < 64 && (b == x ||
+    (match b with
+      | .atom a => match f.blockers.get? a with
+        | some (.expr (.atom "and" :: bs)) => bs.any (f.entails · x (depth + 1))
+        | _ => false
+      | _ => false) ||
+    (match x with
+      | .atom a => match f.blockers.get? a with
+        | some (.expr (.atom "and" :: xs)) => xs.all (f.entails b · (depth + 1))
+        | _ => false
+      | _ => false))
+
+/-- The negated literals of the conjunction that `b` is. -/
+partial def negated (f : Facts) (b : Sexp) (depth : Nat := 0) : List Sexp :=
+  if depth ≥ 64 then [] else match b with
+  | .expr [.atom "not", x] => [x]
+  | .atom a => match f.blockers.get? a with
+    | some (.expr (.atom "and" :: bs)) => bs.flatMap (f.negated · (depth + 1))
+    | _ => []
+  | _ => []
+
+def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
+  (f.negated b1).any (f.entails b2 ·) || (f.negated b2).any (f.entails b1 ·)
+
+/-- The facts show that `witness` is `value` where `blocker` holds, without the facts that
+mention `symbol`, which the instance defines. -/
+def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
+  let target := text (f.normalized value)
+  let usable := f.equations.filterMap fun (gs, l, r) =>
+    if gs.all (fun g => blocker.any (f.entails · g)) && !Lowering.Tables.mentionsAtom symbol l &&
+      !Lowering.Tables.mentionsAtom symbol r then some (f.normalized l, f.normalized r) else none
+  let start := f.normalized witness
+  let mut seen : Std.HashSet String := Std.HashSet.emptyWithCapacity.insert (text start)
+  let mut frontier := [start]
+  let mut fuel := 256
+  while !frontier.isEmpty && !seen.contains target && seen.size < 256 && fuel > 0 do
+    fuel := fuel - 1
+    let mut next : List Sexp := []
+    for t in frontier do
+      for (l, r) in usable do
+        for n in (if l == t then [r] else []) ++ (if r == t then [l] else []) do
+          if !seen.contains (text n) then
+            seen := seen.insert (text n)
+            next := n :: next
+    frontier := next.reverse
+  seen.contains target
+
+end Facts
+
+/-- The facts of the rules `ruleLines` (see `Facts`), where `defining` says which templates
+define a symbol. -/
+def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array Lowering.Entry)
+    (ruleLines : List Sexp) : Check Facts := do
+  let mut blockers : Std.HashMap String Sexp := {}
+  let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
+  for line in ruleLines do
+    match line with
+    | .expr (.atom kind :: .expr (.atom "args" :: _) :: rest) =>
+      let (template, indices) := match rest with
+        | .expr (.atom "instance" :: t :: _) :: is => (some t, is)
+        | is => (none, is)
+      let fact ← match template with
+        | some t => do pure (!defining[← index t defining.size "the templates"]!)
+        | none => pure (kind == "Define")
+      if fact then
+        for i in indices do
+          match clauses[← index i clauses.size "the script"]! with
+          | .expr [.atom "=", .atom b, v@(.expr (.atom "and" :: _))] => blockers := blockers.insert b v
+          | .expr [.atom "=", .atom b, v@(.atom _)] =>
+            if kind == "Define" then blockers := blockers.insert b (.expr [.atom "and", v])
+            else equations := equations.push ([], .atom b, v)
+          | .expr [.atom "=>", g, .expr [.atom "=>", u, .expr [.atom "=", l, r]]] =>
+            equations := equations.push ([g, u], l, r)
+          | .expr [.atom "=>", g, .expr [.atom "=", l, r]] => equations := equations.push ([g], l, r)
+          | .expr [.atom "=", l, r] => equations := equations.push ([], l, r)
+          | _ => pure ()
+    | _ => pure ()
+  let functions := session.toList.filter (·.kind == "function")
+  let representations := session.toList.filterMap fun e =>
+    if e.kind == "call-representation" then
+      (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
+    else none
+  pure { blockers, equations := equations.toList,
+         representations := Std.HashMap.ofList representations,
+         classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
+           if e.kind == "quotient-class" then some e.name else none) }
+
 /-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
 `(as inhabited!0 T)`: an application of a marker of Inox's typings. -/
 def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
@@ -393,6 +504,7 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
     (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool × Bool)))
+    (defValues : Array (Option Sexp)) (facts : Facts)
     (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
@@ -453,8 +565,25 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       -- the instances of a lambda's template all define the same lambda
       let state ← match fresh[ti]?.join with
         | some (symbol, again, typing) =>
-          let value := substitute values terms symbol
-          if typing && value == .atom "true" then pure state else state.introduceBy value ti again
+          let s := substitute values terms symbol
+          if typing && s == .atom "true" then pure state else
+            match defValues[ti]?.join, s with
+            | some v, .atom sa =>
+              let value := substitute values terms v
+              let blocker ← if kind == "Unfold" then some <$> arguments.one "blocker" else pure none
+              let earlier := (state.definedAs.get? sa).getD []
+              -- the terms of the instance that the value is, where its blocker holds
+              let witnesses := (pairs.take params.length).map (·.2) |>.filter fun w =>
+                w != s && (w == value || facts.shows w value blocker sa)
+              -- an instance that defines the symbol as the value that each other instance defined
+              -- it as, or under a blocker that can't hold with theirs, introduces nothing new
+              let agrees := !earlier.isEmpty && earlier.all fun (b, v', ws) =>
+                v' == value || (match b, blocker with
+                  | some b, some b' => facts.disjoint b b'
+                  | _, _ => false) || ws.any witnesses.contains
+              let state ← if agrees then pure state else state.introduceBy s ti again
+              pure { state with definedAs := state.definedAs.insert sa (earlier ++ [(blocker, value, witnesses)]) }
+            | _, _ => state.introduceBy s ti again
         | none => pure state
       let isCx := kind == "Instance" && arguments.has "counterexample"
       let counterexamples := if isCx then
@@ -664,6 +793,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
+    let mut defValues : Array (Option Sexp) := #[]
     for line in templateLines do
       match line with
       | .expr (.atom i :: .expr (.atom "params" :: params) :: rest) =>
@@ -741,6 +871,7 @@ def check (certificate : Sexp) : Check Checked := do
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
         fresh := fresh.push (← freshSymbol (isTypingMarker tables) i params source)
+        defValues := defValues.push (definitionValue params source)
         let body ← indices.mapM fun i => do
           pure templateClauses[← index i templateClauses.size "the templates"]!
         templates := templates.push (params, body)
@@ -748,9 +879,11 @@ def check (certificate : Sexp) : Check Checked := do
         templateTags := templateTags.push ts
       | other => fail s!"{text other} is not template {templates.size}"
 
+    let defining := (fresh.zip defValues).map fun (f, v) => f.isSome || v.isSome
+    let facts ← Facts.make clauses defining tables.session ruleLines
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates templateTags expressions given fresh state line
+      state ← checkRule clauses templates templateTags expressions given fresh defValues facts state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")

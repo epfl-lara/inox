@@ -215,13 +215,6 @@ object Checker {
       for (name <- byName.keys if !names.contains(name)) fail(s"a $kind rule has no argument $name")
   }
 
-  /** Checks that `application` applies `symbol` to `args`, where the session may apply it through
-    * a function of its own. */
-  private def checkApplication(application: SExpr, symbol: SExpr, args: List[SExpr]): Unit = application match {
-    case SList(items) if items == symbol :: args || (items.nonEmpty && items.tail == symbol :: args) =>
-    case other => fail(s"$other doesn't apply $symbol to ${args.mkString(", ")}")
-  }
-
   /** The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
     * template (see `unrolling.RuleKernel` in Inox). */
   private def clauses(kind: String, args: Arguments): List[SExpr] = {
@@ -274,24 +267,6 @@ object Checker {
         if ((sets ++ bags).exists(mentions)) fail("a set or a bag of an Outside rule mentions its element")
         sets.map(set => implies(one("start"), not(app("set.member", one("element"), set)))) ++
           bags.map(bag => implies(one("start"), equal(app("bag.multiplicity", one("element"), bag), Atom("0"))))
-      case "Reflexivity" =>
-        only("guard", "eq", "terms", "eq12")
-        val List(e1, e2) = several("terms", 2): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        List(implies(opt("guard").fold(equal(e1, e2))(and(_, equal(e1, e2))), one("eq12")))
-      case "Symmetry" =>
-        only("blocker", "eq", "terms", "eq12", "eq21")
-        val List(e1, e2) = several("terms", 2): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        checkApplication(one("eq21"), one("eq"), List(e2, e1))
-        List(implies(one("blocker"), equal(one("eq12"), one("eq21"))))
-      case "Transitivity" =>
-        only("guard", "eq", "terms", "eq12", "eq23", "eq13")
-        val List(e1, e2, e3) = several("terms", 3): @unchecked
-        checkApplication(one("eq12"), one("eq"), List(e1, e2))
-        checkApplication(one("eq23"), one("eq"), List(e2, e3))
-        checkApplication(one("eq13"), one("eq"), List(e1, e3))
-        List(implies(and(one("guard"), one("eq12"), one("eq23")), one("eq13")))
       case "Dispatched" =>
         only("blocker", "rest")
         List(implies(not(one("rest")), not(one("blocker"))))
@@ -397,7 +372,8 @@ object Checker {
       val declared = Sources.Signature(script ++ templateScript)
       val signature = declared.copy(functions = declared.functions ++ sources.collect {
         case Sources.Function(g: Atom, _, _) => g
-      })
+      }, classes = solverSymbols.map(Lowering.entry).collect { case e if e.kind == "quotient-class" => e.name }.toSet,
+        quotients = tables.quotients, quotientTruths = tables.quotientTruths)
       var ranks = Set.empty[(Atom, Atom)]
       var calls = Set.empty[(Atom, Set[Atom])]
       var diverges = Set.empty[Atom]
@@ -448,6 +424,17 @@ object Checker {
         }
         case _ => None
       }.toVector
+      // the value `e` of the expression `(= p e)` that the instances of a template define `p` as
+      val definitionValue: Vector[Option[SExpr]] = templateLines.zipWithIndex.map {
+        case (SList(_ :: SList(Atom("params") :: params) :: Sources.Source(Sources.Expression(e, _)) :: _), _) =>
+          def value(e: SExpr): Option[SExpr] = e match {
+            case SList(List(Atom("assume"), _, body)) => value(body)
+            case SList(List(Atom("="), p: Atom, v)) if params.contains(p) && !Sources.mentions(v, p) => Some(v)
+            case _ => None
+          }
+          value(e)
+        case _ => None
+      }.toVector
 
       val named = Array.fill(clauses.size)(false)
       // the symbols that the rules and the instances introduce, with what does
@@ -458,6 +445,101 @@ object Checker {
         introduced(symbol) = by
       }
       var instances = 0
+
+      // the values that the instances of expressions `(= p e)` define each symbol as, with the
+      // blocker of each instance (none for an `Instance` rule): instances that define a symbol as
+      // the same value, such as the read of the representation of a value of a quotient under
+      // several blockers, define it alike, and instances under blockers that can't both hold,
+      // such as the reads of a value in the branches that build it, define it in turn
+      //
+      // Instances also define a symbol in turn where each value is that of a term of the instance
+      // (a witness) where its blocker holds, which the facts show: the reads of the representation
+      // of a value of a quotient, as the construction that the body of a call builds it from, or as
+      // the representation of the call, are each the value of the call where they are read.
+      val definedAs = scala.collection.mutable.Map[SExpr, List[(Option[SExpr], SExpr, Set[SExpr])]]()
+
+      // The facts that the witnesses are shown from: the clauses of the `Define` rules and of the
+      // instances that define no symbol, such as the bodies of functions, which hold however the
+      // symbols that instances define are defined. The blockers that they define as conjunctions
+      // of literals are the values of these blockers.
+      val blockers = scala.collection.mutable.Map[SExpr, SExpr]()
+      // an equation holds where all its guards do, such as the equation of the result of a call
+      // that may fail, which holds where its path does and the call doesn't fail
+      val equations = scala.collection.mutable.ListBuffer[(List[SExpr], SExpr, SExpr)]()
+      for (case SList(Atom(kind) :: SList(Atom("args") :: _) :: rest) <- ruleLines) {
+        val (template, indices) = rest match {
+          case SList(Atom("instance") :: t :: _) :: is => (Some(t), is)
+          case is => (None, is)
+        }
+        val fact = kind == "Define" || template.exists { t =>
+          val n = index(t, templates.size, "the templates")
+          freshSymbols(n).isEmpty && definitionValue(n).isEmpty
+        }
+        if (fact) for (i <- indices.map(index(_, clauses.size, "the script"))) clauses(i) match {
+          case SList(List(Atom("="), b: Atom, v @ SList(Atom("and") :: _))) => blockers(b) = v
+          case SList(List(Atom("="), b: Atom, v: Atom)) if kind == "Define" => blockers(b) = SList(List(Atom("and"), v))
+          case SList(List(Atom("=>"), g, SList(List(Atom("=>"), u, SList(List(Atom("="), l, r)))))) =>
+            equations += ((List(g, u), l, r))
+          case SList(List(Atom("=>"), g, SList(List(Atom("="), l, r)))) => equations += ((List(g), l, r))
+          case SList(List(Atom("="), l, r)) => equations += ((Nil, l, r))
+          case _ =>
+        }
+      }
+      // the representations of the calls of functions are the calls, as members of the classes that
+      // the calls are (see `Ref.CallRepresentation` in Inox)
+      val entries = solverSymbols.map(Lowering.entry)
+      val functionsByRef = entries.collect { case e if e.kind == "function" => (e.descriptions, e.sort) -> e.name }.toMap
+      val representations: Map[SExpr, SExpr] = entries.collect {
+        case e if e.kind == "call-representation" && functionsByRef.contains((e.descriptions, e.sort)) =>
+          (e.name: SExpr) -> (functionsByRef((e.descriptions, e.sort)): SExpr)
+      }.toMap
+      val classFunctions: Set[SExpr] = entries.collect { case e if e.kind == "quotient-class" => e.name: SExpr }.toSet
+      // `e` with its classes as their representations (the class functions are the identity on
+      // the classes of the session) and the representations of calls as the calls
+      def normalized(e: SExpr): SExpr = e match {
+        case SList(List(f, x)) if classFunctions(f) => normalized(x)
+        case SList(f :: args) if representations.contains(f) => SList(representations(f) :: args.map(normalized))
+        case SList(items) => SList(items.map(normalized))
+        case a => a
+      }
+      lazy val normalEquations = equations.toList.map((gs, l, r) => (gs, normalized(l), normalized(r)))
+      // the facts show that `witness` is `value` where `blocker` holds, without the facts that
+      // mention `symbol`, which the instance defines
+      def shows(witness: SExpr, value: SExpr, blocker: Option[SExpr], symbol: SExpr): Boolean = {
+        val target = normalized(value)
+        val seen = scala.collection.mutable.LinkedHashSet[SExpr](normalized(witness))
+        var frontier = seen.toList
+        while (frontier.nonEmpty && !seen(target) && seen.size < 256) {
+          frontier = for {
+            t <- frontier
+            (gs, l, r) <- normalEquations
+            if gs.forall(g => blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
+              !Sources.mentions(r, symbol.asInstanceOf[Atom])
+            next <- (if (l == t) List(r) else Nil) ++ (if (r == t) List(l) else Nil)
+            if seen.add(next)
+          } yield next
+        }
+        seen(target)
+      }
+      // `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
+      // conjunction of literals that `b` entails
+      def entails(b: SExpr, x: SExpr, depth: Int = 0): Boolean = depth < 64 && (b == x || (blockers.get(b) match {
+        case Some(SList(Atom("and") :: bs)) => bs.exists(entails(_, x, depth + 1))
+        case _ => false
+      }) || (blockers.get(x) match {
+        case Some(SList(Atom("and") :: xs)) => xs.forall(entails(b, _, depth + 1))
+        case _ => false
+      }))
+      // the negated literals of the conjunction that `b` is
+      def negated(b: SExpr, depth: Int = 0): List[SExpr] = if (depth >= 64) Nil else b match {
+        case SList(List(Atom("not"), x)) => List(x)
+        case _ => blockers.get(b) match {
+          case Some(SList(Atom("and") :: bs)) => bs.flatMap(negated(_, depth + 1))
+          case _ => Nil
+        }
+      }
+      def disjoint(b1: SExpr, b2: SExpr): Boolean =
+        negated(b1).exists(entails(b2, _)) || negated(b2).exists(entails(b1, _))
 
       for (line <- ruleLines) line match {
         case SList(Atom(kind) :: SList(Atom("args") :: args) :: rest) =>
@@ -504,9 +586,25 @@ object Checker {
               for (i <- is if !instantiated(clauses(i)) && !normalized(normal(clauses(i))))
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the instance that a $kind rule names")
               // the instances of a lambda's template all define the same lambda
-              for (Fresh(symbol, lambda, typing) <- freshSymbols(index(template, templates.size, "the templates"));
-                   value = subst.getOrElse(symbol, symbol) if !(typing && value == True))
-                introduce(value, s"an instance of template $template", again = lambda)
+              val n = index(template, templates.size, "the templates")
+              for (Fresh(symbol, lambda, typing) <- freshSymbols(n);
+                   s = subst.getOrElse(symbol, symbol) if !(typing && s == True)) {
+                val value = definitionValue(n).map(substitute(_, subst))
+                val blocker = if (kind == "Unfold") Some(arguments.one("blocker")) else None
+                // an instance that defines the symbol as the value that each other instance defined
+                // it as, or under a blocker that can't hold with theirs, introduces nothing new
+                val earlier = definedAs.getOrElse(s, Nil)
+                // the terms of the instance that the value is, where its blocker holds
+                val witnesses: Set[SExpr] = value.toSet.flatMap { v =>
+                  pairs.take(params.size).map(_._2).filter(w => w != s && (w == v || shows(w, v, blocker, s)))
+                }
+                val agrees = value.isDefined && earlier.nonEmpty && earlier.forall { case (b, v, ws) =>
+                  value.contains(v) || (b.isDefined && blocker.isDefined && disjoint(b.get, blocker.get)) ||
+                    ws.exists(witnesses)
+                }
+                if (!agrees) introduce(s, s"an instance of template $template", again = lambda)
+                value.foreach(v => definedAs(s) = earlier :+ (blocker, v, witnesses))
+              }
               instances += 1
 
             case ("Unfold" | "Instance", None) => fail(s"a $kind rule has no instance")
@@ -518,7 +616,8 @@ object Checker {
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the $kind rule that names it" +
                   expected.headOption.map(e => s" ($e)").getOrElse(""))
               kind match {
-                case "Define" | "Hypothesis" => introduce(arguments.one("literal"), s"a $kind rule")
+                case "Define" | "Hypothesis" =>
+                  introduce(arguments.one("literal"), s"a $kind rule")
                 case "Root" => introduce(arguments.one("start"), "a Root rule")
                 case "Outside" => introduce(arguments.one("element"), "an Outside rule")
                 case _ =>

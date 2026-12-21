@@ -57,10 +57,10 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
   val idf = new FunDef(idfID, Seq(), Seq(), FunctionType(Seq(IntegerType()), IntegerType()), Lambda(Seq(n), n.toVariable), Seq())
   // a sort with an equality, which quantifies
   val (wrapID, wrapConsID, wrapEqID, unwrap) = (FreshIdentifier("Wrap"), FreshIdentifier("Wrap"), FreshIdentifier("wrapEq"), FreshIdentifier("unwrap"))
-  val wrap = new ADTSort(wrapID, Seq(), Seq(new ADTConstructor(wrapConsID, wrapID, Seq(ValDef(unwrap, IntegerType())))), Seq(HasADTEquality(wrapEqID)))
-  val (wa, wb, wk) = (ValDef.fresh("a", ADTType(wrapID, Seq())), ValDef.fresh("b", ADTType(wrapID, Seq())), ValDef.fresh("k", IntegerType()))
+  val wrap = new ADTSort(wrapID, Seq(), Seq(new ADTConstructor(wrapConsID, wrapID, Seq(ValDef(unwrap, IntegerType())))), Seq(IsQuotient(wrapEqID)))
+  val (wa, wb, wk) = (ValDef.fresh("a", IntegerType()), ValDef.fresh("b", IntegerType()), ValDef.fresh("k", IntegerType()))
   val wrapEq = new FunDef(wrapEqID, Seq(), Seq(wa, wb), BooleanType(),
-    Forall(Seq(wk), Equals(GreaterThan(ADTSelector(wa.toVariable, unwrap), wk.toVariable), GreaterThan(ADTSelector(wb.toVariable, unwrap), wk.toVariable))), Seq())
+    Forall(Seq(wk), Equals(GreaterThan(wa.toVariable, wk.toVariable), GreaterThan(wb.toVariable, wk.toVariable))), Seq())
 
   // a sort of three fields, of which a selection binds the others
   val (tripleID, tripleConsID) = (FreshIdentifier("Triple"), FreshIdentifier("Triple"))
@@ -350,10 +350,10 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
   test("The equality function of a sort is inlined where it is called, and its equalities are kept") {
     val (a, b) = (Variable.fresh("a", T(wrapID)()), Variable.fresh("b", T(wrapID)()))
     // the call is unfolded by steps that the checker knows
-    assert(rules(And(p, FunctionInvocation(wrapEqID, Seq(), Seq(a, b)))) == Seq("unfold", "logic", "logic", "logic"))
+    assert(rules(And(p, FunctionInvocation(wrapEqID, Seq(), Seq(a, b).map(ADTSelector(_, unwrap))))) == Seq("unfold", "logic", "logic", "logic"))
     // an equality stays one, also where the function is called
     assert(rules(And(p, Equals(a, b))) == Seq())
-    val both = Or(FunctionInvocation(wrapEqID, Seq(), Seq(b, a)), Not(Equals(a, b)))
+    val both = Or(FunctionInvocation(wrapEqID, Seq(), Seq(b, a).map(ADTSelector(_, unwrap))), Not(Equals(a, b)))
     assert(exprOps.exists { case Equals(`a`, `b`) => true case _ => false } (simplifyFormula(both)))
     assert(!exprOps.exists { case fi: FunctionInvocation => true case _ => false } (simplifyFormula(both)))
   }

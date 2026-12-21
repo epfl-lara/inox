@@ -13,13 +13,13 @@ to the query of Logos. `check` decides that a solution of `R0` gives one of `Re`
 (`Inox.BagInput.solution_encoded`, in `Sound.lean`), so that where `Re` has no solution, neither
 has `R0`:
 
-* `Re` defines the encoder's datatype and its functions as the encoder does (`bagsCheck`), with
-  the names that its function `get` gives, among the definitions that the witness of the
+* `Re` defines the encoder's datatypes and its functions as the encoder does (`bagsCheck`), with
+  the names that its function `treeGet` gives, among the definitions that the witness of the
   certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
 * the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
   and nothing else is in its signature: the input has no functions or datatypes of its own;
 * the variables of `R0` and `Re` are the same, of the integers, the Booleans, or the bags of
-  integers in `R0` and the encoder's datatype of integers in `Re` (`varsOk`).
+  integers in `R0` and the encoder's bags of integers in `Re` (`varsOk`).
 -/
 
 namespace Inox.BagInput
@@ -55,21 +55,21 @@ first of the definitions `syms` of the encoder that is its function `get`, and t
 invariant and the equality of its datatype. -/
 def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
   match syms.findSome? (namesOfGet Re.funs Re.ctors) with
-  | some N => match lookup_sort Re.sorts N.bag with
-    | .Ok (.Sort _ _ (some inv) (some eq)) =>
+  | some N => match lookup_sort Re.sorts N.bag, lookup_sort Re.sorts N.wbag with
+    | .Ok (.Sort _ _ (some inv) _), .Ok (.Sort _ _ _ (some eq)) =>
       match lookup_fun Re.funs inv, lookup_fun Re.funs eq with
       | .Ok (.FunDef _ _ [bi] _ _ _), .Ok (.FunDef _ _ [b1, b2] _ _ _) => some ⟨N, inv, bi, eq, b1, b2⟩
       | _, _ => none
-    | _ => none
+    | _, _ => none
   | none => none
 
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
-kind `k`: the integers, the Booleans, or the bags of integers and the encoder's datatype of
+kind `k`: the integers, the Booleans, or the bags of integers and the encoder's bags of
 integers. -/
 def varOk (N : Inox.Bags.Names) : Ty → Ty → Kind → Bool
   | .IntegerType, .IntegerType, .int => true
   | .BooleanType, .BooleanType, .bool => true
-  | .BagType .IntegerType, .ADTType b [.IntegerType], .bag => b == N.bag
+  | .BagType .IntegerType, .ADTType b [.IntegerType], .bag => b == N.wbag
   | _, _, _ => false
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/

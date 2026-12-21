@@ -41,7 +41,7 @@ trait TypeTemplates { self: Templates =>
     def unroll(tpe: Type): Boolean = tpe match {
       case adt: ADTType =>
         val sort = adt.getSort
-        ((this == FreeUnrolling || this == ReadUnrolling) && sort.invariant.nonEmpty) ||
+        ((this == FreeUnrolling || this == ReadUnrolling) && (sort.invariant.nonEmpty || sort.definition.isQuotient)) ||
         (typeCaches.unroll.get(this -> sort) match {
           case Some(b) => b
           case None =>
@@ -94,10 +94,10 @@ trait TypeTemplates { self: Templates =>
     *                 (see `ensureGrounds`), where values of function types are checked rather than
     *                 assumed to lie in their type (see `TemplateGenerator.mkTypeClauses`) */
   case class Constraint(result: Encoded, closures: Seq[Arg], free: Boolean, inDomain: Boolean = false,
-                        ground: Boolean = false)
+                        ground: Boolean = false, representation: Boolean = false)
     extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
-      Constraint(substituter(result), closures map (_.substitute(substituter, msubst)), free, inDomain, ground)
+      Constraint(substituter(result), closures map (_.substitute(substituter, msubst)), free, inDomain, ground, representation)
   }
 
   /** Checks whether a value lies in a type, where the result must be exact in models and may only be
@@ -129,6 +129,74 @@ trait TypeTemplates { self: Templates =>
       Collection(substituter(result), closures map (_.substitute(substituter, msubst)), free)
   }
 
+  /** The value `abs` of a quotient, the class of the representation that is the typing's argument,
+    * which is related to the other values of its type (see [[QuotientTemplates]]). */
+  case class QuotientValue(abs: Encoded, built: Boolean) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientValue(substituter(abs), built)
+  }
+
+  /** Another term `abs` of a value of a quotient that is built from the representation that is the
+    * typing's argument: the call of a function that returns the value. */
+  case class QuotientResult(abs: Encoded) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientResult(substituter(abs))
+  }
+
+  /** The read `rep` of the representative of the value of a quotient that is the typing's argument,
+    * which is the representation that the value is built from if it is known to be built (see
+    * [[QuotientTemplates]]). */
+  case class QuotientRead(rep: Encoded) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientRead(substituter(rep))
+  }
+
+  /** The representation `rep` that the value of a quotient that is the typing's argument, a call,
+    * is built from, as a function of the arguments of the call (see
+    * [[TemplateGenerator.quotientCallRepresentation]]). */
+  case class QuotientTerm(rep: Encoded) extends TemplateInstantiator {
+    def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientTerm(substituter(rep))
+  }
+
+  /** The comparison of the value of a quotient that is the typing's argument with the value
+    * `other`, whose clauses say what their equality means: both ways without a polarity, and
+    * otherwise for an equality that holds (`Some(true)`) or one that doesn't. */
+  case class QuotientCompared(other: Encoded, pol: Option[Boolean]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientCompared(substituter(other), pol)
+  }
+
+  /** The fields of the representation of a value of a quotient, the typing's argument, that are
+    * values of quotients themselves: a read of such a field is another term of its value. */
+  case class QuotientFields(fields: Seq[(Identifier, Encoded)]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientFields(fields.map(p => p._1 -> substituter(p._2)))
+  }
+
+  /** The fields of a construction of a datatype that is no quotient, the typing's argument, that
+    * are values of quotients: a selection of such a field from the construction is another term
+    * of its value, such as `Cons(v, t).head` of `v`. */
+  case class QuotientHeld(fields: Seq[(Identifier, Encoded)]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientHeld(fields.map(p => p._1 -> substituter(p._2)))
+  }
+
+  /** A term `abs` of a value of a quotient that is built from the representation that is the
+    * typing's argument where the blocker of the typing holds: the result of a conditional, or
+    * of a call that returns one. The branches of a `total` term all build its value. */
+  case class QuotientBranch(abs: Encoded, total: Boolean) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientBranch(substituter(abs), total)
+  }
+
+  /** The values of other quotients that the representation of a value of a quotient, the
+    * typing's argument, holds below its fields. */
+  case class QuotientHolds(values: Seq[Encoded]) extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
+      QuotientHolds(values.map(substituter))
+  }
+
   case class Capture(encoded: Encoded, tpe: FunctionType) extends TemplateInstantiator {
     override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator =
       Capture(substituter(encoded), tpe)
@@ -149,10 +217,19 @@ trait TypeTemplates { self: Templates =>
     )
 
     def unroll: Boolean = instantiator match {
-      case Constraint(_, _, free, _, _) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
+      case Constraint(_, _, free, _, _, _) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Membership(_, _) => ContractUnrolling `unroll` tpe
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
+      case QuotientValue(_, _) => true
+      case QuotientCompared(_, _) => true
+      case QuotientFields(_) => true
+      case QuotientHeld(_) => true
+      case QuotientHolds(_) => true
+      case QuotientBranch(_, _) => true
+      case QuotientRead(_) => true
+      case QuotientResult(_) => true
+      case QuotientTerm(_) => true
     }
   }
 
@@ -199,7 +276,7 @@ trait TypeTemplates { self: Templates =>
           ConstraintTemplate(tpe, MembershipGenerator, true).instantiate(blocker, result, arg, closures)
         }
 
-      case Typing(tpe, arg, Constraint(result, closures, free, inDomain, ground)) =>
+      case Typing(tpe, arg, Constraint(result, closures, free, inDomain, ground, representation)) =>
         val generator = if (free) FreeGenerator else ContractGenerator
         cached(tpe, arg, closures, generator, inDomain, result, ground) {
           tpe match {
@@ -207,7 +284,7 @@ trait TypeTemplates { self: Templates =>
             case (_: FunctionType | _: PiType) if !ground =>
               registerFunction(blocker, result, tpe, arg, closures, free)
             case _ =>
-              ConstraintTemplate(tpe, generator, inDomain, ground).instantiate(blocker, result, arg, closures)
+              ConstraintTemplate(tpe, generator, inDomain, ground, representation).instantiate(blocker, result, arg, closures)
           }
         }
 
@@ -216,6 +293,26 @@ trait TypeTemplates { self: Templates =>
 
       case Typing(tpe, arg, Capture(container, containerType)) =>
         CaptureTemplate(tpe, containerType).instantiate(blocker, container, arg)
+
+      // `instantiateType` registers these directly
+      case Typing(tpe, arg, QuotientValue(abs, built)) =>
+        registerQuotientValue(blocker, tpe, arg, abs, built)
+      case Typing(tpe, arg, QuotientCompared(other, pol)) =>
+        registerQuotientComparison(blocker, tpe, arg, other, pol)
+      case Typing(tpe, arg, QuotientFields(fields)) =>
+        registerQuotientFields(blocker, tpe, arg, fields)
+      case Typing(tpe, arg, QuotientHeld(fields)) =>
+        registerQuotientHeld(tpe, arg, fields)
+      case Typing(tpe, arg, QuotientHolds(values)) =>
+        registerQuotientHolds(values)
+      case Typing(tpe, arg, QuotientBranch(abs, total)) =>
+        registerQuotientBranch(blocker, tpe, arg, abs, total)
+      case Typing(tpe, arg, QuotientRead(rep)) =>
+        registerQuotientRead(blocker, tpe, arg, rep)
+      case Typing(tpe, arg, QuotientResult(abs)) =>
+        registerQuotientResult(blocker, tpe, arg, abs)
+      case Typing(tpe, arg, QuotientTerm(rep)) =>
+        registerQuotientTerm(blocker, tpe, arg, rep)
     }
   }
 
@@ -319,23 +416,36 @@ trait TypeTemplates { self: Templates =>
   private case class CollectionInfo(blocker: Encoded, tpe: Type, collection: Encoded, closures: Seq[Arg], typing: Encoded,
                                     free: Boolean)
 
-  def instantiateType(blocker: Encoded, typing: Typing): Clauses = {
+  def instantiateType(blocker: Encoded, typing: Typing): Clauses = typing.instantiator match {
+    case QuotientValue(abs, built) => registerQuotientValue(blocker, typing.tpe, typing.arg, abs, built)
+    case QuotientCompared(other, pol) => registerQuotientComparison(blocker, typing.tpe, typing.arg, other, pol)
+    case QuotientFields(fields) => registerQuotientFields(blocker, typing.tpe, typing.arg, fields)
+    case QuotientHeld(fields) => registerQuotientHeld(typing.tpe, typing.arg, fields)
+    case QuotientHolds(values) => registerQuotientHolds(values)
+    case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
+    case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
+    case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
+    case QuotientTerm(rep) => registerQuotientTerm(blocker, typing.tpe, typing.arg, rep)
+    case _ => instantiateTypeConstraint(blocker, typing)
+  }
+
+  private def instantiateTypeConstraint(blocker: Encoded, typing: Typing): Clauses = {
     typing.instantiator match {
       // the typing of a quantified variable guards the quantifier
-      case Constraint(_, _, true, true, _) => unfoldTypeParameters(typing.tpe)
+      case Constraint(_, _, true, true, _, _) => unfoldTypeParameters(typing.tpe)
       case _ =>
     }
 
     // the result of the typing is open until a rule defines it, which unrolling the typing does
     typing.instantiator match {
-      case Constraint(res, _, _, _, _) => leftOpen(res)
+      case Constraint(res, _, _, _, _, _) => leftOpen(res)
       case Membership(res, _) => leftOpen(res)
       case Collection(res, _, _) => leftOpen(res)
       case _ =>
     }
 
     def holds: Clauses = typing.instantiator match {
-      case Constraint(res, _, _, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
+      case Constraint(res, _, _, _, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case Membership(res, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case Collection(res, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case _ => Seq.empty
@@ -349,7 +459,7 @@ trait TypeTemplates { self: Templates =>
       case _ if deferTyping(typing) =>
         trackWitnessDepth(blocker)
         state.update(s => s.copy(deferredTypings = s.deferredTypings :+ (blocker -> typing)))
-        val Constraint(result, _, _, _, _) = typing.instantiator: @unchecked
+        val Constraint(result, _, _, _, _, _) = typing.instantiator: @unchecked
         Rule.Typed(blocker, result).clauses
 
       // In certain non-recursive cases, we want to instantiate the typing
@@ -382,8 +492,9 @@ trait TypeTemplates { self: Templates =>
 
   /** Generator for [[ConstraintTemplate]] instances. */
   object ConstraintTemplate {
-    def apply(tpe: Type, generator: TypingGenerator, inDomain: Boolean, ground: Boolean = false): ConstraintTemplate =
-      typeCaches.constraints.getOrElse((tpe, generator, inDomain, ground), {
+    def apply(tpe: Type, generator: TypingGenerator, inDomain: Boolean, ground: Boolean = false,
+              representation: Boolean = false): ConstraintTemplate =
+      typeCaches.constraints.getOrElse((tpe, generator, inDomain, ground, representation), {
       val v = Variable.fresh("x", tpe.getType, true)
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val result = Variable.fresh("result", BooleanType(), true)
@@ -393,14 +504,14 @@ trait TypeTemplates { self: Templates =>
 
       val substMap = OrderedMap(v -> idT, pathVar -> pathVarT) ++ arguments
 
-      val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground)(using generator)
+      val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground, representation)(using generator)
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, Seq(result -> resultT, v -> idT) ++ arguments,
         tmplClauses + (pathVar -> Equals(result, p), ClauseTag("typing", "result")),
         source = Some((None, Equals(result, typingMarker(typingMode(generator, inDomain, ground), tpe, v)))))
 
       val res = new ConstraintTemplate(contents)
-      typeCaches.constraints((tpe, generator, inDomain, ground)) = res
+      typeCaches.constraints((tpe, generator, inDomain, ground, representation)) = res
       res
     })
   }
@@ -465,7 +576,7 @@ trait TypeTemplates { self: Templates =>
       given generator: CaptureGenerator = CaptureGenerator(containerT, containerType, container)
       val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap)
       import tmplClauses.{condVars, exprVars, types}
-      assert(tmplClauses.equalities.isEmpty && tmplClauses.lambdas.isEmpty && tmplClauses.quantifications.isEmpty,
+      assert(tmplClauses.lambdas.isEmpty && tmplClauses.quantifications.isEmpty,
         "Unexpected complex template clauses in capture template")
 
       val fullSubst = substMap ++ condVars ++ exprVars
@@ -527,7 +638,7 @@ trait TypeTemplates { self: Templates =>
     /** Whether each kind of unrolling unrolls the values of each sort (see [[TypeUnrolling]]). */
     val unroll: MutableMap[(TypeUnrolling, TypedADTSort), Boolean] = MutableOrderedMap.empty
     /** The template of each typing (see [[ConstraintTemplate]]). */
-    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
+    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
     /** The template of each capture, and the order of the functions of each type (see [[CaptureTemplate]]). */
     val captures: MutableMap[(Type, FunctionType), CaptureTemplate] = MutableOrderedMap.empty
     val orders: MutableMap[FunctionType, Function] = MutableOrderedMap.empty
@@ -617,7 +728,7 @@ trait TypeTemplates { self: Templates =>
     }
 
     private[TypeTemplates] def deferTyping(typing: Typing): Boolean = typing.instantiator match {
-      case Constraint(_, _, free, inDomain, _) => free && !inDomain && isParameterTyping(typing.tpe)
+      case Constraint(_, _, free, inDomain, _, _) => free && !inDomain && isParameterTyping(typing.tpe)
       case _ => false
     }
 

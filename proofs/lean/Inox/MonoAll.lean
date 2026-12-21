@@ -161,7 +161,7 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
   have hpred := fun h => hpred' h g
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
-  have hve := le_value_eq' hO (le_call_of (g := false) hnm fun h => hpred' h false)
+  have hve := le_value_eq' hO.toSoundRest (le_call_of (g := false) hnm fun h => hpred' h false)
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P g n env e) (eval O P g m env e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
@@ -194,7 +194,7 @@ theorem call_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
 
 theorem value_eq_mono_all (hO : O.Sound) (hnm : n ≤ m) (a b : Value) :
     Le (O.value_eq P n a b) (O.value_eq P m a b) :=
-  le_value_eq' hO (call_mono_all (g := false) hO hnm) a b
+  le_value_eq' hO.toSoundRest (call_mono_all (g := false) hO hnm) a b
 
 theorem apply_mono_all (hO : O.Sound) (hnm : n ≤ m) (f : Value) (vs : List Value) :
     Le (apply O P g n f vs) (apply O P g m f vs) :=

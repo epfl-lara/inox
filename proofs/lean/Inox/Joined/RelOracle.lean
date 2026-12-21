@@ -698,8 +698,8 @@ variable {I : Type} {O : Oracle} {P : Program} {R : I → Value → Value → Pr
   (hMc : ∀ i s, ¬ fo i → mc i → (∀ j, HVr O P (R j) n s) → HVr O P (R i) n (s + 1))
   (hEq : ∀ i f c tps xs d tps2 ys a' b', sort_equality P c = some f →
     R i (.ADTV c tps xs) a' → R i (.ADTV d tps2 ys) b' → ∀ v,
-    call O P false n f tps [] [.ADTV c tps xs, .ADTV d tps2 ys] = .Ok (.BoolV v) →
-    ∃ N, ∀ m, N ≤ m → call O P false m f tps [] [a', b'] = .Ok (.BoolV v))
+    O.value_eq P n (.ADTV c tps xs) (.ADTV d tps2 ys) = .Ok v →
+    ∃ N, ∀ m, N ≤ m → O.value_eq P m a' b' = .Ok v)
 include hO hS hFo hMc hEq
 
 set_option maxHeartbeats 4000000 in
@@ -839,17 +839,10 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
         simp only [Value.ADTV.sizeOf_spec] at hsa hsb
         split at hr
         · rename_i f hf
-          split at hr
-          · rename_i r0 h0
-            split at hr
-            · rename_i same
-              cases hr
-              obtain ⟨N, hN⟩ := hEq i f _ _ _ _ _ _ _ _ hf ha0 hb0 r h0
-              exact ⟨N, r, rfl, fun m hm => by
-                dsimp only; rw [hO.value_eq]; simp only [hf, hN m hm]⟩
-            · cases hr
-          · cases hr
-          · cases hr
+          have hv : O.value_eq P n (.ADTV c tps xs) (.ADTV d tps2 ys) = .Ok r := by
+            rw [hO.value_eq]; simp only [hf]; exact hr
+          obtain ⟨N, hN⟩ := hEq i f _ _ _ _ _ _ _ _ hf ha0 hb0 r hv
+          exact ⟨N, r, rfl, fun m hm => by dsimp only; exact hN m hm⟩
         · rename_i hf
           split at hr
           · rename_i hcd

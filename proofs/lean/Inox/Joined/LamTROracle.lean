@@ -580,7 +580,7 @@ theorem tr_hv (hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fu
     (fun i s hn hm ih => tr_mc_hv hO s hn hm ih) (fun i f c tps xs d tps2 ys a' b' hf ha hb v hv => by
     obtain ⟨s0, tps0, hT, hs, rfl⟩ := tr_adt_sortEq ha hf
     rw [tr_eq_sortEqU hb hT hs]
-    exact ⟨n, fun m hm => (hM _ _ _ hm _ _ _ _).ok hv⟩) s T
+    exact ⟨n, fun m hm => (le_value_eq' hO (hM false _ _ hm) _ _).ok hv⟩) s T
 
 omit hO in
 theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=

@@ -247,7 +247,7 @@ whether each encoded expression is what the encoder makes of its expression
 `covers_encoded` states the theorem for a certificate: where the constraints
 that are covered all evaluate to `true` in a program that has the functions of
 the input, so do their encoded terms in a program that has their bodies after
-the encoders and defines the encoder's datatype as the encoder does, on values
+the encoders and defines the encoder's datatypes as the encoder does, on values
 of the free variables that relate.
 
 How the input is read:
@@ -1424,7 +1424,7 @@ inhabitedness of types are still `true`.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
-The link doesn't relate the bags of the input to the encoder's datatype in the
+The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
@@ -1437,9 +1437,11 @@ inputs of variables of the integers, the Booleans and the bags of integers,
 with no functions or datatypes of their own.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
-n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
-an `ite` whose condition is `false` (the encoder's test for the elements before
-it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
+`n`, under an `ite` whose condition is `false` (the encoder's test for the
+elements before it, of which there are none): `Encodes.single`, which
+`encodesCheck` checks. The operand of an operation is the tree of a bag: the
+tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

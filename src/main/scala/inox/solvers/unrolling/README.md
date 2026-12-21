@@ -52,7 +52,7 @@ between the two:
 | Implications and equalities between blockers | `BlockerGraph.scala` |
 | Conjunctions and disjunctions that grow with the unrolling (`OpenAnd`, `OpenOr`), and the assumptions that they are complete | `OpenJunctions.scala` |
 | Partial functions: the failure literals of calls and applications | `PartialFunctions.scala` |
-| Custom equality on datatypes (`ADTSort.equality`), unfolded like calls | `EqualityTemplates.scala` |
+| Quotients (`ADTSort.quotient`), whose values the solver compares with its own equality: constructions as first-order functions, the classes of free values, the pairwise equivalence of the representations, and the reads of representatives, as the values are built | `QuotientTemplates.scala` |
 | Uninterpreted calls, as applications of free functions (constants when nullary) | `TemplateGenerator.uninterpretedFunction` |
 | The check/unroll loop and model extraction | `UnrollingSolver.scala` |
 | What the solver sees of the templates: `unfolding`, `witnesses`, `quantifiers` and `model` | `SolverFacades.scala` |
@@ -164,7 +164,7 @@ reading the proofs against the code:
 - **By design**: closures are normalized more aggressively, models of
   functions are `if`-chains instead of named recursive functions, calls are
   merged across branches, and Inox has features outside the formalization
-  (ADT invariants, custom equality, uninterpreted calls, `assume`, the SMT
+  (ADT invariants, quotients, uninterpreted calls, `assume`, the SMT
   theories).
 - **Stricter than the thesis states**: refinement predicates are guarded by
   their base type, Π codomains and return types are only assumed for

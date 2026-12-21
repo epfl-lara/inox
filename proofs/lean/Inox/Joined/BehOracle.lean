@@ -253,10 +253,24 @@ theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k �
     generalize sort_equality P c = so
     cases so with
     | some f =>
-      refine er2_bnd (hv_call hpred f tps [] (.cons haa (.cons hbb .nil))) fun r r' hr => ?_
-      exact er2_const (hv_strict1 (fun _ => rfl)
-        (fun r => match r with | .BoolV same => Result.Ok same | _ => Result.Stuck)
-        (fun r h => by cases r <;> simp_all [scalar]) hr)
+      dsimp only
+      cases hx with
+      | nil => exact er2_rfl _
+      | cons hx0 hxs =>
+        cases hxs with
+        | cons _ _ => exact er2_rfl _
+        | nil =>
+          cases hy with
+          | nil => exact er2_rfl _
+          | cons hy0 hys =>
+            cases hys with
+            | cons _ _ => exact er2_rfl _
+            | nil =>
+              dsimp only
+              refine er2_bnd (hv_call hpred f tps [] (.cons hx0 (.cons hy0 .nil))) fun r r' hr => ?_
+              exact er2_const (hv_strict1 (fun _ => rfl)
+                (fun r => match r with | .BoolV same => Result.Ok same | _ => Result.Stuck)
+                (fun r h => by cases r <;> simp_all [scalar]) hr)
     | none =>
       by_cases hc : c = c2
       · simp only [hc, dite_true]

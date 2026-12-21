@@ -28,7 +28,7 @@ trait FunctionTemplates { self: Templates =>
     * later then constrain it anew. */
   private object functionCaches {
     /** The template of each function. */
-    val templates: MutableMap[TypedFunDef, FunctionTemplate] = MutableOrderedMap.empty
+    val templates: MutableMap[(TypedFunDef, Option[Boolean]), FunctionTemplate] = MutableOrderedMap.empty
     /** The body of each function that certificates define it with (see [[definitionBody]]). */
     val bodies: MutableMap[Identifier, Expr] = MutableOrderedMap.empty
     /** The steps of the simplification of each of the [[bodies]] (see [[definitionSteps]]), in
@@ -89,7 +89,10 @@ trait FunctionTemplates { self: Templates =>
   def definition(id: Identifier): Encoded = mkEncoder(OrderedMap.empty)(definitionBody(id))
 
   object FunctionTemplate {
-    def apply(tfd: TypedFunDef): FunctionTemplate = functionCaches.templates.getOrElse(tfd, {
+    /** The template of the body of `tfd`, whose quantifiers are encoded at the polarity
+      * `polarity` of its calls, if it has one: the calls of the equivalence of a quotient that the
+      * equalities of its values make where their polarity is known (see [[TemplateGenerator]]). */
+    def apply(tfd: TypedFunDef, polarity: Option[Boolean] = None): FunctionTemplate = functionCaches.templates.getOrElse(tfd -> polarity, {
       // without logging, the body is simplified at the type arguments, as it always was
       val body: Expr =
         if (loggingRules) tfd.instantiate(definitionBody(tfd.id))
@@ -104,7 +107,7 @@ trait FunctionTemplates { self: Templates =>
       val arguments = (fdArgs ++ tpVars).map(v => v -> encodeSymbol(v))
       val substMap = arguments.toOrderedMap + pathVar
 
-      val (p, bodyClauses) = mkExprClauses(start, body, substMap)
+      val (p, bodyClauses) = mkExprClauses(start, body, substMap, polarity)
 
       // The calls that evaluating the body reaches, with the blockers of their paths (see `rankClauses`)
       val bodySites: Seq[(Variable, FunctionInvocation)] = {
@@ -131,11 +134,62 @@ trait FunctionTemplates { self: Templates =>
         if (failing) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
         else None
 
+      // A call that returns a value of a quotient that the body builds is a term of that value,
+      // whose representative is read as the representation it is built from (see [[QuotientTemplates]])
+      val builtResult: Types = p match {
+        case v: Variable if bodyClauses.exprVars.contains(v) =>
+          val encodedResult = bodyClauses.exprVars(v)
+          lazy val encodedCall = mkEncoder(substMap ++ bodyClauses.condVars ++ bodyClauses.exprVars)(call)
+          bodyClauses.types.flatMap { case (b, typings) =>
+            val results: Set[Typing] = scala.collection.immutable.ListSet.from(typings.collect {
+              case Typing(tpe, rep, QuotientValue(abs, true)) if abs == encodedResult =>
+                Typing(tpe, rep, QuotientResult(encodedCall))
+              case Typing(tpe, rep, QuotientBranch(abs, total)) if abs == encodedResult =>
+                Typing(tpe, rep, QuotientBranch(encodedCall, total))
+            })
+            if (results.isEmpty) None else Some(b -> results)
+          }
+        case _ => OrderedMap.empty
+      }
+
+      // The representation that the call is read as, where it is read as it is built, is a
+      // function of its arguments (see [[quotientCallRepresentation]])
+      val callRepresentation: Types = quotientCallRepresentation(tfd, fdArgs) match {
+        case Some(rep) =>
+          val encoder = mkEncoder(substMap ++ bodyClauses.condVars ++ bodyClauses.exprVars)
+          OrderedMap(pathVar._2 -> scala.collection.immutable.ListSet[Typing](
+            Typing(tfd.getType, encoder(call), QuotientTerm(encoder(rep)))))
+        case None => OrderedMap.empty
+      }
+
+      // Where the call may fail, it is only the value that its body builds where it doesn't fail,
+      // so it is only read as that value there: under a path that its own path defines as that of
+      // the branch that builds the value and the call's success
+      val condVarOf: Map[Encoded, Variable] = bodyClauses.condVars.map(_.swap) + (pathVar._2 -> start)
+      val succeeding: Seq[(Variable, Encoded, Variable, Expr)] = self.toSeq.flatMap { (fails, _) =>
+        builtResult.keys.toSeq.map { b =>
+          val ok = Variable.fresh("b", BooleanType(), true)
+          (ok, encodeSymbol(ok), condVarOf(b), Not(fails))
+        }
+      }
+      val guardedBuilt: Types = if (self.isEmpty) builtResult else
+        OrderedMap.from((builtResult.toSeq zip succeeding).map { case ((_, ts), (_, okT, _, _)) => okT -> ts })
+
       val tmplClauses: TemplateClauses = {
         val unless = self.map(_._1).toSeq ++ diverging
         val result = if (unless.isEmpty) Equals(call, p) else Implies(Not(orJoin(unless)), Equals(call, p))
-        val clauses0 = bodyClauses + (start -> result, ClauseTag("function", "body"))
-        val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
+        val clauses0 = (bodyClauses + (start -> result, ClauseTag("function", "body"))).copy(types = bodyClauses.types `merge` guardedBuilt `merge` callRepresentation)
+        val clauses1 = succeeding.foldLeft(clauses0) { case (cls, (ok, okT, bVar, succeeds)) =>
+          val value = And(bVar, succeeds)
+          val definition = Equals(ok, value)
+          cls.copy(
+            condVars = cls.condVars + (ok -> okT),
+            condTree = cls.condTree `merge` OrderedMap(bVar -> OrderedSet(ok)),
+            definitions = cls.definitions `merge` OrderedMap(bVar -> Seq(definition)),
+            meanings = if (loggingRules) cls.meanings :+ (ok -> value) else cls.meanings,
+            tags = if (loggingRules) cls.tags + (definition -> ClauseTag("function", "path")) else cls.tags)
+        }
+        val clauses = self.fold(clauses1)(s => clauses1.copy(exprVars = clauses1.exprVars + s))
 
         // Register the function's return as a contract typing to enable
         // induction with refinement types
@@ -187,7 +241,7 @@ trait FunctionTemplates { self: Templates =>
       }
 
       val res = new FunctionTemplate(contents, funString)
-      functionCaches.templates(tfd) = res
+      functionCaches.templates(tfd -> polarity) = res
       res
     })
   }
@@ -295,15 +349,19 @@ trait FunctionTemplates { self: Templates =>
     override def toString : String = str
   }
 
-  def instantiateCall(blocker: Encoded, fi: Call): Clauses = {
-    fi.callee match {
-      // the unfolding of a call of an exactly typed function is deferred (see [[exactlyTyped]])
-      case Defined(tfd) if exactlyTyped(tfd) =>
-        state.update(s => s.copy(deferred = s.deferred.register(blocker, currentGeneration, OrderedSet(fi))))
-      case _ =>
-        state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
-    }
-    Seq.empty
+  def instantiateCall(blocker: Encoded, fi: Call): Clauses = (fi.callee, fi.polarity) match {
+    // the unfolding of a call of an exactly typed function is deferred (see [[exactlyTyped]])
+    case (Defined(tfd), _) if exactlyTyped(tfd) =>
+      state.update(s => s.copy(deferred = s.deferred.register(blocker, currentGeneration, OrderedSet(fi))))
+      Seq.empty
+    // the call of an equivalence that an equality makes at its polarity unfolds at once, at that
+    // polarity, as its body would be encoded there
+    case (Defined(tfd), Some(_)) =>
+      val failure = if (neverFails(fi.callee)) None else Some(callFailure(fi))
+      Rule.Unfold(FunctionTemplate(tfd, fi.polarity), blocker, fi.args ++ fi.tpSubst, failure).clauses
+    case _ =>
+      state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
+      Seq.empty
   }
 
   def getCalls: Seq[(Encoded, Call)] = state.get.defBlockers.toList.map(p => p._2 -> p._1)
@@ -315,72 +373,42 @@ trait FunctionTemplates { self: Templates =>
       exprOps.exists { case _: UninterpretedCall => true case _ => false } (getFunction(fid).fullBody)
     })
 
-  /** Records that the equality symbol of `tpe` is constrained on some terms, by an unfolded equality
-    * or by the conclusion of a congruence, so that it can hold of distinct terms. */
-  private[unrolling] def constrainEquality(tpe: Type): Unit =
-    state.update(s => s.copy(constrained = s.constrained + tpe))
+  /** The clauses that say that the values of quotients on which two unfolded calls of a function
+    * differ, when they differ on nothing else, are not equivalent if they are distinct, for the
+    * calls that the model of a proof check reaches. The solver knows that such calls are equal
+    * once the values are, and nothing else may compare the values (see [[QuotientTemplates]]). */
+  protected def quotientCongruences(holds: Encoded => Boolean, value: (Encoded, Type) => Option[Expr]): Clauses = {
+    // the calls that the model gives the same result have nothing to gain from equal arguments
+    def sameResult(tfd: TypedFunDef, call1: Call, call2: Call): Boolean = (for {
+      v1 <- value(mkCall(tfd, call1.args.map(_.encoded)), tfd.getType)
+      v2 <- value(mkCall(tfd, call2.args.map(_.encoded)), tfd.getType)
+    } yield v1 == v2).getOrElse(false)
 
-  /** The pairs of unfolded calls of a function that have no [[Rule.Congruence]] yet and for which it
-    * can tell the solver something, with their blockers and the arguments on which they differ.
-    *
-    * The solver already knows that calls are functions of their arguments, so the rule only adds
-    * to that when the calls differ on arguments whose type needs equality unrolling, and only once
-    * the equality symbols of these types are constrained. The pairs are in the order in which the
-    * calls were unfolded, so that the clauses don't depend on hash codes. */
-  private def waitingCongruences: Iterator[(TypedFunDef, (Call, Encoded), (Call, Encoded), Seq[(Type, Encoded, Encoded)])] = {
-    val constrained = state.get.constrained
-    if (constrained.isEmpty) Iterator.empty else {
-      val calls = state.get.defBlockers.toSeq.collect {
-        case (call @ Call(Defined(tfd), _, _), blocker) if tfd.params.exists(vd => constrained(vd.getType)) => (tfd, call, blocker)
-      }
+    // the calls of an equivalence are how the values of its quotient are compared in the first place
+    val equivalences = symbols.sorts.values.flatMap(_.quotient.map(_.id)).toOrderedSet
 
-      for {
-        ((tfd, call1, blocker1), i) <- calls.iterator.zipWithIndex
-        (_, call2, blocker2) <- calls.iterator.drop(i + 1)
-        if call2.callee == call1.callee && !state.get.congruent(call1 -> call2)
-        differing = (tfd.params zip (call1.args zip call2.args)).collect {
-          case (vd, (e1, e2)) if e1.encoded != e2.encoded && unrollEquality(vd.getType) => (vd.getType, e1.encoded, e2.encoded)
-        }
-        if differing.nonEmpty && differing.forall(d => constrained(d._1))
-      } yield (tfd, call1 -> blocker1, call2 -> blocker2, differing)
+    // an equivalence that quantifies makes calls of its own for each pair it relates, whose
+    // arguments this would relate in turn
+    def cheap(tpe: Type): Boolean = tpe match {
+      case adt: ADTType => adt.getSort.definition.quotient.exists(eqv => !quantifyingEquivalence(eqv.id))
+      case _ => false
     }
-  }
 
-  /** Whether a model of a proof check can call for congruences (see [[modelCongruences]]). */
-  protected def hasWaitingCongruences: Boolean = waitingCongruences.hasNext
+    val calls = state.get.defBlockers.toSeq.collect {
+      case (call @ Call(Defined(tfd), _, _, _), blocker)
+      if tfd.params.exists(vd => isQuotientType(vd.getType)) && !equivalences(tfd.id) => (tfd, call, blocker)
+    }.orderedGroupBy(_._2.callee)
 
-  /** The [[Rule.Congruence]] of the pairs of unfolded calls that the model of a proof check reaches
-    * and whose differing arguments it makes equal, where `holds` tells whether the model satisfies
-    * a literal. Such a model breaks the congruence, or doesn't depend on it.
-    *
-    * Each pair of calls of a function on values with a custom equality (e.g. bags on Princess)
-    * would otherwise get its own clauses, and formulas would grow quadratically with the number of
-    * calls. The clauses only shortcut the unfolding of both calls, so their equalities are not
-    * unrolled. */
-  protected def modelCongruences(holds: Encoded => Boolean): Clauses = {
-    val cache = MutableOrderedMap.empty[Encoded, Boolean]
-    def cached(e: Encoded): Boolean = cache.getOrElseUpdate(e, holds(e))
-
-    val pairs = waitingCongruences.filter { case (_, (_, blocker1), (_, blocker2), differing) =>
-      cached(blocker1) && cached(blocker2) && differing.forall { case (tpe, e1, e2) => cached(equality(tpe, e1, e2)) }
-    }.toSeq
-
-    pairs.flatMap { case (tfd, (call1, blocker1), (call2, blocker2), _) =>
-      state.update(s => s.copy(congruent = s.congruent + (call1 -> call2)))
-
-      val (equalities, equalityClauses) = (tfd.params.map(_.getType) zip (call1.args zip call2.args)).map {
-        case (tpe, (e1, e2)) => guardedEquality(blocker1, tpe, e1.encoded, e2.encoded)
-      }.unzip
-
-      val (entail, entailClauses) = guardedEquality(blocker1, tfd.getType,
-        mkCall(tfd, call1.args.map(_.encoded)), mkCall(tfd, call2.args.map(_.encoded)))
-
-      // the rule constrains the equality of the results
-      if (unrollEquality(tfd.getType)) constrainEquality(tfd.getType)
-
-      equalityClauses.flatten ++ entailClauses ++
-        Rule.Congruence(blocker1 +: blocker2 +: equalities, entail).clauses
-    }
+    (for {
+      (_, group) <- calls.toSeq if group.size > 1
+      ((tfd, call1, blocker1), i) <- group.zipWithIndex
+      (_, call2, blocker2) <- group.drop(i + 1)
+      differing = (tfd.params zip (call1.args zip call2.args)).filter(p => p._2._1.encoded != p._2._2.encoded)
+      if differing.nonEmpty && differing.forall(p => cheap(p._1.getType)) && holds(blocker1) && holds(blocker2)
+      if !sameResult(tfd, call1, call2)
+      (_, (e1, e2)) <- differing
+      clause <- relateHalf(e1.encoded, e2.encoded, false, unlessCompared = true)
+    } yield clause)
   }
 
   /** The template of the call `tfd(args)` under `blocker`, as the value that the evaluator computed
@@ -422,18 +450,14 @@ trait FunctionTemplates { self: Templates =>
     *                 unrolled through otherwise (see [[exactlyTyped]])
     * @param defBlockers the definition blocker of each unfolded call, under which its body is
     *                    instantiated, in the order in which the calls were unfolded
-    * @param constrained the types whose equality symbol is constrained (see [[constrainEquality]])
-    * @param congruent the pairs of calls whose congruence was built (see [[modelCongruences]]), the
-    *                  call that was unfolded first coming first */
+    */
   private[unrolling] case class FunctionsState(
     calls: Pending[Encoded, Call],
     deferred: Pending[Encoded, Call],
-    defBlockers: OrderedMap[Call, Encoded],
-    constrained: Set[Type],
-    congruent: Set[(Call, Call)])
+    defBlockers: OrderedMap[Call, Encoded])
 
   private[unrolling] object functionsManager extends Manager {
-    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, Pending.empty, OrderedMap.empty, OrderedSet.empty, OrderedSet.empty))
+    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, Pending.empty, OrderedMap.empty))
 
     private lazy val evaluator = semantics.getEvaluator(using context.withOpts(evaluators.optEvalQuantifiers(false)))
 
@@ -479,7 +503,7 @@ trait FunctionTemplates { self: Templates =>
       // an interruption stops the unrolling between blockers, never within the calls of one
       for ((blocker, gen, calls) <- thisCallInfos if calls.nonEmpty && !interrupted;
            _ = remainingBlockers -= blocker;
-           call @ Call(callee, args, tpSubst) <- calls) {
+           call @ Call(callee, args, tpSubst, _) <- calls) {
         val newCls = new scala.collection.mutable.ListBuffer[Encoded]
 
         val defBlocker = state.get.defBlockers.get(call) match {
@@ -537,7 +561,7 @@ trait FunctionTemplates { self: Templates =>
                   else inlining.flatMap(_.result) match {
                     case Some(value) =>
                       Rule.Unfold(valueTemplate(tfd, value, defBlocker, args), defBlocker, Seq.empty, failure)
-                    case None => Rule.Unfold(FunctionTemplate(tfd), defBlocker, args ++ tpSubst, failure)
+                    case None => Rule.Unfold(FunctionTemplate(tfd, call.polarity), defBlocker, args ++ tpSubst, failure)
                   }
                 newCls ++= rule.clauses
             }

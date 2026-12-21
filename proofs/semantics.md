@@ -283,7 +283,8 @@ A program gives each function its type parameters, parameters, the declared
 types of its parameters and of its result, and its body, each
 constructor its sort and fields, and each sort its type parameters and its
 invariant, a function of one argument, if it has one, and its equality, a
-function of two arguments, if it has one (Inox's `HasADTEquality`). It also
+function of two arguments, if it has one: the sort is then a quotient (Inox's `IsQuotient`),
+whose values are compared by their representations (see Equality). It also
 gives the uninterpreted functions of a model, one function of the arguments for
 each instantiation, and how functions are compared, which is a proposition:
 under `NoFunctionEquality` (Inox's default) no two functions are equal, and
@@ -570,11 +571,17 @@ does.
 Equality compares values structurally, from left to right, and stops at the
 first difference, except for sets, bags and maps, which are equal when they
 have the same contents, functions, which are compared as the program says
-(see Quantifiers below), and the values of a sort that has an equality, which
-are compared by calling its equality on them, at the type arguments of the
-first one, with the fuel of the evaluation: they are equal when it evaluates
-to `true` and differ when it evaluates to `false`. Comparing them runs out of
-fuel when the call does, and gets stuck when it gives anything else. Values of
+(see Quantifiers below), and the values of a quotient. A quotient is a sort
+that has an equivalence, a function over the type of the one field of its one
+constructor: a value of the sort stands for the class of the field it was
+built with, its representation. Two of its values are compared by calling the
+equivalence on their representations, at the type arguments of the first one,
+with the fuel of the evaluation: they are equal when it evaluates to `true`
+and differ when it evaluates to `false`. Comparing them runs out of fuel when
+the call does, and gets stuck when it gives anything else, or when a value
+doesn't have one field. Selecting the field of a value gives the
+representation that it was built with, so a function can tell equal values
+apart: it is congruent when it doesn't. Values of
 different kinds, such as an integer and a boolean, or a tuple and a value of a
 sort, are not compared: comparing them gets stuck, since a program that has
 its types never compares them. So
@@ -633,10 +640,16 @@ environment of type parameters where it was built.
     ((ADTV d _ ys)
       (match (sort-equality P c)
         ((Some f)
-          (let! ((r (call P false fuel f tps (Nil) (Cons a (Cons b (Nil))))))
-            (match r
-              ((BoolV same) (Ok same))
-              (_ (Stuck)))))
+          (match xs
+            ((Cons x (Nil))
+              (match ys
+                ((Cons y (Nil))
+                  (let! ((r (call P false fuel f tps (Nil) (Cons x (Cons y (Nil))))))
+                    (match r
+                      ((BoolV same) (Ok same))
+                      (_ (Stuck)))))
+                (_ (Stuck))))
+            (_ (Stuck))))
         ((None) (if (= c d) (values-eq P fuel xs ys) (Ok false)))))
     (_ (Stuck))))
 
@@ -5019,6 +5032,18 @@ calls that deciding an assumption makes, or programs in which no call cycle
 goes through an assumption, with an application of a function value or a
 quantifier over a type of functions in an assumed proposition read as a call
 of every function.
+
+The solver assumes more of a program with quotients, which neither the
+semantics nor Inox's checks give: that the equivalence of each quotient gives
+a boolean on all representations and is reflexive, symmetric and transitive,
+and that the functions, invariants, refinements and constraints of the program
+give equal results on equal values, though they may read their
+representations. Where that fails, the clauses of the unrolling may have no
+model while the program has a solution. The encoders' own quotients (bags,
+sets and reals) are such programs by construction, and front-ends prove it of
+the others, as Stainless does with the laws of its quotient classes. The link
+of the Lean checker doesn't read quotients yet, so it rejects the certificates
+that need them, and no theorem rests on this assumption.
 
 ```inox-sem
 ;; whether the closure `v` may be a value of the type of functions `t` in `P`:

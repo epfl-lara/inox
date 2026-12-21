@@ -217,7 +217,14 @@ rule of `unrolling.RuleKernel` builds. Two things are left to the reader:
   the instances of one template, and the parameters `p` of the expressions
   `(= p e)` that instances define. Without that, a certificate could give one
   lambda the bodies of two, or have a probe define a symbol that the script
-  already constrains. Introduced once is not fresh: the Scala checker doesn't
+  already constrains. An instance may define such a parameter again when, for
+  each instance that defined it before, it defines it as the same value, or
+  under a blocker that can't hold with that instance's, or as a term of both
+  instances (a witness) that the facts show is the value where each blocker
+  holds. The facts are the clauses of the `Define` rules and of the instances
+  that define no symbol, without those that mention the parameter: so the reads
+  of the representation of a value of a quotient in the branches that build it,
+  or as the representation of the call that builds it, define it in turn. Introduced once is not fresh: the Scala checker doesn't
   check that no clause before the introduction mentions the symbol, which the
   Lean checker's check on terms does for the symbols of the rules. It doesn't check what a rule states about the program,
   such as that the blockers of a `Congruence` are those of two calls of the
