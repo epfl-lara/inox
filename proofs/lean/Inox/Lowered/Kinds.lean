@@ -1881,6 +1881,28 @@ def tyAt (Θ : List (Id × Ty)) : Ty → Ty
 @[simp] theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
   cases T <;> rfl
 
+/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
+are closed there. -/
+theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) : ∀ {tps : List Ty}, closedTys (tps.map (tyAt Θ)) = true →
+      O.resolve_all (env_types env) tps = tps.map (tyAt Θ)
+  | [], _ => by rw [hO.resolve_all]; rfl
+  | t :: ts, h => by
+    simp only [List.map_cons, closedTys, Bool.and_eq_true] at h
+    rw [hO.resolve_all]
+    show O.resolve _ t :: O.resolve_all _ ts = tyAt Θ t :: ts.map (tyAt Θ)
+    rw [resolve_all_tyAt hO hT h.2]
+    congr 1
+    cases t
+    all_goals first
+      | exact resolve_closed hO _ h.1
+      | (rename_i a
+         have h1 := h.1
+         simp only [tyAt] at h1 ⊢
+         cases hl : Θ.lookup a with
+         | none => simp [hl, closedTy] at h1
+         | some u => simp only [Option.getD_some]; exact hT a u hl)
+
 /-- The parameters `ps` at the instance `Θ` of the type parameters. -/
 def instParams (Θ : List (Id × Ty)) (ps : List Param) : List Param :=
   ps.map fun | .Param x T => .Param x (tyAt Θ T)

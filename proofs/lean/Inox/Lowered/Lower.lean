@@ -678,7 +678,8 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           fun es' => (Expr.ADT c' [] es', LK.any)
         match S.kinds c with
         | some (s, tps0, ks) =>
-          if closedTys tps && tysEqB (erase_all tps) tps0 && ks.all LK.plain then
+          if closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
+              ks.all LK.plain then
             match argsAt (lower S lc n Γ) es ks with
             | some es' => some (.ADT c' [] es', .data s)
             | none => asAny

@@ -12,6 +12,7 @@ import Inox.Lowered.Conjuncts
 import Inox.ArgTyping
 import Inox.Lowered.Split
 import Inox.Rules.LamCheck
+import Inox.Joined.LamTy
 
 namespace Inox.Joined
 
@@ -3632,6 +3633,109 @@ def unTysμ (μ : List (Ty × Id)) : List Ty → List Ty
   | T :: Ts => unTyμ μ T :: unTysμ μ Ts
 end
 
+
+/-- The calls of functions in `e`, with their type arguments at the instance `Θ` of the type
+parameters, `n` deep. -/
+def callInsts (Θ : List (Id × Ty)) : Nat → Expr → List (Id × List Ty)
+  | 0, _ => []
+  | n + 1, e =>
+    let inst (T : Ty) : Ty := match T with
+      | .TypeParameter a => (Θ.lookup a).getD T
+      | T => T
+    let go (es : List Expr) : List (Id × List Ty) := es.flatMap (callInsts Θ n)
+    match e with
+    | .FunctionInvocation f tps es => (f, tps.map inst) :: go es
+    | .UninterpretedCall _ _ es => go es
+    | .Let _ v b => go [v, b]
+    | .Lambda _ b => go [b]
+    | .Forall _ b => go [b]
+    | .Application g es => go (g :: es)
+    | .ADT _ _ es => go es
+    | .IsConstructor a _ => go [a]
+    | .ADTSelector a _ => go [a]
+    | .TupleSelect a _ => go [a]
+    | .MapApply m k => go [m, k]
+    | .MapUpdated m k v => go [m, k, v]
+    | .ElementOfSet a b => go [a, b]
+    | .SetAdd a b => go [a, b]
+    | .SetUnion a b => go [a, b]
+    | .SubsetOf a b => go [a, b]
+    | .PropAnd es => go es
+    | .PropOr es => go es
+    | .PropNot a => go [a]
+    | .PropImplies a b => go [a, b]
+    | .PropIf a b c => go [a, b, c]
+    | .PropEquals a b => go [a, b]
+    | .PropAssume a b => go [a, b]
+    | e => match kids e with
+      | some (_, es) => go es
+      | none => []
+
+/-- The instances of the functions of the input with type parameters that the query calls them
+at, through the bodies of the functions it calls, `n` times: each function that all its calls call
+at the same integers and Booleans. They are only candidates, which the check of the lowering
+checks. -/
+@[irreducible] def funInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × List Ty)
+  | 0, θs => θs
+  | n + 1, θs =>
+    let cs := R.query.flatMap (callInsts [] 10000) ++ θs.flatMap fun (f, θ) =>
+      match lookup_fun R.funs f with
+      | .Ok (.FunDef _ tps _ _ _ b) => callInsts (tps.zip θ) 10000 b
+      | _ => []
+    let θs' := (cs.map (·.1)).eraseDups.filterMap fun f =>
+      match cs.filter (·.1 == f) with
+      | (_, θ) :: rest =>
+        match lookup_fun R.funs f with
+        | .Ok (.FunDef _ tps _ _ _ _) =>
+          if !θ.isEmpty && θ.length == tps.length && θ.all atomTy &&
+              rest.all (fun (_, θ') => Inox.Lowered.tysEqB θ' θ) then some (f, θ) else none
+        | _ => none
+      | [] => none
+    funInsts R n θs'
+
+/-- The graphs of their own of the lambdas `lams` named by integers that no function variable of
+the input compares (those not in `known`), one for each type without refinements, which only they
+apply, with the entries of `lc` that compare these lambdas through them. -/
+@[irreducible] def lamCodeGraphs (R : InputRead) (L : Link) (lams : List (Id × List Param × Expr))
+    (known : List Id) : List (Id × List Param × Expr × Id) × List (Id × Ty) :=
+  let capTy (x : Id) : Ty := match L.ψ.lookup x with
+    | none => .IntegerType
+    | some g => ((L.appTy R g).filter fun
+        | .FunctionType Ts U => Ts.all intOrBool && intOrBool U && (L.fnT.lookup g).isNone
+        | _ => false).getD .IntegerType
+  let lcTy (ps : List Param) (b : Expr) : Option Ty :=
+    let Ts := param_types ps
+    let xs := (L.ω ++ L.ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
+    (ibTy (ibCtx (param_ids ps) Ts ++ xs.map fun (x, _) => (x, capTy x)) b).map
+      (.FunctionType Ts ·)
+  lams.foldl (fun (acc, wc) (y, ps, b) =>
+    if known.contains y || acc.any (·.1 == y) then (acc, wc)
+    else match lcTy ps b with
+      | none => (acc, wc)
+      | some T => match wc.find? (fun (_, U) => tyEq 100 (erase U) (erase T)) with
+        | some (g, _) => (acc ++ [(y, ps, b, g)], wc)
+        | none =>
+          let g := "lamC$" ++ toString wc.length
+          (acc ++ [(y, ps, b, g)], wc ++ [(g, T)])) ([], [])
+
+/-- The graphs of their own of the types of the parameters of function values of the functions
+of `φ`, at their instances, of integers and Booleans, that no graph of `L` applies (`fnTyGraph`),
+one for each type without refinements. -/
+@[irreducible] def paramCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
+  L.φ.foldl (fun acc (f, _) =>
+    match lookup_fun R.funs f with
+    | .Ok (.FunDef _ tps _ pts _ _) =>
+      pts.foldl (fun acc T =>
+        match Inox.Joined.tyAt (tps.zip ((L.θs.lookup f).getD [])) T with
+        | .FunctionType As B =>
+          let T := erase (.FunctionType As B)
+          if !(As.all intOrBool && intOrBool B) ||
+              (fnTyGraph (L.fg ++ L.cg R ++ L.wg R) T).isSome ||
+              acc.any (fun (_, U) => tyEq 100 U T) then acc
+          else acc ++ [("lamP$" ++ toString acc.length, T)]
+        | _ => acc) acc
+    | _ => acc) []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3645,6 +3749,8 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let L := match readLowering certificate checked with
     | some W => Link.prune R r (Link.ofWitness R r W F)
     | none => Link.ofNames R r F
+  -- the instances of the functions with type parameters that the lowering lowers them at
+  let L := { L with θs := if L.θs.isEmpty then funInsts R (R.funs.length + 1) [] else L.θs }
   -- the free functions that Logos reads the constant arrays with
   let cs := (freeSigs r).filterMap fun s =>
     if (constFunNames checked).contains s.name then
@@ -3755,6 +3861,14 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
           tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
         | some (g, _) => acc ++ [(y, ps, b, g)]
         | none => acc) []
+  -- the lambdas named by integers that no such function variable compares are compared through
+  -- graphs of their own, one for each type without refinements, which only they apply
+  let (lc', wc) := lamCodeGraphs R { L with ω, ωg, fnT, gt } lamsC (L.lc.map (·.1) ++ lc.map (·.1))
+  let lc := lc ++ lc'
+  let wa := wa ++ wc
+  -- the parameters of function values of the functions of the link, at their instances, of a
+  -- type that no graph applies, are codes that graphs of their own apply
+  let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
   let la := (L.lm ++ lm ++ L.lc ++ lc).filterMap fun (y, ps, b, _) =>
     let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
