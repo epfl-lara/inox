@@ -371,6 +371,87 @@ theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept hr hcheck htrust hsrc hR0 hne
   · simp at h
 
+/-- The cyclic fallback arms of an input linked with the query. -/
+theorem cycleLinkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
+    (hsrc : sourceCheck r = true) {R : InputRead} {sk ms gd ps : Bool}
+    (hR : readInput certificate sk ms gd ps = .ok R)
+    (h : (cycleLinkedWhy certificate checked r R).isSome = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit
+  unfold cycleLinkedWhy at h
+  simp only at h
+  split at h
+  · simp at h
+  · next hc =>
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨⟨hplain, hlink⟩, htyped⟩, hft⟩, hfnT⟩ := hc
+    let L := Link.choose certificate checked R r
+    let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+    have hrg := Inox.termSteps_withGuards hr (L.tys.map (·.1))
+    have hgL : ∀ g ∈ rg.guards, g ∈ L.tys.map (·.1) := fun _ h => h
+    have htrustg : rg.TrustedHold := (trustedHold_guards _ _).mpr htrust
+    have hsrcg : sourceCheck rg = true := by rw [sourceCheck_guards]; exact hsrc
+    have hplaing : plainCheck rg = true := by rw [plainCheck_guards]; exact hplain
+    have hlinkg : linkCheck R rg L = true := by rw [linkCheck_guards]; exact hlink
+    have htypedg : typedCheck R rg L = true := by rw [typedCheck_guards]; exact htyped
+    have hfnTg : fnTCheck R rg L = true := by rw [fnTCheck_guards]; exact hfnT
+    rcases isSome_orElse h with h | h
+    · exact no_input_solution_cycleSyntax sound hO hEC hRsp hty hAccept hrg htrustg hsrcg L
+        hplaing (arm_isSome h) hR hlinkg htypedg hft hfnTg (hTW _) hgL is hit (hTW _)
+    · exact no_input_solution_cycleSem sound hO hEC hRsp hty hAccept hrg htrustg hsrcg L
+        hplaing (arm_isSome h) hR hlinkg htypedg hft hfnTg (hTW _) hgL is hit (hTW _)
+
+/-- The cyclic fallback arms for a reading of the script whose linear `r.check` is false. -/
+theorem cycleTermsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (h : (cycleTermsWhy certificate checked r).isSome = true) {R0 : InputRead}
+    (hR0 : readInput certificate = .ok R0) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  intro is hit
+  unfold cycleTermsWhy at h
+  split at h
+  · simp at h
+  · next hc =>
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, List.isEmpty_iff] at hc
+    obtain ⟨⟨hnil, _⟩, hsrc⟩ := hc
+    have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
+    split at h
+    · next R1 sigsAt plain hk =>
+      have e0 : R1 = R0 := by
+        have := readInput_eq hk
+        rw [hR0] at this
+        cases this
+        rfl
+      subst e0
+      obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
+      obtain ⟨sk, ms, gd, ps, hread, hsigs⟩ := inputReadings_read hk hmem
+      have e : ({ R with interps := is } : InputRead) =
+          { { R1 with interps := is } with
+              sigs := R.sigs, simps := R.simps, reading := R.reading } := by
+        rw [hsigs]
+      intro vs hs
+      refine cycleLinkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hsrc hread hR is ?_ vs ?_
+      · rw [e]; exact hit
+      · rw [e]; exact hs
+    · simp at h
+
+/-- The cyclic fallback arms for a reading of the script with hints. -/
+theorem cycleWhy_sound {certificate : Logos.Sexp} {checked : Checked}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (h : (cycleWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
+    (hR0 : readInput certificate = .ok R0) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  unfold cycleWhy at h
+  split at h
+  · next r hr => exact cycleTermsWhy_sound sound hty hO hEC hRsp hTW hAccept hr h hR0
+  · simp at h
+
 end
 
 /-- The arm of the outcomes of the functions of the input doesn't read its interpretations. -/
@@ -429,7 +510,10 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
     · rcases isSome_orElse h with h | h
       · exact lamNeWhy_sound sound hty hO hTW hAccept h hR is
-      · exact inputWhy_sound hO hEC hTW h hR is
+      · rcases isSome_orElse h with h | h
+        · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
+          exact cycleWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
+        · exact inputWhy_sound hO hEC hTW h hR is
   · exact inputWhy_sound hO hEC hTW h hR is
 
 /-- Semantic version of `certify_sound`: where `certify` holds of a certificate, no values of
