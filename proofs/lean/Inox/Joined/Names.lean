@@ -996,6 +996,13 @@ theorem fieldKinds_nfn (L : Link) (R : InputRead) : ∀ {ps : List Param}, noFnP
     rw [fieldKind_nfn L R (h f T (by simp)),
       fieldKinds_nfn L R (ps := ps) fun g U hm => h g U (by simp [hm])]
 
+/-- A type of sets or maps at the instance `θ` of the type parameters, through the sets and maps
+of its elements. -/
+def smAt (θ : List (Id × Ty)) : Ty → Ty
+  | .SetType A => .SetType (smAt θ A)
+  | .MapType A B => .MapType (smAt θ A) (smAt θ B)
+  | T => Inox.Simplified.substTy θ T
+
 /-- The kinds `ks` of the parameters and `k` of the result of the function `f`, at its instance,
 if it has one: those of the types of the instance where they are type parameters. -/
 def Link.instKinds0 (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
@@ -1015,6 +1022,24 @@ that function. -/
 def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     List LK × LK :=
   let (ks, k) := L.instKinds0 R f ks k
+  -- a parameter or a result of sets or maps, at the instance, where the reading reads the kinds
+  -- of sets and maps: those of their elements at the instance, as the reading reads them
+  let (ks, k) := match lookup_fun R.funs f with
+    | .Ok (.FunDef _ tps _ pts ret _) =>
+      let θ := tps.zip ((L.θs.lookup f).getD [])
+      let ds : Id → Bool := fun s => R.sorts.any fun | .Sort s' _ _ _ => s' == s
+      let atSM : LK → Ty → LK := fun
+        | .any, T =>
+          if R.reading.1 && !θ.isEmpty then
+            match smKind [] ds (smAt θ T) with
+            | some (.set e) => if R.reading.2.1 then .mset e else .set e
+            | some k => k
+            | none => .any
+          else .any
+        | k, _ => k
+      (if pts.length == ks.length then (ks.zip pts).map fun (k, T) => atSM k T else ks,
+        atSM k ret)
+    | _ => (ks, k)
   match lookup_fun R.funs f with
   | .Ok (.FunDef _ tps _ pts _ _) =>
     if ks.length != pts.length then (ks, k) else

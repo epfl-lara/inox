@@ -630,8 +630,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                     have hguard : Inox.FMono.GuardOk (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                         (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e))) [.Param y .IntegerType]
                         (((Expr.Variable y).ElementOfSet (Expr.Variable x)).Implies e) [.IntV i])) O O.answer P :=
-                      fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
-                        (Inox.Truth.truth_det hO hTW (Inox.Truth.asmD_pd hO hTW _) _ _ _ _ hq).1)
+                      fun env p hq => hTW.consistentC.2 _ _ ((Inox.Truth.asmD_pd_as hO hTW _).2 env p hq)
                     have he3 : eval O P true m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok (.BoolV true) := by
                       have := Inox.FMono.feval_sound_with (g := true) (fun _ => hguard) hev2
                       simpa using this
@@ -685,8 +684,7 @@ theorem setForallN_members_depth {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
                 have hguard : Inox.FMono.GuardOk (asmD noGraph O P (g (capture (.Env [] bs) (.Forall [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e))) [.Param y .IntegerType]
                     (((Expr.Variable y).ElementOfSet (Expr.Variable x)).PropImplies e) [.IntV i])) O O.answer P :=
-                  fun _ _ _ hq => hTW.consistentC.2 _ _ (Inox.Truth.asm_of_td
-                    (Inox.Truth.truth_det hO hTW (Inox.Truth.asmD_pd hO hTW _) _ _ _ _ hq).1)
+                  fun env p hq => hTW.consistentC.2 _ _ ((Inox.Truth.asmD_pd_as hO hTW _).2 env p hq)
                 have he3 : eval O P true m (.Env [] (.Binding y (.IntV i) :: bs)) e = .Ok rv := by
                   have := Inox.FMono.feval_sound_with (g := true) (fun _ => hguard) hev
                   simpa using this

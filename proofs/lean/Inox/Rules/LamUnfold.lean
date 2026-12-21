@@ -227,6 +227,94 @@ theorem lam_eq_ext {M : SmtModel}
   rw [hcM1, hcM2, ← hbody]
   exact trV_same D (.step (ev_clo_agree hag))
 
+/-- **The assumptions of a lambda application.** Where the application of the dispatcher of the
+lambda of `e` to its code and the terms `us` gives a value (`Called`), and the code is that of the
+closure of the lambda's body in `env` (`LamAt`), each assumption that the evaluation of the body
+goes through, with `us` for its parameters and under literals `K` that have their values, holds:
+a precondition, an `Assume` of the body, or a divisor that isn't zero. -/
+theorem lam_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {Γe : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding} {e : Equation}
+    (hL : LamAt D S Γe (.Env tys vars) M e) (hEe : EnvTy D Γe (.Env tys vars))
+    (hVe : VarsOk D Γe (.Env tys vars) M)
+    (hinj : ∀ s ∈ S, s.app = true → s.name = (sigOf e).name → AppInj G O P D s)
+    {c : Id} {C : Ty} {xs : List (Id × Ty)} (hps : (sigOf e).params = (c, C) :: xs)
+    {us : List SmtTerm}
+    (hparams : paramsB e.params (.UConst (nm c) (trT D C) :: us) = true)
+    (hcalled : Called G O P D S M
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us)))
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {ψ : SmtTerm}
+    (hr : assumesW D S (xs ++ Γe) (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us)))
+      K ψ (bodyOf e) = true)
+    (hnbψ : noBinder ψ = true) :
+    __smtx_model_eval M ψ = SmtValue.Boolean true := by
+  obtain ⟨c0, C0, xs0, s0, hps0, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, hclo, hcM, hcΓ⟩ := hL
+  rw [hps] at hps0
+  simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+  have hhd : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
+      .UConst (nm s0.name) (s0.toDef D).ty := by
+    rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+  obtain ⟨s', hs', us', vs', hsp, hus', hvs', n, a, hres⟩ := hcalled
+  have hargs : us' = .UConst (nm c) (trT D C) :: us := by
+    have := congrArg smtArgs hsp
+    rw [smtArgs_uconst_spine, smtArgs_uconst_spine] at this
+    exact this.symm
+  have hname : s0.name = s'.name := by
+    have := congrArg smtHead hsp
+    rw [smtHead_uconst_spine, smtHead_uconst_spine, hhd] at this
+    exact nm_inj (uconst_inj this)
+  have hss := sig_eq_of_name hS.nodup hs0 hs' hname
+  subst hss
+  subst hargs
+  rcases sres_cases hP hs0 hres with ⟨hna, -, -⟩ | ⟨-, f, ws, rfl, hfa⟩
+  · rw [happ] at hna
+    cases hna
+  simp only [List.map_cons, List.cons.injEq] at hus'
+  obtain ⟨hfc, hmap⟩ := hus'
+  have hps' : s0.params.map Prod.snd = C :: xs.map Prod.snd := by
+    rw [hs0p, hps]
+    rfl
+  rw [hps'] at hvs'
+  obtain ⟨hfT, hwsT⟩ := List.forall₂_cons.mp hvs'
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs := List.forall₂_map_right_iff.mp hwsT
+  obtain ⟨m, a', hfa', -⟩ := hinj s0 hs0 happ hs0n C f _
+    (by simpa [List.head?_map] using congrArg List.head? hps') hfT hclo (hfc.symm.trans hcM) ws a
+    ⟨n, hfa⟩
+  have hn : ¬ m ≤ 0 := by
+    intro hn
+    rw [fapplyA, dite_eq_left hn] at hfa'
+    cases hfa'
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
+    (by simpa using hxs.length_eq.symm)
+  rw [Inox.Bridge.fapply_closure hbs hn] at hfa'
+  have hEb := envTy_bounds hEe hxs hbs
+  rw [hps] at hpnd
+  simp only [List.map_cons, List.nodup_cons] at hpnd
+  have hV1 := varsOk_closure hVe hpnd hcΓ rfl hxs hbs
+  have hvs1 : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws)
+      ((sigOf e).params.map Prod.snd) := by
+    rw [hps]
+    exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs1
+  rw [hps] at hwf' hcallsT
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
+  have hT : Through D S (xs ++ Γe) (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us)))
+      M (setConsts M (bindValues (ptys D ((c, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws).map (trV D)))) := by
+    intro e' T' h'
+    rw [eval_subst hσ M _ (noBinder_tr h'), bindingValues_bindParams, hpe, hps]
+    simp only [List.map_cons]
+    rw [hcM, hmap]
+  obtain h | ⟨x, T, q, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, rfl, _⟩ :=
+    holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP (m - 1)) hbty _ a' hEb hfa' _ hwf'
+      (hcallsT (m - 1) (hC (m - 1))) hV1 M _ hw hT K hK ψ hr
+  · exact h.2
+  · simp [tr, exs, ptys, paramPairs, substSmt, noBinder] at hnbψ
+  · match ps, hl with
+    | _ :: _ :: _, _ => simp [tr, exs, ptys, paramPairs, paramPairs_map, substSmt, noBinder] at hnbψ
+
 end LamUnfold
 
 end Inox.Rules

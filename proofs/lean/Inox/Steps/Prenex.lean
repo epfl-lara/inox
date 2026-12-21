@@ -228,7 +228,7 @@ def prenexBare (Fs : List Fact) (t t' : Expr) : Bool :=
 section
 variable {O : Oracle} {P : Program}
 
-theorem inst_renStep (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renStep (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
     ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
@@ -237,7 +237,7 @@ theorem inst_renStep (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Exp
   · simp only [Bool.and_eq_true, beq_iff_eq] at h1
     rw [h1.1, rn_self, ← exprEq_eq _ _ _ h1.2]
     exact h
-  · exact inst_renOK hO h2 hl h
+  · exact inst_renOK hO hTW h2 hl h
 
 theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
@@ -261,7 +261,7 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
     rw [Inox.FMono.ftruth_forall] at hq'
     obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff hO).1 hq' ws
       (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-    have hb' := inst_renStep hO hn hl hm1
+    have hb' := inst_renStep hO hTW hn hl hm1
     rw [hE] at hb'
     refine ⟨max m m1, ?_⟩
     rw [hE, ftruthA]
@@ -304,7 +304,7 @@ theorem and_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post :
     exact allA_rel (f2_mid (fun a ha c hc => tmono hO (show m ≤ max m m1 by omega)
         (htr a m c (hpp a ha) hc))
       (fun c hc => by
-        have hb' := inst_renStep hO hn hl (hrel c hc)
+        have hb' := inst_renStep hO hTW hn hl (hrel c hc)
         rw [hE] at hb'
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
@@ -331,7 +331,7 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
       rw [Inox.FMono.ftruth_forall] at hq'
       obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff hO).1 hq' ws
         (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-      have hb' := inst_renStep hO hn hl hm1
+      have hb' := inst_renStep hO hTW hn hl hm1
       rw [hE] at hb'
       refine ⟨max m m1, ?_⟩
       rw [hE, ftruthA]
@@ -354,7 +354,7 @@ theorem or_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List 
     have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
-    have hb' := inst_renStep hO hn hl hm1
+    have hb' := inst_renStep hO hTW hn hl hm1
     rw [hE] at hb'
     refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
     rw [hE, ftruthA]
@@ -390,7 +390,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
         rw [Inox.FMono.ftruth_forall] at h
         obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff hO).1 h ws
           (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-        have hb' := inst_renStep hO hn hl hm1
+        have hb' := inst_renStep hO hTW hn hl hm1
         rw [hE] at hb'
         refine ⟨max m m1, ?_⟩
         rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
@@ -415,7 +415,7 @@ theorem imp_lift (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} 
         have hl := params_length hO hws0
         obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
         have hd := htr a m true ha hv
-        have hb' := inst_renStep hO hn hl hm1
+        have hb' := inst_renStep hO hTW hn hl hm1
         rw [hE] at hb'
         refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
         rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
@@ -754,7 +754,7 @@ theorem forall_body (hO : O.Sound) {ps : List Param} {B B' : Expr} {tys : List T
 
 end
 
-theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {r0 : List Param × Expr} {t' : Expr} (h : prenexFinish Fs r0 t' = true)
     {fuel0 : Int} {env : Env} (hFs : ∀ f ∈ Fs, f.Holds O P fuel0 env) :
     ∀ (m : Int) (r : Bool),
@@ -796,7 +796,7 @@ theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List 
       cases env with
       | Env tys vars =>
       exact ⟨m, forall_body hO (fun bs m' c _ hB => by
-        rw [← renP_truth hO (fun _ h => by simp at h) 1000 _ _ he.2 m']; exact hB) hm⟩
+        rw [← renP_truth hO hTW (fun _ h => by simp at h) 1000 _ _ he.2 m']; exact hB) hm⟩
   · cases h
 
 theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
@@ -808,7 +808,7 @@ theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
   split at h
   · next ps body ps' _ =>
     obtain ⟨m, hm⟩ := prenexGo_sound hO hTW 64 ps body ((param_ids ps').drop ps.length) fuel env r ht
-    exact prenexFinish_sound hO h hFs m r hm
+    exact prenexFinish_sound hO hTW h hFs m r hm
   · cases h
 
 theorem prenexBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
@@ -823,7 +823,7 @@ theorem prenexBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program
     · next ps1 body1 h1 =>
       obtain ⟨m1, hm1⟩ := liftBare1_sound hO hTW h1 fuel env r ht
       obtain ⟨m2, hm2⟩ := prenexGo_sound hO hTW 64 ps1 body1 ((param_ids ps').drop ps1.length) m1 env r hm1
-      exact prenexFinish_sound hO h hFs m2 r hm2
+      exact prenexFinish_sound hO hTW h hFs m2 r hm2
     · cases h
   · cases h
 

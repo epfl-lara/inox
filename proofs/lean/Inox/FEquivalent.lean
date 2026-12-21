@@ -107,17 +107,22 @@ macro "rl_scalar_stuck" : tactic =>
 def GraphRespects (Gr : Graph) : Prop :=
   ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
 
-/-- What the assignment `A1` says of a quantifier, `A2` says of a quantifier that matches it, in
-an environment that gives equivalent values to the variables that the match pairs. -/
+/-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
+that matches it, in an environment that gives equivalent values to the variables that the match
+pairs. -/
 def AsmRespects (A1 A2 : Asm) : Prop :=
-  ∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (ps qs : List Param)
+  (∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (ps qs : List Param)
     (b c : Expr) (r : Bool), G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c)) →
-    A1 (.Env ta v1) ps b = some r → A2 (.Env tb v2) qs c = some r
+    A1 (.Env ta v1) ps b = some r → A2 (.Env tb v2) qs c = some r) ∧
+  (∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (p q : Expr) (r : Bool),
+    G rho v1 v2 (pair_expr ta tb rho p q) → A1.as (.Env ta v1) p = some r → A2.as (.Env tb v2) q = some r)
 
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
   ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P a b) (O.ext_equal P a b) →
     O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
+  ext_wfc : ∀ a a' b b', EV a a' → EV b b' → O.WFC (.ext_equal P a b) →
+    O.WFC (.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
 
 /-- The oracle decides the types of the parameters of matching quantifiers alike, in
 environments that give equivalent values to the variables that the match pairs. -/
@@ -128,45 +133,79 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
     (O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) ∧
       O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
 
-theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
-    (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P xs a →
-      ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a
-  | [], [], _, _ => ⟨(by unfold ExtMemDet; intro x hx; cases hx), rfl⟩
+theorem evs_mem : ∀ {xs ys : List Value}, EVs xs ys → ∀ {x}, x ∈ xs → ∃ y ∈ ys, EV x y
+  | [], _, _, _, hx => by cases hx
+  | _ :: _, [], h, _, _ => by simp [EVs] at h
+  | x :: xs, y :: ys, h, z, hz => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hz with rfl | hz
+    · exact ⟨y, List.mem_cons_self, h.1⟩
+    · obtain ⟨w, hw, hzw⟩ := evs_mem h.2 hz
+      exact ⟨w, List.mem_cons_of_mem _ hw, hzw⟩
+
+theorem evs_mem' : ∀ {xs ys : List Value}, EVs xs ys → ∀ {y}, y ∈ ys → ∃ x ∈ xs, EV x y
+  | _, [], _, _, hy => by cases hy
+  | [], _ :: _, h, _, _ => by simp [EVs] at h
+  | x :: xs, y :: ys, h, z, hz => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hz with rfl | hz
+    · exact ⟨x, List.mem_cons_self, h.1⟩
+    · obtain ⟨w, hw, hzw⟩ := evs_mem' h.2 hz
+      exact ⟨w, List.mem_cons_of_mem _ hw, hzw⟩
+
+theorem ext_member_evs {O : Oracle} {P : Program} {a a' : Value} :
+    ∀ {xs ys : List Value}, EVs xs ys →
+      (∀ x y, EV x y → x ∈ xs → O.ext_equal P a' y = O.ext_equal P a x) →
+      ext_member O P ys a' = ext_member O P xs a
+  | [], [], _, _ => rfl
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
-  | x :: xs, y :: ys, h, hd => by
+  | x :: xs, y :: ys, h, he => by
     simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtMemDet at hd
-    have h1 := hX.ext_equal a a' x y ha h.1 (hd x List.mem_cons_self)
-    have h2 := ext_mem_rl hX ha xs ys h.2 (by
-      unfold ExtMemDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
-    refine ⟨?_, ?_⟩
-    · unfold ExtMemDet
-      intro z hz
-      rcases List.mem_cons.1 hz with rfl | hz
-      · exact h1.1
-      · have := h2.1; unfold ExtMemDet at this; exact this z hz
-    · simp only [ext_member, h1.2, h2.2]
+    simp only [ext_member, he x y h.1 List.mem_cons_self,
+      ext_member_evs h.2 fun x y hxy hx => he x y hxy (List.mem_cons_of_mem _ hx)]
+
+theorem ext_subset_evs {O : Oracle} {P : Program} {ys ys' : List Value} :
+    ∀ {xs xs' : List Value}, EVs xs xs' →
+      (∀ x x', EV x x' → x ∈ xs → ext_member O P ys' x' = ext_member O P ys x) →
+      ext_subset O P xs' ys' = ext_subset O P xs ys
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => by simp [EVs] at h
+  | _ :: _, [], h, _ => by simp [EVs] at h
+  | x :: xs, y :: ys, h, he => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    simp only [ext_subset, he x y h.1 List.mem_cons_self,
+      ext_subset_evs h.2 fun x y hxy hx => he x y hxy (List.mem_cons_of_mem _ hx)]
+
+theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
+    (ha : EV a a') (xs ys : List Value) (h : EVs xs ys) (hd : ExtMemDet O P xs a) :
+    ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a := by
+  rcases hd with hd | ⟨x, hx, hw, ht⟩ | hd
+  · refine ⟨.inl fun y hy => ?_, ext_member_evs h fun x y hxy hx =>
+      (hX.ext_equal a a' x y ha hxy (hd x hx)).2⟩
+    obtain ⟨x, hx, hxy⟩ := evs_mem' h hy
+    exact (hX.ext_equal a a' x y ha hxy (hd x hx)).1
+  · obtain ⟨y, hy, hxy⟩ := evs_mem h hx
+    have hy' := hX.ext_wfc a a' x y ha hxy hw
+    have ht' : O.ext_equal P a' y = true := hy'.2.trans ht
+    exact ⟨.inr (.inl ⟨y, hy, hy'.1, ht'⟩), by rw [ext_member_true hy ht', ext_member_true hx ht]⟩
+  · refine ⟨.inr (.inr fun y hy => ?_), ext_member_evs h fun x y hxy hx =>
+      (hX.ext_wfc a a' x y ha hxy (hd x hx)).2⟩
+    obtain ⟨x, hx, hxy⟩ := evs_mem' h hy
+    exact (hX.ext_wfc a a' x y ha hxy (hd x hx)).1
 
 theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : List Value}
-    (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P xs ys →
-      ExtSubDet O P xs' ys' ∧ ext_subset O P xs' ys' = ext_subset O P xs ys
-  | [], [], _, _ => ⟨(by unfold ExtSubDet; intro x hx; cases hx), rfl⟩
-  | [], _ :: _, h, _ => by simp [EVs] at h
-  | _ :: _, [], h, _ => by simp [EVs] at h
-  | x :: xs, x' :: xs', h, hd => by
-    simp only [EVs, values_cons, Bool.and_eq_true] at h
-    unfold ExtSubDet at hd
-    have h1 := ext_mem_rl hX h.1 ys ys' hy (hd x List.mem_cons_self)
-    have h2 := ext_sub_rl hX hy xs xs' h.2 (by
-      unfold ExtSubDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
-    refine ⟨?_, ?_⟩
-    · unfold ExtSubDet
-      intro z hz
-      rcases List.mem_cons.1 hz with rfl | hz
-      · exact h1.1
-      · have := h2.1; unfold ExtSubDet at this; exact this z hz
-    · simp only [ext_subset, h1.2, h2.2]
+    (hy : EVs ys ys') (xs xs' : List Value) (h : EVs xs xs') (hd : ExtSubDet O P xs ys) :
+    ExtSubDet O P xs' ys' ∧ ext_subset O P xs' ys' = ext_subset O P xs ys := by
+  rcases hd with hd | ⟨x, hx, hm, hf⟩
+  · refine ⟨.inl fun x' hx' => ?_, ext_subset_evs h fun x x' hxx hx =>
+      (ext_mem_rl hX hxx ys ys' hy (hd x hx)).2⟩
+    obtain ⟨x, hx, hxx⟩ := evs_mem' h hx'
+    exact (ext_mem_rl hX hxx ys ys' hy (hd x hx)).1
+  · obtain ⟨x', hx', hxx⟩ := evs_mem h hx
+    have hm' := ext_mem_rl hX hxx ys ys' hy hm
+    have hf' : ext_member O P ys' x' = false := hm'.2.trans hf
+    exact ⟨.inr ⟨x', hx', hm'.1, hf'⟩, by rw [ext_subset_false hx' hf', ext_subset_false hx hf]⟩
 
 /-- What the equivalence of two propositions says of their terms and environments. -/
 theorem prop_inv {t u : Expr} {tys tys' : List TypeBinding} {vars vars2 : List Binding}
@@ -903,6 +942,16 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rl_scalar hb b b'
         rl_scalar hc c c'
         exact RL.refl_ev _
+      case PropAssume p b =>
+        feqv_pre
+        rename_i p2 b2 hp hb
+        cases hA1 : A1.as (.Env ta v1) p with
+        | none => exact Or.inl rfl
+        | some r =>
+          rw [hA.2 rho v1 v2 ta tb p p2 r hp hA1]
+          cases r
+          · exact Or.inr trivial
+          · exact ih b (by omega) b2 rho v1 v2 ta tb hb
       all_goals (feqv_pre; feqv_auto)
     refine ⟨hE, ?_⟩
     by_cases hf : propForm e = false
@@ -928,15 +977,19 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         cases hA1 : A1 (.Env ta v1) ps b with
         | none => exact Or.inl rfl
         | some r =>
-          rw [hA rho v1 v2 ta tb ps qs b c r h0 hA1]
+          rw [hA.1 rho v1 v2 ta tb ps qs b c r h0 hA1]
           exact Or.inr rfl
       case ExtEquals l r =>
         ftruth_pre
         rl_step' (ih l (by omega) _ _ _ _ _ _ h.1) with a a' ha
         rl_step' (ih r (by omega) _ _ _ _ _ _ h.2) with b b' hb
-        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b)
-        · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
-          rw [dite_eq_left hd, dite_eq_left hd', he]
+        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b)
+        · have hd' : (O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∨
+              O.WFC (.ext_equal P a' b')) ∧ O.ext_equal P a' b' = O.ext_equal P a b := by
+            rcases hd with hd | hd
+            · exact (hX.ext_equal a a' b b' ha hb hd).imp_left .inl
+            · exact (hX.ext_wfc a a' b b' ha hb hd).imp_left .inr
+          rw [dite_eq_left hd, dite_eq_left hd'.1, hd'.2]
           exact Or.inr rfl
         · rw [dite_eq_right hd]
           exact Or.inl rfl
@@ -1051,8 +1104,21 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
   intro d
   induction d with
-  | zero => intro rho v1 v2 ta tb ps qs b c r _ hr; simp [asmD] at hr
+  | zero =>
+    exact ⟨fun rho v1 v2 ta tb ps qs b c r _ hr => by simp [asmD] at hr,
+      fun rho v1 v2 ta tb p q r _ hr => by simp [asmD] at hr⟩
   | node g ih =>
+    refine ⟨?fa, ?as⟩
+    case as =>
+      intro rho v1 v2 ta tb p q r hm hr
+      obtain ⟨m, hm'⟩ := Inox.FMono.asmD_node_as_inv hr
+      have hEv := prop_ev hm
+      simp only [capture] at hEv hm'
+      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+      have := (feval_respects_k hR hG (ih (.Env ta (sort_bindings (trim_vars p [] v1))) [] p []) hX _ m (Nat.le_refl _) p q _ _ _ ta tb
+        ⟨pairs, hj, Rel.of_captures hc⟩).2
+      obtain ⟨r'', hs, rfl⟩ := this.ok hm'
+      exact Inox.FMono.asmC_as_of_capture hO (by simp only [capture]; exact hs)
     intro rho v1 v2 ta tb ps qs b c r hm hr
     have hcase := asmD_node_inv hr
     have hPv := params_ev hm

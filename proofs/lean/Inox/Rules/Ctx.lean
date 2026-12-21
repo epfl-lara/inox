@@ -65,7 +65,9 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
     (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
     HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true
-  hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M
+  hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Justified.CxOk r M
   hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   hWv : WitsV G O P D S Γ env r
   hpw : ∃ (eqs : List Equation) (extra : List FunDef) (fe : FunctionEquality),

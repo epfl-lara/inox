@@ -2,6 +2,7 @@
 import Inox.Encoded
 import Inox.FMono
 import Inox.Lowered.Mk
+import Inox.ExprEq
 
 namespace Inox.Lowered
 
@@ -1880,6 +1881,28 @@ def tyAt (Θ : List (Id × Ty)) : Ty → Ty
 @[simp] theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
   cases T <;> rfl
 
+/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
+are closed there. -/
+theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) : ∀ {tps : List Ty}, closedTys (tps.map (tyAt Θ)) = true →
+      O.resolve_all (env_types env) tps = tps.map (tyAt Θ)
+  | [], _ => by rw [hO.resolve_all]; rfl
+  | t :: ts, h => by
+    simp only [List.map_cons, closedTys, Bool.and_eq_true] at h
+    rw [hO.resolve_all]
+    show O.resolve _ t :: O.resolve_all _ ts = tyAt Θ t :: ts.map (tyAt Θ)
+    rw [resolve_all_tyAt hO hT h.2]
+    congr 1
+    cases t
+    all_goals first
+      | exact resolve_closed hO _ h.1
+      | (rename_i a
+         have h1 := h.1
+         simp only [tyAt] at h1 ⊢
+         cases hl : Θ.lookup a with
+         | none => simp [hl, closedTy] at h1
+         | some u => simp only [Option.getD_some]; exact hT a u hl)
+
 /-- The parameters `ps` at the instance `Θ` of the type parameters. -/
 def instParams (Θ : List (Id × Ty)) (ps : List Param) : List Param :=
   ps.map fun | .Param x T => .Param x (tyAt Θ T)
@@ -2021,42 +2044,6 @@ theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b
     simp only [List.zip_cons_cons, List.mem_cons, forall_eq_or_imp] at h
     rw [hr a b h.1, list_eq_of_all hr (by simpa using hl) h.2]
 
-/-- Whether two predicates of refinements are the same, `n` deep, where they are of
-comparisons, arithmetic, connectives and assumptions of variables and literals. -/
-def predEq : Nat → Expr → Expr → Bool
-  | 0, _, _ => false
-  | n + 1, e, e' =>
-    let all (es es' : List Expr) : Bool :=
-      es.length == es'.length && (es.zip es').all fun p => predEq n p.1 p.2
-    match e, e' with
-    | .Variable x, .Variable y => x == y
-    | .IntegerLiteral a, .IntegerLiteral b => a == b
-    | .BooleanLiteral a, .BooleanLiteral b => a == b
-    | .Plus a b, .Plus a' b' | .Minus a b, .Minus a' b' | .Times a b, .Times a' b'
-    | .LessThan a b, .LessThan a' b' | .GreaterThan a b, .GreaterThan a' b'
-    | .LessEquals a b, .LessEquals a' b' | .GreaterEquals a b, .GreaterEquals a' b'
-    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' | .Assume a b, .Assume a' b' =>
-      predEq n a a' && predEq n b b'
-    | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
-    | .And es, .And es' | .Or es, .Or es' => all es es'
-    | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
-    | _, _ => false
-
-theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
-  | 0, _, _, h => by simp [predEq] at h
-  | n + 1, e, e', h => by
-    have ih := predEq_eq n
-    unfold predEq at h
-    split at h <;>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
-      first
-      | (subst h; rfl)
-      | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (rw [ih _ _ h])
-      | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | (obtain ⟨h0, h1, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | cases h
-
 /-- Whether two parameters are the same, where `eq` says whether their types are. -/
 def paramEq1 (eq : Ty → Ty → Bool) : Param → Param → Bool
   | .Param x T, .Param y U => x == y && eq T U
@@ -2074,163 +2061,26 @@ theorem params_eq_of_all {eq : Ty → Ty → Bool} (ih : ∀ T T', eq T T' = tru
   | [], _ :: _, hl, _ => by simp at hl
   | _ :: _, [], hl, _ => by simp at hl
 
-/-- Whether two types are the same, `n` deep, where they are of the fragment. -/
-def tyEq : Nat → Ty → Ty → Bool
-  | 0, _, _ => false
-  | n + 1, T, T' =>
-    let all (Ts Ts' : List Ty) : Bool :=
-      Ts.length == Ts'.length && (Ts.zip Ts').all fun p => tyEq n p.1 p.2
-    match T, T' with
-    | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
-    | .UnitType, .UnitType => true
-    | .BVType s w, .BVType s' w' => s == s' && w == w'
-    | .TypeParameter a, .TypeParameter b => a == b
-    | .FunctionType Ts U, .FunctionType Ts' U' => all Ts Ts' && tyEq n U U'
-    | .ADTType s Ts, .ADTType s' Ts' => s == s' && all Ts Ts'
-    | .RefinementType x T p, .RefinementType x' T' p' =>
-      x == x' && tyEq n T T' && predEq 100 p p'
-    | .SetType A, .SetType A' => tyEq n A A'
-    | .MapType A B, .MapType A' B' => tyEq n A A' && tyEq n B B'
-    | .TupleType Ts, .TupleType Ts' => all Ts Ts'
-    | .SigmaType [.Param x A] U, .SigmaType [.Param y A'] U' =>
-      x == y && tyEq n A A' && tyEq n U U'
-    | .PiType ps U, .PiType ps' U' =>
-      ps.length == ps'.length && (ps.zip ps').all (fun p => paramEq1 (tyEq n) p.1 p.2) &&
-        tyEq n U U'
-    | _, _ => false
+/-- The structural equality of predicates (`exprBeq`). The depth is no longer used. -/
+def predEq (_ : Nat) (e e' : Expr) : Bool := exprBeq e e'
 
-/-- Whether two parameters are the same, with types of the fragment. -/
-def paramEq (n : Nat) : Param → Param → Bool
-  | .Param x T, .Param y U => x == y && tyEq n T U
+theorem predEq_eq (n : Nat) (e e' : Expr) (h : predEq n e e' = true) : e = e' :=
+  exprBeq_eq e e' h
 
-/-- Whether two lists of parameters are the same, with types of the fragment. -/
-def paramsEq (n : Nat) (ps ps' : List Param) : Bool :=
-  ps.length == ps'.length && (ps.zip ps').all fun p => paramEq n p.1 p.2
+/-- The structural equality of types (`tyBeq`). The depth is no longer used. -/
+def tyEq (_ : Nat) (T T' : Ty) : Bool := tyBeq T T'
 
-/-- Whether two expressions are the same, `n` deep, where they are of the fragment. -/
-def exprEq : Nat → Expr → Expr → Bool
-  | 0, _, _ => false
-  | n + 1, e, e' =>
-    let all (es es' : List Expr) : Bool :=
-      es.length == es'.length && (es.zip es').all fun p => exprEq n p.1 p.2
-    match e, e' with
-    | .Variable x, .Variable y => x == y
-    | .IntegerLiteral a, .IntegerLiteral b => a == b
-    | .BooleanLiteral a, .BooleanLiteral b => a == b
-    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d
-    | .StringLiteral a, .StringLiteral b => a == b
-    | .BVLiteral s w x, .BVLiteral s' w' x' => s == s' && w == w' && x == x'
-    | .Error, .Error => true
-    | .StringConcat a b, .StringConcat a' b' => exprEq n a a' && exprEq n b b'
-    | .Plus a b, .Plus a' b' => exprEq n a a' && exprEq n b b'
-    | .Minus a b, .Minus a' b' => exprEq n a a' && exprEq n b b'
-    | .Times a b, .Times a' b' => exprEq n a a' && exprEq n b b'
-    | .Division a b, .Division a' b' => exprEq n a a' && exprEq n b b'
-    | .Remainder a b, .Remainder a' b' => exprEq n a a' && exprEq n b b'
-    | .Modulo a b, .Modulo a' b' => exprEq n a a' && exprEq n b b'
-    | .LessThan a b, .LessThan a' b' => exprEq n a a' && exprEq n b b'
-    | .GreaterThan a b, .GreaterThan a' b' => exprEq n a a' && exprEq n b b'
-    | .LessEquals a b, .LessEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .GreaterEquals a b, .GreaterEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .Equals a b, .Equals a' b' => exprEq n a a' && exprEq n b b'
-    | .Implies a b, .Implies a' b' => exprEq n a a' && exprEq n b b'
-    | .Assume a b, .Assume a' b' => exprEq n a a' && exprEq n b b'
-    | .UMinus a, .UMinus a' => exprEq n a a'
-    | .Not a, .Not a' => exprEq n a a'
-    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => exprEq n a a'
-    | .BVSignedToUnsigned a, .BVSignedToUnsigned a' => exprEq n a a'
-    | .IfExpr c a b, .IfExpr c' a' b' => exprEq n c c' && exprEq n a a' && exprEq n b b'
-    | .IsConstructor a c, .IsConstructor a' c' => c == c' && exprEq n a a'
-    | .ADTSelector a f, .ADTSelector a' f' => f == f' && exprEq n a a'
-    | .TupleSelect a i, .TupleSelect a' i' => i == i' && exprEq n a a'
-    | .And es, .And es' => all es es'
-    | .Or es, .Or es' => all es es'
-    | .PropAnd es, .PropAnd es' => all es es'
-    | .PropOr es, .PropOr es' => all es es'
-    | .PropNot a, .PropNot a' => exprEq n a a'
-    | .PropImplies a b, .PropImplies a' b' => exprEq n a a' && exprEq n b b'
-    | .ExtEquals a b, .ExtEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .PropAssume a b, .PropAssume a' b' => exprEq n a a' && exprEq n b b'
-    | .Tuple es, .Tuple es' => all es es'
-    | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
-      f == g && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
-        all es es'
-    | .ADT c tps es, .ADT c' tps' es' =>
-      c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
-        all es es'
-    | .Let x a b, .Let y a' b' => x == y && exprEq n a a' && exprEq n b b'
-    | .Forall ps b, .Forall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
-    | .Lambda ps b, .Lambda ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
-    | .Application f es, .Application f' es' => exprEq n f f' && all es es'
-    | .ElementOfSet a b, .ElementOfSet a' b' => exprEq n a a' && exprEq n b b'
-    | .SetAdd a b, .SetAdd a' b' => exprEq n a a' && exprEq n b b'
-    | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
-    | .MapApply a b, .MapApply a' b' => exprEq n a a' && exprEq n b b'
-    | .BagAdd a b, .BagAdd a' b' => exprEq n a a' && exprEq n b b'
-    | .MultiplicityInBag a b, .MultiplicityInBag a' b' => exprEq n a a' && exprEq n b b'
-    | .BagIntersection a b, .BagIntersection a' b' => exprEq n a a' && exprEq n b b'
-    | .BagUnion a b, .BagUnion a' b' => exprEq n a a' && exprEq n b b'
-    | .BagDifference a b, .BagDifference a' b' => exprEq n a a' && exprEq n b b'
-    | .FiniteBag [] t, .FiniteBag [] t' => tyEq 100 t t'
-    | .FiniteBag [.ExprPair a b] t, .FiniteBag [.ExprPair a' b'] t' =>
-      exprEq n a a' && exprEq n b b' && tyEq 100 t t'
-    | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
-    | .FPLiteral e s x, .FPLiteral e' s' x' => e == e' && s == s' && x == x'
-    | .RoundNearestTiesToEven, .RoundNearestTiesToEven => true
-    | .RoundNearestTiesToAway, .RoundNearestTiesToAway => true
-    | .RoundTowardPositive, .RoundTowardPositive => true
-    | .RoundTowardNegative, .RoundTowardNegative => true
-    | .RoundTowardZero, .RoundTowardZero => true
-    | .FPEquals a b, .FPEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .FPLessThan a b, .FPLessThan a' b' => exprEq n a a' && exprEq n b b'
-    | .FPGreaterThan a b, .FPGreaterThan a' b' => exprEq n a a' && exprEq n b b'
-    | .FPLessEquals a b, .FPLessEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .FPGreaterEquals a b, .FPGreaterEquals a' b' => exprEq n a a' && exprEq n b b'
-    | .FPMax a b, .FPMax a' b' => exprEq n a a' && exprEq n b b'
-    | .FPMin a b, .FPMin a' b' => exprEq n a a' && exprEq n b b'
-    | .FPRound a b, .FPRound a' b' => exprEq n a a' && exprEq n b b'
-    | .Sqrt a b, .Sqrt a' b' => exprEq n a a' && exprEq n b b'
-    | .FPUMinus a, .FPUMinus a' => exprEq n a a'
-    | .FPAbs a, .FPAbs a' => exprEq n a a'
-    | .FPToReal a, .FPToReal a' => exprEq n a a'
-    | .FPIsZero a, .FPIsZero a' => exprEq n a a'
-    | .FPIsInfinite a, .FPIsInfinite a' => exprEq n a a'
-    | .FPIsNaN a, .FPIsNaN a' => exprEq n a a'
-    | .FPIsNegative a, .FPIsNegative a' => exprEq n a a'
-    | .FPIsPositive a, .FPIsPositive a' => exprEq n a a'
-    | .FPIsNormal a, .FPIsNormal a' => exprEq n a a'
-    | .FPIsSubnormal a, .FPIsSubnormal a' => exprEq n a a'
-    | .FPAdd m a b, .FPAdd m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
-    | .FPSub m a b, .FPSub m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
-    | .FPMul m a b, .FPMul m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
-    | .FPDiv m a b, .FPDiv m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
-    | .FPFMA m a b c, .FPFMA m' a' b' c' =>
-      exprEq n m m' && exprEq n a a' && exprEq n b b' && exprEq n c c'
-    | .FPCast e s m a, .FPCast e' s' m' a' => e == e' && s == s' && exprEq n m m' && exprEq n a a'
-    | .FPFromBinary e s a, .FPFromBinary e' s' a' => e == e' && s == s' && exprEq n a a'
-    | .FPToBV w g m a, .FPToBV w' g' m' a' =>
-      w == w' && g == g' && exprEq n m m' && exprEq n a a'
-    | _, _ => false
+theorem tyEq_eq (n : Nat) (T T' : Ty) (h : tyEq n T T' = true) : T = T' := tyBeq_eq T T' h
 
-theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
-  | 0, _, _, h => by simp [tyEq] at h
-  | n + 1, T, T', h => by
-    have ih := tyEq_eq n
-    unfold tyEq at h
-    split at h <;>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
-      first
-      | rfl
-      | (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2, ih _ _ h3])
-      | (obtain ⟨rfl, h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
-      | (rw [ih _ _ h])
-      | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [params_eq_of_all ih _ _ (by simpa using h1) h2, ih _ _ h3])
-      | cases h
+/-- Whether two lists of parameters are the same. -/
+def paramsEq (_ : Nat) (ps ps' : List Param) : Bool :=
+  ps.length == ps'.length && (ps.zip ps').all fun p => paramEq1 tyBeq p.1 p.2
+
+/-- The structural equality of expressions (`exprBeq`). The depth is no longer used. -/
+def exprEq (_ : Nat) (e e' : Expr) : Bool := exprBeq e e'
+
+theorem exprEq_eq (n : Nat) (e e' : Expr) (h : exprEq n e e' = true) : e = e' :=
+  exprBeq_eq e e' h
 
 /-- `TysAt`, as a check. -/
 def tysAtB (Θ : List (Id × Ty)) : List Ty → List Ty → Bool
@@ -2269,60 +2119,16 @@ theorem finstOk_spec {S : LSig} {f : Id} {tps : List Ty} (h : finstOk S f tps = 
   simp only [finstOk, hθ] at h
   exact tysAt_of h
 
-theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = true) : ps = ps' := by
-  unfold paramsEq at h
-  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-  refine list_eq_of_all (r := paramEq n) ?_ h.1 h.2
-  intro p q hpq
-  cases p; cases q
-  simp only [paramEq, Bool.and_eq_true, beq_iff_eq] at hpq
-  rw [hpq.1, tyEq_eq _ _ _ hpq.2]
+theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = true) :
+    ps = ps' := by
+  simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+  exact params_eq_of_all tyBeq_eq ps ps' h.1 h.2
 
-theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
-  | 0, _, _, h => by simp [exprEq] at h
-  | n + 1, e, e', h => by
-    have ih := exprEq_eq n
-    unfold exprEq at h
-    split at h <;>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h <;>
-      first
-      | rfl
-      | (subst h; rfl)
-      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [ih _ _ h1, ih _ _ h2, ih _ _ h3])
-      | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
-      | (obtain ⟨rfl, h1⟩ := h; rw [ih _ _ h1])
-      | (obtain ⟨rfl, rfl⟩ := h; rfl)
-      | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (rw [ih _ _ h])
-      | (rw [tyEq_eq _ _ _ h])
-      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [ih _ _ h1, ih _ _ h2, tyEq_eq _ _ _ h3])
-      | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
-      | (obtain ⟨h1, h2⟩ := h; rw [paramsEq_eq h1, ih _ _ h2])
-      | (obtain ⟨h1, h2, h3⟩ := h; rw [ih _ _ h1, list_eq_of_all ih (by simpa using h2) h3])
-      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h
-         rw [list_eq_of_all ih (by simpa using h1) h2, tyEq_eq _ _ _ h3])
-      | (obtain ⟨⟨rfl, h1, h2⟩, h3, h4⟩ := h
-         rw [list_eq_of_all (tyEq_eq 100) (by simpa using h1) h2,
-           list_eq_of_all ih (by simpa using h3) h4])
-      | (obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h; rw [ih _ _ h1, ih _ _ h2, ih _ _ h3, ih _ _ h4])
-      | (obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
-      | (obtain ⟨⟨rfl, rfl⟩, h1⟩ := h; rw [ih _ _ h1])
-      | cases h
+/-- The types `Ts` and `Ts'` are the same, position by position. -/
+def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'
 
-
-/-- The types `Ts` and `Ts'` are the same, position by position (`tyEq`). -/
-def tysEqB : List Ty → List Ty → Bool
-  | [], [] => true
-  | T :: Ts, T' :: Ts' => tyEq 100 T T' && tysEqB Ts Ts'
-  | _, _ => false
-
-theorem tysEqB_eq : ∀ {Ts Ts' : List Ty}, tysEqB Ts Ts' = true → Ts = Ts'
-  | [], [], _ => rfl
-  | T :: Ts, T' :: Ts', h => by
-    simp only [tysEqB, Bool.and_eq_true] at h
-    rw [tyEq_eq _ _ _ h.1, tysEqB_eq h.2]
-  | [], _ :: _, h | _ :: _, [], h => by simp [tysEqB] at h
+theorem tysEqB_eq {Ts Ts' : List Ty} (h : tysEqB Ts Ts' = true) : Ts = Ts' :=
+  tysBeq_eq Ts Ts' h
 
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)
@@ -2849,5 +2655,9 @@ theorem lksEqB_eq : ∀ {ks ks' : List LK}, lkEqB.lksEqB ks ks' = true → ks = 
     rw [lkEqB_eq h.1, lksEqB_eq h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [lkEqB.lksEqB] at h
 end
+
+/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
+truth reads, and a primitive value for another expression, whose value is its truth. -/
+def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
 
 end Inox.Lowered

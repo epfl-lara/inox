@@ -38,17 +38,26 @@ theorem noBinder_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder f = tru
     noBinder_spine as (.Apply f a) (by simp [noBinder, hf, h a (.head _)])
       fun u hu => h u (.tail _ hu)
 
-theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : List β},
-    l.length = m.length → (∀ p ∈ l.zip m, Q p.1) → ∀ a ∈ l, Q a
-  | [], _, _, _, _, ha => by cases ha
-  | _ :: _, [], hl, _, _, _ => by simp at hl
-  | a :: l, b :: m, hl, h, x, hx => by
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact h (x, b) (.head _)
-    · exact all_of_zip (by simpa using hl) (fun p hp => h p (.tail _ hp)) x hx
-
 section NoBinder
 variable {D : List Data}
+
+private theorem noBinder_subst {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noBinder e.2.2 = true) (t : SmtTerm) (h : noBinder t = true) :
+    noBinder (substSmt σ t) = true := by
+  cases t
+  case UConst c U =>
+    simp only [substSmt, substConst]
+    cases he : List.find? (fun e => e.1 == c && e.2.1 == U) σ with
+    | none => rfl
+    | some e => exact hσ e (List.mem_of_find?_eq_some he)
+  all_goals
+    first
+    | (simp [noBinder] at h; done)
+    | (simp only [noBinder, Bool.and_eq_true] at h
+       first
+       | simp only [substSmt, noBinder, noBinder_subst hσ _ h]
+       | simp_all [noBinder, substSmt, noBinder_subst hσ])
+termination_by structural t
 
 /-- The term of an expression of the fragment has no binder. -/
 theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
@@ -80,6 +89,11 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) hl ih e he
   | assume _ _ _ ihb => simpa [tr] using ihb
+  | letIn _ _ hv _ ihv ihb =>
+    simp only [tr, tyE_eq hv]
+    refine noBinder_subst (fun e he => ?_) _ ihb
+    simp only [List.mem_singleton] at he
+    subst he; exact ihv
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
     refine noBinder_spine _ _ rfl fun t ht => ?_

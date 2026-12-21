@@ -712,7 +712,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     | cons v rest =>
       exact wf_params_cons (hO.det_answer (hWT _ v)) fun _ => by cases rest <;> wf_leaf
   have hfa := Inox.FLocal.asmC_true hO (fun vs => hTW.wfc (hw _ vs)) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
-  rw [mergeBody, fevalA, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hfa]
+  rw [mergeBody, Inox.FMono.feval_assume_forall hO, hfa]
   exact hcall _ []
 
 /-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,

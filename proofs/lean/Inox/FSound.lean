@@ -6,7 +6,7 @@ import Inox.FMono
 
 The evaluator of the proofs (`Inox/FEval.lean`) is that of the semantics but for the calls that
 a graph answers and for the assumptions of propositions, which it only goes through where
-`ftruthA A` says the proposition holds. So, without a graph, a value of `fevalA` is the value of
+the assignment `A` says the proposition holds. So, without a graph, a value of `fevalA` is the value of
 the evaluation of the semantics with the same fuel, with any answers `qa` that say these
 propositions hold where its evaluation is guarded (`feval_sound_with`, `GuardOk`), and so the
 value of unguarded `eval`, which goes through every assumption (`feval_sound`).
@@ -24,18 +24,11 @@ theorem Sub.stuck {α : Type} (r : Result α) : Sub .Stuck r := fun _ h => nomat
 
 theorem Sub.oof {α : Type} (r : Result α) : Sub .OutOfFuel r := fun _ h => nomatch h
 
-/-- The answers `qa` say that a proposition holds where `ftruthA A` says it does: guarded
-evaluation with these answers goes through the assumptions that `fevalA A` goes through. -/
-def GuardOk (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
-  ∀ m env p, ftruthA A noGraph O P m env p = .Ok true →
-    qa (.assumption_holds P (capture env p) p) = true
-
-/-- `GuardOk` for the propositions that an evaluation with fuel `n` of an expression of size
-below `S` goes through: those below that size at that fuel, and all of them below that fuel. -/
-def GuardBelow (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int) (S : Nat) :
-    Prop :=
-  ∀ m env p, ((0 < n ∧ m < n) ∨ (m = n ∧ sizeOf p < S)) → ftruthA A noGraph O P m env p = .Ok true →
-    qa (.assumption_holds P (capture env p) p) = true
+/-- The answers `qa` say that the assumption of a proposition holds where the assignment `A` says
+it does: guarded evaluation with these answers goes through the assumptions that `fevalA A` goes
+through. -/
+def GuardOk (A : Asm) (_O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
+  ∀ env p, A.as env p = some true → qa (.assumption_holds P (capture env p) p) = true
 
 macro "sub_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | exact Sub.stuck _
@@ -202,7 +195,7 @@ macro "sub_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem feval_sound_step {S : Nat} (hG : g = true → GuardBelow A O qa P n S)
+theorem feval_sound_step {S : Nat} (hG : g = true → GuardOk A O qa P)
     (hpred : 0 < n → ∀ e env, Sub (fevalA A noGraph O P (n - 1) env e) (eval_with O qa P g (n - 1) env e)) :
     ∀ e, sizeOf e ≤ S → ∀ env, Sub (F env e) (eval_with O qa P g n env e) := by
   have hcall := sub_call_of hpred
@@ -219,48 +212,33 @@ theorem feval_sound_step {S : Nat} (hG : g = true → GuardBelow A O qa P n S)
     cases e <;> (simp at hs) <;> rw [fevalA, eval_with]
     case PropAssume p b =>
       split
-      · next c hc =>
+      · next hc =>
         split
-        · next hct =>
-          subst hct
-          split
-          · next hg =>
-            rw [dite_eq_left (hG hg _ _ _ (Or.inr ⟨rfl, by omega⟩) hc)]
-            exact ih _ (by omega) _
-          · exact ih _ (by omega) _
-        · exact Sub.stuck _
+        · next hg =>
+          rw [dite_eq_left (hG hg _ _ hc)]
+          exact ih _ (by omega) _
+        · exact ih _ (by omega) _
       · exact Sub.stuck _
       · exact Sub.oof _
     all_goals sub_auto
 
 end
 
-theorem GuardBelow.down {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
-    {S S' : Nat} (h : GuardBelow A O qa P n S) (hn : 0 < n) :
-    GuardBelow A O qa P (n - 1) S' :=
-  fun m env p hm => h m env p (Or.inl (by omega))
-
-theorem feval_sound_below_k {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ S, (g = true → GuardBelow A O qa P n S) → ∀ e,
-      sizeOf e ≤ S → ∀ env, Sub (fevalA A noGraph O P n env e) (eval_with O qa P g n env e)
-  | 0 => fun _ hn _ hG => feval_sound_step hG fun h => absurd h (by omega)
-  | k + 1 => fun _ hn _ hG => feval_sound_step hG fun h e =>
-    feval_sound_below_k k _ (by omega) (sizeOf e) (fun hg => (hG hg).down h) e (Nat.le_refl _)
-
-/-- Without a graph, a value of the evaluator of the proofs is the value of the evaluator of the
-semantics with answers that say the assumptions that it goes through hold: those of `e` and those
-below its fuel. -/
-theorem feval_sound_below {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    {n : Int} {env : Env} {e : Expr} (hG : g = true → GuardBelow A O qa P n (sizeOf e))
-    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval_with O qa P g n env e = .Ok v :=
-  feval_sound_below_k _ n (Nat.le_refl _) _ hG e (Nat.le_refl _) env v h
+theorem feval_sound_k {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
+    (hG : g = true → GuardOk A O qa P) :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env,
+      Sub (fevalA A noGraph O P n env e) (eval_with O qa P g n env e)
+  | 0 => fun _ hn e => feval_sound_step (S := sizeOf e) hG (fun h => absurd h (by omega)) e
+      (Nat.le_refl _)
+  | k + 1 => fun _ hn e => feval_sound_step (S := sizeOf e) hG
+      (fun h e' => feval_sound_k hG k _ (by omega) e') e (Nat.le_refl _)
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of the evaluator of the
 semantics with answers that say the assumptions it goes through hold, guarded or not. -/
 theorem feval_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
     (hG : g = true → GuardOk A O qa P) {n : Int} {env : Env} {e : Expr}
     {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval_with O qa P g n env e = .Ok v :=
-  feval_sound_below (fun hg m env p _ => hG hg m env p) h
+  feval_sound_k hG _ n (Nat.le_refl _) e env v h
 
 theorem fcall_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
     (hG : g = true → GuardOk A O qa P) {n : Int} {f : Id} {tps : List Ty}

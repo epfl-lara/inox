@@ -809,6 +809,25 @@ theorem noVarB_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true �
     noVarB_spine as (.Apply f a) (by simp [noVarB, hf, h a (.head _)])
       fun u hu => h u (.tail _ hu)
 
+/-- Substituting terms without variables keeps a term without variables. -/
+private theorem noVarB_substSmt' {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noVarB e.2.2 = true) (t : SmtTerm) (h : noVarB t = true) :
+    noVarB (substSmt σ t) = true := by
+  cases t
+  case UConst c U =>
+    simp only [substSmt, substConst]
+    cases he : List.find? (fun e => e.1 == c && e.2.1 == U) σ with
+    | none => rfl
+    | some e => exact hσ e (List.mem_of_find?_eq_some he)
+  all_goals
+    first
+    | (simp [noVarB] at h; done)
+    | (simp only [noVarB, Bool.and_eq_true] at h
+       first
+       | simp only [substSmt, noVarB, noVarB_substSmt' hσ _ h]
+       | simp_all [noVarB, substSmt, noVarB_substSmt' hσ])
+termination_by structural t
+
 /-- The term of an expression of the fragment has no variable. -/
 theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : noVarB (tr D S Γ e) = true := by
@@ -841,6 +860,11 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | assume _ _ _ ihb => simpa [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa [tr] using ihb
   | assumeAlls _ _ _ _ _ _ ihb => simpa [tr] using ihb
+  | letIn _ _ ha _ iha ihb =>
+    simp only [tr, tyE_eq ha]
+    refine noVarB_substSmt' (fun e he => ?_) _ ihb
+    simp only [List.mem_singleton] at he
+    subst he; exact iha
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
     refine noVarB_spine _ _ rfl fun t ht => ?_

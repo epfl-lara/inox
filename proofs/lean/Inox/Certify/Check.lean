@@ -8,7 +8,6 @@ import Inox.LamClo
 import Inox.JustifiedOnce
 import Inox.SetRefs
 import Inox.BagInput.Check
-import Inox.Certify.NoAssume
 import Inox.Certify.Rules
 import Inox.Certify.NestedSets
 
@@ -70,7 +69,7 @@ as they are written, `plain`, and it with the kinds of the others where they are
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
   R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs }
+    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
     | .error _ => none
 
 /-! ## The arms -/
@@ -188,11 +187,11 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
   arm (!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
-  arm (rulesICheck R r L)
+  arm (rulesICheck R rg L)
     "the input has no solution, where the rules hold in the intended model" <|>
-  arm (rulesITCheck R r L)
+  arm (rulesITCheck R rg L)
     "the input has no solution, where the typed rules hold in the intended model" <|>
-  arm (rulesITSetCheck R r L)
+  arm (rulesITSetCheck R rg L)
     "the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements"
 
 /-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
@@ -280,12 +279,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
       lamNeWhy certificate checked <|> inputWhy certificate
   | .error _ => inputWhy certificate
-
-/-- The input of the certificate reads, and assumes no proposition (`InputRead.assumesNoProp`). -/
-def assumesNoPropOf (certificate : Logos.Sexp) : Bool :=
-  match readInput certificate with
-  | .ok R => R.assumesNoProp
-  | .error _ => false
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). -/

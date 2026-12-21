@@ -70,7 +70,7 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
     (h : readInputKinds certificate = .ok (R0, sigsAt, plain)) {R : InputRead}
     (hR : R ∈ inputReadings R0 sigsAt plain) :
     ∃ sk ms gd ps, readInput certificate sk ms gd ps = .ok R ∧
-      R = { R0 with sigs := R.sigs, simps := R.simps } := by
+      R = { R0 with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
   rcases List.mem_cons.mp hR with rfl | hR
   · exact ⟨false, false, false, true, readInput_eq h, rfl⟩
   rcases List.mem_cons.mp hR with rfl | hR
@@ -249,15 +249,15 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       exact hall
     rcases isSome_orElse h with h | h
     · -- or from the rules theorem in the intended model
-      exact no_input_solution_rulesI sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      exact no_input_solution_rulesI sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing (arm_isSome h) hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
     rcases isSome_orElse h with h | h
     · -- or from the generalized typed/extended rules theorem in the intended model
-      exact no_input_solution_rulesIT sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      exact no_input_solution_rulesIT sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing (arm_isSome h) hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
     · -- or from the generalized rules theorem with arbitrary-depth nested refined sets of integers
-      exact no_input_solution_rulesIT_sets sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
-        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      exact no_input_solution_rulesIT_sets sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L
+        hapartg hplaing (arm_isSome h) hR hlinkg htypedg hft hfnTg (hTQg _) hgL is hit (hTW _)
 
 /-- The arm of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -307,7 +307,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
         obtain ⟨sk, ms, gd, ps, hread, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
-            { { R1 with interps := is } with sigs := R.sigs, simps := R.simps } := by
+            { { R1 with interps := is } with
+                sigs := R.sigs, simps := R.simps, reading := R.reading } := by
           rw [hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hread hR is ?_ vs ?_

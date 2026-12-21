@@ -843,7 +843,7 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     | exact hp
     | (cases h)
 
-theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
+theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
       ∀ p ∈ condsE q, PHolds G O P n env p
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
@@ -860,29 +860,29 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
         subst hct
         rcases hp with rfl | hp
         · exact pHolds_of_eval (eval_bool_ok hc)
-        · exact cond_eval_lt k b (by omega) h p hp
+        · exact cond_eval_lt hO k b (by omega) h p hp
       · cases h
     case And es =>
       simp only [Expr.And.sizeOf_spec] at hk
       rw [fevalA] at h
       obtain ⟨e, he, hpe⟩ := hp
       have := List.sizeOf_lt_of_mem he
-      exact cond_eval_lt k e (by omega) (and_true_mem h e he) p hpe
+      exact cond_eval_lt hO k e (by omega) (and_true_mem h e he) p hpe
     case PropAssume a b =>
       cases a
       all_goals try (simp [condsE] at hp; done)
       case Forall ps q =>
         simp only [condsE] at hp
         simp only [Expr.PropAssume.sizeOf_spec] at hk
-        obtain ⟨hq, hb⟩ := Inox.FMono.feval_assume_inv h
+        obtain ⟨hq, hb⟩ := Inox.FMono.feval_assume_inv hO h
         rcases List.mem_cons.mp hp with rfl | hp
         · exact hq
-        · exact cond_eval_lt k b (by omega) hb p hp
+        · exact cond_eval_lt hO k b (by omega) hb p hp
 
 /-- Where `q` is true, the conditions of its assumptions hold. -/
-theorem cond_eval {env : Env} (q : Expr) (h : feval G O P n env q = .Ok (.BoolV true)) :
+theorem cond_eval (hO : O.Sound) {env : Env} (q : Expr) (h : feval G O P n env q = .Ok (.BoolV true)) :
     ∀ p ∈ condsE q, PHolds G O P n env p :=
-  cond_eval_lt _ q (Nat.lt_succ_self _) h
+  cond_eval_lt hO _ q (Nat.lt_succ_self _) h
 
 theorem eval_bool_of {env : Env} {e e' : Expr}
     (h : ∀ v, feval G O P n env e = .Ok v → feval G O P n env e' = .Ok v) {b : Bool}
@@ -944,7 +944,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact ih env v he
   | assumeQ _ _ ih =>
     intro env v he
-    exact ih env v (Inox.FMono.feval_assume_inv he).2
+    exact ih env v (Inox.FMono.feval_propAssume_body he)
   | ite _ _ _ iha ihb =>
     intro env v he
     rw [fevalA] at he ⊢
@@ -1190,7 +1190,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ih env v hE he M hw hc hV K hK φ hr
   | @assumeQ ps q b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv he
+    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
     simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
     · subst hr

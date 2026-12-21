@@ -515,10 +515,6 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
       | _ => false
     | _, _ => false)
 
-/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
-truth reads, and a primitive value for another expression, whose value is its truth. -/
-def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
-
 /-- The operands of an operation of the input whose value, on real numbers, is the reduced
 fraction that the semantics makes of their sum, difference, product or quotient (`real`). -/
 def ratBinOf : Expr → Option (Expr × Expr)
@@ -541,6 +537,27 @@ theorem varsEq_eq : ∀ {es : List Expr} {ys : List Id}, varsEq es ys = true →
   | e :: _, _ :: _, h => by
     cases e <;> simp [varsEq] at h
     rw [h.1, varsEq_eq h.2]; rfl
+
+/-- Whether `es` are the lowerings in `Γ` of the integer variables of `ps`, in order: the arguments
+of the call of the constant of a lambda that captures them. -/
+def capsEq (Γ : Id → Option (Expr × LK)) : List Expr → List (Id × Id) → Bool
+  | [], [] => true
+  | e :: es, p :: ps => (match Γ p.1 with
+      | some (a, .int) => exprEq 10000 e a
+      | _ => false) && capsEq Γ es ps
+  | _, _ => false
+
+theorem capsEq_spec {Γ : Id → Option (Expr × LK)} : ∀ {es : List Expr} {ps : List (Id × Id)},
+    capsEq Γ es ps = true → List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) ps es
+  | [], [], _ => .nil
+  | e :: es, p :: ps, h => by
+    simp only [capsEq, Bool.and_eq_true] at h
+    refine .cons ?_ (capsEq_spec h.2)
+    have h1 := h.1
+    split at h1
+    · rename_i a hΓ; rw [exprEq_eq _ _ _ h1]; exact hΓ
+    · cases h1
+  | [], _ :: _, h | _ :: _, [], h => by simp [capsEq] at h
 
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
@@ -773,7 +790,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.ctors c with
       | some c0 => c0 == c' &&
         ((match S.kinds c with
-          | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
+          | some (s, tps0, ks) => closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
+            Sub (.data s) k &&
             lowersArgs S n Γ es es' ks &&
             ks.all LK.plain
           | none => false) ||
@@ -786,7 +804,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some I => lowersCheck S n Γ I J .prim
           | none => false) &&
         ((match S.kinds c with
-          | some (s, tps0, ks) => closedTys tps && tysEqB (erase_all tps) tps0 && Sub (.data s) k &&
+          | some (s, tps0, ks) => closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
+            Sub (.data s) k &&
             lowersArgs S n Γ es es' ks &&
             ks.all LK.plain
           | none => false) ||
@@ -976,10 +995,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
           | some (.FunctionInvocation y [] [], .bool) => y == p.2
           | _ => false) &&
-        varsEq args ((S.lamArgs c).map (·.2)) && (S.lamArgs c).all fun p =>
-          occurs_free p.1 (.Lambda ps b) && match Γ p.1 with
-          | some (.Variable y, .int) => y == p.2
-          | _ => false
+        capsEq Γ args (S.lamArgs c) && (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
       | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k ||
       fpArm S (lowersCheck S n) Γ e e' k ||
@@ -1492,7 +1508,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} {tps0 : List Ty} (hc : S.ctors c = some c')
       (hk : S.kinds c = some (s, tps0, ks))
-      (htp : closedTys tps = true ∧ erase_all tps = tps0) (ha : Lowers S Γ (.Tuple es) (.Tuple
+      (htp : closedTys (tps.map (tyAt S.tenv)) = true ∧ erase_all (tps.map (tyAt S.tenv)) = tps0)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple
           es') (.tuple ks))
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
@@ -1505,7 +1522,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .prim)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
-        closedTys tps = true ∧ erase_all tps = tps0)
+        closedTys (tps.map (tyAt S.tenv)) = true ∧ erase_all (tps.map (tyAt S.tenv)) = tps0)
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
@@ -1759,27 +1776,27 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
 Each variable of primitive values that it captures is lowered to the call of a constant, whose
-value doesn't depend on the environment, or, for the integer variables of `S.lamArgs c`, to a
-variable of the query, which the call takes as its argument. -/
+value doesn't depend on the environment, or, for the integer variables of `S.lamArgs c`, to its
+lowering in `Γ`, which the call takes as its argument: a variable of the query in the query, and
+an expression of the parameters of a function in its body. -/
   | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
       {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
       (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
         (k = .int ∨ k = .prim ∨ k = .bool))
       (hfree : ∀ p ∈ caps, occurs_free p.1 (.Lambda ps b) = true)
-      (hvar : ∀ p ∈ S.lamArgs c, Γ p.1 = some (.Variable p.2, .int))
+      {args : List Expr} (hvar : List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
-      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps ((S.lamArgs c).map fun p => .Variable p.2))
-        (.fn h n)
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps args) (.fn h n)
   /-- A lambda whose closures' codes the query names by the constant `c`: the call of `c` on the
-variables of the query of the integers that the lambda captures (`S.lamArgs c`) is the code of the
-closure, which the dispatcher `h` applies. -/
+lowerings in `Γ` of the variables of integers (and of codes, where `S.lamFn c` says so) that the
+lambda captures (`S.lamArgs c`) is the code of the closure, which the dispatcher `h` applies. -/
   | lamC {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
       (hl : S.lamsC c = some (ps, b, h))
-      (hvar : ∀ p ∈ S.lamArgs c, S.lamFn c p.1 = none ∧ Γ p.1 = some (.Variable p.2, .int) ∨
-        ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g))
+      {args : List Expr} (hvar : List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧
+        Γ p.1 = some (a, .int) ∨ ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g))
+        (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
-      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2))
-        (.code h)
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] args) (.code h)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/

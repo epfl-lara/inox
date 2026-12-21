@@ -70,7 +70,7 @@ theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
 
 /-- The universal quantifiers that an expression of the fragment that has a value assumes are
 assumptions of the query that hold. -/
-theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T : Ty},
+theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T : Ty},
     HasTy D S Γ e T → ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
       ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
   intro e
@@ -79,13 +79,13 @@ theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T
     intro T h n v he f hf
     cases h with
     | @assumeAll _ x T' _ q _ hB hq hb =>
-      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv he
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
       · exact ⟨_, _, rfl, .forall_ hB hq, hasm⟩
       · exact ih hb he f hf
     | @assumeAlls _ ps _ q _ hl hB hn hq hb =>
-      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv he
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
       · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
@@ -133,13 +133,13 @@ theorem assumedAlls_hasTy {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T
 
 /-- The universal quantifiers that an expression of the query that has a value assumes are
 assumptions of the query that hold. -/
-theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : QTy D S Γ e e') :
+theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : QTy D S Γ e e') :
     ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
       ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
   induction h with
   | leaf h =>
     intro n v he f hf
-    exact assumedAlls_hasTy h he f hf
+    exact assumedAlls_hasTy hO h he f hf
   | @assume p b b' hp _ ih =>
     intro n v he f hf
     rw [fevalA] at he
@@ -152,7 +152,7 @@ theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : 
     exact ih he f (by simpa [assumedAlls] using hf)
   | @assumeQ ps q b b' hp _ ih =>
     intro n v he f hf
-    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv he
+    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
     simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
     rcases hf with rfl | hf
     · exact ⟨ps, q, rfl, hp, hq⟩
@@ -227,7 +227,7 @@ theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : L
   simp only [allBodies, List.mem_flatMap, List.mem_filterMap] at ha
   obtain ⟨q, hq', f, hf, ha⟩ := ha
   obtain ⟨⟨q', hq''⟩, n, v, hv⟩ := hqs q hq'
-  obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hq'' hv f hf
+  obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq'' hv f hf
   cases hF with
   | leaf h => cases h
   | @forall_ x T b' hB hb =>

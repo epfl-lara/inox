@@ -2299,7 +2299,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     rw [Inox.Semantics.fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG0]
     simp only [hfun, Inox.Semantics.bind_all]
   rw [hfn G' (by simp [G', hne_gh, hGg]), Inox.MergeFn.mergeBody,
-    Inox.FMono.feval_assume_forall] at hG'
+    Inox.FMono.feval_assume_forall hO] at hG'
   cases ha : Inox.Semantics.asmC G' O P
       (.Env (Inox.Semantics.bind_types [] tps tenv)
         (.Binding p1 (.SetV A kl) :: .Binding p2 (.MapV A1 B1 xs d1) ::
@@ -2448,7 +2448,7 @@ private theorem merge_ok_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
             cases h3 : O.value_eq P (max m 2) _ _ <;> simp [h3] at hm' ⊢
             exact hm'
       rw [hfn (linkIntendedGraph O R L) hGg, Inox.MergeFn.mergeBody,
-        Inox.FMono.feval_assume_forall, hasm]
+        Inox.FMono.feval_assume_forall hO, hasm]
       rw [← hCallEq (fuel - 1) _ (by omega)
         (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var])
         (by simp [Inox.Semantics.env_vars, Inox.Semantics.lookup_var, h12.symm])
@@ -4292,8 +4292,8 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                     have hk_code : k = .code g1 := by simp [happs.2.2, hrc]
                     rw [hk_code] at hkt
                     rcases hBc with rfl | rfl <;>
-                    simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1,
-                      Inox.Lowered.tyEq] at hkt <;> cases hkt
+                    (simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1] at hkt
+                     cases Inox.Lowered.tyEq_eq _ _ _ hkt)
               rcases hBc with rfl | rfl <;> simp [happs.2.2, hresNone, resKind, wrapTy, resKindOfTy, kindOfTy]
             obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y B p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it
@@ -6049,7 +6049,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
             · simp [topEx]
             · simp only [topEx, List.mem_flatMap]
               exact ⟨_, he, by simp [topEx]⟩
-        exact Inox.Lowered.lowerC_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
+        exact Inox.Lowered.lowerC_eval hO hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
           (Inox.Lowered.callRc_sound hO hTW hIn)
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
@@ -6065,7 +6065,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
         cases Inox.Lowered.exprEq_eq _ _ _ hlowEx
         refine (fun ⟨N, hN⟩ => ⟨N, .inl (Inox.FMono.ftruth_of_bool (hN N (le_refl _)))⟩)
           (hLS q' ?_)
-        exact Inox.Lowered.lowerCEx_eval hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
+        exact Inox.Lowered.lowerCEx_eval hO hLow hCS hDS (Inox.Lowered.splitRf_sound hO hCS (fun _ => hDS) hRS hLow hTW hbl)
           (Inox.Lowered.callRc_sound hO hTW hIn)
           hbl hFS (by rw [lowerInputs_head]; exact propInHeadCheck_sound hph) hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by

@@ -1290,6 +1290,9 @@ structure InputRead where
   /-- whether the functions of the input are total (`function-types total`): the front-end has
   checked that nothing fails or diverges (`--assume-checked`) -/
   total : Bool := false
+  /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
+  of sets and maps, of sets related member by member, of the instances of datatypes -/
+  reading : Bool × Bool × Bool := (false, false, false)
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -4895,6 +4898,25 @@ def binders : Nat → Expr → List (Id × Ty)
     | .Application f es => go f ++ goL es
     | _ => []
 
+/-- The position `p` in `s`, `n` deep, where `s` is read with the calls of the uninterpreted
+functions `us` as applications (`unintApps`): an operand of such a call is one further, after the
+function value that it applies. -/
+def shiftPos (us : List String) : Nat → Sexp → List Nat → List Nat
+  | n + 1, .expr xs, i :: p =>
+    let i' := match xs with
+      | .atom f :: _ => if us.contains f && 1 ≤ i then i + 1 else i
+      | _ => i
+    i' :: shiftPos us n (xs.getD i (.atom "")) p
+  | _, _, p => p
+
+/-- The step `s` of the simplification of `original`, with its position in `original` read with
+the calls of the uninterpreted functions `us` as applications (`shiftPos`). -/
+def shiftStep (us : List String) (original : Sexp) : Sexp → Sexp
+  | .expr [rule, pos, sub] => match readPos pos with
+    | some p => .expr [rule, .expr ((shiftPos us 1000 original p).map fun i => .atom (toString i)), sub]
+    | none => .expr [rule, pos, sub]
+  | s => s
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4910,8 +4932,8 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
+      let ss := ss.map fun st => unintApps us 1000 (shiftStep us original st)
       let original := unintApps us 1000 original
-      let ss := ss.map (unintApps us 1000)
       let (k, body) := untyped 100 original
       let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
         | some e, some steps => [(e, steps)]
@@ -5088,7 +5110,8 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
 /-- The kind of a sort of a tuple of the input, where it has the kinds of its components: the
 integers, the Booleans and the reals, the sorts `isSort` holds of, named by `id`, and tuples of
 these. -/
-def tupSortKinds (isSort : String → Bool) (id : String → Id) : Nat → Sexp → Option LK
+def tupSortKinds (isSort : String → Bool) (id : String → Id) (genData : Bool := false) :
+    Nat → Sexp → Option LK
   | 0, _ => none
   | n + 1, s => match primTy s, s with
     | some .IntegerType, _ => some .int
@@ -5096,7 +5119,10 @@ def tupSortKinds (isSort : String → Bool) (id : String → Id) : Nat → Sexp 
     | some _, _ => none
     | none, .atom a => if isSort a then some (.data (id a)) else none
     | none, .expr (.atom "Tuple" :: xs@(_ :: _)) =>
-      (xs.mapM (tupSortKinds isSort id n)).map .tuple
+      (xs.mapM (tupSortKinds isSort id genData n)).map .tuple
+    -- a datatype of type arguments, as `kindOf` reads it where `genData`
+    | none, .expr (.atom a :: _ :: _) =>
+      if genData && isSort a then some (.data (id a)) else none
     | none, _ => none
 
 /-- The sort `(Bag A)` where Inox's bags are the datatype `b` of the encoder. -/
@@ -5313,7 +5339,7 @@ def readInputKinds (certificate : Sexp) :
     | none, .expr (.atom "Tuple" :: xs@(_ :: _)) =>
       -- a tuple of integers, Booleans, reals and values of datatypes has the kinds of its
       -- components, and so has a tuple of these
-      some ((tupSortKinds (fun a => t.kind a == "sort" && !B.contains a) t.id 100
+      some ((tupSortKinds (fun a => t.kind a == "sort" && !B.contains a) t.id genData 100
         (.expr (.atom "Tuple" :: xs))).getD .any)
     | none, .expr [.atom "Array", a, b] =>
       if setKinds then
@@ -5571,14 +5597,14 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   let R := if propSteps then R else { R with simps := plain }
   if setKinds || msets || genData then
     let sigs ← sigsAt setKinds msets genData
-    pure { R with sigs }
+    pure { R with sigs, reading := (setKinds, msets, genData) }
   else pure R
 
 /-- The readings of an input differ in their kinds and the steps of its simplifications only. -/
 theorem readInput_sigs {certificate : Sexp} {sk ms gd ps : Bool} {R : InputRead}
     (h : readInput certificate sk ms gd ps = .ok R) :
     ∃ R0, readInput certificate = .ok R0 ∧
-      R = { R0 with sigs := R.sigs, simps := R.simps } := by
+      R = { R0 with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
   unfold readInput at h ⊢
   cases hk : readInputKinds certificate with
   | error e => rw [hk] at h; cases h

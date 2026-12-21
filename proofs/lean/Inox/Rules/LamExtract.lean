@@ -157,7 +157,15 @@ theorem lamI_sitesOfEqs_eq (r : TermSteps) (D : List Data) (S : List Sig)
     unfold lamEqIntB lamEqIntCapB lamEqIntCapBP
     dsimp only
     simp only [hany]
-  simp [lamI, hunfold, hfails, heqExt, heqInt, hne]
+  have hasm : lamAssumesB r D S (sitesOfEqs Γ env1 Lc) t =
+      lamAssumesB r D S (sitesOfEqs Γ env2 Lc) t := by
+    unfold lamAssumesB
+    dsimp only
+    split <;> try rfl
+    congr 1
+    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg, hc, heq⟩ => by
+      simp [lamAssumesSiteB, hg, hc, heq])
+  simp [lamI, hunfold, hfails, heqExt, heqInt, hne, hasm]
 
 theorem lamI_sitesOfLams_eq (r : TermSteps) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (t : Term) :

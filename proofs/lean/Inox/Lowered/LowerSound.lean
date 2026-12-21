@@ -516,30 +516,35 @@ theorem capsOk_spec {Γ : Id → Option (Expr × LK)} {caps : List (Id × Id)} (
     cases k <;> simp_all
   · cases h1
 
-theorem argsOk_spec {Γ : Id → Option (Expr × LK)} {args : List (Id × Id)} (h : argsOk Γ args = true) :
-    ∀ p ∈ args, Γ p.1 = some (.Variable p.2, .int) := by
-  intro p hp
-  have h1 := List.all_eq_true.mp h p hp
-  split at h1
-  · rename_i y hΓ
-    simp only [beq_iff_eq] at h1
-    subst h1; exact hΓ
-  · cases h1
+theorem capArgs_spec {Γ : Id → Option (Expr × LK)} : ∀ {args : List (Id × Id)} {as : List Expr},
+    capArgs Γ args = some as → List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) args as
+  | [], as, h => by simp [capArgs] at h; subst h; exact .nil
+  | p :: args, as, h => by
+    simp only [capArgs, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨a, ha, as', has, rfl⟩ := h
+    refine .cons ?_ (capArgs_spec has)
+    split at ha
+    · rename_i a' hΓ; cases ha; exact hΓ
+    · cases ha
 
-theorem argsOkC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} {args : List (Id × Id)}
-    (h : argsOkC S c Γ args = true) :
-    ∀ p ∈ args, S.lamFn c p.1 = none ∧ Γ p.1 = some (.Variable p.2, .int) ∨
-      ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g) := by
-  intro p hp
-  have h1 := List.all_eq_true.mp h p hp
-  split at h1
-  · rename_i y hΓ hf
-    simp only [beq_iff_eq] at h1
-    subst h1; exact .inl ⟨hf, hΓ⟩
-  · rename_i y g g' hΓ hf
-    simp only [Bool.and_eq_true, beq_iff_eq] at h1
-    obtain ⟨rfl, rfl⟩ := h1; exact .inr ⟨g, hf, hΓ⟩
-  · cases h1
+theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
+    ∀ {args : List (Id × Id)} {as : List Expr}, capArgsC S c Γ args = some as →
+    List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
+      ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) args as
+  | [], as, h => by simp [capArgsC] at h; subst h; exact .nil
+  | p :: args, as, h => by
+    simp only [capArgsC, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨a, ha, as', has, rfl⟩ := h
+    refine .cons ?_ (capArgsC_spec has)
+    split at ha
+    · rename_i a' hΓ hf; cases ha; exact .inl ⟨hf, hΓ⟩
+    · rename_i a' g g' hΓ hf
+      split at ha
+      · rename_i hg; simp only [beq_iff_eq] at hg; subst hg; cases ha; exact .inr ⟨g, hf, hΓ⟩
+      · cases ha
+    · cases ha
 
 theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f f' e' : Expr} {k k' : LK}
@@ -1612,24 +1617,39 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨⟨⟨hp, hb⟩, hcap⟩, hfr⟩, hargs⟩ := hc
+            obtain ⟨⟨⟨hp, hb⟩, hcap⟩, hfr⟩ := hc
+            obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
             cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
             have hfr := List.all_eq_true.mp hfr
             exact .lam hl (capsOk_spec hcap) (fun p hp => hfr p (List.mem_append_left _ hp))
-              (argsOk_spec hargs) (fun p hp => hfr p (List.mem_append_right _ hp))
+              (capArgs_spec has) (fun p hp => hfr p (List.mem_append_right _ hp))
           · cases h
         · split at h
           · rename_i ps' b' hh hl
             split at h
             · rename_i hc
               simp only [Bool.and_eq_true] at hc
-              obtain ⟨⟨⟨hp, hb⟩, hfr⟩, hargs⟩ := hc
+              obtain ⟨⟨hp, hb⟩, hfr⟩ := hc
+              obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
               cases h
               cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-              exact .lamC hl (argsOkC_spec hargs) (List.all_eq_true.mp hfr)
+              exact .lamC hl (capArgsC_spec has) (List.all_eq_true.mp hfr)
             · cases h
           · cases h
       · cases h
+    case Forall ps b =>
+      split at h
+      · next hnr =>
+        split at h
+        · next ks hks =>
+          obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
+          cases h
+          exact .forallQ (primKs_spec hks) (List.isEmpty_iff.mp hnr)
+            (atK_lowers (fun _ _ hr => ih hr) hb')
+        · cases h
+      · cases h
+    case PropAssume =>
+      obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
 
 end Inox.Lowered
