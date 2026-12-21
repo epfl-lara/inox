@@ -187,11 +187,11 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
   arm (!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
-  arm (rulesICheck R r L)
+  arm (rulesICheck R rg L)
     "the input has no solution, where the rules hold in the intended model" <|>
-  arm (rulesITCheck R r L)
+  arm (rulesITCheck R rg L)
     "the input has no solution, where the typed rules hold in the intended model" <|>
-  arm (rulesITSetCheck R r L)
+  arm (rulesITSetCheck R rg L)
     "the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements"
 
 /-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input

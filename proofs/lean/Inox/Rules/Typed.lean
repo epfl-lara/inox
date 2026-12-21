@@ -163,10 +163,15 @@ def coveredIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (type
     (Ra : List AppRef) (t : Term) : Bool :=
   coveredITX r Rf Rr typed Ra [] t
 
+/-- `coveredITX` wrapped with nested-set refinement entailment (`Inox.SetTypings.setJustCoveredN`). -/
+def coveredITNX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
+    (Ra : List AppRef) (X : List SmtTerm) (qs : List (Id × Nat × Id × Expr)) (t : Term) : Bool :=
+  Inox.SetTypings.setJustCoveredN r (Inox.SetTypings.nestZsOf qs) (coveredITX r Rf Rr typed Ra X) t
+
 /-- `coveredIT` wrapped with nested-set refinement entailment (`Inox.SetTypings.setJustCoveredN`). -/
 def coveredITN (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
     (Ra : List AppRef) (qs : List (Id × Nat × Id × Expr)) (t : Term) : Bool :=
-  Inox.SetTypings.setJustCoveredN r (Inox.SetTypings.nestZsOf qs) (coveredIT r Rf Rr typed Ra) t
+  coveredITNX r Rf Rr typed Ra [] qs t
 
 section Sound
 set_option linter.concreteInstances false
@@ -754,8 +759,9 @@ theorem factsHold_of_setJustifiedN_intended (hty : LogosTyping) {G : Graph}
     [] r.facts (by simp) (by simpa using h)
   simpa using this
 
-/-- `no_agreeing_model_of_rulesIT_nf` with nested sets `qs` of refined integers at any depth
-(`setTyN k`) whose members satisfy their predicates (`Inox.SetTypings.SetOkN`). -/
+/-- `no_agreeing_model_of_rulesITK_nf` (`K := fun _ => True`, with extra clauses `X`) with nested
+sets `qs` of refined integers at any depth (`setTyN k`) whose members satisfy their predicates
+(`Inox.SetTypings.SetOkN`). -/
 theorem no_agreeing_model_of_rulesITN_nf (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
@@ -789,22 +795,27 @@ theorem no_agreeing_model_of_rulesITN_nf (sound : LogosSound) (hO : O.Sound) {PW
     {qs : List (Id × Nat × Id × Expr)}
     (hqsN : ∀ q k y e, (q, k, y, e) ∈ qs → Γ.lookup q = some (Inox.SetTypings.setTyN k))
     (hSetN : Inox.SetTypings.SetOkN env qs)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredITN r Rf Rr typed Ra qs)
+    {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredITNX r Rf Rr typed Ra X qs)
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := by
   have hfacts' : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ True)
-      (coveredITN r Rf Rr typed Ra qs) (extend r.base r.fresh) r.facts :=
+      (coveredITNX r Rf Rr typed Ra X qs) (extend r.base r.fresh) r.facts :=
     factsHoldExcept_mono (fun _ h => h.1) (fun _ h => h) hfacts
   have hcov : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ True)
-      (coveredIT r Rf Rr typed Ra) (extend r.base r.fresh) r.facts :=
+      (coveredITX r Rf Rr typed Ra X) (extend r.base r.fresh) r.facts :=
     factsHold_of_setJustifiedN_intended hty
       (fun _ hA _ => nHold_of_qs_env hA.2.1 hqsN hSetN) hfacts'
-  exact no_agreeing_model_of_rulesIT_nf sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa
-    (factsHoldExcept_mono (fun M hM => ⟨hM, trivial⟩) (fun _ h => h) hcov)
+  exact fun M hA => no_agreeing_model_of_rulesITK_nf sound hO hTW hty hS hP hEnv hAccept hr hcheck
+    htrust hapart hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa
+    (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial) (X := X)
+    (fun M hM _ hsat => hX M hM hsat) hcov M hA trivial
 
-/-- `no_agreeing_model_of_rulesIT` with nested sets `qs` of refined integers at any depth
-(`setTyN k`) whose members satisfy their predicates (`Inox.SetTypings.SetOkN`). -/
+/-- `no_agreeing_model_of_rulesIT` (with extra clauses `X`) with nested sets `qs` of refined
+integers at any depth (`setTyN k`) whose members satisfy their predicates
+(`Inox.SetTypings.SetOkN`). -/
 theorem no_agreeing_model_of_rulesITN (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
@@ -838,12 +849,15 @@ theorem no_agreeing_model_of_rulesITN (sound : LogosSound) (hO : O.Sound) {PW : 
     {qs : List (Id × Nat × Id × Expr)}
     (hqsN : ∀ q k y e, (q, k, y, e) ∈ qs → Γ.lookup q = some (Inox.SetTypings.setTyN k))
     (hSetN : Inox.SetTypings.SetOkN env qs)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredITN r Rf Rr typed Ra qs)
+    {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredITNX r Rf Rr typed Ra X qs)
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rulesITN_nf sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
     hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound
-    (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) hRa hqsN hSetN hfacts
+    (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) hRa hqsN hSetN hX hfacts
 
 end Sound
 
