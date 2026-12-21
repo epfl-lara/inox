@@ -214,7 +214,7 @@ private theorem intended_of_coversFresh [FunTyping] [FunCodes] {G : Graph} {O : 
     cases st' <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc'
     case enables c' _ =>
       subst hc'
-      exact hsem _ hst'
+      simpa only [Inox.Rules.SemOnly] using hsem _ hst'
   | _ =>
     simp only [coversFreshStepB, List.any_eq_true] at hc
     obtain ⟨st', hst', heq⟩ := hc
@@ -361,7 +361,7 @@ theorem no_input_solution_cycleSyntax_at {O : Oracle} (sound : LogosSound) (hO :
     (Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs))
     hAccept hr hchk htrust (keeps_of_apartStages hap) ?_
-  refine factsHold_of_remaining_all hall fun ht hsub _ M hM hsat => ?_
+  refine factsHold_of_remaining_all hall fun {_t} ht {_assums} hsub _ M hM hsat => ?_
   refine Inox.entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (kSound_stageBaseLits hty ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩) ht
   intro c hc
@@ -594,7 +594,7 @@ theorem extend_sat_stages_sem [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P
               cases st0 <;> simp only [Option.some.injEq, reduceCtorEq] at hd
               case define c0 rhs0 =>
                 subst hd
-                have h := hsat0.2 (mkEq c0 rhs0) (hdoneSub _ hst0 _ (by simp [Step.clauses]))
+                have h := hsat0.2 (Inox.Extend.mkEq c0 rhs0) (hdoneSub _ hst0 _ (by simp [Step.clauses]))
                 simpa only [eo_to_smt_mkEq] using h
             enab := fun q hq _ _ => by
               simp only [Inox.Rules.pathsSem, Inox.Rules.pathsSemP, Inox.Rules.doneEnab,
@@ -708,9 +708,9 @@ theorem extend_sat_stages_sem [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P
             case define c0 rhs0 =>
               subst hd
               rcases List.mem_append.mp hst0 with h0 | h0
-              · have h := hsat'.2 (mkEq c0 rhs0) (hdoneSub _ h0 _ (by simp [Step.clauses]))
+              · have h := hsat'.2 (Inox.Extend.mkEq c0 rhs0) (hdoneSub _ h0 _ (by simp [Step.clauses]))
                 simpa only [eo_to_smt_mkEq] using h
-              · have h := (hblkSem _ h0).1 (mkEq c0 rhs0) (by simp [Step.clauses])
+              · have h := (hblkSem _ h0).1 (Inox.Extend.mkEq c0 rhs0) (by simp [Step.clauses])
                 simpa only [eo_to_smt_mkEq] using h
           enab := fun q hq _ _ => by
             simp only [Inox.Rules.pathsSem, Inox.Rules.pathsSemP, Inox.Rules.doneEnab,
@@ -754,7 +754,9 @@ theorem extend_sat_stages_sem [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P
           exact hsem.mp hv q hq hc0.symm
       exact sem_obligation_of_enablesSemB hO hTW hty hS hP hEnv hC hJ he.2 b hb hbv
     obtain ⟨M1, hGood1, hsat1, hsemBlk, _⟩ :=
-      Inox.Rules.extend_sat_startMeansBlock hty hsf hkeepBlk hcallsBlk hbl ⟨hA, hdone⟩ hsat
+      Inox.Rules.extend_sat_semBlock hty hsf hkeepBlk
+        (fun c bs hmem => Inox.Rules.callMeans_keeps (hcallsBlk c bs hmem))
+        hbl ⟨hA, hdone⟩ hsat
     have hcov' : NamesCover (addClauseNames names (sts.flatMap Step.clauses))
         (curAssums ++ sts.flatMap Step.clauses) :=
       namesCover_append hcov (sts.flatMap Step.clauses)
@@ -796,7 +798,7 @@ theorem extend_sat_stages_sem [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P
 
 /-- Intended-model facts that hold directly once `extend r.base r.fresh ⊆ extendStages r.base stages`. -/
 def cycleSemBaseCov (R : InputRead) (r : TermSteps) (L : Link) (t : Term) : Bool :=
-  (Inox.Rules.Sources.sourceFacts r).contains t ||
+  (Inox.Sources.sourceFacts r).contains t ||
     Inox.Rules.reachedIT r (L.refinements R) (resultRefsOf R r L) (appRefsOf R r L) t ||
     Inox.Rules.enablesI r t ||
     Inox.Rules.queryIT r (L.refinements R) L.fnT.isEmpty t
@@ -814,7 +816,7 @@ def cycleSemClausesOf (R : InputRead) (r : TermSteps) (L : Link)
 def cycleSemFactCheck (R : InputRead) (r : TermSteps) (L : Link)
     (stages : List Inox.Rules.CycleStage) (t : Term) : Bool :=
   cycleSemBaseCov R r L t ||
-    Inox.Rules.Sources.axiomB r (Inox.Rules.Sources.axiomSubst r t) t ||
+    Inox.Sources.axiomB r (Inox.Sources.axiomSubst r t) t ||
     Inox.Rules.openJunctionB r t ||
     Inox.Rules.extraRulesB r t ||
     Inox.Rules.equalityI r (eqIdsOf r) t ||
@@ -836,8 +838,7 @@ def cycleSemCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem cycleSemCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     cycleSemCheck { R with interps := is } r L = cycleSemCheck R r L := by
-  simp only [cycleSemCheck, cycleSemFactCheck, cycleSemClausesOf, cycleSemBaseCov,
-    refs_interps, witFlag_interps]
+  simp only [cycleSemCheck, witFlag_interps]
   rfl
 
 private theorem cycleSemBaseCov_sound [FunTyping] [FunCodes] {G : Graph} {O : Oracle}
@@ -881,7 +882,7 @@ private theorem cycleSemBaseCov_sound [FunTyping] [FunCodes] {G : Graph} {O : Or
   intro M hI hsat
   simp only [cycleSemBaseCov, Bool.or_eq_true] at ht
   rcases ht with ((ht | ht) | ht) | ht
-  · exact Inox.Rules.Sources.holds_sourceFact hO hty hS_sig hP hE hI
+  · exact Inox.Sources.holds_sourceFact hO hty hS_sig hP hE hI
       ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩ (List.contains_iff_mem.mp ht)
   · exact Inox.Rules.holds_reachedIT hO hTW hty hS_sig hP rfl hEnv rfl rfl rfl hnd hbase hE hEB
       halls hRr hNA hRa ht hsub M hI hsat
@@ -948,14 +949,14 @@ theorem no_input_solution_cycleSem_at {O : Oracle} (sound : LogosSound) (hO : O.
     ∀ stage ∈ stages, ∀ st ∈ stage.steps,
       Inox.Rules.SemOnly (Inox.Rules.StartMeans G O (linkProgram R r L) (dataOf r) (sigsR r) r) st M
   have hfacts : FactsHold GoodAll defsList rem := by
-    refine factsHold_of_remaining_all hall fun ht hsub htw M hM hsat => ?_
+    refine factsHold_of_remaining_all hall fun {_t} ht {_assums} hsub htw M hM hsat => ?_
     have hsubF : extend r.base r.fresh ⊆ _ := fun a ha => hsub (hsubFr ha)
     have hsubD : defsList ⊆ _ := hsub
     simp only [cycleSemFactCheck, Bool.or_eq_true] at ht
     rcases ht with ((((ht | ht) | ht) | ht) | ht) | ht
     · exact cycleSemBaseCov_sound hO hTW hty hS_sig hP hEnv hnd hbase hE hEB halls hqs
         hRr hNA htot hAdt hRa ht hsubF M hM.1 hsat
-    · refine Inox.Rules.Sources.holds_axiom hty (fun M' hM' hwf hb => hcx M' hM'.1 hwf hb) ht ?_
+    · refine Inox.Sources.holds_axiom hty (fun M' hM' hwf hb => hcx M' hM'.1 hwf hb) ht ?_
         M hM hsat
       intro a ha
       rcases List.mem_append.mp ha with ha | ha
@@ -993,7 +994,7 @@ theorem no_input_solution_cycleSem_at {O : Oracle} (sound : LogosSound) (hO : O.
         ⟨(hderived d hd).1.1, (hderived d hd).1.2, (hderived d hd).2⟩)
   obtain ⟨M2, _, hsat2⟩ := extend_sat_good hty _ _ _ hrest M1
     ⟨hI1, fun stage hs st hst => hsem1 st (by
-      simpa using List.mem_flatMap.mpr ⟨stage, hs, hst⟩)⟩ hsat1
+      simpa [stageSteps] using List.mem_flatMap.mpr ⟨stage, hs, hst⟩)⟩ hsat1
   exact hno M2 hsat2
 
 /-- Soundness of `cycleSemCheck` across all well-typed interpretations of `R`. -/
