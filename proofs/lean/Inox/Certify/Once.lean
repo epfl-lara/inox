@@ -114,6 +114,19 @@ def lamNeWhyS (certificate : Logos.Sexp) (b : Reading) : Option String :=
       "the input has no solution: its two lambdas don't differ"
   | _, _ => none
 
+/-- `cycleWhy` of the reading `b` of the script. -/
+def cycleWhyS (certificate : Logos.Sexp) (checked : Checked) (b : Reading) : Option String :=
+  match b.steps.get with
+  | .ok r => cycleTermsWhy certificate checked r
+  | .error _ => none
+
+theorem cycleWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
+    (tups : List SmtEval.native_String) (h : FnHints) :
+    cycleWhyS certificate checked (stepsOf (parsed checked) tups h).base =
+      cycleWhy certificate checked tups h := by
+  simp only [cycleWhyS, stepsOf, readingOf, Thunk.get, termSteps_eq_P, cycleWhy]
+  rfl
+
 /-- `inputSolutionWhy`, with what Logos accepts of the certificate and the readings of its
 script with each of its hints (`tableOf`). -/
 def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
@@ -123,7 +136,9 @@ def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked �
     ss.findSome? (hintedWhyS certificate checked) <|>
       (match ss with
        | s :: _ => lamNeWhyS certificate s.base
-       | [] => none) <|> inputWhy certificate
+       | [] => none) <|>
+      ss.findSome? (fun s => cycleWhyS certificate checked s.base) <|>
+      inputWhy certificate
   | .error _ => inputWhy certificate
 
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
@@ -155,10 +170,19 @@ theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
     rw [show (match tableOf certificate checked (parsed checked) with
         | s :: _ => lamNeWhyS certificate s.base
         | [] => none) = lamNeWhy certificate checked from rfl,
-      tableOf_eq, List.findSome?_map]
-    congr 2
-    funext x
-    exact hintedWhyS_eq certificate checked x.1 x.2
+      tableOf_eq, List.findSome?_map, List.findSome?_map]
+    have h1 : (hintsOf certificate checked).findSome?
+        ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
+        (hintsOf certificate checked).findSome?
+          (fun (tups, h) => hintedWhy certificate checked tups h) := by
+      congr 1; funext x; exact hintedWhyS_eq certificate checked x.1 x.2
+    have h2 : (hintsOf certificate checked).findSome?
+        ((fun s => cycleWhyS certificate checked s.base) ∘
+          fun x => stepsOf (parsed checked) x.1 x.2) =
+        (hintsOf certificate checked).findSome?
+          (fun (tups, h) => cycleWhy certificate checked tups h) := by
+      congr 1
+    rw [h1, h2]
 
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate
