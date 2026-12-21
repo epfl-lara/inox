@@ -237,11 +237,10 @@ theorem un_done {ra : Result Value} {k1 k : SK} (h1 : k1.Done ra)
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : GFK}
-  (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true)
 
-include hO hG hP in
 mutual
-theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ : List (Id × SK))
+theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true)
+    (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ : List (Id × SK))
     (k : SK) (n : Nat) (h : tk fk Γ e = some (k, n)) (hN : n ≤ N) (env : Env) (hE : EnvK Γ env)
     (fuel : Int) (hf : (n : Int) ≤ fuel) : k.Done (fevalA A G O P fuel env e) := by
   cases e
@@ -264,9 +263,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     dsimp only; simp only [arith_plus]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -276,9 +275,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     dsimp only; simp only [arith_minus]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -288,9 +287,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     dsimp only; simp only [arith_times]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -300,9 +299,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     simp only [arith_lt]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -312,9 +311,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     simp only [arith_lt]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -324,9 +323,9 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     simp only [arith_le]; exact .inr ⟨_, rfl, _, rfl⟩
@@ -336,24 +335,24 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
     simp only [arith_le]; exact .inr ⟨_, rfl, _, rfl⟩
   case Equals a b =>
     rcases hx : tk fk Γ a with _ | ⟨ka, na⟩ <;> rcases hy : tk fk Γ b with _ | ⟨kb, nb⟩ <;>
       simp only [tk, hx, hy] at h <;> try contradiction
-    have hk : ka = kb := Classical.byContradiction fun hk => by rw [if_neg hk] at h; cases h
-    rw [if_pos hk] at h
+    have hk : ka = kb := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    rw [ite_eq_left hk] at h
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨va, h1, ha⟩ <;> rw [h1]
     · exact .inl rfl
-    rcases tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
+    rcases tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vb, h2, hb⟩ <;> rw [h2]
     · exact .inl rfl
     cases ka
     · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
@@ -369,7 +368,7 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases done_bool (tk_go N ih a Γ _ _ hx hN env hE fuel hf) with h1 | ⟨b, h1⟩ <;> rw [h1]
+    rcases done_bool (tk_go hO hG hP N ih a Γ _ _ hx hN env hE fuel hf) with h1 | ⟨b, h1⟩ <;> rw [h1]
     · exact .inl rfl
     · exact .inr ⟨_, rfl, _, rfl⟩
   case Implies a b =>
@@ -378,12 +377,12 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
     cases ka <;> cases kb <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases done_bool (tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨c, h1⟩ <;>
+    rcases done_bool (tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨c, h1⟩ <;>
       rw [h1]
     · exact .inl rfl
     · cases c
       · exact .inr ⟨_, rfl, _, rfl⟩
-      · rcases done_bool (tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega)) with h2 | ⟨d, h2⟩
+      · rcases done_bool (tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega)) with h2 | ⟨d, h2⟩
         · exact .inl (by simp only [h2]; rfl)
         · exact .inr ⟨_, by simp only [h2]; rfl, _, rfl⟩
   case IfExpr c a b =>
@@ -391,62 +390,62 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
       rcases hy : tk fk Γ b with _ | ⟨kb, nb⟩ <;>
       simp only [tk, hx, hy, hz] at h <;> try contradiction
     cases kc <;> simp only [reduceCtorEq] at h
-    have hk : ka = kb := Classical.byContradiction fun hk => by rw [if_neg hk] at h; cases h
-    rw [if_pos hk] at h
+    have hk : ka = kb := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    rw [ite_eq_left hk] at h
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases done_bool (tk_go N ih c Γ _ _ hz (by omega) env hE fuel (by omega)) with h1 | ⟨d, h1⟩ <;>
+    rcases done_bool (tk_go hO hG hP N ih c Γ _ _ hz (by omega) env hE fuel (by omega)) with h1 | ⟨d, h1⟩ <;>
       rw [h1]
     · exact .inl rfl
     · cases d
-      · exact tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega)
-      · exact tk_go N ih a Γ _ _ hx (by omega) env hE fuel (by omega)
+      · exact tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega)
+      · exact tk_go hO hG hP N ih a Γ _ _ hx (by omega) env hE fuel (by omega)
   case Assume p b =>
     rcases hx : tk fk Γ p with _ | ⟨ka, na⟩ <;> rcases hy : tk fk Γ b with _ | ⟨kb, nb⟩ <;>
       simp only [tk, hx, hy] at h <;> try contradiction
     cases ka <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases done_bool (tk_go N ih p Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨d, h1⟩ <;>
+    rcases done_bool (tk_go hO hG hP N ih p Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨d, h1⟩ <;>
       rw [h1]
     · exact .inl rfl
     · cases d
       · exact .inl rfl
-      · exact tk_go N ih b Γ _ _ hy (by omega) env hE fuel (by omega)
+      · exact tk_go hO hG hP N ih b Γ _ _ hy (by omega) env hE fuel (by omega)
   case Let x v b =>
     rcases hx : tk fk Γ v with _ | ⟨kv, nv⟩ <;> simp only [tk, hx] at h <;> try contradiction
     rcases hy : tk fk ((x, kv) :: Γ) b with _ | ⟨kb, nb⟩ <;> simp only [hy] at h <;> try contradiction
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    rcases tk_go N ih v Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨w, h1, hw⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih v Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨w, h1, hw⟩ <;> rw [h1]
     · exact .inl rfl
-    · exact tk_go N ih b _ _ _ hy (by omega) _ (envK_bind hE hw) fuel (by omega)
+    · exact tk_go hO hG hP N ih b _ _ _ hy (by omega) _ (envK_bind hE hw) fuel (by omega)
   case And es =>
     rcases hx : tkB fk Γ es with _ | m <;> simp only [tk, hx, Option.map] at h <;> try contradiction
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    exact (tk_goB N ih es Γ _ hx hN env hE fuel hf).1
+    exact (tk_goB hO hG hP N ih es Γ _ hx hN env hE fuel hf).1
   case Or es =>
     rcases hx : tkB fk Γ es with _ | m <;> simp only [tk, hx, Option.map] at h <;> try contradiction
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [fevalA]
-    exact (tk_goB N ih es Γ _ hx hN env hE fuel hf).2
+    exact (tk_goB hO hG hP N ih es Γ _ hx hN env hE fuel hf).2
   case FunctionInvocation f tps args =>
     rcases hl : fk.lookup f with _ | ⟨ks, k0, d⟩ <;> rcases hx : tkL fk Γ args with _ | ⟨ks', na⟩ <;>
       simp only [tk, hl, hx] at h <;> try contradiction
-    have hk : ks = ks' := Classical.byContradiction fun hk => by rw [if_neg hk] at h; cases h
-    rw [if_pos hk] at h
+    have hk : ks = ks' := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    rw [ite_eq_left hk] at h
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     have hent := List.all_eq_true.mp hP _ (lookup_mem hl)
     rw [fevalA]
-    rcases tk_goL N ih args Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨vs, h1, hvs⟩ <;>
+    rcases tk_goL hO hG hP N ih args Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨vs, h1, hvs⟩ <;>
       rw [h1]
     · exact .inl rfl
     · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
@@ -463,14 +462,15 @@ theorem tk_go (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') (e : Expr) (Γ :
           have hd : (1 : Int) ≤ fuel := by omega
           unfold fcallA
           dsimp only
-          rw [dif_neg (show ¬ fuel ≤ 0 by omega), hG f _ hl]
+          rw [dite_eq_right (show ¬ fuel ≤ 0 by omega), hG f _ hl]
           simp only [hlf, hbs]
           exact ih nb (by omega) body _ _ _ hbody (Nat.le_refl _) _ (hE' _) (fuel - 1) (by omega)
         · cases hb
       · cases hent
   all_goals (simp only [tk, reduceCtorEq] at h)
 
-theorem tk_goB (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
+theorem tk_goB (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true)
+    (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
     ∀ (es : List Expr) Γ n, tkB fk Γ es = some n → n ≤ N → ∀ env, EnvK Γ env → ∀ fuel : Int,
       (n : Int) ≤ fuel → SK.bool.Done (feval_andA A G O P fuel env es) ∧
         SK.bool.Done (feval_orA A G O P fuel env es)
@@ -482,16 +482,17 @@ theorem tk_goB (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
       simp only [tkB, hx, hy] at h <;> try contradiction
     cases ke <;> simp only [Option.some.injEq, reduceCtorEq] at h
     subst h
-    have ihr := tk_goB N ih es Γ m hy (by omega) env hE fuel (by omega)
+    have ihr := tk_goB hO hG hP N ih es Γ m hy (by omega) env hE fuel (by omega)
     rw [feval_andA, feval_orA]
-    rcases done_bool (tk_go N ih e Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨b, h1⟩ <;>
+    rcases done_bool (tk_go hO hG hP N ih e Γ _ _ hx (by omega) env hE fuel (by omega)) with h1 | ⟨b, h1⟩ <;>
       rw [h1]
     · exact ⟨.inl rfl, .inl rfl⟩
     · cases b
       · exact ⟨.inr ⟨_, rfl, _, rfl⟩, ihr.2⟩
       · exact ⟨ihr.1, .inr ⟨_, rfl, _, rfl⟩⟩
 
-theorem tk_goL (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
+theorem tk_goL (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none) (hP : fkOk P fk = true)
+    (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
     ∀ (es : List Expr) Γ ks n, tkL fk Γ es = some (ks, n) → n ≤ N → ∀ env, EnvK Γ env →
       ∀ fuel : Int, (n : Int) ≤ fuel → doneL ks (feval_listA A G O P fuel env es)
   | [], Γ, ks, n, h, _, env, _, fuel, _ => by
@@ -505,9 +506,9 @@ theorem tk_goL (N : Nat) (ih : ∀ N' < N, TkDone A G O P fk N') :
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [feval_listA]
-    rcases tk_go N ih e Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨v, h1, hv⟩ <;> rw [h1]
+    rcases tk_go hO hG hP N ih e Γ _ _ hx (by omega) env hE fuel (by omega) with h1 | ⟨v, h1, hv⟩ <;> rw [h1]
     · exact .inl rfl
-    · rcases tk_goL N ih es Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vs, h2, hvs⟩ <;>
+    · rcases tk_goL hO hG hP N ih es Γ _ _ hy (by omega) env hE fuel (by omega) with h2 | ⟨vs, h2, hvs⟩ <;>
         rw [h2]
       · exact .inl rfl
       · exact .inr ⟨_, rfl, hv, hvs⟩
@@ -545,7 +546,6 @@ theorem lowered_agree {G : Graph} {O : Oracle} {P Ps : Program} {fk : GFK} (hO :
   · obtain ⟨B, hB⟩ := hEv _ _ h
     have h1 := Inox.Bridge.Le.ok (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO (Int.le_max_left m B) e' env') hm
     have h2 := hB _ (Int.le_max_right m B)
-    have : feval G O P (max m B) env' e' = feval G O P (max m B) env' e' := rfl
     rw [show feval G O P (max m B) env' e' = fevalA (asmC G O P) G O P (max m B) env' e' from rfl] at h2
     rw [h1] at h2
     cases h2

@@ -241,7 +241,7 @@ theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x :
     (env' := .Env tys (.Binding x (.IntV n) :: vars)) (by simp [env_vars, lookup_var]) _ _ hg hm
   refine ⟨1, ?_⟩
   unfold fcallA
-  rw [dif_neg (by omega), hG]
+  rw [dite_eq_right (by omega), hG]
   simp only
   rw [typingGS_intRef hO hTW hT n]
   congr 2
@@ -268,7 +268,7 @@ theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : Li
     ∃ b : Bool, ∀ k : Int, 0 < k → fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
   refine ⟨O.has_type Ps (.Env [] []) (.IntV n) T, fun k hk => ?_⟩
   unfold fcallA
-  rw [dif_neg (by omega), hG]
+  rw [dite_eq_right (by omega), hG]
   simp only
   exact typingGS_intRef hO hTW hT n
 
