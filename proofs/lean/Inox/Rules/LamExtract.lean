@@ -1829,7 +1829,7 @@ set_option linter.style.haveILetI false
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-private theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
+theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)

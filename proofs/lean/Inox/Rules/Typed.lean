@@ -134,7 +134,7 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (ty
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  (extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++ guardedTrueD r ++
+  (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ guardedTrueD r ++
     exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r cov ++ witClausesV r D S Γ true ++
     fieldClauses r Rf typed ++ refClausesI r Ra ++
