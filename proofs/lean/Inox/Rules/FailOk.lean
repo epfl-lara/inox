@@ -511,6 +511,34 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     intro env M hE hV hwf hC hVars hval
     rw [failO]
     exact failOrO_ok hO hty hS hP _ (fun e he => ⟨e, .leaf (hes e he)⟩) ih hE hV hwf hC hVars hval
+  | @letIn Γ x a b T U hx hu ha hb iha ihb =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i w hw
+    have hfa := iha hE hV hwf hC hVars ⟨n, w, hw⟩
+    obtain ⟨hwT, hwM⟩ := val_ty hO hty hS hP hE hwf hC hVars ha hw
+    simp only [failO, tyE_eq ha]
+    split
+    · rename_i hnb
+      refine eval_or_ff hfa ?_
+      rw [eval_subst (fun e he => by
+        simp only [List.mem_singleton] at he; subst he; exact ⟨hu, plainHead_tr ha⟩) M _ hnb]
+      have hM' := fun m => letIn_model (G := G) (O := O) (P := P) (n := m) hS hx hwT hwf (hC m)
+        hVars hwM
+      refine ihb (envTy_bind hE hwT) ?_ (hM' 0).1 (fun m => (hM' m).2.1) (hM' 0).2.2 ⟨n, v, hv⟩
+      intro y Y hy
+      rw [lookup_env_bind]
+      split
+      · exact ⟨w, rfl⟩
+      · rename_i hyx
+        simp only [List.lookup_cons] at hy
+        split at hy
+        · rename_i h
+          exact absurd (by simpa using h) hyx
+        · exact hV y Y hy
+    · exact hfa
   | @adt Γ c d i fs args hc hl _ ih =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
