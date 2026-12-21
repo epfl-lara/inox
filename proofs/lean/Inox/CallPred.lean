@@ -403,7 +403,7 @@ theorem eval_call_good {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines
       simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
-      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
+      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> cases hw)
       all_goals exact .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
   | succ n ihn =>
     intro fuel hfuel X e he
@@ -479,7 +479,7 @@ theorem eval_call_good {A : Id → Prop} {F : Calls} {Q : Program} (hQ : Defines
       simp only [eval, eval_bool, arith_plus, arith_minus, arith_times, arith_neg] at hw
       repeat' split at hw
       all_goals (try cases hw)
-      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
+      all_goals (try (simp only [real] at hw; repeat' split at hw) <;> cases hw)
       all_goals exact .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
 
 set_option maxHeartbeats 4000000 in

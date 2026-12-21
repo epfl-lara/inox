@@ -1027,7 +1027,14 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       cases p
       · simp [hO.resolve_all]
       · exact h
-    obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP (hr _ hT.2.1) hv'
+    have hr' : ∀ tys, O.resolve_all tys [Te] = [T0] →
+        erase_all (O.resolve_all tys (if p then [Te] else [])) = if p then [T0] else [] := by
+      intro tys h
+      rw [hr tys h]
+      cases p
+      · simp
+      · exact SimpleTy.erase_all hB.simple
+    obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP (hr' _ hT.2.1) hv'
     obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
     obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
@@ -1040,7 +1047,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       (Env.Env [] bs) (Env.Env [] bs') ⟨hTu, hTu, TysRel.nil N⟩
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
     refine ⟨v, ?_⟩
-    rw [uninterp_fun hIS (hr _ hT.1) (eval_tuple_inv et) hpos hbs]
+    rw [uninterp_fun hIS (hr' _ hT.1) (eval_tuple_inv et) hpos hbs]
     exact ev
   | error k =>
     intro _

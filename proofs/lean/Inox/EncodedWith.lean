@@ -234,7 +234,7 @@ theorem call_funW {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
 
 theorem uninterp_invW {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
-    (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {v : Value}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr} {v : Value}
     (hc : eval_with O qa Q true fuel env (.UninterpretedCall f tps es) = .Ok v) :
     ∃ vs, eval_list_with O qa Q true fuel env es = .Ok vs ∧ 0 < fuel ∧
       ∃ bs, bind_all params vs = .Ok bs ∧
@@ -259,7 +259,7 @@ theorem uninterp_invW {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List
 
 theorem uninterp_funW {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
-    (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {vs : List Value}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr} {vs : List Value}
     (hvs : eval_list_with O qa Q true fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
     eval_with O qa Q true fuel env (.UninterpretedCall f tps es) =
@@ -1132,7 +1132,14 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       cases p
       · simp [hO.resolve_all]
       · exact h
-    obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS (hr _ hT.1) hv
+    have hr' : ∀ tys, O.resolve_all tys [Te] = [T0] →
+        erase_all (O.resolve_all tys (if p then [Te] else [])) = if p then [T0] else [] := by
+      intro tys h
+      rw [hr tys h]
+      cases p
+      · simp
+      · exact SimpleTy.erase_all hB.simple
+    obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
     obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
@@ -1146,7 +1153,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
     refine ⟨v', max (max n1 (m2 + 1)) 1,
       fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-    rw [uninterp_funW hIP (hr _ hT.2.1) (eval_tuple_invW (e1 f' (by omega))) (by omega) hbs']
+    rw [uninterp_funW hIP (hr' _ hT.2.1) (eval_tuple_invW (e1 f' (by omega))) (by omega) hbs']
     exact e2 (f' - 1) (by omega)
   | error k =>
     intro hu env env' hT hΓ fuel hfn v hv
@@ -1505,7 +1512,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
             refine ⟨_, max (max (max n1 n2) n3) fuel, fun hu => by bnd hu,
               .map kt vt ys d hkk hkv (fun k w hm => ?_) (fun k w hm => ?_) hd,
               fun f hf => by
-                have hput := (Inox.Bridge.le_map_put hO (ve_up hO (by omega : fuel ≤ f))).ok hput
+                have hput := (Inox.Bridge.le_map_put (ve_up hO (by omega : fuel ≤ f))).ok hput
                 simp only [eval_with, e1 f (by omega), e2 f (by omega), e3 f (by omega), hput]⟩
             · rcases hsub _ hm with e | e
               · cases e; exact hR2
@@ -2264,7 +2271,14 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       cases p
       · simp [hO.resolve_all]
       · exact h
-    obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP (hr _ hT.2.1) hv'
+    have hr' : ∀ tys, O.resolve_all tys [Te] = [T0] →
+        erase_all (O.resolve_all tys (if p then [Te] else [])) = if p then [T0] else [] := by
+      intro tys h
+      rw [hr tys h]
+      cases p
+      · simp
+      · exact SimpleTy.erase_all hB.simple
+    obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP (hr' _ hT.2.1) hv'
     obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')
     obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
@@ -2277,7 +2291,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       (Env.Env [] bs) (Env.Env [] bs') ⟨hTu, hTu, TysRel.nil N⟩
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
     refine ⟨v, ?_⟩
-    rw [uninterp_funW hIS (hr _ hT.1) (eval_tuple_invW et) hpos hbs]
+    rw [uninterp_funW hIS (hr' _ hT.1) (eval_tuple_invW et) hpos hbs]
     exact ev
   | error k =>
     intro _ env env' hT hΓ fuel hfn v' hv'

@@ -1572,7 +1572,7 @@ theorem teOk_of_simple (hO : O.Sound) {N : Names} {Te T0 : Ty} {tenv : List Type
   rw [hO.resolve_all] at h
   simp only [List.cons.injEq] at h
   replace h := h.1
-  cases Te <;> rw [hO.resolve] at h <;> simp only [encTy, noBag] <;> (try simp) <;>
+  cases Te <;> rw [hO.resolve] at h <;> simp only [encTy, noBag] <;> simp <;>
     (subst h; simp [SimpleTy] at hs)
 
 /-- Types that are all the type of the elements resolve alike where it does. -/
@@ -1935,7 +1935,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     exact .bool _
   | prim hp =>
     intro _ h
-    cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf | pwf)) <;>
+    cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
       (cases v <;> simp at h) <;> exact .prim _ rfl
   | @tparam a h =>
     intro hC hty
@@ -2093,15 +2093,15 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
             have h2 := ih ws (.Binding x w :: pre) (fun p hp => hq p (by simp [hp]))
               (fun w h => hw w (by simp [h])) hsg.2 hN' (by simpa using h.2)
             simpa [pureKindsP] using Rel.tupleCons h1 h2
-      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [pureKind]
       exact sig ps vs [] hps hsz hs (fun _ _ h => by cases h) (by simpa using hty)
-    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | @set t ht hf ih =>
     intro hC hty
     cases v
     case SetV base xs =>
-      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [Bool.and_eq_true] at hty
       obtain ⟨_h1, hall, _h3⟩ := hty
       have hsz : ∀ w ∈ xs, sizeOf w < sz := by
@@ -2122,12 +2122,12 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
           · exact hall.1
           · exact ihy hall.2 (fun w hw => hsz w (by simp [hw])) hx
       exact ihs (sizeOf x) (hsz x hx) x (Nat.le_refl _) n vars ht hC hx'
-    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | @tuple ts ht iht =>
     intro hC hty
     cases v
     case TupleV vs =>
-      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
+      (rw [hO.has_type] at hty <;> try (first | pwf))
       simp only [] at hty
       have hsz : ∀ w ∈ vs, sizeOf w < sz := by
         intro w hw
@@ -2145,11 +2145,11 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         cases ts with
         | nil => exact .tupleNil
         | cons _ _ =>
-          (rw [hO.have_types] at hty <;> try (first | ewf | pwf)); simp at hty
+          (rw [hO.have_types] at hty <;> try (first | ewf)); simp at hty
       | cons w ws ih =>
         intro hty hsz hp
         cases ts with
-        | nil => (rw [hO.have_types] at hty <;> try (first | ewf | pwf)); simp at hty
+        | nil => (rw [hO.have_types] at hty <;> try (first | ewf)); simp at hty
         | cons u us =>
           rw [hO.have_types _ _ _ _ (have_types_pure_wf hO hQ hW hR vars hC _ _ hp)] at hty
           simp only [Bool.and_eq_true] at hty
@@ -2157,7 +2157,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
           exact .tupleCons
             (ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) n vars (hp u (by simp)) hC hty.1)
             (ih hty.2 (fun w h => hsz w (by simp [h])) (fun t h => hp t (by simp [h])))
-    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
 
 /-- The typing of the parameters of a quantifier is well-founded. -/
 theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
@@ -2477,7 +2477,7 @@ the expression, and with no more fuel than it does when it has no operations of 
 proposition holds when the proposition does, and fails when it does. The quantifiers of the
 input are read with any assignment `A` that says no more of them than the truth of quantifiers
 says of the encoded ones (`hA`). -/
-theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.Ok)
+theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S)
     (hA : ∀ {Te : Ty} {Γ : Id → Option Kind} {ps : List Param} {body body' : Expr} {u : Bool},
       Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u →
@@ -2689,9 +2689,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         cases hR2
         obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
           simp only [arith_times] at hv
-          first
-            | (cases hv; exact ⟨_, rfl⟩)
-            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+          cases hv; exact ⟨_, rfl⟩
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
@@ -2714,9 +2712,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         cases hR2
         obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
           simp only [arith_div] at hv
-          first
-            | (cases hv; exact ⟨_, rfl⟩)
-            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+          split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩)
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
@@ -2739,9 +2735,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         cases hR2
         obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
           simp only [arith_rem] at hv
-          first
-            | (cases hv; exact ⟨_, rfl⟩)
-            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+          split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩)
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
@@ -2764,9 +2758,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         cases hR2
         obtain ⟨r, rfl⟩ : ∃ r, v = .IntV r := by
           simp only [arith_mod] at hv
-          first
-            | (cases hv; exact ⟨_, rfl⟩)
-            | (split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩))
+          split at hv <;> first | (cases hv; done) | (cases hv; exact ⟨_, rfl⟩)
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
@@ -3053,7 +3045,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       simp only [feval_bag_entriesA] at hxs
       split at hxs
       · next ve he =>
-        simp only [feval_intA, fevalA, bag_set, bag_remove, dif_neg (show ¬ 0 < n by omega)] at hxs
+        simp only [feval_intA, fevalA, bag_set, bag_remove, dite_eq_right (show ¬ 0 < n by omega)] at hxs
         cases hxs
         refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.leaf [T0] []],
           1, fun hu => by bnd hu,
@@ -3094,7 +3086,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
             Result.Ok.injEq] at hxs
           subst hxs
           by_cases hpos : 0 < n
-          · rw [if_pos hpos]
+          · rw [ite_eq_left hpos]
             refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]],
               max (max (max n2 n3) n4) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ ⟨hk, hpos, rfl, trivial⟩ (enc_single hB.key hk n _ _ _) (Or.inl rfl),
@@ -3106,7 +3098,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (_hSo : S.
                 (show (0 : Int) ≤ n by omega),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
             rfl
-          · rw [if_neg hpos]
+          · rw [ite_eq_right hpos]
             refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.leaf [T0] []],
               max n3 1, fun hu => by bnd hu,
               .bag _ _ N.node _ trivial (enc_union hB.key (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)

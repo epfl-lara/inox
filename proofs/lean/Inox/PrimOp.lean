@@ -192,7 +192,7 @@ theorem primOp_cong {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pr
     simp only [listA_cons, listA_nil] at h1 h2
     (try casesm* ∃ _, _, _ ∧ _)
     subst_vars
-    (try simp only [List.cons.injEq, and_true] at *)
+    simp only [List.cons.injEq, and_true] at *
     (try casesm* _ ∧ _)
     subst_vars
     simp_all [fevalA, feval_rmA, feval_intA]
@@ -203,7 +203,7 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
   cases hp <;> simp only [fevalA, arith_plus, arith_minus, arith_times, arith_rem, arith_mod,
       arith_neg, arith_lt, arith_le, bv_binary, bv_cast, fp_binary, fp_rel, fp_class, fp_fma,
       fp_neg, fp_abs, fp_cast, fp_sqrt, fp_round_integral, real] at he <;>
-    (repeat' split at he) <;> (try (cases he; done)) <;> (try (cases he)) <;>
+    (repeat' split at he) <;> (try (cases he; done)) <;> cases he <;>
     simp [PrimK.Has, bv, bit_op]
 
 end

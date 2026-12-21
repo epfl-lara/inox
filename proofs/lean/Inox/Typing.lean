@@ -645,7 +645,8 @@ theorem distinct_scalars (hO : O.Sound) {Q Q' : Program} {f : Int} :
         rw [hO.set_contains, hO.set_contains (P := Q')]
         simp only [value_eq_scalar hO (P := Q) (P' := Q') (Or.inr hk), ih]
     have hks : ∀ k ∈ ks, ScalarV k := fun k hk => h k (List.mem_cons_of_mem _ hk)
-    simp only [distinct_values]
+    have hnc : has_closure k = false := by cases k <;> simp_all [ScalarV, has_closure]
+    simp only [distinct_values, hnc, Bool.false_eq_true, dite_false]
     rw [hc ks, distinct_scalars hO hks]
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
@@ -772,10 +773,7 @@ theorem has_type_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pro
       | zero => simp only [Cond] at hC; subst hC; simp at h
       | succ m =>
         obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, _, hC'⟩ := hC a h
-        apply Oracle.Det.step; intro qa hqa
-        simp only [Oracle.rhsWith, env_types]
-        rw [h1]
-        exact hqa _ _ (ihn m (Nat.lt_succ_self m) [] hu hC')
+        exact Oracle.Det.tparam (env := .Env tenv vars) h1 (ihn m (Nat.lt_succ_self m) [] hu hC')
     | refine ht hp _ ih =>
       intro hC
       apply Oracle.Det.step; intro qa hqa
@@ -808,9 +806,9 @@ theorem has_type_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pro
             obtain ⟨w, hw⟩ := lookup_of_mem' (hcompl c c1 fs hlc)
             rw [hw] at hlk
             cases hlk
-          · simp [hlc, hsort, hss]
-        | Stuck => simp [hlc]
-        | OutOfFuel => simp [hlc]
+          · simp [hsort, hss]
+        | Stuck => simp
+        | OutOfFuel => simp
     | prim h => intro _; cases h <;> exact Oracle.Det.step fun qa _ => rfl
     | _ => intro _; exact Oracle.Det.step fun qa _ => rfl
   | _ => exact absurd (.other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)) hg
@@ -1011,11 +1009,11 @@ theorem sigma_wf_of {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q
         · exact hN y v hm
       have w2 := sigma_wf_of hQ hW hR n hC good hw vars u hu qs ws (.Binding x w :: pre)
         (fun p hp => hq p (by simp [hp])) (fun w h => hg w (by simp [h])) hs.2 hN'
-      simp only [env_bind, env_types, env_vars]
+      simp only [env_bind]
       exact w2.agree hqa Oracle.consistent_detAnswer
 
 /-- The typing of the values of a type of `PureTy` is well-founded. -/
-theorem pure_wf_k (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
+theorem pure_wf_k (_hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
     (hQ : SortsIn D I Q) (hW : SortsWF D ok R) (hR : PredWF O D R Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv tenv' : List TypeBinding} (vars : List Binding), PureTy D ok R B T →
@@ -1486,7 +1484,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
             simp only []
             rw [ihs (sizeOf w) (hws w (by simp)) w (Nat.le_refl _) n vars vars' hu hC,
               ih us (fun t h => hus t (by simp [h])) (fun w h => hws w (by simp [h]))]
-      (rw [hO.has_type, hO.has_type] <;> pwf)
+      rw [hO.has_type _ _ _ _ (by pwf), hO.has_type _ _ _ _ (by pwf)]
       simp only []
       exact hall ts vs (fun _ h => h) hsz
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
@@ -1505,10 +1503,10 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
         induction ys with
         | nil => (rw [hO.all_have_type, hO.all_have_type] <;> pwf)
         | cons w ys ihy =>
-          (rw [hO.all_have_type, hO.all_have_type (P := P)] <;> pwf)
+          rw [hO.all_have_type _ _ _ _ (by pwf), hO.all_have_type (P := P) _ _ _ (by pwf)]
           simp only [ihs (sizeOf w) (hys w (by simp)) w (Nat.le_refl _) n vars vars' ht hC,
             ihy (fun w hw => hys w (by simp [hw]))]
-      (rw [hO.has_type, hO.has_type (P := P)] <;> pwf)
+      rw [hO.has_type _ _ _ _ (by pwf), hO.has_type (P := P) _ _ _ (by pwf)]
       have e2 : O.resolve (env_types (.Env tenv vars)) t =
           O.resolve (env_types (.Env tenv' vars')) t := resolve_same hO n ht hC
       simp only [hm xs hsz]
@@ -1612,7 +1610,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
                 (fun w h => hw w (by simp [h])) hsg.2 hN'
               simp only [List.cons_append] at e2
               simp only [env_bind, e2]
-      (rw [hO.has_type, hO.has_type] <;> pwf)
+      rw [hO.has_type _ _ _ _ (by pwf), hO.has_type _ _ _ _ (by pwf)]
       simp only []
       have := sig ps vs [] hps hsz hs (fun _ _ h => by cases h)
       simpa using this

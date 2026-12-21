@@ -346,7 +346,7 @@ theorem sigCheck_sound {S : CSig} {u : Ty} :
     exact ⟨sigPredCheck_sound h.1, sigCheck_sound h.2⟩
 
 theorem sizeOf_baseTy_le (t : Ty) : sizeOf (baseTy t) ≤ sizeOf t := by
-  cases t <;> simp [baseTy] <;> omega
+  cases t <;> simp [baseTy]; omega
 
 mutual
 /-- Whether a type is of `PureTy`, with the type parameters `B`. -/
@@ -366,23 +366,26 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
   | .SigmaType ps u => pureParams S B ps && pureCheck S B (baseTy u) && sigCheck S [] ps u
   | _ => false
 termination_by t => sizeOf t
-decreasing_by all_goals simp_wf; all_goals (try have := sizeOf_baseTy_le u); omega
+decreasing_by
+  all_goals simp_wf
+  all_goals (try have := sizeOf_baseTy_le u)
+  all_goals omega
 /-- Whether the types of parameters, without their refinements at the top, are of `PureTy`. -/
 def pureParams (S : CSig) (B : List Id) : List Param → Bool
   | [] => true
   | .Param _ t :: ps => pureCheck S B (baseTy t) && pureParams S B ps
 termination_by ps => sizeOf ps
-decreasing_by all_goals simp_wf; all_goals (try have := sizeOf_baseTy_le t); omega
+decreasing_by all_goals (simp_wf; first | omega | (have := sizeOf_baseTy_le t; omega))
 def pureAll (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && pureAll S B ts
 termination_by ts => sizeOf ts
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by all_goals (simp_wf; omega)
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
   | t :: ts => pureCheck S B t && kindEq (pureKind S.elemKind t) S.elemKind && pureChecks S B ts
 termination_by ts => sizeOf ts
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by all_goals (simp_wf; omega)
 end
 
 mutual
@@ -696,7 +699,7 @@ theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t'
   | case7 =>
     intro h
     unfold paramTyEq at h
-    split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim) | (simp at h; done)
+    split at h <;> first | (exact tyEq_eq h) | (exfalso; solve_by_elim)
   | case8 => rfl
   | case9 t ts t' ts' ih ihs =>
     rename_i h
