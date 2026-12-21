@@ -75,7 +75,7 @@ theorem typed_apply {P : Program} {env : Env} {f : Value} {As : List Ty} {B : Ty
   rw [e] at hf
   have := of_decide_eq_true hf vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at this
-  exact this.2.2
+  exact this.2
 
 /-- The typing of a function value of a dependent type consults that of its applications to
 arguments of its parameters, with them bound. -/
@@ -103,7 +103,7 @@ theorem _root_.Inox.Semantics.Oracle.Sound.wf_apply_pi_result {P : Program} {env
     have := of_decide_eq_true h vs n r bs
     simp only [ha, hbs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, hvs,
       Bool.and_eq_true] at this
-    exact this.2.2
+    exact this.2
   refine hO.wf_sub' hw _ ?_
   simp only [Oracle.rhsWith, Oracle.answer]
   rw [h]
@@ -136,7 +136,7 @@ theorem typed_apply_pi {P : Program} {env : Env} {f : Value} {ps : List Param} {
   have := of_decide_eq_true hf vs n r bs
   simp only [ha, hbs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, hvs,
     Bool.and_eq_true] at this
-  exact this.2.2
+  exact this.2
 
 /-- The result of an application of a function value of the type `(As) => {y: U | p}` to
 arguments of the types `As` is a value of `U` of which `p` holds. -/

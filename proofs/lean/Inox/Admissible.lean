@@ -50,11 +50,10 @@ theorem Oracle.Grounded.wf {q : Question} (h : O.Grounded q) : O.WF q := by
     rw [hqa q' β hβ, Oracle.detAnswer_eq hβ]
 
 /-- The property that the proofs assume of the closures that `O` admits in `P`, at the erased
-type `u`: the questions of their types and shapes are grounded, for the types without
+type `u`: the questions of their types are grounded, for the types without
 refinements, whose predicates, unlike the invariants of the sorts of `P`, could be any
 proposition. -/
 structure Oracle.Admissible (O : Oracle) (P : Program) : Prop where
   has_type : ∀ env v t u, erase t = t → O.admits P u v = true → O.Grounded (.has_type P env v t)
-  has_shape : ∀ env v t u, erase t = t → O.admits P u v = true → O.Grounded (.has_shape P env v t)
 
 end Inox.Semantics

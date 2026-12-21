@@ -71,7 +71,7 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [erase_all_erase_all, erase_erase]
       by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
       · simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.2.1, this.2.1⟩
+        exact ⟨this.1, this.1⟩
       · simp [ha]
     have hadm' : admitted O R.program (O.resolve [] (erase (.FunctionType As W)))
         (.ClosureV ps b e) = true := by
@@ -191,7 +191,7 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
         rw [erase_params_types] at this
         simp only [ha, hbs, and_self, decide_true, Bool.and_true, Bool.not_true,
           Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.2.1⟩
+        exact ⟨this.1, this.1⟩
       · simp [ha]
     have hadm' : admitted O R.program (O.resolve [] (erase (.PiType qs W)))
         (.ClosureV ps b e) = true := by

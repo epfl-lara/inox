@@ -807,12 +807,6 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   all_have_type := fun _ _ _ _ => false
   bag_has_type := fun _ _ _ _ => false
   map_has_type := fun _ _ _ _ _ => false
-  has_shape := fun _ _ _ _ => false
-  function_has_shape := fun _ _ _ _ _ => false
-  have_shapes := fun _ _ _ _ => false
-  all_have_shape := fun _ _ _ _ => false
-  bag_has_shape := fun _ _ _ _ => false
-  map_has_shape := fun _ _ _ _ _ => false
   prop_holds := fun _ _ _ => false
   prop_fails := fun _ _ _ => false
   fails := fun _ _ _ => false
@@ -1654,7 +1648,7 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits 
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
 
 namespace Intended
 

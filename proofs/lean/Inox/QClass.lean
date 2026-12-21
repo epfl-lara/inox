@@ -179,12 +179,6 @@ def EnvM (m : List TypeBinding → List TypeBinding → List IdPair → Option (
     (e1 e2 : Env) : Prop :=
   ∃ ta tb v1 v2 rho, e1 = .Env ta v1 ∧ e2 = .Env tb v2 ∧ G rho v1 v2 (m ta tb rho)
 
-/-- Environments where the match `m` of types succeeds under some pairing of
-their bound variables: the shape of a value at a type reads no variable. -/
-def SEnv (m : List TypeBinding → List TypeBinding → List IdPair → Option (List IdPair))
-    (e1 e2 : Env) : Prop :=
-  ∃ ta tb v1 v2 rho ps, e1 = .Env ta v1 ∧ e2 = .Env tb v2 ∧ m ta tb rho = some ps
-
 /-- Two questions that ask the same of equivalent values, in environments that give equivalent
 values to the variables that their types and expressions read. -/
 inductive QE : Question → Question → Prop where
@@ -223,20 +217,6 @@ inductive QE : Question → Question → Prop where
   | map_has_type {P e1 e2 xs ys t u t' u'} : EM xs ys →
       EnvM (fun ta tb rho => pair_type ta tb rho (.MapType t u) (.MapType t' u')) e1 e2 →
       QE (.map_has_type P e1 xs t u) (.map_has_type P e2 ys t' u')
-  | has_shape {P e1 e2 v w t u} : EV v w → SEnv (fun ta tb rho => pair_type ta tb rho t u) e1 e2 →
-      QE (.has_shape P e1 v t) (.has_shape P e2 w u)
-  | function_has_shape {P e1 e2 f g ts us t u} : EV f g →
-      SEnv (fun ta tb rho => pair_type ta tb rho (.FunctionType ts t) (.FunctionType us u)) e1 e2 →
-      QE (.function_has_shape P e1 f ts t) (.function_has_shape P e2 g us u)
-  | have_shapes {P e1 e2 vs ws ts us} : EVs vs ws → SEnv (fun ta tb rho => pair_types ta tb rho ts us) e1 e2 →
-      QE (.have_shapes P e1 vs ts) (.have_shapes P e2 ws us)
-  | all_have_shape {P e1 e2 vs ws t u} : EVs vs ws → SEnv (fun ta tb rho => pair_type ta tb rho t u) e1 e2 →
-      QE (.all_have_shape P e1 vs t) (.all_have_shape P e2 ws u)
-  | bag_has_shape {P e1 e2 xs ys t u} : EB xs ys → SEnv (fun ta tb rho => pair_type ta tb rho t u) e1 e2 →
-      QE (.bag_has_shape P e1 xs t) (.bag_has_shape P e2 ys u)
-  | map_has_shape {P e1 e2 xs ys t u t' u'} : EM xs ys →
-      SEnv (fun ta tb rho => pair_type ta tb rho (.MapType t u) (.MapType t' u')) e1 e2 →
-      QE (.map_has_shape P e1 xs t u) (.map_has_shape P e2 ys t' u')
   | assumption_holds {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →
       QE (.assumption_holds P e1 p) (.assumption_holds P e2 q)
   | assumption_fails {P e1 e2 p q} : EV (.PropV p e1) (.PropV q e2) →

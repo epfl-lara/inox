@@ -48,7 +48,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
-      have hr := (fht_with hO hTW hf hqa ha).2.1 (by
+      have hr := (fht_with hO hTW hf hqa ha).1 (by
         simp only [env_types, env_vars, resolve_all_empty hO]; exact hvs)
       simp only [env_types, env_vars, resolve_empty hO] at hr
       rw [← hW] at hr

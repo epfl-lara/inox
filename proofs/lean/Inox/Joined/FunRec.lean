@@ -48,7 +48,7 @@ theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
       · rw [admissible_of_erase (t := .FunctionType Ts U) (u := erase (.FunctionType Ts U))
           (erase_erase _).symm]
         exact hadm
-      have hr := (fht_with hO hTW hf hqa ha).2.1 (by
+      have hr := (fht_with hO hTW hf hqa ha).1 (by
         simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO]
         rw [erase_all_erase_all]; exact have_types_argOf hO hTW hxs hTs)
       simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at hr
@@ -114,7 +114,7 @@ theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨-, hf⟩, -, -⟩ := h
     intro qa hqa n r ha
-    have hr := (fht_with hO hTW hf hqa ha).2.1 (by
+    have hr := (fht_with hO hTW hf hqa ha).1 (by
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO]
       rw [erase_all_erase_all]; exact have_types_argOf hO hTW hxs hTs)
     simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at hr
