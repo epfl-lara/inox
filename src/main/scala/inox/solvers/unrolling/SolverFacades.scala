@@ -196,6 +196,11 @@ trait SolverFacades { self: Templates =>
     /** @see [[TemplateGenerator.uninterpretedTypes]] */
     def uninterpretedTypes: scala.collection.Map[(Identifier, Seq[Type]), Type] = self.uninterpretedTypes
 
+    /** Whether any uninterpreted function has a refined result type: evaluation doesn't check the
+      * results of uninterpreted calls inside functions, so `feelingLucky` must wait for full
+      * unrolling rather than accepting an unverified model from `extractSimpleModel`. */
+    def hasRefinedUninterpreted: Boolean = uninterpretedTypes.values.exists(ContractUnrolling `unroll` _)
+
     /** The type parameters of the query, with their flags (@see [[TypeTemplates.storeTypeParameter]]). */
     def typeParameterFlags: Seq[(TypeParameter, Encoded)] = typesManager.typeParameterFlags
 
