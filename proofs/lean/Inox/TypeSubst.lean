@@ -414,8 +414,8 @@ theorem sub_all (hS : TSub σ tys1 tys2) : ∀ s : Nat,
   | succ s ih =>
     constructor
     · intro e hs rho
-      cases e <;> (try simp at hs) <;> simp only [esubst] <;> unfold pair_expr <;>
-        (try simp only [bind_pairs_psubst]) <;> sub_auto
+      cases e <;> simp at hs <;> simp only [esubst] <;> unfold pair_expr <;>
+        simp only [bind_pairs_psubst] <;> sub_auto
     · intro t hs rho
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht
@@ -424,8 +424,8 @@ theorem sub_all (hS : TSub σ tys1 tys2) : ∀ s : Nat,
       have ht' : ∀ x, t ≠ .TypeParameter x := fun x h => ht ⟨x, h⟩
       rw [Equivalent.pair_type_shape ht' (Equivalent.not_bound (dsubst_not_tp ht')),
         Equivalent.pair_type_shape ht' (Equivalent.not_bound ht')]
-      cases t <;> (try simp at hs) <;> (try exact absurd ⟨_, rfl⟩ ht) <;> simp only [dsubst] <;>
-        unfold pair_shape <;> (try simp only [bind_pairs_psubst, bind_pairs_seq_psubst]) <;> sub_auto
+      cases t <;> simp at hs <;> (try exact absurd ⟨_, rfl⟩ ht) <;> simp only [dsubst] <;>
+        unfold pair_shape <;> simp only [bind_pairs_psubst, bind_pairs_seq_psubst] <;> sub_auto
 
 /-- A type with its type parameters replaced matches as the type matches itself. -/
 theorem pair_dsubst (hS : TSub σ tys1 tys2) (rho : List IdPair) (t : Ty) :
@@ -470,8 +470,8 @@ theorem tsub_of_ercN : ∀ (n : Nat) (σ : Id → Option Ty) (tenv : List TypeBi
       obtain ⟨σ', hE, hσ, hc⟩ := hB x a t1 uenv hl
       rw [Equivalent.pair_type_bound _ hl hl, hc]
       simp only [dsubst, hσ]
-      rw [Equivalent.pair_type_unfold, if_pos (Equivalent.bound_iff.2 ⟨_, _, _, hl⟩), bound_nil]
-      simp only [Bool.false_eq_true, if_false]
+      rw [Equivalent.pair_type_unfold, ite_eq_left (Equivalent.bound_iff.2 ⟨_, _, _, hl⟩), bound_nil]
+      simp only [Bool.false_eq_true, ite_false]
       rw [Equivalent.unfold_left_eq, hl]
       dsimp only
       rw [pair_dsubst (tsub_of_ercN n σ' uenv hE), hc]

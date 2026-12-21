@@ -96,7 +96,7 @@ theorem vacSkolemB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
             __smtx_value_canonical M.usortDom w = true ∧
             __smtx_model_eval (native_model_push M s T w) (.not (.imp A B)) = .Boolean true)
           then SmtValue.Boolean true else SmtValue.Boolean false) = _
-        rw [dite_cond_eq_false (eq_false hno)]
+        rw [dite_eq_right_of_eq_false (eq_false hno)]
       show __smtx_model_eval_not (__smtx_model_eval M (.exists s T (.not (.imp A B)))) = _
       rw [he]
       rfl
