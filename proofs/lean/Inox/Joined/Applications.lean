@@ -14863,7 +14863,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [fkX, Bool.and_eq_true] at hf hf'
           exact extN_fkA hO hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
         (fun e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
-        hHF hO (fun _ _ _ hv => relK_code_val hv)
+        hHF hO (fun _ _ _ hv => relK_code_closure hv)
         (fun _ _ _ _ _ _ _ hfk hv hw => by
           have hfx := hfk.elim id id
           simp only [fkX, Bool.and_eq_true] at hfx
