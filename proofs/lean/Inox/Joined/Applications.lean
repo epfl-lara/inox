@@ -5578,11 +5578,12 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     (hU : LamBody R.program F gt Γ ps Ts b U) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
-    (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints) :
+    (hC : IBCEnv Γ vs := by first | exact ibcEnv_nil | exact ibcEnv_ints)
+    (hag : TyAgree [] tys := by exact tyAgree_nil) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) ∧
       ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys vs))
         (erase (.FunctionType Ts U)) = true := by
-  have h := funPlain_lamB hO hpe0 hpe hU hE hF hTs hA hC
+  have h := funPlain_lamB hO hpe0 hpe hU hE hF hTs hA hC hag
   refine ⟨h, has_type_of_funPlain hO hTW (fun T hT => ?_) hU.ib h⟩
   obtain ⟨P, hP, hPe⟩ := mem_erase_all_inv (hpe0 ▸ mem_erase_all hT)
   apply intOrBool_baseTy_of_erase
@@ -12954,8 +12955,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have hmem := Inox.Lowered.mem_of_lookup hl
           obtain ⟨⟨As, B, hcT⟩, hpre, hwk, -⟩ := lamFree_spec (hlmc _ hmem)
           have hc := hlc _ hmem
-          simp only [lamCheck, hla, Option.getD_none, List.map_nil, List.append_nil,
-            Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+          simp only [lamCheck, hla, Option.getD_none, List.map_nil, Bool.and_eq_true, beq_iff_eq,
+            List.isEmpty_iff] at hc
           obtain ⟨⟨⟨⟨hpi, -⟩, hcaps, hsc⟩, -⟩, hty⟩ := hc
           split at hty
           · next Ts U hT =>
