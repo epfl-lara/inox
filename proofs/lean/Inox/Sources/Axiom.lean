@@ -163,7 +163,9 @@ theorem axiomB_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : m
 /-- A fact that `axiomB` accepts, given the steps and the facts before its first occurrence,
 holds in the models where those hold and the counterexamples of the query are ones. -/
 theorem holds_axiom (hty : LogosTyping) {r : TermSteps} {Good : SmtModel → Prop}
-    (hcx : ∀ M, Good M → model_wf M → CxOk r M) {t : Term}
+    (hcx : ∀ M, Good M → model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) → CxOk r M)
+    {t : Term}
     (h : axiomB r (axiomSubst r t) t = true) {assums : List Term}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
       a ∈ assums) :
@@ -176,7 +178,8 @@ theorem holds_axiom (hty : LogosTyping) {r : TermSteps} {Good : SmtModel → Pro
     fun a ha => hsub a (List.mem_append_left _ ha)
   have hK : KSound M r.baseLits :=
     kSound_baseLits hty hsat.1 fun a ha => hsat.2 a (hext a ha)
-  exact axiomB_sound hty hsat.1 (cxOkJ_of (hcx M hG hsat.1) hsat.2 hext) hK
+  exact axiomB_sound hty hsat.1
+    (cxOkJ_of (hcx M hG hsat.1 fun a ha => hsat.2 a (hext a (mem_extend ha))) hsat.2 hext) hK
     (defsOf_sound hty hsat.1 hK hA) h
 
 section Theorem
@@ -210,7 +213,7 @@ theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) {PW : Pr
       simp only [Bool.or_eq_true] at ht
       rcases ht with ht | ht
       · exact .inl ht
-      · exact .inr fun assums hsub => holds_axiom hty hcx ht hsub)
+      · exact .inr fun assums hsub => holds_axiom hty (fun M h hw _ => hcx M h hw) ht hsub)
     [] r.facts (by simp) (by simpa using hfacts)
   exact no_agreeing_model_of_sources sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
     hbase hE halls (by simpa using this)

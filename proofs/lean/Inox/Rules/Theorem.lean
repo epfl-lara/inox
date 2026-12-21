@@ -218,7 +218,7 @@ def ruleI {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} (K : SmtModel → P
     · intro M hMK hsat
       exact Sources.holds_sourceFact hO hty hS hP hE hMK.1
         ⟨hsat.1, fun u hu => hsat.2 u (hsub' hu)⟩ (List.contains_iff_mem.mp ht)
-    · exact Sources.holds_axiom hty (fun M h hw => hcx M h.1 hw) ht hsub
+    · exact Sources.holds_axiom hty (fun M h hw hb => hcx M h.1 hw hb) ht hsub
     · intro M hMK hsat
       exact holds_reachedI hO hTW hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht hsub' M hMK.1
         hsat
@@ -313,7 +313,9 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Pr
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
+    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -346,7 +348,9 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Pr
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
+    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
