@@ -96,7 +96,7 @@ theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : E
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    le_step (le_bag_set hO hve)
+    le_step (le_bag_set hve)
     exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
@@ -110,7 +110,7 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : E
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    le_step (le_map_put hO hve)
+    le_step (le_map_put hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_call_of (hnm : n ≤ m)
@@ -177,12 +177,12 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (le_subset' hO hve)
   | le_step (le_set_filter hO hve)
   | le_step (le_bag_get' hO hve)
-  | le_step (le_bag_set hO hve)
+  | le_step (le_bag_set hve)
   | le_step (le_bag_merge hO hve)
   | le_step (le_bag_add_all hO hve)
   | le_step (le_sub_bag' hO hve)
   | le_step (le_map_get' hO hve)
-  | le_step (le_map_put hO hve)
+  | le_step (le_map_put hve)
   | le_step (le_map_without hO hve)
   | le_step (le_map_take hO hve)
   | exact le_map_get' hO hve
@@ -214,7 +214,7 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env
-    cases e <;> (try simp at hs) <;> rw [eval_with, eval_with] <;> mono_auto
+    cases e <;> (simp at hs) <;> rw [eval_with, eval_with] <;> mono_auto
 
 theorem eval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e env,

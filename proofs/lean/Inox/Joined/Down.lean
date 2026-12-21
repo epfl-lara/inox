@@ -232,7 +232,7 @@ theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
       simp only [isFnTy]
       exact closure_resolve hO hTW m u E (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega)
         h.1
-    | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf) <;> simp at h)
+    | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf); simp at h)
 
 /-- A value that Inox gives a type of function values is a closure. -/
 theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
@@ -301,7 +301,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         = true
   | [], [], [], [], _, _, _, _, _, _, _, _ => by
     simp only [refineParams, List.map_nil]
-    (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
+    (rw [(hTW.so hO).params_have_types]; twf)
   | [], [], _ :: _, _, _, _, _, _, _, _, h, _ => by
     (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
   | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, _, h, _ => by
@@ -345,7 +345,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         show O.has_type _ _ _ _ = true
         unfold refineTy
         split at href
-        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
+        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
         · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
@@ -374,7 +374,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
       show O.has_type _ _ _ _ = true
       unfold refineTy
       split at href
-      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
+      · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
       · next a b y q hf =>
         split at href
         · next y' U p hsub => rw [hsub] at hsT; subst hsT; simp [isArrow] at hm1
@@ -1133,9 +1133,9 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
         cases bind_all ps (argVals O (.Program fns cs ss is eqs ft) env es) with
         | Ok bs =>
           by_cases ht : tps = []
-          · simp only [ht, if_true]
+          · simp only [ht, ite_true]
             exact wits_ty hO hTW cg ω _ _ (.inr (by simp [env_types, bind_types_nil]))
-          · simp only [ht, if_false]
+          · simp only [ht, ite_false]
             exact wits_ty hO hTW [] ω _ _ (.inl rfl)
         | _ => simp
     | _ => simp
@@ -1359,7 +1359,7 @@ theorem argVals_eq {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {es : L
   have h' : ∃ n : Nat, ∃ vs, feval noGraph O P n env (.Tuple es) = .Ok (.TupleV vs) :=
     ⟨fuel.toNat, vs, by rwa [Int.toNat_of_nonneg h0]⟩
   unfold argVals
-  rw [dif_pos h']
+  rw [dite_eq_left h']
   have hs := Classical.choose_spec (Classical.choose_spec h')
   have e1 := (Inox.FMono.feval_mono_all hO (le_max_left ((Classical.choose h' : Nat) : Int) fuel)
     _ _).ok hs
@@ -1455,7 +1455,7 @@ theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} 
     split at ha
     all_goals first
       | (simp only [List.mem_singleton] at ha; subst ha; exact h)
-      | (rw [fevalA] at h; cases h; done)
+      | (rw [fevalA] at h; cases h)
       | (obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
          simp only [fevalA] at h
          exact conjs_true _ e ((eval_and_true _).mp h e he) a hae)
@@ -1976,7 +1976,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               | Program fns cs ss is eqs ft =>
                 intro hFS hav
                 obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simp only [witsC, hl', hav, hbs, if_true, List.zip_nil_right, instQ_nil]
+                simp only [witsC, hl', hav, hbs, ite_true, List.zip_nil_right, instQ_nil]
                 exact hp
             have hk : KeysIn CT (witKeys cg ω body) := by
               have := hKW _ he
@@ -1985,7 +1985,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               | Program fns cs ss is eqs ft =>
                 intro hFS this
                 obtain ⟨_, _, hl'⟩ : ∃ pts r, lookup_fun fns f = .Ok (.FunDef f tparams ps pts r body) := hFS
-                simpa only [witKeysP, witKeysC, hl', if_true, List.zip_nil_right, instQ_nil] using this
+                simpa only [witKeysP, witKeysC, hl', ite_true, List.zip_nil_right, instQ_nil] using this
             obtain ⟨B1, h1⟩ :=
               false_sound hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hPc hDK hBI hIH hRH hCg 1000 _ _ body b'
                 (fuel - 1) (by omega) (by cases tparams <;> simp [env_types, bind_types]) hE' hfc
@@ -2151,7 +2151,7 @@ theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE cd K e))
   | [], _ => trivial
-  | x :: xs, h =>
+  | x :: _xs, h =>
     ⟨(ekOf_ve hD he (h x (.head _))).2, ekOf_ves hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_vesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
@@ -2162,7 +2162,7 @@ theorem ekOf_vesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → V
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
       VEs K C e xs (xs.map (lowET cd K τs M e A))
   | [], _ => trivial
-  | x :: xs, h =>
+  | x :: _xs, h =>
     ⟨(ekOf_veT hD he (h x (.head _))).2, ekOf_vesT hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
@@ -2174,7 +2174,7 @@ theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id �
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
       VEntries K C k w es (es.map (lowEntry cd K k w))
   | [], _, _ => trivial
-  | .MapEntry a b :: es, h1, h2 =>
+  | .MapEntry a b :: _es, h1, h2 =>
     ⟨(ekOf_ve hD hk (h1 a b (.head _))).2, (ekOf_ve hD hw (h2 a b (.head _))).2,
       ekOf_ventries hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
@@ -2188,7 +2188,7 @@ theorem ekOf_ventriesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id 
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
       VEntries K C k w es (es.map (lowEntryT cd K τs M k w A B))
   | [], _, _ => trivial
-  | .MapEntry a b :: es, h1, h2 =>
+  | .MapEntry a b :: _es, h1, h2 =>
     ⟨(ekOf_veT hD hk (h1 a b (.head _))).2, (ekOf_veT hD hw (h2 a b (.head _))).2,
       ekOf_ventriesT hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
@@ -2512,7 +2512,7 @@ noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop)
 
 theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
-  simp only [codes, exists_apply_eq_apply, if_true]
+  simp only [codes, exists_apply_eq_apply, ite_true]
 
 open Classical in
 /-- The function values by their codes at types: a code stands for the function values that `cd`
@@ -2522,7 +2522,7 @@ noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value �
 
 theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
-  simp only [codesT, if_pos (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
+  simp only [codesT, ite_eq_left (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
 
 theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     ∃ B, codesT cd (cd T v) = some B ∧ B v :=

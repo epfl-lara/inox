@@ -167,7 +167,7 @@ theorem eval_trF {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
     · next i ha =>
       cases h
       simp only [trF, __smtx_model_eval, eval_trF hσ a _ ha, trV, __smtx_model_eval_uneg,
-        native_zneg, Int.zero_sub]
+        native_zneg]
     · cases h
   case Not a =>
     split at h
@@ -191,7 +191,6 @@ theorem eval_trF {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
         native_zneg, native_zmult, Int.sub_eq_add_neg, __smtx_model_eval_lt,
         __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_zlt,
         native_zleq]
-      all_goals (congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm)
     · cases h
 
 /-! ## Lookups in zipped lists -/
@@ -221,7 +220,7 @@ theorem lookup_zip_params {β : Type} {R : β → Ty → Prop} :
     · subst hxy
       simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
       subst h
-      exact ⟨v, by simp [List.lookup], hr⟩
+      exact ⟨v, by simp, hr⟩
     · simp only [List.lookup, beq_false_of_ne hxy] at h
       obtain ⟨w, hw, hR⟩ := lookup_zip_params hrs x T h
       exact ⟨w, by simp [List.lookup, beq_false_of_ne hxy, hw], hR⟩
@@ -236,7 +235,7 @@ theorem pTy_simple {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : pTy Γ e = so
       · cases h; assumption
       · cases h
     · cases h
-  all_goals (first | (cases h; rfl) | (split at h <;> cases h <;> rfl))
+  all_goals (first | (cases h; rfl) | (split at h <;> cases h; rfl))
 
 section Eval
 variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
@@ -279,8 +278,10 @@ theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     · next i j ha hb =>
       cases h
       rw [fevalA, feval_pv hO hρ _ _ ha, feval_pv hO hρ _ _ hb]
-      simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]
-      try (simp only [← decide_not, Int.not_le])
+      first
+      | (simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]; done)
+      | (simp [arith_lt, arith_le]
+         simp only [← decide_not, Int.not_le])
     · cases h
 
 /-- A binding of values to parameters gives each parameter its value. -/

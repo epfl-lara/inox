@@ -521,8 +521,7 @@ theorem boolShaped_bool (fuel : Int) (env : Env) :
     · simp only [fevalA] at hv; exact eval_or_bool fuel env _ hv
     all_goals try (simp only [fevalA] at hv
                    repeat' (split at hv)
-                   all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
-                   done)
+                   all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv)
     · next c a b =>
       simp only [Bool.and_eq_true] at h
       simp only [fevalA] at hv
@@ -1256,49 +1255,47 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     · next y =>
       cases h
       exact hvar y
-    all_goals first
-      | (cases h; simp only [fevalA]; done)
-      | skip
+    all_goals try (cases h; simp only [fevalA])
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
       · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
@@ -1389,7 +1386,7 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 1, .GreaterEquals a b => (rewriteAt r qr Fs p a).map (.GreaterEquals · b)
     | 2, .GreaterEquals a b => (rewriteAt r qr Fs p b).map (.GreaterEquals a ·)
     | 1, .Equals (.Lambda ps b) c =>
-      match hp : p with
+      match _hp : p with
       | 2 :: p' =>
         (rewriteAt (fun Fs t => (r Fs t).filter (qr Fs t)) qr (paramFacts ps) p' b).map fun b' =>
           .Equals (.Lambda ps b') c
@@ -2247,12 +2244,12 @@ theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs :
     have hwt : O.has_type P env' w T = true := hO.det hwd
     rw [hO.has_type _ _ _ _ hwd.wf] at hwt
     cases T
-    all_goals first | (simp at hf; done) | skip
+    all_goals try (simp at hf; done)
     all_goals
       simp only [Option.some.injEq] at hf
       subst hf
       refine ⟨w, hw, ?_⟩
-      cases w <;> simp at hwt <;> rfl
+      cases w <;> simp at hwt; rfl
   · simp at hf
 
 
@@ -2394,14 +2391,14 @@ theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs
     obtain ⟨w, hw, hwd⟩ := lookup_param_e (vars := vars) hO ps vs bs hnd hty hbs x T hm
     have hwt : O.has_type P env w (erase T) = true := hO.det hwd
     cases T
-    all_goals first | (simp at hf; done) | skip
+    all_goals try (simp at hf; done)
     all_goals
       simp only [Option.some.injEq] at hf
       subst hf
       refine ⟨w, hw, ?_⟩
       simp only [erase] at hwt hwd
       rw [hO.has_type _ _ _ _ hwd.wf] at hwt
-      cases w <;> simp at hwt <;> rfl
+      cases w <;> simp at hwt; rfl
   · simp at hf
 
 /-- An equality of a lambda, whose body has the same results as another, has the result of the
@@ -3109,7 +3106,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
     · exact ⟨_, ‹_›⟩
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3119,7 +3116,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3129,7 +3126,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3139,7 +3136,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3149,7 +3146,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3159,7 +3156,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3169,7 +3166,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3179,7 +3176,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3189,7 +3186,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3199,7 +3196,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3209,7 +3206,7 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
       · cases hv
     · cases hv
     · cases hv
-  · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hk
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     simp only [fevalA] at hv
     split at hv
     · next va ha =>
@@ -3573,14 +3570,12 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     · rw [isInt_eq h0]; rw [isInt_eq h] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_times] at hxy
       · subst hxy; simp [fevalA]
-      all_goals (split at hxy <;> cases hxy)
     · rw [← exprEq_eq _ _ _ he, hy]; rw [isInt_eq h1] at hx; rw [eval_int hx] at hxy
       cases y <;> simp [arith_times] at hxy
       rw [← hxy]
     · rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h1] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_times] at hxy
       · rw [← hxy]
-      all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, hx, hy, hxy⟩ := eval_plus_ok hv
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -3591,7 +3586,6 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     · rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h0] at hy; rw [eval_int hy] at hxy
       cases x <;> simp [arith_plus] at hxy
       · rw [← hxy]
-      all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, hx, hy, hxy⟩ := eval_minus_ok hv
     simp only [Bool.and_eq_true] at h
@@ -3599,7 +3593,6 @@ theorem arithCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     rw [← exprEq_eq _ _ _ he, hx]; rw [isInt_eq h0] at hy; rw [eval_int hy] at hxy
     cases x <;> simp [arith_minus] at hxy
     · rw [← hxy]
-    all_goals (split at hxy <;> cases hxy)
   · next a b =>
     obtain ⟨x, y, s, hx, hy, hs, rfl⟩ := eval_equals_ok hv
     simp only [Bool.and_eq_true] at h
@@ -3819,9 +3812,7 @@ theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
     have ih := @geval_eval hO fuel env n
     unfold geval at h
     split at h
-    all_goals first
-      | (cases h; rw [fevalA])
-      | skip
+    all_goals try (cases h; rw [fevalA])
     · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
         simpa only [Option.bind_eq_some_iff] using h
       rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
@@ -4101,8 +4092,7 @@ theorem apply_at (hO : O.Sound) {x : Id} {b : Expr} {i : Int} {w : Value} {tys :
   · simp only [fapplyA, param_ids, bind_all] at ha
     split at ha
     · cases ha
-    · try simp only at ha
-      rw [key] at ha
+    · rw [key] at ha
       cases ha; rfl
 
 theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
@@ -4289,7 +4279,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
         ⟨0, Int.le_refl 0, h0.choose, (baseWitness_eval_with hu qa 0 env'').trans h0.choose_spec.1⟩
     have hpl : erase U = U := by
-      cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
+      cases U <;> simp [baseWitness] at hu <;> first | rfl
     have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts U) true := by
       apply Oracle.Det.step; intro qa hqa
       simp only [Oracle.rhsWith]
@@ -4324,7 +4314,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       unfold admissible
       refine decide_eq_true ⟨[], ?_⟩
       have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
-        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> first | rfl | (unfold type_of; rfl) | (simp only [type_of])
+        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> (unfold type_of; rfl)
       rw [hO.resolve]
       simp [instances_ok, erase, value_checks, value_type, capture, trim_vars, sort_bindings,
         captured_ctx, captured_check, hwt, param_types_wit, hpl]

@@ -53,7 +53,7 @@ theorem lamCode_eq_of_ext (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {A
     .step ⟨As, lamNorm_abase hO hv, lamNorm_abase hO hw, alike_lamNorm hO a1,
       alike_lamNorm hO a2⟩
   unfold lamCode linkCode
-  rw [if_pos ⟨hE, As, lamNorm_abase hO hv⟩, if_pos ⟨hE, As, lamNorm_abase hO hw⟩, arep_eq hs]
+  rw [ite_eq_left ⟨hE, As, lamNorm_abase hO hv⟩, ite_eq_left ⟨hE, As, lamNorm_abase hO hw⟩, arep_eq hs]
 
 /-- Closures of `ABase` of the same types with the same code are extensionally equal. -/
 theorem ext_of_lamCode_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {v w : Value}
@@ -222,7 +222,6 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
   have hft := isFunTy_intOrBool hib hU
   cases hx; cases hy
   rw [show (1000 : Nat) = 999 + 1 from rfl, Inox.Lowered.lowersCheck] at hlc
-  try simp only at hlc
   split at hlc
   · next y0 k0 hΓ =>
     simp only [Bool.and_eq_true] at hlc
@@ -240,7 +239,7 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
     | none => simp [hρ] at hΓ
     | some y1 =>
       simp only [hρ] at hΓ
-      rw [if_pos hft] at hΓ
+      rw [ite_eq_left hft] at hΓ
       simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hΓ
       obtain ⟨g, hg, -, hk⟩ := hΓ
       refine ⟨fun j => ?_, g, hg, ?_⟩

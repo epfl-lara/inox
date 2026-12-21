@@ -308,7 +308,7 @@ theorem apply_out (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
     (x4 := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (x5 := .PartialFunctions) (O := O) hO b hρ h
   refine ⟨fun hd fuel hf => ?_, fun fuel v hv => ?_⟩
-  · rw [apply_lam, if_neg (by omega)]
+  · rw [apply_lam, ite_eq_right (by omega)]
     exact ho.1 hd (fuel - 1) (by omega)
   · rw [apply_lam] at hv
     split at hv
@@ -368,7 +368,7 @@ theorem appOut_bool (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {p : LP}
   have he := fun fuel => eval_linP hO (P := R.program) (fuel := fuel) hρ b p h
   refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
   · cases hv
-    rw [apply_lam, if_neg (by omega)]
+    rw [apply_lam, ite_eq_right (by omega)]
     exact he _
   · rw [apply_lam] at hv
     split at hv
@@ -405,7 +405,6 @@ theorem det_ext_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext 
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
   rw [hP]
   simp only [Oracle.rhsWith, decide_eq_true_eq]
-  try simp only [apply_with_answer']
   rw [← hP, hres]
   intro vs
   obtain ⟨β, hβ⟩ := have_types_det_int (O := O) (P := R.program) (env := .Env [] []) x1 vs
@@ -585,7 +584,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
       obtain ⟨i, -, hi⟩ := h
       exact ⟨i, hi⟩
     rcases bodyOut_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
-      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> try cases hk
+      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
     · have a1 := appOut_int (O := O) hO h1 bs1
       have a2 := appOut_int (O := O) hO h2 bs2
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
@@ -714,7 +713,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   replace h2 := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool h2
     (fun _ hv => by
       rw [fevalA] at hv
-      repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done) | split at hv)))
+      repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv) | split at hv)))
   simp only [eval, eval_list, env_vars, lookup_var, dite_true] at h2
   have hc : Inox.Bridge.Has O R.program (.ClosureV ps bf ef) [.IntV k] (.IntV c) := by
     split at h2

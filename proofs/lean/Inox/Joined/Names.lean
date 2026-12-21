@@ -494,7 +494,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
-    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ b), some (pos, _) =>
+    | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, _) =>
       match (sigsR r).find? (·.name == g) with
         | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
         | none => none

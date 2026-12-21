@@ -62,11 +62,11 @@ theorem ext_decode_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} {w d : Va
       Inox.Bridge.Has O P d xs a ↔ Inox.Bridge.Has O P w xs a := by
   have hwn := lamNorm_abase hO hw
   have hcw : lamCode O P w = 2 * Inox.Countable.valueCode (arep O P (lamNorm P w)) + 1 := by
-    unfold lamCode linkCode; rw [if_pos ⟨hE, As, hwn⟩]
+    unfold lamCode linkCode; rw [ite_eq_left ⟨hE, As, hwn⟩]
   by_cases hd : IsExt P ∧ ∃ As', ABase O P As' (lamNorm P d)
   · obtain ⟨-, As', hdn⟩ := hd
     have hcd : lamCode O P d = 2 * Inox.Countable.valueCode (arep O P (lamNorm P d)) + 1 := by
-      unfold lamCode linkCode; rw [if_pos ⟨hE, As', hdn⟩]
+      unfold lamCode linkCode; rw [ite_eq_left ⟨hE, As', hdn⟩]
     have harep : arep O P (lamNorm P d) = arep O P (lamNorm P w) :=
       Inox.Countable.valueCode_inj (by omega)
     have hs : ASame O P (lamNorm P w) (lamNorm P d) :=
@@ -79,7 +79,7 @@ theorem ext_decode_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} {w d : Va
   · exfalso
     have hcd : lamCode O P d = linkCode O P (lamNorm P d) := rfl
     unfold linkCode at hcd
-    rw [if_neg hd] at hcd
+    rw [ite_eq_right hd] at hcd
     split at hcd <;> (try simp only [vcode] at hcd) <;> omega
 
 theorem ib_of_ibv : ∀ {As : List Ty} {xs : List Value},

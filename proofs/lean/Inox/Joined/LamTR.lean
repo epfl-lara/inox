@@ -327,23 +327,23 @@ def etysEq (Ts Us : List Ty) : Bool := ebeqs (erase_all Ts) (erase_all Us)
 mutual
 theorem ebeq_sound : ∀ {a b : Ty}, ebeq a b = true → a = b
   | .TupleType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.TupleType.injEq] at h ⊢
     exact ebeqs_sound h
   | .SetType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.SetType.injEq] at h ⊢
     exact ebeq_sound h
   | .BagType _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Ty.BagType.injEq] at h ⊢
     exact ebeq_sound h
   | .MapType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true, Ty.MapType.injEq] at h ⊢
     exact ⟨ebeq_sound h.1, ebeq_sound h.2⟩
   | .FunctionType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true, Ty.FunctionType.injEq] at h ⊢
     exact ⟨ebeqs_sound h.1, ebeq_sound h.2⟩
   | .ADTType _ _, b, h => by
-    cases b <;> simp only [ebeq, reduceCtorEq, Bool.false_eq_true, Bool.and_eq_true,
-      beq_iff_eq, Ty.TupleType.injEq, Ty.SetType.injEq, Ty.BagType.injEq, Ty.MapType.injEq, Ty.FunctionType.injEq, Ty.ADTType.injEq] at h ⊢
+    cases b <;> simp only [ebeq, Bool.false_eq_true, Bool.and_eq_true,
+      beq_iff_eq, Ty.ADTType.injEq] at h ⊢
     exact ⟨h.1, ebeqs_sound h.2⟩
   | .IntegerType, b, h | .BooleanType, b, h | .UnitType, b, h | .CharType, b, h
   | .RealType, b, h | .StringType, b, h | .RoundingModeType, b, h | .PropType, b, h
@@ -934,20 +934,20 @@ theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
   refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_, fun x U hx hw => ?_⟩
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var]
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact h.1 x U w hx hw
   · by_cases hxy : x = y
     · subst hxy
-      simp only [ibVarTy, if_true, Option.some.injEq] at hx
+      simp only [ibVarTy, ite_true, Option.some.injEq] at hx
       simp only [lookup_var, dite_true, Result.Ok.injEq] at hw hw'
       subst hx hw hw'; exact hab
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw hw'
       exact h.2.1 x U w w' hx hw hw'
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var] at hw
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact h.2.2 x U hx hw
 
@@ -977,7 +977,6 @@ theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
     cases h2 with
     | cons hab t =>
     rw [bind_all] at hb
-    try dsimp only at hb
     split at hb
     · rename_i bs1 hbs
       cases hb
@@ -1164,7 +1163,7 @@ theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s �
   dsimp only at h ⊢
   split at h
   · rename_i hall
-    rw [if_pos hall]
+    rw [ite_eq_left hall]
     exact List.all_eq_true.mp hall s h
   · simp at h
 
@@ -1389,7 +1388,7 @@ theorem valMap_cls {cs : List Constructor} {ss : List ADTSort} {K V : Ty} : ∀ 
   | [], _ => by simp [valMap]
   | .MapEntry k v :: xs, h => by
     have h1 := h (eqKey k)
-    simp only [clsE, List.filter_cons, entryKey, decide_true, if_true] at h1
+    simp only [clsE, List.filter_cons, entryKey, decide_true, ite_true] at h1
     simp only [valMap, Bool.and_eq_true] at h1 ⊢
     refine ⟨h1.1, valMap_cls fun κ => ?_⟩
     have := h κ
@@ -1401,7 +1400,7 @@ theorem valMap_cls {cs : List Constructor} {ss : List ADTSort} {K V : Ty} : ∀ 
 mutual
 /-- Related values are values of their type. -/
 theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV] <;> (rename_i v; cases v <;> simp_all [baseV])
+  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
   | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys h
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
@@ -1440,7 +1439,7 @@ end
 mutual
 /-- Related values are values of their type, on the right too. -/
 theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T b = true
-  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV] <;> (rename_i v; cases v <;> simp_all [baseV])
+  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV]
   | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys_r h
   | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys_r h
   | _, _, _, .set h => by simp only [valTy]; exact tre_valAll_r h
@@ -1534,7 +1533,7 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
-        rw [apply, dif_neg (by omega), hbs']
+        rw [apply, dite_eq_right (by omega), hbs']
         exact hN (m - 1) (by omega)
       · cases hr
       · cases hr
@@ -1576,7 +1575,7 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
             rw [erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
-            rw [call, dif_neg (by omega)]
+            rw [call, dite_eq_right (by omega)]
             simp only [hfd, hbs']
             exact hN (m - 1) (by omega)
           · cases hr

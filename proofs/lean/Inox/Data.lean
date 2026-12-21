@@ -468,18 +468,17 @@ theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) 
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
-  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
+  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · intro s w _
-    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
-  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
+    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
+  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · intro d hd
     rw [trT_data hD hd]
     have := hD.wf d hd
     simpa only [__smtx_type_wf] using this
   · intro A _ ih
     simp only [__smtx_type_wf_component, native_and, Bool.and_eq_true] at ih
-    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, ih.1, ih.2,
-      __smtx_inhabited_type]
+    simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, ih.1, ih.2]
   · intro A B _ _ _ iha ihb
     simp only [__smtx_type_wf_component, native_and, Bool.and_eq_true] at iha ihb
     simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, iha.1, iha.2, ihb.1,
@@ -699,6 +698,7 @@ theorem trEs_eq (D : List Data) : ∀ es : List MapEntry,
   | [] => rfl
   | .MapEntry k v :: es => by rw [trEs, trEs_eq D es]; rfl
 
+omit [FunCodes] in
 theorem sizeOf_entries {es : List MapEntry} {e : MapEntry} (he : e ∈ es) :
     sizeOf (entKey e) < sizeOf es ∧ sizeOf (entVal e) < sizeOf es := by
   have := List.sizeOf_lt_of_mem he
@@ -918,7 +918,7 @@ theorem hasV_map_of {D : List Data} {A B : Ty} {es : List MapEntry} {d : Value}
   exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : FragTy D T := by
-  cases T <;> try (cases v <;> no_hasV h; done)
+  cases T <;> try (cases v <;> no_hasV h)
   case IntegerType => trivial
   case BooleanType => trivial
   case RealType => trivial
@@ -1352,7 +1352,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
           have := List.sizeOf_lt_of_mem hx
           simp only [Value.SetV.sizeOf_spec] at hk
           omega) (hxs x hx)
-      simp only [ValueOk, trV, trT, trVl_eq, hB, erase_frag hA]
+      simp only [ValueOk, trV, trT, trVl_eq, hB]
       refine ⟨?_, setOf_value_canonical uc _ _ fun w hw => (hall w hw).2⟩
       simp only [__smtx_typeof_value, setOf_typeof _ _ fun w hw => (hall w hw).1,
         __smtx_map_to_set_type]
@@ -1376,7 +1376,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
       have hdc : __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
         simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA uc,
           hdo.2]
-      simp only [ValueOk, trV, trT, hA', erase_frag hA]
+      simp only [ValueOk, trV, trT, hA']
       refine ⟨?_, mapOf_value_canonical uc _ _ hdc _ fun e he =>
         ⟨(hent e he).2.2.1, (hent e he).2.2.2⟩⟩
       simp only [__smtx_typeof_value]
@@ -2175,7 +2175,7 @@ def ProgPlain (D : List Data) : Program → Prop
 theorem fieldParams_map : ∀ fs : List (Id × Ty),
     List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
   | [] => .nil
-  | f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
+  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
 
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},
@@ -2501,7 +2501,7 @@ theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
       cases h
       refine ⟨fun e he => hxs e (.tail _ he), fun dd x hx => ?_⟩
       simp only [trEs, lookupE]
-      rw [if_neg (by rw [hak]; exact Ne.symm hx)]
+      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx)]
     · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
       cases hr : map_remove O P fuel xs k with
       | Ok zs =>
@@ -2807,7 +2807,7 @@ theorem ratOf_num (n d : Int) : (ratOf n d).num = d.sign * n / (d.gcd n : Int) :
 
 theorem ratOf_den (n d : Int) (h : d ≠ 0) :
     ((ratOf n d).den : Int) = d.sign * d / (d.gcd n : Int) := by
-  rw [ratOf, ← Rat.divInt_eq_div, Rat.den_divInt, if_neg h, Int.sign_mul_self_eq_natAbs]; simp
+  rw [ratOf, ← Rat.divInt_eq_div, Rat.den_divInt, ite_eq_right h, Int.sign_mul_self_eq_natAbs]; simp
 
 /-- A fraction of the semantics is the rational that it is, in lowest terms. -/
 theorem real_eq {n d : Int} (h : d ≠ 0) :
@@ -2819,7 +2819,7 @@ theorem real_eq {n d : Int} (h : d ≠ 0) :
     rfl
   have hdn : ((d.gcd n : Nat) : Int) ∣ n := Int.gcd_dvd_right _ _
   have hdd : ((d.gcd n : Nat) : Int) ∣ d := Int.gcd_dvd_left _ _
-  simp only [real, dif_neg h, hg, sign_eq h, ratOf_num, ratOf_den n d h,
+  simp only [real, dite_eq_right h, hg, sign_eq h, ratOf_num, ratOf_den n d h,
     Int.mul_ediv_assoc _ hdn, Int.mul_ediv_assoc _ hdd]
 
 /-! ## Bit-vectors -/
@@ -2832,7 +2832,7 @@ theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → 0 ≤ w → pow2 w
   | k + 1, w, hk, hw => by
     rw [pow2]
     have hn : ¬ w ≤ 0 := by omega
-    rw [dif_neg hn, pow2_toNat k (w - 1) (by omega) (by omega), Int.pow_succ, Int.mul_comm]
+    rw [dite_eq_right hn, pow2_toNat k (w - 1) (by omega) (by omega), Int.pow_succ, Int.mul_comm]
 
 /-- The power of two of the semantics is that of the integers. -/
 theorem pow2_eq {w : Int} (hw : 0 ≤ w) : pow2 w = 2 ^ w.toNat := pow2_toNat _ w rfl hw

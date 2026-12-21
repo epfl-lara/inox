@@ -363,7 +363,7 @@ theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree 
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
   · exact .inr (.inr (.inr rfl))
-  · cases T <;> simp_all [qTopN, dataFree, QPrimTy]
+  · cases T <;> simp_all [qTopN, dataFree]
 
 /-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
 types, nested to any depth. -/
@@ -415,13 +415,13 @@ theorem dtcNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
   | .unit, _ => by simp [__smtx_dtc_resolve, dtcNoReal]
   | .cons T c, h => by
     simp only [dtcNoReal, Bool.and_eq_true] at h
-    cases T <;> simp only [__smtx_dtc_resolve, dtcNoReal, smtNoReal, Bool.and_eq_true] <;>
-      first
-        | exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨by simpa [smtNoReal] using h.1, dtcNoReal_resolve hdd h.2⟩
-        | exact ⟨trivial, dtcNoReal_resolve hdd h.2⟩
-        | exact dtcNoReal_resolve hdd h.2
+    cases T with
+    | TypeRef _ =>
+      simp only [__smtx_dtc_resolve, dtcNoReal, smtNoReal, Bool.and_eq_true]
+      exact ⟨hdd, dtcNoReal_resolve hdd h.2⟩
+    | _ =>
+      simp only [__smtx_dtc_resolve, dtcNoReal, Bool.and_eq_true]
+      exact ⟨h.1, dtcNoReal_resolve hdd h.2⟩
 
 theorem dtNoReal_resolve {dd : SmtDatatypeDecl} (hdd : ddNoReal dd = true) :
     ∀ {d : SmtDatatype}, dtNoReal d = true → dtNoReal (__smtx_dt_resolve d dd) = true
@@ -939,9 +939,9 @@ theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = som
   rw [fevalA]
   simp only [feval_boolA]
   rw [fevalA]
-  simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true]
+  simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true]
   rw [fcall_graph hg (by omega), ← liar, hb]
-  cases b <;> simp [fevalA]
+  cases b <;> simp
 
 /-- No graph answers the calls of a function `fl` by whether the applications fail (`Fails`) in the
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
@@ -965,7 +965,7 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
         rw [fevalA] at ha
         simp only [feval_boolA] at ha
         rw [fevalA] at ha
-        simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true] at ha
+        simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
 
@@ -1945,11 +1945,11 @@ theorem str_extract_eq (cs : List Int) (b n : Int) :
     native_seq_extract (strL cs) b n =
       if b < 0 ∨ n ≤ 0 then [] else strL ((cs.drop b.toNat).take n.toNat) := by
   unfold native_seq_extract strL
-  simp only [List.length_map, Int.ofNat_eq_coe]
+  simp only [List.length_map, Int.ofNat_eq_natCast]
   by_cases h1 : b < 0 ∨ n ≤ 0
-  · rw [if_pos h1]
+  · rw [ite_eq_left h1]
     rcases h1 with h1 | h1 <;> simp [h1]
-  · rw [if_neg h1]
+  · rw [ite_eq_right h1]
     split
     · rename_i h2
       have : cs.length ≤ b.toNat := by
@@ -2381,19 +2381,19 @@ theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
     by_cases hk : decide (trV D x ∈ ys.map (trV D)) = keep
     · rw [dite_eq_left_of_eq_true (eq_true hk)] at h
       cases h
-      rw [List.filter_cons, if_pos (beq_iff_eq.mpr hk)]
+      rw [List.filter_cons, ite_eq_left (beq_iff_eq.mpr hk)]
     · rw [dite_eq_right_of_eq_false (eq_false hk)] at h
       cases h
-      rw [List.filter_cons, if_neg fun e => hk (beq_iff_eq.mp e)]
+      rw [List.filter_cons, ite_eq_right fun e => hk (beq_iff_eq.mp e)]
 
 /-- The set of one value is made without a comparison. -/
 theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
     set_insert_all O P fuel [] [x] = .Ok [x] := by
   rw [set_insert_all, set_insert]
   by_cases hc : has_closure x = true
-  · rw [dif_pos hc]
+  · rw [dite_eq_left hc]
     rfl
-  · rw [dif_neg hc, hO.set_contains]
+  · rw [dite_eq_right hc, hO.set_contains]
     rfl
 
 end Sets
@@ -2443,11 +2443,11 @@ theorem bvudiv_eq {w : Int} (hw : 0 < w) {i : Int} (hi : 0 ≤ i) (j : Int) :
     __smtx_model_eval_bvudiv (.Binary w i) (.Binary w j) =
       trV D (if j = 0 then bv false w (pow2 w - 1) else bv false w (tdiv i j)) := by
   by_cases hj : j = 0
-  · rw [if_pos hj, trV_bvmk hw, pow2_eq (Int.le_of_lt hw)]
+  · rw [ite_eq_left hj, trV_bvmk hw, pow2_eq (Int.le_of_lt hw)]
     simp [__smtx_model_eval_bvudiv, native_mod_total, native_ite, native_zeq, hj,
       native_binary_max, native_zplus, native_zneg, int_pow2_eq (Int.le_of_lt hw),
       Int.sub_eq_add_neg]
-  · rw [if_neg hj, trV_bvmk hw]
+  · rw [ite_eq_right hj, trV_bvmk hw]
     simp [__smtx_model_eval_bvudiv, native_mod_total, native_ite, native_zeq, hj,
       native_div_total, int_pow2_eq (Int.le_of_lt hw), tdiv, hi]
 
@@ -2456,10 +2456,10 @@ theorem bvurem_eq {w : Int} (hw : 0 < w) {i : Int} (hi0 : 0 ≤ i) (hi : i < 2 ^
     __smtx_model_eval_bvurem (.Binary w i) (.Binary w j) =
       trV D (if j = 0 then .BVV false w i else bv false w (trem i j)) := by
   by_cases hj : j = 0
-  · rw [if_pos hj]
+  · rw [ite_eq_left hj]
     simp [__smtx_model_eval_bvurem, native_mod_total, native_ite, native_zeq, hj, trV,
       int_pow2_eq (Int.le_of_lt hw), Int.emod_eq_of_lt hi0 hi]
-  · rw [if_neg hj, trV_bvmk hw]
+  · rw [ite_eq_right hj, trV_bvmk hw]
     simp [__smtx_model_eval_bvurem, native_mod_total, native_ite, native_zeq, hj,
       int_pow2_eq (Int.le_of_lt hw), trem, tdiv, hi0, Int.emod_def]
 

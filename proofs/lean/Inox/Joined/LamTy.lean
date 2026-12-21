@@ -256,7 +256,7 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
   | succ s ih =>
     intro e hs Γ T hT tys vs hE hF v hv
     cases e <;> (try (simp [ibTy] at hT; done)) <;> (try simp only [ibTy] at hT) <;>
-      (try simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
+      (simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
     case succ.Plus a b => int_bin
     case succ.Minus a b => int_bin
     case succ.Times a b => int_bin
@@ -441,7 +441,7 @@ theorem noFn_of_params : ∀ {l Ts : List Ty}, (∀ T ∈ l, intOrBool T = true)
 /-- A closure of a lambda whose body is of the type of the result of a type of function values,
 where its parameters have the types of the parameters of that type and the variables it captures
 have values of their types, is a function value of that type. -/
-theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
+theorem funPlain_lam {O : Oracle} (_hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs)
@@ -500,7 +500,7 @@ theorem occurs_free_params_ib : ∀ (ps : List Param) (x : Id),
 /-- The closure of a lambda of integer and Boolean parameters whose body reads only them and
 type checks, without instances, at the erased result type is admissible, whatever the captured
 environment. -/
-theorem admissible_closed_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
+theorem admissible_closed_lam {O : Oracle} (_hO : O.Sound) {P : Program} {ps : List Param}
     {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding}
     (hpi : (param_types ps).all intOrBool = true) (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
@@ -509,7 +509,7 @@ theorem admissible_closed_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : Li
   have hnf : ∀ x, occurs_free x (.Lambda ps b) = false := by
     intro x
     simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_false_iff,
-      Bool.not_eq_eq_eq_not, Bool.not_true]
+      Bool.not_eq_eq_eq_not]
     by_cases hb : occurs_free x b = true
     · left
       have := Inox.Scoped.free_of_inScope hsc hb

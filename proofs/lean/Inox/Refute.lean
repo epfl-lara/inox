@@ -830,7 +830,7 @@ theorem visitF_eq (T : Nodes) (s : PState) (n : Nat) : s.visitF T n = s.visit T 
   split
   · rfl
   · split <;> (try split) <;> (try rw [assignAll_outs]) <;>
-      simp only [PState.assignAll, List.foldl_cons, List.foldl_nil] <;> rfl
+      simp only [PState.assignAll, List.foldl_cons, List.foldl_nil]
 
 @[csimp] theorem visit_eq_F : @PState.visit = @PState.visitF := by
   funext T s n

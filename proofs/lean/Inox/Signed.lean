@@ -48,8 +48,8 @@ theorem msb_eq {w x : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNat) :
   rw [hw1, int_pow2_eq (show (0 : Int) ≤ w + -1 by omega),
     int_pow2_eq (show (0 : Int) ≤ 1 by decide), show w + -1 = w - 1 by omega, hq]
   by_cases h : 2 ^ (w - 1).toNat ≤ x
-  · rw [if_pos h, decide_eq_true h]; simp
-  · rw [if_neg h, decide_eq_false h]; simp
+  · rw [ite_eq_left h, decide_eq_true h]; simp
+  · rw [ite_eq_right h, decide_eq_false h]; simp
 
 /-! The signed division, on the integers: `P` is the power of the width. -/
 
@@ -63,28 +63,28 @@ theorem sdiv_pp {P x y : Int} (hx0 : 0 ≤ x) (hy : y ≠ 0) :
 
 theorem sdiv_p0 {P x y : Int} (hy : y = 0) :
     (if y = 0 then P + -1 else x / y) % P = (0 - 1) % P := by
-  rw [if_pos hy, show (0 : Int) - 1 = (P + -1) + P * (-1) by ring, Int.add_mul_emod_self_left]
+  rw [ite_eq_left hy, show (0 : Int) - 1 = (P + -1) + P * (-1) by ring, Int.add_mul_emod_self_left]
 
 theorem sdiv_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) :
     -((if y = 0 then P + -1 else (P - x) / y) % P) % P = tdiv (x - P) y % P := by
-  rw [if_neg (by omega), ediv_small (by omega) (by omega) hy0]
+  rw [ite_eq_right (by omega), ediv_small (by omega) (by omega) hy0]
   simp only [tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
   rw [show (0 : Int) - (x - P) = P - x by ring, Int.zero_sub]
 
 theorem sdiv_n0 {P x y : Int} (hP : 1 < P) (hy : y = 0) :
     -((if y = 0 then P + -1 else x / y) % P) % P = 1 % P := by
-  rw [if_pos hy, show (P + -1) % P = P + -1 from Int.emod_eq_of_lt (by omega) (by omega),
+  rw [ite_eq_left hy, show (P + -1) % P = P + -1 from Int.emod_eq_of_lt (by omega) (by omega),
     show -(P + -1) = 1 + P * (-1) by ring, Int.add_mul_emod_self_left]
 
 theorem sdiv_pn {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y < P) :
     -((if P - y = 0 then P + -1 else x / (P - y)) % P) % P = tdiv x (y - P) % P := by
-  rw [if_neg (by omega), ediv_small hx0 hx (by omega)]
+  rw [ite_eq_right (by omega), ediv_small hx0 hx (by omega)]
   simp only [tdiv, hx0, ↓reduceDIte]
   rw [show y - P = -(P - y) by ring, Int.ediv_neg]
 
-theorem sdiv_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy : y < P) :
+theorem sdiv_nn {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy : y < P) :
     (if P - y = 0 then P + -1 else (P - x) / (P - y)) % P = tdiv (x - P) (y - P) % P := by
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   simp only [tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
   rw [show (0 : Int) - (x - P) = P - x by ring, show y - P = -(P - y) by ring, Int.ediv_neg,
     Int.zero_sub, Int.neg_neg]
@@ -105,8 +105,8 @@ theorem bvsdiv_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, __smtx_model_eval_ite,
-      ↓reduceIte, ↓reduceDIte] at h ⊢
+      Bool.and_true, Bool.and_false, __smtx_model_eval_ite,
+      ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
     (simp only [Result.Ok.injEq] at h; subst h; refine ⟨hasV_bvmk hw _, ?_⟩
@@ -127,7 +127,7 @@ theorem bvsdiv_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
        | exact sdiv_pp hx0 hz
        | exact sdiv_p0 hz
        | exact sdiv_np (by omega) hx (by omega)
-       | (rw [dif_neg (by omega)]; exact sdiv_n0 (by omega) hz)
+       | (rw [dite_eq_right (by omega)]; exact sdiv_n0 (by omega) hz)
        | exact sdiv_pn hx0 hx hy
        | exact sdiv_nn (by omega) hx hy)
 
@@ -139,17 +139,17 @@ theorem emod_small {P a b : Int} (hb : 0 < b) (hbP : b ≤ P) : a % b % P = a % 
 
 theorem srem_pp {P x y : Int} (hx0 : 0 ≤ x) (hy : y ≠ 0) :
     (if y = 0 then x else x % y) % P = trem x y % P := by
-  simp only [if_neg hy, trem, tdiv, hx0, ↓reduceDIte]
+  simp only [ite_eq_right hy, trem, tdiv, hx0, ↓reduceDIte]
   congr 1
   rw [Int.emod_def]
 
 theorem srem_p0 {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y = 0) :
     (if y = 0 then x else x % y) % P = x := by
-  rw [if_pos hy, Int.emod_eq_of_lt hx0 hx]
+  rw [ite_eq_left hy, Int.emod_eq_of_lt hx0 hx]
 
-theorem srem_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem srem_np {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     -((if y = 0 then P - x else (P - x) % y) % P) % P = trem (x - P) y % P := by
-  rw [if_neg (by omega), emod_small hy0 (by omega)]
+  rw [ite_eq_right (by omega), emod_small hy0 (by omega)]
   simp only [trem, tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
   congr 1
   rw [show (0 : Int) - (x - P) = P - x by ring, Int.emod_def]
@@ -157,21 +157,21 @@ theorem srem_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y <
 
 theorem srem_n0 {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy : y = 0) :
     -((if y = 0 then P - x else (P - x) % y) % P) % P = x := by
-  rw [if_pos hy, show (P - x) % P = P - x from Int.emod_eq_of_lt (by omega) (by omega),
+  rw [ite_eq_left hy, show (P - x) % P = P - x from Int.emod_eq_of_lt (by omega) (by omega),
     show -(P - x) = x + P * (-1) by ring, Int.add_mul_emod_self_left,
     Int.emod_eq_of_lt (by omega) hx]
 
 theorem srem_pn {P x y : Int} (hx0 : 0 ≤ x) (hy : y < P) :
     (if P - y = 0 then x else x % (P - y)) % P = trem x (y - P) % P := by
-  rw [if_neg (by omega)]
+  rw [ite_eq_right (by omega)]
   simp only [trem, tdiv, hx0, ↓reduceDIte]
   congr 1
   rw [show y - P = -(P - y) by ring, Int.ediv_neg, Int.emod_def]
   ring
 
-theorem srem_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem srem_nn {P x y : Int} (_hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     -((if P - y = 0 then P - x else (P - x) % (P - y)) % P) % P = trem (x - P) (y - P) % P := by
-  rw [if_neg (by omega), emod_small (by omega) (by omega)]
+  rw [ite_eq_right (by omega), emod_small (by omega) (by omega)]
   simp only [trem, tdiv, show ¬ (0 : Int) ≤ x - P by omega, ↓reduceDIte]
   congr 1
   rw [show (0 : Int) - (x - P) = P - x by ring, show y - P = -(P - y) by ring, Int.ediv_neg,
@@ -195,8 +195,8 @@ theorem bvsrem_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, __smtx_model_eval_ite,
-      ↓reduceIte, ↓reduceDIte] at h ⊢
+      Bool.and_true, Bool.and_false, __smtx_model_eval_ite,
+      ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
     (simp only [Result.Ok.injEq] at h; subst h
@@ -241,24 +241,24 @@ theorem smod_pp {P x y : Int} (hy0 : 0 ≤ y) (hy : y ≠ 0) :
     (if (if y = 0 then x else x % y) % P = 0 then (if y = 0 then x else x % y) % P
       else (if y = 0 then x else x % y) % P) =
       (if y < 0 ∧ ¬x % y = 0 then x % y + y else x % y) % P := by
-  rw [ite_self, if_neg hy, if_neg (by omega)]
+  rw [ite_self, ite_eq_right hy, ite_eq_right (by omega)]
 
 theorem smod_p0 {P x y : Int} (hx0 : 0 ≤ x) (hx : x < P) (hy : y = 0) :
     (if (if y = 0 then x else x % y) % P = 0 then (if y = 0 then x else x % y) % P
       else (if y = 0 then x else x % y) % P) = x := by
-  rw [ite_self, if_pos hy, Int.emod_eq_of_lt hx0 hx]
+  rw [ite_self, ite_eq_left hy, Int.emod_eq_of_lt hx0 hx]
 
-theorem smod_np {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem smod_np {P x y : Int} (_hx0 : 0 < x) (_hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     (if (if y = 0 then P - x else (P - x) % y) % P = 0 then
         (if y = 0 then P - x else (P - x) % y) % P
       else (-((if y = 0 then P - x else (P - x) % y) % P) % P + y) % P) =
       (if y < 0 ∧ ¬(x - P) % y = 0 then (x - P) % y + y else (x - P) % y) % P := by
-  rw [if_neg (show ¬ y = 0 by omega), emod_small hy0 (by omega),
-    if_neg (show ¬(y < 0 ∧ ¬(x - P) % y = 0) from fun h => by omega),
+  rw [ite_eq_right (show ¬ y = 0 by omega), emod_small hy0 (by omega),
+    ite_eq_right (show ¬(y < 0 ∧ ¬(x - P) % y = 0) from fun h => by omega),
     show x - P = -(P - x) by ring]
   by_cases hU : (P - x) % y = 0
-  · rw [if_pos hU, neg_emod_zero hU, hU]; simp
-  · rw [if_neg hU, neg_emod_pos hy0 hU, Int.emod_add_emod]
+  · rw [ite_eq_left hU, neg_emod_zero hU, hU]; simp
+  · rw [ite_eq_right hU, neg_emod_pos hy0 hU, Int.emod_add_emod]
     congr 1; ring
 
 theorem smod_n0 {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy : y = 0) :
@@ -266,7 +266,7 @@ theorem smod_n0 {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy : y = 0) :
         (if y = 0 then P - x else (P - x) % y) % P
       else (-((if y = 0 then P - x else (P - x) % y) % P) % P + y) % P) = x := by
   have h1 : (P - x) % P = P - x := Int.emod_eq_of_lt (by omega) (by omega)
-  rw [if_pos hy, h1, if_neg (by omega), hy, Int.add_zero, Int.emod_emod,
+  rw [ite_eq_left hy, h1, ite_eq_right (by omega), hy, Int.add_zero, Int.emod_emod,
     show -(P - x) = x + P * (-1) by ring, Int.add_mul_emod_self_left,
     Int.emod_eq_of_lt (by omega) hx]
 
@@ -275,26 +275,26 @@ theorem smod_pn {P x y : Int} (hy0 : 0 < y) (hy : y < P) :
         (if P - y = 0 then x else x % (P - y)) % P
       else ((if P - y = 0 then x else x % (P - y)) % P + y) % P) =
       (if y - P < 0 ∧ ¬x % (y - P) = 0 then x % (y - P) + (y - P) else x % (y - P)) % P := by
-  rw [if_neg (show ¬ P - y = 0 by omega), emod_small (by omega) (by omega),
+  rw [ite_eq_right (show ¬ P - y = 0 by omega), emod_small (by omega) (by omega),
     show y - P = -(P - y) by ring, Int.emod_neg]
   by_cases hU : x % (P - y) = 0
-  · rw [if_pos hU, if_neg (fun h => h.2 hU), hU]; simp
-  · rw [if_neg hU, if_pos ⟨by omega, hU⟩,
+  · rw [ite_eq_left hU, ite_eq_right (fun h => h.2 hU), hU]; simp
+  · rw [ite_eq_right hU, ite_eq_left ⟨by omega, hU⟩,
       show x % (P - y) + -(P - y) = (x % (P - y) + y) + P * (-1) by ring,
       Int.add_mul_emod_self_left]
 
-theorem smod_nn {P x y : Int} (hx0 : 0 < x) (hx : x < P) (hy0 : 0 < y) (hy : y < P) :
+theorem smod_nn {P x y : Int} (_hx0 : 0 < x) (_hx : x < P) (hy0 : 0 < y) (hy : y < P) :
     (if (if P - y = 0 then P - x else (P - x) % (P - y)) % P = 0 then
         (if P - y = 0 then P - x else (P - x) % (P - y)) % P
       else -((if P - y = 0 then P - x else (P - x) % (P - y)) % P) % P) =
       (if y - P < 0 ∧ ¬(x - P) % (y - P) = 0 then (x - P) % (y - P) + (y - P)
         else (x - P) % (y - P)) % P := by
-  rw [if_neg (show ¬ P - y = 0 by omega), emod_small (by omega) (by omega),
+  rw [ite_eq_right (show ¬ P - y = 0 by omega), emod_small (by omega) (by omega),
     show y - P = -(P - y) by ring, Int.emod_neg, show x - P = -(P - x) by ring]
   by_cases hU : (P - x) % (P - y) = 0
-  · rw [if_pos hU, neg_emod_zero hU, if_neg (fun h => h.2 rfl), hU]; simp
+  · rw [ite_eq_left hU, neg_emod_zero hU, ite_eq_right (fun h => h.2 rfl), hU]; simp
   · have := Int.emod_lt_of_pos (P - x) (show 0 < P - y by omega)
-    rw [if_neg hU, neg_emod_pos (by omega) hU, if_pos ⟨by omega, by omega⟩]
+    rw [ite_eq_right hU, neg_emod_pos (by omega) hU, ite_eq_left ⟨by omega, by omega⟩]
     congr 1; ring
 
 theorem bvsmod_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 0 ≤ x)
@@ -314,7 +314,7 @@ theorem bvsmod_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
   rw [pow_half hw] at hx hy h
   by_cases hxn : 2 ^ (w - 1).toNat ≤ x <;> by_cases hyn : 2 ^ (w - 1).toNat ≤ y <;>
     simp only [hxn, hyn, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.and_self,
-      Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and, ite_boolean,
+      Bool.and_true, Bool.and_false, ite_boolean,
       Bool.false_eq_true, ↓reduceIte, ↓reduceDIte] at h ⊢
   all_goals
     split at h <;>
@@ -325,7 +325,7 @@ theorem bvsmod_eq {D : List Data} {w x y : Int} {v : Value} (hw : 0 < w) (hx0 : 
        __smtx_model_eval_eq, native_veq, native_mod_total, native_zneg, native_zplus,
        native_ite, native_zeq, int_pow2_eq (Int.le_of_lt hw), pow_half hw, trV,
        SmtValue.Binary.injEq, true_and, ite_boolean, decide_eq_true_eq, dite_eq_ite]
-     try rw [← apply_ite (SmtValue.Binary w)]
+     rw [← apply_ite (SmtValue.Binary w)]
      congr 1
      generalize (2 : Int) ^ (w - 1).toNat = H at *
      rename_i hz
@@ -353,8 +353,8 @@ theorem bvsgt_eq {w x y : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNa
     msb_eq hw hx0 hx, msb_eq hw hy0 hy, __smtx_model_eval_not, __smtx_model_eval_and,
     __smtx_model_eval_bvugt, native_not, native_and, native_zlt, twos, pow2_eq (Int.le_of_lt hw),
     pow2_eq (show (0 : Int) ≤ w - 1 by omega)]
-  simp only [__smtx_model_eval_or, __smtx_model_eval_eq, __smtx_model_eval_and, native_veq,
-    native_or, native_and]
+  simp only [__smtx_model_eval_or, __smtx_model_eval_eq, native_veq,
+    native_or]
   rw [pow_half hw] at hx hy ⊢
   congr 1
   generalize (2 : Int) ^ (w - 1).toNat = H at *
@@ -373,7 +373,7 @@ theorem bvsge_eq {w x y : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNa
   congr 1
   generalize (2 : Int) ^ (w - 1).toNat = H at *
   by_cases hxn : H ≤ x <;> by_cases hyn : H ≤ y <;>
-    simp only [hxn, hyn, ↓reduceDIte, ↓reduceIte] <;>
+    simp only [hxn, hyn, ↓reduceDIte] <;>
     (rw [Bool.eq_iff_iff]
      simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
      rw [show (@Eq native_Int x y) = (@Eq Int x y) from rfl]

@@ -134,7 +134,7 @@ theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
   unfold linkCode at h
   by_cases hu1 : IsExt P ∧ ∃ As, ABase O P As u
   · by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
-    · rw [if_pos hu1, if_pos hw1] at h
+    · rw [ite_eq_left hu1, ite_eq_left hw1] at h
       obtain ⟨-, As, hA⟩ := hu1
       obtain ⟨-, Bs, hB⟩ := hw1
       have hr : arep O P u = arep O P w := Inox.Countable.valueCode_inj (by omega)
@@ -143,21 +143,21 @@ theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
       refine .inr (.inl ⟨As, hA.1, hA.2.1, (asame_ptypes hs) ▸ hA.2.1, fun xs hxs r => ?_⟩)
       have hag : AgreesAt O P As u u := ⟨hA.2.1, fun _ _ _ => Iff.rfl⟩
       exact ((asame_agrees hO hA hs).1 hag).2 xs hxs r
-    · rw [if_pos hu1, if_neg hw1] at h
+    · rw [ite_eq_left hu1, ite_eq_right hw1] at h
       split at h <;> ((try simp only [vcode] at h); omega)
-  · rw [if_neg hu1] at h
+  · rw [ite_eq_right hu1] at h
     by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
-    · rw [if_pos hw1] at h
+    · rw [ite_eq_left hw1] at h
       split at h <;> ((try simp only [vcode] at h); omega)
-    · rw [if_neg hw1] at h
+    · rw [ite_eq_right hw1] at h
       by_cases hu2 : SafeClass O P u <;> by_cases hw2 : SafeClass O P w
-      · rw [if_pos hu2, if_pos hw2] at h
+      · rw [ite_eq_left hu2, ite_eq_left hw2] at h
         have hs : Same u w := classCode_eq_iff.1 (by omega)
         obtain ⟨As, hA, hpu, hc⟩ := hu2
         exact .inr (.inl ⟨As, hA, hpu, (hc w hs).1, fun xs hxs r => (hc w hs).2 xs hxs r⟩)
-      · rw [if_pos hu2, if_neg hw2] at h; simp only [vcode] at h; omega
-      · rw [if_neg hu2, if_pos hw2] at h; simp only [vcode] at h; omega
-      · rw [if_neg hu2, if_neg hw2] at h; exact .inl (vcode_inj (by omega))
+      · rw [ite_eq_left hu2, ite_eq_right hw2] at h; simp only [vcode] at h; omega
+      · rw [ite_eq_right hu2, ite_eq_left hw2] at h; simp only [vcode] at h; omega
+      · rw [ite_eq_right hu2, ite_eq_right hw2] at h; exact .inl (vcode_inj (by omega))
 
 /-- An application of a function value with the code of `v` has its result as an application of
 `v`, at arguments of the types of the parameters of `v`. -/
@@ -243,8 +243,8 @@ types it. -/
 theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {T : Ty} {x : Value}, OfTy cs ss T x →
       intOrBool (erase T) = true → O.has_type P env x (erase T) = true
-  | _, _, .int _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
-  | _, _, .bool _, _ => by simp only [erase]; (rw [hO.has_type] <;> try (first | twf | rfl))
+  | _, _, .int _, _ => by simp only [erase]; (rw [hO.has_type] <;> (first | twf | rfl))
+  | _, _, .bool _, _ => by simp only [erase]; (rw [hO.has_type] <;> (first | twf | rfl))
   | _, _, .refine h, hT => by simp only [erase] at hT ⊢; exact has_type_erase_ib hO h hT
   | _, _, .real _, hT | _, _, .bv _, hT | _, _, .char _, hT | _, _, .unit, hT
   | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _ _ _, hT | _, _, .map _ _ _ _ _ _, hT

@@ -155,7 +155,7 @@ theorem Lt2.ediv {n d t : Int} (hd : 0 < d) (ht : 0 ≤ t) (h : Lt2 n d t) : n /
   exact Int.ediv_lt_of_lt_mul hd
     (by rw [Int.mul_comm]; exact Int.lt_of_mul_lt_mul_right hl (Int.le_of_lt (pow2_pos M)))
 
-theorem fp_bias_nonneg {e : Int} (he : 1 ≤ e) : 0 ≤ fp_bias e := by
+theorem fp_bias_nonneg {e : Int} (_he : 1 ≤ e) : 0 ≤ fp_bias e := by
   unfold fp_bias; have := pow2_pos (e - 1); omega
 
 theorem fp_bits_range {e s : Int} {neg : Bool} {be f : Int} (he : 1 ≤ e) (hs : 1 ≤ s)
@@ -215,7 +215,7 @@ theorem scaled_zero {n d p sn sd : Int} (h : n = 0 ∨ d = 0) (hsc : scaled n d 
 
 /-- A property of the packings of the significands of `s + 1` bits at least, at exponents of
 the format, holds of the rounding of a fraction with a denominator that is not negative. -/
-theorem fp_round_by {rm : RoundingMode} {e s n d : Int} {P : Int → Prop} (he : 1 ≤ e)
+theorem fp_round_by {rm : RoundingMode} {e s n d : Int} {P : Int → Prop} (_he : 1 ≤ e)
     (hs : 2 ≤ s) (hd : 0 ≤ d)
     (hP : ∀ (neg : Bool) (qe m : Int), 2 - fp_bias e - s ≤ qe → 0 ≤ m → m ≤ pow2 s →
       P (fp_pack rm e s neg qe m)) :
@@ -478,7 +478,7 @@ theorem isqrt_lt {m B : Int} (hB : 0 ≤ B) (hm : m < pow2 (2 * B)) :
 
 /-- A property of the bits of NaN, of the number if it is not a NaN, and of the packings of the
 significands of `s + 1` bits at least, at exponents of the format, holds of a square root. -/
-theorem fp_sqrt_by {rm : RoundingMode} {e s x : Int} {P : Int → Prop} (he : 1 ≤ e) (hs : 2 ≤ s)
+theorem fp_sqrt_by {rm : RoundingMode} {e s x : Int} {P : Int → Prop} (_he : 1 ≤ e) (hs : 2 ≤ s)
     (hn : P (fp_nan_bits e s)) (hx : fp_nan e s x = false → P x)
     (hP : ∀ (neg : Bool) (qe m : Int), 2 - fp_bias e - s ≤ qe → 0 ≤ m → m ≤ pow2 s →
       P (fp_pack rm e s neg qe m)) :

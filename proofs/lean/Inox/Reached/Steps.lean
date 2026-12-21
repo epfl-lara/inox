@@ -305,11 +305,11 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     intro q hq hne hv
     simp only [pathsOf, List.mem_filterMap] at hq
     obtain ⟨st, hst, hq⟩ := hq
-    cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hq
+    cases st <;> simp only [reduceCtorEq] at hq
     case enables c bs =>
       by_cases hc : (cycTargets r).contains (__eo_to_smt c) = true
-      · rw [if_pos hc] at hq; cases hq
-      rw [if_neg hc] at hq
+      · rw [ite_eq_left hc] at hq; cases hq
+      rw [ite_eq_right hc] at hq
       cases hq
       obtain ⟨b, hb, hbv⟩ := honly _ hst
         (Or.inr fun h => hc (List.contains_iff_mem.mpr h)) (by intro h0; simp [h0] at hne) hv
@@ -557,7 +557,7 @@ theorem witClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
 interprets (`FailSig`). -/
 theorem witClause_soundF (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {w : Wit}
-    (hs : WitSpec D S Γ w) (hfail : w.1.fail = true) (h : ∃ ca cb cs cd, ∃ n : Int, ∃ ba bb, lookup_var (env_vars env) w.2.1.1 = .Ok ca ∧
+    (hs : WitSpec D S Γ w) (hfail : w.1.fail = true) (h : ∃ ca cb cs cd, ∃ _n : Int, ∃ ba bb, lookup_var (env_vars env) w.2.1.1 = .Ok ca ∧
       lookup_var (env_vars env) w.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.1 cs ∧
       lookup_var (env_vars env) w.2.2.2.2.1 = .Ok cd ∧
@@ -739,7 +739,7 @@ theorem wit0Clause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
 
 /-- The clauses of `witClausesV` hold where the values of the variables of the witnesses are
 witnesses: the function of failures says where the applications have no value (`FailSig`). -/
-theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)}
+theorem witClausesV_sound (hS : SigOk D S) (_hP : ProgTy G O D S P) {Γ : List (Id × Ty)}
     {env : Env} (hty : LogosTyping) (hE : EnvTy D Γ env) {M : SmtModel}
     (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps} {wit : Bool}
     (hW : wit = true → WitsV G O P D S Γ env r) :
@@ -983,7 +983,7 @@ theorem args_pv {Γ : List (Id × Ty)} {ρ : List (Id × Value)}
     exact ⟨v :: vas, .cons hv h1, .cons hvT h2⟩
 
 /-- The clause of the failures of the application of a witness to a lambda holds. -/
-theorem failClause_sound (hO : O.Sound) (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
+theorem failClause_sound (hO : O.Sound) (_hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M)
     {eqs : List Equation} (hEq : ∀ e ∈ eqs, EqBody G P D S e) {Ls : List Equation}
     {Fl : List SmtTerm} (hF : FailOk G O P D S Γ env Ls Fl) {w : Wit} (hs : WitSpec D S Γ w)
@@ -1074,8 +1074,8 @@ theorem failClause_sound (hO : O.Sound) (hS : SigOk D S) {Γ : List (Id × Ty)} 
       feval_list_pv (env := .Env (bind_types [] [] []) bs) hO (bind_zip hbs) hvas]
     simp only
     by_cases hm : m ≤ 0
-    · rw [if_pos hm, fcallA, dif_pos hm]
-    · rw [if_neg hm, ← hfname, fcall_assume hO hBf (by rw [hqlen]; exact hvas.length_eq)
+    · rw [ite_eq_left hm, fcallA, dite_eq_left hm]
+    · rw [ite_eq_right hm, ← hfname, fcall_assume hO hBf (by rw [hqlen]; exact hvas.length_eq)
         hm _ hvc hva]
   have hb : b = !bc := by
     have hi := hiff n b hcall bs hbs
@@ -1400,7 +1400,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     split at h
     swap
     · exact ih X hw hC hV hk (fun q' hq' => hH q' (List.mem_cons_of_mem _ hq')) c As B ts vs
-        hcx hvT hts (by beta_reduce; rw [if_neg hcX]; exact h)
+        hcx hvT hts (by beta_reduce; rw [ite_eq_right hcX]; exact h)
     next hcm =>
     simp only [decide_eq_true_eq] at hcm
     subst hcm
@@ -1495,7 +1495,7 @@ theorem lamApp_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       cases hw'
       rw [hfa] at ha
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dif_pos hn] at ha
+      · rw [fapplyA, dite_eq_left hn] at ha
         cases ha
       · rw [fapply_closure hbs hn] at ha
         exact ⟨_, _, ha⟩
@@ -1639,7 +1639,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact this
     · intro h n a hna
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dif_pos hn] at hna
+      · rw [fapplyA, dite_eq_left hn] at hna
         cases hna
       · rw [fapply_closure hbs hn] at hna
         exact h ⟨_, _, hna⟩
@@ -1745,7 +1745,7 @@ theorem guardedAtEq_bool {M : SmtModel} {t l r : SmtTerm} :
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at hψ
     first
       | (rcases hψ with rfl | rfl | rfl <;> first | exact heq _ _ | exact himp _ _ _ _)
-      | (subst hψ; exact heq _ _)
+     
 
 /-- The clauses of `guardedAt` hold where the equation does. -/
 theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
@@ -2119,8 +2119,8 @@ theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : En
   obtain ⟨⟨l, L, xs, s, hps, -, -, -, -, -, -, -, -, -, -, hvars, hcl, hl, -⟩, hI⟩ := hL
   unfold ordClause at h
   rw [hps] at h
-  rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h; done)
-  rcases hpo' : o'.params with _ | ⟨⟨pn', T'⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo'] at h <;> try (cases h; done)
+  rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h)
+  rcases hpo' : o'.params with _ | ⟨⟨pn', T'⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo'] at h <;> try (cases h)
   rcases hΓy : Γ.lookup y with _ | Y <;> rw [hΓy] at h
   · cases h
   dsimp only at h
@@ -2441,7 +2441,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         simp [hs1p.1]
     refine hX s1 hs1 happ1 C1 _ _ hhd hclo1 hclo2 fun n vs => ?_
     by_cases hn : n ≤ 0
-    · rw [fapplyA, fapplyA, dif_pos hn, dif_pos hn]
+    · rw [fapplyA, fapplyA, dite_eq_left hn, dite_eq_left hn]
     rcases Inox.Equivalent.bind_cases (xs1.map Prod.fst) vs with ⟨bs1, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
       rcases Inox.Equivalent.bind_cases (xs2.map Prod.fst) vs with ⟨bs2, hb2, hl2⟩ | ⟨hb2, hl2⟩
     · rw [fapply_closure hb1 hn, fapply_closure hb2 hn]
@@ -2451,7 +2451,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         (fun q hq' => hq q (hle q hq')) (n - 1)
     · omega
     · omega
-    · rw [fapplyA, fapplyA, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
+    · rw [fapplyA, fapplyA, dite_eq_right hn, dite_eq_right hn, param_ids_lamParams, param_ids_lamParams,
         hb1, hb2]
   have hM1 : __smtx_model_eval M (.UConst (nm c1) (trT D C1)) =
       trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars1)) := hcM1
@@ -2509,7 +2509,7 @@ theorem lamEqClauses_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
 value, gives a value: the function value is the same value of Logos as the closure of the lambda,
 so the closure has a result at the arguments (`AppSig`), the value of its body. -/
 theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (_hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {e : Equation} {Γe : List (Id × Ty)} {enve : Env} (hL : LamClos D S Γ env M Γe enve e)
     {c t : SmtTerm}
@@ -2666,7 +2666,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | GreaterThan a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2675,7 +2675,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | LessEquals a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2684,7 +2684,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | GreaterEquals a b =>
       cases b <;> simp only [condB, Bool.false_eq_true] at hc
@@ -2693,7 +2693,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
         obtain ⟨va, hva, hvaT⟩ := total_eval (G := G) (O := O) (P := P) hb n ha hc (.inl rfl)
         obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
           by cases va <;> first | exact ⟨_, rfl⟩ | exact hvaT.elim
-        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le] <;> rfl⟩
+        exact ⟨_, by rw [fevalA]; simp only [hva, fevalA, arith_lt, arith_le]; rfl⟩
       all_goals (rename_i hb'; cases hb')
     | _ => simp [condB] at hc
 
@@ -2845,7 +2845,7 @@ theorem inv_condCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
       rw [fcall_body hbd (by omega), hps]
       show feval G O P 1 _ (bodyOf e) = _
       rw [hbody, fevalA]
-      simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true]
+      simp only [feval_listA, fevalA, env_vars, lookup_var]
       exact hcall
     exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 2, w, .inl ⟨hprop, hcall2⟩⟩
 
@@ -2918,8 +2918,7 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
     rw [fcall_body hbd (by omega), hps]
     show feval G O P (max n 1 + 1 - 1) _ (bodyOf e) = _
     rw [hbody, fevalA]
-    simp only [feval_listA, fevalA, env_vars, lookup_var, beq_self_eq_true, ite_true,
-      add_sub_cancel_right]
+    simp only [feval_listA, fevalA, env_vars, lookup_var, add_sub_cancel_right]
     exact hcall'
   exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hus], hvs', _, w, .inl ⟨hprop, hcall2⟩⟩
 

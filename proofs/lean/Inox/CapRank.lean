@@ -206,7 +206,7 @@ theorem reach_fwd_all (A B : List TypeBinding) (rho : List IdPair) (y : Id) (hl 
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs f
-    cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;>
+    cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;>
       simp only [occursFree] <;> reach_go
 
 /-- A variable that occurs free in an expression, and that `rho` doesn't bind on the right, is
@@ -222,7 +222,7 @@ theorem reach_bwd_all (A B : List TypeBinding) (rho : List IdPair) (y : Id) (hr 
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs f
-    cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;>
+    cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;>
       simp only [occursFree] <;> reach_go
 
 /-! ## Equivalent closures capture equivalent values -/
@@ -406,12 +406,12 @@ def InvR : Value → Value → Prop
 theorem ev_invR {v w : Value} (h : EV v w) : InvR v w := by
   apply eqv_elim (motive := InvR) v w h
   · intro v hv; cases v <;> simp_all [InvR, scalar]
-  all_goals (intros; simp only [InvR] <;> first
-    | trivial
-    | exact ⟨_, rfl, by assumption⟩
-    | exact ⟨_, _, rfl, by assumption⟩
-    | exact ⟨_, _, rfl, by assumption, by assumption⟩
-    | exact ⟨_, _, _, _, rfl, by assumption, by assumption⟩)
+  all_goals (intros; first
+    | (simp only [InvR]; done)
+    | (simp only [InvR]; first
+      | exact ⟨_, rfl, by assumption⟩
+      | exact ⟨_, _, rfl, by assumption⟩
+      | exact ⟨_, _, _, _, rfl, by assumption, by assumption⟩))
 
 theorem within_fwd {k w : Value} (h : Within k w) : ∀ {w'}, EV w w' →
     ∃ k', Within k' w' ∧ EV k k' := by

@@ -122,7 +122,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
-    cases v <;> try simp at ht
+    cases v <;> simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
@@ -201,7 +201,9 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     exact ⟨⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩, trivial⟩
   · obtain ⟨b, rfl⟩ := hv
     refine ⟨⟨.bool b, ?_, rfl⟩, trivial⟩
-    (rw [hO.has_type] <;> try (first | twf | rfl)) <;> rfl
+    rw [hO.has_type]
+    · rfl
+    · twf
   · rename_i b
     simp only [beq_iff_eq] at hk
     subst hk
@@ -313,7 +315,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
     rw [chain_has_type hO (fun _ _ => by wf_leaf) (has_type_int_env hO P) (.step (N := N) .base) bs v]
     cases rest with
     | nil =>
-      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf))
       simp only [Bool.and_true]
       constructor
       · intro h
@@ -322,7 +324,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         cases hw
         exact (has_type_int hO P _ v).2 hi
     | cons w rest =>
-      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf))
       simp
 
 theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false) = true) :
@@ -455,6 +457,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
     hfnT hinst hit hTW hTQ vs' hs'
 
+omit [FunTyping] in
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
   unfold check at h

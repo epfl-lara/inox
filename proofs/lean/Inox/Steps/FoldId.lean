@@ -349,12 +349,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           dsimp only at hv
           unfold arith_plus at hv
           split at hv
-          · split at hv <;> cases hv <;> trivial
+          · split at hv <;> cases hv; trivial
           · split at hv
             · exact real_isCanon hv
             · cases hv
           · split at hv
-            · split at hv <;> cases hv <;> trivial
+            · split at hv <;> cases hv; trivial
             · cases hv
           · cases hv
     | Minus a b =>
@@ -372,12 +372,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           dsimp only at hv
           unfold arith_minus at hv
           split at hv
-          · split at hv <;> cases hv <;> trivial
+          · split at hv <;> cases hv; trivial
           · split at hv
             · exact real_isCanon hv
             · cases hv
           · split at hv
-            · split at hv <;> cases hv <;> trivial
+            · split at hv <;> cases hv; trivial
             · cases hv
           · cases hv
     | Times a b =>
@@ -395,12 +395,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           dsimp only at hv
           unfold arith_times at hv
           split at hv
-          · split at hv <;> cases hv <;> trivial
+          · split at hv <;> cases hv; trivial
           · split at hv
             · exact real_isCanon hv
             · cases hv
           · split at hv
-            · split at hv <;> cases hv <;> trivial
+            · split at hv <;> cases hv; trivial
             · cases hv
           · cases hv
     | Division a b =>
@@ -419,7 +419,7 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           unfold arith_div at hv
           split at hv
           · split at hv
-            · split at hv <;> cases hv <;> trivial
+            · split at hv <;> cases hv; trivial
             · cases hv
           · split at hv
             · split at hv
@@ -840,11 +840,11 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
         cases vb with
         | BVV tb vb' y =>
           simp only [arith_minus, arith_neg] at hv ⊢
-          split at hv <;> try cases hv
+          split at hv <;> cases hv
           · next hs =>
             simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
             obtain ⟨rfl, rfl⟩ := hs
-            simpa using hv
+            simp
         | _ => simp only [arith_minus] at hv; cases hv
   · next a b =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h

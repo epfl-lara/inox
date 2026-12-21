@@ -1241,7 +1241,7 @@ definition `(= d c)` names, that the evaluation goes through under the literals 
 known, whose argument of the parameter of the refinement is the constant of its variable of the
 query `Γ`, or a chain of calls of its functions down to it, which the evaluation goes through too
 (`chainB`, `refForm`). -/
-def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+def Paths.refinedA (p : Paths) (D : List Data) (_S : List Sig) (Γ : List (Id × Ty))
     (J : List (SmtTerm × SmtTerm)) (Ra : List AppRef) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
@@ -1434,7 +1434,7 @@ theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List Type
     O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
   rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
   cases A <;> simp only [flatTy] at hA <;> try cases hA
-  all_goals try rfl
+  all_goals rfl
 
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/

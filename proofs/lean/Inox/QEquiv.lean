@@ -188,7 +188,7 @@ theorem closedN_shape {t : Ty} (h : ∀ rho, pair_shape [] [] rho t t = some [])
   fun rho => by
     rw [pair_type_unfold]
     have hb : bound [] t = false := by cases t <;> simp [bound, lookup_type]
-    rw [if_neg (by simp [hb]), if_neg (by simp [hb])]
+    rw [ite_eq_right (by simp [hb]), ite_eq_right (by simp [hb])]
     exact h rho
 
 /-- An erased type reads no variable. -/
@@ -206,13 +206,11 @@ theorem closedN_erase_k : ∀ s : Nat, ∀ t : Ty, sizeOf t < s → ClosedN (era
       fun ps hps t ht => by
         obtain ⟨x, a, ha, rfl⟩ := mem_erase_params' ht
         exact ih a (by have := param_size ha; omega)
-    cases t <;> (try simp at hs)
+    cases t <;> (simp at hs)
     case RefinementType x a p => simp only [erase]; exact ih a (by omega)
     all_goals simp only [erase]
     all_goals refine closedN_shape fun rho => ?_
-    all_goals first
-      | (simp [pair_shape, pairs_if]; done)
-      | skip
+    all_goals try (simp [pair_shape, pairs_if]; done)
     case TupleType ts => simp only [pair_shape]; exact closedN_list _ (hall ts (by omega)) rho
     case SetType a => simp only [pair_shape]; exact ih a (by omega) rho
     case BagType a => simp only [pair_shape]; exact ih a (by omega) rho
@@ -334,7 +332,7 @@ theorem ev_bool_left {b : Bool} {v : Value} (h : EV v (.BoolV b)) : v = .BoolV b
   case ClosureV ps c env => cases env; simp [Equivalent.Inv] at hi
   case PropV t env => cases env; simp [Equivalent.Inv] at hi
   all_goals simp [Equivalent.Inv] at hi
-  all_goals first | exact hi.symm | (subst hi; rfl) | skip
+  subst hi; rfl
 
 theorem ev_prop_left {u : Expr} {e : Env} {v : Value} (h : EV v (.PropV u e)) :
     ∃ t e', v = .PropV t e' := by
@@ -714,13 +712,13 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
     simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2
     apply eqv_elim _ _ hv <;> intros <;> rfl
   case TupleType.TupleType ts us =>
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case tuple vs ws hvs => exact qe_eq hqa (.have_types hvs ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩)
   case SetType.SetType a b =>
     obtain ⟨ps, hps, -⟩ := id hG
     have e := resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hps
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case set bt bu xs ys hb hxs =>
       rw [e, qe_eq hqa (.all_have_type hxs ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩)]
@@ -729,7 +727,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
   case BagType.BagType a b =>
     obtain ⟨ps, hps, -⟩ := id hG
     have e := resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hps
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case bag bt bu xs ys hb hxs =>
       rw [e, qe_eq hqa (.bag_has_type hxs ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩)]
@@ -741,7 +739,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
     obtain ⟨_, hp2, -⟩ := id h2
     have e1 := resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hp1
     have e2 := resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hp2
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
       rw [e1, e2, qe_eq hqa (.has_type hd ⟨ta, tb, v1, v2, rho, rfl, rfl, h2⟩),
@@ -752,7 +750,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
     have e1 := resolve_all_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hp1
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
       have hv' := ev_closure hj hc
@@ -768,7 +766,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
     have e1 := resolve_params_pair' (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hp1
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case closure qs1 b1 cta vars qs2 b2 ctb vars2 pairs hj hc =>
       have hv' := ev_closure hj hc
@@ -781,7 +779,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
         qe_eq hqa (.pi_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
         admitted_erase eT, admitted_equiv hO hR hj hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case tuple vs ws hvs =>
       exact qe_eq hqa (.sigma_has_type hvs ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩)
@@ -792,7 +790,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
     obtain ⟨_, hp2, -⟩ := id h2
     have et := resolve_all_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO hp2
     obtain ⟨ps0, hp0⟩ := pair_types_nil hp2
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case adt c tps vs ws hvs =>
       obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
@@ -811,7 +809,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
       rw [et]
       simp only [hpar, hinv]
   all_goals (apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith])
-  all_goals (try rfl)
+  all_goals (rfl)
 
 theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBinding),
     sizeOf ta + sizeOf tb < n → ∀ {P : Program} {v1 v2 : List Binding} {rho : List IdPair}
@@ -837,7 +835,7 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
         cases hp : pair_type tenv uenv [] t1 u1 with
         | none => rw [hp] at hx; cases hx
         | some ps => exact ih tenv uenv (by omega) hv ⟨ps, hp, rel_nil_any _ _⟩
-      · rw [pair_type_unfold, if_pos hbt, if_neg hbu] at hG
+      · rw [pair_type_unfold, ite_eq_left hbt, ite_eq_right hbu] at hG
         simp only [unfold_left_eq, hl1] at hG
         obtain ⟨xs, hx, -⟩ := hG
         cases hp : pair_type tenv tb [] t1 u with
@@ -852,7 +850,7 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
         obtain ⟨a2, u1, uenv, hl2⟩ := bound_iff.1 hbu
         have hs2 := lookup_type_size hl2
         rw [Oracle.rhsWith_tparam qa (env := .Env tb v2) hl2]
-        rw [pair_type_unfold, if_neg hbt, if_pos hbu] at hG
+        rw [pair_type_unfold, ite_eq_right hbt, ite_eq_left hbu] at hG
         simp only [unfold_right_eq, hl2] at hG
         obtain ⟨xs, hx, -⟩ := hG
         cases hp : pair_type ta uenv [] t u1 with
@@ -874,12 +872,12 @@ theorem rhs_has_type_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBind
             rw [Oracle.rhsWith_tparam_none qa (env := .Env ta v1) hl1,
               Oracle.rhsWith_tparam_none qa (env := .Env tb v2) hl2]
             apply eqv_elim _ _ hv <;> intros <;> rfl
-          · rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+          · rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)] at hG
             exact absurd hG G.not_none
         · by_cases hu : ∃ y, u = .TypeParameter y
           · obtain ⟨y, rfl⟩ := hu
-            rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+            rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)] at hG
             exact absurd hG G.not_none
           · exact rhs_has_type_shape hR hqa hO (fun x h => ht ⟨x, h⟩) (fun y h => hu ⟨y, h⟩) hv hG
@@ -896,13 +894,20 @@ theorem rhs_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us :
     O.rhsWith qa (.have_types P e1 vs ts) = O.rhsWith qa (.have_types P e2 ws us) := by
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
-  cases ts <;> cases us <;> simp only [pair_types] at hG <;> (try exact absurd hG G.not_none) <;>
-    cases vs <;> cases ws <;> (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl)
-  obtain ⟨h1, h2⟩ := G.join_iff.1 hG
-  simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
-    qe_eq hqa (.have_types hv.2 ⟨ta, tb, v1, v2, rho, rfl, rfl, h2⟩)]
+  cases ts <;> cases us <;> simp only [pair_types] at hG <;> (try exact absurd hG G.not_none)
+  · cases vs <;> cases ws <;>
+      simp only [Oracle.rhsWith, values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv ⊢
+  · cases vs with
+    | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+    | cons v vs =>
+      cases ws with
+      | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+      | cons w ws =>
+        simp only [Oracle.rhsWith]
+        obtain ⟨h1, h2⟩ := G.join_iff.1 hG
+        simp only [values_cons, Bool.and_eq_true] at hv
+        rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+          qe_eq hqa (.have_types hv.2 ⟨ta, tb, v1, v2, rho, rfl, rfl, h2⟩)]
 
 omit hR in
 theorem rhs_params_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value}
@@ -911,10 +916,9 @@ theorem rhs_params_have_types {P : Program} {e1 e2 : Env} {vs ws : List Value}
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
   cases ps <;> cases qs <;> simp only [pair_params] at hG <;> (try exact absurd hG G.not_none)
-  all_goals (try (rename_i p _ _; cases p; simp only [pair_params] at hG; exact absurd hG G.not_none))
   all_goals (try (rename_i p _; cases p; simp only [pair_params] at hG; exact absurd hG G.not_none))
   all_goals (cases vs <;> cases ws <;> (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl))
+    simp only [Oracle.rhsWith])
   rename_i p ps q qs v vs w ws
   obtain ⟨x, t⟩ := p
   obtain ⟨y, u⟩ := q
@@ -931,11 +935,16 @@ theorem rhs_all_have_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {t u 
     O.rhsWith qa (.all_have_type P e1 vs t) = O.rhsWith qa (.all_have_type P e2 ws u) := by
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
-  cases vs <;> cases ws <;> (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl)
-  simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩),
-    qe_eq hqa (.all_have_type hv.2 ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩)]
+  cases vs with
+  | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+  | cons v vs =>
+    cases ws with
+    | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+    | cons w ws =>
+      simp only [Oracle.rhsWith]
+      simp only [values_cons, Bool.and_eq_true] at hv
+      rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩),
+        qe_eq hqa (.all_have_type hv.2 ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩)]
 
 omit hR in
 theorem rhs_bag_has_type {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t u : Ty}
@@ -965,7 +974,7 @@ theorem rhs_map_has_type {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t 
     O.rhsWith qa (.map_has_type P e1 xs t u) = O.rhsWith qa (.map_has_type P e2 ys t' u') := by
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
   have hG0 := hG
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hG
+  simp only [pair_type_map] at hG
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
   change equiv_map _ _ = true at hv
   cases xs with
@@ -992,21 +1001,24 @@ theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps 
     O.rhsWith qa (.sigma_has_type P e1 vs ps a) = O.rhsWith qa (.sigma_has_type P e2 ws qs b) := by
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
   change equiv_values _ _ = true at hv
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hG
+  simp only [pair_type_sigma] at hG
   obtain ⟨hp, hb⟩ := G.join_iff.1 hG
   cases ps <;> cases qs <;> (try simp only [pair_params] at hp) <;> (try exact absurd hp G.not_none)
   · simp only [bind_pairs_seq] at hb
-    cases vs <;> cases ws <;>
-      (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-      simp only [Oracle.rhsWith] <;> (try rfl)
-    rename_i v vs w ws
-    simp only [values_cons, Bool.and_eq_true] at hv
-    cases vs <;> cases ws <;>
-      (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;> (try rfl)
-    · exact qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, hb⟩)
-    · exact absurd hv.2 (by simp)
-    · exact absurd hv.2 (by simp)
-  all_goals (try (rename_i p _ _; cases p; simp only [pair_params] at hp; exact absurd hp G.not_none))
+    cases vs with
+    | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+    | cons v vs =>
+      cases ws with
+      | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+      | cons w ws =>
+        simp only [Oracle.rhsWith]
+        simp only [values_cons, Bool.and_eq_true] at hv
+        cases vs <;> cases ws <;>
+          (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv)
+        · exact qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, hb⟩)
+        · exact absurd hv.2 (by simp)
+        · exact absurd hv.2 (by simp)
+        · rfl
   all_goals (try (rename_i p _; cases p; simp only [pair_params] at hp; exact absurd hp G.not_none))
   rename_i p ps q qs
   obtain ⟨x, t⟩ := p
@@ -1014,17 +1026,20 @@ theorem rhs_sigma_has_type {P : Program} {e1 e2 : Env} {vs ws : List Value} {ps 
   simp only [pair_params] at hp
   simp only [bind_pairs_seq] at hb
   obtain ⟨h1, h2⟩ := G.join_iff.1 hp
-  cases vs <;> cases ws <;>
-    (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl)
-  rename_i v vs w ws
-  simp only [values_cons, Bool.and_eq_true] at hv
-  simp only [env_bind]
-  have hs : G (.IdPair x y :: rho) (.Binding x v :: v1) (.Binding y w :: v2)
-      (pair_type ta tb (.IdPair x y :: rho) (.SigmaType ps a) (.SigmaType qs b)) := by
-    rw [pair_type_sigma]; exact G.join_iff.2 ⟨h2.cons x y hv.1, hb.cons x y hv.1⟩
-  rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
-    qe_eq hqa (.sigma_has_type hv.2 ⟨ta, tb, _, _, _, rfl, rfl, hs⟩)]
+  cases vs with
+  | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+  | cons v vs =>
+    cases ws with
+    | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+    | cons w ws =>
+      simp only [Oracle.rhsWith]
+      simp only [values_cons, Bool.and_eq_true] at hv
+      simp only [env_bind]
+      have hs : G (.IdPair x y :: rho) (.Binding x v :: v1) (.Binding y w :: v2)
+          (pair_type ta tb (.IdPair x y :: rho) (.SigmaType ps a) (.SigmaType qs b)) := by
+        rw [pair_type_sigma]; exact G.join_iff.2 ⟨h2.cons x y hv.1, hb.cons x y hv.1⟩
+      rw [qe_eq hqa (.has_type hv.1 ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.sigma_has_type hv.2 ⟨ta, tb, _, _, _, rfl, rfl, hs⟩)]
 
 theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBinding}
     {v1 v2 : List Binding} {rho ps : List IdPair} {v w : Value} {t u : Ty}
@@ -1050,19 +1065,19 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
     simp only [decide_eq_true_eq] at e1 e2; subst e1; subst e2
     apply eqv_elim _ _ hv <;> intros <;> rfl
   case TupleType.TupleType ts us =>
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case tuple vs ws hvs =>
       exact qe_eq hqa (.have_shapes hvs ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩)
   case SetType.SetType a b =>
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case set bt bu xs ys hb hxs =>
       rw [qe_eq hqa (.all_have_shape hxs ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P hxs]
   case BagType.BagType a b =>
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case bag bt bu xs ys hb hxs =>
       rw [qe_eq hqa (.bag_has_shape hxs ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩)]
@@ -1070,7 +1085,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_eq' hR P (bag_elems_ev hxs)]
   case MapType.MapType a c b d =>
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case map kt vt kt2 vt2 xs ys dd de hk hvt hxs hd =>
       rw [qe_eq hqa (.has_shape hd ⟨ta, tb, v1, v2, rho, _, rfl, rfl, h2⟩),
@@ -1080,7 +1095,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
   case FunctionType.FunctionType ts a us b =>
     obtain ⟨_, _, h1, -, -⟩ := join_some hm
     have e1 := resolve_all_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h1
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
       have hv' := ev_closure hj hc
@@ -1095,7 +1110,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
     have e1 := resolve_params_pair' (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h1
     have gp := e1
     have ga := (resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h2)
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case closure qs1 b1 cta vars qs2 b2 ctb vars2 pairs hj hc =>
       have hv' := ev_closure hj hc
@@ -1110,7 +1125,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
     obtain ⟨_, _, h1, h2, -⟩ := join_some hm
     have gp := (resolve_params_pair' (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h1)
     have ga := (resolve_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h2)
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case tuple vs ws hvs =>
       rw [gp, ga]
@@ -1121,7 +1136,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
     obtain ⟨e1, -⟩ := pairs_if_some h1
     simp only [decide_eq_true_eq] at e1; subst e1
     have et := resolve_all_pair (ta := env_types (.Env ta v1)) (tb := env_types (.Env tb v2)) hO h2
-    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith] <;> (try rfl)
+    apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac
     case adt c tps vs ws hvs =>
       obtain ⟨n, cs, ss, fs, eq, ft⟩ := P
@@ -1136,7 +1151,7 @@ theorem rhs_has_shape_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeB
       rw [et]
       simp only [hpar]
   all_goals (apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith])
-  all_goals (try rfl)
+  all_goals (rfl)
 
 theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBinding),
     sizeOf ta + sizeOf tb < n → ∀ {P : Program} {v1 v2 : List Binding} {rho ps : List IdPair}
@@ -1162,7 +1177,7 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
         cases hp : pair_type tenv uenv [] t1 u1 with
         | none => rw [hp] at hG; cases hG
         | some qs => exact ih tenv uenv (by omega) hv hp
-      · rw [pair_type_unfold, if_pos hbt, if_neg hbu] at hG
+      · rw [pair_type_unfold, ite_eq_left hbt, ite_eq_right hbu] at hG
         simp only [unfold_left_eq, hl1] at hG
         cases hp : pair_type tenv tb [] t1 u with
         | none => rw [hp] at hG; cases hG
@@ -1172,7 +1187,7 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
         obtain ⟨a2, u1, uenv, hl2⟩ := bound_iff.1 hbu
         have hs2 := lookup_type_size hl2
         rw [Oracle.rhsWith_hs_tparam qa (env := .Env tb v2) hl2]
-        rw [pair_type_unfold, if_neg hbt, if_pos hbu] at hG
+        rw [pair_type_unfold, ite_eq_right hbt, ite_eq_left hbu] at hG
         simp only [unfold_right_eq, hl2] at hG
         cases hp : pair_type ta uenv [] t u1 with
         | none => rw [hp] at hG; cases hG
@@ -1189,12 +1204,12 @@ theorem rhs_has_shape_k (hO : O.SoundRest) : ∀ (n : Nat) (ta tb : List TypeBin
             rw [Oracle.rhsWith_hs_tparam_none qa (env := .Env ta v1) hl1,
               Oracle.rhsWith_hs_tparam_none qa (env := .Env tb v2) hl2]
             apply eqv_elim _ _ hv <;> intros <;> rfl
-          · rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+          · rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)] at hG
             cases hG
         · by_cases hu : ∃ y, u = .TypeParameter y
           · obtain ⟨y, rfl⟩ := hu
-            rw [pair_type_unfold, if_neg hbt, if_neg hbu,
+            rw [pair_type_unfold, ite_eq_right hbt, ite_eq_right hbu,
               pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)] at hG
             cases hG
           · exact rhs_has_shape_shape hR hqa hO (fun x h => ht ⟨x, h⟩) (fun y h => hu ⟨y, h⟩) hv hG
@@ -1211,14 +1226,20 @@ theorem rhs_have_shapes {P : Program} {e1 e2 : Env} {vs ws : List Value} {ts us 
     O.rhsWith qa (.have_shapes P e1 vs ts) = O.rhsWith qa (.have_shapes P e2 ws us) := by
   obtain ⟨ta, tb, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   change equiv_values _ _ = true at hv
-  cases ts <;> cases us <;> simp only [pair_types] at hm <;> (try (exfalso; simp at hm; done)) <;>
-    cases vs <;> cases ws <;>
-    (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl)
-  obtain ⟨_, _, h1, h2, -⟩ := join_some hm
-  simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_shape hv.1 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, h1⟩),
-    qe_eq hqa (.have_shapes hv.2 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, h2⟩)]
+  cases ts <;> cases us <;> simp only [pair_types] at hm <;> (try (exfalso; simp at hm; done))
+  · cases vs <;> cases ws <;>
+      simp only [Oracle.rhsWith, values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv ⊢
+  · cases vs with
+    | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+    | cons v vs =>
+      cases ws with
+      | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+      | cons w ws =>
+        simp only [Oracle.rhsWith]
+        obtain ⟨_, _, h1, h2, -⟩ := join_some hm
+        simp only [values_cons, Bool.and_eq_true] at hv
+        rw [qe_eq hqa (.has_shape hv.1 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, h1⟩),
+          qe_eq hqa (.have_shapes hv.2 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, h2⟩)]
 
 omit hR in
 theorem rhs_all_have_shape {P : Program} {e1 e2 : Env} {vs ws : List Value} {t u : Ty}
@@ -1226,12 +1247,16 @@ theorem rhs_all_have_shape {P : Program} {e1 e2 : Env} {vs ws : List Value} {t u
     O.rhsWith qa (.all_have_shape P e1 vs t) = O.rhsWith qa (.all_have_shape P e2 ws u) := by
   obtain ⟨ta, tb, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   change equiv_values _ _ = true at hv
-  cases vs <;> cases ws <;>
-    (try simp only [values_nil_cons, values_cons_nil, Bool.false_eq_true] at hv) <;>
-    simp only [Oracle.rhsWith] <;> (try rfl)
-  simp only [values_cons, Bool.and_eq_true] at hv
-  rw [qe_eq hqa (.has_shape hv.1 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩),
-    qe_eq hqa (.all_have_shape hv.2 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩)]
+  cases vs with
+  | nil => cases ws <;> simp only [values_nil_cons, Bool.false_eq_true, Oracle.rhsWith] at hv ⊢
+  | cons v vs =>
+    cases ws with
+    | nil => simp only [values_cons_nil, Bool.false_eq_true] at hv
+    | cons w ws =>
+      simp only [Oracle.rhsWith]
+      simp only [values_cons, Bool.and_eq_true] at hv
+      rw [qe_eq hqa (.has_shape hv.1 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩),
+        qe_eq hqa (.all_have_shape hv.2 ⟨ta, tb, v1, v2, rho, _, rfl, rfl, hm⟩)]
 
 omit hR in
 theorem rhs_bag_has_shape {P : Program} {e1 e2 : Env} {xs ys : List BagEntry} {t u : Ty}
@@ -1261,7 +1286,7 @@ theorem rhs_map_has_shape {P : Program} {e1 e2 : Env} {xs ys : List MapEntry} {t
     O.rhsWith qa (.map_has_shape P e1 xs t u) = O.rhsWith qa (.map_has_shape P e2 ys t' u') := by
   obtain ⟨ta, tb, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
   have hm0 := hm
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hm
+  simp only [pair_type_map] at hm
   obtain ⟨_, _, h1, h2, -⟩ := join_some hm
   change equiv_map _ _ = true at hv
   cases xs with
@@ -1287,7 +1312,7 @@ theorem rhs_function_has_shape {P : Program} {e1 e2 : Env} {f g : Value} {ts us 
     O.rhsWith qa (.function_has_shape P e1 f ts a) =
       O.rhsWith qa (.function_has_shape P e2 g us b) := by
   obtain ⟨ta, tb, v1, v2, rho, ps, rfl, rfl, hm⟩ := h
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hm
+  simp only [pair_type_fn] at hm
   obtain ⟨_, _, h1, h2, -⟩ := join_some hm
   simp only [Oracle.rhsWith, decide_eq_decide, Bool.or_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not]
@@ -1309,7 +1334,7 @@ theorem rhs_function_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f 
       O.rhsWith qa (.function_has_type P e2 g us b) := by
   have h0 := h
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hG
+  simp only [pair_type_fn] at hG
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
   obtain ⟨_, hp1, -⟩ := id h1
   obtain ⟨_, hp2, -⟩ := id h2
@@ -1338,7 +1363,7 @@ theorem rhs_pi_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Va
     O.rhsWith qa (.pi_has_type P e1 f ps1 a) = O.rhsWith qa (.pi_has_type P e2 g ps2 b) := by
   have h0 := h
   obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, hG⟩ := h
-  simp only [pair_type_map, pair_type_fn, pair_type_pi, pair_type_sigma] at hG
+  simp only [pair_type_pi] at hG
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
   obtain ⟨_, hp1, -⟩ := id h1
   obtain ⟨xs, hp2, hrel⟩ := id h2
@@ -1346,8 +1371,7 @@ theorem rhs_pi_has_type (hO : O.SoundRest) {P : Program} {e1 e2 : Env} {f g : Va
   have eab := resolve_pair hO hp2
   have hlen := params_length hp1
   simp only [Oracle.rhsWith, decide_eq_decide]
-  simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true, decide_eq_false_iff_not,
-    decide_eq_true_eq, env_types, env_vars]
+  simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,     env_types, env_vars]
   refine forall_congr' fun vs => ?_
   rw [eps, eab,
     qe_eq hqa (.have_shapes (P := P) (values_refl' vs)
@@ -1479,12 +1503,12 @@ theorem ext_subset_eq {P : Program} {ys ys' : List Value} (hy : EVs ys ys') :
 omit hR hqa in
 theorem prop_holds_default {P : Program} {e : Env} {t : Expr} (h : pk t = 0) :
     O.rhsWith qa (.prop_holds P e t) = false := by
-  cases t <;> (try simp [pk] at h) <;> rfl
+  cases t <;> (simp [pk] at h) <;> rfl
 
 omit hR hqa in
 theorem prop_fails_default {P : Program} {e : Env} {t : Expr} (h : pk t = 0) :
     O.rhsWith qa (.prop_fails P e t) = false := by
-  cases t <;> (try simp [pk] at h) <;> rfl
+  cases t <;> (simp [pk] at h) <;> rfl
 
 omit hR hqa in
 theorem pair_forall (ta tb : List TypeBinding) (rho : List IdPair) (ps qs : List Param)
@@ -1537,26 +1561,21 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
   cases t <;> simp only [pk, not_true_eq_false] at h0 <;>
     unfold pair_expr at hG <;> split at hG <;> (try exact absurd hG G.not_none) <;>
     simp only [Oracle.rhsWith] <;> rw [he1, he2]
-  all_goals first
+  all_goals try first
     | exact all_hold_eq hqa _ _ hG
     | exact some_holds_eq hqa _ _ hG
-    | exact all_fail_eq hqa _ _ hG
-    | exact some_fails_eq hqa _ _ hG
     | exact qe_eq hqa (.fails ⟨ta, tb, c1, c2, rho, rfl, rfl, hG⟩)
-    | exact qe_eq hqa (.holds ⟨ta, tb, c1, c2, rho, rfl, rfl, hG⟩)
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        obtain ⟨h2, h3⟩ := G.join_iff.1 h2
        simp only [qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩)]; done)
+                  qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        simp only [qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩)]; done)
+         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩)
@@ -1565,7 +1584,7 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩
        have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
+       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
        constructor
        · rintro ⟨n, a, base, xs, ⟨ha, hb⟩, hm⟩
          obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
@@ -1580,7 +1599,7 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        have r1 := eval_rr (P := P) (gd := true) hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩
        have r2 := eval_rr (P := P) (gd := true) hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩
-       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
+       simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
        constructor
        · rintro ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, hm⟩
          obtain ⟨a', ha', haa⟩ := (r1 n).ok ha
@@ -1594,7 +1613,6 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
          obtain ⟨b1, xs, rfl, hxs⟩ := ev_set_left haa
          obtain ⟨b2, ys, rfl, hys⟩ := ev_set_left hbb
          exact ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, by rwa [ext_subset_eq hqa hys xs xs' hxs]⟩)
-    | skip
   rename_i ps b _ qs c
   simp only at hG
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
@@ -1612,7 +1630,7 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
     have hE := eval_rr (P := .Program n0 cs ss fs eq ft) (gd := true) hR hqa
       ⟨ta, tb, _, _, _, rfl, rfl, xs, hx, hrel'⟩
     cases ft <;> simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-      decide_eq_false_iff_not, Bool.and_true]
+      decide_eq_false_iff_not]
     · simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
       exact forall_or_ok_and_iff' hE (rr_fuel_iff hE) fun v w hvw => by rw [value_holds_ev hqa hvw]
     · rw [qe_eq hqa (.holds ⟨ta, tb, _, _, _, rfl, rfl, xs, hx, hrel'⟩)]
@@ -1631,26 +1649,21 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
   cases t <;> simp only [pk, not_true_eq_false] at h0 <;>
     unfold pair_expr at hG <;> split at hG <;> (try exact absurd hG G.not_none) <;>
     simp only [Oracle.rhsWith] <;> rw [he1, he2]
-  all_goals first
-    | exact all_hold_eq hqa _ _ hG
-    | exact some_holds_eq hqa _ _ hG
+  all_goals try first
     | exact all_fail_eq hqa _ _ hG
     | exact some_fails_eq hqa _ _ hG
-    | exact qe_eq hqa (.fails ⟨ta, tb, c1, c2, rho, rfl, rfl, hG⟩)
     | exact qe_eq hqa (.holds ⟨ta, tb, c1, c2, rho, rfl, rfl, hG⟩)
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        obtain ⟨h2, h3⟩ := G.join_iff.1 h2
        simp only [qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
-         qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩)]; done)
+                  qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
+                  qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h3⟩)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        simp only [qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩),
          qe_eq hqa (.holds (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩),
-         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩)]; done)
+         qe_eq hqa (.fails (P := P) ⟨ta, tb, c1, c2, rho, rfl, rfl, h2⟩)])
     | (obtain ⟨h1, h2⟩ := G.join_iff.1 hG
        simp only [decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true']
        exact ok2_exists_iff (eval_rr hR hqa ⟨ta, tb, c1, c2, rho, rfl, rfl, h1⟩)
@@ -1688,7 +1701,6 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
          obtain ⟨b1, xs, rfl, hxs⟩ := ev_set_left haa
          obtain ⟨b2, ys, rfl, hys⟩ := ev_set_left hbb
          exact ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, by rwa [ext_subset_eq hqa hys xs xs' hxs]⟩)
-    | skip
   rename_i ps b _ qs c
   simp only at hG
   obtain ⟨h1, h2⟩ := G.join_iff.1 hG
@@ -1708,6 +1720,7 @@ theorem rhs_prop_fails {P : Program} {e1 e2 : Env} {t u : Expr}
   · simp [hb1, hb2]
 
 omit hR in
+omit hqa in
 theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
     O.rhsWith qa (.assumption_holds P e1 p) = O.rhsWith qa (.assumption_holds P e2 q) := by
@@ -1722,6 +1735,7 @@ theorem rhs_assumption_holds {P : Program} {e1 e2 : Env} {p q : Expr}
     exact ⟨ws, e', q', n, v, hw, rest⟩
 
 omit hR in
+omit hqa in
 theorem rhs_assumption_fails {P : Program} {e1 e2 : Env} {p q : Expr}
     (h : EV (.PropV p e1) (.PropV q e2)) :
     O.rhsWith qa (.assumption_fails P e1 p) = O.rhsWith qa (.assumption_fails P e2 q) := by
@@ -1758,18 +1772,21 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
   revert hve
   apply eqv_elim _ _ ha <;> intros <;> rename_i hve <;> simp only [Oracle.rhsWith]
   case scalar v hsc =>
-    cases v <;> (try simp [scalar] at hsc) <;>
+    cases v <;> (simp [scalar] at hsc) <;>
       (simp only [decide_eq_decide, decide_eq_true_eq, hve])
   case tuple vs ws hvs =>
-    apply eqv_elim _ _ hb <;> intros <;> (try rfl)
-    case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
-    case tuple ys ys' hys => exact all_ext_eq hqa vs ws ys ys' hvs hys
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case tuple => intros; next ys ys' hys => exact all_ext_eq hqa vs ws ys ys' hvs hys
+    all_goals (intros; rfl)
   case set t u xs ys _ hxs =>
-    apply eqv_elim _ _ hb <;> intros <;> (try rfl)
-    case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
-    case set _ _ zs zs' _ hzs =>
-      simp only
-      rw [ext_subset_eq hqa hzs xs ys hxs, ext_subset_eq hqa hxs zs zs' hzs]
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case set =>
+      intros; next zs zs' _ hzs =>
+        simp only
+        rw [ext_subset_eq hqa hzs xs ys hxs, ext_subset_eq hqa hxs zs zs' hzs]
+    all_goals (intros; rfl)
   case bag => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case map => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case prop => simp only [decide_eq_decide, decide_eq_true_eq, hve]
@@ -1777,7 +1794,7 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
     split
     · simp only [decide_eq_decide, decide_eq_true_eq, hve]
     · apply eqv_elim _ _ hb <;> intros <;> (try rfl)
-      case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
+      case scalar v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
       case adt d tps' ys ys' hys => simp only; rw [all_ext_eq hqa vs ws ys ys' hvs hys]
   case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
     have hfa := ev_closure hj hc
@@ -1785,7 +1802,7 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
         erase_all (O.resolve_all (env_types (.Env ctb vars2)) (param_types ps2)) :=
       closure_params hO hj
     apply eqv_elim _ _ hb <;> intros <;> (try rfl)
-    case scalar v hsc => cases v <;> (try simp [scalar] at hsc) <;> rfl
+    case scalar v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
     case closure qs1 c1 dta dvars qs2 c2 dtb dvars2 dpairs hj' hc' =>
       have hfb := ev_closure hj' hc'
       obtain ⟨_, _, _, _, eq, _⟩ := P
@@ -1832,8 +1849,8 @@ theorem rhs_qe (hO : O.SoundRest) (hR : O.Respects) {q q' : Question} {qa : Ques
   | all_have_shape hv he => exact rhs_all_have_shape hqa hv he
   | bag_has_shape hv he => exact rhs_bag_has_shape hqa hv he
   | map_has_shape hv he => exact rhs_map_has_shape hqa hv he
-  | assumption_holds h => exact rhs_assumption_holds hqa h
-  | assumption_fails h => exact rhs_assumption_fails hqa h
+  | assumption_holds h => exact rhs_assumption_holds h
+  | assumption_fails h => exact rhs_assumption_fails h
   | prop_holds h => exact rhs_prop_holds hR hqa h
   | prop_fails h => exact rhs_prop_fails hR hqa h
   | ext_equal ha hb => exact rhs_ext_equal hR hqa hO ha hb

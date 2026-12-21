@@ -295,16 +295,16 @@ step lower keeps Howe's closure. -/
 theorem hrespN_of_sound (hB : HRespB O P) : HRespN O P n where
   toHRespB := hB
   value_eq a a' b b' ha hb := ve hS hpred a b a' b' ha hb
-  set_contains xs ys v w hl hv :=
+  set_contains _xs _ys _v _w hl hv :=
     er2_set_contains hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
       (fun _ _ => trivial)
-  subset xs xs' ys ys' hx hy :=
+  subset _xs _xs' _ys _ys' hx hy :=
     er2_subset hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hy (fun _ _ => trivial) hx
       (fun _ _ => trivial)
-  bag_get xs ys v w hl hv :=
+  bag_get _xs _ys _v _w hl hv :=
     er2_bag_get hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
       (fun _ _ _ => trivial)
-  map_get xs ys k k' d d' hm hk hd :=
+  map_get _xs _ys _k _k' _d _d' hm hk hd :=
     er2_mono (fun _ _ h => h.1) (er2_map_get hS (Q := fun _ => True)
       (fun x y _ _ => ve hS hpred x y) hk trivial hd hm (fun _ _ _ => trivial))
 

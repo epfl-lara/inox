@@ -485,7 +485,7 @@ theorem envInv (R : Expr) : EnvInv O P R := fun m tys _ _ _ hl ht => by
 /-- The quantifier over `x :: xr` of `S` is the quantifier over `x :: xr ++ zs` of `R`, where `S`
 holds where `R` holds for all values of `zs`, and fails where `R` fails for some. -/
 theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
-    (hxr : simplePs xr = true) (hin : inhab xr = true) (hzs : simplePs zs = true)
+    (hxr : simplePs xr = true) (_hin : inhab xr = true) (hzs : simplePs zs = true)
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
     (hR : EnvInv O P R)
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,

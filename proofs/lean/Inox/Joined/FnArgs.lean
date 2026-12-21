@@ -20,6 +20,7 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics
 open Inox.Simplified (OfTy)
 
+omit [Bridge.FunTyping] in
 theorem erase_of_intOrBool : ∀ (T : Ty), intOrBool (baseTy T) = true → erase T = baseTy T
   | .RefinementType _ B _, h => by
     simp only [baseTy] at h ⊢; simp only [erase]; exact erase_of_intOrBool B h
@@ -38,11 +39,11 @@ theorem ofTys_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.T
       O.have_types P env xs (erase_all Ts) = true →
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts
   | [], [], _, _ => .nil
-  | [], _ :: _, _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl)); cases h
-  | _ :: _, [], _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl)); cases h
+  | [], _ :: _, _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try twf); cases h
+  | _ :: _, [], _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try twf); cases h
   | x :: xs, T :: Ts, hT, h => by
     simp only [erase_all] at h
-    (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl))
+    (rw [(hTW.so hO).have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     have hb := hT T List.mem_cons_self
     have h1 : OfTy cs ss (baseTy (erase T)) x :=
@@ -51,6 +52,7 @@ theorem ofTys_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.T
     exact .cons (ofTy_of_base T h1)
       (ofTys_of_have_types hO hTW (fun U hU => hT U (List.mem_cons_of_mem _ hU)) h.2)
 
+omit [Bridge.FunTyping] in
 /-- An integer or a Boolean of a type of integers or Booleans is of its type without
 refinements as Inox types it. -/
 theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
@@ -59,11 +61,11 @@ theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
     O.has_type P env r (erase U) = true := by
   rw [erase_of_intOrBool U hU]
   revert h hU
-  cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, imp_false, not_true_eq_false,
-    IsEmpty.forall_iff, implies_true, forall_const]
-  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
-  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
+  cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, IsEmpty.forall_iff, forall_const]
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
 
+omit [Bridge.FunTyping] in
 theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → ∃ T ∈ Ts, erase T = E
   | [], _, h => by simp [erase_all] at h
   | T :: Ts, E, h => by
@@ -150,6 +152,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         (by simp [InputRead.program, Inox.Typing.PartialFns])), by
       rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
 
+omit [Bridge.FunTyping] in
 theorem intOrBool_baseTy_of_erase :
     ∀ (T : Ty), intOrBool (erase T) = true → intOrBool (baseTy T) = true
   | .RefinementType _ B _, h => by
@@ -161,6 +164,7 @@ theorem intOrBool_baseTy_of_erase :
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, intOrBool] at h
 
+omit [Bridge.FunTyping] in
 theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
   | _ :: _, _, .head _ => by simp only [erase_all]; exact List.mem_cons_self
   | _ :: _, _, .tail _ h => by simp only [erase_all]; exact List.mem_cons_of_mem _ (mem_erase_all h)

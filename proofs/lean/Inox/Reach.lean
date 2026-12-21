@@ -1604,7 +1604,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | bvLit _ _ _ => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | frac _ =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
-    simp only [tr, reachesW, lit] at hr
+    simp only [tr, lit] at hr
     split at hr <;> (try split at hr) <;> (try split at hr) <;> simp [reachesW] at hr
   | u2s _ ih => exact reach_u2s ih
   | s2u _ ih => exact reach_s2u ih
@@ -1724,7 +1724,7 @@ variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`, `HasTy.assumeAlls`),
 which is true for Inox in `env`. The term of a quantifier has a binder, so `Through` says nothing of it: only its
 instances are facts (`Inox/Reached.lean`). -/
-def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
+def AHolds (_n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
@@ -2574,7 +2574,7 @@ private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T :
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
   · exact .inr (.inl ⟨_, _, _, hB, hq, hr, hy⟩)
-  · simp [assumesW] at hr
+  · simp at hr
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a universal assumption of several parameters of `holds_of_assumesW`. -/
@@ -2587,7 +2587,7 @@ private theorem assumed_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List (
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
   · exact .inr (.inr ⟨_, _, hne, hB, hn, hq, hr, hy⟩)
-  · simp [assumesW] at hr
+  · simp at hr
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a constructor of `holds_of_assumesW`. -/

@@ -1075,7 +1075,7 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
     · rfl
     · cases heq
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq)
     · cases B with
       | IntegerType => rfl
       | ADTType sb args =>
@@ -1087,12 +1087,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · rfl
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq)
     · cases B with
       | BooleanType => rfl
       | ADTType sb args =>
@@ -1104,12 +1104,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1120,12 +1120,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | rfl
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1136,12 +1136,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | rfl | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | rfl | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
     · simp [trT, hfa] at heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq) | (simp [trT, hfa] at heq)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1162,12 +1162,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         have hEqD := Option.some.inj hfdb
         rw [← hEqD, hta] at hdb_is_tup
         cases hdb_is_tup
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT, hfa] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1178,12 +1178,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
   · rcases hBQ with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
     · cases heq
     · cases heq
     · cases heq
-    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+    · first | (cases heq)
     · cases B with
       | ADTType sb args =>
         cases args with
@@ -1194,7 +1194,7 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
       | TupleType Ts =>
         obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hBF.2
         simp [trT, hfb] at heq
-      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+      | _ => first | exact False.elim hBF | (simp only [qTopN] at hsym; cases hsym)
 
 private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
     ∀ {B : Ty}, QBindTy D B → FragTy D B → ∀ {A : Ty}, nonTupleADT D A = true →
@@ -1251,7 +1251,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
       · rfl
       · cases heq
       · cases heq
-      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+      · first | (cases heq)
       · cases B with
         | IntegerType => rfl
         | ADTType sb args =>
@@ -1263,14 +1263,14 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | TupleType Ts =>
           obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hQB.ty.2
           simp [trT, hfb] at heq
-        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym)
     | BooleanType =>
       refine Or.inr (Or.inl ⟨rfl, ?_⟩)
       rcases hBase with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨_, hsym, _⟩
       · cases heq
       · rfl
       · cases heq
-      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+      · first | (cases heq)
       · cases B with
         | BooleanType => rfl
         | ADTType sb args =>
@@ -1282,7 +1282,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
         | TupleType Ts =>
           obtain ⟨db, hfb⟩ := Option.isSome_iff_exists.mp hQB.ty.2
           simp [trT, hfb] at heq
-        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+        | _ => first | exact False.elim hQB.ty | (simp only [qTopN] at hsym; cases hsym)
     | BVType sg w =>
       refine Or.inr (Or.inr ?_)
       rcases hBase with rfl | rfl | ⟨sg', w', rfl⟩ | rfl | ⟨_, hsym, _⟩
@@ -1290,7 +1290,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
       · cases heq
       · simp only [trT, SmtType.BitVec.injEq] at heq
         exact ⟨sg, w, sg', w', rfl, rfl, heq, hQB.ty⟩
-      · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
+      · first | (cases heq)
       · cases B with
         | ADTType sb args =>
           cases args with
@@ -1303,7 +1303,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
           simp [trT, hfb] at heq
         | _ => first | exact False.elim hQB.ty |
             (rename_i sgB wB; simp only [trT, SmtType.BitVec.injEq] at heq
-             exact ⟨sg, w, sgB, wB, rfl, rfl, heq, hQB.ty⟩) | (simp only [qTopN] at hsym; cases hsym; done) | simp [trT] at heq
+             exact ⟨sg, w, sgB, wB, rfl, rfl, heq, hQB.ty⟩) | (simp only [qTopN] at hsym; cases hsym)
     | _ => simp [primTy] at hp
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq

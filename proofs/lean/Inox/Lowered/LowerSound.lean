@@ -1154,8 +1154,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · next hg =>
           cases ps with
           | nil =>
-            simp only [Option.bind_eq_some_iff, Option.pure_def,
-              Option.some.injEq, Prod.mk.injEq] at h
+            simp only [Option.bind_eq_some_iff,               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨d', hd, rfl, rfl⟩ := h
             exact .constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)
           | cons p ps' =>
@@ -1163,8 +1162,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨d', hd, hrest⟩ := h
             split at hrest
             · next hok =>
-              simp only [Option.bind_eq_some_iff, Option.pure_def,
-                Option.some.injEq, Prod.mk.injEq] at hrest
+              simp only [Option.bind_eq_some_iff,                 Option.some.injEq, Prod.mk.injEq] at hrest
               obtain ⟨m', hm, rfl, rfl⟩ := hrest
               exact lowerMapPairs_lowers ihk hok
                 (.constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)) hm

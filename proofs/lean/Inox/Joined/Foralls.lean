@@ -714,7 +714,7 @@ theorem wf_params_qd {O : Oracle} (hO : O.Sound) {P : Program} {qd : Id → Bool
         rename_i s args
         cases args with
         | nil => exact hQW s hq env v
-        | cons _ _ => simp [qdTy] at hq
+        | cons _ _ => simp at hq
       · exact wf_tupTy ht
     exact wf_params_cons (hO.det_answer hw) fun _ => wf_params_qd hO hQW ps _ vs h.2
 
@@ -722,7 +722,7 @@ theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
     {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
     ∃ c, v = .BoolV c := by
   simp only [fevalA] at h
-  repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h; done))
+  repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h))
 
 theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
     (h : WitV.WitV0 v T) : O.Det (.has_type Q E v T) true := by
@@ -821,7 +821,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
     ∀ {ps : List Param} {E : Env}, env_types E = [] → ps.all (pickOk M S.wraps ω tps) = true →
       O.params_have_types Ps E (pick up S.wraps ω vars ps) ps = true ∧
         UOk S.ctors C S.kinds Cd S.wraps ω vars CT ps (pick up S.wraps ω vars ps)
-  | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [pick, UOk]⟩
+  | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [UOk]⟩
   | .Param x T :: ps, E, hty, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨hp, hr⟩ := h
@@ -2225,8 +2225,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · next x T body g b'' =>
         split at h
         · next k rs hk hrs =>
-          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-            List.all_eq_true] at h
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
           obtain ⟨⟨⟨⟨hpk, hne⟩, hlen⟩, hcomp⟩, hb⟩ := h
           have hux : uwitVar S.wraps ω x .IntegerType = some (k, .int) := by
             simp [uwitVar, hk, pwitKind, uwitKind, witKind]
@@ -2955,10 +2954,10 @@ def noInv (ss : List ADTSort) (s : Id) : Bool :=
 
 /-- The constructor `c` of the input is the constructor `c'` of `cs'`, with the fields of `S`
 at the same positions, both of sorts without invariants. -/
-def ctorCheck (S : LSig) (cs : List Constructor) (ss : List ADTSort) (cs' : List Constructor)
+def ctorCheck (S : LSig) (cs : List Constructor) (_ss : List ADTSort) (cs' : List Constructor)
     (ss' : List ADTSort) (c c' : Id) : Bool :=
   match lookup_ctor cs c, lookup_ctor cs' c' with
-  | .Ok (.Constructor c0 s fs), .Ok (.Constructor c1 s' fs') =>
+  | .Ok (.Constructor c0 _s fs), .Ok (.Constructor c1 s' fs') =>
     c0 == c && c1 == c' && noInv ss' s' &&
       fieldsOkB S.fields (fieldNames fs) (fieldNames fs')
   | _, _ => false
@@ -3748,8 +3747,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
   unfold waCheck at h
   split at h
   · next Ts U hp =>
-    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, beq_iff_eq,
-      Option.isNone_iff_eq_none] at h
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,       Option.isNone_iff_eq_none] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hf⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩,
       hlm⟩, hgt⟩, hfn⟩ := h
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres

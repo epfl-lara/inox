@@ -104,7 +104,7 @@ theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    le_step (Inox.Bridge.le_bag_set hO hve)
+    le_step (Inox.Bridge.le_bag_set hve)
     exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a b) {env : Env} :
@@ -119,7 +119,7 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    le_step (Inox.Bridge.le_map_put hO hve)
+    le_step (Inox.Bridge.le_map_put hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 /-- Whether the value of an expression that isn't read as a proposition holds or fails, given
@@ -141,7 +141,7 @@ theorem ftruthA_leaf (A : Asm) (G : Graph) (O : Oracle) (P : Program) (n : Int) 
       else .Stuck := by
   cases e <;> first
     | (simp [propForm] at h; done)
-    | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all; done) | simp)
+    | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all) | simp)
 
 theorem le_leafT {r r' : Result Value} {k k' : Expr → Env → Result Bool} (h : Le r r')
     (hk : ∀ t penv, Le (k t penv) (k' t penv)) : Le (leafT r k) (leafT r' k') := by
@@ -240,13 +240,13 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (Inox.Bridge.le_subset' hO hve)
   | le_step (Inox.Bridge.le_set_filter hO hve)
   | le_step (Inox.Bridge.le_bag_get' hO hve)
-  | le_step (Inox.Bridge.le_bag_set hO hve)
+  | le_step (Inox.Bridge.le_bag_set hve)
   | le_step (Inox.Bridge.le_bag_merge hO hve)
   | le_step (Inox.Bridge.le_bag_add_all hO hve)
   | le_step (Inox.Bridge.le_sub_bag' hO hve)
   | le_step (Inox.Bridge.le_map_get' hO hve)
-  | le_step (Inox.Bridge.le_map_put hO hve)
-  | le_step (Inox.Bridge.le_map_remove hO hve)
+  | le_step (Inox.Bridge.le_map_put hve)
+  | le_step (Inox.Bridge.le_map_remove hve)
   | le_step (Inox.Bridge.le_map_without hO hve)
   | le_step (Inox.Bridge.le_map_take hO hve)
   | le_step (hcall _ _ _ _)
@@ -299,18 +299,18 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
     have ihT := fun e h env => (ih e h env).2
     replace ih := fun e h env => (ih e h env).1
     have hE : Le (fevalA A G O P n env e) (fevalA A' G O P m env e) := by
-      cases e <;> (try simp at hs) <;> rw [fevalA, fevalA] <;> mono_auto
+      cases e <;> (simp at hs) <;> rw [fevalA, fevalA] <;> mono_auto
     refine ⟨hE, ?_⟩
     by_cases hf : propForm e = false
     · rw [ftruthA_leaf _ _ _ _ _ _ hf, ftruthA_leaf _ _ _ _ _ _ hf]
       refine le_leafT hE fun t penv => ?_
       by_cases h0 : n ≤ 0
-      · rw [if_pos h0]; exact Or.inl rfl
-      · rw [if_neg h0, if_neg (show ¬ m ≤ 0 by omega)]
+      · rw [ite_eq_left h0]; exact Or.inl rfl
+      · rw [ite_eq_right h0, ite_eq_right (show ¬ m ≤ 0 by omega)]
         by_cases hp : propForm t = true
-        · rw [if_pos hp, if_pos hp]; exact hpredT (by omega) _ _
-        · rw [if_neg hp, if_neg hp]; exact Le.refl _
-    · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
+        · rw [ite_eq_left hp, ite_eq_left hp]; exact hpredT (by omega) _ _
+        · rw [ite_eq_right hp, ite_eq_right hp]; exact Le.refl _
+    · cases e <;> (simp [propForm] at hf) <;> (simp at hs) <;> rw [ftruthA, ftruthA]
       case Forall ps b =>
         cases h' : A env ps b with
         | none => exact Or.inl rfl
@@ -458,7 +458,7 @@ theorem ftruth_of_bool {A : Asm} {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : fevalA A G O P n env e = .Ok (.BoolV r)) : ftruthA A G O P n env e = .Ok r := by
   by_cases hf : propForm e = false
   · rw [ftruthA_leaf _ _ _ _ _ _ hf, h]; rfl
-  · cases e <;> (try simp [propForm] at hf) <;> rw [fevalA] at h <;> cases h
+  · cases e <;> (simp [propForm] at hf) <;> rw [fevalA] at h <;> cases h
 
 /-- An expression whose values are Booleans evaluates to `true` where it holds and to `false`
 where it fails. -/
@@ -474,7 +474,7 @@ theorem ftruth_bool {A : Asm} {n : Int} {env : Env} {e : Expr} {r : Bool}
       rw [hv] at h; cases h; rfl
     | Stuck => rw [hv] at h; cases h
     | OutOfFuel => rw [hv] at h; cases h
-  · cases e <;> (try simp [propForm] at hf) <;>
+  · cases e <;> (simp [propForm] at hf) <;>
       (obtain ⟨c, hc⟩ := hb _ (by rw [fevalA]); cases hc)
 
 /-- An instance of a quantifier that evaluates to a Boolean holds or fails as it says. -/
@@ -533,7 +533,7 @@ theorem asmD_node_false {g : Env → List Param → Expr → List Value → Dept
     asmD G O P (.node g) env ps b = some false := by
   rw [asmD]
   dsimp only
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List Value → Depth}
     {env : Env} {ps : List Param} {b : Expr}
@@ -542,7 +542,7 @@ theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List 
     asmD G O P (.node g) env ps b = some true := by
   rw [asmD]
   dsimp only
-  rw [if_neg, if_pos h]
+  rw [ite_eq_right, ite_eq_left h]
   rintro ⟨vs, _, hvs, m, hm⟩
   obtain ⟨m', hm'⟩ := h vs fun _ => hvs
   cases ftinstance_det hO hm hm'

@@ -1144,8 +1144,8 @@ private theorem infer_sound_subString (S : List Sig) (Γ : List (Id × Ty)) (k :
   split at h
   · rename_i habc
     simp only [Option.some.injEq] at h; subst h
-    exact .substr (ih.sInfer Γ a (by simp <;> omega) .str habc.1)
-      (ih.sInfer Γ b (by simp <;> omega) .int habc.2.1) (ih.sInfer Γ c (by simp <;> omega) .int habc.2.2)
+    exact .substr (ih.sInfer Γ a (by simp; omega) .str habc.1)
+      (ih.sInfer Γ b (by simp; omega) .int habc.2.1) (ih.sInfer Γ c (by simp) .int habc.2.2)
   · cases h
 
 /-- `infer_sound` for `Expr.Not`. -/
@@ -1870,7 +1870,7 @@ private theorem infer_sound_application (S : List Sig) (Γ : List (Id × Ty)) (k
   · cases h
 
 /-- `infer_sound` for `Expr.Assume`. -/
-private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+private theorem infer_sound_assume (_hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
     (ih : SoundBelow D S (sizeOf (Expr.Assume p b)))
     (h : infer D S Γ (Expr.Assume p b) = some k) : HasTy D S Γ (Expr.Assume p b) k.ty := by
   simp only [infer] at h
@@ -2631,7 +2631,7 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
   repeat' split
-  all_goals first | rfl | (unfold freeSig; rfl)
+  all_goals first | rfl
 
 /-- No function that no equation defines is a predicate. -/
 theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := by
@@ -2639,7 +2639,7 @@ theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := 
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH]
   repeat' split
-  all_goals first | rfl | (unfold freeSig; rfl)
+  all_goals first | rfl
 
 /-- The functions of the equations that are predicates are those whose bodies read as
 propositions. -/
@@ -2658,7 +2658,7 @@ theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
   repeat' split
-  all_goals first | rfl | (unfold freeSig; rfl)
+  all_goals first | rfl
 
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
@@ -2671,7 +2671,7 @@ theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
   repeat' split
-  all_goals first | rfl | (unfold freeSig; rfl)
+  all_goals first | rfl
 
 /-- No function of `r` is a dispatcher. -/
 theorem sigsR_app {r : TermSteps} (hr : r.fns.apps = []) : NoApp (sigsR r) := by
@@ -2912,8 +2912,8 @@ theorem sigOf_prop_of_check {D : List Data} {S : List Sig} {e : Equation}
   obtain ⟨⟨_, hk⟩, hi⟩ := h
   have hn : infer D S (sigOf e).params (bodyOf e) = none := by
     generalize bodyOf e = b at hb
-    cases b <;> (try simp only [BackHints.propE, Bool.false_eq_true] at hb) <;> (try simp [infer])
-    all_goals (rename_i tps _; cases tps <;> simp [BackHints.propE] at hb)
+    cases b <;> (simp only [BackHints.propE, Bool.false_eq_true] at hb) <;> (try simp [infer])
+    (rename_i tps _; cases tps <;> simp at hb)
   rw [hn] at hi
   rw [← hi] at hk; cases hk
 
@@ -3037,7 +3037,7 @@ theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.na
     rw [freeDefs_cons]
     rcases List.mem_cons.mp hp with rfl | hp
     · simp only at ha
-      rw [ha, if_neg (by simp), lookup_fun]
+      rw [ha, ite_eq_right (by simp), lookup_fun]
       simp
     · have hne : p.1.name ≠ s.name := fun heq =>
         hnd.1 (heq ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
@@ -3075,7 +3075,7 @@ theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Si
     simp only [List.map_cons, List.nodup_cons] at hnd
     rw [freeDefs_cons]
     rcases List.mem_cons.mp hs with rfl | hs
-    · rw [if_pos ha]
+    · rw [ite_eq_left ha]
       exact lookup_fun_none_of _ fun fd' hfd' heq => hnd.1 (by rw [← heq]; exact fdName_freeDefs hfd')
     · have ih := lookup_freeDefs_app (bodies := bodies) hnd.2 s hs ha fd
       split

@@ -25,14 +25,14 @@ mutual
 quantifies over nothing. -/
 def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .Assume x0 x1 => subOk cs x0 && subOk cs x1
-  | .Variable x => true
+  | .Variable _x => true
   | .Let y x1 x2 => !bound cs y && subOk cs x1 && subOk cs x2
   | .Application x0 x1 => subOk cs x0 && subOkL cs x1
   | .Lambda _ _ => false
   | .Forall _ _ => false
-  | .UninterpretedCall _ x1 x2 => subOkL cs x2
+  | .UninterpretedCall _ _x1 x2 => subOkL cs x2
   | .Error => true
-  | .FunctionInvocation _ x1 x2 => subOkL cs x2
+  | .FunctionInvocation _ _x1 x2 => subOkL cs x2
   | .IfExpr x0 x1 x2 => subOk cs x0 && subOk cs x1 && subOk cs x2
   | .CharLiteral _ => true
   | .BVLiteral _ _ _ => true
@@ -47,7 +47,7 @@ def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .RoundTowardPositive => true
   | .RoundTowardNegative => true
   | .RoundTowardZero => true
-  | .ADT _ x1 x2 => subOkL cs x2
+  | .ADT _ _x1 x2 => subOkL cs x2
   | .IsConstructor x0 _ => subOk cs x0
   | .ADTSelector x0 _ => subOk cs x0
   | .Equals x0 x1 => subOk cs x0 && subOk cs x1
@@ -254,11 +254,11 @@ theorem constsOk_cons {cs : List (Id × List Id)} {vs : List Binding} (h : Const
     | cons hh _ ih =>
       refine .cons ?_ (ih fun a ha => hn a (.tail _ ha))
       simp only [lookup_var]
-      rw [dif_neg fun he => hn _ (.head _) he]
+      rw [dite_eq_right fun he => hn _ (.head _) he]
       exact hh
   refine ⟨gc, w, ws, h1, hl (fun a ha he => hy'.2 (he ▸ ha)) h2, h3, ?_⟩
   · simp only [lookup_var]
-    rw [dif_neg hy'.1]
+    rw [dite_eq_right hy'.1]
     exact h4
 
 theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
@@ -451,12 +451,12 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
         sim_step (ih' f (by omega) hsc.1 _ _ hv)
         sim_step (fsim_list_map' fun a ha => ih' a (hl a ha) (subOkL_mem hsc.2 ha) _ _ hv)
         exact Sim.refl _
-    all_goals (try simp at hs)
-    all_goals (try simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
+    all_goals (simp at hs)
+    all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
       ] at hsc)
     all_goals (try (casesm* _ ∧ _))
     all_goals (simp only [substC]; constructor)
-    all_goals (first | exact Sim.refl _ | (rw [fevalA, fevalA]; (try simp only [env_types, env_vars, env_bind])))
+    all_goals (first | exact Sim.refl _ | (rw [fevalA, fevalA]; (try simp only [env_types, env_bind])))
     all_goals subst_auto
 
 /-- An expression of `subOk cs` has the values of its substitute `substC cs`, at positive fuel,

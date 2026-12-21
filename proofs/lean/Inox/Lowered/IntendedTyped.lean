@@ -399,23 +399,23 @@ theorem kp_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     simp only [tsubst] at hk'
     cases hk' with
     | tuple hs => exact .tuple (kps_transfer hs)
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .ADTType s ts, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
     | data h ha hg => rw [tsubsts_noS] at ha; exact .data h ha hg
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .FunctionType ts u, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; exact hs) hc
   | .SetType _, _, hk | .BagType _, _, hk | .MapType _ _, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .IntegerType, _, hk | .BooleanType, _, hk | .UnitType, _, hk
   | .CharType, _, hk | .RealType, _, hk | .StringType, _, hk
   | .BVType _ _, _, hk | .FPType _ _, _, hk | .RoundingModeType, _, hk
@@ -477,23 +477,23 @@ theorem kpa_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     simp only [tsubst] at hk'
     cases hk' with
     | tuple hs => exact .tuple (kpas_transfer hs)
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .ADTType s ts, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
     | data h ha hg => rw [tsubsts_noS] at ha; exact .data h ha hg
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .FunctionType ts u, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; exact hs) hc
   | .SetType _, _, hk | .BagType _, _, hk | .MapType _ _, _, hk => by
     have hk' := hk
     simp only [tsubst] at hk'
     cases hk' with
-    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simp at hs) hc
   | .IntegerType, _, hk | .BooleanType, _, hk | .UnitType, _, hk
   | .CharType, _, hk | .RealType, _, hk | .StringType, _, hk
   | .BVType _ _, _, hk | .FPType _ _, _, hk | .RoundingModeType, _, hk
@@ -547,6 +547,7 @@ theorem typed_tuple {env : Env} {r : Value} {Ts : List Ty}
   rename_i vs
   exact ⟨vs, rfl, hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht', ht]), ht'⟩
 
+omit hO in
 theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by
   cases env; rfl
@@ -679,12 +680,14 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List 
     exact ⟨.code ⟨_, hg, hd.wf, hO.det hd⟩, _, .code hj hB⟩
 termination_by (sizeOf r, sizeOf (env_types env), sizeOf T)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
+    | (apply Prod.Lex.left; simp; done)
+    | (apply Prod.Lex.left; simp; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
     | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.right; apply Prod.Lex.right; simp; done)
+    | (apply Prod.Lex.right; apply Prod.Lex.right; simp; omega)
 
 /-- Typed values of types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
 theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
@@ -712,12 +715,12 @@ theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf Ts)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 
 /-- Typed fields of parameters of types of the kinds `ks` of `KP` are of these kinds and have
 lowerings. -/
@@ -748,12 +751,12 @@ theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf fields)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 end
 
 
@@ -822,7 +825,7 @@ theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetTy
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
-  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true]
     at ht'
   rename_i A xs
   have hwa : O.WF (.all_have_type Ps env xs U) :=
@@ -839,7 +842,7 @@ theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.Map
   obtain ⟨hw, ht⟩ := h
   have ht' := ht
   rw [hO.has_type _ _ _ _ hw] at ht'
-  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true]
     at ht'
   rename_i A B xs d
   have hwd : O.WF (.has_type Ps env d W) :=
@@ -1008,6 +1011,7 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta :
   exact typed_kind hO hF hA hTW hD (hK g ks k hg As B hT)
     (typed_apply hO hwT hvs (Inox.Truth.fapply_sound_guarded hO hTW hr))
 
+omit hO in
 /-- A construction of a lowered constructor of a datatype of `D`, of fields of the types of the
 parameters of its constructor, is of the datatype at type arguments that resolve to its own. -/
 theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
@@ -1023,9 +1027,10 @@ theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
   obtain ⟨rfl, c1, fields, s3, tparams, eqf, hl, hss, hk⟩ := hD s hs c tps ks hc
   exact Oracle.Det.adt hl hss ha (hf _ _ hk) (by simp)
 
+omit hO in
 mutual
 /-- Values of kinds of `KPA` are of the types of the kinds, in any environment. -/
-theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
+theorem has_plain (hO : O.Sound) {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {k : LK} {T : Ty} {env : Env}
     {v : Value} (hE : ER O (KPA Tg D Ta) σ (env_types env)) (hk : KPA Tg D Ta σ k T)
     (h : Has S.kinds (TypedCd O Ps env0 Tg) k v) : O.Det (.has_type Ps env v T) true := by
@@ -1048,13 +1053,13 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
   | @data _ s args hs ha hg =>
     match hv : v, h with
     | .ADTV c tps vs, .data hc hh =>
-      exact det_adt hO hD hs hc (by rw [resolve_all_er hO hE (by rw [ha]; exact hg), ha])
-        fun fields tparams hk => has_fields hD (env := .Env (bind_types tparams args (env_types env)) [])
+      exact det_adt hD hs hc (by rw [resolve_all_er hO hE (by rw [ha]; exact hg), ha])
+        fun fields tparams hk => has_fields hO hD (env := .Env (bind_types tparams args (env_types env)) [])
           (er_bind hO hE (ids := tparams) ha hg (kpa_transfers args)) hk hh
   | tuple hs =>
     match hv : v, h with
     | .TupleV vs, h =>
-      have hd := has_plains hD (env := env) hE hs h
+      have hd := has_plains hO hD (env := env) hE hs h
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
   | code hg hs hc =>
     cases h with
@@ -1071,18 +1076,19 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
     match hE0 x u hx with
     | @ERb.mk _ _ _ _ _ y t uenv σ' hl hE' _ _ htr =>
     have := lookup_type_size hl
-    exact Oracle.Det.tparam hl (has_plain hD (env := .Env uenv []) hE' (htr k hk0) h)
+    exact Oracle.Det.tparam hl (has_plain hO hD (env := .Env uenv []) hE' (htr k hk0) h)
 termination_by (sizeOf v, sizeOf (env_types env), sizeOf T)
 decreasing_by
-  all_goals (try subst_vars)
+  all_goals (subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
+    | (apply Prod.Lex.left; simp; done)
+    | (apply Prod.Lex.left; simp; omega)
     | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+   
+   
 
 /-- Values of kinds of `KPAs` are of the types of the kinds. -/
-theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
+theorem has_plains (hO : O.Sound) {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty}
     {env : Env} {vs : List Value} (hE : ER O (KPA Tg D Ta) σ (env_types env))
     (hk : KPAs Tg D Ta σ ks Ts) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
@@ -1090,18 +1096,17 @@ theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List T
   match ks, Ts, hk, vs, h with
   | [], [], .nil, [], .tupleNil => exact Oracle.Det.have_types_nil
   | _ :: _, _ :: _, .cons hk hks, v :: vs, .tupleCons h hr =>
-    exact Oracle.Det.have_types_cons (has_plain hD hE hk h) (has_plains hD hE hks hr)
+    exact Oracle.Det.have_types_cons (has_plain hO hD hE hk h) (has_plains hO hD hE hks hr)
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf Ts)
 decreasing_by
-  all_goals (try subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
+   
+   
+   
 
 /-- Fields of kinds of `KPAf` are of the types of the parameters. -/
-theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
+theorem has_fields (hO : O.Sound) {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hD : DataArgs Ps S Tg D Ta) {env0 : Env} {σ : Id → Option Ty} {ks : List LK}
     {fields : List Param} {env : Env} {vs : List Value}
     (hE : ER O (KPA Tg D Ta) σ (env_types env))
@@ -1112,21 +1117,18 @@ theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List T
   | _ :: _, .Param x t :: _, ⟨hk, hks⟩, v :: vs, .tupleCons h hr =>
     have hE' : ER O (KPA Tg D Ta) σ (env_types (env_bind env x v)) := by
       cases env; exact hE
-    exact Oracle.Det.params_cons (has_plain hD hE hk h) (has_fields hD hE' hks hr)
+    exact Oracle.Det.params_cons (has_plain hO hD hE hk h) (has_fields hO hD hE' hks hr)
 termination_by (sizeOf vs, sizeOf (env_types env), sizeOf fields)
 decreasing_by
-  all_goals (try subst_vars)
   all_goals first
-    | (apply Prod.Lex.left; simp <;> omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; apply Prod.Lex.left; simp only [env_types]; omega)
-    | (apply Prod.Lex.right; apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.left; simp; omega)
 end
 
 
+omit hO in
 mutual
 /-- Values of kinds of `KTA` are of the types of the kinds. -/
-theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
+theorem has_typed (hO : O.Sound) {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
     ∀ {k : LK} {T : Ty}, KTA Tg D Ta k T → ∀ {v : Value}, Has S.kinds (TypedCd O Ps env Tg) k v →
       O.Det (.has_type Ps env v T) true
   | _, _, .int, _, .int _ => Oracle.Det.int
@@ -1148,20 +1150,20 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id
   | _, _, .tuple hs, _, h => by
     cases h with
     | tupleNil =>
-      have hd := have_typed hD (env := env) hs (.tupleNil (T := S.kinds) (Cd := TypedCd O Ps env Tg))
+      have hd := have_typed hO hD (env := env) hs (.tupleNil (T := S.kinds) (Cd := TypedCd O Ps env Tg))
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
     | tupleCons h1 h2 =>
-      have hd := have_typed hD (env := env) hs (.tupleCons h1 h2)
+      have hd := have_typed hO hD (env := env) hs (.tupleCons h1 h2)
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
 
 /-- Arguments of kinds of `KTA` are of the types of the kinds. -/
-theorem have_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
+theorem have_typed (hO : O.Sound) {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hD : DataArgs Ps S Tg D Ta) :
     ∀ {ks : List LK} {As : List Ty}, KTAs Tg D Ta ks As → ∀ {vs : List Value},
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
       O.Det (.have_types Ps env vs As) true
   | _, _, .nil, _, .tupleNil => Oracle.Det.have_types_nil
   | _, _, .cons hk hks, _, .tupleCons h hr =>
-    Oracle.Det.have_types_cons (has_typed hD hk h) (have_typed hD hks hr)
+    Oracle.Det.have_types_cons (has_typed hO hD hk h) (have_typed hO hD hks hr)
 end
 
 /-- Where the parameters of the types of the dispatchers are of types of their kinds without

@@ -65,10 +65,10 @@ theorem tr_tr {p q : Id → Bool} (hq : ∀ z, q z = true → p z = true) :
   | s, .Binding y v :: rest => by
     have ih := tr_tr hq (y :: s) rest
     by_cases hk : p y = true ∧ ¬ mem_id y s = true
-    · simp only [tr, if_pos hk, ih]
-    · simp only [tr, if_neg hk]
+    · simp only [tr, ite_eq_left hk, ih]
+    · simp only [tr, ite_eq_right hk]
       have hq' : ¬ (q y = true ∧ ¬ mem_id y s = true) := fun h => hk ⟨hq y h.1, h.2⟩
-      rw [if_neg hq', ← ih]
+      rw [ite_eq_right hq', ← ih]
       refine tr_seen _ fun z hz => ?_
       rw [mem_id_cons]
       by_cases hzy : z = y

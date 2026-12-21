@@ -328,33 +328,26 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
           | FPV _ _ _ | RoundingModeV _ =>
             obtain rfl := ev_scalar_eq' rfl hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | TupleV _ =>
             obtain ⟨ys', rfl, _⟩ := ev_tuple_inv hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | ClosureV p1 b1 e1 => exact absurd ⟨p1, b1, e1, rfl⟩ hcb
           | ADTV _ _ _ =>
             obtain ⟨ys', rfl, _⟩ := ev_adt_inv hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | SetV _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | BagV _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | MapV _ _ _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
           | PropV _ env0 =>
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith]; done) |
-              (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith]
     | TupleV xs =>
       obtain ⟨xs', rfl, hxs'⟩ := ev_tuple_inv ha
       by_cases htb : ∃ ys, b = .TupleV ys
@@ -369,34 +362,27 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
         | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
         | FPV _ _ _ | RoundingModeV _ =>
           obtain rfl := ev_scalar_eq' rfl hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | TupleV ys => exact absurd ⟨ys, rfl⟩ htb
         | ClosureV p1 b1 e1 =>
           obtain ⟨p2, b2, e2, hb'⟩ := (ev_not_closure hb).mp ⟨p1, b1, e1, rfl⟩
           subst hb'
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | ADTV _ _ _ =>
           obtain ⟨ys', rfl, _⟩ := ev_adt_inv hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | SetV _ _ =>
           rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | BagV _ _ =>
           rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | MapV _ _ _ _ =>
           rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _, _, _⟩ := hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
         | PropV _ env0 =>
           cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
-          first | (simp only [Oracle.rhsWith]; done) |
-            (simp only [Oracle.rhsWith]; congr 1; funext fuel; exact hvalEq fuel)
+          simp only [Oracle.rhsWith]
     | ADTV c tps xs =>
       obtain ⟨xs', rfl, hxs'⟩ := ev_adt_inv ha
       cases hse : sort_equality P c with
@@ -416,34 +402,27 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
           | FPV _ _ _ | RoundingModeV _ =>
             obtain rfl := ev_scalar_eq' rfl hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | TupleV _ =>
             obtain ⟨ys', rfl, _⟩ := ev_tuple_inv hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | ClosureV p1 b1 e1 =>
             obtain ⟨p2, b2, e2, hb'⟩ := (ev_not_closure hb).mp ⟨p1, b1, e1, rfl⟩
             subst hb'
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | ADTV d tps2 ys => exact absurd ⟨d, tps2, ys, rfl⟩ hab
           | SetV _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | BagV _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | MapV _ _ _ _ =>
             rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
           | PropV _ env0 =>
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
-            first | (simp only [Oracle.rhsWith, hse]; done) |
-              (simp only [Oracle.rhsWith, hse]; congr 1; funext fuel; exact hvalEq fuel)
+            simp only [Oracle.rhsWith, hse]
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
     | FPV _ _ _ | RoundingModeV _ =>
       obtain rfl := ev_scalar_eq' rfl ha

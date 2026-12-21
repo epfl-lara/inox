@@ -92,456 +92,456 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
       tcE cs ss GT' σ Γ e = some T
   | .Assume x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Variable x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .Application x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mlist x1
-    all_goals mfin
+    msub x0
+    mlist x1
+    mfin
   | .Forall x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .UninterpretedCall x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .Error, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .CharLiteral x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .BVLiteral x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .IntegerLiteral x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .FractionLiteral x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .FPLiteral x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .BooleanLiteral x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .StringLiteral x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .UnitLiteral, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .RoundNearestTiesToEven, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .RoundNearestTiesToAway, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .RoundTowardPositive, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .RoundTowardNegative, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .RoundTowardZero, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .IsConstructor x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .ADTSelector x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .Equals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .And x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mlist x0
-    all_goals mfin
+    mlist x0
+    mfin
   | .Or x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mlist x0
-    all_goals mfin
+    mlist x0
+    mfin
   | .Implies x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Not x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .StringConcat x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .SubString x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .StringLength x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .Plus x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Minus x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .UMinus x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .Times x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Division x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Remainder x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Modulo x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .LessThan x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .GreaterThan x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .LessEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .GreaterEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVNot x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .BVAnd x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVOr x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVXor x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVShiftLeft x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVAShiftRight x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVLShiftRight x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BVNarrowingCast x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .BVWideningCast x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .BVUnsignedToSigned x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .BVSignedToUnsigned x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .BVToInt x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .IntToBV x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x2
-    all_goals mfin
+    msub x2
+    mfin
   | .FPEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPAdd x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .FPSub x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .FPUMinus x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPMul x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .FPDiv x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .FPAbs x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPMax x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPMin x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPRound x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .Sqrt x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPCast x0 x1 x2 x3, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x2
-    all_goals msub x3
-    all_goals mfin
+    msub x2
+    msub x3
+    mfin
   | .FPFromBinary x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x2
-    all_goals mfin
+    msub x2
+    mfin
   | .FPToBV x0 x1 x2 x3, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x2
-    all_goals msub x3
-    all_goals mfin
+    msub x2
+    msub x3
+    mfin
   | .FPToReal x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPLessThan x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPGreaterThan x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPLessEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPGreaterEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .FPIsZero x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsInfinite x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsNaN x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsNegative x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsPositive x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsNormal x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FPIsSubnormal x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .Tuple x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mlist x0
-    all_goals mfin
+    mlist x0
+    mfin
   | .TupleSelect x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals mfin
+    msub x0
+    mfin
   | .FiniteSet x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mlist x0
-    all_goals mfin
+    mlist x0
+    mfin
   | .SetAdd x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .ElementOfSet x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .SubsetOf x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .SetIntersection x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .SetUnion x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .SetDifference x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BagAdd x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .MultiplicityInBag x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BagIntersection x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BagUnion x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .BagDifference x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .MapApply x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals mfin
+    msub x0
+    msub x1
+    mfin
   | .MapUpdated x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .MapMerge x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x2
+    mfin
   | .PropAnd x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .PropOr x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .PropImplies x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .PropNot x0, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .PropEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .PropIf x0 x1 x2, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .ExtEquals x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .ExtElementOfSet x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .ExtSubsetOf x0 x1, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals mfin
+    mfin
   | .Let y v b, Γ, T, h => by
     simp only [tcE] at h ⊢
     msub v
@@ -554,16 +554,16 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
         cases hx : tcE cs ss GT σ Γ c with
         | none => simp [hx, isTy] at hc
         | some X => rw [tcE_mono hA c Γ X hx]; rw [hx] at hc; exact hc
-      rw [if_pos hc']
+      rw [ite_eq_left hc']
       split at h
-      · rename_i he; rw [if_pos he]; exact tcE_mono hA f Γ T h
-      · rename_i he; rw [if_neg he]
+      · rename_i he; rw [ite_eq_left he]; exact tcE_mono hA f Γ T h
+      · rename_i he; rw [ite_eq_right he]
         split at h
-        · rename_i hf; rw [if_pos hf]; exact tcE_mono hA t Γ T h
-        · rename_i hf; rw [if_neg hf]
+        · rename_i hf; rw [ite_eq_left hf]; exact tcE_mono hA t Γ T h
+        · rename_i hf; rw [ite_eq_right hf]
           msub t
-          all_goals msub f
-          all_goals mfin
+          msub f
+          mfin
     · cases h
   | .Lambda ps b, Γ, T, h => by
     simp only [tcE] at h ⊢
@@ -574,7 +574,7 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
   | .ADT c tps args, Γ, T, h => by
     simp only [tcE] at h ⊢
     mlist args
-    all_goals (
+    (
       revert h
       split
       · split
@@ -584,15 +584,15 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
       · exact id)
   | .FPFMA x0 x1 x2 x3, Γ, T, h => by
     simp only [tcE] at h ⊢
-    all_goals msub x0
-    all_goals msub x1
-    all_goals msub x3
-    all_goals msub x2
-    all_goals mfin
+    msub x0
+    msub x1
+    msub x3
+    msub x2
+    mfin
   | .FunctionInvocation g tps args, Γ, T, h => by
     simp only [tcE] at h ⊢
     mlist args
-    all_goals (
+    (
       rcases hf : findInst GT g (erase_all (tps.map (esubst fun x => σ.lookup x))) with _ | ⟨Ts, U⟩
       · simp [hf] at h
       · obtain ⟨Ts', U', hf', e1, e2⟩ := hA _ _ _ _ hf
@@ -605,7 +605,7 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
   | .FiniteMap es d kt vt, Γ, T, h => by
     simp only [tcE] at h ⊢
     msub d
-    all_goals (
+    (
       cases hp : tcP cs ss GT σ Γ (erase (esubst (fun x => σ.lookup x) kt))
         (erase (esubst (fun x => σ.lookup x) vt)) es
       · simp [hp] at h
@@ -613,7 +613,7 @@ theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
   | .PropAssume p b, Γ, T, h => by
     simp only [tcE] at h ⊢
     msub b
-    all_goals mfin
+    mfin
 
 /-- `tcE_mono` for pairs. -/
 theorem tcP_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgree GT GT') :
@@ -639,8 +639,8 @@ theorem tcL_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgre
   | e :: rest, Γ, Ts, h => by
     simp only [tcL] at h ⊢
     msub e
-    all_goals mlist rest
-    all_goals mfin
+    mlist rest
+    mfin
 end
 
 end Inox.Joined

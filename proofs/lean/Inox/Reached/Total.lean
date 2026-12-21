@@ -488,8 +488,8 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {Gs : Gra
   all_goals
     intro _ _ ht _
     first
-      | (simp only [totR, Bool.and_eq_true] at ht; cases intLit_ty ht.1 (by assumption); done)
-      | (simp [totR] at ht; done)
+      | (simp only [totR, Bool.and_eq_true] at ht; cases intLit_ty ht.1 (by assumption))
+      | (simp [totR] at ht)
 
 
 theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) :
@@ -498,7 +498,7 @@ theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) 
   generalize List.foldl _ _ _ = fs at h ⊢
   split at h
   · next hall =>
-    rw [if_pos hall]
+    rw [ite_eq_left hall]
     obtain ⟨e, he, hb⟩ := List.any_eq_true.mp (List.all_eq_true.mp hall f h)
     simp only [Bool.and_eq_true, beq_iff_eq] at hb
     exact ⟨e, he, hb.1, hb.2⟩
@@ -1047,7 +1047,7 @@ theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
       (.FunctionInvocation g [] [.Variable y]) = .Ok r := by
     rw [fevalA]
     cases E'
-    simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ↓reduceIte, ← hsgn]
+    simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
     exact hrN
   have hev := Inox.Truth.feval_sound_guarded hO hTW hfe
   have hrw : r = w := by

@@ -168,7 +168,7 @@ theorem baseEv_eq_W (r : TermSteps) :
         (queryOf r.tuples (appIds r) r.query)) := by
   rw [baseEv_eq_once]
   simp only [baseEvOnce, conj_eq_conjOnce, conjEvOnce, baseEvW, conjEvW, plainBase, plainBaseW, plainQuery,
-    plainQueryW, fnEqOf]
+    plainQueryW]
   rfl
 
 theorem mem_queryEv {r : TermSteps} {q : Expr} :

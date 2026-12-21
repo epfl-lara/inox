@@ -841,7 +841,7 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     feval G O P n env p = .Ok (.BoolV true) := by
   cases p <;> first
     | exact hp
-    | (cases h; done)
+    | (cases h)
 
 theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
@@ -849,9 +849,8 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, q, hk, h, p, hp => by
     cases q
-    all_goals first | (simp [condsE] at hp; done) | skip
+    all_goals try (simp [condsE] at hp)
     case Assume a b =>
-      simp only [condsE] at hp
       simp only [Expr.Assume.sizeOf_spec] at hk
       rw [fevalA] at h
       ok_split h
@@ -859,20 +858,19 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
       split at h
       · next hct =>
         subst hct
-        rcases List.mem_cons.mp hp with rfl | hp
+        rcases hp with rfl | hp
         · exact pHolds_of_eval (eval_bool_ok hc)
         · exact cond_eval_lt k b (by omega) h p hp
       · cases h
     case And es =>
-      simp only [condsE, List.mem_flatMap] at hp
       simp only [Expr.And.sizeOf_spec] at hk
       rw [fevalA] at h
-      obtain ⟨⟨e, he⟩, _, hpe⟩ := hp
+      obtain ⟨e, he, hpe⟩ := hp
       have := List.sizeOf_lt_of_mem he
       exact cond_eval_lt k e (by omega) (and_true_mem h e he) p hpe
     case PropAssume a b =>
       cases a
-      all_goals first | (simp [condsE] at hp; done) | skip
+      all_goals try (simp [condsE] at hp; done)
       case Forall ps q =>
         simp only [condsE] at hp
         simp only [Expr.PropAssume.sizeOf_spec] at hk
@@ -1050,7 +1048,7 @@ theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
     have he : feval G O P n env p = .Ok (.BoolV true) := by
       cases p <;> first
         | exact hp
-        | (cases h; done)
+        | (cases h)
     exact (ev hO hty hS hPD (hct n) h env _ hE he).2 M hw (hc n) hV
   | forall_ hB hb =>
     have hR' := qNoReal_forall hR
@@ -1203,7 +1201,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       | foralls hne hB hn hb =>
         obtain ⟨p, ps, rfl⟩ := List.exists_cons_of_ne_nil hne
         simp [tr, isQuant, exs, ptys, paramPairs]
-    · simp [assumesW] at hr
+    · simp at hr
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr

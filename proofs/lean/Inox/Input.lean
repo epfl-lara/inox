@@ -303,7 +303,9 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
     simp only [pureCheck, Bool.and_eq_true] at h
     exact .map (pureCheck_sound h.1) (flatCheck_sound h.2)
 termination_by t _ => sizeOf t
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by
+  all_goals simp_wf
+  all_goals omega
 theorem pureChecks_sound {S : CSig} {B : List Id} :
     ∀ {ts : List Ty}, pureChecks S B ts = true →
       (∀ t ∈ ts, PureTy S.sig.sorts S.sig.ok B t) ∧ (∀ t ∈ ts, S.sig.ok t)
@@ -321,7 +323,7 @@ theorem pureChecks_sound {S : CSig} {B : List Id} :
       · exact kindEq_eq h2
       · exact g2 t' ht'
 termination_by ts _ => sizeOf ts
-decreasing_by all_goals simp_wf; all_goals omega
+decreasing_by all_goals simp_wf; omega
 end
 
 /-- The equality of lists of fields. -/
@@ -606,10 +608,10 @@ theorem lookup_filter_key {P : Id → Bool} {x : Id} (hx : P x = true) :
   | [] => rfl
   | (y, k) :: Γ => by
     by_cases hy : P y = true
-    · simp only [List.filter_cons, hy, if_true, List.lookup_cons]
+    · simp only [List.filter_cons, hy, ite_true, List.lookup_cons]
       split <;> simp [lookup_filter_key hx Γ]
     · have hxy : x ≠ y := fun h => by subst h; exact hy hx
-      simp only [List.filter_cons, hy, Bool.false_eq_true, if_false, List.lookup_cons,
+      simp only [List.filter_cons, hy, Bool.false_eq_true, ite_false, List.lookup_cons,
         lookup_filter_key hx Γ]
       split
       · next h => exact absurd (by simpa using h) hxy
@@ -618,7 +620,7 @@ theorem lookup_filter_key {P : Id → Bool} {x : Id} (hx : P x = true) :
 /-- The variables kept from those of a context that satisfy `P` satisfy it. -/
 theorem keep_free {P : Id → Bool} {Γ : List (Id × Kind)} :
     ∀ p ∈ keep (Γ.filter fun q => P q.1), P p.1 = true :=
-  fun p hp => (List.mem_filter.1 (List.mem_filter.1 hp).1).2
+  fun _p hp => (List.mem_filter.1 (List.mem_filter.1 hp).1).2
 
 /-- The variables that a lambda keeps: those that it and its encoding have free. -/
 def lamKeep (Γ : List (Id × Kind)) (l l' : Expr) : List (Id × Kind) :=
@@ -748,7 +750,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some (_, ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
-  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, u =>
+  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
     decide (param_ids ps = param_ids ps') &&
       encodesCheck N S Te g
         ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
@@ -1509,7 +1511,7 @@ def roundingMode : String → Option Expr
 
 /-- The bits of `v` at the width `w`, as a binary literal. -/
 def binOf (w : Nat) (v : Int) : String :=
-  "#b" ++ String.mk ((List.range w).reverse.map fun i =>
+  "#b" ++ String.ofList ((List.range w).reverse.map fun i =>
     if (v % (2 ^ w : Int)).toNat.testBit i then '1' else '0')
 
 /-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/

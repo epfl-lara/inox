@@ -714,7 +714,7 @@ theorem distinct_values_prims (hO : O.Sound) {P P' : Program} {fuel : Int} :
 
 theorem setElemPair_spec {U U' : Ty} (h : setElemPair U U' = true) :
     U = U' ∧ setElemTy U' = true := by
-  cases U <;> simp only [setElemPair] at h <;> cases U' <;> simp_all [setElemPair, setElemTy]
+  cases U <;> simp only [setElemPair] at h <;> cases U' <;> simp_all [setElemTy]
 
 theorem fieldPair_of_setElemTy {F : List FunDef} {U : Ty} (h : setElemTy U = true) :
     fieldPair F M U U = true := by
@@ -745,12 +745,12 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨by (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> rfl, .prim rfl, (by rw [hO.resolve]; exact .int _), by simp [upV, has_closure]⟩
+      exact ⟨by rw [(hTW.so hO).has_type] <;> (first | twf | rfl), .prim rfl, (by rw [hO.resolve]; exact .int _), by simp [upV, has_closure]⟩
     | BooleanType =>
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨by (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl)) <;> rfl, .prim rfl, (by rw [hO.resolve]; exact .bool _), by simp [upV, has_closure]⟩
+      exact ⟨by rw [(hTW.so hO).has_type] <;> (first | twf | rfl), .prim rfl, (by rw [hO.resolve]; exact .bool _), by simp [upV, has_closure]⟩
     | RealType =>
       cases T' <;> simp [fieldPair] at hp
       (rw [(hTW.so hO).has_type] at h <;> try twf)

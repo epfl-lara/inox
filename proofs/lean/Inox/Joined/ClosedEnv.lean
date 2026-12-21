@@ -726,15 +726,15 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       | tup hTs => simp only [Oracle.rhsWith, Function.comp, fE_have_types hx hTs]
     | SetType A =>
       cases hT with
-      | set hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_all hx hA]; rfl
+      | set hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_all hx hA]; rfl
     | BagType A =>
       cases hT with
-      | bag hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_bag hx hA]; rfl
+      | bag hA => simp only [Oracle.rhsWith, Function.comp, env_types, fE_bag hx hA]; rfl
     | MapType K V =>
       cases hT with
-      | map hK hV => simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_has_type hx hV, fE_map hx hK hV]; rfl
+      | map hK hV => simp only [Oracle.rhsWith, Function.comp, env_types, fE_has_type hx hV, fE_map hx hK hV]; rfl
     | ADTType s args =>
-      cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_inv] <;> rfl
+      cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_inv]; rfl
     | SigmaType _ _ => cases hT
     | TypeParameter a => simp [Oracle.rhsWith, env_types, lookup_type]
     | _ => simp only [Oracle.rhsWith]
@@ -784,9 +784,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | fn hTs hU =>
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     refine decide_eq_decide.mpr ?_
-    try rw [apply_with_fE_eq]
+    rw [apply_with_fE_eq]
     simp only [fE_have_types hx (cl_erase_all_any _ _), fE_has_type hx (cl_erase_any _ _),
-      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
+      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs]
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
@@ -794,16 +794,16 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      try rw [apply_with_fE_eq]
-      simp only [fE_have_types hx hT, apply_with_fE, apply_with_fE']
+      rw [apply_with_fE_eq]
+      simp only [fE_have_types hx hT]
   | pi_has_type P env f ps U =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     refine decide_eq_decide.mpr ?_
-    try rw [apply_with_fE_eq]
+    rw [apply_with_fE_eq]
     simp only [fE_have_types hx (cl_erase_params_any _ _), fE_has_type hx (cl_erase_any _ _), fE_hss, fE_hs,
-      fE_params hx hT, env_types, env_vars, append_env_eq, apply_with_fE, apply_with_fE']
+      fE_params hx hT, append_env_eq]
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -824,8 +824,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      try rw [apply_with_fE_eq]
-      simp only [fE_params hx hT, apply_with_fE, apply_with_fE']
+      rw [apply_with_fE_eq]
+      simp only [fE_params hx hT]
   | all_have_type P env vs T =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -858,19 +858,19 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | SetType A => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_ahs]
     | BagType A => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_bhs]
     | MapType K V => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_mhs]
-    | FunctionType Ts U => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_fhs] <;> rfl
-    | PiType ps U => cases v <;> simp only [Oracle.rhsWith, Function.comp, env_vars, fE_fhs] <;> rfl
+    | FunctionType Ts U => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_fhs]; rfl
+    | PiType ps U => cases v <;> simp only [Oracle.rhsWith, Function.comp, env_vars, fE_fhs]; rfl
     | SigmaType ps U => cases v <;> simp only [Oracle.rhsWith, Function.comp, env_vars, env_types, fE_hss]
     | RefinementType y B p => simp only [Oracle.rhsWith, Function.comp, fE_hs]
     | ADTType s args =>
-      cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_hss_nil hE] <;> rfl
+      cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_hss_nil hE]; rfl
     | _ => simp only [Oracle.rhsWith]
   | function_has_shape P env f Ts U =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     refine decide_eq_decide.mpr ?_
-    try rw [apply_with_fE_eq]
-    simp only [Function.comp, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
+    rw [apply_with_fE_eq]
+    simp only [Function.comp, fE_hss, fE_hs]
   | have_shapes P env vs Ts =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]

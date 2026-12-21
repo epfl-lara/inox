@@ -504,20 +504,20 @@ theorem mult_remove (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K x
     have ih := mult_remove hE hrest hv hw
     simp only [remove]
     by_cases hxv : E x v = true
-    · rw [if_pos hxv]
+    · rw [ite_eq_left hxv]
       by_cases hvw : E v w = true
-      · rw [if_pos hvw, ← mult_congr hE hrest hx hw (hE.trans x v w hx hv hw hxv hvw), hfresh]
-      · rw [if_neg hvw]
+      · rw [ite_eq_left hvw, ← mult_congr hE hrest hx hw (hE.trans x v w hx hv hw hxv hvw), hfresh]
+      · rw [ite_eq_right hvw]
         have : ¬ E x w = true := fun h =>
           hvw (hE.trans v x w hv hx hw (hE.symm x v hx hv hxv) h)
-        simp only [mult, if_neg this]
-    · rw [if_neg hxv]
+        simp only [mult, ite_eq_right this]
+    · rw [ite_eq_right hxv]
       simp only [mult, ih]
       by_cases hvw : E v w = true
       · have : ¬ E x w = true := fun h =>
           hxv (hE.trans x w v hx hw hv h (hE.symm v w hv hw hvw))
-        rw [if_neg this, if_pos hvw, if_pos hvw]
-      · rw [if_neg hvw, if_neg hvw]
+        rw [ite_eq_right this, ite_eq_left hvw, ite_eq_left hvw]
+      · rw [ite_eq_right hvw, ite_eq_right hvw]
 
 theorem canon_remove (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K xs →
     ∀ {v : Value}, K v → Canon E K (remove E xs v)
@@ -536,7 +536,7 @@ theorem canon_set (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs)
   split
   · next hn =>
     refine ⟨hv, hn, ?_, canon_remove hE hxs hv⟩
-    rw [mult_remove hE hxs hv hv, if_pos (hE.refl v hv)]
+    rw [mult_remove hE hxs hv hv, ite_eq_left (hE.refl v hv)]
   · exact canon_remove hE hxs hv
 
 theorem mult_set (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v w : Value}
@@ -544,15 +544,15 @@ theorem mult_set (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) 
     mult E (set E xs v n) w = if E v w then (if 0 < n then n else 0) else mult E xs w := by
   simp only [set]
   by_cases hn : 0 < n
-  · rw [if_pos hn, if_pos hn]
+  · rw [ite_eq_left hn, ite_eq_left hn]
     simp only [mult, mult_remove hE hxs hv hw]
     split <;> rfl
-  · rw [if_neg hn, if_neg hn, mult_remove hE hxs hv hw]
+  · rw [ite_eq_right hn, ite_eq_right hn, mult_remove hE hxs hv hw]
 
 theorem canon_addAll (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry}, Canon E K acc →
     Canon E K xs → Canon E K (addAll E acc xs)
   | [], _, hacc, _ => hacc
-  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
+  | .BagEntry x n :: _rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
     canon_addAll hE (acc := set E acc x (mult E acc x + n)) (canon_set hE hacc hx _) hrest
 
 theorem mult_addAll (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry}, Canon E K acc →
@@ -564,17 +564,17 @@ theorem mult_addAll (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry}, Canon E
     rw [mult_addAll hE (canon_set hE hacc hx _) hrest hw, mult_set hE hacc hx hw]
     have h0 := mult_nonneg hacc x
     by_cases hxw : E x w = true
-    · simp only [mult, if_pos hxw]
-      rw [if_pos (by omega), ← mult_congr hE hrest hx hw hxw, hfresh,
+    · simp only [mult, ite_eq_left hxw]
+      rw [ite_eq_left (by omega), ← mult_congr hE hrest hx hw hxw, hfresh,
         mult_congr hE hacc hx hw hxw]
       omega
-    · simp only [mult, if_neg hxw]
+    · simp only [mult, ite_eq_right hxw]
 
 theorem canon_merge (hE : KeyEq O P K E) (op : BagOp) (ys : List BagEntry) :
     ∀ {xs acc : List BagEntry}, Canon E K acc → Canon E K xs →
       Canon E K (merge E op acc xs ys)
   | [], _, hacc, _ => hacc
-  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
+  | .BagEntry x n :: _rest, acc, hacc, ⟨hx, _, _, hrest⟩ =>
     canon_merge hE op ys (acc := set E acc x (bag_combine op n (mult E ys x)))
       (canon_set hE hacc hx _) hrest
 
@@ -591,9 +591,9 @@ theorem mult_merge (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
     rw [mult_merge hE op hys (canon_set hE hacc hx _) hrest hw, mult_set hE hacc hx hw]
     by_cases hxw : E x w = true
     · have h0 : mult E rest w = 0 := by rw [← mult_congr hE hrest hx hw hxw, hfresh]
-      simp only [mult, if_pos hxw, h0, Int.lt_irrefl, if_false, if_pos hn,
+      simp only [mult, ite_eq_left hxw, h0, Int.lt_irrefl, ite_false, ite_eq_left hn,
         mult_congr hE hys hx hw hxw]
-    · simp only [mult, if_neg hxw]
+    · simp only [mult, ite_eq_right hxw]
 
 /-- The operations of the semantics compute these functions of the entries. -/
 theorem bag_get_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
@@ -796,9 +796,9 @@ theorem enc_add (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {
   rw [mult_set hE hxs hv hw]
   have h0 := mult_nonneg hxs v
   by_cases hvw : E v w = true
-  · rw [if_pos hvw, if_pos (by omega), mult_congr hE hxs hv hw hvw]
+  · rw [ite_eq_left hvw, ite_eq_left (by omega), mult_congr hE hxs hv hw hvw]
     simpa [combine, hvw] using this
-  · rw [if_neg hvw]
+  · rw [ite_eq_right hvw]
     simpa [combine, hvw] using this
 
 /-- The bag of the one element `v` with the multiplicity `n` is the `Node` of the operation 0 of

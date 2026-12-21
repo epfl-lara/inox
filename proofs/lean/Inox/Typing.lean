@@ -35,43 +35,43 @@ theorem erase_all_append : ∀ (ts us : List Ty),
   | [], _ => rfl
   | t :: ts, us => by
     show erase t :: erase_all (append_types ts us) = erase t :: _
-    rw [erase_all_append ts us] <;> try rfl
+    rw [erase_all_append ts us]
 
 mutual
 /-- Erasing the refinements of a type twice erases them once. -/
 theorem erase_erase : ∀ t : Ty, erase (erase t) = erase t
   | .TupleType ts => by
-    show Ty.TupleType (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts] <;> try rfl
-  | .SetType u => by show Ty.SetType (erase (erase u)) = _; rw [erase_erase u] <;> try rfl
-  | .BagType u => by show Ty.BagType (erase (erase u)) = _; rw [erase_erase u] <;> try rfl
+    show Ty.TupleType (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts]; rfl
+  | .SetType u => by show Ty.SetType (erase (erase u)) = _; rw [erase_erase u]; rfl
+  | .BagType u => by show Ty.BagType (erase (erase u)) = _; rw [erase_erase u]; rfl
   | .MapType u w => by
-    show Ty.MapType (erase (erase u)) (erase (erase w)) = _; rw [erase_erase u, erase_erase w] <;> try rfl
+    show Ty.MapType (erase (erase u)) (erase (erase w)) = _; rw [erase_erase u, erase_erase w]; rfl
   | .FunctionType ts u => by
     show Ty.FunctionType (erase_all (erase_all ts)) (erase (erase u)) = _
-    rw [erase_all_erase_all ts, erase_erase u] <;> try rfl
+    rw [erase_all_erase_all ts, erase_erase u]; rfl
   | .ADTType s ts => by
-    show Ty.ADTType s (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts] <;> try rfl
+    show Ty.ADTType s (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts]; rfl
   | .RefinementType _ u _ => by show erase (erase u) = erase u; exact erase_erase u
   | .PiType ps u => by
     show Ty.FunctionType (erase_all (erase_params ps)) (erase (erase u)) = _
-    rw [erase_all_erase_params ps, erase_erase u] <;> try rfl
+    rw [erase_all_erase_params ps, erase_erase u]; rfl
   | .SigmaType ps u => by
     show Ty.TupleType (erase_all (append_types (erase_params ps) [erase u])) = _
     rw [erase_all_append, erase_all_erase_params ps]
     show Ty.TupleType (append_types (erase_params ps) [erase (erase u)]) = _
-    rw [erase_erase u] <;> try rfl
+    rw [erase_erase u]; rfl
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .TypeParameter _ => rfl
 theorem erase_all_erase_all : ∀ ts : List Ty, erase_all (erase_all ts) = erase_all ts
   | [] => rfl
   | t :: ts => by
     show erase (erase t) :: erase_all (erase_all ts) = _
-    rw [erase_erase t, erase_all_erase_all ts] <;> try rfl
+    rw [erase_erase t, erase_all_erase_all ts]; rfl
 theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps) = erase_params ps
   | [] => rfl
   | .Param _ t :: ps => by
     show erase (erase t) :: erase_all (erase_params ps) = _
-    rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
+    rw [erase_erase t, erase_all_erase_params ps]; rfl
 end
 /-- The closures admitted at a type, under a well-founded typing, are those that type check
 there. -/
@@ -196,7 +196,7 @@ variable {O : Oracle}
 /-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
 theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
     {w : Value} (hw : eval O Q true fuel env e = .Ok w) : ScalarV w := by
-  cases e <;> (try simp [scalarOut] at h)
+  cases e <;> (simp [scalarOut] at h)
   all_goals
     simp only [eval, eval_bool] at hw
     revert hw
@@ -206,7 +206,7 @@ theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : sc
     all_goals first
       | (intro hw; injection hw with hw; subst hw; trivial)
       | (intro hw; cases hw)
-      | (simp)
+     
 
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
 theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr}
@@ -252,7 +252,8 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
   | not _ | implies _ _ | eq _ _ _ =>
     simp only [eval, eval_bool] at hw
     repeat' split at hw
-    all_goals (try cases hw); all_goals (intro _ _ h; cases h)
+    all_goals (cases hw)
+    all_goals (intro _ _ h; cases h)
   | assume _ _ _ ihb =>
     simp only [eval, eval_bool] at hw
     repeat' split at hw
@@ -262,14 +263,14 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     simp only [eval, arith_plus, arith_minus, arith_times] at hw
     repeat' split at hw
     all_goals (try cases hw)
-    all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
+    all_goals (try (simp only [real] at hw; repeat' split at hw) <;> cases hw)
     all_goals (intro _ _ h; cases h)
 
 /-- A predicate on `x` asks no question as it evaluates. -/
 theorem eval_with_pure {Q : Program} {x : Id} {p : Expr} (h : PureExpr x p) (qa : Question → Bool)
     (g : Bool) (fuel : Int) (env : Env) : eval_with O qa Q g fuel env p = eval O Q g fuel env p := by
   induction h <;>
-    simp only [eval_with, eval, eval_bool_with, eval_bool, eval_int_with, eval_int, *]
+    simp only [eval_with, eval, eval_bool_with, eval_bool, *]
 
 /-- Sorts: their type parameters and their constructors, with their fields. -/
 abbrev Sorts := Id → Option (List Id × List (Id × List Param))
@@ -552,7 +553,7 @@ theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Program
 open Classical in
 /-- The truth of a predicate on `x`, of a value that is not a suspended proposition, is
 well-founded: its evaluation gives no proposition. -/
-theorem holds_pure_wf (hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Expr}
+theorem holds_pure_wf (_hO : O.Sound) {Q : Program} {x : Id} {v : Value} {p : Expr}
     (hp : PureExpr x p) (hv : ∀ t e, v ≠ .PropV t e) (t : List TypeBinding)
     (vs : List Binding) : O.WF (.holds Q (.Env t (.Binding x v :: vs)) p) :=
   Oracle.WF.intro fun qa _ => by
@@ -731,8 +732,8 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
   | _ n ihn =>
   intro B T tenv tenv' vars vars' hT
   induction hT generalizing tenv tenv' vars vars' with
-  | int => intro _; (rw [hO.has_type, hO.has_type] <;> try pwf)
-  | bool => intro _; (rw [hO.has_type, hO.has_type] <;> try pwf)
+  | int => intro _; (rw [hO.has_type, hO.has_type] <;> pwf)
+  | bool => intro _; (rw [hO.has_type, hO.has_type] <;> pwf)
   | @tparam a h =>
     intro hC
     cases n with
@@ -774,10 +775,10 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
         clear hlc hv ihn iha
         induction vs generalizing fs vars0 with
         | nil =>
-          cases fs <;> (rw [hO.params_have_types, hO.params_have_types] <;> try pwf)
+          cases fs <;> (rw [hO.params_have_types, hO.params_have_types] <;> pwf)
         | cons w rest ih =>
           cases fs with
-          | nil => (rw [hO.params_have_types, hO.params_have_types] <;> try pwf)
+          | nil => (rw [hO.params_have_types, hO.params_have_types] <;> pwf)
           | cons p fs =>
             cases p with
             | Param x t =>
@@ -792,7 +793,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
         exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3⟩
       · rintro ⟨fs, h1, h2, h3⟩
         exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3⟩
-    all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
+    all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @map t ht hf ih =>
     intro hC
     cases v
@@ -809,7 +810,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
             O.map_has_type P (.Env tenv' vars') ys .IntegerType t := by
         intro ys hys
         induction ys with
-        | nil => (rw [hO.map_has_type, hO.map_has_type] <;> try pwf)
+        | nil => (rw [hO.map_has_type, hO.map_has_type] <;> pwf)
         | cons e ys ihy =>
           cases e with
           | MapEntry k w =>
@@ -835,7 +836,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
             (∃ f, decide (distinct_values O P f (map_keys xs) = .Ok true) = true) := by
           simp only [hd']
         simp only [Bool.true_and, decide_eq_decide.mpr he]
-    all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
+    all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
   | @refine x t p ht hp ih =>
     intro hC
     have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'

@@ -119,7 +119,7 @@ theorem pkind_eval {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Progra
       simp only [Option.some.injEq] at hk; subst hk
       obtain ⟨wa, ha, i, rfl⟩ := iha _ hc.1
       obtain ⟨wb, hb, j, rfl⟩ := ihb _ hc.2
-      simp [substVar, fevalA, ha, hb, arith_lt, arith_le, IsK] <;> omega
+      simp [substVar, fevalA, ha, hb, arith_lt, arith_le, IsK]; omega
     · cases hk
   | not _ iha =>
     intro κ hk
@@ -324,7 +324,7 @@ theorem select_field_app : ∀ (pre : List Param) (vpre : List Value) (f : Id) (
   | .Param g _ :: pre, v :: vpre, f, T, rest, w, vrest, hl, hn => by
     simp only [paramNames, List.map_cons, List.mem_cons, not_or] at hn
     simp only [List.cons_append, select_field]
-    rw [dif_neg (Ne.symm hn.1)]
+    rw [dite_eq_right (Ne.symm hn.1)]
     exact select_field_app pre vpre f T rest w vrest (by simpa using hl) hn.2
   | [], _ :: _, _, _, _, _, _, hl, _ | _ :: _, [], _, _, _, _, _, hl, _ => by simp at hl
 
@@ -488,7 +488,7 @@ theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : I
               simp only [Bool.and_eq_true, beq_iff_eq] at h
               obtain ⟨⟨⟨rfl, rfl⟩, hg⟩, -⟩ := h
               simp only [fevalA, feval_boolA, hp] at he
-              rw [dif_pos (by simp)] at he
+              rw [dite_eq_left (by simp)] at he
               exact ⟨_, _, hl1', _, hg, conjsG_true he⟩
             · cases h
         · have hne := hmem c s fs hm hk
@@ -499,7 +499,7 @@ theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : I
               simp only [Bool.and_eq_true, beq_iff_eq] at h
               obtain ⟨⟨⟨rfl, rfl⟩, -⟩, h⟩ := h
               simp only [fevalA, feval_boolA, hp] at he
-              rw [dif_neg (by simpa using hne)] at he
+              rw [dite_eq_right (by simpa using hne)] at he
               exact branches_sem hp cs rest h he hnd c s fs hm hk
             · cases h
       · cases h
@@ -673,12 +673,12 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
               obtain ⟨b, f0, hb⟩ := conjs_total hgt
               exact ⟨b, f0, fun f hf => by
                 simp only [fevalA, feval_boolA, hp]
-                rw [dif_pos (by simp)]
+                rw [dite_eq_left (by simp)]
                 exact hb f hf⟩
             · obtain ⟨b, f0, hb⟩ := branches_total hO hTQ hp hl hn ht hih cs rest hr
               exact ⟨b, f0, fun f hf => by
                 simp only [fevalA, feval_boolA, hp]
-                rw [dif_neg (by simpa using hc)]
+                rw [dite_eq_right (by simpa using hc)]
                 exact hb f hf⟩
           · cases h
       · cases h
@@ -747,7 +747,7 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
                   (instCtors R s) body hbr
                 refine ⟨b, max f0 0 + 1, fun f hf => ?_⟩
                 unfold fcallA
-                rw [dif_neg (by omega), hG']
+                rw [dite_eq_right (by omega), hG']
                 simp only [hlf, bind_all, bind_types]
                 exact hb (f - 1) (by omega)
               · cases hfn

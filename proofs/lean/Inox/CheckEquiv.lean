@@ -38,12 +38,11 @@ theorem erase_all_append' : ∀ (ts us : List Ty),
   | t :: ts, us => by simp [append_types, erase_all, erase_all_append' ts us]
 
 section
-variable (hO : O.SoundRest) (tys : List TypeBinding)
-include hO
+variable (tys : List TypeBinding)
 
 mutual
 /-- The substitution of the check erases to what `resolve` does. -/
-theorem erase_subst_resolveT : ∀ t : Ty,
+theorem erase_subst_resolveT (hO : O.SoundRest) : ∀ t : Ty,
     erase (subst_type (env_subst O tys) t) = erase (resolveT tys t)
   | .TypeParameter x => by
     simp only [subst_type, ctx_type_env_subst']
@@ -54,40 +53,40 @@ theorem erase_subst_resolveT : ∀ t : Ty,
       rw [Intended.resolveT_tp_some hl]
       simp only [Option.map_some, Intended.soundRest_resolve_eq hO]
   | .TupleType ts => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts]
-  | .SetType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u]
-  | .BagType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts]
+  | .SetType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u]
+  | .BagType u => by rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u]
   | .MapType u w => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT u, erase_subst_resolveT w]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveT hO u, erase_subst_resolveT hO w]
   | .FunctionType ts u => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts, erase_subst_resolveT u]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts, erase_subst_resolveT hO u]
   | .ADTType _ ts => by
-    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA ts]
+    rw [resolveT]; simp only [subst_type, erase, erase_subst_resolveA hO ts]
   | .RefinementType _ u _ => by
-    rw [resolveT]; simp only [subst_type, erase]; exact erase_subst_resolveT u
+    rw [resolveT]; simp only [subst_type, erase]; exact erase_subst_resolveT hO u
   | .PiType ps u => by
     rw [resolveT]
-    simp only [subst_type, erase, erase_subst_resolveP ps, erase_subst_resolveT u]
+    simp only [subst_type, erase, erase_subst_resolveP hO ps, erase_subst_resolveT hO u]
   | .SigmaType ps u => by
     rw [resolveT]
-    simp only [subst_type, erase, erase_all_append', erase_subst_resolveP ps, erase_all,
-      erase_subst_resolveT u]
+    simp only [subst_type, erase, erase_all_append', erase_subst_resolveP hO ps, erase_all,
+      erase_subst_resolveT hO u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by
     simp only [subst_type]; unfold resolveT; simp
-theorem erase_subst_resolveA : ∀ ts : List Ty,
+theorem erase_subst_resolveA (hO : O.SoundRest) : ∀ ts : List Ty,
     erase_all (subst_types (env_subst O tys) ts) = erase_all (resolveA tys ts)
   | [] => by rw [resolveA]; rfl
   | t :: ts => by
     rw [resolveA]
-    simp only [subst_types, erase_all, erase_subst_resolveT t, erase_subst_resolveA ts]
-theorem erase_subst_resolveP : ∀ ps : List Param,
+    simp only [subst_types, erase_all, erase_subst_resolveT hO t, erase_subst_resolveA hO ts]
+theorem erase_subst_resolveP (hO : O.SoundRest) : ∀ ps : List Param,
     erase_all (subst_params (env_subst O tys) ps) = erase_params (resolveP tys ps)
   | [] => by rw [resolveP]; rfl
   | .Param _ t :: ps => by
     rw [resolveP]
-    simp only [subst_params, erase_all, erase_params, erase_subst_resolveT t,
-      erase_subst_resolveP ps]
+    simp only [subst_params, erase_all, erase_params, erase_subst_resolveT hO t,
+      erase_subst_resolveP hO ps]
 end
 end
 
@@ -99,7 +98,7 @@ include hO
 theorem subst_pair {ta tb : List TypeBinding} {rho ps : List IdPair} {t u : Ty}
     (h : pair_type ta tb rho t u = some ps) :
     erase (subst_type (env_subst O ta) t) = erase (subst_type (env_subst O tb) u) := by
-  rw [erase_subst_resolveT hO, erase_subst_resolveT hO]
+  rw [erase_subst_resolveT _ hO, erase_subst_resolveT _ hO]
   exact (Intended.pair_resolve_k _ ta tb (Nat.lt_succ_self _) _).1 t u rho ps
     (Nat.lt_succ_self _) h
 
@@ -500,31 +499,31 @@ theorem cv_all_k : ∀ (n : Nat) (tys1 tys2 : List TypeBinding), sizeOf tys1 + s
     | succ s ih =>
       constructor
       · intro e hs pre f
-        cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> cv_step
+        cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;> cv_step
       · intro t hs pre u
         rw [pair_type_unfold]
         by_cases h1 : bound tys1 t = true
         · obtain ⟨x, rfl⟩ := bound_tp h1
           obtain ⟨a, t1, tenv, hl1⟩ := bound_iff.1 h1
           have s1 := Inox.Equivalent.lookup_type_size hl1
-          rw [if_pos h1]
+          rw [ite_eq_left h1]
           by_cases h2 : bound tys2 u = true
           · obtain ⟨y, rfl⟩ := bound_tp h2
-            rw [if_pos h2]
+            rw [ite_eq_left h2]
             exact (Cv.false _).iff (by simp [occurs_free_type]) (by simp [occurs_free_type])
-          · rw [if_neg h2, unfold_left_eq, hl1]
+          · rw [ite_eq_right h2, unfold_left_eq, hl1]
             exact closed_pairs_cv (ihO tenv tys2 (by omega) t1 u) _ _
               (by simp [occurs_free_type]) (fun w hw => hw)
-        · rw [if_neg h1]
+        · rw [ite_eq_right h1]
           by_cases h2 : bound tys2 u = true
           · obtain ⟨y, rfl⟩ := bound_tp h2
             obtain ⟨b, u1, uenv, hl2⟩ := bound_iff.1 h2
             have s2 := Inox.Equivalent.lookup_type_size hl2
-            rw [if_pos h2, unfold_right_eq, hl2]
+            rw [ite_eq_left h2, unfold_right_eq, hl2]
             exact closed_pairs_cv' (ihO tys1 uenv (by omega) t u1) _ _
               (fun z hz => hz) (by simp [occurs_free_type])
-          · rw [if_neg h2]
-            cases t <;> (try simp at hs) <;> unfold pair_shape <;> split <;> cv_step
+          · rw [ite_eq_right h2]
+            cases t <;> (simp at hs) <;> unfold pair_shape <;> split <;> cv_step
 
 theorem cv_expr {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
     (∀ x, occurs_free x e = true → ∃ y qs, pair_var rho x y = some qs ∧ (∀ q ∈ qs, q ∈ ps) ∧
@@ -583,7 +582,7 @@ theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss 
 
 theorem is_error_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
     is_error e = is_error f := by
-  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | (simp at h; done) | (cases h; rfl)
+  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | (simp at h)
 
 theorem erase_all_length' : ∀ ts : List Ty, (erase_all ts).length = ts.length
   | [] => rfl
@@ -612,7 +611,7 @@ theorem resolveP_nil : ∀ ps : List Param, resolveP [] ps = ps
 end
 
 /-- Without type environments, matching types erase alike, and so do their substitutions. -/
-theorem subPair_nil (hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub sub := by
+theorem subPair_nil (_hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub sub := by
   intro rho t u ps h
   have e := (Intended.pair_resolve_k _ [] [] (Nat.lt_succ_self _) _).1 t u rho ps
     (Nat.lt_succ_self _) h
@@ -717,15 +716,14 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
             IHE b (by omega) b' rho xb c1 c2 hb (hc.mono fun q hq => by simp [hq]),
             ihp (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq]) k v]
     have h0 := h
-    cases e <;> (try simp at hs) <;> unfold pair_expr at h <;> (try split at h) <;> (try (cases h; done))
+    cases e <;> (simp at hs) <;> unfold pair_expr at h <;> (split at h) <;> (try (cases h; done))
     all_goals (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq, Option.some.injEq] at h)
     all_goals (try casesm* ∃ _, _, _ ∧ _)
-    all_goals (try subst_vars)
+    all_goals (subst_vars)
     all_goals unfold type_of
-    all_goals (try dsimp only)
+    all_goals dsimp only
     all_goals pair_rw
     all_goals first
-      | rfl
       | (rw [IHP _ (by omega) _ _ ‹pair_entries _ _ _ _ _ = some _› c1 c2
           (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
       | (split
@@ -733,7 +731,6 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
            exact IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (IdPair.IdPair _ _ :: _) _ _ = some _›
              (CRel.cons (CRel.mono hc fun q hq => List.mem_append_right _ hq) _ _ t)
          · rfl)
-      | (rw [HS.types _ _ _ _ ‹pair_types _ _ _ _ _ = some _›])
       | (rw [HS.params _ _ _ _ ‹pair_params _ _ _ _ _ = some _›,
             IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (bind_pairs _ _ _) _ _ = some _›
               (CRel.binds _ _ _ (pair_params_length ‹pair_params _ _ _ _ _ = some _›)
@@ -776,7 +773,7 @@ theorem cc_none_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
     have ih := cc_none_iff e (y :: seen) rest
     unfold captured_ctx
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc)]
+    · rw [dite_eq_left_of_eq_true (eq_true hc)]
       cases hv : value_type O P gt v with
       | none =>
         simp only [true_iff]
@@ -798,7 +795,7 @@ theorem cc_none_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
           · subst hxy; simp [lookup_var] at h3; subst h3; rw [hv] at h4; cases h4
           · have := ih.2 ⟨x, w, h1, by simp [mem_id, hxy, h2], by simpa [lookup_var, hxy] using h3, h4⟩
             rw [hr] at this; cases this
-    · rw [dite_cond_eq_false (eq_false hc), ih]
+    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
       constructor
       · rintro ⟨x, w, h1, h2, h3, h4⟩
         have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at h2
@@ -817,7 +814,7 @@ theorem cc_type (e : Expr) : ∀ (seen : List Id) (bs : List Binding) (C : List 
   | seen, .Binding y v :: rest, C, h, x, hx, hs => by
     unfold captured_ctx at h
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc)] at h
+    · rw [dite_eq_left_of_eq_true (eq_true hc)] at h
       cases hv : value_type O P gt v with
       | none => rw [hv] at h; cases h
       | some t =>
@@ -831,7 +828,7 @@ theorem cc_type (e : Expr) : ∀ (seen : List Id) (bs : List Binding) (C : List 
           · subst hxy; simp [ctx_type, lookup_var, hv]
           · simp only [ctx_type, hxy, dite_false, lookup_var]
             exact cc_type e (y :: seen) rest C' hr x hx (by simp [mem_id, hxy, hs])
-    · rw [dite_cond_eq_false (eq_false hc)] at h
+    · rw [dite_eq_right_of_eq_false (eq_false hc)] at h
       by_cases hxy : x = y
       · subst hxy; exact absurd ⟨hx, by simp [hs]⟩ hc
       · simp only [lookup_var, hxy, dite_false]
@@ -845,7 +842,7 @@ theorem ck_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
     have ih := ck_iff e (y :: seen) rest
     unfold captured_check
     by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_cond_eq_true (eq_true hc), Bool.and_eq_true, ih]
+    · rw [dite_eq_left_of_eq_true (eq_true hc), Bool.and_eq_true, ih]
       constructor
       · rintro ⟨h1, h2⟩ x w hx hs hl
         by_cases hxy : x = y
@@ -860,7 +857,7 @@ theorem ck_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
         have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at hs
         simp [mem_id] at hs
         exact H x w hx hs.2 (by simp [lookup_var, hxy, hl])
-    · rw [dite_cond_eq_false (eq_false hc), ih]
+    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
       constructor
       · intro H x w hx hs hl
         by_cases hxy : x = y
@@ -1022,6 +1019,7 @@ section
 variable {O : Oracle} (hO : O.SoundRest) (P : Program) (gt : List Instance)
 include hO
 
+omit hO in
 /-- The variables that a closure's lambda reads have values that check alike, by those of
 smaller values. -/
 theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w)
@@ -1050,14 +1048,14 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.TupleV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
       refine ⟨by simp only [value_type, hr.1], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.1]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> (simp only [value_checks]) <;> (try simp only [hr.2.1]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro ps b ta vars qs c tb vars2 pairs hj hcap hs
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
       have hm : pair_expr ta tb [] (.Lambda ps b) (.Lambda qs c) = some pairs := by
         unfold pair_expr; exact hj
       obtain ⟨xs, ys, hp, hb, rfl⟩ := join_some hj
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel hO P gt IH (by omega) hcap)
+      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
       have HS := subPair_env hO ta tb
       have hts := HS.params ps qs [] xs hp
       have hvt : value_type O P gt (.ClosureV ps b (.Env ta vars)) =
@@ -1085,36 +1083,39 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.SetV.sizeOf_spec] at hs
       have hr := vs_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr.2.2]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t with
+      | SetType _ => simp only [value_checks, hr.2.2]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro t u xs ys he hvs hs
       simp only [Value.BagV.sizeOf_spec] at hs
       have hr := bag_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> simp only [value_checks] <;> (try simp only [hr]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro k t k2 t2 xs ys d e hk ht hvs hd hs
       simp only [Value.MapV.sizeOf_spec] at hs
       have hr := map_rel IH xs ys (by omega) hvs
       have hde := IH d e (by omega) hd
       refine ⟨by simp only [value_type, hk, ht], vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
-      all_goals exact absurd rfl (hnr _ _ _)
+      cases t <;> (simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
+      exact absurd rfl (hnr _ _ _)
     · intro c tps vs ws hvs hs
       simp only [Value.ADTV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
       refine ⟨rfl, vc_lift fun t hnr => ?_⟩
-      cases t <;> (try simp only [value_checks]) <;> (try simp [base_value])
-      case ADTType s tps' =>
+      cases t with
+      | ADTType s tps' =>
         cases P
         rw [value_checks, value_checks]
-        split <;> (try simp only [hr.2.1])
-      case RefinementType => exact absurd rfl (hnr _ _ _)
+        split <;> simp only [hr.2.1]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro t ta vars u tb vars2 pairs hm hcap hs
       simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel hO P gt IH (by omega) hcap)
+      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
       refine ⟨rfl, vc_lift fun t' hnr => ?_⟩
-      cases t' <;> (try simp only [value_checks]) <;> (try simp [base_value])
+      cases t' <;> simp only [value_checks] <;> (try simp [base_value])
       case RefinementType => exact absurd rfl (hnr _ _ _)
       case PropType =>
         cases h1 : captured_ctx O P gt t [] vars with

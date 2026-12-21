@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Classes
-import Mathlib.Data.List.Forall2
+import Inox.Mathlib.Forall2
 
 /-!
 # Closures that capture values of the same class

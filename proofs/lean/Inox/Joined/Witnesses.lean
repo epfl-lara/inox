@@ -547,7 +547,7 @@ theorem witness_spec {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {ps :
     exact ⟨m.toNat, vs, hvs, (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _)
       (Int.self_le_toNat m) _ _ _ _).ok hm⟩
   unfold witness
-  rw [dif_pos h']
+  rw [dite_eq_left h']
   have hs := Classical.choose_spec (Nat.find_spec h')
   exact ⟨hs.1, _, Int.natCast_nonneg _, hs.2⟩
 
@@ -739,7 +739,7 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       simp only [Bool.and_eq_true] at ht
       have h2 : O.has_type Q (env_bind E a va) vb U' = true := by
         have := ht.2
-        (rw [(hTW.so hO).sigma_has_type] at this <;> try twf) <;>
+        (rw [(hTW.so hO).sigma_has_type] at this <;> try twf);
         simpa using this
       obtain ⟨a1, a2, a3⟩ := wits0_spec (T := T) (Cd := Cd) (K := K) (C := C)
         (Us := [A, U']) (vs := [va, vb]) hO hTW hks (.cons ⟨E, ht.1⟩ (.cons ⟨_, h2⟩ .nil))
@@ -763,7 +763,7 @@ theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. -/
 def WitL (K : Id → Option Id) (C : Codes) (env' : Env) (p : Id × Value)
-    (cg : List (Ty × Id) := []) (ω : List (Id × Id) := []) (CT : DCodes := DCodes.all) : Prop :=
+    (cg : List (Ty × Id) := []) (_ω : List (Id × Id) := []) (CT : DCodes := DCodes.all) : Prop :=
   ∃ v', lookup_var (env_vars env') p.1 = .Ok v' ∧ VR K C p.2 v' ∧
     (CT.plain = true ∨
       ∀ T g, CT.wk.lookup p.1 = some T → witFnKind cg T = some (.code g) → DF CT (.code g) p.2 v')
@@ -2044,7 +2044,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               simp only [Bool.and_eq_true] at hvt'
               have hvb : O.has_type Ps (env_bind (.Env tys vars) a va) vb U = true := by
                 have := hvt'.2
-                (rw [(hTW.so hO).sigma_has_type] at this <;> try twf) <;>
+                (rw [(hTW.so hO).sigma_has_type] at this <;> try twf);
                 simpa using this
               cases hH with
               | tupleCons hka hr =>

@@ -216,7 +216,7 @@ theorem feval_sound_step {S : Nat} (hG : g = true → GuardBelow A O qa P n S)
   | succ s ih =>
     intro hsS e hs env
     replace ih := ih (by omega)
-    cases e <;> (try simp at hs) <;> rw [fevalA, eval_with]
+    cases e <;> (simp at hs) <;> rw [fevalA, eval_with]
     case PropAssume p b =>
       split
       · next c hc =>
@@ -225,7 +225,7 @@ theorem feval_sound_step {S : Nat} (hG : g = true → GuardBelow A O qa P n S)
           subst hct
           split
           · next hg =>
-            rw [dif_pos (hG hg _ _ _ (Or.inr ⟨rfl, by omega⟩) hc)]
+            rw [dite_eq_left (hG hg _ _ _ (Or.inr ⟨rfl, by omega⟩) hc)]
             exact ih _ (by omega) _
           · exact ih _ (by omega) _
         · exact Sub.stuck _

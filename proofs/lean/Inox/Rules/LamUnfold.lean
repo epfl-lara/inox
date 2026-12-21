@@ -107,7 +107,7 @@ theorem lam_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     ⟨n, hfa⟩
   have hn : ¬ m ≤ 0 := by
     intro hn
-    rw [fapplyA, dif_pos hn] at hfa'
+    rw [fapplyA, dite_eq_left hn] at hfa'
     cases hfa'
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
     (by simpa using hxs.length_eq.symm)
@@ -178,7 +178,7 @@ theorem lam_fails (hO : O.Sound) {M : SmtModel}
       (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
   · intro hB n a ha
     by_cases hn : n ≤ 0
-    · rw [fapplyA, dif_pos hn] at ha
+    · rw [fapplyA, dite_eq_left hn] at ha
       cases ha
     · rw [Inox.Bridge.fapply_closure hbs hn] at ha
       exact hB _ _ ha

@@ -213,7 +213,7 @@ theorem lshr_range {w x k : Int} (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNat) (hk : 0 
 theorem pow2_pos (n : Int) : 0 < pow2 n := by
   by_cases h : 0 ≤ n
   · rw [pow2_eq h]; exact two_pow_pos _
-  · unfold pow2; rw [dif_pos (by omega)]; decide
+  · unfold pow2; rw [dite_eq_left (by omega)]; decide
 
 theorem bvlshr_eq {w x y : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNat)
     (hy0 : 0 ≤ y) : __smtx_model_eval_bvlshr (.Binary w x) (.Binary w y) =
@@ -250,8 +250,8 @@ theorem msb_clear {w x : Int} (hw : 0 < w) (hx0 : 0 ≤ x) (hx : x < 2 ^ w.toNat
   rw [hw1, int_pow2_eq (show (0 : Int) ≤ w + -1 by omega),
     int_pow2_eq (show (0 : Int) ≤ 1 by decide), show w + -1 = w - 1 by omega, hq]
   by_cases h : 2 ^ (w - 1).toNat ≤ x
-  · rw [if_pos h, decide_eq_true h]; simp
-  · rw [if_neg h, decide_eq_false h]; simp
+  · rw [ite_eq_left h, decide_eq_true h]; simp
+  · rw [ite_eq_right h, decide_eq_false h]; simp
 
 /-- The arithmetic shift of Logos, by the cases of the top bit, is the quotient of the signed
 reading of the semantics. -/
@@ -279,7 +279,7 @@ theorem bvashr_eq {D : List Data} {s : Bool} {w x y : Int} (hw : 0 < w) (hx0 : 0
       rw [Int.emod_eq_of_lt (by omega) (by omega)]; omega
     have hsem : twos w x / pow2 (shift_amount w y) % 2 ^ w.toNat =
         2 ^ w.toNat - 1 - (2 ^ w.toNat - 1 - x) / pow2 (shift_amount w y) := by
-      rw [twos, dif_pos (by rw [hH]; exact h), hP,
+      rw [twos, dite_eq_left (by rw [hH]; exact h), hP,
         show x - 2 ^ w.toNat = -((2 ^ w.toNat - 1 - x) + 1) by ring, neg_succ_ediv hk,
         show -((2 ^ w.toNat - 1 - x) / pow2 (shift_amount w y)) - 1 =
           (2 ^ w.toNat - 1 - (2 ^ w.toNat - 1 - x) / pow2 (shift_amount w y)) +
@@ -290,7 +290,7 @@ theorem bvashr_eq {D : List Data} {s : Bool} {w x y : Int} (hw : 0 < w) (hx0 : 0
       native_mod_total, native_binary_not, native_zplus, native_zneg,
       int_pow2_eq (Int.le_of_lt hw), hnot, bvlshr_eq hw hn0 hn hy0, hnot']
   · have hr := lshr_range hx0 hx hk
-    rw [twos, dif_neg (by rw [hH]; exact h), Int.emod_eq_of_lt hr.1 hr.2]
+    rw [twos, dite_eq_right (by rw [hH]; exact h), Int.emod_eq_of_lt hr.1 hr.2]
     simp only [decide_eq_false h, Bool.not_false, __smtx_model_eval_ite,
       bvlshr_eq hw hx0 hx hy0]
 

@@ -153,6 +153,7 @@ theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-! ## The starts, in the intended model -/
 
+omit [FunTyping] [FunCodes] in
 theorem noBinder_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder (spine f us) = true →
     noBinder f = true ∧ ∀ u ∈ us, noBinder u = true
   | [], f, h => ⟨by simpa [spine] using h, fun _ hu => absurd hu List.not_mem_nil⟩
@@ -191,6 +192,7 @@ theorem called_subst2 {M : SmtModel} {σ : List (native_String × SmtType × Smt
       simp only [substB, Bool.and_eq_true]
       exact ⟨hn1 u hu, hn2 _ (List.mem_map_of_mem hu)⟩)
 
+omit [FunTyping] [FunCodes] in
 theorem enables_of_mem_targetsOf {c : Term} {sts : List Step} (h : c ∈ targetsOf sts) :
     ∃ bs, Step.enables c bs ∈ sts := by
   simp only [targetsOf, List.mem_filterMap] at h
@@ -262,7 +264,7 @@ theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) {PW : P
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_intended sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hbase
-    hE halls (factsHold_of_except_sub (fun t ht assums hsub M hM hsat =>
+    hE halls (factsHold_of_except_sub (fun _t ht _assums hsub _M hM hsat =>
       holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
         (List.contains_iff_mem.mp ht)) (fun _ h => h) hfacts)
 

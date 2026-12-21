@@ -176,7 +176,7 @@ theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => Fa
     all_ext_equal_with O O.answer P xs ys = all_ext_equal O P xs ys := by
   induction xs generalizing ys with
   | nil => rfl
-  | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih] <;> rfl
+  | cons x rest ih => cases ys <;> simp only [all_ext_equal_with, all_ext_equal, ih]; rfl
 
 @[simp] theorem ext_member_with_answer (P : Program) (xs : List Value) (v : Value) :
     ext_member_with O O.answer P xs v = ext_member O P xs v := by
@@ -323,7 +323,7 @@ theorem Oracle.Sound.answer_has_type (hO : O.Sound) (n : Nat) :
         rw [Oracle.rhsWith_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
           (hq.tparam hl)]
         exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
+    all_goals (simp only [Oracle.rhsWith]; exact e)
 
 theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
     ∀ (P : Program) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
@@ -349,7 +349,7 @@ theorem Oracle.Sound.answer_has_shape (hO : O.Sound) (n : Nat) :
         rw [Oracle.rhsWith_hs_tparam _ hl, ← ih _ _ _ _ (by have := Oracle.tparam_sizeOf hl; omega)
           (hq.hs_tparam hl)]
         exact e
-    all_goals (simp only [Oracle.rhsWith]; answer_eqs; exact e)
+    all_goals (simp only [Oracle.rhsWith]; exact e)
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -359,12 +359,12 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
   case has_shape P env v t => exact hO.answer_has_shape _ P env v t (Nat.lt_succ_self _) hq
   all_goals simp only [Oracle.rhsWith]
   all_goals
-    (try rw [with_answer_eqs.1]) <;> (try rw [with_answer_eqs.2.1]) <;>
-    (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
-    (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
-    (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
-    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
+    (try rw [with_answer_eqs.1]); (try rw [with_answer_eqs.2.1]);
+    (try rw [with_answer_eqs.2.2.1]); (try rw [with_answer_eqs.2.2.2]);
+    (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1]);
+    (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq]);
+    (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq]);
+    (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq
     | exact hO.assumption_holds _ _ _ hq
@@ -384,7 +384,6 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
-    | exact hO.has_shape _ _ _ _ hq
     | exact hO.function_has_shape _ _ _ _ _ hq
     | exact hO.have_shapes _ _ _ _ hq
     | exact hO.all_have_shape _ _ _ _ hq
@@ -636,11 +635,11 @@ theorem Oracle.Consistent.flip {qa : Question → Bool} (hqa : O.Consistent qa) 
   intro q γ h
   by_cases e : q = r
   · subst e
-    simp only [if_true]
+    simp only [ite_true]
     cases γ
     · rfl
     · exact absurd h hr
-  · simp only [e, if_false]
+  · simp only [e, ite_false]
     exact hqa q γ h
 
 /-- A question is determined to hold where a question determined to hold needs it to with all
@@ -652,7 +651,7 @@ theorem Oracle.Det.flip {q r : Question} (hd : O.Det q true) {qa : Question → 
       O.rhsWith qa' q = true → qa' r = true) : O.Det r true := by
   refine Classical.byContradiction fun hn => ?_
   have hc := hqa.flip hn
-  have := hk _ hc (fun q' h => by simp only [h, if_false]) (hd.rhs hc)
+  have := hk _ hc (fun q' h => by simp only [h, ite_false]) (hd.rhs hc)
   simp at this
 
 theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
@@ -957,7 +956,7 @@ theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
   rw [hO.has_type _ _ _ _ hw] at h'
   simp only [hc, hs, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by
-    simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
+    simp only [Oracle.rhsWith, hc, hs, flipAt, ite_eq_left, Oracle.answer] at h ⊢
     cases inv <;> simp_all)
 
 theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
@@ -977,7 +976,7 @@ theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
   have hi := h'.2.2
   have hp := h'.2.1
   exact hO.wf_sub' hw _ (by
-    simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
+    simp only [Oracle.rhsWith, hc, hs, flipAt, ite_eq_left, Oracle.answer] at h ⊢
     simp_all)
 
 theorem Oracle.Sound.wf_refinement_holds' {P : Program} {env : Env} {v : Value} {x : Id}
@@ -1140,7 +1139,7 @@ include hS hrhs
 theorem Oracle.detCAnswer_eq {q : Question} {β : Bool} (h : O.DetC S q β) :
     O.detCAnswer S q = β := by
   have he : ∃ β, O.DetC S q β := ⟨β, h⟩
-  unfold Oracle.detCAnswer; rw [dif_pos he]
+  unfold Oracle.detCAnswer; rw [dite_eq_left he]
   exact Oracle.DetC.classFun hS hrhs he.choose_spec (hS.refl q) h
 
 theorem Oracle.detCAnswer_respecting : Respecting S (O.detCAnswer S) := by
@@ -1150,7 +1149,7 @@ theorem Oracle.detCAnswer_respecting : Respecting S (O.detCAnswer S) := by
     rw [Oracle.detCAnswer_eq hS hrhs hb, Oracle.detCAnswer_eq hS hrhs (hb.inv hrhs hq)]
   · have h' : ¬∃ β, O.DetC S q' β := fun ⟨β, hb⟩ => h ⟨β, hb.inv hrhs (hS.symm hq)⟩
     unfold Oracle.detCAnswer
-    rw [dif_neg h, dif_neg h']
+    rw [dite_eq_right h, dite_eq_right h']
 
 end
 
@@ -1289,7 +1288,7 @@ theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (_hO : O.So
       (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa q = true) : O.DetC QEquiv.SQ q true :=
   Oracle.DetC.closed ⟨fun r γ => ¬r.IsExt ∧ O.answer r = true ∧ γ = true,
-    fun r γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
+    fun r _γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
     fun _ _ _ _ _ ⟨_, _, h1⟩ ⟨_, _, h2⟩ => h1.trans h2.symm,
     fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
 
@@ -1307,7 +1306,7 @@ theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Boo
   refine eval_with_ok_mono (fun q hq => ?_) h
   by_cases hx : q.IsExt
   · simpa [qa1, hx] using hq
-  · simp only [qa1, hx, if_false] at hq
+  · simp only [qa1, hx, ite_false] at hq
     exact hm q hx hq
 
 theorem Oracle.rhs_has_type_mono_lt {qa qa' : Question → Bool}
@@ -1329,10 +1328,10 @@ theorem Oracle.rhs_has_type_mono_lt {qa qa' : Question → Bool}
   all_goals simp only [Oracle.rhsWith] at h ⊢
   all_goals (try exact h)
   all_goals (repeat' split) <;>
-    ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
-     (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
-     (try simp_all [Bool.and_eq_true, Question.IsExt])
-     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp [Question.IsExt]) h3)))
+    first
+      | (simp_all [Bool.and_eq_true, Question.IsExt, decide_eq_true_eq]; done)
+      | (simp_all [Bool.and_eq_true, Question.IsExt, decide_eq_true_eq]
+         exact hm _ (by simp) (h.1.2 ▸ h.2.2))
 
 theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
     (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
@@ -1365,7 +1364,7 @@ theorem Oracle.TypingWF.up_pos {P' : Program} (hT : O.TypingWF P') (hO : O.Sound
     (hmono : ∀ qa qa' : Question → Bool, (∀ r, ¬r.IsExt → qa r = true → qa' r = true) →
       O.rhsWith qa q = true → O.rhsWith qa' q = true)
     (h : O.rhsWith O.answer q = true) : O.answer q = true :=
-  hT.detC _ _ (hT.det_of_rhs hO fun qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
+  hT.detC _ _ (hT.det_of_rhs hO fun _qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
 
 theorem Oracle.TypingWF.has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {t : Ty}
@@ -1507,7 +1506,7 @@ theorem Oracle.TypingWF.have_types_cons_up {P' : Program} (hT : O.TypingWF P') (
     (h1 : O.has_type P env v t = true) (h2 : O.have_types P env rest ts = true) :
     O.have_types P env (v :: rest) (t :: ts) = true :=
   hT.have_types_up hO (by
-    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
+    simp only [Oracle.rhsWith, Oracle.answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
@@ -1515,7 +1514,7 @@ theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO :
     (h2 : O.params_have_types P (env_bind env x v) rest ps = true) :
     O.params_have_types P env (v :: rest) (.Param x t :: ps) = true :=
   hT.params_up hO (by
-    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
+    simp only [Oracle.rhsWith, Oracle.answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
@@ -1577,17 +1576,17 @@ theorem Oracle.TypingWF.flip {P : Program} (hT : O.TypingWF P) {q r : Question}
         ⟨fun h1 => QEquiv.sq_equivalence.trans h1 h12,
           fun h2 => QEquiv.sq_equivalence.trans h2 (QEquiv.sq_equivalence.symm h12)⟩
       by_cases h1 : QEquiv.SQ r q1
-      · simp only [qa', h1, e.1 h1, if_true]
-      · simp only [qa', h1, (iff_false_left h1).1 e, if_false]
+      · simp only [qa', h1, e.1 h1, ite_true]
+      · simp only [qa', h1, (iff_false_left h1).1 e, ite_false]
         exact hqa.1 q1 q2 h12
     · by_cases hs : QEquiv.SQ r q'
-      · simp only [qa', hs, if_true]
+      · simp only [qa', hs, ite_true]
         cases γ
         · rfl
         · exact absurd (h.inv hT.rhs_sq (QEquiv.sq_equivalence.symm hs)) hn
-      · simp only [qa', hs, if_false]
+      · simp only [qa', hs, ite_false]
         exact hqa.2 q' γ h
-  have := hk qa' hc (fun q' h => by simp only [qa', h, if_false]) (hd.rhs hc)
+  have := hk qa' hc (fun q' h => by simp only [qa', h, ite_false]) (hd.rhs hc)
   simp [qa', QEquiv.sq_equivalence.refl r] at this
 
 /-- A question whose definition consults no answer is determined. -/

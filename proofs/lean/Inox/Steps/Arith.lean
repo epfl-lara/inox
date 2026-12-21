@@ -543,7 +543,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
             rw [hbv] at hv
             rcases hnegL.1 with hs | hs
             · obtain ⟨iy, rfl⟩ := intShaped_int hFs hs hyv
-              cases vb <;> simp [arith_neg, arith_plus, bv] at hv
+              cases vb <;> simp [arith_neg, arith_plus] at hv
               next ib => cases hv; simp [arith_minus]; omega
             · obtain ⟨ib, rfl⟩ := intShaped_int hFs hs hbv
               cases vy <;> simp [arith_neg, arith_plus, bv] at hv
@@ -655,7 +655,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
         rw [hbv] at hv
-        cases vb <;> simp [arith_minus, arith_neg] at hv ⊢ <;> exact hv
+        cases vb <;> simp [arith_minus, arith_neg] at hv ⊢; exact hv
     · have hab' := exprEq_eq _ _ _ hab; subst hab'
       rw [← exprEq_eq _ _ _ ht']
       simp only [fevalA] at hv
@@ -686,7 +686,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
               cases vy <;> simp [arith_neg, arith_minus, bv] at hv
               next iy => cases hv; simp [arith_plus]
             · obtain ⟨iy, rfl⟩ := intShaped_int hFs hs hyv
-              cases va <;> simp [arith_neg, arith_minus, bv] at hv
+              cases va <;> simp [arith_neg, arith_minus] at hv
               next ia => cases hv; simp [arith_plus]
       · cases hneg
     · split at hpc

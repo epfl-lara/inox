@@ -855,7 +855,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     · rfl
   | isCons hc _ ih => simpa [tr, hc, noVarB] using ih
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
-  | frac _ => simp only [tr, lit, noVarB]; split <;> (try split) <;> (try split) <;> simp [noVarB]
+  | frac _ => simp only [tr, lit]; split <;> (try split) <;> (try split) <;> simp [noVarB]
   | setEmpty _ => simp [tr, trs, noVarB]
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
@@ -1651,7 +1651,7 @@ theorem LamIn.tyQ {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {en
 /-- A lambda of `lamEnvs` is that of `LamClos` in a model where the variables of the query agree
 and the codes of the lambdas that are not variables are their closures. -/
 theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
-    {q : Equation × List (Id × Ty) × Env} (hq : q ∈ lamEnvs Γ env Lc)
+    {q : Equation × List (Id × Ty) × Env} (_hq : q ∈ lamEnvs Γ env Lc)
     (hc : LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) (hV : VarsOk D Γ env M)
     (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M q.2.1 q.2.2 q.1 := by
   have hVe := varsOk_lamEnv hc hV hk
@@ -2853,7 +2853,7 @@ theorem sel_vals (hty : LogosTyping) {D : List Data} (hD : DataOk D) {M : SmtMod
               some (pn, .Apply (.DtSel (nm d.name) d.decl 0 j) u) := by
             simp [selT1, hxu, htyu]
           rw [hst]
-          exact ⟨_, by simp [List.lookup_cons], eval_sel_tuple hD hT hev hwj hf' hs⟩
+          exact ⟨_, by simp, eval_sel_tuple hD hT hev hwj hf' hs⟩
         | _ => simp [HasV] at hT
     · rw [lookup_filterMap_cons_ne (fun p hp => hVk _ p hp) hn] at h
       rw [lookup_filterMap_cons_ne (fun p hp => hTk _ p hp) hn]

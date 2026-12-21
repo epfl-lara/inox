@@ -284,14 +284,14 @@ theorem infEntries_step {uc : SmtUSortDom} {s : native_String} :
     simp only [__smtx_datatype_decl_bounded_step]
     by_cases hCond : (native_and (native_not (__smtx_dd_has_dt sF B))
         (__smtx_datatype_bounded uc false dF B)) = true
-    · rw [native_ite, if_pos hCond]
+    · rw [native_ite, ite_eq_left hCond]
       apply infEntries_step ddR _ h.2
       have hs : native_streq s sF = false := by
         rcases h.1 with h1 | h1
         · exact h1
         · simp [native_and, infDt_bounded (uc := uc) (B := B) h1] at hCond
       simp [__smtx_dd_has_dt, native_or, hs, hB]
-    · rw [native_ite, if_neg hCond]
+    · rw [native_ite, ite_eq_right hCond]
       exact infEntries_step ddR B h.2 hB
 
 theorem infEntries_decl {uc : SmtUSortDom} {s : native_String} {dd : SmtDatatypeDecl}

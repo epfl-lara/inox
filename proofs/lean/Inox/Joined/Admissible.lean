@@ -81,7 +81,7 @@ theorem captured_ctx_seen {O : Oracle} {P : Program} {gt : List Instance} {e : E
         · rename_i ctx' hctx
           cases hc
           have hxy : x ≠ y := fun h => hy.2 (h ▸ hx)
-          simp only [ctxL_cons, ibVarTy, hxy, if_false]
+          simp only [ctxL_cons, ibVarTy, hxy, ite_false]
           exact captured_ctx_seen hctx hx'
         · cases hc
       · cases hc
@@ -100,7 +100,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
     simp only [captured_check] at hk
     split at hc
     · rename_i hy
-      rw [dif_pos hy, Bool.and_eq_true] at hk
+      rw [dite_eq_left hy, Bool.and_eq_true] at hk
       split at hc
       · rename_i t ht
         split at hc
@@ -118,11 +118,11 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
         · cases hc
       · cases hc
     · rename_i hy
-      rw [dif_neg hy] at hk
+      rw [dite_eq_right hy] at hk
       simp only [lookup_var] at ha
       by_cases hxy : x = y
       · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
-      · simp only [hxy, ite_false, dite_false] at ha
+      · simp only [hxy, dite_false] at ha
         exact captured_vals hc hk x T a hx ha
 
 theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :

@@ -241,13 +241,19 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
       rw [hO.value_eq]
       simp [evalLP]
     · cases h
-  all_goals
+  case LessThan a b | GreaterThan a b =>
     split at h
     · next L L' ha hb =>
       cases h
       rw [eval, eval_linE hρ _ _ ha, eval_linE hρ _ _ hb]
-      simp [arith_lt, arith_le, evalLP]
-      try (simp only [← decide_not, Int.not_le])
+      simp [arith_lt, evalLP]
+    · cases h
+  case LessEquals a b | GreaterEquals a b =>
+    split at h
+    · next L L' ha hb =>
+      cases h
+      rw [eval, eval_linE hρ _ _ ha, eval_linE hρ _ _ hb]
+      simp [arith_lt, arith_le, evalLP, ← decide_not]
     · cases h
 
 theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
@@ -315,13 +321,19 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       rw [hO.value_eq]
       simp [evalLP]
     · cases h
-  all_goals
+  case LessThan a b | GreaterThan a b =>
     split at h
     · next L L' ha hb =>
       cases h
       rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
-      simp [arith_lt, arith_le, evalLP]
-      try (simp only [← decide_not, Int.not_le])
+      simp [arith_lt, evalLP]
+    · cases h
+  case LessEquals a b | GreaterEquals a b =>
+    split at h
+    · next L L' ha hb =>
+      cases h
+      rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
+      simp [arith_lt, arith_le, evalLP, ← decide_not]
     · cases h
 
 theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
@@ -695,15 +707,15 @@ values. -/
 theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
     (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
-    (h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
-    (h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
+    (_h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
+    (_h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
     (hsol : InputSolution O R vs) :
     ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
-    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
+    (fun _ hv => by first | exact feval_not_bool hv))
   exfalso
   simp [eval, eval_bool, hO.value_eq] at hn
 
@@ -1371,7 +1383,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
-    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
+    (fun _ hv => by exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
     (capture (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)])

@@ -502,7 +502,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     intro env M hE hV hwf hC hVars hAp t ht
     simp only [failT, Option.some.injEq] at ht
     subst ht
-    exact ⟨false, rfl, fun _ => ⟨0, _, by first | (rw [fevalA]; done) | (rw [fevalA]; rfl)⟩,
+    exact ⟨false, rfl, fun _ => ⟨0, _, by rw [fevalA]⟩,
       fun _ => rfl⟩
   | bool b =>
     intro env M hE hV hwf hC hVars hAp t ht
@@ -775,9 +775,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
         ok_split hv
         rename_i vs' hvs'
         have h1 : lookup_var (env_vars env) c = .Ok fv' := by
-          first
-            | exact hfv'
-            | (rw [fevalA] at hfv'; exact hfv')
+          rw [fevalA] at hfv'; exact hfv'
         have h2 : vs' = vs := by
           have h1 := list_le hO (Int.le_max_left n2 m) hvs
           have h2 := list_le hO (Int.le_max_right n2 m) hvs'
@@ -870,13 +868,12 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
   | _ =>
     intro env M hE hV hwf hC hVars hAp t ht
     first
-      | (simp only [failT, Option.bind_eq_some_iff, reduceCtorEq, false_and, exists_false] at ht
+      | (simp only [failT, reduceCtorEq] at ht
          done)
       | (simp only [failT, tyE_eq (by assumption : HasTy D S _ _ _), reduceCtorEq] at ht
          done)
       | (clear ‹HasTy D S _ _ _›
-         simp only [failT, tyE_eq (by assumption : HasTy D S _ _ _), reduceCtorEq] at ht
-         done)
+         simp only [failT, tyE_eq (by assumption : HasTy D S _ _ _), reduceCtorEq] at ht)
 
 /-- The term of whether the call of the function `f`, with a body among `B`, to the arguments of
 the terms `ts` has no value: the failure term of the body at the arguments, with the calls of the

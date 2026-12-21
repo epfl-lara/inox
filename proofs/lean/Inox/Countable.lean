@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.MonoAll
-import Mathlib.Tactic.DeriveCountable
-import Mathlib.Logic.Equiv.List
+import Inox.Mathlib.Countable
 
 /-!
 # The values of Inox are countable

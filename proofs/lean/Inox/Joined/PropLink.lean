@@ -134,7 +134,7 @@ mutual
 def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
-  | n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
+  | _n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
   -- a negation, or what `H` says of it where it isn't lowered as a proposition (the negation of a
   -- quantifier that a variable of the query witnesses)
   | n + 1, .PropNot p, .Not p' => plowN S Γ H HF Bl FkP FkN n p p' || H (.PropNot p) (.Not p') ||
@@ -168,7 +168,7 @@ def plowPs (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr �
 def plowN (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
-  | n + 1, .ExtEquals a b, .Equals a' b' => extLowN S Γ FkN a b a' b'
+  | _n + 1, .ExtEquals a b, .Equals a' b' => extLowN S Γ FkN a b a' b'
   | n + 1, .PropNot p, .Not p' => plowP S Γ H HF Bl FkP FkN n p p'
   -- a conjunction that doesn't hold: an operand doesn't, after operands that do, where its value
   -- is read
@@ -270,7 +270,7 @@ theorem plowN_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H HF : Expr →
     HF p p' = true := by
   unfold plowN at h
   split at h <;> simp_all
-  all_goals exact .inl fun ha => h.2.resolve_left (by simp [ha])
+  exact .inl fun ha => h.2.resolve_left (by simp [ha])
 
 section Plow
 open Inox.Bridge (QH QF arrowTyB hasFnEq)
@@ -440,7 +440,7 @@ theorem set_insert_ints {O : Oracle} (hO : O.Sound) (is : List Int) (i : Int) :
     simp only [set_insert, has_closure, reduceCtorEq, dite_false, set_contains_ints hO is i, hi,
       decide_true, dite_true]
   · refine ⟨i :: is, fun _ => List.mem_cons, fun Q m => ?_⟩
-    simp only [set_insert, has_closure, reduceCtorEq, dite_false, set_contains_ints hO is i, hi,
+    simp only [set_insert, has_closure, dite_false, set_contains_ints hO is i, hi,
       decide_false, Bool.false_eq_true, dite_false, List.map_cons]
 
 /-- Inserting a list of integers into another produces a list with the union of elements. -/
@@ -1010,7 +1010,7 @@ theorem plow_sound : ∀ n,
                 cases ps' with
                 | nil => simp [plowPs] at hP0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons₂, plowNs, Bool.and_eq_true] at hN0
+                  simp only [List.dropLast_cons_cons, plowNs, Bool.and_eq_true] at hN0
                   obtain ⟨N1, h1⟩ := ihN p p' hN0.1 hb
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hP0.2 hN0.2 hh
                   refine ⟨max N1 N2, fun m hm => ⟨?_, fun hs => ?_⟩⟩
@@ -1061,7 +1061,7 @@ theorem plow_sound : ∀ n,
                 cases ps' with
                 | nil => simp [plowNs] at hN0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons₂, plowPs, Bool.and_eq_true] at hP0
+                  simp only [List.dropLast_cons_cons, plowPs, Bool.and_eq_true] at hP0
                   obtain ⟨N1, h1⟩ := ihP p p' hP0.1 hb
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hN0.2 hP0.2 hh
                   refine ⟨max N1 N2, fun m hm hs => ?_⟩

@@ -23,7 +23,7 @@ theorem var_push_other (M : SmtModel) {s x : native_String} {T X : SmtType} (w :
     (h : ¬(x = s ∧ X = T)) :
     native_model_var_lookup (native_model_push M s T w) x X = native_model_var_lookup M x X := by
   simp only [native_model_var_lookup, native_model_push, SmtModelKey.mk.injEq, true_and]
-  rw [if_neg h]
+  rw [ite_eq_right h]
 
 /-- The value of an instance of a term without binders at a term without variables is that of the
 term with its variable bound to the value of that term. -/
@@ -105,9 +105,7 @@ theorem noBinder_substVar (s : native_String) (T : SmtType) {k : SmtTerm}
     · exact hk
     · rfl
   all_goals
-    (try simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [substVar, noBinder, Bool.and_eq_true, noBinder_substVar s T hk _ h])
-    (try simp_all [noBinder, substVar, noBinder_substVar s T hk])
+    simp_all [noBinder, substVar, noBinder_substVar s T hk]
 termination_by structural t
 
 /-- The instance of a universal quantifier of two variables that holds, at constants of the sorts

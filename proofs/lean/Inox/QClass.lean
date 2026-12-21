@@ -118,7 +118,7 @@ theorem classAnswers_spec {E E' : Question → Bool → Prop} (hE : ClassFun S E
       intro r0 β hr he
       have h : ∃ r0 β, S r0 r ∧ E r0 β := ⟨r0, β, hr, he⟩
       unfold classAnswers
-      rw [dif_pos h]
+      rw [dite_eq_left h]
       obtain ⟨hs, he'⟩ := Classical.choose_spec (Classical.choose_spec h)
       exact hE _ _ _ _ (hS.trans hs (hS.symm hr)) he' he
     have h2 : (¬∃ r0 β, S r0 r ∧ E r0 β) → ∀ r0 γ, S r0 r → E' r0 γ →
@@ -126,7 +126,7 @@ theorem classAnswers_spec {E E' : Question → Bool → Prop} (hE : ClassFun S E
       intro hn r0 γ hr he
       have h' : ∃ r0 γ, S r0 r ∧ E' r0 γ := ⟨r0, γ, hr, he⟩
       unfold classAnswers
-      rw [dif_neg hn, dif_pos h']
+      rw [dite_eq_right hn, dite_eq_left h']
       obtain ⟨hs, he'⟩ := Classical.choose_spec (Classical.choose_spec h')
       exact hE' _ _ _ _ (hS.trans hs (hS.symm hr)) he' he
     refine ⟨h1, h2, fun r0 γ hr he => ?_⟩
@@ -150,7 +150,7 @@ theorem classAnswers_spec {E E' : Question → Bool → Prop} (hE : ClassFun S E
       have hn2' : ¬∃ r0 γ, S r0 r' ∧ E' r0 γ := fun ⟨r1, γ, h1, h2⟩ =>
         hn' ⟨r1, γ, hS.trans h1 (hS.symm hr), h2⟩
       unfold classAnswers
-      rw [dif_neg hn, dif_neg hn', dif_neg hn2, dif_neg hn2']
+      rw [dite_eq_right hn, dite_eq_right hn', dite_eq_right hn2, dite_eq_right hn2']
 
 /-- Determination with answers that respect `S` gives equivalent questions one answer. -/
 theorem Oracle.DetC.classFun {q q' : Question} {β γ : Bool} (h : O.DetC S q β) (hq : S q q')

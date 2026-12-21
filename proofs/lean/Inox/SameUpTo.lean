@@ -128,9 +128,7 @@ theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
       exact hL _ List.mem_cons_self
     unfold pairsE at h
     split at h
-    all_goals first
-      | exact leaf h
-      | skip
+    all_goals try exact leaf h
     -- Not, UMinus
     · simp only [fevalA, feval_boolA, ih _ _ _ h hL]
     · simp only [fevalA, ih _ _ _ h hL]
@@ -142,10 +140,8 @@ theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
       · subst_vars; simp only [fevalA, ih _ _ _ h hL]
       · exact leaf h
     -- the binary operations
-    all_goals first
-      | (obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
-         simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right]; done)
-      | skip
+    all_goals try (obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
+                   simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right])
     -- IfExpr
     · obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
       obtain ⟨l2, r2, hl2, hr2, rfl⟩ := pairs2_some hr
@@ -188,7 +184,7 @@ theorem lookup_append_bind : ∀ (ids : List Id) (ws : List Value) (bs vars : Li
     · next bs' hb =>
       cases h
       simp only [List.mem_cons, not_or] at hx
-      simp only [append_env, lookup_var, dif_neg hx.1]
+      simp only [append_env, lookup_var, dite_eq_right hx.1]
       exact lookup_append_bind ids ws bs' vars hb x hx.2
     · cases h
     · cases h
@@ -215,7 +211,7 @@ theorem lookup_zip_bind : ∀ (ids1 ids2 : List Id) (ws : List Value) (bs1 bs2 v
         · simp [append_env, lookup_var]
         · have hx : x ≠ a := fun e => hn1.1 (e ▸ (List.of_mem_zip hm).1)
           have hy : y ≠ b := fun e => hn2.1 (e ▸ (List.of_mem_zip hm).2)
-          simp only [append_env, lookup_var, dif_neg hx, dif_neg hy]
+          simp only [append_env, lookup_var, dite_eq_right hx, dite_eq_right hy]
           exact lookup_zip_bind ids1 ids2 ws bs1' bs2' vars1 vars2 hn1.2 hn2.2 hb1 hb2 x y hm
       · cases h2
       · cases h2

@@ -177,7 +177,7 @@ theorem instanceOf_eval_eq {M : SmtModel} (hM : model_wf M) {s : native_String} 
     simp only [Option.some.injEq] at hu
     subst hu
     rw [hE]
-    simp only [InstantiateRule.pushSubstModel, InstantiateRule.pushSubstModel_nil_left]
+    simp only [InstantiateRule.pushSubstModel]
 
 end Inox.Instantiate
 

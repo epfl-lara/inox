@@ -122,7 +122,7 @@ variable {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig} {Γq : List 
   {env' : Env} {R : Inox.Joined.InputRead} {L : Inox.Joined.Link}
 
 /-- `hEqP` of `plow_sound` for the kinds of `fkL`. -/
-theorem extP_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
+theorem extP_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a _b a' b' : Expr}
     {m : Int} (hf : fkL R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTy R L) k v v') (hw : RelK O P (kindTy R L) k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
@@ -168,7 +168,7 @@ theorem extN_fkL (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
         chainCodeT O P (erase (kindTy R L (.code g))) w := fun hj => by
       rw [relK_ext_of_code hO hEC hE hv hw rfl hj] at h
       cases h
-    simp only [kindVal, hne, decide_false] at this
+    simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
 
 /-- The operands of `fkA`: variables of `fkL`, or lambdas of `fkLam` and `fkLamC`, at a kind
@@ -185,7 +185,7 @@ theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
     exact .inr ⟨_, rfl⟩
 
 /-- `hEqP` of `plow_sound` for the kinds of `fkA`. -/
-theorem extP_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}
+theorem extP_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a _b a' b' : Expr}
     {m : Int} (hf : fkA R L D Sq Γq a a' k = true)
     (hv : RelK O P (kindTy R L) k v v') (hw : RelK O P (kindTy R L) k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
@@ -229,7 +229,7 @@ theorem extN_fkA (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK}
         chainCodeT O P (erase (kindTy R L (.code g))) w := fun hj => by
       rw [relK_ext_of_code hO hEC hE hv hw rfl hj] at h
       cases h
-    simp only [kindVal, hne, decide_false] at this
+    simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
 end Kinds
 

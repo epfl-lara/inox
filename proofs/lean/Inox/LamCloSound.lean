@@ -99,7 +99,7 @@ theorem appOut_intE (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr}
   · unfold gOut at hv
     split at hv
     · cases hv
-      rw [apply_lam, if_neg (by omega)]
+      rw [apply_lam, ite_eq_right (by omega)]
       exact ho.1 (by assumption) (fuel - 1) (by omega)
     · cases hv
   · rw [apply_lam] at hv
@@ -118,7 +118,7 @@ theorem appOut_boolE (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr}
   have he := fun fuel => eval_linP hO (P := R.program) (fuel := fuel) (hE i) b p h
   refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
   · cases hv
-    rw [apply_lam, if_neg (by omega)]
+    rw [apply_lam, ite_eq_right (by omega)]
     exact he _
   · rw [apply_lam] at hv
     split at hv

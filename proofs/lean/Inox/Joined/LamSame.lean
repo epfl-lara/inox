@@ -136,7 +136,7 @@ theorem pairs_scoped : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ X rho,
   | succ s ih =>
     intro e hsz X rho hs
     cases e <;> simp only [inScope, Bool.and_eq_true, List.isEmpty_iff, Bool.false_eq_true]
-      at hs <;> (try simp at hsz) <;> (try contradiction) <;> (try casesm* _ ∧ _) <;>
+      at hs <;> (simp at hsz) <;> (try casesm* _ ∧ _) <;>
       (try subst_vars) <;> unfold pair_expr <;> po_auto
 
 /-- Parameters of integers and Booleans match themselves with no pairs. -/
@@ -147,7 +147,7 @@ theorem pair_params_prim : ∀ (ps : List Param) (rho : List IdPair),
     simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
     simp only [pair_params]
     rw [pair_params_prim ps _ h.2]
-    cases U <;> simp only [Inox.Joined.intOrBool] at h <;> (try simp at h) <;>
+    cases U <;> simp only [Inox.Joined.intOrBool] at h <;> (simp at h) <;>
       rw [pair_type_shape (fun _ h => Ty.noConfusion h) (not_bound fun _ h => Ty.noConfusion h)] <;>
       simp [pair_shape, join_pairs]
 
@@ -182,7 +182,7 @@ theorem ev_scoped_clo {ps : List Param} {b : Expr}
     exact (bind_pairs_diag ps h)) b
   have hpo := pairs_scoped (T := tys) _ b (Nat.lt_succ_self _) _ (bind_pairs ps ps []) hs
   unfold equiv_value
-  simp only [decide_true, Bool.true_and, pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
+  simp only [pair_params_prim (T := tys) ps [] hp, hq, join_some_some,
     List.nil_append]
   rw [captures_iff]
   intro x y hm
@@ -219,13 +219,13 @@ theorem same_lamNorm (P : Program) (u : Value) : Inox.Classes.Same u (lamNorm P 
 class. -/
 theorem same_of_lamCode {O : Oracle} {P : Program} (hE : ¬IsExt P) {u w : Value}
     (h : lamCode O P u = lamCode O P w) : Inox.Classes.Same u w := by
-  simp only [lamCode, linkCode, hE, false_and, if_false] at h
+  simp only [lamCode, linkCode, hE, false_and, ite_false] at h
   have hn : Inox.Classes.Same (lamNorm P u) (lamNorm P w) := by
     by_cases hu : SafeClass O P (lamNorm P u) <;> by_cases hw : SafeClass O P (lamNorm P w)
-    · rw [if_pos hu, if_pos hw] at h; exact Inox.Classes.classCode_eq_iff.1 (by omega)
-    · rw [if_pos hu, if_neg hw] at h; simp only [vcode] at h; omega
-    · rw [if_neg hu, if_pos hw] at h; simp only [vcode] at h; omega
-    · rw [if_neg hu, if_neg hw] at h
+    · rw [ite_eq_left hu, ite_eq_left hw] at h; exact Inox.Classes.classCode_eq_iff.1 (by omega)
+    · rw [ite_eq_left hu, ite_eq_right hw] at h; simp only [vcode] at h; omega
+    · rw [ite_eq_right hu, ite_eq_left hw] at h; simp only [vcode] at h; omega
+    · rw [ite_eq_right hu, ite_eq_right hw] at h
       have := vcode_inj (show vcode (lamNorm P u) = vcode (lamNorm P w) by omega)
       rw [this]; exact Inox.Classes.Same.refl _
   exact .trans (same_lamNorm P u) (.trans hn (.symm (same_lamNorm P w)))

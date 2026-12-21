@@ -146,7 +146,7 @@ theorem lamCode_clo {O : Oracle} {P : Program} {ps : List Param} {b : Expr} (hE 
     lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys vs')) := by
   have hc : canon (capsOf ps b) vs = canon (capsOf ps b) vs' := canon_congr _ hv
   simp only [lamCode, lamNorm]
-  rw [if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩), if_pos (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩),
+  rw [ite_eq_left (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩), ite_eq_left (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩),
     hc]
 
 end Inox.Joined

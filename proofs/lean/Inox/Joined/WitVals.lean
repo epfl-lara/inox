@@ -88,7 +88,7 @@ theorem appsE_ok {n : Int} {env : Env} (e : Expr) : ∀ (v : Value),
     intro v h p hp
     rw [appsE] at hp
     · cases hp
-    all_goals first | exact h1 | exact h2 | skip
+    all_goals first | exact h1 | exact h2
 
 theorem feval_and_inv {n : Int} {env : Env} : ∀ {es : List Expr},
     feval_andA A G O P n env es = .Ok (.BoolV true) → ∀ e ∈ es, fevalA A G O P n env e = .Ok (.BoolV true)
@@ -127,8 +127,9 @@ theorem boolApps_eq (e : Expr) : Inox.Bridge.boolApps e = appsE e := by
   | case2 f es => simp only [Inox.Bridge.boolApps, appsE, mapM_lits_eq]; cases boolLits es <;> rfl
   | _ =>
     unfold Inox.Bridge.boolApps appsE
-    try simp only [mapM_lits_eq]
-    try (split <;> (try split) <;> simp_all)
+    first
+    | (simp only [mapM_lits_eq]; done)
+    | (simp only [mapM_lits_eq]; split <;> split <;> simp_all)
 
 /-- The applications at Boolean literals of a constraint of the query that holds, in the reading
 `QH` or in that of the evaluator, have values. -/
@@ -248,7 +249,7 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     intro _ p hp
     rw [neqT] at hp
     · cases hp
-    all_goals first | exact h1 | exact h2 | skip
+    all_goals first | exact h1 | exact h2
 
 /-- The evaluation of `¬(a(ws) = b(ws))`. -/
 theorem feval_witNe {m : Int} {env : Env} {a b : Id} {ws : List Id} {fa fb ra rb : Value}
@@ -466,7 +467,7 @@ theorem witArgs_spec {O : Oracle} {P : Program} {bs : List Binding} {f g : Id} {
     ∃ m, fevalA (asmC noGraph O P) noGraph O P m
       (.Env [] (witBinds ws (witArgs O P bs f g ws) ++ bs)) (witNe f g ws) = .Ok (.BoolV true) := by
   unfold witArgs
-  rw [dif_pos h]
+  rw [dite_eq_left h]
   exact h.choose_spec.2
 
 /-- The value that the query gives a variable `y` of a definition of whether two function values
@@ -513,7 +514,7 @@ theorem witDefOk_spec {R : InputRead} {L : Link} {W Γt : List (Id × Ty)} {Qt :
       refine ⟨d, a, b, ws, f, g, hp, hf, hg, h1, h2, h3, fun z hz => ?_, h5, fun q hq => ?_,
         h7, h8, h9, h10⟩
       · have := h4 z hz
-        simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, bne_iff_ne,
+        simp only [beq_iff_eq, Option.isNone_iff_eq_none, bne_iff_ne,
           ne_eq] at this
         obtain ⟨⟨⟨⟨hz1, hz2⟩, hz3⟩, hz4⟩, hz5⟩ := this
         refine ⟨hz1, hz2, ?_, hz4, hz5⟩

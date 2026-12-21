@@ -302,13 +302,12 @@ theorem free_of_inScope_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ X z, inSco
         simp only [occurs_free_exprs, Bool.or_eq_false_iff]
         exact ⟨ih a (hes a (.head _)) X z hl.1 hz,
           ihe (fun b hb => hes b (.tail _ hb)) hl.2⟩
-    cases e <;> (try simp at hs) <;>
-      (try simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at hsc) <;>
+    cases e <;> (simp at hs) <;>
+      (simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at hsc) <;>
       (try (casesm* _ ∧ _)) <;> (try subst_vars) <;>
       simp only [occurs_free, Bool.or_eq_false_iff, occurs_free_types] <;>
       (try and_intros) <;>
       (try first
-        | rfl
         | trivial
         | exact ih _ (by omega) X z (by assumption) hz
         | exact ihL _ (fun a ha => by have := List.sizeOf_lt_of_mem ha; omega) (by assumption))
@@ -338,8 +337,8 @@ theorem eval_scoped_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs X hsc tys tys' vs vs' hv
-    cases e <;> (try simp at hs) <;>
-      (try simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at hsc) <;>
+    cases e <;> (simp at hs) <;>
+      (simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at hsc) <;>
       (try (casesm* _ ∧ _)) <;> (try subst_vars) <;> rw [eval_with, eval_with] <;>
       (try simp only [env_types, env_vars, env_bind, resolve_all_nil hO]) <;> escoped_auto
 

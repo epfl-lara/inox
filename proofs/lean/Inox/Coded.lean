@@ -166,8 +166,8 @@ theorem no_solution_of_reached_classes {O : Oracle} (sound : LogosSound) (hO : O
     ∀ vs, ¬ Solution noGraph O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
       (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (queryOf r.tuples (appIds r) r.query) vs := by
-  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
-  letI := FunCodes.classes
+  let := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
+  let := FunCodes.classes
   refine no_solution_of_reachedR (G := noGraph) (fe := .NoFunctionEquality) (extra := [])
     sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
     (freeOk_of_codedSigs (P := programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality) hcoded
@@ -194,8 +194,8 @@ theorem no_solution_of_reached_ext {O : Oracle} (sound : LogosSound) (hO : O.Sou
     ∀ vs, ¬ Solution noGraph O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
       (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (queryOf r.tuples (appIds r) r.query) vs := by
-  letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
-  letI := extCodes O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
+  let := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
+  let := extCodes O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
   refine no_solution_of_reachedR (G := noGraph) (fe := .ExtensionalEquality) (extra := [])
     sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
     (freeOk_of_codedSigs (P := programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality) hcoded

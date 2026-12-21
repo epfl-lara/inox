@@ -214,7 +214,7 @@ theorem mem_trim (e : Expr) : ∀ (seen : List Id) (l : List Binding) (x : Id) (
     · simp only [hxy, dite_false]
       have : (x ∉ y :: seen) ↔ x ∉ seen := by simp [hxy]
       split
-      · simp only [List.mem_cons, Binding.Binding.injEq, hxy, false_and, false_or, ih, this]
+      · simp only [List.mem_cons, Binding.Binding.injEq, hxy, false_and, false_or, ih]
       · simp only [ih, this]
 
 /-- Environments that give the free variables of a term the same values keep the same bindings

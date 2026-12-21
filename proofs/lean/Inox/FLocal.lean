@@ -192,7 +192,7 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
           fconstructA A G O P n (.Env tys v2) c tps vs := fun c tps vs => fconstruct_congr c tps vs
       have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := hag.capture_eq tys
       clear ih
-      cases e <;> (try simp at hs) <;> rw [fevalA, fevalA] <;>
+      cases e <;> (simp at hs) <;> rw [fevalA, fevalA] <;>
         (try simp (disch := loc_disch) only [hsub, hlet, htr, hint, hbool, hrm, hstr, hset, hbag, hlist,
           hand, hor, hbe, hme, hcap, hcons, env_types])
       case Variable x =>
@@ -220,7 +220,7 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
       fun es n hl hz => ftruth_any_congr es fun a ha =>
         htr a n (by have := List.sizeOf_lt_of_mem ha; omega)
           fun z h => hz z (occurs_exprs_mem ha h)
-    cases e <;> simp [propForm] at hp <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
+    cases e <;> simp [propForm] at hp <;> (simp at hs) <;> rw [ftruthA, ftruthA]
     case Forall ps b => rw [hA tys v1 v2 ps b hag]
     all_goals simp (disch := loc_disch) only [hsub, htr, hall, hany]
 

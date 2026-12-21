@@ -319,7 +319,7 @@ theorem ev_and : ∀ {es : List Expr},
       · refine ⟨N1, fun m hm => ?_⟩
         dsimp only
         rw [eval_and, h1 m hm]
-        simp only [hbt, dite_false] at hv ⊢
+        simp only [hbt] at hv ⊢
         exact hv
     all_goals cases hv
 
@@ -345,7 +345,7 @@ theorem ev_or : ∀ {es : List Expr},
         refine ⟨max N1 N2, fun m hm => ?_⟩
         dsimp only at h2 ⊢
         rw [eval_or, h1 m (by omega)]
-        simp only [hbt, dite_false]
+        simp only [hbt]
         exact h2 m (by omega)
     all_goals cases hv
 
@@ -372,7 +372,7 @@ theorem ev_bag_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Bag
           have hve : ∀ a b, VeLe O P n m a b := fun a b => value_eq_mono_all hO (by omega) a b
           rw [eval_bag_entries, h1 m (by omega), h2 m (by omega)]
           dsimp only
-          rw [(le_bag_set hO hve).ok hacc]
+          rw [(le_bag_set hve).ok hacc]
           exact h3 m (by omega)
         all_goals cases hv
       all_goals cases hv
@@ -401,7 +401,7 @@ theorem ev_map_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Map
           have hve : ∀ a b, VeLe O P n m a b := fun a b => value_eq_mono_all hO (by omega) a b
           rw [eval_map_entries, h1 m (by omega), h2 m (by omega)]
           dsimp only
-          rw [(le_map_put hO hve).ok hacc]
+          rw [(le_map_put hve).ok hacc]
           exact h3 m (by omega)
         all_goals cases hv
       all_goals cases hv
@@ -423,7 +423,7 @@ theorem construct_ok (hO : O.Sound) {tys : List TypeBinding} {vs1 vs2 : List Bin
     {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
     (h : construct O P true n (.Env tys vs1) c tps xs = .Ok w) :
     ∃ N, ∀ m, N ≤ m → construct O P true m (.Env tys vs2) c tps xs = .Ok w :=
-  ⟨n, fun m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
+  ⟨n, fun _m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
 end
 
 theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T →
@@ -440,7 +440,7 @@ theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x
 theorem ibTy_not_fn {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : ibTy Γ e = some T) :
     isFnVar ((y, T) :: Γ) y = false := by
   have hs := ibTy_ib h
-  simp only [isFnVar, ibVarTy, if_true]
+  simp only [isFnVar, ibVarTy, ite_true]
   cases T <;> simp_all [intOrBool]
 
 theorem letTy_not_fn (Γ : List (Id × Ty)) (v : Expr) (y : Id) :
@@ -484,7 +484,7 @@ theorem frel_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (hR : FRel O P
     · subst hxy
       simp [isFnVar, ibVarTy] at hT hx
       rw [hx] at hT; simp at hT
-    · simp only [ibVarTy, hxy, if_false] at hx
+    · simp only [ibVarTy, hxy, ite_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw ⊢
       exact hR.2 x Ts U hx hU w1 hw
 
@@ -525,7 +525,6 @@ theorem fcOk_app {Γ : List (Id × Ty)} {c : Expr} {args : List Expr}
     · rename_i hf
       refine .inr ?_
       simp only [fcOk, Bool.not_eq_true', isFnVar]
-      all_goals (split <;> first | rfl | (rename_i Ts U h'; exact absurd h' (hf Ts U)))
   all_goals
     rw [fcOk.eq_def] at h
     simp only [Bool.and_eq_true] at h
@@ -567,11 +566,11 @@ macro "fc_absorb " heq:ident : tactic => `(tactic| first
   | refine absorb ⟨n, fun m hm => (le_subset' hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_set_filter hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_get' hO (hve m hm)).ok $heq⟩ ?_
-  | refine absorb ⟨n, fun m hm => (le_bag_set hO (hve m hm)).ok $heq⟩ ?_
+  | refine absorb ⟨n, fun m hm => (le_bag_set (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_merge hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_bag_add_all hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_get' hO (hve m hm)).ok $heq⟩ ?_
-  | refine absorb ⟨n, fun m hm => (le_map_put hO (hve m hm)).ok $heq⟩ ?_
+  | refine absorb ⟨n, fun m hm => (le_map_put (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_without hO (hve m hm)).ok $heq⟩ ?_
   | refine absorb ⟨n, fun m hm => (le_map_take hO (hve m hm)).ok $heq⟩ ?_)
 
@@ -625,7 +624,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
       fun a ha hoka w hw => ih a ha Γ hoka tys vs1 vs2 hE hF hR n w hw
     have hve : ∀ m, n ≤ m → ∀ a b, VeLe O P n m a b :=
       fun m hm a b => value_eq_mono_all hO hm a b
-    cases e <;> (try simp at hs)
+    cases e <;> (simp at hs)
     case Variable x =>
       simp only [fcOk, Bool.not_eq_true'] at hok
       refine ⟨0, fun m _ => ?_⟩
@@ -689,14 +688,14 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
           intro x T hx hib w' hw'
           by_cases hxy : x = y
           · subst hxy
-            simp only [ibVarTy, if_true, Option.some.injEq] at hx
+            simp only [ibVarTy, ite_true, Option.some.injEq] at hx
             simp only [lookup_var, dite_true, Result.Ok.injEq] at hw'
             subst hw' hx
             unfold letTy at hib ⊢
             cases hT : ibTy Γ a with
             | none => simp [hT, isIB] at hib
             | some T0 => exact eval_primTy hT hE hF (by rw [eval_with_answer]; exact hw)
-          · simp only [ibVarTy, hxy, if_false] at hx
+          · simp only [ibVarTy, hxy, ite_false] at hx
             simp only [lookup_var, hxy, dite_false] at hw'
             exact hE x T hx hib w' hw'
         have hF' : IBFEnv O O.answer P ((y, letTy Γ a) :: Γ) (.Binding y w :: vs1) := by
@@ -705,7 +704,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
           · subst hxy
             have := letTy_not_fn Γ a x
             simp [isFnVar, hx] at this
-          · simp only [ibVarTy, hxy, if_false] at hx
+          · simp only [ibVarTy, hxy, ite_false] at hx
             simp only [lookup_var, hxy, dite_false] at hw'
             exact hF x Ts U hx hU w' hw'
         obtain ⟨N2, h2⟩ := ih b (by omega) _ hokb tys _ _ hE' hF'
@@ -743,8 +742,8 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
         all_goals cases hv
       · rw [eval] at hv
         fc_split
-        all_goals (try fc_absorb hv)
-        all_goals fc_close
+        fc_absorb hv
+        fc_close
     all_goals (fc_generic; all_goals fc_close)
 end
 
@@ -777,10 +776,10 @@ theorem frel_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : FRel O P 
       simp only [ibCtx, List.cons_append, append_env]
       have hnf : isFnVar ((x, baseTy T) :: (ibCtx ids Ts ++ Γ)) x = false := by
         have := hT T (.head _)
-        simp only [isFnVar, ibVarTy, if_true]
+        simp only [isFnVar, ibVarTy, ite_true]
         split
         · rename_i As B hAB
-          first | exact absurd hAB (this As B) | exact absurd hAB.symm (this As B) | exact absurd (Option.some.inj hAB) (this As B)
+          exact absurd (Option.some.inj hAB) (this As B)
         · rfl
       exact frel_cons (frel_bind h (fun U hU => hT U (.tail _ hU)) (by simpa using hl) hbs)
         hnf v
@@ -807,7 +806,7 @@ theorem apply_fc_congr (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty}
       obtain ⟨N, hN⟩ := fc_congr hO hok (ibEnv_bindV hE hxs hbs) (ibfEnv_bind hF hTs hl hbs)
         (frel_bind hR hTs hl hbs) h
       refine ⟨max (N + 1) 1, fun m hm => ?_⟩
-      rw [apply, dif_neg (by omega), hbs]
+      rw [apply, dite_eq_right (by omega), hbs]
       exact hN (m - 1) (by omega)
     · cases h
     · cases h
@@ -859,7 +858,7 @@ theorem lamCode_fc_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {T
       alike_lamNorm hO (alike vs1 vs2 hE1 hF1 hE2 hF2 hR12 hR21),
       alike_lamNorm hO (alike vs2 vs1 hE2 hF2 hE1 hF1 hR21 hR12)⟩
   unfold lamCode linkCode
-  rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
+  rw [ite_eq_left ⟨hX, _, lamNorm_abase hO h1⟩, ite_eq_left ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
 theorem ibVarTy_map_some {f : Id → Ty} : ∀ {as : List (Id × Id)} {p : Id × Id}, p ∈ as →
     ∃ T, ibVarTy (as.map fun p => (p.1, f p.1)) p.1 = some T
@@ -875,7 +874,7 @@ theorem ibVarTy_map_some {f : Id → Ty} : ∀ {as : List (Id × Id)} {p : Id ×
 
 /-- The environments that a term whose free variables are among `as` captures from bindings of
 `ExtCap` are of `FRel` either way. -/
-theorem ext_env_frel (hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
+theorem ext_env_frel (_hO : O.Sound) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)

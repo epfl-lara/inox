@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Model
-import Mathlib.Analysis.Real.Cardinality
+import Inox.Mathlib.RealCard
 
 /-!
 # An injection of codes exists

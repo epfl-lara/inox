@@ -34,7 +34,7 @@ theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
         simp_all [canonP]
     subst hxy
     exact ⟨rfl, ibv_of_baseV hT ha'⟩
-  | _ => first | simp_all [intOrBool] | (cases T <;> simp_all [intOrBool])
+  | _ => first | simp_all [intOrBool]
 
 /-- Closures related at a type of parameters of integers and Booleans and of results of
 integers or Booleans: the second has eventually the value of the first on each such argument. -/
@@ -112,7 +112,7 @@ theorem csame_ib_iff {As : List Ty} {U : Ty} (hAs : ∀ T ∈ As, intOrBool T = 
     (hU : intOrBool U = true) {v w : Value} (hv : IbFun O P As U v) (hw : IbFun O P As U w) :
     CSame O P (.FunctionType As U) v w ↔ ∀ xs, List.Forall₂ IBV As xs → ∀ a,
       Inox.Bridge.Has O P v xs a ↔ Inox.Bridge.Has O P w xs a :=
-  ⟨fun h xs hxs a => csame_ib_has hO hU h hxs a, fun h => .step
+  ⟨fun h _xs hxs a => csame_ib_has hO hU h hxs a, fun h => .step
     ⟨tr_ibfun hO hAs hv hw fun xs hxs a => (h xs hxs a).1,
       tr_ibfun hO hAs hw hv fun xs hxs a => (h xs hxs a).2,
       tr_ibfun hO hAs hv hv fun _ _ _ => id, tr_ibfun hO hAs hw hw fun _ _ _ => id⟩⟩

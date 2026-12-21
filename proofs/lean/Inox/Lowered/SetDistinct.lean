@@ -51,7 +51,7 @@ theorem nodup_of_distinct_pk (hO : O.Sound) {p : PK} :
   | [], _, _ => List.nodup_nil
   | x :: xs, hx, h => by
     unfold distinct_values at h
-    rw [dif_neg (by simp [pk_noClo (hx x List.mem_cons_self)]),
+    rw [dite_eq_right (by simp [pk_noClo (hx x List.mem_cons_self)]),
       set_contains_pk hO (hx x List.mem_cons_self)
       (fun y hy => hx y (List.mem_cons_of_mem _ hy))] at h
     by_cases hm : x ∈ xs
@@ -65,7 +65,7 @@ theorem set_insert_pk (hO : O.Sound) {p : PK} {v : Value} (hv : p.ofV v) {xs ys 
     (hx : ∀ x ∈ xs, p.ofV x) (hn : xs.Nodup) (h : set_insert O P fuel xs v = .Ok ys) :
     (∀ y ∈ ys, p.ofV y) ∧ ys.Nodup := by
   unfold set_insert at h
-  rw [dif_neg (by simp [pk_noClo hv]), set_contains_pk hO hv hx] at h
+  rw [dite_eq_right (by simp [pk_noClo hv]), set_contains_pk hO hv hx] at h
   by_cases hm : v ∈ xs
   · simp only [hm, decide_true, ↓reduceDIte, Result.Ok.injEq] at h
     subst h; exact ⟨hx, hn⟩
@@ -101,7 +101,7 @@ theorem set_filter_sublist {keep : Bool} :
     · split at h
       · next zs' hzs =>
         split at h
-        · cases h; exact (set_filter_sublist hzs).cons₂ x
+        · cases h; exact (set_filter_sublist hzs).cons_cons x
         · cases h; exact (set_filter_sublist hzs).cons x
       · cases h
       · cases h
@@ -149,7 +149,7 @@ theorem map_remove_pk (hO : O.Sound) {p : PK} {k : Value} (hk : p.ofV k) :
         cases h
         obtain ⟨h1, h2⟩ := map_remove_pk hO hk (fun a ha => hx a (List.mem_cons_of_mem _ ha))
           (List.nodup_cons.mp hn).2 hzs
-        refine ⟨h1.cons₂ _, ?_⟩
+        refine ⟨h1.cons_cons _, ?_⟩
         rw [entryKeys_cons, List.mem_cons]
         rintro (h | h)
         · exact he h.symm
@@ -188,7 +188,7 @@ theorem map_without_sublist :
       · next zs hzs =>
         split at h
         · cases h; exact (map_without_sublist hzs).cons _
-        · cases h; exact (map_without_sublist hzs).cons₂ _
+        · cases h; exact (map_without_sublist hzs).cons_cons _
       · cases h
       · cases h
     · cases h
@@ -257,7 +257,7 @@ theorem has_map_inv {k w : EK} {A B : Ty} {xs : List MapEntry} {d : Value}
 
 theorem keys_has {k : EK} {xs : List MapEntry}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a) :
-    ∀ a ∈ entryKeys xs, Has T Cd k.lk a := fun a ha =>
+    ∀ a ∈ entryKeys xs, Has T Cd k.lk a := fun _a ha =>
   let ⟨_, hm⟩ := entryKeys_mem ha; hx _ _ hm
 
 theorem distinct_set_insert (hO : O.Sound) {e : EK} {xs ys : List Value} {v : Value}

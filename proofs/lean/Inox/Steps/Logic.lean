@@ -497,7 +497,7 @@ theorem feval_andFlat {O : Oracle} {P : Program} {fuel : Int} {env : Env} (e : E
     dsimp only [andFlat]
     exact feval_bool_singleton_and (O := O) (P := P) (fuel := fuel) (env := env) _
 termination_by sizeOf e
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by simp_wf
 
 theorem feval_andFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr),
@@ -540,7 +540,7 @@ theorem feval_andFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
         · simp
         · simp only [↓reduceDIte]; exact feval_andFlatL es
 termination_by es => sizeOf es
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by all_goals (simp_wf; omega)
 end
 
 private theorem feval_orA_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
@@ -582,7 +582,7 @@ theorem feval_orFlat {O : Oracle} {P : Program} {fuel : Int} {env : Env} (e : Ex
     dsimp only [orFlat]
     exact feval_bool_singleton_or (O := O) (P := P) (fuel := fuel) (env := env) _
 termination_by sizeOf e
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by simp_wf
 
 theorem feval_orFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr),
@@ -625,7 +625,7 @@ theorem feval_orFlatL {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
         · simp only [Bool.false_eq_true, ↓reduceDIte]; exact feval_orFlatL es
         · simp
 termination_by es => sizeOf es
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by all_goals (simp_wf; omega)
 end
 
 private theorem hasAndFalse_aux {O : Oracle} {P : Program} {fuel : Int} {env : Env} :

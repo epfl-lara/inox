@@ -128,7 +128,7 @@ theorem value_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (a : Value) 
         Result.Stuck)
     | (Value.PropV _ _) =>
       Result.Stuck := by
-  rw [hS.value_eq]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.value_eq]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]) <;> (try rfl))
 
 theorem values_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) :
     O.values_eq P fuel xs ys =
@@ -149,7 +149,7 @@ theorem values_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List 
             (O.values_eq P fuel xr yr)
           else
             (Result.Ok false)))))) := by
-  rw [hS.values_eq]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.values_eq]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem set_contains_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Value) (v : Value) :
     O.set_contains P fuel xs v =
@@ -162,7 +162,7 @@ theorem set_contains_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : Li
           (Result.Ok true)
         else
           (O.set_contains P fuel rest v))))) := by
-  rw [hS.set_contains]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.set_contains]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem subset_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) :
     O.subset P fuel xs ys =
@@ -175,7 +175,7 @@ theorem subset_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Val
           (O.subset P fuel rest ys)
         else
           (Result.Ok false))))) := by
-  rw [hS.subset]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.subset]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem bag_get_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) :
     O.bag_get P fuel xs v =
@@ -188,7 +188,7 @@ theorem bag_get_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Ba
           (Result.Ok n)
         else
           (O.bag_get P fuel rest v))))) := by
-  rw [hS.bag_get]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.bag_get]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem sub_bag_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List BagEntry) (ys : List BagEntry) :
     O.sub_bag P fuel xs ys =
@@ -201,7 +201,7 @@ theorem sub_bag_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Ba
           (O.sub_bag P fuel rest ys)
         else
           (Result.Ok false))))) := by
-  rw [hS.sub_bag]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.sub_bag]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem map_get_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) :
     O.map_get P fuel xs k d =
@@ -214,7 +214,7 @@ theorem map_get_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Ma
           (Result.Ok v)
         else
           (O.map_get P fuel rest k d))))) := by
-  rw [hS.map_get]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.map_get]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem same_entries_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List MapEntry) (e : Value) :
     O.same_entries P fuel ks xs d ys e =
@@ -227,6 +227,6 @@ theorem same_entries_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (ks : Li
           (bnd (O.value_eq P fuel a b) (fun same =>
             (bnd (O.same_entries P fuel rest xs d ys e) (fun others =>
               (Result.Ok (same && others))))))))))) := by
-  rw [hS.same_entries]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, dif_pos, dif_neg, *]) <;> (try rfl))
+  rw [hS.same_entries]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 end Inox.Joined

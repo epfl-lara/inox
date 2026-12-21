@@ -326,7 +326,7 @@ theorem congPair_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
           (by simp [eqKnown, known, hn, hr])
     rw [hA, hB]
     simp only [one, Instantiate.mkList, congVar, InstantiateRule.pushSubstModel,
-      InstantiateRule.pushSubstModel_nil_left, hs]
+      hs]
   · simp at h
 
 /-- What `cxValue` decides: the value of `c` is that of `q`, where `g` holds. -/
@@ -887,7 +887,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW
-  letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
+  let : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)

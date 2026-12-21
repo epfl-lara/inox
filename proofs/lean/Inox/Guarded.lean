@@ -391,7 +391,7 @@ theorem eval_with_mono_step (hm : ∀ q, qa q = true → qa' q = true)
     case PropAssume p b =>
       split
       · split
-        · next hh => rw [dif_pos (hm _ hh)]; exact he _ (by omega) _
+        · next hh => rw [dite_eq_left (hm _ hh)]; exact he _ (by omega) _
         · split
           · exact OkLe.stuck _
           · exact OkLe.oof _

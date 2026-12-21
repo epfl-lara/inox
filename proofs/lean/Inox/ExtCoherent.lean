@@ -78,11 +78,10 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
   case SetV.SetV =>
     simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨ext_subset_with_mono h _ _ _ hr.1, ext_subset_with_mono h _ _ _ hr.2⟩
-  all_goals
-    split at hr
-    · exact hr
-    · simp only [Bool.and_eq_true] at hr ⊢
-      exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
+  split at hr
+  · exact hr
+  · simp only [Bool.and_eq_true] at hr ⊢
+    exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
 
 section Gfp
 
@@ -112,13 +111,12 @@ theorem extAns_le {S S' : Question → Prop} (h : ∀ q, S q → S' q) :
     ExtLe (extAns O S) (extAns O S') := by
   refine ⟨fun q hq => ?_, fun P a b ha => ?_⟩
   · have : ¬ExtOpen O q := fun h => hq h.1
-    simp only [extAns, this, if_false]
+    simp only [extAns, this, ite_false]
   · unfold extAns at ha ⊢
     split at ha
     · simp only [decide_eq_true_eq] at ha
-      simp only [*, if_true, decide_eq_true_eq]
-      try exact h _ ha
-    · simp only [*, if_false]
+      simp only [*, ite_true, decide_eq_true_eq]
+    · simp only [*, ite_false]
 
 theorem rhs_extAns_mono {S S' : Question → Prop} (h : ∀ q, S q → S' q) {q : Question}
     (hq : q.IsExt) (hr : O.rhsWith (extAns O S) q = true) : O.rhsWith (extAns O S') q = true := by
@@ -135,7 +133,7 @@ noncomputable def extCoh (O : Oracle) : Question → Bool := extAns O (extGfp O)
 
 theorem extCoh_rest {q : Question} (hq : ¬q.IsExt) : extCoh O q = O.answer q := by
   have : ¬ExtOpen O q := fun h => hq h.1
-  simp only [extCoh, extAns, this, if_false]
+  simp only [extCoh, extAns, this, ite_false]
 
 /-- Equivalent questions are both extensional equalities or neither. -/
 theorem sq_isExt {r r' : Question} (h : QEquiv.SQ r r') : r.IsExt ↔ r'.IsExt := by
@@ -163,7 +161,7 @@ equivalent questions alike gives. -/
 theorem extCoh_detC : ∀ r γ, O.DetC QEquiv.SQ r γ → extCoh O r = γ := by
   intro r γ h
   have : ¬ExtOpen O r := fun ho => ho.2 ⟨γ, h⟩
-  simp only [extCoh, extAns, this, if_false]
+  simp only [extCoh, extAns, this, ite_false]
   exact hT.detC r γ h
 
 theorem extCoh_consistent : O.Consistent (extCoh O) :=
@@ -177,10 +175,10 @@ theorem extAns_respecting {S : Question → Prop}
   unfold extAns
   by_cases ho : ExtOpen O r
   · have ho' := (extOpen_sq hT h).1 ho
-    rw [if_pos ho, if_pos ho']
+    rw [ite_eq_left ho, ite_eq_left ho']
     exact decide_eq_decide.2 ⟨hS r r' h, hS r' r (QEquiv.sq_equivalence.symm h)⟩
   · have ho' : ¬ExtOpen O r' := fun h' => ho ((extOpen_sq hT h).2 h')
-    rw [if_neg ho, if_neg ho']
+    rw [ite_eq_right ho, ite_eq_right ho']
     exact hT.respecting r r' h
 
 /-- The greatest fixed point is closed under the equivalence of questions. -/
@@ -215,10 +213,10 @@ theorem extCoh_coherent {P' : Program} (hT : O.TypingWF P') (P : Program) (a b :
   · have ho : ExtOpen O (.ext_equal P a b) := ⟨trivial, hw⟩
     by_cases hg : extGfp O (.ext_equal P a b)
     · have hv : extCoh O (.ext_equal P a b) = true := by
-        simp only [extCoh, extAns, ho, if_true, decide_eq_true_eq]; exact hg
+        simp only [extCoh, extAns, ho, ite_true, decide_eq_true_eq]; exact hg
       rw [hv]; exact (extPost_gfp _ hg).2.symm
     · have hv : extCoh O (.ext_equal P a b) = false := by
-        simp only [extCoh, extAns, ho, if_true, decide_eq_false_iff_not]; exact hg
+        simp only [extCoh, extAns, ho, ite_true, decide_eq_false_iff_not]; exact hg
       rw [hv]
       cases hr : O.rhsWith (extCoh O) (.ext_equal P a b)
       · rfl

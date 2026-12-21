@@ -275,7 +275,8 @@ termination_by tenv _ _ t => (sizeOf tenv, sizeOf t)
 decreasing_by
   all_goals first
     | (apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; simp <;> omega)
+    | (apply Prod.Lex.right; simp; done)
+    | (apply Prod.Lex.right; simp; omega)
 /-- `resolve_ers` of each type. -/
 theorem resolve_all_ers : ∀ {tenv : List TypeBinding} {σ : Id → Option Ty} (_ : ERs σ tenv)
     {ts : List Ty}, tysClosed (tsubsts σ ts) = true → O.resolve_all tenv ts = tsubsts σ ts
@@ -284,10 +285,7 @@ theorem resolve_all_ers : ∀ {tenv : List TypeBinding} {σ : Id → Option Ty} 
     simp only [tsubsts, tysClosed, Bool.and_eq_true] at h
     rw [hO.resolve_all]; simp [tsubsts, resolve_ers hE h.1, resolve_all_ers hE h.2]
 termination_by tenv _ _ ts => (sizeOf tenv, sizeOf ts)
-decreasing_by
-  all_goals first
-    | (apply Prod.Lex.left; assumption)
-    | (apply Prod.Lex.right; simp <;> omega)
+decreasing_by all_goals (apply Prod.Lex.right; simp; omega)
 end
 
 end
@@ -585,7 +583,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc]
     | BagType u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       have e1 : ∀ xs, gb σ tenv t2 w2 (.bag_has_type P (.Env tenv w) xs u) =
@@ -594,7 +592,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc]
     | MapType u u' =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
@@ -605,8 +603,8 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
-        resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2])
+      simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
+        resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2]
     | FunctionType ts u =>
       refine .inl ⟨gb σ tenv t2 w2, hg, fun qa => ?_⟩
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
@@ -617,10 +615,10 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
-          (by simp [tyClosed, hc.1, hc.2]), tsubst])
+          (by simp [tyClosed, hc.1, hc.2]), tsubst]
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
@@ -690,10 +688,10 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
-          (by simp [tyClosed, hc.1, hc.2]), tsubst])
+          (by simp [tyClosed, hc.1, hc.2]), tsubst]
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
@@ -906,7 +904,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inr (.inl ⟨g [], g t2, hg [], hg t2, fun qa => ?_⟩)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     simp (disch := (intros; simp [g, fnMap])) only [apply_with_comp]
-    simp only [ea, ea', eb, eb', g, fnMap, true_and, and_self, true_or, or_true, ↓reduceIte]
+    simp only [ea, ea', eb, eb', g, fnMap, and_self, true_or, or_true, ↓reduceIte]
     apply Bool.eq_iff_iff.2
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact forall_split_and _ _ _ _
@@ -1080,7 +1078,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc]
     | BagType u =>
       refine .inl fun qa => ⟨hinv (fun xs => .bag_has_type P (.Env t2 w2) xs (tsubst σ u))
         (fun xs => .bag_has_type P (.Env tenv w) xs u) id, hinv_rel (by rrel) hid, ?_⟩
@@ -1092,7 +1090,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc])
+      simp only [resolve_ers hO hE hc, resolve_closed hO t2 hc]
     | MapType u u' =>
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
       refine .inl fun qa => ⟨hinv (fun d => .has_type P (.Env t2 w2) d (tsubst σ u'))
@@ -1116,8 +1114,8 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
-        resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2])
+      simp only [resolve_ers hO hE hc.1, resolve_closed hO t2 hc.1,
+        resolve_ers hO hE hc.2, resolve_closed hO t2 hc.2]
     | FunctionType ts u =>
       simp only [tsubst, tyClosed, Bool.and_eq_true] at hc
       refine .inl fun qa => ⟨hinv (fun f => .function_has_type P (.Env t2 w2) f (tsubsts σ ts)
@@ -1142,10 +1140,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, e2, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
-          (by simp [tyClosed, hc.1, hc.2]), tsubst])
+          (by simp [tyClosed, hc.1, hc.2]), tsubst]
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
@@ -1245,10 +1243,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
         Function.comp, e1, env_types]
-      all_goals (try simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
+      simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
-          (by simp [tyClosed, hc.1, hc.2]), tsubst])
+          (by simp [tyClosed, hc.1, hc.2]), tsubst]
     | ADTType s args =>
       simp only [tsubst, tyClosed, List.isEmpty_iff] at hc
       have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
@@ -1380,10 +1378,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         by_cases he : Question.has_type P (.Env t2 w2) k (tsubst σ T) =
             .has_type P (.Env t2 w2) v (tsubst σ U)
         · rw [← he, hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
-          cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [he, hk]
+          simp (disch := simp) only [hone_ne, hone_of]
+          cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [hk]
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
+          simp (disch := simp) only [hone_ne, hone_of]
           cases hk : qa (.has_type P (.Env tenv w) k T) <;> simp [he, hk]
   | map_has_shape P env xs T U =>
     obtain ⟨tenv, w⟩ := env
@@ -1413,10 +1411,10 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         by_cases he : Question.has_shape P (.Env t2 w2) k (tsubst σ T) =
             .has_shape P (.Env t2 w2) v (tsubst σ U)
         · rw [← he, hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
-          cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [he, hk]
+          simp (disch := simp) only [hone_ne, hone_of]
+          cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [hk]
         · rw [hone_of, hone_ne (Ne.symm he), hone_of]
-          simp (disch := simp) only [hone_ne, hone_of, id]
+          simp (disch := simp) only [hone_ne, hone_of]
           cases hk : qa (.has_shape P (.Env tenv w) k T) <;> simp [he, hk]
   | function_has_type P env f ts u =>
     obtain ⟨tenv, w⟩ := env
@@ -1498,7 +1496,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
       h1, h2, ?_⟩)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
     simp (disch := (intros; simp [h, fnMap])) only [apply_with_comp]
-    simp only [ea, ea', eb, eb', h, fnMap, true_and, and_self, true_or, or_true, ↓reduceIte]
+    simp only [ea, ea', eb, eb', h, fnMap, and_self, true_or, or_true, ↓reduceIte]
     apply Bool.eq_iff_iff.2
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact forall_split_and _ _ _ _

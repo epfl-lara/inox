@@ -30,8 +30,8 @@ theorem pair_type_ul {A B : List TypeBinding} (rho : List IdPair) {x a : Id} {t1
     {A' : List TypeBinding} (h1 : lookup_type A x = some (.TypeBinding a t1 A'))
     (hu : bound B u = false) :
     pair_type A B rho (.TypeParameter x) u = closed_pairs (pair_type A' B [] t1 u) := by
-  rw [pair_type_unfold, if_pos (bound_iff.2 ⟨_, _, _, h1⟩), hu]
-  simp only [Bool.false_eq_true, if_false]
+  rw [pair_type_unfold, ite_eq_left (bound_iff.2 ⟨_, _, _, h1⟩), hu]
+  simp only [Bool.false_eq_true, ite_false]
   rw [unfold_left_eq, h1]
 
 /-- A bound type parameter on the right of a type that isn't bound. -/
@@ -40,8 +40,8 @@ theorem pair_type_ur {A B : List TypeBinding} (rho : List IdPair) {y b : Id} {t 
     (h2 : lookup_type B y = some (.TypeBinding b u1 B')) :
     pair_type A B rho t (.TypeParameter y) = closed_pairs (pair_type A B' [] t u1) := by
   rw [pair_type_unfold, ht]
-  simp only [Bool.false_eq_true, if_false]
-  rw [if_pos (bound_iff.2 ⟨_, _, _, h2⟩), unfold_right_eq, h2]
+  simp only [Bool.false_eq_true, ite_false]
+  rw [ite_eq_left (bound_iff.2 ⟨_, _, _, h2⟩), unfold_right_eq, h2]
 
 theorem closed_some {p : Option (List IdPair)} {ps : List IdPair} (h : closed_pairs p = some ps) :
     p = some [] ∧ ps = [] := by
@@ -180,7 +180,7 @@ theorem ex_all (A B : List TypeBinding) (rho : List IdPair) : ∀ s : Nat,
   | succ s ih =>
     constructor
     · intro e hs pre f
-      cases e <;> (try simp at hs) <;> unfold pair_expr <;> split <;> ex_auto
+      cases e <;> (simp at hs) <;> unfold pair_expr <;> split <;> ex_auto
     · intro t hs pre u
       by_cases ht : ∃ x, t = .TypeParameter x
       · obtain ⟨x, rfl⟩ := ht
@@ -188,10 +188,10 @@ theorem ex_all (A B : List TypeBinding) (rho : List IdPair) : ∀ s : Nat,
         exact Ex.refl _
       have hb1 := not_bound (tys := A) (fun x h => ht ⟨x, h⟩)
       rw [pair_type_unfold, pair_type_unfold, hb1]
-      simp only [Bool.false_eq_true, if_false]
+      simp only [Bool.false_eq_true, ite_false]
       split
       · exact Ex.refl _
-      cases t <;> (try simp at hs) <;>
+      cases t <;> (simp at hs) <;>
         first | exact absurd ⟨_, rfl⟩ ht | (unfold pair_shape; split <;> ex_auto)
 
 /-- A match of types that pairs no variables does so under more binders. -/
@@ -294,29 +294,29 @@ theorem Tr.var {r1 r2 r3 : List IdPair} (hc : Comp r1 r2 r3) (x y z : Id) :
     simp only [pair_var] at h1 h2 ⊢
     by_cases hx : x = a
     · subst hx
-      rw [dif_pos rfl] at h1
-      rw [dif_pos rfl]
+      rw [dite_eq_left rfl] at h1
+      rw [dite_eq_left rfl]
       by_cases hy : y = b
       · subst hy
-        rw [dif_pos rfl] at h2
+        rw [dite_eq_left rfl] at h2
         by_cases hz : z = c
         · subst hz
           exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
         · simp [Semantics.pairs_if, hz] at h2
       · simp [Semantics.pairs_if, hy] at h1
-    · rw [dif_neg hx] at h1
-      rw [dif_neg hx]
+    · rw [dite_eq_right hx] at h1
+      rw [dite_eq_right hx]
       by_cases hy : y = b
       · subst hy
-        rw [dif_pos rfl] at h1
+        rw [dite_eq_left rfl] at h1
         cases h1
-      · rw [dif_neg hy] at h1 h2
+      · rw [dite_eq_right hy] at h1 h2
         by_cases hz : z = c
         · subst hz
-          rw [dif_pos rfl] at h2
+          rw [dite_eq_left rfl] at h2
           cases h2
-        · rw [dif_neg hz] at h2
-          rw [dif_neg hz]
+        · rw [dite_eq_right hz] at h2
+          rw [dite_eq_right hz]
           exact ih x y z p1 p2 h1 h2
 
 theorem comp_bind : ∀ (ps qs ws : List Param) {r1 r2 r3 : List IdPair},
@@ -440,7 +440,7 @@ theorem tr_all : ∀ N : Nat, ∀ A B C : List TypeBinding, sizeOf A + sizeOf B 
   | succ s ih =>
     constructor
     · intro e hs r1 r2 r3 f g hc
-      cases e <;> (try simp at hs) <;> cases f <;>
+      cases e <;> (simp at hs) <;> cases f <;>
         (try (simp only [pair_expr]; exact Tr.none_l)) <;> cases g <;>
         (try (simp only [pair_expr]; exact Tr.none_m)) <;> simp only [pair_expr] <;> tr_auto
     · intro t hs r1 r2 r3 u w hc
@@ -537,8 +537,8 @@ theorem tr_all : ∀ N : Nat, ∀ A B C : List TypeBinding, sizeOf A + sizeOf B 
         exact ⟨[], ex_type r3 hp3, by simp⟩
       have bu' := bound_false_of_lookup bu
       rw [pair_type_unfold, pair_type_unfold, pair_type_unfold, bt', bu', bw']
-      simp only [Bool.false_eq_true, if_false]
-      cases t <;> (try simp at hs) <;> cases u <;>
+      simp only [Bool.false_eq_true, ite_false]
+      cases t <;> (simp at hs) <;> cases u <;>
         (try (simp only [pair_shape]; exact Tr.none_l)) <;> cases w <;>
         (try (simp only [pair_shape]; exact Tr.none_m)) <;> simp only [pair_shape] <;> tr_auto
 
@@ -605,19 +605,19 @@ theorem Sw.var (rho : List IdPair) (x y : Id) :
     simp only [pair_var] at h ⊢
     by_cases hx : x = a
     · subst hx
-      rw [dif_pos rfl] at h
+      rw [dite_eq_left rfl] at h
       by_cases hy : y = b
       · subst hy
-        rw [dif_pos rfl]
+        rw [dite_eq_left rfl]
         exact ⟨[], by simp [Semantics.pairs_if], by simp⟩
       · simp [Semantics.pairs_if, hy] at h
-    · rw [dif_neg hx] at h
+    · rw [dite_eq_right hx] at h
       by_cases hy : y = b
       · subst hy
-        rw [dif_pos rfl] at h
+        rw [dite_eq_left rfl] at h
         cases h
-      · rw [dif_neg hy] at h
-        rw [dif_neg hy, dif_neg hx]
+      · rw [dite_eq_right hy] at h
+        rw [dite_eq_right hy, dite_eq_right hx]
         exact ih p h
 
 theorem swap_bind : ∀ (ps qs : List Param) (rho : List IdPair),
@@ -734,7 +734,7 @@ theorem sw_all : ∀ N : Nat, ∀ A B : List TypeBinding, sizeOf A + sizeOf B < 
   | succ s ih =>
     constructor
     · intro e hs rho f
-      cases e <;> (try simp at hs) <;> cases f <;> simp only [pair_expr] <;> sw_auto
+      cases e <;> (simp at hs) <;> cases f <;> simp only [pair_expr] <;> sw_auto
     · intro t hs rho u
       by_cases bt : bound A t = true
       · obtain ⟨x, rfl⟩ := bound_tp bt
@@ -771,8 +771,8 @@ theorem sw_all : ∀ N : Nat, ∀ A B : List TypeBinding, sizeOf A + sizeOf B < 
         rw [pair_type_ul _ hB bt', hq']; rfl
       have bu' := bound_false_of_lookup bu
       rw [pair_type_unfold, pair_type_unfold, bt', bu']
-      simp only [Bool.false_eq_true, if_false]
-      cases t <;> (try simp at hs) <;> cases u <;> simp only [pair_shape] <;> sw_auto
+      simp only [Bool.false_eq_true, ite_false]
+      cases t <;> (simp at hs) <;> cases u <;> simp only [pair_shape] <;> sw_auto
 
 /-- Matches reverse: where `e` matches `f`, `f` matches `e` under the reversed binders, with the
 reversed pairs. -/
