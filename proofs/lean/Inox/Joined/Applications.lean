@@ -6042,7 +6042,8 @@ theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
-          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+          (if R.total then .TotalFunctions else .PartialFunctions)) hm f tps
         [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
       simp [fevalA, feval_listA, he m, hcall, env_types]
     · simp at hv
@@ -14123,7 +14124,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               split at hrt
               · next e'' k2 hl =>
                 obtain ⟨r0, hr0, hlc⟩ := List.any_eq_true.mp hrt
-                obtain ⟨hhas, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT
+                obtain ⟨hhas, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
                   hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl 0
                   (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (.inl rfl) 0 (le_refl _) _ (hu _ 0)
                 obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T' htu
@@ -14131,7 +14132,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 have hE0 := envOk_letIn (B := max 0 B') (Γ := fun _ => none) (env := Env.Env [] bsE)
                   (x := r0.1) (fun _ _ _ h => by cases h) hhas hvku (fun f hf => hev f hf)
                 simp only [env_bind] at hE0
-                obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT
+                obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
                   hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl f0.toNat
                   ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE0 (.inl rfl) f0
                   (Int.self_le_toNat f0) _ hf0
@@ -14147,7 +14148,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               simp only [env_types] at hE'
               subst hE'
               obtain ⟨N0, hN0⟩ := inv_call_holds hO hTW hBI hIH (bs := bs) (fun m => hu _ m) htu hsl
-              obtain ⟨-, b', hvkb, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hLam
+              obtain ⟨-, b', hvkb, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLam
                 hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl N0.toNat
                 (Inox.Lowered.atK_lowers (fun _ _ hr => Inox.Lowered.lower_lowers 1000 hr) hc')
                 _ _ _ hEnv (.inl rfl) N0 (Int.self_le_toNat N0) _ (hN0 N0 (le_refl _))
@@ -14230,7 +14231,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               obtain ⟨r0, hr0, hlc⟩ := List.any_eq_true.mp hrt
               obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 U htu
                 (fun r hr => List.all_eq_true.mp hheld r hr) r0 hr0
-              obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT
+              obtain ⟨hh, w', rw', B'', -, hm⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
                 hLam hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl f0.toNat
                 ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _
                 (envOk_letIn (B := 0) (Γ := fun _ => none) (env := Env.Env [] []) (x := r0.1)

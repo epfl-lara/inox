@@ -3749,7 +3749,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     (R.vars.find? fun (x, _) => match L.ctx R x with
       | some (.Variable q', _) => q' == q
       | _ => false).map fun (x, _) => (x, e, rest)
-  let L := { L with sd := sd.foldl (fun acc t =>
+  let L : Link := { L with sd := sd.foldl (fun acc t =>
       if acc.any (fun u => u.2.1 == t.2.1 || u.2.2 == t.2.2) then acc else acc ++ [t]) [] }
   -- the functions of the input whose bodies call uninterpreted functions, matched with free
   -- functions of the query: the graph answers the calls of these by the evaluation of the
