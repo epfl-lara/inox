@@ -36,7 +36,7 @@ integers, in order, of the fragment of `tk`. -/
 def typingGuardsOk (S : LSig) (fk : GFK) (x : Id) : List (Id × Ty × Expr) → List Expr → Bool
   | [], [] => true
   | (y, _, p) :: rs, τ :: τs =>
-    lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim &&
+    lowersCheck S 1000 (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim &&
       (match tk fk [(y, .int)] p with | some (.bool, _) => true | _ => false) &&
       typingGuardsOk S fk x rs τs
   | _, _ => false
@@ -51,7 +51,7 @@ def typingGuardOk (S : LSig) (fk : GFK) (x : Id) (T : Ty) (g : Expr) : Bool :=
 /-- The guard of the typing symbol of `T` at `x`, computed by the lowering. -/
 def guardOf (S : LSig) (lc : List Param → Expr → Option Id) (x : Id) (T : Ty) : Option Expr :=
   ((refsOf 100 T).mapM fun r =>
-    (lower S lc 1000 [] (bindCtx (fun _ => none) r.1 (some (.Variable x, .int))) r.2.2).map (·.1)).map
+    (lower S lc 1000 (bindCtx (fun _ => none) r.1 (some (.Variable x, .int))) r.2.2).map (·.1)).map
     .And
 
 section
@@ -143,7 +143,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 /-- The lowering evaluates as the expression does, where the expression has a value. -/
 def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
-  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
+  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
     ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
     ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
       ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
@@ -151,7 +151,7 @@ def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
 /-- The lowering gets stuck where the expression does. -/
 def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
-  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
+  ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
     ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
     ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
@@ -162,12 +162,12 @@ variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 include hO hTW hLE hLS hfk in
 /-- A predicate of the fragment holds as its lowering, at an integer, evaluates. -/
 theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
-    (hl : lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim = true)
+    (hl : lowersCheck S 1000 (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim = true)
     (hk : tk fk [(y, .int)] p = some (.bool, n0)) {i : Int} {env' : Env}
     (hx : lookup_var (env_vars env') x = .Ok (.IntV i)) {m : Int} {c : Bool}
     (hm : feval G O P m env' τ = .Ok (.BoolV c)) :
     O.holds Ps (.Env [] [.Binding y (.IntV i)]) p = c := by
-  have hL := (lowers_sound S 1000).1 _ _ _ _ _ hl
+  have hL := (lowers_sound S 1000).1 _ _ _ _ hl
   have hE : EnvOk G O P S.ctors C S.kinds Cd 0 (bindCtx (fun _ => none) y (some (.Variable x, .int)))
       (env_bind (.Env [] []) y (.IntV i)) env' CT :=
     envOk_letIn (fun _ _ _ h => by cases h) (.int i) (VR.prim rfl)
