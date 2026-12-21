@@ -4292,8 +4292,8 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                     have hk_code : k = .code g1 := by simp [happs.2.2, hrc]
                     rw [hk_code] at hkt
                     rcases hBc with rfl | rfl <;>
-                    simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1,
-                      Inox.Lowered.tyEq] at hkt <;> cases hkt
+                    (simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1] at hkt
+                     cases Inox.Lowered.tyEq_eq _ _ _ hkt)
               rcases hBc with rfl | rfl <;> simp [happs.2.2, hresNone, resKind, wrapTy, resKindOfTy, kindOfTy]
             obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y B p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it

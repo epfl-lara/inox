@@ -4576,7 +4576,7 @@ theorem elemData_noClo {L : Link} {R : InputRead} {s : Id} {v : Value}
   simp only [Link.dataKind, Bool.and_eq_true, List.contains_iff_mem] at hdk
   obtain ⟨⟨hsS, hS⟩, -⟩ := hdk
   refine cloFree_has (cloFree_plain hS hv ?_)
-  simp [plainField, hsS, hta, Inox.Lowered.tysEqB]
+  simp [plainField, hsS, hta, Inox.Lowered.tysEqB, Inox.tysBeq]
 
 theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Option Id}
     {C : Codes} {M : List (Ty × Id)} {τ τs : List (Id × Id)} {ds : Id → Bool} {Ts : List Ty}
