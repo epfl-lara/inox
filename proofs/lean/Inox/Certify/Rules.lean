@@ -680,7 +680,8 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 @[csimp] theorem rulesITSetCheck_eq_once : @rulesITSetCheck = @rulesITSetCheckOnce := by
   funext R r L
-  simp only [rulesITSetCheck, rulesITSetCheckOnce, coveredITExtSet, coveredITExtWith_eq]
+  simp only [rulesITSetCheck, rulesITSetCheckOnce, coveredITExtWith_eq]
+  rfl
 
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
@@ -699,8 +700,9 @@ set_option linter.concreteInstances false
 
 private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
-    {r : TermSteps} (hsrc : sourceCheck r = true) (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1))
-    {R : InputRead} (L : Link) (hplain : plainCheck r = true)
+    {r : TermSteps} (hsrc : sourceCheck r = true)
+    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1))
+    (hplain : plainCheck r = true)
     (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
     (hsk : (r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
       Inox.Justified.cxVacCheck r = true)
@@ -1261,7 +1263,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
   intro vs hsol
   simp only [rulesITCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
-  refine with_rulesIT_model hO hEC hRsp hty hsrc hgL L hplain hin hwit hsk hlink htyped hft hfnT hinst
+  refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
     htot hAdt hRa _ hTysG hTV => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -1360,7 +1362,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
   intro vs hsol
   simp only [rulesITSetCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
-  refine with_rulesIT_model hO hEC hRsp hty hsrc hgL L hplain hin hwit hsk hlink htyped hft hfnT hinst
+  refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
     htot hAdt hRa hSetN hTysG hTV => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
