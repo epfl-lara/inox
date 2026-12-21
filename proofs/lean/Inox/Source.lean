@@ -23,7 +23,8 @@ defining equations and the base clauses of the certificate are their translation
 The names are those that Logos gives the constants, and an n-ary operation is read as Logos
 reads it: `(+ a b)` is `a + (b + 0)`. That this program and this query are the ones that Inox
 answered about is not proved: it is what the certificate's sources state. A call of a function
-without parameters is read as a variable, so the check refuses a certificate that has one.
+without parameters is read as its invocation when the hints list it in `BackHints.calls`
+(populated from the nullary signatures of `sigsR`); otherwise it is read as a variable.
 -/
 
 namespace Inox.Bridge

@@ -2146,13 +2146,29 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       match fpToBVOf (.atom x) b with
       | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n a))
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "let", .expr (bs@(_ :: _)), b] => do
+      let ps ← bs.mapM fun
+        | .expr [.atom x, a] => .ok (x, a)
+        | _ => .error "a let binding"
+      -- SMT-LIB `let` binds in parallel; nesting `Let` matches it when no later value mentions
+      -- an earlier bound name
+      if ps.zipIdx.any fun ((x, _), i) =>
+          (ps.drop (i + 1)).any fun (_, a) => sexpMentions x a then
+        .error "a parallel let binding"
+      else
+        ps.foldrM (fun (x, a) acc => do pure (.Let x (← readExpr c n a) acc)) (← readExpr c n b)
     | .expr [.atom "assume", p, b] => do pure (mkAssume (← readExpr c n p) (← readExpr c n b))
-    | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
+    | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (tyOf c t))
     -- a bag of one element, of the elements, which Inox prints without its sort
     | .expr [.atom "bag.singleton", e, k] => do
       pure (.FiniteBag [.ExprPair (← readExpr c n e) (← readExpr c n k)]
         (if c.ints then .IntegerType else .TypeParameter c.elem))
     | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (tyOf c t))
+    | .expr [.atom "/", .expr [.atom "-", .atom a], .atom b] =>
+      if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
+        pure (.FractionLiteral (-(a.toNat! : Int)) b.toNat!)
+      else do
+        pure (.Division (.UMinus (← readExpr c n (.atom a))) (← readExpr c n (.atom b)))
     | .expr [.atom "/", .atom a, .atom b] =>
       if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
         pure (.FractionLiteral a.toNat! b.toNat!)
@@ -2304,10 +2320,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         | .expr [.atom x, sort] =>
           -- a sort with refinements is read with them, as the kind of a sort is that of its
           -- base, of which the lambda would take more values
-          if refinedIn 100 sort then match readSortTy c [] 100 sort with
-            | some t => pure (Param.Param x t)
-            | none => .error s!"the refined parameter {x}"
-          else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
+          match readSortTy c [] 100 sort, sort with
+          | some t, _ => pure (Param.Param x t)
+          | none, .expr (.atom "!" :: _) => .error s!"the refined parameter {x}"
+          | none, _ =>
+            if refinedIn 100 sort then .error s!"the refined parameter {x}"
+            else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
         | _ => .error "a parameter"
       pure (.Lambda ps (← readExpr c n b))
     | .expr [.atom "forall", .expr ps, b] | .expr [.atom "exists", .expr ps, b] => do
@@ -2331,19 +2349,19 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
-      if c.table.kind k == "constructor" then pure (.ADT (c.table.id k) (ts.map readTy) [])
+      if c.table.kind k == "constructor" then pure (.ADT (c.table.id k) (ts.map (tyOf c)) [])
       else if c.table.kind k == "function" then
         pure (.FunctionInvocation (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
       else if c.table.kind k == "uninterpreted" then
-        pure (.UninterpretedCall (c.table.id k) ((Sexp.atom t :: ts).map readTy) [])
+        pure (.UninterpretedCall (c.table.id k) ((Sexp.atom t :: ts).map (tyOf c)) [])
       else .error (c.table.kind k ++ " " ++ k)
     | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) => do
       let args ← args.mapM (readExpr c n)
       match c.table.kind k, args with
-      | "constructor", _ => pure (.ADT (c.table.id k) ((ts.drop 1).map readTy) args)
+      | "constructor", _ => pure (.ADT (c.table.id k) ((ts.drop 1).map (tyOf c)) args)
       | "selector", [e] => pure (.ADTSelector e (c.table.field k))
       | "function", _ => pure (.FunctionInvocation (c.table.id k) (ts.map (tyOf c)) args)
-      | "uninterpreted", _ => pure (.UninterpretedCall (c.table.id k) (ts.map readTy) args)
+      | "uninterpreted", _ => pure (.UninterpretedCall (c.table.id k) (ts.map (tyOf c)) args)
       | kind, _ => .error (kind ++ " " ++ k)
     | .expr [.atom "error", _, _] => pure .Error
     | .expr (.atom k :: args) =>
