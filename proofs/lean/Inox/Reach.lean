@@ -1841,7 +1841,7 @@ and one reached in the body is reached by it through the substitution of the val
 private theorem reach_let (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {x : Id} {a b : Expr} {T U : Ty}
     (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) (ha : HasTy D S Γ a T)
-    (hb : HasTy D S ((x, T) :: Γ) b U)
+    (_ : HasTy D S ((x, T) :: Γ) b U)
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n ((x, T) :: Γ) b) :
     Reach G O P D S n Γ (.Let x a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr

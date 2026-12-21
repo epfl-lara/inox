@@ -12,8 +12,6 @@ open Inox.Model
 open Inox.Semantics
 open Inox.FMono
 
-set_option linter.unusedSectionVars false
-
 variable [FunCodes]
 
 
@@ -46,6 +44,7 @@ types in `Γ`, is of type `T`. -/
 def EvW (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   ∀ env v, EnvTy D Γ env → eval_with O qa P g n env e = .Ok v → HasV D v T
 
+omit [FunCodes] in
 theorem eval_bool_with_ok {env : Env} {e : Expr} {b : Bool}
     (h : eval_bool_with O qa P g n env e = .Ok b) :
     eval_with O qa P g n env e = .Ok (.BoolV b) := by
@@ -56,6 +55,7 @@ theorem eval_bool_with_ok {env : Env} {e : Expr} {b : Bool}
   · cases h; exact hv
   · contradiction
 
+omit [FunCodes] in
 theorem eval_int_with_ok {env : Env} {e : Expr} {i : Int}
     (h : eval_int_with O qa P g n env e = .Ok i) :
     eval_with O qa P g n env e = .Ok (.IntV i) := by
@@ -66,6 +66,7 @@ theorem eval_int_with_ok {env : Env} {e : Expr} {i : Int}
   · cases h; exact hv
   · contradiction
 
+omit [FunCodes] in
 theorem eval_string_with_ok {env : Env} {e : Expr} {cs : List Int}
     (h : eval_string_with O qa P g n env e = .Ok cs) :
     eval_with O qa P g n env e = .Ok (.StringV cs) := by
@@ -76,6 +77,7 @@ theorem eval_string_with_ok {env : Env} {e : Expr} {cs : List Int}
   · cases h; exact hv
   · contradiction
 
+omit [FunCodes] in
 theorem eval_set_with_ok {env : Env} {e : Expr} {v : Value}
     (h : eval_set_with O qa P g n env e = .Ok v) :
     eval_with O qa P g n env e = .Ok v := by
@@ -86,6 +88,7 @@ theorem eval_set_with_ok {env : Env} {e : Expr} {v : Value}
   · cases h; exact hw
   · contradiction
 
+omit [FunCodes] in
 /-- The body of an assumption of a proposition gives the value of the assumption. -/
 theorem eval_with_propAssume_inv {env : Env} {q b : Expr} {v : Value}
     (h : eval_with O qa P g n env (.PropAssume q b) = .Ok v) :
@@ -97,6 +100,7 @@ theorem eval_with_propAssume_inv {env : Env} {q b : Expr} {v : Value}
     · split at h <;> cases h
   · exact h
 
+omit [FunCodes] in
 theorem evW_list {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
       (∀ p ∈ args.zip Ts, EvW O qa P D g n Γ p.1 p.2) →
@@ -115,6 +119,7 @@ theorem evW_list {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     exact .cons (hev (a, T) (.head _) env v hE hv)
       (evW_list hE args Ts ws (by simpa using hl) (fun p hp => hev p (.tail _ hp)) hws)
 
+omit [FunCodes] in
 theorem evW_and {env : Env} :
     ∀ (es : List Expr) (v : Value), eval_and_with O qa P g n env es = .Ok v →
       HasV D v .BooleanType
@@ -126,6 +131,7 @@ theorem evW_and {env : Env} :
     · exact evW_and es v h
     · cases h; trivial
 
+omit [FunCodes] in
 theorem evW_or {env : Env} :
     ∀ (es : List Expr) (v : Value), eval_or_with O qa P g n env es = .Ok v →
       HasV D v .BooleanType
@@ -137,6 +143,7 @@ theorem evW_or {env : Env} :
     · cases h; trivial
     · exact evW_or es v h
 
+omit [FunCodes] in
 /-- The insertion of an element of type `A` in a list of elements of type `A`. -/
 theorem set_insert_ty {fuel : Int} {xs ys : List Value} {v : Value} {A : Ty}
     (h : set_insert O P fuel xs v = .Ok ys) (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) :
@@ -157,6 +164,7 @@ theorem set_insert_ty {fuel : Int} {xs ys : List Value} {v : Value} {A : Ty}
       · exact hv
       · exact hxs y hy
 
+omit [FunCodes] in
 theorem set_insert_all_ty {fuel : Int} {A : Ty} :
     ∀ (xs vs ys : List Value), set_insert_all O P fuel xs vs = .Ok ys →
       (∀ x ∈ xs, HasV D x A) → (∀ v ∈ vs, HasV D v A) → ∀ y ∈ ys, HasV D y A
@@ -169,6 +177,7 @@ theorem set_insert_all_ty {fuel : Int} {A : Ty} :
     exact set_insert_all_ty zs vs ys h
       (set_insert_ty hzs hxs (hvs v (.head _))) (fun w hw => hvs w (.tail _ hw))
 
+omit [FunCodes] in
 /-- The elements that a filter of a set keeps are elements of the set. -/
 theorem set_filter_sub {fuel : Int} {ys : List Value} {keep : Bool} :
     ∀ (xs zs : List Value), set_filter O P fuel xs ys keep = .Ok zs → ∀ z ∈ zs, z ∈ xs
@@ -192,6 +201,7 @@ theorem set_filter_sub {fuel : Int} {ys : List Value} {keep : Bool} :
 section Cases
 variable {Γ : List (Id × Ty)}
 
+omit [FunCodes] in
 private theorem evW_ite {c a b : Expr} {T : Ty} (iha : EvW O qa P D g n Γ a T)
     (ihb : EvW O qa P D g n Γ b T) : EvW O qa P D g n Γ (.IfExpr c a b) T := by
   intro env v hE he
@@ -589,6 +599,7 @@ private theorem evW_tupSel {e : Expr} {Ts : List Ty} {i : Int} {T : Ty}
   dsimp only at hev
   exact forall₂_getElem? hvs (nth_spec vs i v hev).2 hT
 
+omit [FunCodes] in
 private theorem evW_isCons {a : Expr} {c : Id} :
     EvW O qa P D g n Γ (.IsConstructor a c) .BooleanType := by
   intro env v hE he
@@ -666,6 +677,7 @@ private theorem evW_setAdd {s a : Expr} {A : Ty}
   simp only [set_elems] at hzs
   exact hasV_set_of' hB hA hEA (set_insert_ty hzs hxs hxT)
 
+omit [FunCodes] in
 private theorem evW_setBool {a b e : Expr}
     (hop : e = .ElementOfSet a b ∨ e = .SubsetOf a b ∨ e = .Equals a b) :
     EvW O qa P D g n Γ e .BooleanType := by
@@ -730,7 +742,7 @@ private theorem evW_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
   rename_i x hx
   have hmT := ihm env _ hE hm
   have hxT := ihk env _ hE hx
-  obtain ⟨xs, d, rfl, hA, _, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨_, _, xs, d, rfl, -, -, _, _, _, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hEM.1 hxs hd hxT
@@ -753,14 +765,14 @@ private theorem evW_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D
   have hmT := ihm env _ hE hm
   have hxT := ihk env _ hE hx
   have hyT := ihw env _ hE hy
-  obtain ⟨xs, d, rfl, hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨_, _, xs, d, rfl, hA', hB', hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   ok_split he
   rename_i ys hys
   cases he
   obtain ⟨hysT, _⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
-  exact hasV_map_of hA hB hkA hEM.1 hEM.2 hd hysT
+  exact hasV_map_of' hA' hB' hA hB hkA hEM.1 hEM.2 hd hysT
 
 end Cases
 
@@ -1047,10 +1059,12 @@ def AppTyW : Prop :=
   ∀ n, ∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     apply_with O qa P g n f vs = .Ok v → HasV D v s.ret
 
+omit [FunCodes] in
 theorem call_with_zero (hn : n ≤ 0) (f tps tenv vs) :
     call_with O qa P g n f tps tenv vs = .OutOfFuel := by
   rw [call_with, dite_eq_left_of_eq_true (eq_true hn)]
 
+omit [FunCodes] in
 theorem call_with_body {G : Graph} {s : Sig} {body : Expr} (h : HasBody G P s body)
     (hn : ¬n ≤ 0) (tps tenv vs) : call_with O qa P g n s.name tps tenv vs =
       match bind_all (s.params.map Prod.fst) vs with
@@ -1064,6 +1078,7 @@ theorem call_with_body {G : Graph} {s : Sig} {body : Expr} (h : HasBody G P s bo
   rw [call_with, dite_eq_right_of_eq_false (eq_false hn)]
   simp only [hl]; rfl
 
+omit [FunCodes] in
 /-- A function that isn't one of the program has no value. -/
 theorem call_with_no_fun {f : Id}
     (hp : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs f ≠ .Ok fd)

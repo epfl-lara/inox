@@ -820,9 +820,12 @@ private theorem noVarB_substSmt' {σ : List (native_String × SmtType × SmtTerm
     | none => rfl
     | some e => exact hσ e (List.mem_of_find?_eq_some he)
   all_goals
-    (try simp only [noVarB, Bool.and_eq_true] at h)
-    (try simp only [substSmt, noVarB, Bool.and_eq_true, noVarB_substSmt' hσ _ h])
-    (try simp_all [noVarB, substSmt, noVarB_substSmt' hσ])
+    first
+    | (simp [noVarB] at h; done)
+    | (simp only [noVarB, Bool.and_eq_true] at h
+       first
+       | simp only [substSmt, noVarB, noVarB_substSmt' hσ _ h]
+       | simp_all [noVarB, substSmt, noVarB_substSmt' hσ])
 termination_by structural t
 
 /-- The term of an expression of the fragment has no variable. -/

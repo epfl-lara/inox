@@ -1754,9 +1754,11 @@ theorem idxLit_substSmt {σ : List (native_String × SmtType × SmtTerm)}
     | none => rfl
     | some e => exact hσ e (List.mem_of_find?_eq_some he)
   all_goals
-    (try simp only [idxLit, Bool.and_eq_true, Bool.false_eq_true] at h)
-    (try simp only [substSmt, idxLit, Bool.and_eq_true, substSmt_num σ, h,
-      idxLit_substSmt hσ, and_self])
+    first
+    | (simp [idxLit] at h; done)
+    | (simp only [idxLit, Bool.and_eq_true] at h
+       simp only [substSmt, idxLit, Bool.and_eq_true, substSmt_num σ, h,
+         idxLit_substSmt hσ, and_self])
 termination_by structural t
 
 theorem plainHead_substSmt {σ : List (native_String × SmtType × SmtTerm)}
@@ -1790,8 +1792,10 @@ theorem typeof_substSmt {σ : List (native_String × SmtType × SmtTerm)}
         typeof_apply_plain hf, ihf, ihx]
     · cases f <;> simp [plainHead] at hf <;> simp only [substSmt, __smtx_typeof, ihx]
   all_goals
-    (try simp only [idxLit, Bool.and_eq_true, Bool.false_eq_true] at h)
-    (try simp only [substSmt, __smtx_typeof, substSmt_num σ, h, typeof_substSmt hσ])
+    first
+    | (simp [idxLit] at h; done)
+    | (simp only [idxLit, Bool.and_eq_true] at h
+       simp only [substSmt, __smtx_typeof, substSmt_num σ, h, typeof_substSmt hσ])
 termination_by structural t
 
 theorem toDef_ty_wf {D : List Data} (hD : DataOk D) {s : Sig}
@@ -1929,7 +1933,7 @@ theorem idxLit_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : idxLit (tr D S Γ e) = true := by
   induction h with
   | var hx hT => simp [tr, hx, idxLit]
-  | int i => simp only [tr, lit]; (try split) <;> simp [idxLit]
+  | int i => simp [tr, idxLit]
   | bool b => rfl
   | @and Γ es _ ih =>
     simp only [tr, trs_eq]
@@ -1973,10 +1977,10 @@ theorem idxLit_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [idxLit]
   | isCons hc _ ih => simpa [tr, hc, idxLit] using ih
   | sel hx _ ih => simpa [tr, hx, idxLit] using ih
-  | frac _ => simp only [tr, lit, idxLit]; split <;> (try split) <;> (try split) <;> simp [idxLit]
+  | frac _ => simp only [tr, lit]; split <;> (try split) <;> (try split) <;> simp [idxLit]
   | setEmpty _ => simp [tr, trs, idxLit]
   | setOne _ _ ih => simpa [tr, trs, idxLit] using ih
-  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [idxLit, isNum, lit]
+  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [idxLit, isNum]
 
 theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : __smtx_typeof (tr D S Γ e) = trT D T := by

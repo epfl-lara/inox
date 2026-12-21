@@ -51,9 +51,12 @@ private theorem noBinder_subst {σ : List (native_String × SmtType × SmtTerm)}
     | none => rfl
     | some e => exact hσ e (List.mem_of_find?_eq_some he)
   all_goals
-    (try simp only [noBinder, Bool.and_eq_true] at h)
-    (try simp only [substSmt, noBinder, Bool.and_eq_true, noBinder_subst hσ _ h])
-    (try simp_all [noBinder, substSmt, noBinder_subst hσ])
+    first
+    | (simp [noBinder] at h; done)
+    | (simp only [noBinder, Bool.and_eq_true] at h
+       first
+       | simp only [substSmt, noBinder, noBinder_subst hσ _ h]
+       | simp_all [noBinder, substSmt, noBinder_subst hσ])
 termination_by structural t
 
 /-- The term of an expression of the fragment has no binder. -/
