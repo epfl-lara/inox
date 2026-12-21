@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+# Copyright 2009-2026 EPFL, Lausanne
+"""Combinatorial SMT-LIB 3 feature matrix generator for Inox certificates.
+
+Covers `Ty × Expr × theories × (function-types partial|total)` (and `function-equality` modes
+where functions appear), explicitly excluding `GenericValue` (out of scope for certificates).
+
+    feature_matrix.py                check the matrix and print a summary
+    feature_matrix.py --check        same as default; exits non-zero on validation errors
+    feature_matrix.py --write DIR    emit one `.smt3` script per matrix cell into DIR
+    feature_matrix.py --json         print the matrix metadata as JSON
+
+The emitted `.smt3` scripts use the exact syntax accepted by `inox.smtlib3.Parser` and
+`proofs/lean/answers.sh`, so they can be fed directly to `inox --solvers=smt-cvc5` with
+`(get-proof)` without slowing down default CI.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+LEAN = Path(__file__).resolve().parent
+ROOT = LEAN.parent.parent
+
+FUNCTION_TYPES = ("partial", "total")
+FUNCTION_EQUALITIES = ("none", "intensional", "extensional")
+
+# Each entry: (name, theory, tys, exprs, declarations_and_assertions, eq_modes)
+# `GenericValue` is intentionally excluded (out of scope).
+MATRIX_CASES = [
+    (
+        "core-bool",
+        "core",
+        ("BooleanType",),
+        ("Variable", "BooleanLiteral", "Not", "And", "Or", "Implies", "Equals", "IfExpr", "Let"),
+        """(declare-const a Bool)
+(declare-const b Bool)
+(assert (not (= (let ((c (and a b))) (ite c b (=> a (or (not a) b)))) true)))""",
+        ("none",),
+    ),
+    (
+        "core-error-assume",
+        "core",
+        ("IntegerType", "BooleanType"),
+        ("Assume", "Error", "IntegerLiteral", "GreaterThan"),
+        """(declare-const x Int)
+(assert (> x 0))
+(assert (not (assume (> x 0) (> x 0))))""",
+        ("none",),
+    ),
+    (
+        "arith-int",
+        "arithmetic",
+        ("IntegerType", "BooleanType"),
+        ("IntegerLiteral", "Plus", "Minus", "UMinus", "Times", "Division", "Modulo",
+         "LessThan", "GreaterThan", "LessEquals", "GreaterEquals"),
+        """(declare-const x Int)
+(declare-const y Int)
+(assert (and (>= x 1) (<= y 1)))
+(assert (not (= (+ (- (* x 2) (- y)) y) (+ (* 2 x) (* 2 y)))))""",
+        ("none",),
+    ),
+    (
+        "arith-real",
+        "real",
+        ("RealType", "BooleanType"),
+        ("FractionLiteral", "Plus", "Minus", "Times", "Division", "LessEquals"),
+        """(declare-const r Real)
+(assert (not (= (+ r 0.5) (/ (+ (* 2.0 r) 1.0) 2.0))))""",
+        ("none",),
+    ),
+    (
+        "bitvectors-unsigned-signed",
+        "bitvectors",
+        ("BVType", "IntegerType", "BooleanType"),
+        ("BVLiteral", "BVNot", "BVAnd", "BVOr", "BVXor", "BVShiftLeft", "BVAShiftRight",
+         "BVLShiftRight", "BVNarrowingCast", "BVWideningCast", "BVUnsignedToSigned",
+         "BVSignedToUnsigned", "BVToInt", "IntToBV", "Remainder"),
+        """(declare-const x (_ BitVec 8))
+(declare-const y (_ BitVec 8))
+(assert (not (= ((_ extract 7 0) ((_ zero_extend 8) (bvand x (bvor x y)))) x)))""",
+        ("none",),
+    ),
+    (
+        "strings-chars-unit",
+        "strings",
+        ("StringType", "CharType", "UnitType", "IntegerType", "BooleanType"),
+        ("StringLiteral", "StringConcat", "SubString", "StringLength",
+         "CharLiteral", "UnitLiteral", "UninterpretedCall"),
+        """(declare-const s String)
+(declare-const c Char)
+(declare-const u UnitTuple)
+(declare-const v UnitTuple)
+(declare-fun f (UnitTuple) Int)
+(assert (or (not (= (str.len (str.++ s "a")) (+ (str.len s) 1)))
+            (not (= (f u) (f v)))
+            (and (= c (! #x0041 :char)) (= c (! #x0042 :char)))))""",
+        ("none",),
+    ),
+    (
+        "floating-point-rounding",
+        "floating-point",
+        ("FPType", "RoundingModeType", "RealType", "BVType", "BooleanType"),
+        ("FPLiteral", "RoundNearestTiesToEven", "RoundNearestTiesToAway",
+         "RoundTowardPositive", "RoundTowardNegative", "RoundTowardZero",
+         "FPEquals", "FPAdd", "FPSub", "FPUMinus", "FPMul", "FPDiv", "FPFMA",
+         "FPAbs", "FPMax", "FPMin", "FPRound", "Sqrt", "FPCast", "FPFromBinary",
+         "FPToBV", "FPToReal", "FPLessThan", "FPGreaterThan", "FPLessEquals",
+         "FPGreaterEquals", "FPIsZero", "FPIsInfinite", "FPIsNaN",
+         "FPIsNegative", "FPIsPositive", "FPIsNormal", "FPIsSubnormal"),
+        """(assert (not (fp.eq (fp.neg (fp.neg (fp #b0 #x7f #b00000000000000000000000)))
+                      (fp #b0 #x7f #b00000000000000000000000))))""",
+        ("none",),
+    ),
+    (
+        "adt-and-type-parameter",
+        "adt",
+        ("ADTType", "TypeParameter", "IntegerType", "BooleanType"),
+        ("ADT", "IsConstructor", "ADTSelector", "FunctionInvocation"),
+        """(declare-datatypes ((Nat 0)) (((Z) (S (p Nat)))))
+(declare-sort Elem 0)
+(define-fun idElem ((e Elem)) Elem e)
+(declare-const n Nat)
+(declare-const e Elem)
+(assert (not (and (= (p (S n)) n) ((_ is S) (S n)) (= (idElem e) e))))""",
+        ("none",),
+    ),
+    (
+        "tuples-and-sigma",
+        "tuples",
+        ("TupleType", "SigmaType", "IntegerType", "BooleanType"),
+        ("Tuple", "TupleSelect", "Equals"),
+        """(declare-const p (Tuple Int Bool))
+(declare-const s (Tuple (! Int :var k :restrict (> k 0)) Bool))
+(assert (not (and (= p (tuple ((_ tuple.select 0) p) ((_ tuple.select 1) p)))
+                  (> ((_ tuple.select 0) s) 0))))""",
+        ("none",),
+    ),
+    (
+        "sets-basic",
+        "sets",
+        ("SetType", "IntegerType", "BooleanType"),
+        ("FiniteSet", "SetAdd", "ElementOfSet", "SubsetOf",
+         "SetIntersection", "SetUnion", "SetDifference"),
+        """(declare-const s (Set Int))
+(declare-const t (Set Int))
+(declare-const x Int)
+(assert (or (not (subset (intersection s t) (union s t)))
+            (member x (setminus s (insert s x)))
+            (member x (as emptyset Int))))""",
+        ("none",),
+    ),
+    (
+        "bags-basic",
+        "bags",
+        ("BagType", "IntegerType", "BooleanType"),
+        ("FiniteBag", "BagAdd", "MultiplicityInBag",
+         "BagIntersection", "BagUnion", "BagDifference"),
+        """(declare-const b (Bag Int))
+(declare-const x Int)
+(assert (not (= (bag.multiplicity x (bag.insert b x))
+                (+ (bag.multiplicity x b) 1))))""",
+        ("none",),
+    ),
+    (
+        "maps-basic",
+        "maps",
+        ("MapType", "SetType", "IntegerType", "BooleanType"),
+        ("FiniteMap", "MapApply", "MapUpdated", "MapMerge"),
+        """(declare-const m (Array Int Int))
+(declare-const k (Array Int Int))
+(declare-const s (Set Int))
+(declare-const x Int)
+(assert (or (not (= (select (store m x 1) x) 1))
+            (not (= (select ((as const (Array Int Int)) 0) x) 0))
+            (and (not (member x s)) (not (= (select (map.merge s m k) x) (select k x))))))""",
+        ("none",),
+    ),
+    (
+        "functions-and-pi",
+        "functions",
+        ("FunctionType", "PiType", "RefinementType", "IntegerType", "BooleanType"),
+        ("Lambda", "Application", "FunctionInvocation", "Equals"),
+        """(define-fun applyInt ((f (-> Int Int)) (x Int)) Int (f x))
+(declare-const y Int)
+(assert (not (= (applyInt (lambda ((z Int)) (+ z 1)) y) (+ y 1))))""",
+        FUNCTION_EQUALITIES,
+    ),
+    (
+        "functions-extensional-sets",
+        "functions",
+        ("FunctionType", "SetType", "IntegerType", "BooleanType"),
+        ("Lambda", "Application", "ExtEquals", "ExtElementOfSet", "ExtSubsetOf"),
+        """(declare-const f (-> Int Int))
+(assert (not (= (lambda ((x Int)) (+ x 1)) (lambda ((z Int)) (+ 1 z)))))""",
+        ("extensional",),
+    ),
+    (
+        "quantifiers-and-propositions",
+        "quantifiers",
+        ("PropType", "IntegerType", "BooleanType"),
+        ("Forall", "PropAnd", "PropOr", "PropImplies", "PropNot",
+         "PropEquals", "PropIf", "PropAssume"),
+        """(declare-const x Int)
+(assert (and (forall ((n Int)) (=> (>= n 0) (>= (+ n 1) 1)))
+             (not (=> (>= x 0) (>= (+ x 1) 1)))))""",
+        ("none",),
+    ),
+]
+
+
+def balanced_sexps(text):
+    """Return True if parentheses in `text` (ignoring comments/strings/quoted symbols) balance."""
+    lines = [line.split(";", 1)[0] for line in text.splitlines()]
+    stripped = "\n".join(lines)
+    depth = 0
+    for token in re.findall(r'"(?:[^"]|"")*"|\|[^|]*\||[()]|[^\s()]+', stripped):
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def semantics_types():
+    text = (ROOT / "proofs" / "semantics" / "Inox" / "Semantics.lean").read_text(encoding="utf-8")
+    m = re.search(r"^inductive Ty : Type where\n(.*?)^(?!\s*(\||/--|--|$))", text, re.S | re.M)
+    if not m:
+        sys.exit("feature_matrix: `inductive Ty` not found in Semantics.lean")
+    return re.findall(r"^\s*\| (\w+)", m.group(1), re.M)
+
+
+def semantics_exprs():
+    text = (ROOT / "proofs" / "semantics" / "Inox" / "Semantics.lean").read_text(encoding="utf-8")
+    m = re.search(r"^inductive Expr : Type where\n(.*?)^(?!\s*(\||/--|--|$))", text, re.S | re.M)
+    if not m:
+        sys.exit("feature_matrix: `inductive Expr` not found in Semantics.lean")
+    return re.findall(r"^\s*\| (\w+)", m.group(1), re.M)
+
+
+def build_cells():
+    cells = []
+    for name, theory, tys, exprs, body, eq_modes in MATRIX_CASES:
+        for ft in FUNCTION_TYPES:
+            assume_checked = "true" if ft == "total" else "false"
+            for eq in eq_modes:
+                cell_name = f"{name}__{ft}__{eq}"
+                lines = [
+                    f"; Feature matrix cell: {cell_name}",
+                    f"; Theory: {theory} | function-types: {ft} | function-equality: {eq}",
+                    f"; Ty: {', '.join(tys)}",
+                    f"; Expr: {', '.join(exprs)}",
+                    f"(set-option :assume-checked {assume_checked})",
+                    f"(set-option :function-equality {eq})",
+                ]
+                if theory == "quantifiers":
+                    lines.append("(set-option :quantifiers propositional)")
+                lines += [
+                    "(set-info :status unsat)",
+                    body.strip(),
+                    "(check-sat)",
+                    "",
+                ]
+                cells.append({
+                    "name": cell_name,
+                    "base": name,
+                    "theory": theory,
+                    "tys": list(tys),
+                    "exprs": list(exprs),
+                    "function_types": ft,
+                    "function_equality": eq,
+                    "script": "\n".join(lines),
+                })
+    return cells
+
+
+def validate(cells):
+    errors = []
+    sem_tys = semantics_types()
+    sem_exprs = semantics_exprs()
+    seen_names = set()
+    covered_tys = set()
+    covered_exprs = set()
+
+    for cell in cells:
+        name = cell["name"]
+        if name in seen_names:
+            errors.append(f"duplicate cell name: {name}")
+        seen_names.add(name)
+        if "GenericValue" in name or "GenericValue" in cell["script"] or "GenericValue" in cell["tys"] or "GenericValue" in cell["exprs"]:
+            errors.append(f"GenericValue must be excluded from feature matrix (found in {name})")
+        if not balanced_sexps(cell["script"]):
+            errors.append(f"unbalanced S-expression in cell {name}")
+        for t in cell["tys"]:
+            if t not in sem_tys:
+                errors.append(f"unknown Ty {t} in cell {name}")
+            covered_tys.add(t)
+        for e in cell["exprs"]:
+            if e not in sem_exprs:
+                errors.append(f"unknown Expr {e} in cell {name}")
+            covered_exprs.add(e)
+
+    missing_tys = [t for t in sem_tys if t not in covered_tys]
+    missing_exprs = [e for e in sem_exprs if e not in covered_exprs]
+    if missing_tys:
+        errors.append(f"Ty constructors missing from feature matrix: {missing_tys}")
+    if missing_exprs:
+        errors.append(f"Expr constructors missing from feature matrix: {missing_exprs}")
+
+    return errors, sem_tys, sem_exprs, covered_tys, covered_exprs
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Combinatorial certificate feature matrix generator")
+    parser.add_argument("--check", action="store_true", help="validate matrix and exit non-zero on errors")
+    parser.add_argument("--write", type=Path, metavar="DIR", help="write .smt3 scripts to DIR")
+    parser.add_argument("--json", action="store_true", help="print summary as JSON")
+    args = parser.parse_args()
+
+    cells = build_cells()
+    errors, sem_tys, sem_exprs, covered_tys, covered_exprs = validate(cells)
+    theories = sorted({c["theory"] for c in cells})
+
+    if args.write is not None and not errors:
+        args.write.mkdir(parents=True, exist_ok=True)
+        for cell in cells:
+            (args.write / f"{cell['name']}.smt3").write_text(cell["script"], encoding="utf-8")
+
+    summary = {
+        "cells": len(cells),
+        "cases": len(MATRIX_CASES),
+        "theories": theories,
+        "function_types": list(FUNCTION_TYPES),
+        "function_equalities": list(FUNCTION_EQUALITIES),
+        "ty_covered": len(covered_tys),
+        "ty_total": len(sem_tys),
+        "expr_covered": len(covered_exprs),
+        "expr_total": len(sem_exprs),
+        "generic_value_excluded": True,
+        "errors": errors,
+    }
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(
+            f"feature_matrix: {summary['cells']} cells ({summary['cases']} base cases, "
+            f"{len(theories)} theories, function-types={list(FUNCTION_TYPES)}), "
+            f"Ty {summary['ty_covered']}/{summary['ty_total']}, "
+            f"Expr {summary['expr_covered']}/{summary['expr_total']}, "
+            f"GenericValue excluded"
+        )
+        if args.write is not None and not errors:
+            print(f"feature_matrix: wrote {len(cells)} .smt3 files to {args.write}")
+
+    for e in errors:
+        print(f"feature_matrix: ERROR: {e}", file=sys.stderr)
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()
