@@ -886,6 +886,12 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
     /** The uninterpreted functions that the extracted closures call, at no type arguments. */
     def getClosures: Map[Identifier, Lambda] = closures.toOrderedMap
+
+    def getClosure(id: Identifier): Option[Lambda] = closures.get(id)
+
+    def getInterpretation(id: Identifier): Option[Expr] =
+      if (interpretations.isEmpty) None
+      else interpretations.collectFirst { case (key, c) if c.id == id => lambdas.get(key).map(l => Lambda(Seq.empty, l)) }.flatten
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)

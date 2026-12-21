@@ -289,4 +289,57 @@ class PortfolioSolverSuite extends AnyFunSuite {
     val alone = PortfolioSolverFactory(program)(Seq(overflow)).getNewSolver()
     assert(alone.check(Simple) == Unknown)
   }
+
+  test("A solver that throws OutOfMemoryError interrupts siblings and rethrows promptly") {
+    val released = new java.util.concurrent.CountDownLatch(1)
+    val releasedByInterrupt = new java.util.concurrent.atomic.AtomicBoolean(false)
+    class Blocking extends ScriptedSolver(program, ctx, "blocking", {
+      releasedByInterrupt.set(released.await(10, java.util.concurrent.TimeUnit.SECONDS))
+      Unknown
+    }) {
+      override def interrupt() = { super.interrupt(); released.countDown() }
+    }
+    val blocking = new Blocking with TimeoutSolver
+    val (oom, oomf) = scripted("oom", throw new OutOfMemoryError("heap"))
+    val s = PortfolioSolverFactory(program)(Seq(
+      SolverFactory.create[Blocking & TimeoutSolver](program)("blocking", () => blocking), oomf)).getNewSolver()
+    val err = intercept[OutOfMemoryError](s.check(Simple))
+    assert(err.getMessage == "heap")
+    assert(oom.interrupted)
+    assert(releasedByInterrupt.get, "The portfolio waited for the blocking solver after OOM")
+  }
+
+  test("A solver that throws OutOfMemoryError alone rethrows promptly") {
+    val (_, oomf) = scripted("oom", throw new OutOfMemoryError("alone"))
+    val s = PortfolioSolverFactory(program)(Seq(oomf)).getNewSolver()
+    val err = intercept[OutOfMemoryError](s.check(Simple))
+    assert(err.getMessage == "alone")
+  }
+
+  test("A solver that throws LinkageError rethrows promptly") {
+    val (_, linkf) = scripted("linkage", throw new LinkageError("boom"))
+    val s = PortfolioSolverFactory(program)(Seq(linkf)).getNewSolver()
+    val err = intercept[LinkageError](s.check(Simple))
+    assert(err.getMessage == "boom")
+  }
+
+  test("A solver that throws OutOfMemoryError during assertCnstr rethrows on check") {
+    val released = new java.util.concurrent.CountDownLatch(1)
+    val releasedByInterrupt = new java.util.concurrent.atomic.AtomicBoolean(false)
+    class AssertOOM extends ScriptedSolver(program, ctx, "assert-oom", Unknown) {
+      override def assertCnstr(e: Expr): Unit = throw new OutOfMemoryError("assert-heap")
+    }
+    class Blocking extends ScriptedSolver(program, ctx, "blocking", Unknown) {
+      override def interrupt() = { super.interrupt(); released.countDown(); releasedByInterrupt.set(true) }
+    }
+    val assertOom = new AssertOOM with TimeoutSolver
+    val blocking = new Blocking with TimeoutSolver
+    val s = PortfolioSolverFactory(program)(Seq(
+      SolverFactory.create[AssertOOM & TimeoutSolver](program)("assert-oom", () => assertOom),
+      SolverFactory.create[Blocking & TimeoutSolver](program)("blocking", () => blocking))).getNewSolver()
+    s.assertCnstr(x)
+    val err = intercept[OutOfMemoryError](s.check(Simple))
+    assert(err.getMessage == "assert-heap")
+    assert(releasedByInterrupt.get)
+  }
 }

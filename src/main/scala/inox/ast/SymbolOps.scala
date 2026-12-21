@@ -1110,6 +1110,8 @@ trait SymbolOps extends TypeOps { self =>
         // no value is small enough, e.g. when the invariant only holds for infinite values.
         val solverCtx = ctx.withOpts(
           SymbolOps.optSimplestValueSolver(false),
+          unrolling.optFeelingLucky(false),
+          unrolling.optUnrollEvaluation(false),
           unrolling.optUnrollBound(ctx.options.findOptionOrDefault(SymbolOps.optSimplestValueUnrollBound)))
         SimpleSolverAPI(sem.getSolver(using solverCtx)).solveSAT(Application(p, Seq(res))) match {
           case SatWithModel(model) => model.vars.getOrElse(res.toVal, throw NoSimpleValue(adt))
