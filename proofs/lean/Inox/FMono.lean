@@ -558,10 +558,10 @@ theorem asmD_node_as (hO : O.Sound) {g : Env → List Param → Expr → List Va
     (asmD G O P (.node g)).as env p = some r := by
   simp only [asmD]
   cases r
-  · rw [if_neg, if_pos ⟨m, h⟩]
+  · rw [ite_eq_right, ite_eq_left ⟨m, h⟩]
     rintro ⟨m', hm'⟩
     cases ftruth_detA hO h hm'
-  · rw [if_pos ⟨m, h⟩]
+  · rw [ite_eq_left ⟨m, h⟩]
 
 /-- What the truth at a depth says of a quantifier. -/
 theorem asmD_node_inv {g : Env → List Param → Expr → List Value → Depth} {env : Env}
@@ -750,7 +750,7 @@ theorem asmD_le_asmC (hO : O.Sound) (d : Depth) : (asmD G O P d).Le (asmC G O P)
         obtain ⟨m, hm⟩ := asmD_node_as_inv hv
         rw [asmC, dstar]
         refine asmD_node_as hO (m := m) (ftruth_le hO ?_ hm)
-        rw [dif_pos (show [] = ([] : List Param) ∧ [] = ([] : List Value) ∧
+        rw [dite_eq_left (show [] = ([] : List Param) ∧ [] = ([] : List Value) ∧
           ∃ d, (asmD G O P d).as (capture env p) p ≠ none from ⟨rfl, rfl, hex⟩)]
         refine Asm.Le.trans ?_ (asmD_join_right hO _ _)
         split

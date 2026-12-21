@@ -204,17 +204,18 @@ theorem weakOk_true {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {env :
             obtain ⟨gs, hG, hgs⟩ := hsym sym hs
             refine ⟨N, fun m hm => ?_⟩
             have hc := hN m hm
-            rw [fevalA] at hc ⊢
-            split at hc
-            · next r hr =>
-              split at hc
-              · next hrt =>
-                subst hrt
-                rw [forall_guard hO hbh hG hgs hr]
-                simpa using hc
-              · cases hc
-            · cases hc
-            · cases hc
+            rw [Inox.FMono.feval_assume_forall hO] at hc ⊢
+            cases hr : asmC G O P env [.Param w' T] b with
+            | none => rw [hr] at hc; cases hc
+            | some r =>
+              cases r
+              · rw [hr] at hc; cases hc
+              · rw [hr] at hc
+                have hr' := (Inox.FMono.ftruth_forall G O P m env [.Param w' T] b true).2 hr
+                have hg' := (Inox.FMono.ftruth_forall G O P m env [.Param w' T] _ true).1
+                  (forall_guard hO hbh hG hgs hr')
+                rw [hg']
+                exact hc
           · cases hg
         · cases hg
       · cases h

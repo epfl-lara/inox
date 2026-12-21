@@ -106,7 +106,7 @@ theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : E
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    le_step (le_bag_set hO hve)
+    le_step (le_bag_set hve)
     exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
@@ -120,7 +120,7 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : E
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    le_step (le_map_put hO hve)
+    le_step (le_map_put hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_call_of (hnm : n ≤ m)
@@ -187,12 +187,12 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (le_subset' hO hve)
   | le_step (le_set_filter hO hve)
   | le_step (le_bag_get' hO hve)
-  | le_step (le_bag_set hO hve)
+  | le_step (le_bag_set hve)
   | le_step (le_bag_merge hO hve)
   | le_step (le_bag_add_all hO hve)
   | le_step (le_sub_bag' hO hve)
   | le_step (le_map_get' hO hve)
-  | le_step (le_map_put hO hve)
+  | le_step (le_map_put hve)
   | le_step (le_map_without hO hve)
   | le_step (le_map_take hO hve)
   | exact le_map_get' hO hve
@@ -225,21 +225,21 @@ theorem eval_step (hO : O.Sound) (hA : AnsLe P qa qa') (hnm : n ≤ m)
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env
-    cases e <;> (try simp at hs) <;> rw [eval_with, eval_with]
+    cases e <;> (simp at hs) <;> rw [eval_with, eval_with]
     case PropAssume pred body =>
       by_cases hg : g = true
-      · rw [dif_pos hg, dif_pos hg]
+      · rw [dite_eq_left hg, dite_eq_left hg]
         by_cases h1 : qa (.assumption_holds P (capture env pred) pred) = true
-        · rw [dif_pos h1, dif_pos ((hA _ _).1 h1)]
+        · rw [dite_eq_left h1, dite_eq_left ((hA _ _).1 h1)]
           exact ih _ (by omega) _
-        · rw [dif_neg h1]
+        · rw [dite_eq_right h1]
           by_cases h2 : qa (.assumption_fails P (capture env pred) pred) = true
           · obtain ⟨h1', h2'⟩ := (hA _ _).2 (Bool.eq_false_iff.mpr h1) h2
-            rw [dif_pos h2, dif_neg (by simp [h1']), dif_pos h2']
+            rw [dite_eq_left h2, dite_eq_right (by simp [h1']), dite_eq_left h2']
             exact Le.refl _
-          · rw [dif_neg h2]
+          · rw [dite_eq_right h2]
             exact Or.inl rfl
-      · rw [dif_neg hg, dif_neg hg]
+      · rw [dite_eq_right hg, dite_eq_right hg]
         exact ih _ (by omega) _
     all_goals mono_auto
 

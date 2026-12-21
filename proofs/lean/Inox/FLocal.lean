@@ -197,7 +197,7 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
       have has : ∀ p, (∀ z, occurs_free z p = true → occurs_free z e = true) →
           A.as (.Env tys v1) p = A.as (.Env tys v2) p := fun p hz => hA.2 tys v1 v2 p (hag.sub hz)
       cases e <;> (simp at hs) <;> rw [fevalA, fevalA] <;>
-        (try simp (disch := loc_disch) only [hsub, hlet, htr, hint, hbool, hrm, hstr, hset, hbag, hlist,
+        (try simp (disch := loc_disch) only [hsub, hlet, hint, hbool, hrm, hstr, hset, hbag, hlist,
           hand, hor, hbe, hme, hcap, hcons, has, env_types])
       case Variable x =>
         simp only [env_vars]

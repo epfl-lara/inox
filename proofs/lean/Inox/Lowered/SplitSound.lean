@@ -97,15 +97,13 @@ theorem forall_guarded_true (hO : O.Sound) {fuel fuel' : Int} {env : Env} {ps : 
 
 /-- An expression of the query that is a quantifier assumed with `passume … true` is `true` where
 the quantifier holds. -/
-theorem passume_true {env' : Env} {q : Expr}
+theorem passume_true (hO : O.Sound) {env' : Env} {q : Expr}
     (hq : ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f →
       feval G O P f env' (.PropAssume q (.BooleanLiteral true)) = .Ok (.BoolV true) := by
   obtain ⟨m, hm⟩ := hq
-  refine ⟨m, fun f hf => ?_⟩
-  rw [fevalA, hm f hf]
-  simp only [↓reduceDIte]
-  rw [fevalA]
+  refine ⟨m, fun f _ => ?_⟩
+  rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm m (Int.le_refl _)⟩, fevalA]
 
 /-- What `lowerQuant` lowers a quantifier to holds where the quantifier does. -/
 theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
@@ -223,7 +221,7 @@ theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : 
       intro ks ⟨m, hm⟩ h
       obtain ⟨r', hr', h⟩ := Option.bind_eq_some_iff.mp h
       cases h
-      exact passume_true (lowerQuant_true hCS hDS hRS hr' hm)
+      exact passume_true hO (lowerQuant_true hCS hDS hRS hr' hm)
     simp only [Option.bind_eq_bind, Option.pure_def] at h
     split at h
     · exact key ps ⟨fuel, hg⟩ h

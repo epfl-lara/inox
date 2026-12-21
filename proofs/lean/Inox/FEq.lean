@@ -29,7 +29,7 @@ theorem feq_call (hpred : 0 < n → ∀ env e, fevalA A noGraph O P (n - 1) env 
   rw [fcallA, call_with]
   split
   · rfl
-  · next hn => simp only [hpred (by omega), noGraph]; rfl
+  · next hn => simp only [hpred (by omega)]; rfl
 
 theorem feq_apply (hpred : 0 < n → ∀ env e, fevalA A noGraph O P (n - 1) env e = eval_with O (qaOf A) P true (n - 1) env e)
     (f : Value) (vs : List Value) : fapplyA A noGraph O P n f vs = apply_with O (qaOf A) P true n f vs := by
@@ -54,7 +54,7 @@ theorem feq_eval_list : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, fevalA A n
   | [], _, env => by rw [feval_listA, eval_list_with]
   | e :: es, H, env => by
     rw [feval_listA, eval_list_with, H e (by simp) env,
-      feq_eval_list es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env] <;> rfl
+      feq_eval_list es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]; rfl
 
 theorem feq_eval_bool {e : Expr} (H : ∀ env, fevalA A noGraph O P n env e = eval_with O (qaOf A) P true n env e) (env : Env) :
     feval_boolA A noGraph O P n env e = eval_bool_with O (qaOf A) P true n env e := by rw [feval_boolA, eval_bool_with, H]; rfl
@@ -79,14 +79,14 @@ theorem feq_eval_and : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, fevalA A no
   | [], _, env => by rw [feval_andA, eval_and_with]
   | e :: es, H, env => by
     rw [feval_andA, eval_and_with, feq_eval_bool (H e (by simp)) env,
-      feq_eval_and es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env] <;> rfl
+      feq_eval_and es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]; rfl
 
 theorem feq_eval_or : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, fevalA A noGraph O P n env e = eval_with O (qaOf A) P true n env e) →
     ∀ env, feval_orA A noGraph O P n env es = eval_or_with O (qaOf A) P true n env es
   | [], _, env => by rw [feval_orA, eval_or_with]
   | e :: es, H, env => by
     rw [feval_orA, eval_or_with, feq_eval_bool (H e (by simp)) env,
-      feq_eval_or es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env] <;> rfl
+      feq_eval_or es (fun a ha => H a (List.mem_cons_of_mem _ ha)) env]; rfl
 
 theorem feq_eval_bag_entries : ∀ (es : List ExprPair),
     (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, fevalA A noGraph O P n env k = eval_with O (qaOf A) P true n env k) ∧
@@ -96,7 +96,7 @@ theorem feq_eval_bag_entries : ∀ (es : List ExprPair),
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
     rw [feval_bag_entriesA, eval_bag_entries_with, hk.1, feq_eval_int hk.2]
-    simp only [feq_eval_bag_entries es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))] <;> rfl
+    simp only [feq_eval_bag_entries es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]; rfl
 
 theorem feq_eval_map_entries : ∀ (es : List ExprPair),
     (∀ k c, ExprPair.ExprPair k c ∈ es → (∀ env, fevalA A noGraph O P n env k = eval_with O (qaOf A) P true n env k) ∧
@@ -106,7 +106,7 @@ theorem feq_eval_map_entries : ∀ (es : List ExprPair),
   | .ExprPair k c :: es, H, env, acc => by
     have hk := H k c (by simp)
     rw [feval_map_entriesA, eval_map_entries_with, hk.1, hk.2]
-    simp only [feq_eval_map_entries es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))] <;> rfl
+    simp only [feq_eval_map_entries es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]; rfl
 
 /-- One step of the induction on the fuel: evaluation at fuel `n` agrees where the oracles agree
 up to `n` and evaluation agrees below `n`. -/
@@ -169,7 +169,7 @@ theorem feq_eval_step (hcap : ∀ env p, A.as (capture env p) p = A.as env p)
       by_cases h0 : n ≤ 0
       · simp only [h0, dite_true]
       · simp only [h0, dite_false, hpred (by omega)]; rfl
-    all_goals try rfl
+    all_goals rfl
 
 end
 

@@ -82,6 +82,7 @@ variable {O : Oracle} {P : Program} {qa : Question → Bool}
   (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hG
 
+omit hO in
 /-- Such answers say no more of the assumptions than the truth of quantifiers. -/
 theorem ansLe_good : AnsLe P qa (qaOf (asmC noGraph O P)) := by
   intro env p
@@ -95,14 +96,15 @@ theorem ansLe_good : AnsLe P qa (qaOf (asmC noGraph O P)) := by
 theorem feval_of_cons {n : Int} {env : Env} {e : Expr} {v : Value}
     (h : eval_with O qa P true n env e = .Ok v) : feval noGraph O P n env e = .Ok v := by
   rw [feval_eq_asmC]
-  exact (eval_mono hO (ansLe_good hO hG) (Int.le_refl n) e env).ok h
+  exact (eval_mono hO (ansLe_good hG) (Int.le_refl n) e env).ok h
 
 /-- What gets stuck with such answers gets stuck in the evaluator of the proofs. -/
 theorem feval_stuck_of_cons {n : Int} {env : Env} {e : Expr}
     (h : eval_with O qa P true n env e = .Stuck) : feval noGraph O P n env e = .Stuck := by
   rw [feval_eq_asmC]
-  exact (eval_mono hO (ansLe_good hO hG) (Int.le_refl n) e env).stuck h
+  exact (eval_mono hO (ansLe_good hG) (Int.le_refl n) e env).stuck h
 
+omit hG in
 /-- The truth of a proposition, with more fuel. -/
 theorem truth_mono {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P n env e = .Ok r) : ftruth noGraph O P m env e = .Ok r :=
@@ -119,7 +121,7 @@ theorem ftruth_of_prop {n k : Int} {env : Env} {e t : Expr} {penv : Env} {r : Bo
     have hv' := (feval_mono_allA hO (Asm.Le.refl _)
       (show n ≤ max n (max (k + 1) 1) by omega) e env).ok hv
     rw [ftruthA_leaf _ _ _ _ _ _ hf, hv']
-    simp only [leafT, ht, if_true, show ¬ max n (max (k + 1) 1) ≤ 0 by omega, if_false]
+    simp only [leafT, ht, ite_true, show ¬ max n (max (k + 1) 1) ≤ 0 by omega, ite_false]
     rw [← Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]
     exact (ftruth_mono_allA hO (Asm.Le.refl _) (show k ≤ max n (max (k + 1) 1) - 1 by omega)
       t _).ok hk
@@ -258,10 +260,12 @@ variable {O : Oracle} {P : Program} {qa : Question → Bool}
   (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hG
 
+omit hO in
 theorem tr_h {env : Env} {e : Expr} (h : qa (.holds P env e) = true) :
     ∃ n, ftruth noGraph O P n env e = .Ok true :=
   hG _ (by simp [Question.IsExt]) (by exact rfl) h
 
+omit hO in
 theorem tr_f {env : Env} {e : Expr} (h : qa (.fails P env e) = true) :
     ∃ n, ftruth noGraph O P n env e = .Ok false :=
   hG _ (by simp [Question.IsExt]) (by exact rfl) h
@@ -282,7 +286,7 @@ theorem and_true {env : Env} : ∀ {es : List Expr}, all_hold_with O qa P env es
   | [], _ => ⟨0, by rw [ftruthA, ftruth_allA]⟩
   | e :: rest, h => by
     simp only [all_hold_with, Bool.and_eq_true] at h
-    obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h.1) (and_true h.2)
+    obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h.1) (and_true h.2)
     refine ⟨n, ?_⟩
     rw [ftruthA] at h2 ⊢
     rw [ftruth_allA, h1]
@@ -294,11 +298,11 @@ theorem and_false {env : Env} : ∀ {es : List Expr}, some_fails_with O qa P env
   | e :: rest, h => by
     simp only [some_fails_with, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h1, h2⟩
-    · obtain ⟨n, hn⟩ := tr_f hO hG h
+    · obtain ⟨n, hn⟩ := tr_f hG h
       refine ⟨n, ?_⟩
       rw [ftruthA, ftruth_allA, hn]
       simp
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (and_false h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (and_false h2)
       refine ⟨n, ?_⟩
       rw [ftruthA] at h2 ⊢
       rw [ftruth_allA, h1]
@@ -310,11 +314,11 @@ theorem or_true {env : Env} : ∀ {es : List Expr}, some_holds_with O qa P env e
   | e :: rest, h => by
     simp only [some_holds_with, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h1, h2⟩
-    · obtain ⟨n, hn⟩ := tr_h hO hG h
+    · obtain ⟨n, hn⟩ := tr_h hG h
       refine ⟨n, ?_⟩
       rw [ftruthA, ftruth_anyA, hn]
       simp
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h1) (or_true h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h1) (or_true h2)
       refine ⟨n, ?_⟩
       rw [ftruthA] at h2 ⊢
       rw [ftruth_anyA, h1]
@@ -325,7 +329,7 @@ theorem or_false {env : Env} : ∀ {es : List Expr}, all_fail_with O qa P env es
   | [], _ => ⟨0, by rw [ftruthA, ftruth_anyA]⟩
   | e :: rest, h => by
     simp only [all_fail_with, Bool.and_eq_true] at h
-    obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h.1) (or_false h.2)
+    obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h.1) (or_false h.2)
     refine ⟨n, ?_⟩
     rw [ftruthA] at h2 ⊢
     rw [ftruth_anyA, h1]
@@ -398,6 +402,7 @@ variable {O : Oracle} {P : Program} {qa : Question → Bool} {PW : Program}
   (hO : O.Sound) (hT : O.TypingWF PW) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hT hG
 
+omit hO hG in
 theorem ext_answer {a b : Value} {β : Bool} (h : O.DetC SQ (.ext_equal P a b) β) :
     O.ext_equal P a b = β :=
   hT.detC _ _ h
@@ -419,29 +424,29 @@ theorem prop_holds_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     simp only [Oracle.rhsWith, Bool.or_eq_true, Bool.and_eq_true] at h
     refine ⟨rfl, ?_⟩
     rcases h with h | ⟨h1, h2⟩
-    · obtain ⟨n, hn⟩ := tr_f hO hG h
+    · obtain ⟨n, hn⟩ := tr_f hG h
       exact ⟨n, by rw [ftruthA, hn]; simp⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (tr_h hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (tr_h hG h2)
       exact ⟨n, by rw [ftruthA, h1]; simpa using h2⟩
   | PropNot a =>
     simp only [Oracle.rhsWith] at h
-    obtain ⟨n, hn⟩ := tr_f hO hG h
+    obtain ⟨n, hn⟩ := tr_f hG h
     exact ⟨rfl, n, by rw [ftruthA, hn]; rfl⟩
   | PropEquals l r =>
     simp only [Oracle.rhsWith, Bool.or_eq_true, Bool.and_eq_true] at h
     refine ⟨rfl, ?_⟩
     rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (tr_h hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (tr_h hG h2)
       exact ⟨n, by rw [ftruthA, h1, h2]; rfl⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h1) (tr_f hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h1) (tr_f hG h2)
       exact ⟨n, by rw [ftruthA, h1, h2]; rfl⟩
   | PropIf c a b =>
     simp only [Oracle.rhsWith, Bool.or_eq_true, Bool.and_eq_true] at h
     refine ⟨rfl, ?_⟩
     rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (tr_h hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (tr_h hG h2)
       exact ⟨n, by rw [ftruthA, h1]; simpa using h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h1) (tr_h hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h1) (tr_h hG h2)
       exact ⟨n, by rw [ftruthA, h1]; simpa using h2⟩
   | ExtEquals l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
@@ -452,7 +457,7 @@ theorem prop_holds_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (Or.inr ⟨true, hd⟩), ext_answer hO hT hG hd]
+    rw [dite_eq_left (Or.inr ⟨true, hd⟩), ext_answer hT hd]
   | ExtElementOfSet l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
     obtain ⟨n, a, base, xs, ⟨ha, hb⟩, hm⟩ := h
@@ -460,11 +465,11 @@ theorem prop_holds_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     have hb := feval_of_cons hO hG (by simpa using hb)
     obtain ⟨x, hx, hq⟩ := member_with_true hm
     have hd := hX a x hq
-    have he := ext_answer hO hT hG hd
+    have he := ext_answer hT hd
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (show ExtMemDet O P xs a from Or.inr (Or.inl ⟨x, hx, ⟨true, hd⟩, he⟩)),
+    rw [dite_eq_left (show ExtMemDet O P xs a from Or.inr (Or.inl ⟨x, hx, ⟨true, hd⟩, he⟩)),
       ext_member_true hx he]
   | ExtSubsetOf l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
@@ -475,12 +480,12 @@ theorem prop_holds_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
       intro x hx
       obtain ⟨y, hy, hq⟩ := member_with_true (subset_with_true hm x hx)
       have hd := hX x y hq
-      have he := ext_answer hO hT hG hd
+      have he := ext_answer hT hd
       exact ⟨Or.inr (Or.inl ⟨y, hy, ⟨true, hd⟩, he⟩), ext_member_true hy he⟩
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (show ExtSubDet O P xs ys from Or.inl fun x hx => (hmem x hx).1),
+    rw [dite_eq_left (show ExtSubDet O P xs ys from Or.inl fun x hx => (hmem x hx).1),
       subset_true fun x hx => (hmem x hx).2]
   | _ => simp [Oracle.rhsWith] at h
 
@@ -499,27 +504,27 @@ theorem prop_fails_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     exact ⟨rfl, or_false hO hG h⟩
   | PropImplies l r =>
     simp only [Oracle.rhsWith, Bool.and_eq_true] at h
-    obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h.1) (tr_f hO hG h.2)
+    obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h.1) (tr_f hG h.2)
     exact ⟨rfl, n, by rw [ftruthA, h1]; simpa using h2⟩
   | PropNot a =>
     simp only [Oracle.rhsWith] at h
-    obtain ⟨n, hn⟩ := tr_h hO hG h
+    obtain ⟨n, hn⟩ := tr_h hG h
     exact ⟨rfl, n, by rw [ftruthA, hn]; rfl⟩
   | PropEquals l r =>
     simp only [Oracle.rhsWith, Bool.or_eq_true, Bool.and_eq_true] at h
     refine ⟨rfl, ?_⟩
     rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (tr_f hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (tr_f hG h2)
       exact ⟨n, by rw [ftruthA, h1, h2]; rfl⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h1) (tr_h hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h1) (tr_h hG h2)
       exact ⟨n, by rw [ftruthA, h1, h2]; rfl⟩
   | PropIf c a b =>
     simp only [Oracle.rhsWith, Bool.or_eq_true, Bool.and_eq_true] at h
     refine ⟨rfl, ?_⟩
     rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hO hG h1) (tr_f hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_h hG h1) (tr_f hG h2)
       exact ⟨n, by rw [ftruthA, h1]; simpa using h2⟩
-    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hO hG h1) (tr_f hO hG h2)
+    · obtain ⟨n, h1, h2⟩ := both hO (tr_f hG h1) (tr_f hG h2)
       exact ⟨n, by rw [ftruthA, h1]; simpa using h2⟩
   | ExtEquals l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -530,7 +535,7 @@ theorem prop_fails_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (Or.inr ⟨false, hd⟩), ext_answer hO hT hG hd]
+    rw [dite_eq_left (Or.inr ⟨false, hd⟩), ext_answer hT hd]
   | ExtElementOfSet l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨n, a, base, xs, ⟨ha, hb⟩, hm⟩ := h
@@ -541,8 +546,8 @@ theorem prop_fails_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (show ExtMemDet O P xs a from Or.inr (Or.inr fun x hx => ⟨false, hd x hx⟩)),
-      member_false fun x hx => ext_answer hO hT hG (hd x hx)]
+    rw [dite_eq_left (show ExtMemDet O P xs a from Or.inr (Or.inr fun x hx => ⟨false, hd x hx⟩)),
+      member_false fun x hx => ext_answer hT (hd x hx)]
   | ExtSubsetOf l r =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨n, b1, xs, b2, ys, ⟨ha, hb⟩, hm⟩ := h
@@ -551,11 +556,11 @@ theorem prop_fails_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
     obtain ⟨x, hx, hmx⟩ := subset_with_false hm
     have hd : ∀ y ∈ ys, O.DetC SQ (.ext_equal P x y) false := fun y hy =>
       hX x y (member_with_false hmx y hy)
-    have hf : ext_member O P ys x = false := member_false fun y hy => ext_answer hO hT hG (hd y hy)
+    have hf : ext_member O P ys x = false := member_false fun y hy => ext_answer hT (hd y hy)
     refine ⟨rfl, n, ?_⟩
     rw [ftruthA, ha, hb]
     simp only
-    rw [dif_pos (show ExtSubDet O P xs ys from
+    rw [dite_eq_left (show ExtSubDet O P xs ys from
         Or.inr ⟨x, hx, Or.inr (Or.inr fun y hy => ⟨false, hd y hy⟩), hf⟩),
       ext_subset_false hx hf]
   | _ => simp [Oracle.rhsWith] at h
@@ -728,7 +733,7 @@ theorem mot_step (q : Question) (β : Bool) (hst : O.stepC SQ (Mot O) q β) : Mo
       Good O r := fun r _ hon hr => by
     rcases lib_true (fun _ _ h => sq_isPht h) hr with ⟨r0, hr0, e⟩ | hk
     · exact hGood r0 r e hr0 hon
-    · cases r <;> simp only [IsPht] at hk <;> trivial
+    · cases r <;> simp only [IsPht] at hk; trivial
   have hlibE : Respecting SQ (lib (fun r => r.IsExt) E) ∧ ∀ r β, E r β → lib (fun r => r.IsExt) E r = β :=
     lib_spec hf
   have hGx : ∀ r, ¬ r.IsExt → OnP (.Program c d f g h .TotalFunctions) r →

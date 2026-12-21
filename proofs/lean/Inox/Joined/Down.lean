@@ -1932,7 +1932,6 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           exact Inox.FMono.ftruth_of_bool (hN N (Int.le_refl _))
         simp only [fevalA, Inox.FMono.asmC_as_forall hO,
           (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 hfa]
-        try rfl
       · next ps body b' =>
         simp only [Bool.and_eq_true, List.any_eq_true] at h
         obtain ⟨⟨e, he, hee⟩, hf⟩ := h

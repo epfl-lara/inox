@@ -27,7 +27,7 @@ theorem Sub.oof {α : Type} (r : Result α) : Sub .OutOfFuel r := fun _ h => nom
 /-- The answers `qa` say that the assumption of a proposition holds where the assignment `A` says
 it does: guarded evaluation with these answers goes through the assumptions that `fevalA A` goes
 through. -/
-def GuardOk (A : Asm) (O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
+def GuardOk (A : Asm) (_O : Oracle) (qa : Question → Bool) (P : Program) : Prop :=
   ∀ env p, A.as env p = some true → qa (.assumption_holds P (capture env p) p) = true
 
 macro "sub_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
