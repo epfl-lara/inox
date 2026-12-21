@@ -268,7 +268,7 @@ Informational table computed from the top-level match arms of `def lower` in `pr
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 16 theorem arms (9 in `linkedWhy`, 1 in `bagsWhy`, 1 in `lamNeWhy`, 5 in `inputWhy`) and 2 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 18 theorem arms (9 in `linkedWhy`, 1 in `bagsWhy`, 1 in `lamNeWhy`, 2 in `cycleLinkedWhy`, 5 in `inputWhy`) and 2 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
@@ -283,6 +283,8 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | `linkedWhy` | `rulesITSetCheck R rg L` | the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements |
 | `bagsWhy` | `Inox.BagInput.check certificate R0 Re && reachedCheckU r (L.refinements Re) (resultRefsOf Re r L) L.fnT.isEmpty (appRefsOf Re r L) [] [] (witFlag Re r L) && plainCheck r && linkCheck Re r L && typedCheck Re r L && Re.funTysOk && fnTCheck Re r L` | the input has no solution, through the encoding of its bags |
 | `lamNeWhy` | `r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r` | the input has no solution: its two lambdas don't differ |
+| `cycleLinkedWhy` | `cycleSyntaxCheck R rg L` | the input has no solution, through syntactic cycle-block certification |
+| `cycleLinkedWhy` | `cycleSemCheck R rg L` | the input has no solution, through semantic cycle-block certification |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
 | `inputWhy` | `Inox.LamInput.lamAppCheck R` | the input has no solution: its lambda doesn't give the value of its application |
 | `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
