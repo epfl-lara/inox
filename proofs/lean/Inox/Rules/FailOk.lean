@@ -497,12 +497,12 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
-    exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hv).2⟩
+    exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
   | assumeAlls _ _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
-    exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hv).2⟩
+    exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
   | and hes ih =>
     intro env M hE hV hwf hC hVars hval
     rw [failO]
@@ -657,7 +657,7 @@ theorem failO_q (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : E
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
-    exact ih hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hv).2⟩
+    exact ih hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
   | @ite c a a' b b' hc _ _ iha ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
