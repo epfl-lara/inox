@@ -284,7 +284,7 @@ theorem lam_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
     ⟨n, hfa⟩
   have hn : ¬ m ≤ 0 := by
     intro hn
-    rw [fapplyA, dif_pos hn] at hfa'
+    rw [fapplyA, dite_eq_left hn] at hfa'
     cases hfa'
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
     (by simpa using hxs.length_eq.symm)

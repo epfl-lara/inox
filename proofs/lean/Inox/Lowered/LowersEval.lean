@@ -3588,7 +3588,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               exact (vk_code.mp hr).2) (h2 f hfB).2⟩⟩
           simp only [feval_listA, he' f hfB, (h2 f hfB).1]
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
-    have hvsC := (hvsE Bf (le_refl _)).2
+    have hvsC := (hvsE Bf (Int.le_refl _)).2
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
       hLamC c ps b h hl (capture env (.Lambda ps b))
         (by
