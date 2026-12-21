@@ -46,18 +46,13 @@ macro "vd " h:ident : tactic => `(tactic| first
 def EnvBd (Γ : List (Id × Ty)) (env : Env) : Prop :=
   ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v
 
-/-- `e` doesn't get stuck with `n` fuel wherever the variables of `Γ` have values of their types. -/
-def NS (G : Graph) (O : Oracle) (P : Program) (D : List Data) (n : Int) (Γ : List (Id × Ty))
-    (e : Expr) : Prop :=
-  ∀ env, EnvTy D Γ env → EnvBd Γ env → feval G O P n env e ≠ .Stuck
-
 theorem nth_ns : ∀ {vs : List Value} {i : Int}, 1 ≤ i → (i - 1).toNat < vs.length → nth vs i ≠ .Stuck
   | [], _, _, h => by simp at h
   | _ :: vs, i, h1, h2 => by
     rw [nth]
     by_cases hi : i = 1
     · simp [hi]
-    · rw [dif_neg hi]
+    · rw [dite_eq_right hi]
       apply nth_ns (by omega)
       simp only [List.length_cons] at h2
       omega
@@ -115,7 +110,12 @@ theorem list_ns {n : Int} {env : Env} :
     · exact h e (.head _) ‹_›
     · cases h'
 
-variable {D : List Data}
+variable [FunTyping] [FunCodes] {D : List Data}
+
+/-- `e` doesn't get stuck with `n` fuel wherever the variables of `Γ` have values of their types. -/
+def NS (G : Graph) (O : Oracle) (P : Program) (D : List Data) (n : Int) (Γ : List (Id × Ty))
+    (e : Expr) : Prop :=
+  ∀ env, EnvTy D Γ env → EnvBd Γ env → feval G O P n env e ≠ .Stuck
 
 theorem bool_ns {n : Int} {env : Env} {e : Expr} (h1 : feval G O P n env e ≠ .Stuck)
     (h2 : ∀ v, feval G O P n env e = .Ok v → HasV D v .BooleanType) :
@@ -153,8 +153,6 @@ theorem string_ns {n : Int} {env : Env} {e : Expr} (h1 : feval G O P n env e ≠
   · exact h1 ‹_›
   · cases h
 
-end
-
 set_option hygiene false in
 /-- A binary operation of numbers, bit vectors or comparisons: its operands don't get stuck, and
 the operation doesn't on values of their types. -/
@@ -177,8 +175,7 @@ macro "ns_bin " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tactic| (
   · exact $iha hs.1 env hE hB ‹_›
   · cases hst))
 
-theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (h : HasTy D S Γ e T) : safeB D S Γ e = true → NS G O P D n Γ e := by
   induction h with
@@ -302,7 +299,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp [arith_neg] at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | bvNeg ha iha =>
@@ -313,7 +310,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp [arith_neg] at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | rNeg ha iha =>
@@ -324,7 +321,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp [arith_neg] at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | bvNot ha iha =>
@@ -335,7 +332,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | u2s ha iha =>
@@ -346,7 +343,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | s2u ha iha =>
@@ -357,7 +354,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | narrow ha _ _ iha =>
@@ -368,7 +365,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp [bv_cast] at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | widen ha _ iha =>
@@ -379,7 +376,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp [bv_cast] at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | bv2int ha iha =>
@@ -390,7 +387,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
-      simp [arith_neg, bv_cast] at hst
+      simp at hst
     · exact iha hs env hE hB ‹_›
     · cases hst
   | int2bv ha _ iha =>
@@ -486,5 +483,7 @@ theorem noStuck [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D
     · exact iha hs env hE hB ‹_›
     · cases hst
   | _ => intro hs; simp [safeB] at hs
+
+end
 
 end Inox.Bridge
