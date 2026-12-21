@@ -1342,6 +1342,11 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
       | t :: post =>
         (rewriteAt r qr Fs p t).map fun t' => .FunctionInvocation f tps (es.take i ++ t' :: post)
       | [] => none
+    | 1, .Application g es => (rewriteAt r qr Fs p g).map (.Application · es)
+    | i + 2, .Application g es =>
+      match es.drop i with
+      | t :: post => (rewriteAt r qr Fs p t).map fun t' => .Application g (es.take i ++ t' :: post)
+      | [] => none
     | i + 1, .ADT c tps es =>
       match es.drop i with
       | t :: post => (rewriteAt r qr Fs p t).map fun t' => .ADT c tps (es.take i ++ t' :: post)
@@ -2024,6 +2029,30 @@ theorem refines_call {Fs : List Fact} {t t' : Expr} {f : Id} {tps : List Ty} {pr
   · cases hv
   · cases hv
 
+theorem refines_callee {Fs : List Fact} {g g' : Expr} {es : List Expr}
+    (h : Refines O P Fs g g') :
+    Refines O P Fs (.Application g es) (.Application g' es) := by
+  intro fuel env v hF hv
+  simp only [fevalA] at hv ⊢
+  split at hv
+  · next fv hfv => rw [h fuel env fv hF hfv]; exact hv
+  · cases hv
+  · cases hv
+
+theorem refines_app {Fs : List Fact} {t t' : Expr} {g : Expr} {pre post : List Expr}
+    (h : Refines O P Fs t t') :
+    Refines O P Fs (.Application g (pre ++ t :: post)) (.Application g (pre ++ t' :: post)) := by
+  intro fuel env v hF hv
+  simp only [fevalA] at hv ⊢
+  split at hv
+  · next fv hfv =>
+    split at hv
+    · next vs hvs => rw [refines_list h hF pre hvs]; exact hv
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
 theorem refines_adt {Fs : List Fact} {t t' : Expr} {c : Id} {tps : List Ty} {pre post : List Expr}
     (h : Refines O P Fs t t') :
     Refines O P Fs (.ADT c tps (pre ++ t :: post)) (.ADT c tps (pre ++ t' :: post)) := by
@@ -2532,6 +2561,19 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
         conv => lhs; rw [hes]
         simp only [fevalA, equiv_list ih hF]
       · cases h
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
+    · next j g es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        intro fuel env hF
+        conv => lhs; rw [hes]
+        simp only [fevalA, equiv_list ih hF]
+      · cases h
     · next j c tps es =>
       split at h
       · next t post hd =>
@@ -2774,6 +2816,17 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
         have := refines_call (f := f) (tps := tps) (pre := es.take j) (post := post)
+          (rewriteAt_refines hO hr hq _ _ _ _ ht)
+        rwa [← hes] at this
+      · cases h
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_callee (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · next j g es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have := refines_app (g := g) (pre := es.take j) (post := post)
           (rewriteAt_refines hO hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h

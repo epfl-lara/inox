@@ -4895,6 +4895,25 @@ def binders : Nat → Expr → List (Id × Ty)
     | .Application f es => go f ++ goL es
     | _ => []
 
+/-- The position `p` in `s`, `n` deep, where `s` is read with the calls of the uninterpreted
+functions `us` as applications (`unintApps`): an operand of such a call is one further, after the
+function value that it applies. -/
+def shiftPos (us : List String) : Nat → Sexp → List Nat → List Nat
+  | n + 1, .expr xs, i :: p =>
+    let i' := match xs with
+      | .atom f :: _ => if us.contains f && 1 ≤ i then i + 1 else i
+      | _ => i
+    i' :: shiftPos us n (xs.getD i (.atom "")) p
+  | _, _, p => p
+
+/-- The step `s` of the simplification of `original`, with its position in `original` read with
+the calls of the uninterpreted functions `us` as applications (`shiftPos`). -/
+def shiftStep (us : List String) (original : Sexp) : Sexp → Sexp
+  | .expr [rule, pos, sub] => match readPos pos with
+    | some p => .expr [rule, .expr ((shiftPos us 1000 original p).map fun i => .atom (toString i)), sub]
+    | none => .expr [rule, pos, sub]
+  | s => s
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4910,8 +4929,8 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
+      let ss := ss.map fun st => unintApps us 1000 (shiftStep us original st)
       let original := unintApps us 1000 original
-      let ss := ss.map (unintApps us 1000)
       let (k, body) := untyped 100 original
       let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
         | some e, some steps => [(e, steps)]
