@@ -191,7 +191,7 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
         rw [erase_params_types] at this
         simp only [ha, hbs, and_self, decide_true, Bool.and_true, Bool.not_true,
           Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.1⟩
+        exact this.1
       · simp [ha]
     have hadm' : admitted O R.program (O.resolve [] (erase (.PiType qs W)))
         (.ClosureV ps b e) = true := by
