@@ -549,7 +549,7 @@ theorem ibCalls_of_ok {O : Oracle} {qa : Question → Bool} {P : Program}
   induction k with
   | zero =>
     intro n hn f Ts U hl tenv xs r hxs hr
-    rw [call_with, dif_pos (by omega)] at hr
+    rw [call_with, dite_eq_left (by omega)] at hr
     cases hr
   | succ k ih =>
     intro n hn f Ts U hl tenv xs r hxs hr

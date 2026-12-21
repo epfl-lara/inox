@@ -145,49 +145,47 @@ theorem subst_eval_genA {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     · next y =>
       cases h
       exact hvar y
-    all_goals first
-      | (cases h; simp only [fevalA]; done)
-      | skip
+    all_goals try (cases h; simp only [fevalA])
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
+      simp only [fevalA, ih _ _ ha]
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
       · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]

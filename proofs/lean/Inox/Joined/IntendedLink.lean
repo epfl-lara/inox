@@ -5284,7 +5284,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
           rcases hv2 with ⟨hv2, -⟩ | ⟨hv2, -⟩
           · cases hv2 with
             | int i => exact ⟨i, by simp [laVal, hψ, hpq, hTk, hv1, isFunTy, lowerQ, smKind,
-                lowerIn, wrapTy, lowerT, lowerV]⟩
+                lowerIn, wrapTy, lowerV]⟩
           · exact hv2.2.elim
         rw [laVal_none hψ hpq]
         cases hA : AW.lookup p.2 with
@@ -5502,7 +5502,7 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       · exact absurd hqe (hng q hq q' hq')
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         rw [hl]
-        simp only [queryVal, laVal, hψq, hpq, Option.isSome_none, Bool.false_eq_true, if_false]
+        simp only [queryVal, laVal, hψq, hpq, Option.isSome_none, Bool.false_eq_true, ite_false]
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         obtain ⟨v', hv1, -⟩ := hbs q.1 T hT
         rw [hl]

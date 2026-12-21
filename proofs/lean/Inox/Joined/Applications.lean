@@ -12547,7 +12547,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
               rw [hl]
               simp only [g, queryVal, laVal, hψq, hpq, Option.isSome_none, Bool.false_eq_true,
-                if_false]
+                ite_false]
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
               obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
               rw [hl]
@@ -13306,7 +13306,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
               rw [lookup_app_ok hl]
               simp only [g, queryVal, laVal, hψ q hq, hpq, Option.isSome_none, Bool.false_eq_true,
-                if_false]
+                ite_false]
           have hws : ∀ p ∈ as, lookup_var vars p.1 = .Ok (laVal cd R L bs (AW ++ AWg) p) ∧
               ∃ i, laVal cd R L bs (AW ++ AWg) p = .IntV i := by
             intro p hp
