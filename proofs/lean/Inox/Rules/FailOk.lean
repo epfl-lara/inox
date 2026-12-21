@@ -32,8 +32,6 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
-set_option linter.unusedSectionVars false
-
 variable [FunTyping] [FunCodes]
 
 mutual
@@ -101,24 +99,28 @@ section Ok
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {call : Id → List SmtTerm → SmtTerm} {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
 
+omit [FunTyping] [FunCodes] in
 theorem eval_or_ff {x y : SmtTerm} (hx : __smtx_model_eval M x = .Boolean false)
     (hy : __smtx_model_eval M y = .Boolean false) :
     __smtx_model_eval M (.or x y) = .Boolean false := by
   simp only [__smtx_model_eval, hx, hy]
   rfl
 
+omit [FunTyping] [FunCodes] in
 theorem eval_ite_tf {c x y : SmtTerm} (hc : __smtx_model_eval M c = .Boolean true)
     (hx : __smtx_model_eval M x = .Boolean false) :
     __smtx_model_eval M (.ite c x y) = .Boolean false := by
   simp only [__smtx_model_eval, hc, hx]
   rfl
 
+omit [FunTyping] [FunCodes] in
 theorem eval_ite_ff {c x y : SmtTerm} (hc : __smtx_model_eval M c = .Boolean false)
     (hy : __smtx_model_eval M y = .Boolean false) :
     __smtx_model_eval M (.ite c x y) = .Boolean false := by
   simp only [__smtx_model_eval, hc, hy]
   rfl
 
+omit [FunTyping] [FunCodes] in
 theorem ok_of_int {A : Asm} {n : Int} {e : Expr} {i : Int}
     (h : feval_intA A G O P n env e = .Ok i) : fevalA A G O P n env e = .Ok (.IntV i) := by
   rw [feval_intA] at h
@@ -130,6 +132,7 @@ theorem ok_of_int {A : Asm} {n : Int} {e : Expr} {i : Int}
   · cases h
   · cases h
 
+omit [FunTyping] [FunCodes] in
 theorem ok_of_string {A : Asm} {n : Int} {e : Expr} {cs : List Int}
     (h : feval_stringA A G O P n env e = .Ok cs) : fevalA A G O P n env e = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
@@ -141,6 +144,7 @@ theorem ok_of_string {A : Asm} {n : Int} {e : Expr} {cs : List Int}
   · cases h
   · cases h
 
+omit [FunTyping] [FunCodes] in
 theorem ok_of_set {A : Asm} {n : Int} {e : Expr} {v : Value}
     (h : feval_setA A G O P n env e = .Ok v) : fevalA A G O P n env e = .Ok v := by
   rw [feval_setA] at h
@@ -293,7 +297,6 @@ theorem failOrO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e
           ⟨n, v, by rw [fevalA]; exact hv⟩))
     · exact eval_or_ff hf (eval_ite_tf hbc rfl)
 
-include hO in
 /-- `failO_ok`, of the arguments of a call. -/
 theorem failArgsO_ok : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.length →
     (∀ p ∈ es.zip Ts, FailO G O P D S call Γ p.1) →
@@ -508,34 +511,6 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     intro env M hE hV hwf hC hVars hval
     rw [failO]
     exact failOrO_ok hO hty hS hP _ (fun e he => ⟨e, .leaf (hes e he)⟩) ih hE hV hwf hC hVars hval
-  | @letIn Γ x a b T U hx hu ha hb iha ihb =>
-    intro env M hE hV hwf hC hVars hval
-    obtain ⟨n, v, hv⟩ := hval
-    rw [fevalA] at hv
-    ok_split hv
-    rename_i w hw
-    have hfa := iha hE hV hwf hC hVars ⟨n, w, hw⟩
-    obtain ⟨hwT, hwM⟩ := val_ty hO hty hS hP hE hwf hC hVars ha hw
-    simp only [failO, tyE_eq ha]
-    split
-    · rename_i hnb
-      refine eval_or_ff hfa ?_
-      rw [eval_subst (fun e he => by
-        simp only [List.mem_singleton] at he; subst he; exact ⟨hu, plainHead_tr ha⟩) M _ hnb]
-      have hM' := fun m => letIn_model (G := G) (O := O) (P := P) (n := m) hS hx hwT hwf (hC m)
-        hVars hwM
-      refine ihb (envTy_bind hE hwT) ?_ (hM' 0).1 (fun m => (hM' m).2.1) (hM' 0).2.2 ⟨n, v, hv⟩
-      intro y Y hy
-      rw [lookup_env_bind]
-      split
-      · exact ⟨w, rfl⟩
-      · rename_i hyx
-        simp only [List.lookup_cons] at hy
-        split at hy
-        · rename_i h
-          exact absurd (by simpa using h) hyx
-        · exact hV y Y hy
-    · exact hfa
   | @adt Γ c d i fs args hc hl _ ih =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
@@ -543,7 +518,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     rw [fevalA] at hv
     ok_split hv
     rename_i vs hvs
-    exact failArgsO_ok hO args (fs.map Prod.snd) (by simpa using hl) ih hE hV hwf hC hVars
+    exact failArgsO_ok args (fs.map Prod.snd) (by simpa using hl) ih hE hV hwf hC hVars
       ⟨n, vs, hvs⟩
   | @tuple Γ es Ts hT hl hes ih =>
     intro env M hE hV hwf hC hVars hval
@@ -552,7 +527,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     rw [fevalA] at hv
     ok_split hv
     rename_i vs hvs
-    exact failArgsO_ok hO es Ts hl ih hE hV hwf hC hVars ⟨n, vs, hvs⟩
+    exact failArgsO_ok es Ts hl ih hE hV hwf hC hVars ⟨n, vs, hvs⟩
   | @setOne Γ a A _ hEA ih =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
@@ -577,7 +552,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
       rw [trs_eq]
       exact hvM M hwf (hC m) hVars
     simp only [failO]
-    exact eval_or_ff (failArgsO_ok hO args (s.params.map Prod.snd) (by simpa using hl) ih
+    exact eval_or_ff (failArgsO_ok args (s.params.map Prod.snd) (by simpa using hl) ih
       hE hV hwf hC hVars ⟨m, vs, hvs⟩) (hcall s hmem hwf hC _ vs _ hvT hts ⟨m, v, hv⟩)
   | @app Γ f args As B s hs hf hl hargs ihf ih =>
     intro env M hE hV hwf hC hVars hval
@@ -588,7 +563,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     ok_split hv
     rename_i vs hvs
     have hff := ihf hE hV hwf hC hVars ⟨m, fv, hfv⟩
-    have hfa := failArgsO_ok hO args As hl ih hE hV hwf hC hVars ⟨m, vs, hvs⟩
+    have hfa := failArgsO_ok args As hl ih hE hV hwf hC hVars ⟨m, vs, hvs⟩
     simp only [failO, tyE_eq hf]
     split
     · rename_i sF hsF
@@ -613,6 +588,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     intro env M hE hV hwf hC hVars hval
     rfl
 
+omit [FunTyping] [FunCodes] in
 theorem mem_zip_left_ex {α β : Type} :
     ∀ {l : List α} {m : List β}, l.length = m.length → ∀ {a : α}, a ∈ l → ∃ b, (a, b) ∈ l.zip m
   | [], [], _, _, ha => by simp at ha
