@@ -124,7 +124,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO]
       rw [erase_all_erase_all, erase_erase]
-      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1]
+      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, Bool.and_self]
     · simp [ha]
   exact hTW.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
