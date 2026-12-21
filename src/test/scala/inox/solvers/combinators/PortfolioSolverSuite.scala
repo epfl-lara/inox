@@ -292,9 +292,11 @@ class PortfolioSolverSuite extends AnyFunSuite {
 
   test("A solver that throws OutOfMemoryError interrupts siblings and rethrows promptly") {
     val released = new java.util.concurrent.CountDownLatch(1)
+    val finished = new java.util.concurrent.CountDownLatch(1)
     val releasedByInterrupt = new java.util.concurrent.atomic.AtomicBoolean(false)
     class Blocking extends ScriptedSolver(program, ctx, "blocking", {
-      releasedByInterrupt.set(released.await(10, java.util.concurrent.TimeUnit.SECONDS))
+      try releasedByInterrupt.set(released.await(10, java.util.concurrent.TimeUnit.SECONDS))
+      finally finished.countDown()
       Unknown
     }) {
       override def interrupt() = { super.interrupt(); released.countDown() }
@@ -305,7 +307,10 @@ class PortfolioSolverSuite extends AnyFunSuite {
       SolverFactory.create[Blocking & TimeoutSolver](program)("blocking", () => blocking), oomf)).getNewSolver()
     val err = intercept[OutOfMemoryError](s.check(Simple))
     assert(err.getMessage == "heap")
-    assert(oom.interrupted)
+    assert(blocking.interrupted && oom.interrupted)
+    // Fatal errors rethrow without waiting for sibling futures to exit, so wait here before
+    // checking that the blocking solver observed the interrupt.
+    assert(finished.await(10, java.util.concurrent.TimeUnit.SECONDS), "The blocking solver did not finish after interrupt")
     assert(releasedByInterrupt.get, "The portfolio waited for the blocking solver after OOM")
   }
 
@@ -324,13 +329,12 @@ class PortfolioSolverSuite extends AnyFunSuite {
   }
 
   test("A solver that throws OutOfMemoryError during assertCnstr rethrows on check") {
-    val released = new java.util.concurrent.CountDownLatch(1)
     val releasedByInterrupt = new java.util.concurrent.atomic.AtomicBoolean(false)
     class AssertOOM extends ScriptedSolver(program, ctx, "assert-oom", Unknown) {
       override def assertCnstr(e: Expr): Unit = throw new OutOfMemoryError("assert-heap")
     }
     class Blocking extends ScriptedSolver(program, ctx, "blocking", Unknown) {
-      override def interrupt() = { super.interrupt(); released.countDown(); releasedByInterrupt.set(true) }
+      override def interrupt() = { super.interrupt(); releasedByInterrupt.set(true) }
     }
     val assertOom = new AssertOOM with TimeoutSolver
     val blocking = new Blocking with TimeoutSolver
