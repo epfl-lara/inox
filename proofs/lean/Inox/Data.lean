@@ -375,6 +375,76 @@ theorem findData_of_mem {D : List Data} (hD : (D.map (·.name)).Nodup) {d : Data
       rw [List.find?_cons_of_neg (by simpa using hne)]
       exact this
 
+mutual
+/-- Flat first-order equality types (`Fo T ∧ Flat T`). -/
+def flatEqTyB : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .StringType => true
+  | .TupleType Ts => flatEqTysB Ts
+  | .SetType A => flatEqTyB A
+  | .MapType A B => flatEqTyB A && flatEqTyB B
+  | _ => false
+
+/-- `flatEqTyB` for each component type. -/
+def flatEqTysB : List Ty → Bool
+  | [] => true
+  | T :: Ts => flatEqTyB T && flatEqTysB Ts
+end
+
+/-- Computes `FoData D` from `foNames D`. -/
+def foDataCheck (D : List Data) : Bool :=
+  (foNames D).all fun n =>
+    match findData D n with
+    | some d => d.ctors.all fun c => c.2.all fun f => foInB (foNames D) f.2
+    | none => true
+
+/-- Computable equality-type check ensuring `EqTy D T`. -/
+def eqTyCheck (D : List Data) (T : Ty) : Bool :=
+  flatEqTyB T || (foDataCheck D && foInB (foNames D) T)
+
+mutual
+theorem flatEqTyB_spec : ∀ {T : Ty}, flatEqTyB T = true → Fo T ∧ Flat T
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _ =>
+    ⟨trivial, trivial⟩
+  | .TupleType Ts, h => by
+    have := flatEqTysB_spec (Ts := Ts) (by simpa [flatEqTyB] using h)
+    exact ⟨this.1, this.2⟩
+  | .SetType A, h => flatEqTyB_spec (T := A) (by simpa [flatEqTyB] using h)
+  | .MapType A B, h => by
+    simp only [flatEqTyB, Bool.and_eq_true] at h
+    have ha := flatEqTyB_spec h.1
+    have hb := flatEqTyB_spec h.2
+    exact ⟨⟨ha.1, hb.1⟩, ⟨ha.2, hb.2⟩⟩
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .SigmaType _ _, h => by
+    simp [flatEqTyB] at h
+  | .PiType _ _, h => by simp [flatEqTyB] at h
+
+theorem flatEqTysB_spec : ∀ {Ts : List Ty}, flatEqTysB Ts = true → Fos Ts ∧ Flats Ts
+  | [], _ => ⟨trivial, trivial⟩
+  | T :: Ts, h => by
+    simp only [flatEqTysB, Bool.and_eq_true] at h
+    have h1 := flatEqTyB_spec h.1
+    have h2 := flatEqTysB_spec h.2
+    exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
+end
+
+theorem foData_of_foDataCheck {D : List Data} (hD : DataOk D)
+    (h : foDataCheck D = true) : FoData D := by
+  intro d hd hn c hc f hf
+  have hm := List.all_eq_true.mp h d.name hn
+  rw [findData_of_mem hD.nodup hd] at hm
+  exact foInB_spec (List.all_eq_true.mp (List.all_eq_true.mp hm c hc) f hf)
+
+theorem eqTy_of_check {D : List Data} (hD : DataOk D) {T : Ty}
+    (h : eqTyCheck D T = true) : EqTy D T := by
+  simp only [eqTyCheck, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with hf | ⟨hfc, hfi⟩
+  · obtain ⟨h1, h2⟩ := flatEqTyB_spec hf
+    exact ⟨h1, .inl h2⟩
+  · obtain ⟨h1, h2⟩ := foInB_spec hfi
+    exact ⟨h1, .inr ⟨foData_of_foDataCheck hD hfc, h2⟩⟩
+
 theorem trT_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     trT D (.ADTType d.name []) = .Datatype (nm d.name) d.decl := by
   simp only [trT, findData_of_mem hD.nodup hd]

@@ -187,6 +187,23 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
     (varsOk_bound hV x T u)]
   rfl
 
+/-- `forall_at` for a body that may get stuck: at each value of its type, the body is true, or
+its instance gets stuck, which the quantifier skips where the functions are partial. -/
+theorem forall_at_or_stuck (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S)
+    (hPD : ProgData D P) {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env}
+    (hE : EnvTy D Γ env)
+    (h : asmC G O P env [.Param x T] b = some true) {u : Value}
+    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+        SmtValue.Boolean true ∨
+      ∃ m, feval G O P m (.Env (env_types env) (.Binding x u :: env_vars env)) b = .Stuck :=
+  .inl (forall_at hO hTW hS hPD hB hb ih hE h hu hw hc hV)
+
 /-! ## Quantifiers of several parameters -/
 
 /-- The model `M` where the bound variables `ks` have the values `ws`, the first pushed first. -/

@@ -10,6 +10,7 @@ import Inox.SetRefs
 import Inox.BagInput.Check
 import Inox.Certify.Rules
 import Inox.Certify.NestedSets
+import Inox.Certify.Cycle
 
 /-!
 # The verdict on a certificate
@@ -251,6 +252,36 @@ def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
       "the input has no solution: its two lambdas don't differ"
   | _, _ => none
 
+/-- The cyclic fallback arms of the input `R` linked with the query of `r` (used when `r.check`
+is false): `no_input_solution_cycleSyntax` (`CycleTerms.no_good_model_of_partitionCycleBlocks`)
+and `no_input_solution_cycleSem` (`CycleBlock.extend_sat_startMeansBlock`). -/
+def cycleLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  let L := Link.choose certificate checked R r
+  if !(plainCheck r && linkCheck R r L && typedCheck R r L && R.funTysOk && fnTCheck R r L) then
+    none
+  else
+    let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+    arm (cycleSyntaxCheck R rg L)
+      "the input has no solution, through syntactic cycle-block certification" <|>
+    arm (cycleSemCheck R rg L)
+      "the input has no solution, through semantic cycle-block certification"
+
+/-- The cyclic fallback arms for a reading `r` of the script whose linear `r.check` is false. -/
+def cycleTermsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
+  if !(r.trusted.isEmpty && !r.check && sourceCheck r) then none else
+  match readInputKinds certificate with
+  | .ok (R0, sigsAt, plain) =>
+    (inputReadings R0 sigsAt plain).findSome? (cycleLinkedWhy certificate checked r)
+  | .error _ => none
+
+/-- The cyclic fallback arms for a reading of the script with hints `(tups, h)`. -/
+def cycleWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
+    (h : FnHints) : Option String :=
+  match termSteps checked tups h with
+  | .ok r => cycleTermsWhy certificate checked r
+  | .error _ => none
+
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
 (`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
 decide its constraint against it (`Inox.LamInput.no_input_solution_lamApp`,
@@ -277,7 +308,9 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      lamNeWhy certificate checked <|> inputWhy certificate
+      lamNeWhy certificate checked <|>
+      (hintsOf certificate checked).findSome? (fun (tups, h) => cycleWhy certificate checked tups h) <|>
+      inputWhy certificate
   | .error _ => inputWhy certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says

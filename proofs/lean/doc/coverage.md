@@ -7,7 +7,9 @@ fails the build. A state says that the checker has a case for the entry, not tha
 every use of it is covered. The witness of an entry is a file of the
 [corpus](../../certificates/corpus.txt), under `src/it/resources/regression`, one of
 whose certificates has it: CI checks that it does, on the certificates that Inox
-prints.
+prints. The later sections (`Types of the semantics`, `Input.readPure`,
+`Lower.lower`, and `certify` arms) are informational summaries computed directly
+from the Lean sources.
 
 ## Expressions of the semantics
 
@@ -182,3 +184,116 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 | `tuple` | values | `smtlib3/expressions/tuples.smt3` |  |
 | `lift` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | The application of an assumption on a caller is the assumption on its application (`Steps/Lift.lean`). |
 | `fold` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | An equality of literals of a primitive type is its value (`Steps/Fold.lean`). The identities of the arithmetic of bit-vectors (a sum or difference with `0`, a product with `1` or `0`, the negation of `0`) and of reals (a sum with `0`) are checked where the other operand has a normalized value: a variable that the facts type, a literal in range or, for bit-vectors, arithmetic (`Steps/FoldId.lean`). |
+
+## Types of the semantics
+
+Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (21 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
+
+| Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |
+| --- | --- | --- | --- | --- |
+| `IntegerType` | yes | `.int` | `.int` |  |
+| `BooleanType` | yes | `.bool` | `.bool`, `.prim` | Also lowered at `.prim`. |
+| `UnitType` | yes | none | `.unit` | Lowered to the empty tuple `()`. |
+| `CharType` | yes | none | `.char` | Lowered to unsigned 16-bit bit-vectors. |
+| `RealType` | yes | `.real` | `.real` |  |
+| `StringType` | yes | `.str` | `.str`, `.prim` | Also lowered at `.prim`. |
+| `BVType` | yes | `.bv` | `.bv`, `.sbv` | Signed function parameters/results may use `.sbv`. |
+| `FPType` | yes | none | `.fp` | Lowered to unsigned bit-vectors of `e + s` bits. |
+| `RoundingModeType` | yes | none | `.rm` | Lowered to unsigned 3-bit rounding-mode codes. |
+| `TypeParameter` | yes | none | `.wrap` | Uninterpreted sorts wrap integers in a datatype. |
+| `TupleType` | yes | `.tuple` | `.tuple` |  |
+| `SetType` | yes | `.set` | `.set`, `.mset` | `.mset` relates sets up to membership order. |
+| `BagType` | yes | none | none | Covered via the datatype encoding in `BagInput/`. |
+| `MapType` | yes | `.map` | `.map`, `.mmap` | `.mmap` relates maps up to entry order. |
+| `FunctionType` | yes | `.fn` | `.code`, `.fn` | `.code` for integer codes, `.fn` for closures. |
+| `ADTType` | yes | `.data` | `.data` |  |
+| `RefinementType` | yes | none | erased | Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately. |
+| `PropType` | no | none | none | Propositional connectives are tracked on `Expr` (`Prop*`). |
+| `PiType` | yes | none | none | Dependent function types have no lowered kind. |
+| `SigmaType` | yes | none | none | Dependent tuple types have no lowered kind. |
+
+## `Input.readPure` coverage
+
+Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 24 / 114 `Expr` constructors are accepted in refinement predicates (90 not accepted).
+
+| Name | Accepted |
+| --- | --- |
+| `Assume` | yes |
+| `Variable` | yes |
+| `Application` | yes |
+| `UninterpretedCall` | yes |
+| `FunctionInvocation` | yes |
+| `IfExpr` | yes |
+| `IntegerLiteral` | yes |
+| `BooleanLiteral` | yes |
+| `IsConstructor` | yes |
+| `ADTSelector` | yes |
+| `Equals` | yes |
+| `And` | yes |
+| `Or` | yes |
+| `Implies` | yes |
+| `Not` | yes |
+| `Plus` | yes |
+| `Minus` | yes |
+| `UMinus` | yes |
+| `Times` | yes |
+| `LessThan` | yes |
+| `GreaterThan` | yes |
+| `LessEquals` | yes |
+| `GreaterEquals` | yes |
+| `TupleSelect` | yes |
+
+## `Lower.lower` executable coverage
+
+Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 98 / 114 `Expr` constructors have an executable lowering arm (16 omitted below, falling through to `none`).
+
+| Omitted `Expr` | Note |
+| --- | --- |
+| `Error` | Lowered to an unsatisfiable `Assume` in `Lowered/Relation.lean`, not in `Lower.lower`. |
+| `FiniteBag` | Handled through the datatype encoding in `BagInput/`. |
+| `BagAdd` | Handled through the datatype encoding in `BagInput/`. |
+| `MultiplicityInBag` | Handled through the datatype encoding in `BagInput/`. |
+| `BagIntersection` | Handled through the datatype encoding in `BagInput/`. |
+| `BagUnion` | Handled through the datatype encoding in `BagInput/`. |
+| `BagDifference` | Handled through the datatype encoding in `BagInput/`. |
+| `PropAnd` | Lowered in `Joined/PropLink.lean`. |
+| `PropOr` | Lowered in `Joined/PropLink.lean`. |
+| `PropImplies` | Lowered in `Joined/PropLink.lean`. |
+| `PropNot` | Lowered in `Joined/PropLink.lean`. |
+| `PropEquals` | Lowered in `Joined/PropLink.lean`. |
+| `PropIf` | Lowered in `Joined/PropLink.lean`. |
+| `ExtEquals` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
+| `ExtElementOfSet` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
+| `ExtSubsetOf` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
+
+## Zero-trust `certify` arm summary
+
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 18 theorem arms (9 in `linkedWhy`, 1 in `bagsWhy`, 1 in `lamNeWhy`, 2 in `cycleLinkedWhy`, 5 in `inputWhy`) and 2 tag checks.
+
+| Function | Condition | Verdict |
+| --- | --- | --- |
+| `linkedWhy` | `flags.all fun p => p.2` | the input has no solution |
+| `linkedWhy` | `cx && js.get.all id` | the input has no solution, where its counterexamples are ones |
+| `linkedWhy` | `cx && setAllJ rg zs flags js.get` | the input has no solution, where the members of its sets satisfy their refinements |
+| `linkedWhy` | `flags.all fun p => setAt rg zs p.2 p.1` | the input has no solution, where the members of its sets satisfy their refinements |
+| `linkedWhy` | `cx && !nzs.isEmpty && setNAllJ rg nzs flags js.get` | the input has no solution, where the members of its nested sets satisfy their refinements |
+| `linkedWhy` | `!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1` | the input has no solution, where the members of its nested sets satisfy their refinements |
+| `linkedWhy` | `rulesICheck R rg L` | the input has no solution, where the rules hold in the intended model |
+| `linkedWhy` | `rulesITCheck R rg L` | the input has no solution, where the typed rules hold in the intended model |
+| `linkedWhy` | `rulesITSetCheck R rg L` | the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements |
+| `bagsWhy` | `Inox.BagInput.check certificate R0 Re && reachedCheckU r (L.refinements Re) (resultRefsOf Re r L) L.fnT.isEmpty (appRefsOf Re r L) [] [] (witFlag Re r L) && plainCheck r && linkCheck Re r L && typedCheck Re r L && Re.funTysOk && fnTCheck Re r L` | the input has no solution, through the encoding of its bags |
+| `lamNeWhy` | `r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r` | the input has no solution: its two lambdas don't differ |
+| `cycleLinkedWhy` | `cycleSyntaxCheck R rg L` | the input has no solution, through syntactic cycle-block certification |
+| `cycleLinkedWhy` | `cycleSemCheck R rg L` | the input has no solution, through semantic cycle-block certification |
+| `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
+| `inputWhy` | `Inox.LamInput.lamAppCheck R` | the input has no solution: its lambda doesn't give the value of its application |
+| `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
+| `inputWhy` | `Inox.LamInput.lamSetMemCheck R` | the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it |
+| `inputWhy` | `Inox.LamInput.lamCloCheck R` | the input has no solution: the outcomes of its functions decide their comparison against it |
+
+### `tagCheckList`
+
+| Tag | Check | Soundness theorem |
+| --- | --- | --- |
+| `some ("root", "no-failure")` | `noFailCheck` | `holds_noFailCheck` |
+| `none` | `callNoFailCheck` | `holds_callNoFailCheck` |

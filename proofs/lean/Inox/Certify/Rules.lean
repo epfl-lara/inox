@@ -698,12 +698,12 @@ theorem rulesITSetCheck_interps (R : InputRead) (is : List Interpretation) (r : 
 section
 set_option linter.concreteInstances false
 
-private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
+theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1))
     (hplain : plainCheck r = true)
-    (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
+    (hwit : witFlag R r L = true)
     (hsk : (r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
       Inox.Justified.cxVacCheck r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
@@ -715,7 +715,6 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
-      (Inox.Rules.targetsOf r.fresh).Nodup →
       (∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
         __eo_to_smt t = tr (dataOf r) (sigsR r)
@@ -871,9 +870,6 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       exact Inox.Justified.cxOk_of_free hty hcxChk (hSS bs hbs).1 hwf hM.1
     · intro M _ hwf hb
       exact Inox.Justified.cxOk_of_vac hty hwf hvac hb
-  have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
-    simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
-    exact hin.1
   have hSetN : Inox.SetTypings.SetOkN (Env.Env [] bs)
       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L) :=
     setOkN_of_input_same hO hTW hft hsol hbs0 (hNest bs0 bs hbs0 hbs)
@@ -888,11 +884,80 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
   have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
-  exact k hS_sig hP hEnv hnd hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP) hcx (hWv bs hbs hwit) hsolP
+  exact k hS_sig hP hEnv hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP) hcx (hWv bs hbs hwit) hsolP
     hRr (fun h => hNA (.inl h)) (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) (hRa bs hbs) hSetN hTysG (hTVs bs hbs)
     M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
+
+private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
+    (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
+    {r : TermSteps} (hsrc : sourceCheck r = true)
+    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1))
+    (hplain : plainCheck r = true)
+    (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
+    (hsk : (r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
+      Inox.Justified.cxVacCheck r = true)
+    (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
+    (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
+    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
+    (k : ∀ {G : Graph} {bs : List Binding},
+      SigOk (dataOf r) (sigsR r) →
+      ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
+      EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
+      (Inox.Rules.targetsOf r.fresh).Nodup →
+      (∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q .BooleanType ∧
+        __eo_to_smt t = tr (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
+        ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
+      (∀ e ∈ funEqs r, ∃ s ∈ sigsR r, EqFor G (linkProgram R r L) (dataOf r) (sigsR r) s e) →
+      (∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) →
+      (∀ a ∈ (pathsOf r).alls, ∃ x T b,
+        a = (nm x, trT (dataOf r) T,
+          tr (dataOf r) (sigsR r) ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b) ∧
+        (QTyped O (linkProgram R r L) (dataOf r) T ∨
+          QGuarded G O (linkProgram R r L) (dataOf r) (Env.Env [] bs) x T b) ∧
+        QBinder (dataOf r) (sigsR r) x T ∧
+        HasTy (dataOf r) (sigsR r)
+          ((x, T) :: varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) b .BooleanType ∧
+        asmC G O (linkProgram R r L) (Env.Env [] bs) [.Param x T] b = some true) →
+      (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
+        model_wf M →
+        (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+        Inox.Justified.CxOk r M) →
+      WitsV G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r →
+      (∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
+        ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
+      RrOk G O (linkProgram R r L) (dataOf r) (sigsR r) (resultRefsOf R r L) →
+      (resultRefsOf R r L ≠ [] → NoApp (sigsR r)) →
+      (∀ x A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
+        ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
+      (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
+    RaOk G O (linkProgram R r L) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) →
+    Inox.SetTypings.SetOkN (Env.Env [] bs)
+      (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L) →
+    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+      (codesT (linkCd O R.program)) L.tys →
+    Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors
+      (codesT (linkCd O R.program))
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L.tys
+      (L.typedVars R) →
+    ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+      ¬ Satisfies M r.base) :
+    False := by
+  have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
+    simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
+    exact hin.1
+  exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hwit hsk hlink htyped hft hfnT
+    hinst hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
 mutual
 private theorem hasV_toFunAny (inst : FunTyping) (D : List Data) :

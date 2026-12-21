@@ -22,6 +22,7 @@ theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p
   | bool => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
   | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
   | bv s w => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
+  | str => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
 
 theorem pk_noClo {p : PK} {a : Value} (ha : p.ofV a) : has_closure a = false := by
   cases p with
@@ -29,6 +30,7 @@ theorem pk_noClo {p : PK} {a : Value} (ha : p.ofV a) : has_closure a = false := 
   | bool => obtain ⟨_, rfl⟩ := ha; rfl
   | real => obtain ⟨_, _, rfl⟩ := ha; rfl
   | bv s w => obtain ⟨_, rfl⟩ := ha; rfl
+  | str => obtain ⟨_, rfl⟩ := ha; rfl
 
 /-- The membership of a primitive value in a set of primitive values of its kind. -/
 theorem set_contains_pk (hO : O.Sound) {p : PK} {v : Value} (hv : p.ofV v) :
@@ -218,9 +220,9 @@ theorem erase_resolve_pk (hO : O.Sound) {p : PK} {tenv : List TypeBinding} :
     ∀ {T : Ty}, erase T = p.ty → erase (O.resolve tenv T) = p.ty
   | .RefinementType x U q, h => by
     rw [hO.resolve]; simp only [erase] at h ⊢; exact erase_resolve_pk hO h
-  | .IntegerType, h | .BooleanType, h | .RealType, h | .BVType _ _, h => by
+  | .IntegerType, h | .BooleanType, h | .RealType, h | .BVType _ _, h | .StringType, h => by
     rw [hO.resolve]; exact h
-  | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h | .RoundingModeType, h
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
   | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by
@@ -240,6 +242,7 @@ theorem has_ek_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
   | bool => cases h; exact ⟨_, rfl⟩
   | real => cases h; exact ⟨_, _, rfl⟩
   | bv s w => cases h; exact ⟨_, rfl⟩
+  | str => cases h; exact ⟨_, rfl⟩
 
 theorem EK.distinct_nil (e : EK) : e.Distinct [] := by cases e <;> simp [EK.Distinct]
 
@@ -314,9 +317,10 @@ theorem tyElemOf_storedOk {S : LSig} :
     simp only [tyElemOf] at h
     have := tyElemOf_storedOk h
     cases e <;> simp_all [EK.StoredOk, erase]
-  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h => by
+  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h
+  | .StringType, e, h => by
     simp only [tyElemOf, Option.some.injEq] at h; subst h; rfl
-  | .UnitType, e, h | .CharType, e, h | .StringType, e, h | .FPType _ _, e, h
+  | .UnitType, e, h | .CharType, e, h | .FPType _ _, e, h
   | .RoundingModeType, e, h | .TupleType _, e, h | .BagType _, e, h | .MapType _ _, e, h
   | .FunctionType _ _, e, h | .PropType, e, h | .PiType _ _, e, h
   | .SigmaType _ _, e, h => by simp [tyElemOf] at h

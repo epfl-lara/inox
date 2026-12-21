@@ -617,6 +617,7 @@ private theorem scalar_of_pk {p : PK} {v : Value} (h : p.ofV v) : scalar v = tru
   | bool => obtain ⟨b, hb⟩ := h; rw [hb]; rfl
   | real => obtain ⟨n, d, hr⟩ := h; rw [hr]; rfl
   | bv _ _ => obtain ⟨x, hx⟩ := h; rw [hx]; rfl
+  | str => obtain ⟨_, hs⟩ := h; rw [hs]; rfl
 
 mutual
 /-- `noFnLK k` holds when the lowered kind `k` involves no function lowering `.fn _ _`. -/

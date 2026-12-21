@@ -525,6 +525,7 @@ theorem vk_of_ve {K : Id → Option Id} {C : Codes} :
   | .prim .bool, v, _, ⟨⟨_, hv⟩, rfl⟩ => by subst hv; exact .prim rfl
   | .prim .real, v, _, ⟨⟨_, _, hv⟩, rfl⟩ => by subst hv; exact .prim rfl
   | .prim (.bv _ _), v, _, ⟨⟨_, hv⟩, rfl⟩ => by subst hv; exact .prim rfl
+  | .prim .str, v, _, ⟨⟨_, hv⟩, rfl⟩ => by subst hv; exact .prim rfl
   | .wrap _, _, _, h => h
   | .data _, _, _, h => h
   | .set _, .SetV _ _, .SetV _ _, h => h

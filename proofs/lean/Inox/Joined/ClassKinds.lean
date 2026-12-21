@@ -82,6 +82,14 @@ theorem relK_code_val {Tk : LK → Ty} {g : Id} {v v' : Value}
   obtain ⟨rfl, -, -, -, -, -, ⟨ps, b, e, rfl⟩, -⟩ := hv
   exact ⟨rfl, _, rfl⟩
 
+/-- A function value related by `RelK` at a code kind is a closure whose lowered value is an
+integer code. -/
+theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
+    (hv : RelK O P Tk (.code g) v v') :
+    (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ j : Int, v' = .IntV j := by
+  obtain ⟨rfl, -, -, -, -, -, ⟨ps, b, e, rfl⟩, -⟩ := hv
+  exact ⟨⟨ps, b, e, rfl⟩, _, rfl⟩
+
 /-- A closure of a type of function values from integers and Booleans to integers or Booleans,
 as `FunPlain` types it, is of `IbFun` at that type. -/
 theorem ibFun_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)

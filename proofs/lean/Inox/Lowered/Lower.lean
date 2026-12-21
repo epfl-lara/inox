@@ -242,6 +242,7 @@ def ekOfTy (S : LSig) : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
+  | .StringType => some (.prim .str)
   | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (ekOfTy S A).map .set
@@ -626,6 +627,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | _, _ => match ra, rb with
         | some (a', .char), some (b', .char) => some (.Equals a' b', .prim)
         | some (a', .unit), some (b', .unit) => some (.Equals a' b', .prim)
+        | some (a', .fp e s), some (b', .fp e' s') =>
+          if e == e' && s == s' then some (.Equals a' b', .prim) else none
+        | some (a', .rm), some (b', .rm) => some (.Equals a' b', .prim)
         | some (a', .wrap c), some (b', .wrap c') =>
           if c == c' then some (.Equals a' b', .prim) else none
         | some (a', .data s), some (b', .data s') =>

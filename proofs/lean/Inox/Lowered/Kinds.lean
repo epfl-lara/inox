@@ -241,6 +241,7 @@ inductive PK where
   | bool
   | real
   | bv (s : Bool) (w : Int)
+  | str
 deriving DecidableEq
 
 /-- The value `v` is a primitive value of the kind `p`. -/
@@ -249,6 +250,7 @@ def PK.ofV : PK → Value → Prop
   | .bool, v => ∃ b, v = .BoolV b
   | .real, v => ∃ n d, v = .RealV n d
   | .bv s w, v => ∃ x, v = .BVV s w x
+  | .str, v => ∃ xs, v = .StringV xs
 
 /-- The kinds of the elements of sets and of the keys and the values of maps: primitive values,
 values of an uninterpreted sort of the input, which are integers lowered to the
@@ -705,6 +707,7 @@ def EK.lk : EK → LK
   | .prim .bool => .bool
   | .prim .real => .real
   | .prim (.bv s w) => .bv s w
+  | .prim .str => .str
   | .wrap c => .wrap c
   | .data s => .data s
   | .set e => .mset e
@@ -715,6 +718,7 @@ def PK.ty : PK → Ty
   | .bool => .BooleanType
   | .real => .RealType
   | .bv s w => .BVType s w
+  | .str => .StringType
 
 /-- The stored type `A` of a set of elements of the kind `e`, or of the keys or the values of a
 map, erases to the type of its elements where they are primitive, as Inox's typing asks. -/
@@ -724,7 +728,7 @@ def EK.StoredOk : EK → Ty → Prop
 
 /-- The type `T` is the type of the values of the primitive kind `p`. -/
 def PK.isTy : PK → Ty → Bool
-  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType => true
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
   | .bv s w, .BVType s' w' => s == s' && w == w'
   | _, _ => false
 
@@ -1153,7 +1157,7 @@ others are integers -/
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
 def eqKind (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .bv _ _ => true
+  | .int | .bool | .real | .str | .bv _ _ => true
   | .data s => E s
   | _ => false
 
@@ -2286,6 +2290,7 @@ def primEK : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
+  | .StringType => some (.prim .str)
   | _ => none
 
 /-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map, a
@@ -2324,7 +2329,8 @@ mutual
 values of uninterpreted sorts, of datatypes whose equality is kept, sets and maps of element
 kinds whose equality is kept, and tuples of such kinds. -/
 def eqLK (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ => true
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _
+  | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .set e | .mset e => e.ok E
   | .map k w | .mmap k w => k.ok E && w.ok E
@@ -2342,6 +2348,7 @@ def ekOfLK (S : LSig) : LK → Option EK
   | .bool => some (.prim .bool)
   | .real => some (.prim .real)
   | .bv s w => some (.prim (.bv s w))
+  | .str => some (.prim .str)
   | .wrap c => some (.wrap c)
   | .data s => if S.eqSorts s then some (.data s) else none
   | .set e | .mset e => if e.ok S.eqSorts then some (.set e) else none
@@ -2401,6 +2408,7 @@ def tyElemOf (S : LSig) : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
+  | .StringType => some (.prim .str)
   | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (tyElemOf S A).map .set
@@ -2474,6 +2482,7 @@ def ekEqB : EK → EK → Bool
   | .prim .bool, .prim .bool => true
   | .prim .real, .prim .real => true
   | .prim (.bv s w), .prim (.bv s' w') => s == s' && w == w'
+  | .prim .str, .prim .str => true
   | .wrap c, .wrap c' => c == c'
   | .data s, .data s' => s == s'
   | .set e, .set e' => ekEqB e e'
@@ -2659,5 +2668,85 @@ end
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
 truth reads, and a primitive value for another expression, whose value is its truth. -/
 def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
+
+/-- `TotalK Γ a k`: the expression `a` of the input has a value of the kind `k`, with any fuel,
+wherever the variables of `Γ` have values of their kinds (`total_ok`): it can't get stuck. Under
+partial functions, the lowering only drops or inlines operands of this kind, since the input
+evaluates them where the lowered expression may not. -/
+inductive TotalK : (Id → Option (Expr × LK)) → Expr → LK → Prop where
+  | var {Γ : Id → Option (Expr × LK)} {x : Id} {y : Expr} {k : LK} (h : Γ x = some (y, k)) :
+      TotalK Γ (.Variable x) k
+  | int {Γ : Id → Option (Expr × LK)} (n : Int) : TotalK Γ (.IntegerLiteral n) .int
+  | bool {Γ : Id → Option (Expr × LK)} (b : Bool) : TotalK Γ (.BooleanLiteral b) .bool
+  | weaken {Γ : Id → Option (Expr × LK)} {a : Expr} {k k' : LK} (h : TotalK Γ a k)
+      (hs : Sub k k' = true) : TotalK Γ a k'
+  | plus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Plus a b) .int
+  | minus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Minus a b) .int
+  | times {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Times a b) .int
+  | uminus {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .int) :
+      TotalK Γ (.UMinus a) .int
+  | lt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.LessThan a b) .bool
+  | gt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.GreaterThan a b) .bool
+  | le {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.LessEquals a b) .bool
+  | ge {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.GreaterEquals a b) .bool
+  | not {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .bool) : TotalK Γ (.Not a) .bool
+  | ite {Γ : Id → Option (Expr × LK)} {c a b : Expr} {k : LK} (hc : TotalK Γ c .bool)
+      (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.IfExpr c a b) k
+  | lambda {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
+      TotalK Γ (.Lambda ps b) .any
+  | forallQ {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
+      TotalK Γ (.Forall ps b) .any
+
+/-- Whether `a` has a value of the kind `k` with any fuel wherever the variables of `Γ` have
+values of their kinds (`TotalK`), in at most `n` steps of the check. -/
+def totalB : Nat → (Id → Option (Expr × LK)) → Expr → LK → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, e, k =>
+    match e with
+    | .Variable x => match Γ x with
+      | some (_, k0) => Sub k0 k
+      | none => false
+    | .IntegerLiteral _ => Sub .int k
+    | .BooleanLiteral _ => Sub .bool k
+    | .Plus a b | .Minus a b | .Times a b =>
+      Sub .int k && totalB n Γ a .int && totalB n Γ b .int
+    | .UMinus a => Sub .int k && totalB n Γ a .int
+    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+      Sub .bool k && totalB n Γ a .int && totalB n Γ b .int
+    | .Not a => Sub .bool k && totalB n Γ a .bool
+    | .IfExpr c a b => totalB n Γ c .bool && totalB n Γ a k && totalB n Γ b k
+    | .Lambda _ _ | .Forall _ _ => Sub .any k
+    | _ => false
+
+theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr} {k : LK},
+    totalB n Γ e k = true → TotalK Γ e k
+  | 0, _, _, _, h => by simp [totalB] at h
+  | n + 1, _, e, _, h => by
+    cases e <;> simp only [totalB, Bool.and_eq_true] at h <;> try exact absurd h Bool.false_ne_true
+    case Variable _ =>
+      split at h
+      · exact .weaken (.var ‹_›) h
+      · cases h
+    case IntegerLiteral => exact .weaken (.int _) h
+    case BooleanLiteral => exact .weaken (.bool _) h
+    case Plus => exact .weaken (.plus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Minus => exact .weaken (.minus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Times => exact .weaken (.times (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case UMinus => exact .weaken (.uminus (totalB_sound h.2)) h.1
+    case LessThan => exact .weaken (.lt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case GreaterThan => exact .weaken (.gt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case LessEquals => exact .weaken (.le (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case GreaterEquals => exact .weaken (.ge (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Not => exact .weaken (.not (totalB_sound h.2)) h.1
+    case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
+    case Lambda => exact .weaken (.lambda _ _) h
+    case Forall => exact .weaken (.forallQ _ _) h
 
 end Inox.Lowered

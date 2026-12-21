@@ -472,6 +472,297 @@ def check_witnesses(rows, directory, errors):
                 errors.append(f"no certificate of the witness {witness} has the {kind} {name}")
 
 
+# Informational metrics computed directly from the Lean sources (not gated by coverage.tsv)
+
+TY_LK = {
+    "IntegerType": (".int", ""),
+    "BooleanType": (".bool, .prim", "Also lowered at `.prim`."),
+    "UnitType": (".unit", "Lowered to the empty tuple `()`."),
+    "CharType": (".char", "Lowered to unsigned 16-bit bit-vectors."),
+    "RealType": (".real", ""),
+    "StringType": (".str, .prim", "Also lowered at `.prim`."),
+    "BVType": (".bv, .sbv", "Signed function parameters/results may use `.sbv`."),
+    "FPType": (".fp", "Lowered to unsigned bit-vectors of `e + s` bits."),
+    "RoundingModeType": (".rm", "Lowered to unsigned 3-bit rounding-mode codes."),
+    "TypeParameter": (".wrap", "Uninterpreted sorts wrap integers in a datatype."),
+    "TupleType": (".tuple", ""),
+    "SetType": (".set, .mset", "`.mset` relates sets up to membership order."),
+    "BagType": ("none", "Covered via the datatype encoding in `BagInput/`."),
+    "MapType": (".map, .mmap", "`.mmap` relates maps up to entry order."),
+    "FunctionType": (".code, .fn", "`.code` for integer codes, `.fn` for closures."),
+    "ADTType": (".data", ""),
+    "RefinementType": ("erased", "Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately."),
+    "PropType": ("none", "Propositional connectives are tracked on `Expr` (`Prop*`)."),
+    "PiType": ("none", "Dependent function types have no lowered kind."),
+    "SigmaType": ("none", "Dependent tuple types have no lowered kind."),
+}
+
+LOWER_MISSING_NOTES = {
+    "Error": "Lowered to an unsatisfiable `Assume` in `Lowered/Relation.lean`, not in `Lower.lower`.",
+    "FiniteBag": "Handled through the datatype encoding in `BagInput/`.",
+    "BagAdd": "Handled through the datatype encoding in `BagInput/`.",
+    "MultiplicityInBag": "Handled through the datatype encoding in `BagInput/`.",
+    "BagIntersection": "Handled through the datatype encoding in `BagInput/`.",
+    "BagUnion": "Handled through the datatype encoding in `BagInput/`.",
+    "BagDifference": "Handled through the datatype encoding in `BagInput/`.",
+    "PropAnd": "Lowered in `Joined/PropLink.lean`.",
+    "PropOr": "Lowered in `Joined/PropLink.lean`.",
+    "PropImplies": "Lowered in `Joined/PropLink.lean`.",
+    "PropNot": "Lowered in `Joined/PropLink.lean`.",
+    "PropEquals": "Lowered in `Joined/PropLink.lean`.",
+    "PropIf": "Lowered in `Joined/PropLink.lean`.",
+    "ExtEquals": "Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`.",
+    "ExtElementOfSet": "Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`.",
+    "ExtSubsetOf": "Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`.",
+}
+
+
+def lean_block(text, header):
+    """Body of a top-level Lean definition starting with `header`."""
+    m = re.search(
+        rf"^{re.escape(header)}.*?\n(.*?)^(?=(?:def |partial def |theorem |inductive |structure |end\b|mutual\b|/--|#))",
+        text, re.S | re.M,
+    )
+    if not m:
+        sys.exit(f"coverage: `{header.strip()}` not found")
+    return m.group(1)
+
+
+def types():
+    text = read(ROOT / "proofs" / "semantics" / "Inox" / "Semantics.lean")
+    m = re.search(r"^inductive Ty : Type where\n(.*?)^(?!\s*(\||/--|--|$))", text, re.S | re.M)
+    if not m:
+        sys.exit("coverage: `inductive Ty` not found in the semantics")
+    return re.findall(r"^\s*\| (\w+)", m.group(1), re.M)
+
+
+def lk_constructors():
+    text = read(LEAN / "Inox" / "Lowered" / "Kinds.lean")
+    m = re.search(r"^inductive LK where\n(.*?)^(?=(?:mutual\b|def |theorem |inductive |structure |end\b))", text, re.S | re.M)
+    if not m:
+        sys.exit("coverage: `inductive LK` not found in Lowered/Kinds.lean")
+    return set(re.findall(r"^  \| (\w+)", m.group(1), re.M))
+
+
+def read_sort_tys(ty_list):
+    text = read(LEAN / "Inox" / "Input.lean")
+    ty_set = set(ty_list)
+    body = lean_block(text, "def readSortTy ")
+    found = {c for c in re.findall(r"\.(\w+)", body) if c in ty_set}
+    if "fpSortTy" in body:
+        fp_body = lean_block(text, "def fpSortTy ")
+        found |= {c for c in re.findall(r"\.(\w+)", fp_body) if c in ty_set}
+    return found
+
+
+def source_kinds(ty_list):
+    text = read(LEAN / "Inox" / "Source.lean")
+    ty_set = set(ty_list)
+    body = lean_block(text, "def kind ")
+    found = {}
+    parts = re.split(r"(?m)^  \| ", body)
+    for part in parts[1:]:
+        hm = re.match(r"\.(\w+)\b", part)
+        if not hm or hm.group(1) not in ty_set:
+            continue
+        km = re.search(r"\bsome\s+(?:\(\.(\w+)|\.(\w+))", part)
+        if km:
+            found[hm.group(1)] = f".{km.group(1) or km.group(2)}"
+    return found
+
+
+def read_pure_exprs(expr_list):
+    text = read(LEAN / "Inox" / "Input.lean")
+    expr_set = set(expr_list)
+    body = lean_block(text, "def readPure ")
+    return {
+        c for pair in re.findall(r"(?:pure|some)\s+\(\.(\w+)|(?:pure|some)\s+\.(\w+)", body)
+        for c in pair if c in expr_set
+    }
+
+
+def lower_exprs(expr_list):
+    text = read(LEAN / "Inox" / "Lowered" / "Lower.lean")
+    expr_set = set(expr_list)
+    body = lean_block(text, "def lower ")
+    found = set()
+    for line in body.splitlines():
+        if re.match(r"^    \| ", line):
+            lhs = line.split("=>")[0]
+            for alt in lhs.split("|"):
+                m = re.match(r"^\s*\.(\w+)\b", alt)
+                if m and m.group(1) in expr_set:
+                    found.add(m.group(1))
+    return found
+
+
+def certify_arms():
+    text = read(LEAN / "Inox" / "Certify" / "Check.lean")
+    # Strip block comments and line comments so prose mentioning "arm" is ignored
+    code = re.sub(r"/-.*?-/", "", text, flags=re.S)
+    code = re.sub(r"--.*$", "", code, flags=re.M)
+    def_starts = list(re.finditer(r"^def (\w+)\b", code, re.M))
+    arms = []
+    for i, m in enumerate(def_starts):
+        fn = m.group(1)
+        if fn == "arm":
+            continue
+        start = m.start()
+        end = def_starts[i + 1].start() if i + 1 < len(def_starts) else len(code)
+        body = code[start:end]
+        pos = 0
+        while True:
+            am = re.search(r"^\s+arm\s+", body[pos:], re.M)
+            if not am:
+                break
+            cur = pos + am.end()
+            if cur < len(body) and body[cur] == "(":
+                depth = 0
+                j = cur
+                while j < len(body):
+                    if body[j] == "(":
+                        depth += 1
+                    elif body[j] == ")":
+                        depth -= 1
+                        if depth == 0:
+                            cond = " ".join(body[cur + 1:j].split())
+                            end_cond = j + 1
+                            break
+                    j += 1
+                else:
+                    break
+            else:
+                cm = re.match(r"(\S+)", body[cur:])
+                if not cm:
+                    break
+                cond = cm.group(1)
+                end_cond = cur + cm.end()
+            qm = re.search(r'"([^"]*)"', body[end_cond:])
+            msg = qm.group(1) if qm else ""
+            arms.append((fn, cond, msg))
+            pos = end_cond + (qm.end() if qm else 0)
+    return arms
+
+
+def tag_checks():
+    text = read(LEAN / "Inox" / "Certify" / "Rules.lean")
+    m = re.search(r"^def tagCheckList : List TagCheck :=\s*\[(.*?)\]", text, re.S | re.M)
+    if not m:
+        sys.exit("coverage: `def tagCheckList` not found in Certify/Rules.lean")
+    return [
+        (tag.strip(), chk, snd)
+        for tag, chk, snd in re.findall(
+            r"\{\s*tag\s*:=\s*(.*?),\s*check\s*:=\s*(\w+),\s*sound\s*:=\s*(\w+)\s*\}",
+            m.group(1),
+            re.S,
+        )
+    ]
+
+
+def informational_sections(expr_list):
+    out = []
+    ty_list = types()
+    lks = lk_constructors()
+    rst = read_sort_tys(ty_list)
+    sk = source_kinds(ty_list)
+    rp = read_pure_exprs(expr_list)
+    ll = lower_exprs(expr_list)
+    arms = certify_arms()
+    tcs = tag_checks()
+
+    # Validate TY_LK references against inductive LK in Lowered/Kinds.lean
+    for t, (lk_desc, _) in TY_LK.items():
+        for ctor in re.findall(r"\.(\w+)", lk_desc):
+            if ctor not in lks:
+                sys.exit(f"coverage: TY_LK maps {t} to .{ctor}, which is not in Lowered.LK")
+
+    n_lk = sum(1 for t in ty_list if TY_LK.get(t, ("none", ""))[0] not in ("none", "erased"))
+    n_erased = sum(1 for t in ty_list if TY_LK.get(t, ("none", ""))[0] == "erased")
+    n_none = sum(1 for t in ty_list if TY_LK.get(t, ("none", ""))[0] == "none")
+
+    out += [
+        "## Types of the semantics",
+        "",
+        "Informational table computed from the Lean sources (not gated by `coverage.tsv`): "
+        "all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across "
+        "`Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` "
+        f"({len(lks)} `LK` constructors in `Inox/Lowered/Kinds.lean`). "
+        f"{len(ty_list)} in all: {len(rst)} in `Input.readSortTy`, {len(sk)} in `Source.kind`, "
+        f"{n_lk} with `Lowered.LK` ({n_erased} erased, {n_none} none).",
+        "",
+        "| Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for t in ty_list:
+        in_rst = "yes" if t in rst else "no"
+        in_sk = f"`{sk[t]}`" if t in sk else "none"
+        lk_desc, note = TY_LK.get(t, ("unknown", ""))
+        lk_cell = ", ".join(f"`{p}`" for p in lk_desc.split(", ")) if lk_desc.startswith(".") else lk_desc
+        out.append(f"| `{t}` | {in_rst} | {in_sk} | {lk_cell} | {note} |")
+    out.append("")
+
+    rp_list = [e for e in expr_list if e in rp]
+    out += [
+        "## `Input.readPure` coverage",
+        "",
+        "Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. "
+        f"{len(rp_list)} / {len(expr_list)} `Expr` constructors are accepted in refinement predicates "
+        f"({len(expr_list) - len(rp_list)} not accepted).",
+        "",
+        "| Name | Accepted |",
+        "| --- | --- |",
+    ]
+    for e in rp_list:
+        out.append(f"| `{e}` | yes |")
+    out.append("")
+
+    ll_covered = [e for e in expr_list if e in ll]
+    ll_missing = [e for e in expr_list if e not in ll]
+    out += [
+        "## `Lower.lower` executable coverage",
+        "",
+        "Informational table computed from the top-level match arms of `def lower` in "
+        "`proofs/lean/Inox/Lowered/Lower.lean`. "
+        f"{len(ll_covered)} / {len(expr_list)} `Expr` constructors have an executable lowering arm "
+        f"({len(ll_missing)} omitted below, falling through to `none`).",
+        "",
+        "| Omitted `Expr` | Note |",
+        "| --- | --- |",
+    ]
+    for e in ll_missing:
+        out.append(f"| `{e}` | {LOWER_MISSING_NOTES.get(e, '')} |")
+    out.append("")
+
+    arm_counts = {}
+    for fn, _, _ in arms:
+        arm_counts[fn] = arm_counts.get(fn, 0) + 1
+    arm_summary = ", ".join(f"{n} in `{fn}`" for fn, n in arm_counts.items())
+    out += [
+        "## Zero-trust `certify` arm summary",
+        "",
+        "Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` "
+        "(`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. "
+        f"{len(arms)} theorem arms ({arm_summary}) and {len(tcs)} tag checks.",
+        "",
+        "| Function | Condition | Verdict |",
+        "| --- | --- | --- |",
+    ]
+    for fn, cond, msg in arms:
+        cond_esc = cond.replace("|", "\\|")
+        out.append(f"| `{fn}` | `{cond_esc}` | {msg} |")
+    out += [
+        "",
+        "### `tagCheckList`",
+        "",
+        "| Tag | Check | Soundness theorem |",
+        "| --- | --- | --- |",
+    ]
+    for tag, chk, snd in tcs:
+        out.append(f"| `{tag}` | `{chk}` | `{snd}` |")
+    out.append("")
+    return out
+
+
 def main():
     rows = table()
     found = {"expression": expressions(), "rule": rules(), "step": steps()}
@@ -498,7 +789,9 @@ def main():
            "every use of it is covered. The witness of an entry is a file of the",
            "[corpus](../../certificates/corpus.txt), under `src/it/resources/regression`, one of",
            "whose certificates has it: CI checks that it does, on the certificates that Inox",
-           "prints.", ""]
+           "prints. The later sections (`Types of the semantics`, `Input.readPure`,",
+           "`Lower.lower`, and `certify` arms) are informational summaries computed directly",
+           "from the Lean sources.", ""]
     for kind, title, source in SECTIONS:
         names = found[kind]
         counts = {}
@@ -513,6 +806,7 @@ def main():
             shown = f"`{witness}`" if witness else "none"
             out.append(f"| `{name}` | {state(kind, name)} | {shown} | {note} |")
         out.append("")
+    out += informational_sections(found["expression"])
     text = "\n".join(out)
 
     if "--write" in sys.argv[1:]:

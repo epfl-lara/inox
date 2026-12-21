@@ -525,7 +525,7 @@ theorem falseQ_sound :
           extP_kind (L := L) hO hEC hE (fkQ_kind hf) hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
           extN_kind hO hEC hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
-        (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relK_code_val hv)
+        (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relK_code_closure hv)
         (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hEC hE hv hw) 1000).2.1 e b' h he
 
 end Sound
