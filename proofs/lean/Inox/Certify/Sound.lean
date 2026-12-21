@@ -70,7 +70,7 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
     (h : readInputKinds certificate = .ok (R0, sigsAt, plain)) {R : InputRead}
     (hR : R ∈ inputReadings R0 sigsAt plain) :
     ∃ sk ms gd ps, readInput certificate sk ms gd ps = .ok R ∧
-      R = { R0 with sigs := R.sigs, simps := R.simps } := by
+      R = { R0 with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
   rcases List.mem_cons.mp hR with rfl | hR
   · exact ⟨false, false, false, true, readInput_eq h, rfl⟩
   rcases List.mem_cons.mp hR with rfl | hR
@@ -307,7 +307,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
         obtain ⟨sk, ms, gd, ps, hread, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
-            { { R1 with interps := is } with sigs := R.sigs, simps := R.simps } := by
+            { { R1 with interps := is } with
+                sigs := R.sigs, simps := R.simps, reading := R.reading } := by
           rw [hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hread hR is ?_ vs ?_

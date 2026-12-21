@@ -69,7 +69,7 @@ as they are written, `plain`, and it with the kinds of the others where they are
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
   R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs }
+    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
     | .error _ => none
 
 /-! ## The arms -/
