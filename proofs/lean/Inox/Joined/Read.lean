@@ -3418,6 +3418,7 @@ theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
   | bool => obtain ⟨_, rfl⟩ := h; rfl
   | real => obtain ⟨_, _, rfl⟩ := h; rfl
   | bv s w => obtain ⟨_, rfl⟩ := h; rfl
+  | str => obtain ⟨_, rfl⟩ := h; rfl
 
 theorem ekOf_storedOk {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} {e : EK}
     (h : ekOf τ ds A = some e) : e.StoredOk A := by

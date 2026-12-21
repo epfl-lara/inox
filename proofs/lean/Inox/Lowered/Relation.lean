@@ -173,6 +173,19 @@ def convKindOf (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .IfExpr _ a _ => convKindOf Γ a
   | _ => none
 
+/-- The kind of a floating-point value or a rounding mode, where the kind of a variable or the
+form of an expression tells it. -/
+def fpRmKindOf (Γ : Id → Option (Expr × LK)) : Expr → Option LK
+  | .Variable x => match Γ x with
+    | some (_, .fp e s) => some (.fp e s)
+    | some (_, .rm) => some .rm
+    | _ => none
+  | .FPLiteral e s _ => some (.fp e s)
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero => some .rm
+  | .IfExpr _ a _ => fpRmKindOf Γ a
+  | _ => none
+
 /-- The neutral element of the binary operation `o` on unsigned bit-vectors of the width `w`:
 Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with it as their last operand. -/
 def BvBin.unit : BvBin → Int → Option Int
@@ -693,6 +706,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .prim k && match tupKindOf S Γ a with
         | some ks => eqLKs S.eqSorts ks &&
           lowersCheck S n Γ a a' (.tuple ks) && lowersCheck S n Γ b b' (.tuple ks)
+        | none => false) ||
+      (Sub .prim k && match (fpRmKindOf Γ a).orElse fun _ => fpRmKindOf Γ b with
+        | some kf => eqLK S.eqSorts kf && lowersCheck S n Γ a a' kf &&
+          lowersCheck S n Γ b b' kf
         | none => false)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>

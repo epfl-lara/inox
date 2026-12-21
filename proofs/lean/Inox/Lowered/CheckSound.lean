@@ -566,8 +566,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.ge (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        rcases h with ((((((⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) |
-          ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩
+        rcases h with (((((((⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) |
+          ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩
         · exact .weaken (.eq (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · exact .weaken (.eqSigned (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · split at h
@@ -595,6 +595,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             obtain ⟨⟨h1, h3⟩, h4⟩ := h
             exact .weaken (.eqKept (k := .tuple _) (by simpa [eqLK] using h1) (ih _ _ _ _ h3)
               (ih _ _ _ _ h4)) hs
+          · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            exact .weaken (.eqKept h.1.1 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) hs
           · cases h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h

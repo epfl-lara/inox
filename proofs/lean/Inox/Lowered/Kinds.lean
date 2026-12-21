@@ -241,6 +241,7 @@ inductive PK where
   | bool
   | real
   | bv (s : Bool) (w : Int)
+  | str
 deriving DecidableEq
 
 /-- The value `v` is a primitive value of the kind `p`. -/
@@ -249,6 +250,7 @@ def PK.ofV : PK → Value → Prop
   | .bool, v => ∃ b, v = .BoolV b
   | .real, v => ∃ n d, v = .RealV n d
   | .bv s w, v => ∃ x, v = .BVV s w x
+  | .str, v => ∃ xs, v = .StringV xs
 
 /-- The kinds of the elements of sets and of the keys and the values of maps: primitive values,
 values of an uninterpreted sort of the input, which are integers lowered to the
@@ -705,6 +707,7 @@ def EK.lk : EK → LK
   | .prim .bool => .bool
   | .prim .real => .real
   | .prim (.bv s w) => .bv s w
+  | .prim .str => .str
   | .wrap c => .wrap c
   | .data s => .data s
   | .set e => .mset e
@@ -715,6 +718,7 @@ def PK.ty : PK → Ty
   | .bool => .BooleanType
   | .real => .RealType
   | .bv s w => .BVType s w
+  | .str => .StringType
 
 /-- The stored type `A` of a set of elements of the kind `e`, or of the keys or the values of a
 map, erases to the type of its elements where they are primitive, as Inox's typing asks. -/
@@ -724,7 +728,7 @@ def EK.StoredOk : EK → Ty → Prop
 
 /-- The type `T` is the type of the values of the primitive kind `p`. -/
 def PK.isTy : PK → Ty → Bool
-  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType => true
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
   | .bv s w, .BVType s' w' => s == s' && w == w'
   | _, _ => false
 
@@ -1153,7 +1157,7 @@ others are integers -/
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
 def eqKind (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .bv _ _ => true
+  | .int | .bool | .real | .str | .bv _ _ => true
   | .data s => E s
   | _ => false
 
@@ -2286,6 +2290,7 @@ def primEK : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
+  | .StringType => some (.prim .str)
   | _ => none
 
 /-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map, a
@@ -2324,7 +2329,8 @@ mutual
 values of uninterpreted sorts, of datatypes whose equality is kept, sets and maps of element
 kinds whose equality is kept, and tuples of such kinds. -/
 def eqLK (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ => true
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _
+  | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .set e | .mset e => e.ok E
   | .map k w | .mmap k w => k.ok E && w.ok E
@@ -2342,6 +2348,7 @@ def ekOfLK (S : LSig) : LK → Option EK
   | .bool => some (.prim .bool)
   | .real => some (.prim .real)
   | .bv s w => some (.prim (.bv s w))
+  | .str => some (.prim .str)
   | .wrap c => some (.wrap c)
   | .data s => if S.eqSorts s then some (.data s) else none
   | .set e | .mset e => if e.ok S.eqSorts then some (.set e) else none
@@ -2401,6 +2408,7 @@ def tyElemOf (S : LSig) : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
+  | .StringType => some (.prim .str)
   | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (tyElemOf S A).map .set
@@ -2474,6 +2482,7 @@ def ekEqB : EK → EK → Bool
   | .prim .bool, .prim .bool => true
   | .prim .real, .prim .real => true
   | .prim (.bv s w), .prim (.bv s' w') => s == s' && w == w'
+  | .prim .str, .prim .str => true
   | .wrap c, .wrap c' => c == c'
   | .data s, .data s' => s == s'
   | .set e, .set e' => ekEqB e e'

@@ -128,7 +128,42 @@ theorem eqK_of
     rw [hO.value_eq] at hr
     rw [hO.value_eq]
     exact eqKs_of hE hs hQ ks (by simpa [eqLK] using h) ha hb ra rb hr
-  | .any, h | .code _, h | .fn _ _, h | .sbv _, h | .fp _ _, h | .rm, h => by simp [eqLK] at h
+  | .sbv w, h0 => by
+    rename_i fuel a a' b b' r
+    intro ha hb ra rb hr
+    obtain ⟨x, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl⟩ := rb
+    rw [← hr, hO.value_eq, hO.value_eq (P := Ps)]
+    simp
+  | .fp e s, h0 => by
+    -- `Expr.Equals` uses structural `value_eq` on `FPV` bit patterns (distinct from IEEE-754
+    -- `Expr.FPEquals`), matching the lowered unsigned bit-vector equality including `-0.0` vs
+    -- `+0.0` and canonical `NaN`.
+    rename_i fuel a a' b b' r
+    intro ha hb ra rb hr
+    obtain ⟨x, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl⟩ := rb
+    rw [← hr, hO.value_eq, hO.value_eq (P := Ps)]
+    simp
+  | .rm, h0 => by
+    rename_i fuel a a' b b' r
+    intro ha hb ra rb hr
+    obtain ⟨m1, rfl, rfl⟩ := ra
+    obtain ⟨m2, rfl, rfl⟩ := rb
+    rw [← hr, hO.value_eq, hO.value_eq (P := Ps)]
+    have hiff : (Value.BVV false 3 (rmCode m1) = Value.BVV false 3 (rmCode m2)) ↔
+        (Value.RoundingModeV m1 = Value.RoundingModeV m2) := by
+      constructor
+      · intro h
+        have h' : rmCode m1 = rmCode m2 := (Value.BVV.inj h).2.2
+        have h'' := congrArg rmOfCode h'
+        rw [rmOfCode_rmCode, rmOfCode_rmCode] at h''
+        exact congrArg Value.RoundingModeV (Option.some.inj h'')
+      · intro h
+        injection h with hm
+        rw [hm]
+    exact congrArg Result.Ok (decide_eq_decide.mpr hiff)
+  | .any, h | .code _, h | .fn _ _, h => by simp [eqLK] at h
 
 theorem eqKs_of
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)

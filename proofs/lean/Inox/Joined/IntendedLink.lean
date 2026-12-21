@@ -1982,6 +1982,7 @@ private theorem safeKeys_of_mergeArgs {kk w : Inox.Lowered.EK} {ks m1 m2 : Inox.
       | bool => rcases hp with ⟨_, rfl⟩; simp [isSafeKey, Inox.Encoded.IsPrim]
       | real => rcases hp with ⟨_, _, rfl⟩; simp [isSafeKey, Inox.Encoded.IsPrim]
       | bv s wd => rcases hp with ⟨_, rfl⟩; simp [isSafeKey, Inox.Encoded.IsPrim]
+      | str => rcases hp with ⟨_, rfl⟩; simp [isSafeKey, Inox.Encoded.IsPrim]
     have hs1 : xs.all isSafeKey = true := all_of_pw_ve hisSafe hves
     have hs2 : ys1.all (fun e => isSafeKey (Inox.Bridge.entKey e)) = true := all_of_pwe_ve hisSafe hve1
     have hs3 : ys2.all (fun e => isSafeKey (Inox.Bridge.entKey e)) = true := all_of_pwe_ve hisSafe hve2

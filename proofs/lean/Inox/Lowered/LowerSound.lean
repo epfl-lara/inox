@@ -352,9 +352,10 @@ theorem ekOfTy_storedOk {S : LSig} : ∀ {T : Ty} {e : EK}, ekOfTy S T = some e 
     simp only [ekOfTy] at h
     have := ekOfTy_storedOk h
     cases e <;> simp_all [EK.StoredOk, erase]
-  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h => by
+  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h
+  | .StringType, e, h => by
     simp only [ekOfTy, Option.some.injEq] at h; subst h; rfl
-  | .UnitType, e, h | .CharType, e, h | .StringType, e, h | .FPType _ _, e, h
+  | .UnitType, e, h | .CharType, e, h | .FPType _ _, e, h
   | .RoundingModeType, e, h | .TupleType _, e, h | .BagType _, e, h | .MapType _ _, e, h
   | .FunctionType _ _, e, h | .PropType, e, h | .PiType _ _, e, h
   | .SigmaType _ _, e, h => by simp [ekOfTy] at h
@@ -960,6 +961,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       · split at h
         · next a' b' ha hb => cases h; exact .eqConv (.inl rfl) (ih ha) (ih hb)
         · next a' b' ha hb => cases h; exact .eqConv (.inr rfl) (ih ha) (ih hb)
+        · next a' e s b' e' s' ha hb =>
+          split at h
+          · next hc =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at hc
+            obtain ⟨rfl, rfl⟩ := hc
+            cases h
+            exact .eqKept (k := .fp e s) rfl (ih ha) (ih hb)
+          · cases h
+        · next a' b' ha hb =>
+          cases h
+          exact .eqKept (k := .rm) rfl (ih ha) (ih hb)
         · next a' c b' c' ha hb =>
           split at h
           · next hc => simp only [beq_iff_eq] at hc; subst hc; cases h; exact .eqWrap (ih ha) (ih hb)

@@ -99,7 +99,7 @@ theorem substParams_length (σ : List (Id × Ty)) :
 /-- An integer, a Boolean, a real or a bit-vector: a value that the equality of the semantics
 compares as a value. -/
 def eqPrim : Value → Bool
-  | .IntV _ | .BoolV _ | .RealV _ _ | .BVV _ _ _ => true
+  | .IntV _ | .BoolV _ | .RealV _ _ | .BVV _ _ _ | .StringV _ => true
   | _ => false
 
 mutual

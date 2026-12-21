@@ -83,6 +83,7 @@ theorem key_eq {O : Oracle} (hO : O.Sound) {P : Program} (hne : ∀ c, sort_equa
     | real =>
       obtain ⟨n, d, rfl⟩ := ha; obtain ⟨n', d', rfl⟩ := hb; rw [hO.value_eq]; simp [κ]
     | bv s w => obtain ⟨x, rfl⟩ := ha; obtain ⟨y, rfl⟩ := hb; rw [hO.value_eq]; simp [κ]
+    | str => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rw [hO.value_eq]; simp [κ]
   | wrap _ =>
     obtain ⟨c, tpa, i, rfl⟩ := ha
     obtain ⟨d, tpb, j, rfl⟩ := hb
