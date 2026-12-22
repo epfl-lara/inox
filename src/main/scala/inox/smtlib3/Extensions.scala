@@ -193,8 +193,10 @@ object Commands {
     override def transform(tt: TreeTransformer)(context: tt.C): (Command, tt.R) = unsupported
   }
 
-  /** `(datatype-equality S f)`: two values of the datatype `S` are equal when `f` holds of them,
-    * where `f` takes two values of `S` (with the type parameters of `S`). */
+  /** `(datatype-equality S f)`: the datatype `S`, which has a single constructor with a single
+    * field, has the classes of `f` as its values, where `f` takes two values of the type of the
+    * field (with the type parameters of `S`): two values of `S` are equal when `f` holds of the
+    * fields that they are built from. */
   case class DatatypeEquality(sort: SSymbol, function: SSymbol) extends CommandExtension {
     override def print(ctx: PrintingContext): Unit = {
       ctx.print("(datatype-equality ")

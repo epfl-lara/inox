@@ -841,6 +841,28 @@ theorem lamKeep_free {Γ : List (Id × Kind)} {l l' : Expr} {p : Id × Kind}
   unfold lamKeep at hp
   simpa using keep_free (P := fun x => occurs_free x l && occurs_free x l') p hp
 
+/-- The bag that `t` is the operand of, when it is read as its tree: the bag of the field
+`tree`, the bags of the branches of a conditional, and otherwise the bag built from `t`. -/
+def unop (N : Names) (Te : Ty) : Expr → Expr
+  | .ADTSelector x sel => if sel = N.tree then x else .ADT N.wrap [Te] [.ADTSelector x sel]
+  | .IfExpr c p q => .IfExpr c (unop N Te p) (unop N Te q)
+  | t => .ADT N.wrap [Te] [t]
+
+theorem unop_operand {N : Names} {Te : Ty} (t : Expr) : IsOperand N (unop N Te t) t := by
+  fun_induction unop N Te t <;> first
+    | exact .wrapped _ _
+    | exact .sel _
+    | exact .ite (by assumption) (by assumption)
+
+/-- `b'`, which `encodesCheck` accepts as the encoding of the bag `b` in one of the two
+ways that `t` may be its operand, has `t` as its operand. -/
+theorem operand_sound {P : Expr → Prop} {t : Expr} {c1 c2 : Bool}
+    (h1 : c1 = true → P (unop N Te t)) (h2 : c2 = true → P (.ADT N.wrap [Te] [t]))
+    (h : (c1 || c2) = true) : ∃ b', P b' ∧ IsOperand N b' t := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact ⟨_, h1 h, unop_operand t⟩
+  · exact ⟨_, h2 h, .wrapped _ _⟩
+
 set_option maxHeartbeats 1000000 in
 /-- Whether `e'` is what the encoder of bags makes of `e`, an expression of the kind `k`.
 `g` gives the kinds of subexpressions where the check needs one: the check holds for any `g`,
@@ -897,10 +919,12 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       encodesCheck N S Te g ((x, g Γ a) :: Γ) b b' k u
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
-  | _, .FiniteBag [] _, .ADT c [t] [], .bag, false => c == N.leaf && sameTy t Te
+  | _, .FiniteBag [] _, .ADT w [tw] [.ADT c [t] []], .bag, false =>
+    w == N.wrap && sameTy tw Te && c == N.leaf && sameTy t Te
   | Γ, .FiniteBag [.ExprPair e m] _,
-      .IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
-        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x]), .bag, false =>
+      .ADT w [tw] [.IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x])], .bag, false =>
+    w == N.wrap && sameTy tw Te &&
     !b && c0 == N.leaf && sameTy t0 Te && c == N.node && sameTy t Te && op == 0 &&
       c1 == N.leaf && sameTy t1 Te &&
       (match x with
@@ -917,22 +941,36 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
             encodesCheck N S Te g Γ m m' .int false && encodesCheck N S Te g Γ m m'' .int false
         | _ => false)
   | Γ, .BagAdd b e,
-      .ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]], .bag, false =>
+      .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]]],
+      .bag, false =>
+    w == N.wrap && sameTy tw Te &&
     c == N.node && sameTy t Te && op == 0 && c2 == N.elem && sameTy t2 Te && one == 1 &&
-      encodesCheck N S Te g Γ b b' .bag false && bagKindCheck S.elemKind (g Γ e) &&
-        encodesCheck N S Te g Γ e e' (g Γ e) false
-  | Γ, .BagUnion a b, .ADT c [t] [.IntegerLiteral op, a', b'], .bag, false =>
-    c == N.node && sameTy t Te && op == 0 &&
-      encodesCheck N S Te g Γ a a' .bag false && encodesCheck N S Te g Γ b b' .bag false
-  | Γ, .BagDifference a b, .ADT c [t] [.IntegerLiteral op, a', b'], .bag, false =>
-    c == N.node && sameTy t Te && op == 1 &&
-      encodesCheck N S Te g Γ a a' .bag false && encodesCheck N S Te g Γ b b' .bag false
-  | Γ, .BagIntersection a b, .ADT c [t] [.IntegerLiteral op, a', b'], .bag, false =>
-    c == N.node && sameTy t Te && op == 2 &&
-      encodesCheck N S Te g Γ a a' .bag false && encodesCheck N S Te g Γ b b' .bag false
+      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false) &&
+      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+  | Γ, .BagUnion a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
+    w == N.wrap && sameTy tw Te && c == N.node && sameTy t Te && op == 0 &&
+      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
+      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
+  | Γ, .BagDifference a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
+    w == N.wrap && sameTy tw Te && c == N.node && sameTy t Te && op == 1 &&
+      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
+      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
+  | Γ, .BagIntersection a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
+    w == N.wrap && sameTy tw Te && c == N.node && sameTy t Te && op == 2 &&
+      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
+      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
   | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [b', e'], .int, false =>
     f == N.get && sameTy t Te && bagKindCheck S.elemKind (g Γ e) &&
-      encodesCheck N S Te g Γ e e' (g Γ e) false && encodesCheck N S Te g Γ b b' .bag false
+      encodesCheck N S Te g Γ e e' (g Γ e) false &&
+      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
   | _, .Tuple [], .Tuple [], .tuple [], _ => true
   | Γ, .Tuple (e :: es), .Tuple (e' :: es'), .tuple (k :: ks), u =>
     encodesCheck N S Te g Γ e e' k u &&
@@ -1222,12 +1260,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .assume (iha h.1) (ihb h.2)
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, ht⟩ := h
+    obtain ⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht
     exact .empty _
   · rename_i ihe ihm
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht0
     cases sameTy_eq ht
     cases sameTy_eq ht1
@@ -1252,32 +1292,44 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
       cases sameTy_eq ht3
       exact .singleIf _ (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
     · cases hx
-  · next ihb ihe =>
+  · next ihb1 ihb2 ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht
     cases sameTy_eq ht2
-    exact .add (bagKindCheck_sound hk) (ihb hb) (ihe he)
-  · next iha ihb =>
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
+    exact .add (bagKindCheck_sound hk) hb ob (ihe he)
+  · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨rfl, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht
-    exact .union (iha ha) (ihb hb)
-  · next iha ihb =>
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
+    exact .union ha oa hb ob
+  · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨rfl, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht
-    exact .difference (iha ha) (ihb hb)
-  · next iha ihb =>
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
+    exact .difference ha oa hb ob
+  · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨rfl, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
+    cases sameTy_eq htw
     cases sameTy_eq ht
-    exact .intersection (iha ha) (ihb hb)
-  · next ihe ihb =>
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
+    exact .intersection ha oa hb ob
+  · next ihe ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨rfl, ht⟩, hk⟩, he⟩, hb⟩ := h
     cases sameTy_eq ht
-    exact .mult (bagKindCheck_sound hk) (ihe he) (ihb hb)
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
+    exact .mult (bagKindCheck_sound hk) (ihe he) hb ob
   · exact .tupleNil
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
@@ -2605,16 +2657,20 @@ def elemOf (symbols : List Sexp) : String :=
     | _ => []
   (sorts.find? fun a => a.contains '!' && t.kind a == "").getD ""
 
-/-- The names of the encoder: the identifiers of its constructors and of `get` in the table
-of the encoded program. The other names are not in the terms that are checked. -/
+/-- The names of the encoder: the identifiers of its constructors, of the field `tree` of its
+bags and of `treeGet` in the table of the encoded program. The other names are not in the terms that are checked. -/
 def namesOf (t : Table) : Names :=
   let find (kind name : String) :=
     ((t.rows.find? fun (_, k, ds) => k == kind &&
       (ds.head?.map fun d => String.ofList (d.toList.takeWhile (· != '$'))) == some name).bind
         fun (_, _, ds) => ds.head?).getD name
-  { bag := "Bag", node := find "constructor" "Node", elem := find "constructor" "Elem",
+  let wrap := find "constructor" "Bag"
+  let tree := ((t.rows.find? fun (_, k, ds) => k == "selector" && ds.head? == some wrap).map
+    fun (a, _, _) => t.field a).getD "tree"
+  { bag := "BagTree", wbag := "Bag", wrap, tree,
+    node := find "constructor" "Node", elem := find "constructor" "Elem",
     leaf := find "constructor" "Leaf", op := "op", left := "left", right := "right",
-    key := "key", value := "value", get := find "function" "get", T := "T", b := "b",
+    key := "key", value := "value", get := find "function" "treeGet", T := "T", b := "b",
     x := "x", v1 := "v1", v2 := "v2" }
 
 /-- What `covers_encoded` is about for a certificate: the names of the encoder, the signature

@@ -113,7 +113,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         s"--function-equality=none: ${tpe.asString}")
 
   /** Whether the elements of a set or a bag, or the keys of a map, of type `tpe` are compared with
-    * [[valuesEqual]] rather than structurally: when they reach the custom equality of a sort, and
+    * [[valuesEqual]] rather than structurally: when they reach the values of a quotient, and
     * under extensional equality, when they can contain functions. Otherwise, values are equal iff
     * they are structurally equal.
     *
@@ -124,13 +124,13 @@ abstract class RecursiveEvaluator(override val program: Program,
     functionEquality == solvers.unrolling.FunctionEquality.Extensional &&
       solvers.unrolling.FunctionEquality.containsFunctions(program)(tpe)
 
-  /** Whether values of `tpe` are compared with the custom equality of a sort somewhere (see
-    * [[ast.TypeOps.unrollEquality]]), so that structurally distinct values can be equal. */
+  /** Whether values of `tpe` hold values of a quotient somewhere (see
+    * [[ast.TypeOps.reachesQuotient]]), so that structurally distinct values can be equal. */
   private def customEquality(tpe: Type): Boolean =
-    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, unrollEquality(tpe))
+    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, reachesQuotient(tpe))
 
   private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
-    case HasADTEquality(_) => true
+    case IsQuotient(_) => true
     case _ => false
   })
 
@@ -188,9 +188,9 @@ abstract class RecursiveEvaluator(override val program: Program,
   }
 
   private def structurallyEqual(v1: Expr, v2: Expr)(using rctx: RC, gctx: GC): Boolean = (v1, v2) match {
-    // a sort's equality decides, also under the other ADTs, tuples and collections that hold its values
-    case (adt1: ADT, _: ADT) if hasCustomEqualities && adt1.getConstructor.sort.hasEquality =>
-      e(adt1.getConstructor.sort.equality.get.applied(Seq(v1, v2))) match {
+    // the values of a quotient are equal when their representations are equivalent
+    case (adt @ ADT(_, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && adt.getConstructor.sort.definition.isQuotient =>
+      e(FunctionInvocation(adt.getConstructor.sort.definition.quotient.get.id, tps, Seq(r1, r2))) match {
         case BooleanLiteral(b) => b
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }

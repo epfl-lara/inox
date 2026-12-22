@@ -89,6 +89,8 @@ abstract class AbstractPrincessSolver(override val program: Program,
   // The symbols are named by the solver rather than with the identifiers' global ids
   private val symbolNames = new SymbolNames
   private[princess] val lambdas = new IncrementalBijection[FunctionType, IFunction]
+  // First-order uninterpreted functions, such as the `abs` of a quotient (see `unrolling.QuotientTemplates`)
+  private[princess] val uninterpreted = new IncrementalBijection[(Identifier, FunctionType), IFunction]
 
   private[princess] val constructors = new IncrementalBijection[ConsType, IFunction]
   private[princess] val selectors    = new IncrementalBijection[(ConsType, Int), IFunction]
@@ -227,7 +229,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
         val (sort, tester) = testers.toB(ADTCons(id, tps))
         sort.hasCtor(parseTerm(expr), tester)
 
-      case (_: FunctionInvocation) | (_: Application) | (_: ADTSelector) | (_: TupleSelect) =>
+      case (_: FunctionInvocation) | (_: Application) | (_: ADTSelector) | (_: TupleSelect) | (_: UninterpretedCall) =>
         parseTerm(expr) === 0
 
       case IfExpr(cond, thenn, elze) =>
@@ -244,6 +246,12 @@ abstract class AbstractPrincessSolver(override val program: Program,
           }
           val pArgs = for (a <- args) yield parseTerm(a)
           IFunApp(f, pArgs)
+
+        case UninterpretedCall(id, Seq(), args, ft: FunctionType) =>
+          val f = uninterpreted.cachedB((id, ft)) {
+            declared(p.createFunction(symbolNames(id), args.size))(p.addFunction(_))
+          }
+          IFunApp(f, args.map(parseTerm))
 
         case Application(caller, args) =>
           val f = lambdas.cachedB(caller.getType.asInstanceOf[FunctionType]) {
@@ -428,7 +436,8 @@ abstract class AbstractPrincessSolver(override val program: Program,
         case BVType(true, bits) => Mod.cast2UnsignedBV(bits, res)
         // Princess functions are declared without sorts: their applications are integers, which the bit-vector
         // operations reject, so those of unsigned bit-vectors are cast as well
-        case BVType(false, bits) if expr.isInstanceOf[FunctionInvocation] || expr.isInstanceOf[Application] =>
+        case BVType(false, bits)
+            if expr.isInstanceOf[FunctionInvocation] || expr.isInstanceOf[Application] || expr.isInstanceOf[UninterpretedCall] =>
           Mod.cast2UnsignedBV(bits, res)
         case _ => res
       }
@@ -655,6 +664,9 @@ abstract class AbstractPrincessSolver(override val program: Program,
         case (IFunApp(fun, args), _) if functions `containsB` fun =>
           val tfd = functions.toA(fun)
           FunctionInvocation(tfd.id, tfd.tps, (args zip tfd.params).map(p => rec(p._1, p._2.getType)))
+        case (IFunApp(fun, args), _) if uninterpreted `containsB` fun =>
+          val (id, ft @ FunctionType(from, _)) = uninterpreted.toA(fun)
+          UninterpretedCall(id, Seq(), (args zip from).map(p => rec(p._1, p._2)), ft)
         case (IFunApp(fun, args), _) if lambdas `containsB` fun =>
           val ft @ FunctionType(from, _) = lambdas.toA(fun)
           Application(rec(args.head, ft), (args.tail zip from).map(p => rec(p._1, p._2)))
@@ -804,6 +816,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
     variables.clear()
     functions.clear()
     lambdas.clear()
+    uninterpreted.clear()
 
     constructors.clear()
     selectors.clear()

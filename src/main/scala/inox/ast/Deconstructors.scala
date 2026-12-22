@@ -733,8 +733,8 @@ trait TreeDeconstructor {
   def deconstruct(f: s.Flag): DeconstructedFlag = f match {
     case s.HasADTInvariant(id) =>
       (Seq(id), Seq(), Seq(), (ids, _, _) => t.HasADTInvariant(ids.head))
-    case s.HasADTEquality(id) =>
-      (Seq(id), Seq(), Seq(), (ids, _, _) => t.HasADTEquality(ids.head))
+    case s.IsQuotient(id) =>
+      (Seq(id), Seq(), Seq(), (ids, _, _) => t.IsQuotient(ids.head))
     case s.Annotation(name, args) =>
       (Seq(), args, Seq(), (_, es, _) => t.Annotation(name, es))
   }

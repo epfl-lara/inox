@@ -24,7 +24,8 @@ object Certificates {
     * instantiate, which a rule names by their index, and the symbols that the unrolling left open
     * (see [[unrolling.RuleChecker.leftOpen]]), which no rule defines. */
   final case class Refutation[E](clauses: Seq[E], assumptions: Seq[Assumed[E]], templates: Seq[TemplateClauses[E]], rules: Seq[AppliedRule[E]],
-                                 input: Option[Encoding[E]] = None, open: Seq[E] = Seq())
+                                 input: Option[Encoding[E]] = None, open: Seq[E] = Seq(),
+                                 solverRefs: Identifier => Option[Ref] = _ => None)
 
   /** What relates the sources of a refutation to the input of the solver: the constraints that
     * were asserted, as terms of the program before the encoders `encoders`, which `printer`
@@ -206,7 +207,7 @@ object Certificates {
     * assert is named, and the proof (see `proofs/certificates`). */
   def certificate[E](proof: ScriptProof, refutation: Refutation[E], printer: Printer[E],
                      functionEquality: String = "none", totalFunctions: Boolean = false): Either[String, Certificate] = {
-    val Refutation(clauses, assumptions, templates, rules, encoding, open) = refutation
+    val Refutation(clauses, assumptions, templates, rules, encoding, open, solverRefs) = refutation
     val asserts = proof.asserts.size
     val ruled = rules.flatMap(_.clauses).toOrderedSet
     if (asserts != clauses.size + assumptions.size) {
@@ -272,7 +273,7 @@ object Certificates {
         withSimplifications.copy(input = c.input.map(in => in.copy(functions = definitions(in.functions))))
       }
       val certificate = withDefinitions(Certificate(proof, declarations ++ sessionDeclarations ++ templateAsserts, templateSeq,
-        ruleSeq, Assumptions(query, complete), input = encoded))
+        ruleSeq, Assumptions(query, complete), input = encoded, solverRefs = solverRefs))
       // the sorts of the symbols, which may declare more datatypes in the printer, whose
       // declarations are then those of the sources: of the symbols of the session that depend on a
       // type, and of the variables and uninterpreted functions of the sources and definitions

@@ -286,12 +286,13 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
 
     private val invariants = scala.collection.mutable.LinkedHashSet[Identifier]()
 
-    /** Declares the invariants of the sorts that are declared, which only a script declares
+    /** Declares the invariants and the equivalences of the sorts that are declared, which only a script declares
       * otherwise, until none declares another sort. */
     private def declareInvariants(): Unit = {
       import program.symbols.given
       val sorts = adtManager.types.collect { case adt: ADTType => adt.getSort.definition }
-        .toSeq.distinct.sortBy(_.id.globalId).filter(sort => sort.invariant.nonEmpty && invariants.add(sort.id))
+        .toSeq.distinct.sortBy(_.id.globalId)
+        .filter(sort => (sort.invariant.nonEmpty || sort.isQuotient) && invariants.add(sort.id))
       if (sorts.nonEmpty) {
         declaring(declareSortProperties(sorts))
         declareInvariants()
@@ -321,6 +322,8 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
       case Ref.Tester(_, tpe) => Some(sortSExpr(tpe))
       case Ref.Sort(tpe) => Some(sortSExpr(tpe))
       case Ref.Function(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
+      case Ref.QuotientClass(tpe) => Some(sortSExpr(tpe))
+      case Ref.CallRepresentation(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
       case Ref.Uninterpreted(_, Seq()) => None
       case Ref.Uninterpreted(_, tps) => Some(certificates.SList(tps.map(sortSExpr)))
     }

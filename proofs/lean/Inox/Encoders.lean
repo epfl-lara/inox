@@ -15,21 +15,24 @@ identifier, except where the input has a term of an encoder's theory, which face
 makes of it. The sorts that an encoded term has and the input doesn't are not checked here.
 
 The check knows the encoders `propositions`, which changes no term, `bags` and `map-merge`. With
-`bags`, the sort `(Bag T)` is the datatype `Bag` of the encoder at `T`, and
+`bags`, the sort `(Bag T)` is the datatype `Bag` of the encoder at `T`, the quotient of the trees
+`BagTree` of bag operations by the equivalence of the trees that have the same multiplicities, and
 
-    (as bag.empty T)            is  Leaf
-    (bag.insert b e)            is  (Node 0 b (Elem e 1))
-    (bag.union a b)             is  (Node 0 a b)
-    (bag.difference a b)        is  (Node 1 a b)
-    (bag.intersection a b)      is  (Node 2 a b)
-    (bag.multiplicity e b)      is  (get b e)
-    (bag.singleton k v)         is  (ite false Leaf (Node 0 Leaf <elem>))
+    (as bag.empty T)            is  (Bag Leaf)
+    (bag.insert b e)            is  (Bag (Node 0 <b> (Elem e 1)))
+    (bag.union a b)             is  (Bag (Node 0 <a> <b>))
+    (bag.difference a b)        is  (Bag (Node 1 <a> <b>))
+    (bag.intersection a b)      is  (Bag (Node 2 <a> <b>))
+    (bag.multiplicity e b)      is  (treeGet <b> e)
+    (bag.singleton k v)         is  (Bag (ite false Leaf (Node 0 Leaf <elem>)))
 
 where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another literal,
-and `(ite (> v 0) (Elem k v) Leaf)` otherwise. With `map-merge`, `(map.merge mask m1 m2)` is the
-call of the encoder's `mapMerge`. The symbols of an encoder are those of the sources that stand
-for an identifier of its name that the input doesn't have, and the source definitions of the
-datatype `Bag` and of its functions `get` and `inv` must be those of the encoder.
+and `(ite (> v 0) (Elem k v) Leaf)` otherwise, and where the operand `<b>` is the tree `t` when
+`b` is encoded as `(Bag t)`, `(ite c <b1> <b2>)` when `b` is `(ite c b1 b2)`, and `(tree b)`
+otherwise. With `map-merge`, `(map.merge mask m1 m2)` is the call of the encoder's `mapMerge`.
+The symbols of an encoder are those of the sources that stand for an identifier of its name that
+the input doesn't have, and the source definitions of the datatypes `Bag` and `BagTree` and of the
+functions `get`, `treeGet`, `sameOn`, `equals` and `inv` must be those of the encoder.
 
 Each function of the source definitions comes with its body after the encoders, which is what the
 encoders make of its definition in the input, and which is the original of the entry of the
@@ -92,8 +95,15 @@ def theory (r : Relation) (a : Sexp) (kind name : String) : Bool :=
 datatype. -/
 def bagConstructor (r : Relation) (out : Sexp) (name : String) : Bool :=
   match out with
-  | .expr [.atom "as", c, .expr [b, _]] => r.theory c "constructor" name && r.theory b "sort" "Bag"
+  | .expr [.atom "as", c, .expr [b, _]] =>
+    r.theory c "constructor" name && r.theory b "sort" (if name == "Bag" then "Bag" else "BagTree")
   | _ => false
+
+/-- The tree `t` of `out`, the bag `(Bag t)` of the encoder. -/
+def wrapped (r : Relation) (out : Sexp) : Option Sexp :=
+  match out with
+  | .expr [head, t] => if r.bagConstructor head "Bag" then some t else none
+  | _ => none
 
 def node (r : Relation) (out : Sexp) : Option (Sexp × Sexp × Sexp) :=
   match out with
@@ -112,97 +122,14 @@ def bagOps : List String :=
   ["bag.empty", "bag.insert", "bag.union", "bag.difference", "bag.intersection",
    "bag.multiplicity", "bag.singleton"]
 
-def binders : List String := ["forall", "exists", "lambda", "choose"]
+/-- `i` is a term of the input that builds a bag, which the encoder makes a bag `(Bag t)` of. -/
+def isBagTerm : Sexp → Bool
+  | .expr [.atom "as", .atom "bag.empty", _] => true
+  | .expr (.atom h :: _) =>
+    ["bag.insert", "bag.union", "bag.difference", "bag.intersection", "bag.singleton"].contains h
+  | _ => false
 
-/-- Checks that `o` is what the encoders make of `i`, where the variables that `i` binds face
-those that `bound` gives. -/
-partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
-  let bags := r.encoders.contains "bags"
-  let all (xs ys : List Sexp) : Lower Unit :=
-    if xs.length != ys.length then no i o
-    else (xs.zip ys).forM fun (x, y) => r.relate x y bound
-  let isElem (k v e : Sexp) : Lower Unit :=
-    match e with
-    | .expr [head, k2, v2] =>
-      if r.bagConstructor head "Elem" then do r.relate k k2 bound; r.relate v v2 bound else no i o
-    | _ => no i o
-  match i, o with
-  | .atom a, .atom b =>
-    match bound.lookup a with
-    | some b' => if b' == b then pure () else no i o
-    | none =>
-      match r.input a, r.output b with
-      | some x, some y => if Entry.identifier x == Entry.identifier y then pure () else no i o
-      | none, none => if a == b then pure () else no i o
-      | some x, none => if a == b && Entry.builtin x then pure () else no i o
-      | none, some y => if a == b && Entry.builtin y then pure () else no i o
-  | .expr (.atom h :: args), .expr outs =>
-    if bags && h == "Bag" then
-      match args, outs with
-      | [t], [b, t2] => if r.theory b "sort" "Bag" then r.relate t t2 bound else no i o
-      | _, _ => no i o
-    else if bags && h == "as" && args.head? == some (.atom "bag.empty") then
-      match args, outs with
-      | [_, t], [.atom "as", _, .expr [_, t2]] =>
-        if r.bagConstructor o "Leaf" then r.relate t t2 bound else no i o
-      | _, _ => no i o
-    else if bags && h == "bag.insert" then
-      match args, r.node o with
-      | [b, e], some (.atom "0", b2, .expr [head, e2, .atom "1"]) =>
-        if r.bagConstructor head "Elem" then do r.relate b b2 bound; r.relate e e2 bound
-        else no i o
-      | _, _ => no i o
-    else if bags && (h == "bag.union" || h == "bag.difference" || h == "bag.intersection") then
-      let code := if h == "bag.union" then "0" else if h == "bag.difference" then "1" else "2"
-      match args, r.node o with
-      | [a, b], some (.atom c, a2, b2) =>
-        if c == code then do r.relate a a2 bound; r.relate b b2 bound else no i o
-      | _, _ => no i o
-    else if bags && h == "bag.multiplicity" then
-      match args, outs with
-      | [e, b], [.expr [.atom "as", g, .expr [_]], b2, e2] =>
-        if r.theory g "function" "get" then do r.relate b b2 bound; r.relate e e2 bound
-        else no i o
-      | _, _ => no i o
-    else if bags && h == "bag.singleton" then
-      match args, outs with
-      | [k, v], [.atom "ite", .atom "false", leaf, sum] =>
-        match r.bagConstructor leaf "Leaf", r.node sum with
-        | true, some (.atom "0", leaf2, e) =>
-          if !r.bagConstructor leaf2 "Leaf" then no i o
-          else match isInt v with
-            | some n => if n > 0 then isElem k v e
-              else if r.bagConstructor e "Leaf" then pure () else no i o
-            | none =>
-              match e with
-              | .expr [.atom "ite", .expr [.atom ">", v2, .atom "0"], e', leaf3] =>
-                if r.bagConstructor leaf3 "Leaf" then do r.relate v v2 bound; isElem k v e'
-                else no i o
-              | _ => no i o
-        | _, _ => no i o
-      | _, _ => no i o
-    else if bags && bagOps.contains h then no i o
-    else if r.encoders.contains "map-merge" && h == "map.merge" then
-      match args, outs with
-      | [mask, m1, m2], [.expr [.atom "as", f, .expr [_, _]], mask2, n1, n2] =>
-        if r.theory f "function" "mapMerge" then do
-          r.relate mask mask2 bound; r.relate m1 n1 bound; r.relate m2 n2 bound
-        else no i o
-      | _, _ => all (.atom h :: args) outs
-    else if binders.contains h || h == "let" then
-      match args, outs with
-      | [.expr xs, body], [.atom h2, .expr ys, body2] =>
-        if h != h2 || xs.length != ys.length then no i o
-        else do
-          let pairs ← (xs.zip ys).mapM fun p =>
-            match p with
-            | (.expr [.atom x, s], .expr [.atom y, s2]) => do r.relate s s2 bound; pure (x, y)
-            | _ => no i o
-          r.relate body body2 (pairs ++ bound)
-      | _, _ => all (.atom h :: args) outs
-    else all (.atom h :: args) outs
-  | .expr xs, .expr ys => all xs ys
-  | _, _ => no i o
+def binders : List String := ["forall", "exists", "lambda", "choose"]
 
 end Relation
 
@@ -215,23 +142,44 @@ def pattern (text : String) : Sexp :=
 print them: each `?x` stands for a symbol, the same wherever it occurs. Those of a name of the
 encoder (`?Bag`, `?Node`, `?op` ..) are its symbols, and the others are bound variables. -/
 
-def bagDatatype : Sexp := pattern ("(par (?T) ((?Node (?op Int) (?left (?Bag ?T)) " ++
-  "(?right (?Bag ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))")
+def bagDatatype : Sexp := pattern "(par (?T) ((?Wrap (?tree (?BagTree ?T)))))"
+
+def treeDatatype : Sexp := pattern ("(par (?T) ((?Node (?op Int) (?left (?BagTree ?T)) " ++
+  "(?right (?BagTree ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))")
 
 /-- The sort parameters, the parameters, the sort and the body of `get`. -/
 def bagGet : Sexp := pattern ("((?T) ((?b (?Bag ?T)) (?x ?T)) Int " ++
-  "(ite ((as (_ is ?Node) (?Bag ?T)) ?b) " ++
-  "(let ((?v1 ((as ?get (?T)) ((as ?left (?Bag ?T)) ?b) ?x))) " ++
-  "(let ((?v2 ((as ?get (?T)) ((as ?right (?Bag ?T)) ?b) ?x))) " ++
-  "(ite (= ((as ?op (?Bag ?T)) ?b) 0) (+ ?v1 ?v2) " ++
-  "(ite (= ((as ?op (?Bag ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2)) " ++
-  "(ite (<= ?v1 ?v2) ?v1 ?v2))))) " ++
-  "(ite (and ((as (_ is ?Elem) (?Bag ?T)) ?b) (= ((as ?key (?Bag ?T)) ?b) ?x)) " ++
-  "((as ?value (?Bag ?T)) ?b) 0)))")
+  "((as ?treeGet (?T)) ((as ?tree (?Bag ?T)) ?b) ?x))")
 
-/-- The invariant of the datatype: multiplicities are not negative. -/
-def bagInvariant : Sexp := pattern ("((?T) ((?b (?Bag ?T))) Bool " ++
-  "(or (not ((as (_ is ?Elem) (?Bag ?T)) ?b)) (>= ((as ?value (?Bag ?T)) ?b) 0)))")
+/-- The sort parameters, the parameters, the sort and the body of `treeGet`. -/
+def treeGet : Sexp := pattern ("((?T) ((?b (?BagTree ?T)) (?x ?T)) Int " ++
+  "(ite ((as (_ is ?Node) (?BagTree ?T)) ?b) " ++
+  "(let ((?v1 ((as ?treeGet (?T)) ((as ?left (?BagTree ?T)) ?b) ?x))) " ++
+  "(let ((?v2 ((as ?treeGet (?T)) ((as ?right (?BagTree ?T)) ?b) ?x))) " ++
+  "(ite (= ((as ?op (?BagTree ?T)) ?b) 0) (+ ?v1 ?v2) " ++
+  "(ite (= ((as ?op (?BagTree ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2)) " ++
+  "(ite (<= ?v1 ?v2) ?v1 ?v2))))) " ++
+  "(ite (and ((as (_ is ?Elem) (?BagTree ?T)) ?b) (= ((as ?key (?BagTree ?T)) ?b) ?x)) " ++
+  "((as ?value (?BagTree ?T)) ?b) 0)))")
+
+/-- The sort parameters, the parameters, the sort and the body of `sameOn`: whether two trees have
+the same multiplicities at the keys of a third. -/
+def sameOn : Sexp := pattern ("((?T) ((?keys (?BagTree ?T)) (?b1 (?BagTree ?T)) (?b2 (?BagTree ?T))) Bool " ++
+  "(ite ((as (_ is ?Node) (?BagTree ?T)) ?keys) " ++
+  "(and ((as ?sameOn (?T)) ((as ?left (?BagTree ?T)) ?keys) ?b1 ?b2) ((as ?sameOn (?T)) ((as ?right (?BagTree ?T)) ?keys) ?b1 ?b2)) " ++
+  "(or (not ((as (_ is ?Elem) (?BagTree ?T)) ?keys)) " ++
+  "(= ((as ?treeGet (?T)) ?b1 ((as ?key (?BagTree ?T)) ?keys)) ((as ?treeGet (?T)) ?b2 ((as ?key (?BagTree ?T)) ?keys))))))")
+
+/-- The sort parameters, the parameters, the sort and the body of `equals`, the equivalence of the
+quotient: the trees have the same multiplicities, which the type of the result says, and which the
+body decides at the keys of both. -/
+def bagEquals : Sexp := pattern ("((?T) ((?b1 (?BagTree ?T)) (?b2 (?BagTree ?T))) " ++
+  "(! Bool :var ?res :restrict (= ?res (forall ((?x ?T)) (= ((as ?treeGet (?T)) ?b1 ?x) ((as ?treeGet (?T)) ?b2 ?x))))) " ++
+  "(and ((as ?sameOn (?T)) ?b1 ?b1 ?b2) ((as ?sameOn (?T)) ?b2 ?b1 ?b2)))")
+
+/-- The invariant of the trees: multiplicities are not negative. -/
+def bagInvariant : Sexp := pattern ("((?T) ((?b (?BagTree ?T))) Bool " ++
+  "(or (not ((as (_ is ?Elem) (?BagTree ?T)) ?b)) (>= ((as ?value (?BagTree ?T)) ?b) 0)))")
 
 /-- A function that commands of SMT-LIB 3 define: its sort parameters, its parameters, its sort
 and its body. -/
@@ -300,6 +248,9 @@ def selector (r : Relation) (a : String) (name : String) (index : Nat) : Bool :=
 def bagSymbol (r : Relation) (x a : String) : Option Bool :=
   match x with
   | "Bag" => some (r.theory (.atom a) "sort" "Bag")
+  | "BagTree" => some (r.theory (.atom a) "sort" "BagTree")
+  | "Wrap" => some (r.theory (.atom a) "constructor" "Bag")
+  | "tree" => some (r.selector a "Bag" 0)
   | "Node" | "Elem" | "Leaf" => some (r.theory (.atom a) "constructor" x)
   | "op" => some (r.selector a "Node" 0)
   | "left" => some (r.selector a "Node" 1)
@@ -307,6 +258,8 @@ def bagSymbol (r : Relation) (x a : String) : Option Bool :=
   | "key" => some (r.selector a "Elem" 0)
   | "value" => some (r.selector a "Elem" 1)
   | "get" => some (r.theory (.atom a) "function" "get")
+  | "treeGet" => some (r.theory (.atom a) "function" "treeGet")
+  | "sameOn" => some (r.theory (.atom a) "function" "sameOn")
   | _ => none
 
 /-- `t` is `p` where each `?x` of `p` is the atom that `binding` gives it, extended. -/
@@ -332,6 +285,125 @@ def theoryDefinition (r : Relation) (pattern definition : Sexp) : Lower Unit :=
         (binding.map (·.2)).eraseDups.length == binding.length then pure ()
     else refuse s!"{text definition} is not the definition of the encoder"
   | none => refuse s!"{text definition} is not the definition of the encoder"
+
+/-- The bag `b` of `out`, its tree `(tree b)`. -/
+def treeOf (r : Relation) (out : Sexp) : Option Sexp :=
+  match out with
+  | .expr [.expr [.atom "as", .atom sel, .expr [b, _]], arg] =>
+    if r.selector sel "Bag" 0 && r.theory b "sort" "Bag" then some arg else none
+  | _ => none
+
+mutual
+
+/-- Checks that `o` is what the encoders make of `i`, where the variables that `i` binds face
+those that `bound` gives. -/
+partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
+  let bags := r.encoders.contains "bags"
+  let all (xs ys : List Sexp) : Lower Unit :=
+    if xs.length != ys.length then no i o
+    else (xs.zip ys).forM fun (x, y) => r.relate x y bound
+  match i, o with
+  | .atom a, .atom b =>
+    match bound.lookup a with
+    | some b' => if b' == b then pure () else no i o
+    | none =>
+      match r.input a, r.output b with
+      | some x, some y => if Entry.identifier x == Entry.identifier y then pure () else no i o
+      | none, none => if a == b then pure () else no i o
+      | some x, none => if a == b && Entry.builtin x then pure () else no i o
+      | none, some y => if a == b && Entry.builtin y then pure () else no i o
+  | .expr (.atom h :: args), .expr outs =>
+    if bags && h == "Bag" then
+      match args, outs with
+      | [t], [b, t2] => if r.theory b "sort" "Bag" then r.relate t t2 bound else no i o
+      | _, _ => no i o
+    else if bags && isBagTerm i then
+      match r.wrapped o with
+      | some t => r.tree i t bound
+      | none => no i o
+    else if bags && h == "bag.multiplicity" then
+      match args, outs with
+      | [e, b], [.expr [.atom "as", g, .expr [_]], b2, e2] =>
+        if r.theory g "function" "treeGet" then do r.operand b b2 bound; r.relate e e2 bound
+        else no i o
+      | _, _ => no i o
+    else if bags && bagOps.contains h then no i o
+    else if r.encoders.contains "map-merge" && h == "map.merge" then
+      match args, outs with
+      | [mask, m1, m2], [.expr [.atom "as", f, .expr [_, _]], mask2, n1, n2] =>
+        if r.theory f "function" "mapMerge" then do
+          r.relate mask mask2 bound; r.relate m1 n1 bound; r.relate m2 n2 bound
+        else no i o
+      | _, _ => all (.atom h :: args) outs
+    else if binders.contains h || h == "let" then
+      match args, outs with
+      | [.expr xs, body], [.atom h2, .expr ys, body2] =>
+        if h != h2 || xs.length != ys.length then no i o
+        else do
+          let pairs ← (xs.zip ys).mapM fun p =>
+            match p with
+            | (.expr [.atom x, s], .expr [.atom y, s2]) => do r.relate s s2 bound; pure (x, y)
+            | _ => no i o
+          r.relate body body2 (pairs ++ bound)
+      | _, _ => all (.atom h :: args) outs
+    else all (.atom h :: args) outs
+  | .expr xs, .expr ys => all xs ys
+  | _, _ => no i o
+
+/-- Checks that `o` is the tree that the bag `i` is an operand as: `(tree b)` of what the encoders
+make of `i`, the tree of a bag that `i` builds, or the trees of the branches of a conditional. -/
+partial def operand (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
+  match r.treeOf o, i, o with
+  | some b, _, _ => r.relate i b bound
+  | none, .expr [.atom "ite", c, t, e], .expr [.atom "ite", c2, t2, e2] =>
+    do r.relate c c2 bound; r.operand t t2 bound; r.operand e e2 bound
+  | none, _, _ => r.tree i o bound
+
+/-- Checks that `o` is the tree of the bag that the encoder makes of `i`, a term that builds a
+bag. -/
+partial def tree (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
+  let isElem (k v e : Sexp) : Lower Unit :=
+    match e with
+    | .expr [head, k2, v2] =>
+      if r.bagConstructor head "Elem" then do r.relate k k2 bound; r.relate v v2 bound else no i o
+    | _ => no i o
+  match i, o with
+  | .expr [.atom "as", .atom "bag.empty", t], .expr [.atom "as", _, .expr [_, t2]] =>
+    if r.bagConstructor o "Leaf" then r.relate t t2 bound else no i o
+  | .expr [.atom "bag.insert", b, e], _ =>
+    match r.node o with
+    | some (.atom "0", b2, .expr [head, e2, .atom "1"]) =>
+      if r.bagConstructor head "Elem" then do r.operand b b2 bound; r.relate e e2 bound
+      else no i o
+    | _ => no i o
+  | .expr [.atom h, a, b], _ =>
+    if h == "bag.union" || h == "bag.difference" || h == "bag.intersection" then
+      let code := if h == "bag.union" then "0" else if h == "bag.difference" then "1" else "2"
+      match r.node o with
+      | some (.atom c, a2, b2) =>
+        if c == code then do r.operand a a2 bound; r.operand b b2 bound else no i o
+      | _ => no i o
+    else if h == "bag.singleton" then
+      match o with
+      | .expr [.atom "ite", .atom "false", leaf, sum] =>
+        match r.bagConstructor leaf "Leaf", r.node sum with
+        | true, some (.atom "0", leaf2, e) =>
+          if !r.bagConstructor leaf2 "Leaf" then no i o
+          else match isInt b with
+            | some n => if n > 0 then isElem a b e
+              else if r.bagConstructor e "Leaf" then pure () else no i o
+            | none =>
+              match e with
+              | .expr [.atom "ite", .expr [.atom ">", v2, .atom "0"], e', leaf3] =>
+                if r.bagConstructor leaf3 "Leaf" then do r.relate b v2 bound; isElem a b e'
+                else no i o
+              | _ => no i o
+        | _, _ => no i o
+      | _ => no i o
+    else no i o
+  | _, _ => no i o
+
+end
 
 /-- The variables that `xs` bind face those that `ys` bind, the sorts of parameters under
 `bound`. -/
@@ -422,8 +494,10 @@ def check (input sourceDefinitions sourceSymbols : List Sexp) (simplifications :
     if encoders.contains "bags" then
       for (d, decl) in outData do
         if r.theory (.atom d) "sort" "Bag" then r.theoryDefinition bagDatatype decl
+        if r.theory (.atom d) "sort" "BagTree" then r.theoryDefinition treeDatatype decl
       for (f, fn) in outFuns do
-        for (name, pattern) in [("get", bagGet), ("inv", bagInvariant)] do
+        for (name, pattern) in [("get", bagGet), ("treeGet", treeGet), ("sameOn", sameOn), ("equals", bagEquals),
+            ("inv", bagInvariant)] do
           if r.theory (.atom f) "function" name then
             r.theoryDefinition pattern (.expr [.expr fn.params, .expr fn.args, fn.range, fn.body])
     pure lines.length

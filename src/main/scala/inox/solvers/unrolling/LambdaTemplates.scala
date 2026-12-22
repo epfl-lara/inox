@@ -502,7 +502,6 @@ trait LambdaTemplates { self: Templates =>
           clauses ++= typedResults.link(next, Seq(mkImplies(typeBlocker, appResult)))
         }
 
-        clauses ++= congruenceClauses(blocker, app)
         state.update(s => s.copy(applications = s.applications.updated(ft, applications(ft) + key)))
         recordAppDepth(app)
       }
@@ -510,38 +509,6 @@ trait LambdaTemplates { self: Templates =>
 
     clauses
   }
-
-  /** Function applications are congruent with respect to custom equalities: applying a
-    * function to equal arguments must give equal results, and fail alike. SMT solvers only ensure this for
-    * structurally equal arguments, so we relate `app` to the previous applications of the
-    * same type whose arguments require equality unrolling.
-    *
-    * The equalities are registered, so that they are unrolled before a model is accepted.
-    * Otherwise, the solver could pick unrelated results for the applications of a free
-    * function to equal arguments, which is not a valid model.
-    */
-  private def congruenceClauses(blocker: Encoded, app: App): Clauses = {
-    val App(caller, FunctionType(from, to), args, encoded) = app
-    if (!from.exists(unrollEquality)) Seq.empty else {
-      val clauses = new scala.collection.mutable.ListBuffer[Encoded]
-      for ((b, that) <- applications(app.tpe) if that != app && canBeEqual(caller, that.caller)) {
-        val bc = encodeSymbol(Variable.fresh("b_cong", BooleanType(), true))
-
-        val argEqs = (from zip (args zip that.args)).map { case (tpe, (a1, a2)) =>
-          registeredEquality(bc, tpe, a1.encoded, a2.encoded)
-        }
-        val resEq = registeredEquality(bc, to, encoded, that.encoded)
-        clauses ++= Rule.Define(None, bc, mkAnd(blocker, b, mkEquals(caller, that.caller))).clauses
-        clauses ++= Rule.Congruence(bc +: argEqs, resEq).clauses
-        // and applying it to equal arguments fails alike, which an instance of a quantifier that
-        // holds unless it fails may need (see [[QuantificationTemplate]])
-        if (modes.partialFunctions)
-          clauses ++= Rule.Congruence(bc +: argEqs, mkEquals(appFailure(app), appFailure(that))).clauses
-      }
-      clauses.toSeq
-    }
-  }
-
 
   /** Equality between the new lambda `template` and the previously instantiated ones.
     *
@@ -575,9 +542,7 @@ trait LambdaTemplates { self: Templates =>
         val closuresEqual: Option[Encoded] =
           if (sameBody) {
             Some(mkAnd(differingLocals.map { case ((v, e1), (_, e2)) =>
-              // The equality is registered so that it is unrolled before a model is accepted:
-              // the identifiers of lambdas with equal closures must be equal in the model.
-              registeredEquality(blocker, v.getType, e1, e2)
+              mkEquals(e1, e2)
             }*))
           } else {
             None

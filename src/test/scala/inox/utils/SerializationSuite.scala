@@ -124,7 +124,7 @@ class SerializationSuite extends AnyFunSuite {
     val tail = ValDef(FreshIdentifier("tail"), ADTType(listId, Seq(tp)))
     val sort = new ADTSort(listId, Seq(TypeParameterDef(tp)),
       Seq(new ADTConstructor(consId, listId, Seq(head, tail)), new ADTConstructor(nilId, listId, Seq())),
-      Seq(HasADTInvariant(invId), HasADTEquality(FreshIdentifier("eq"))))
+      Seq(HasADTInvariant(invId), IsQuotient(FreshIdentifier("eq"))))
 
     val back = roundTrip(sort)
     assert(back.id == sort.id)

@@ -463,6 +463,67 @@ object Lowering {
       }
     }
 
+    /** The equivalences of the quotients of the session: for the selector of the representation
+      * of each quotient that the session has, the forms of the equivalence of two representations
+      * in the session's syntax, its call, the body of its definition and what the type of its
+      * result says that it is, as functions of them. A
+      * value of a quotient is equal to another when their representations are equivalent. */
+    lazy val quotients: List[(Atom, (SExpr, SExpr) => List[SExpr])] = {
+      val (r1, r2) = (Atom("rep!quotient!1"), Atom("rep!quotient!2"))
+      for {
+        case SList(List(Atom("datatype-equality"), s: Atom, f: Atom)) <- declarations.toList
+        e <- session if e.kind == "selector"
+        sorts <- e.sort.toList.flatMap {
+          case `s` => List(Nil)
+          case SList(`s` :: args) => List(args)
+          case _ => Nil
+        }
+      } yield {
+        val call = if (sorts.isEmpty) SList(List(f, r1, r2)) else SList(List(app("as", f, SList(sorts)), r1, r2))
+        // and what its result type says that it is, where it says so: `{ r | r == p }` is `p`
+        val said = for {
+          d <- definitions.get(f).toList if d.params.size == sorts.size && d.arguments.size == 2
+          p <- d.range match {
+            case SList(List(Atom("!"), Atom("Bool"), Atom(":var"), r: Atom, Atom(":restrict"), SList(List(Atom("="), v, p)))) if v == r => List(p)
+            case _ => Nil
+          }
+        } yield instance(erase(instantiate(p, (d.params zip sorts).toMap ++ (d.arguments zip List(r1, r2)))))
+        val forms = (List(call, defined(call, Nil)) ++ said).flatMap { t =>
+          try List(lower(t, Set(r1, r2))) catch { case _: Refused | _: Missing => Nil }
+        }
+        e.name -> ((x: SExpr, y: SExpr) => forms.map(Sources.substituted(_, Map(r1 -> x, r2 -> y))))
+      }
+    }
+
+    /** What the result types of the equivalences of the quotients of the session say, where the
+      * type refines `Boolean`: for the representations `x` and `y`, the call of the equivalence on
+      * them, and what its result type says where the call holds and where it doesn't, in the
+      * session's syntax. An equality of two values of a quotient is defined by the call on their
+      * representations, at the polarity of the equality (see `TemplateGenerator`). */
+    lazy val quotientTruths: List[(SExpr, SExpr) => Option[(SExpr, SExpr, SExpr)]] = {
+      val (r1, r2) = (Atom("rep!quotient!1"), Atom("rep!quotient!2"))
+      for {
+        case SList(List(Atom("datatype-equality"), s: Atom, f: Atom)) <- declarations.toList
+        e <- session if e.kind == "selector"
+        sorts <- e.sort.toList.flatMap {
+          case `s` => List(Nil)
+          case SList(`s` :: args) => List(args)
+          case _ => Nil
+        }
+        d <- definitions.get(f).toList if d.params.size == sorts.size && d.arguments.size == 2
+        (holds, fails) <- byTruth(d.range).toList
+        lowered <- try {
+          val call = if (sorts.isEmpty) SList(List(f, r1, r2)) else SList(List(app("as", f, SList(sorts)), r1, r2))
+          val subst = (d.params zip sorts).toMap ++ (d.arguments zip List(r1, r2))
+          def at(t: SExpr): SExpr = lower(instance(erase(instantiate(t, subst))), Set(r1, r2))
+          List((lower(call, Set(r1, r2)), at(holds), at(fails)))
+        } catch { case _: Refused | _: Missing => Nil }
+      } yield (x: SExpr, y: SExpr) => {
+        val m: Map[SExpr, SExpr] = Map(r1 -> x, r2 -> y)
+        Some((Sources.substituted(lowered._1, m), Sources.substituted(lowered._2, m), Sources.substituted(lowered._3, m)))
+      }
+    }
+
     /** The source of the template of the call `call` of a defined function: the body of the
       * function's definition at the sorts of its type arguments, which are the key of the call,
       * and at its arguments, where each outermost subterm that is the right of a pair of `names`

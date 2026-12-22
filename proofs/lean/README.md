@@ -20,7 +20,8 @@ It accepts a certificate when:
   every assert is named by a rule or is an assumption, each fresh symbol is
   introduced once (as in the Scala checker, also the lambdas whose bodies
   templates are and the symbols that instances of expressions `(= p e)`
-  define), and the proof only assumes asserts of the script. Clauses
+  define, which instances may define again as the Scala checker allows,
+  `Facts`), and the proof only assumes asserts of the script. Clauses
   are compared as text, up to how cvc5 prints testers (`(is C e)` for
   `((_ is C) e)`) and the insertion of several elements into a set
   (`(set.insert a (set.insert b s))` for `(set.insert a b s)`), and the clauses of an instance of a template once their

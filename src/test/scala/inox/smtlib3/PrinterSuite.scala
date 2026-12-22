@@ -147,12 +147,22 @@ class PrinterSuite extends AnyFunSuite {
       |(check-sat)""".stripMargin)
 
   scriptTest("custom datatype equality", "unsat")(
-    """(declare-datatype Frac ((frac (num Int) (den (! Int :var d :restrict (> d 0))))))
-      |(define-fun same ((a Frac) (b Frac)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+    """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+      |(declare-datatype Frac ((frac (rep Ratio))))
+      |(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
       |(datatype-equality Frac same)
       |(declare-const a Frac)
       |(declare-const b Frac)
-      |(assert (and (= (num a) 1) (= (den a) 2) (= (num b) 2) (= (den b) 4) (not (= a b))))
+      |(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2) (= (num (rep b)) 2) (= (den (rep b)) 4) (not (= a b))))
+      |(check-sat)""".stripMargin)
+
+  scriptTest("reads of built quotient values", "unsat")(
+    """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+      |(declare-datatype Frac ((frac (rep Ratio))))
+      |(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+      |(datatype-equality Frac same)
+      |(define-fun top ((x Frac)) Int (num (rep x)))
+      |(assert (not (= (top (frac (ratio 1 2))) 1)))
       |(check-sat)""".stripMargin)
 
   scriptTest("unsigned bit-vectors", "unsat")(

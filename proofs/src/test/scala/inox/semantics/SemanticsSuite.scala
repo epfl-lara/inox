@@ -509,14 +509,14 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "erasure") == Outcome.Value)
   }
 
-  test("The values of a sort with an equality are compared with it") {
+  test("The values of a quotient are compared with its equivalence, on their representations") {
     import dsl._
     val (parityId, evenId, eqId, nId) = (FreshIdentifier("Parity"), FreshIdentifier("P"), FreshIdentifier("eq"), FreshIdentifier("n"))
     // integers, up to their parity
-    val Parity = mkSort(parityId, HasADTEquality(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
+    val Parity = mkSort(parityId, IsQuotient(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
     val eq = mkFunDef(eqId)() { _ =>
-      (Seq("a" :: T(parityId)(), "b" :: T(parityId)()), BooleanType(), { case Seq(a, b) =>
-        Modulo(a.getField(nId), E(BigInt(2))) === Modulo(b.getField(nId), E(BigInt(2)))
+      (Seq("a" :: IntegerType(), "b" :: IntegerType()), BooleanType(), { case Seq(a, b) =>
+        Modulo(a, E(BigInt(2))) === Modulo(b, E(BigInt(2)))
       })
     }
     given symbols: Symbols = NoSymbols.withSorts(Seq(Parity)).withFunctions(Seq(eq))

@@ -146,12 +146,18 @@ trait QuantificationTemplates { self: Templates =>
     *
     * Only the calls whose arguments are all variables of the quantifier (quantified or free) are
     * taken and unfolded, of which there are finitely many, as are the applications and lookups on
-    * such arguments, of functions and collections over such variables. */
+    * such arguments, of functions and collections over such variables. The representation of a
+    * variable that is the value of a quotient counts as a variable, as the functions that read the
+    * value are called on it. */
   private def calleeMatchers(contents: TemplateContents, body: Expr, quantifiers: Set[Variable],
                              subst: Map[Variable, Encoded]): Seq[(Encoded, Matcher)] = {
     val encoder = mkEncoder(subst)
     def quantified(args: Seq[Expr]): Boolean = args.exists { case v: Variable => quantifiers(v) case _ => false }
-    def variables(args: Seq[Expr]): Boolean = args.forall { case v: Variable => subst.contains(v) case _ => false }
+    def variables(args: Seq[Expr]): Boolean = args.forall {
+      case v: Variable => subst.contains(v)
+      case ADTSelector(v: Variable, _) => isQuotientType(v.getType) && subst.contains(v)
+      case _ => false
+    }
 
     // The calls, applications and collection lookups that the call `root` of the body reaches, in
     // order of occurrence
@@ -1058,11 +1064,7 @@ trait QuantificationTemplates { self: Templates =>
           val (blocker, cls) = encodeBlockers(OrderedSet(newTemplate.contents.pathVar._2, tmpl.contents.pathVar._2))
           val eqConds = (newTemplate.structure.locals zip tmpl.structure.locals)
             .filter(p => p._1 != p._2)
-            .map { case ((v, e1), (_, e2)) =>
-              val (equality, equalityClauses) = guardedEquality(blocker, v.getType, e1, e2)
-              clauses ++= equalityClauses
-              equality
-            }
+            .map { case ((_, e1), (_, e2)) => mkEquals(e1, e2) }
           cls ++ Rule.Congruence(blocker +: eqConds, mkEquals(inst, tinst)).clauses
         } else {
           Seq.empty[Encoded]
@@ -1198,6 +1200,16 @@ trait QuantificationTemplates { self: Templates =>
     matcherBlockers.toList.collect { case (m @ Matcher(Left((caller, `tpe`)), _, _), b) =>
       (b, caller, m.args.map(_.encoded))
     }
+
+  /** The arguments of type `tpe` of the matchers that the unfolding has instantiated. */
+  protected def matcherArguments(tpe: Type): Seq[Encoded] = matcherBlockers.toList.flatMap { case (m, _) =>
+    val types = m.key match {
+      case Right(tfd) => tfd.params.map(_.getType)
+      case Left((_, FunctionType(from, _))) => from
+      case Left(_) => Seq.empty
+    }
+    (types zip m.args).collect { case (`tpe`, arg) => arg.encoded }
+  }.distinct
 
   protected def getGroundInstantiations(e: Encoded, tpe: Type): Seq[(Encoded, Seq[Encoded])] = {
     matcherBlockers.toList.flatMap { case (m, b) =>

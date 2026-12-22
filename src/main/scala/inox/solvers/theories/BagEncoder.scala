@@ -22,14 +22,21 @@ class BagEncoder private
     theory.extraFunctions,
     theory.extraSorts) {
   override def encoders: Seq[(String, Seq[Identifier])] =
-    Seq("bags" -> Seq(theory.BagID, theory.NodeID, theory.ElemID, theory.LeafID, theory.GetID, theory.EqualsID, theory.InvID, theory.SameID))
+    Seq("bags" -> Seq(theory.BagID, theory.TreeID, theory.NodeID, theory.ElemID, theory.LeafID,
+      theory.GetID, theory.TreeGetID, theory.EqualsID, theory.InvID, theory.SameID))
 }
 
 private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   import trees._
   import trees.dsl._
 
+  // A bag is the class of a tree of bag operations, under the equivalence of the trees that have
+  // the same multiplicities. The tree is a sort of its own, so that the operands of an operation
+  // are part of the representation of its result, and only the bags that the program holds are
+  // values of the quotient. A bag that isn't a construction is an operand as the tree it is read as.
   val BagID  = FreshIdentifier("Bag")
+  val TreeID = FreshIdentifier("BagTree")
+  val tree = FreshIdentifier("tree")
   val NodeID = FreshIdentifier("Node")
   val ElemID = FreshIdentifier("Elem")
   val LeafID = FreshIdentifier("Leaf")
@@ -41,9 +48,20 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   val value = FreshIdentifier("value")
 
   val Bag  = T(BagID)
+  val Tree = T(TreeID)
   val Node = C(NodeID)
   val Elem = C(ElemID)
   val Leaf = C(LeafID)
+
+  /** The bag of a tree. */
+  def wrap(aT: Type)(t: Expr): Expr = C(BagID)(aT)(t)
+
+  /** The tree that the bag `b` is an operand as. */
+  def operand(aT: Type)(b: Expr): Expr = b match {
+    case ADT(BagID, _, Seq(t)) => t
+    case IfExpr(c, thenn, elze) => IfExpr(c, operand(aT)(thenn), operand(aT)(elze))
+    case _ => b.getField(tree)
+  }
 
   // Union, difference and intersection are all represented by `Node`s, and `get`
   // computes their multiplicities from those of their operands. Using a single
@@ -56,11 +74,18 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   val IntersectionOp = BigInt(2) // any other value is also treated as an intersection
 
   val GetID = FreshIdentifier("get")
+  val TreeGetID = FreshIdentifier("treeGet")
   val Get = mkFunDef(GetID)("T") { case Seq(aT) => (
     Seq("bag" :: Bag(aT), "x" :: aT), IntegerType(), {
+    case Seq(bag, x) => E(TreeGetID)(aT)(bag.getField(tree), x)
+  })
+  }
+
+  val TreeGet = mkFunDef(TreeGetID)("T") { case Seq(aT) => (
+    Seq("t" :: Tree(aT), "x" :: aT), IntegerType(), {
     case Seq(bag, x) => if_ (bag `is` NodeID) {
-      let("v1" :: IntegerType(), E(GetID)(aT)(bag.getField(left), x)) { v1 =>
-        let("v2" :: IntegerType(), E(GetID)(aT)(bag.getField(right), x)) { v2 =>
+      let("v1" :: IntegerType(), E(TreeGetID)(aT)(bag.getField(left), x)) { v1 =>
+        let("v2" :: IntegerType(), E(TreeGetID)(aT)(bag.getField(right), x)) { v2 =>
           if_ (bag.getField(op) === E(UnionOp)) {
             v1 + v2
           } else_ {
@@ -84,19 +109,20 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
 
   // The bag operations are encoded as `Node`s directly (rather than through function
   // calls), so that bags built from them are plain constructor terms.
-  def Sum(aT: Type)(b1: Expr, b2: Expr): Expr = Node(aT)(E(UnionOp), b1, b2)
-  def Difference(aT: Type)(b1: Expr, b2: Expr): Expr = Node(aT)(E(DifferenceOp), b1, b2)
-  def Intersect(aT: Type)(b1: Expr, b2: Expr): Expr = Node(aT)(E(IntersectionOp), b1, b2)
+  def TreeSum(aT: Type)(t1: Expr, t2: Expr): Expr = Node(aT)(E(UnionOp), t1, t2)
+  def Sum(aT: Type)(b1: Expr, b2: Expr): Expr = wrap(aT)(Node(aT)(E(UnionOp), operand(aT)(b1), operand(aT)(b2)))
+  def Difference(aT: Type)(b1: Expr, b2: Expr): Expr = wrap(aT)(Node(aT)(E(DifferenceOp), operand(aT)(b1), operand(aT)(b2)))
+  def Intersect(aT: Type)(b1: Expr, b2: Expr): Expr = wrap(aT)(Node(aT)(E(IntersectionOp), operand(aT)(b1), operand(aT)(b2)))
 
-  // Whether `b1` and `b2` have the same multiplicity at each key of `keys`.
+  // Whether the trees `b1` and `b2` have the same multiplicity at each key of `keys`.
   val SameID = FreshIdentifier("sameOn")
   val Same = mkFunDef(SameID)("T") { case Seq(aT) => (
-    Seq("keys" :: Bag(aT), "b1" :: Bag(aT), "b2" :: Bag(aT)), BooleanType(), {
+    Seq("keys" :: Tree(aT), "b1" :: Tree(aT), "b2" :: Tree(aT)), BooleanType(), {
     case Seq(keys, b1, b2) => if_ (keys `is` NodeID) {
       E(SameID)(aT)(keys.getField(left), b1, b2) && E(SameID)(aT)(keys.getField(right), b1, b2)
     } else_ {
       if_ (keys `is` ElemID) {
-        E(GetID)(aT)(b1, keys.getField(key)) === E(GetID)(aT)(b2, keys.getField(key))
+        E(TreeGetID)(aT)(b1, keys.getField(key)) === E(TreeGetID)(aT)(b2, keys.getField(key))
       } else_ {
         E(true)
       }
@@ -104,41 +130,45 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  // Two bags are equal when they have the same multiplicity at every key. The body compares
+  // Two trees are equivalent when they have the same multiplicity at every key. The body compares
   // them at the keys of both, without a quantifier, so that it evaluates, and the quantifier
   // is in the type of the result, which is what the solver reasons with.
   val EqualsID = FreshIdentifier("equals")
   val BagEquals = mkFunDef(EqualsID)("T") { case Seq(aT) =>
-    val b1 = "b1" :: Bag(aT)
-    val b2 = "b2" :: Bag(aT)
+    val b1 = "b1" :: Tree(aT)
+    val b2 = "b2" :: Tree(aT)
     val res = "res" :: BooleanType()
     (Seq(b1, b2),
       RefinementType(res, res.toVariable === forall("x" :: aT)(x =>
-        E(GetID)(aT)(b1.toVariable, x) === E(GetID)(aT)(b2.toVariable, x))), {
+        E(TreeGetID)(aT)(b1.toVariable, x) === E(TreeGetID)(aT)(b2.toVariable, x))), {
       case Seq(b1, b2) => E(SameID)(aT)(b1, b1, b2) && E(SameID)(aT)(b2, b1, b2)
     })
   }
 
   val InvID = FreshIdentifier("inv")
   val BagInvariant = mkFunDef(InvID)("T") { case Seq(aT) => (
-    Seq("bag" :: Bag(aT)), BooleanType(), {
+    Seq("bag" :: Tree(aT)), BooleanType(), {
     // as Inox's simplifier writes it, so that the definition is the one the solver gets
     case Seq(bag) => Or(Not(bag `is` ElemID), bag.getField(value) >= E(BigInt(0)))
   })
   }
 
-  val bagSort = mkSort(BagID, HasADTEquality(EqualsID), HasADTInvariant(InvID))("T") {
+  val bagSort = mkSort(BagID, IsQuotient(EqualsID))("T") {
+    case Seq(aT) => Seq((BagID, Seq(ValDef(tree, Tree(aT)))))
+  }
+
+  val treeSort = mkSort(TreeID, HasADTInvariant(InvID))("T") {
     case Seq(aT) => Seq(
-      (NodeID, Seq(ValDef(op, IntegerType()), ValDef(left, Bag(aT)), ValDef(right, Bag(aT)))),
+      (NodeID, Seq(ValDef(op, IntegerType()), ValDef(left, Tree(aT)), ValDef(right, Tree(aT)))),
       (ElemID, Seq(ValDef(key, aT), ValDef(value, IntegerType()))),
       (LeafID, Seq())
     )
   }
 
   val extraFunctions =
-    Seq(Get, Same, BagEquals, BagInvariant)
+    Seq(Get, TreeGet, Same, BagEquals, BagInvariant)
 
-  val extraSorts = Seq(bagSort)
+  val extraSorts = Seq(bagSort, treeSort)
 }
 
 def bagEnc(sourceProgram: Program)
@@ -170,21 +200,24 @@ def bagEnc(sourceProgram: Program)
           case _ => IfExpr(GreaterThan(value, IntegerLiteral(0)), Elem(newTpe)(key, value), Leaf(newTpe)())
         }
 
-        newElems.foldRight((Leaf(newTpe)(): Expr, Seq[Expr]())) {
+        wrap(newTpe)(newElems.foldRight((Leaf(newTpe)(): Expr, Seq[Expr]())) {
           case ((key, value), (acc, elems)) => (IfExpr(
             orJoin(elems.map(e => Equals(e, key))),
             acc,
-            Sum(newTpe)(acc, elem(key, value))
+            TreeSum(newTpe)(acc, elem(key, value))
           ), key +: elems)
-        }._1
+        }._1)
 
       case BagAdd(bag, elem) =>
         val BagType(base) = bag.getType: @unchecked
-        Sum(transform(base))(transform(bag), Elem(transform(base))(transform(elem), E(BigInt(1)))).copiedFrom(e)
+        Sum(transform(base))(transform(bag), wrap(transform(base))(Elem(transform(base))(transform(elem), E(BigInt(1))))).copiedFrom(e)
 
       case MultiplicityInBag(elem, bag) =>
         val BagType(base) = bag.getType: @unchecked
-        Get(transform(base))(transform(bag), transform(elem)).copiedFrom(e)
+        // the tree of the bag is read directly, so that the multiplicity unfolds as early as it
+        // would on a tree
+        val newBase = transform(base)
+        E(TreeGetID)(newBase)(operand(newBase)(transform(bag)), transform(elem)).copiedFrom(e)
 
       case BagIntersection(b1, b2) =>
         val BagType(base) = b1.getType: @unchecked
@@ -249,20 +282,26 @@ def bagDec(sourceProgram: Program)
         else if (op == DifferenceOp) combine(e, b1, b2, transform(tpe))(_ - _)(BagDifference(_, _))
         else combine(e, b1, b2, transform(tpe))(_ min _)(BagIntersection(_, _))
 
+      case ADT(BagID, Seq(_), Seq(t)) =>
+        transform(t)
+
+      case ADTSelector(b, `tree`) =>
+        transform(b)
+
       case ADT(ElemID, Seq(tpe), Seq(key, value)) =>
         FiniteBag(Seq(transform(key) -> transform(value)), transform(tpe)).copiedFrom(e)
 
       case ADT(LeafID, Seq(tpe), Seq()) =>
         FiniteBag(Seq.empty, transform(tpe)).copiedFrom(e)
 
-      case FunctionInvocation(GetID, _, Seq(bag, elem)) =>
+      case FunctionInvocation(GetID | TreeGetID, _, Seq(bag, elem)) =>
         MultiplicityInBag(transform(elem), transform(bag)).copiedFrom(e)
 
       case _ => super.transform(e)
     }
 
     override def transform(tpe: Type): Type = tpe match {
-      case ADTType(BagID | NodeID | ElemID | LeafID, Seq(base)) => BagType(transform(base)).copiedFrom(tpe)
+      case ADTType(BagID | TreeID | NodeID | ElemID | LeafID, Seq(base)) => BagType(transform(base)).copiedFrom(tpe)
       case _ => super.transform(tpe)
     }
   }

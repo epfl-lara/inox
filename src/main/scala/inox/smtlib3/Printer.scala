@@ -183,7 +183,7 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
 
   override protected def declareSortProperties(adts: Seq[ADTSort]): Unit = {
     super.declareSortProperties(adts)
-    for (sort <- adts; fd <- sort.equality) {
+    for (sort <- adts; fd <- sort.quotient) {
       val Sort(SMTIdentifier(sortSym, _), _) = declareSort(ADTType(sort.id, sort.typeArgs)): @unchecked
       emit(DatatypeEquality(sortSym, declareFunction(fd.typed)))
     }
