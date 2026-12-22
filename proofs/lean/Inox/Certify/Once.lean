@@ -26,12 +26,12 @@ structure Reading where
   steps : Thunk (Except String TermSteps)
   ok : Thunk Bool
 
-/-- The reading `t`, with whether its steps are checked and in the fragment. -/
+/-- The reading `t`, with whether its steps are in the fragment. -/
 def readingOf (t : Unit → Except String TermSteps) : Reading :=
   let s : Thunk (Except String TermSteps) := Thunk.mk t
   { steps := s
     ok := Thunk.mk fun _ => match s.get with
-      | .ok r => r.check && sourceCheck r
+      | .ok r => sourceCheck r
       | .error _ => false }
 
 /-- The readings of the script with the hints `tups` and `h`: as they are (`base`), with the
@@ -54,7 +54,7 @@ def stepsOf (p : Parsed) (tups : List SmtEval.native_String) (h : FnHints) : Ste
 def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List Steps :=
   stepsOf p [] {} :: ((hintsOf certificate checked).drop 1).map fun (tups, h) => stepsOf p tups h
 
-/-- `termsWhy`, where `ok` says whether the steps `r` are checked and in the fragment. -/
+/-- `termsWhy`, where `ok` says whether the steps `r` are in the fragment. -/
 def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
     Option String :=
   if !(r.trusted.isEmpty && ok) then none else
@@ -65,8 +65,8 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   | .error _ => none
 
 theorem termsWhyC_eq (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :
-    termsWhyC certificate checked r (r.check && sourceCheck r) = termsWhy certificate checked r := by
-  simp only [termsWhyC, termsWhy, Bool.and_assoc]
+    termsWhyC certificate checked r (sourceCheck r) = termsWhy certificate checked r := by
+  simp only [termsWhyC, termsWhy]
   rfl
 
 /-- `foldsWhy` of the reading `b`, and `f` with the typings closed. -/
@@ -114,19 +114,6 @@ def lamNeWhyS (certificate : Logos.Sexp) (b : Reading) : Option String :=
       "the input has no solution: its two lambdas don't differ"
   | _, _ => none
 
-/-- `cycleWhy` of the reading `b` of the script. -/
-def cycleWhyS (certificate : Logos.Sexp) (checked : Checked) (b : Reading) : Option String :=
-  match b.steps.get with
-  | .ok r => cycleTermsWhy certificate checked r
-  | .error _ => none
-
-theorem cycleWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
-    (tups : List SmtEval.native_String) (h : FnHints) :
-    cycleWhyS certificate checked (stepsOf (parsed checked) tups h).base =
-      cycleWhy certificate checked tups h := by
-  simp only [cycleWhyS, stepsOf, readingOf, Thunk.get, termSteps_eq_P, cycleWhy]
-  rfl
-
 /-- `inputSolutionWhy`, with what Logos accepts of the certificate and the readings of its
 script with each of its hints (`tableOf`). -/
 def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
@@ -137,7 +124,6 @@ def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked �
       (match ss with
        | s :: _ => lamNeWhyS certificate s.base
        | [] => none) <|>
-      ss.findSome? (fun s => cycleWhyS certificate checked s.base) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 
@@ -170,19 +156,13 @@ theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
     rw [show (match tableOf certificate checked (parsed checked) with
         | s :: _ => lamNeWhyS certificate s.base
         | [] => none) = lamNeWhy certificate checked from rfl,
-      tableOf_eq, List.findSome?_map, List.findSome?_map]
+      tableOf_eq, List.findSome?_map]
     have h1 : (hintsOf certificate checked).findSome?
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?
           (fun (tups, h) => hintedWhy certificate checked tups h) := by
       congr 1; funext x; exact hintedWhyS_eq certificate checked x.1 x.2
-    have h2 : (hintsOf certificate checked).findSome?
-        ((fun s => cycleWhyS certificate checked s.base) ∘
-          fun x => stepsOf (parsed checked) x.1 x.2) =
-        (hintsOf certificate checked).findSome?
-          (fun (tups, h) => cycleWhy certificate checked tups h) := by
-      congr 1
-    rw [h1, h2]
+    rw [h1]
 
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate

@@ -2072,8 +2072,8 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Inox.Satisfies M assums)
     {t : Term} (h : bodyInstNI r Rf typed t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
-  have hC := ctx_intended hM hnd hsub hsat hbase hE halls
-  have hJ := inv_intended hM
+  have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
+  have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
   simp only [bodyInstNI, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   rcases h with h | ⟨q, hq, rfl, hraw⟩
   · exact holds_bodyInstNIRaw hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hEB hC hJ h

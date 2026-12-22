@@ -17,7 +17,7 @@ link (`Inox.AdtTypings.srcAdtRefs_eq`).
 
 `AdtOk` is the hypothesis of the theorems of the kinds of facts that the values of the query's
 variables have their types, over the environment of these variables (as `Inox.RaOk` and
-`Inox.SetTypings.SetOk`). The typed solutions satisfy it (`Inox.AdtTypings.adtOk_of_typed`,
+`Inox.SetTypings.SetOkN`). The typed solutions satisfy it (`Inox.AdtTypings.adtOk_of_typed`,
 in `Inox/AdtTypings/Sound.lean`).
 
 Not read: the typings of fields of function values with dependent types (pi-typed fields), and

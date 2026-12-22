@@ -57,14 +57,14 @@ def IntendedL (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (sites : List L
     (M : SmtModel) : Prop :=
   Intended G O P D S Γ env r M ∧ LamSites D S sites M
 
-/-- In the intended model, where the target of an `Enables` step holds, each call of the
-instances that it starts gives a value. -/
+/-- In the intended model, where the start of instances holds, each call that it starts gives a
+value (`startsI`). -/
 theorem called_of_start {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
-    (hI : Intended G O P D S Γ env r M) {c : Term} {bs : List Term} (hst : Step.enables c bs ∈ r.fresh)
+    (hI : Intended G O P D S Γ env r M) {c : Term}
     (hc : __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true)
-    {q : SmtTerm × SmtTerm} (hq : q ∈ startCands r) (hq1 : q.1 = __eo_to_smt c) :
+    {q : SmtTerm × SmtTerm} (hq : q ∈ startsI r) (hq1 : q.1 = __eo_to_smt c) :
     Called G O P D S M q.2 :=
-  (hI.2 _ hst).mp hc q hq hq1
+  inv_startsI hI q hq (hq1 ▸ hc)
 
 /-- **Unfold, of a lambda application, in the intended model.** Where the start of an instance of
 the template of a lambda application holds, its call being the application of the dispatcher to
@@ -83,16 +83,16 @@ theorem lam_unfold_intended (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {us : List SmtTerm}
     (hparams : paramsB e.params (.UConst (nm c) (trT D C) :: us) = true)
     (hnb : noBinder (tr D S (xs ++ Γe) (bodyOf e)) = true)
-    {st : Term} {bs : List Term} (hst : Step.enables st bs ∈ r.fresh)
+    {st : Term}
     (hstart : __smtx_model_eval M (__eo_to_smt st) = SmtValue.Boolean true)
-    {q : SmtTerm × SmtTerm} (hq : q ∈ startCands r) (hq1 : q.1 = __eo_to_smt st)
+    {q : SmtTerm × SmtTerm} (hq : q ∈ startsI r) (hq1 : q.1 = __eo_to_smt st)
     (hq2 : q.2 = spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
       (.UConst (nm c) (trT D C) :: us)) :
     __smtx_model_eval M (.eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) (.UConst (nm c) (trT D C) :: us))
       (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
         (tr D S (xs ++ Γe) (bodyOf e)))) = SmtValue.Boolean true := by
-  have hcalled := called_of_start hI.1 hst hstart hq hq1
+  have hcalled := called_of_start hI.1 hstart hq hq1
   rw [hq2] at hcalled
   exact lam_unfold hO hty hS hP hw hI.1.1.1 (hI.2 _ hsite hg) hEe hVe hinj hps hparams hnb hcalled
 

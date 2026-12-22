@@ -1144,8 +1144,9 @@ theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
 
 theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm)) :
-    Inv G O P D S M (p.calls cands) := by
+    (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm))
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
+    Inv G O P D S M (p.calls cands J) := by
   have : ∀ (cands : List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)), Inv G O P D S M J →
       Inv G O P D S M (cands.foldl (fun J q => if p.guards J q.1 q.2 then q :: J else J) J) := by
     intro cands
@@ -1157,7 +1158,7 @@ theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
       split
       · next hg => exact ih _ (inv_guards hO hTW hty hS hP hE hM hJ hg)
       · exact ih _ hJ
-  exact this cands [] (fun _ h => by cases h)
+  exact this cands J hJ
 
 /-- `guardedEq0` gives an equation that holds. -/
 theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)

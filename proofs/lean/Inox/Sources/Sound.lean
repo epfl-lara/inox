@@ -192,34 +192,20 @@ theorem called_subst2 {M : SmtModel} {σ : List (native_String × SmtType × Smt
       simp only [substB, Bool.and_eq_true]
       exact ⟨hn1 u hu, hn2 _ (List.mem_map_of_mem hu)⟩)
 
-omit [FunTyping] [FunCodes] in
-theorem enables_of_mem_targetsOf {c : Term} {sts : List Step} (h : c ∈ targetsOf sts) :
-    ∃ bs, Step.enables c bs ∈ sts := by
-  simp only [targetsOf, List.mem_filterMap] at h
-  obtain ⟨st, hst, h⟩ := h
-  cases st <;> simp at h
-  subst h
-  exact ⟨_, hst⟩
-
-/-- In an intended model, the calls of the starts that `semStarts` keeps, with the definitions in
-place, give values where their starts hold. -/
-theorem inv_semStarts {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
-    (hM : Intended G O P D S Γ env r M) {σ : List (native_String × SmtType × SmtTerm)}
+/-- In a model where the starts `J` imply that their calls give values, so do those that
+`semStarts` keeps, with the definitions in place. -/
+theorem inv_semStarts {M : SmtModel} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
-    Inv G O P D S M ((semStarts r σ).map fun q => (subst2 σ q.1, subst2 σ q.2)) := by
+    Inv G O P D S M ((semStarts J σ).map fun q => (subst2 σ q.1, subst2 σ q.2)) := by
   intro q hq hq1
   obtain ⟨⟨st, c0⟩, hmem, rfl⟩ := List.mem_map.mp hq
-  simp only [semStarts, List.mem_filter, Bool.and_eq_true, List.contains_iff_mem,
-    decide_eq_true_eq] at hmem
-  obtain ⟨hcand, ⟨⟨htg, hb1⟩, hb2⟩, hh⟩ := hmem
+  simp only [semStarts, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hmem
+  obtain ⟨hcand, ⟨hb1, hb2⟩, hh⟩ := hmem
   simp only at hq1
   rw [eval_subst2 hσ hb1] at hq1
-  obtain ⟨t, ht, rfl⟩ := List.mem_map.mp htg
-  obtain ⟨bs, hst⟩ := enables_of_mem_targetsOf ht
-  have hsem := hM.2 _ hst
-  simp only [SemOnly, StartMeans, callMeans] at hsem
-  exact called_subst2 hσ (hsem.1 hq1 (__eo_to_smt t, c0) hcand rfl) hb2 hh
+  exact called_subst2 hσ (hJ _ hcand hq1) hb2 hh
 
 /-! ## The clauses of the instances -/
 
@@ -243,30 +229,7 @@ theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
     exact defBinding_sound hty hsat.1 hb (hsat.2 d hd.2)
   exact srcClause_sound hty hsat.1 hσ
-    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts hM hσ)) hK hc
-
-/-- `no_agreeing_model_of_intended`, with the clauses of the instances that the source check
-accepts (`sourceFacts`) covered: they hold in the intended models (`holds_sourceFact`), so only
-the other facts are left to hold there. -/
-theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (fun t => (sourceFacts r).contains t)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
-  no_agreeing_model_of_intended sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hbase
-    hE halls (factsHold_of_except_sub (fun _t ht _assums hsub _M hM hsat =>
-      holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
-        (List.contains_iff_mem.mp ht)) (fun _ h => h) hfacts)
+    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts (inv_startsI hM) hσ)) hK hc
 
 end Started
 

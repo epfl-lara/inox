@@ -66,12 +66,11 @@ def srcClauseB (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
   substB σ (__eo_to_smt c) &&
     verifyS eqs (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) K (subst2 σ (__eo_to_smt c))
 
-/-- The starts whose meaning the intended model gives: those of targets of `Enables` steps, with
-no binder in them or in what the definitions put in their place, and whose call keeps its function
-once they are in place. -/
-def semStarts (r : TermSteps) (σ : List (SmtEval.native_String × SmtType × SmtTerm)) :
-    List (SmtTerm × SmtTerm) :=
-  (startCands r).filter fun q => (allTargets r).contains q.1 && substB σ q.1 && substB σ q.2 &&
+/-- Of the starts `J` with their calls, those with no binder in them or in what the definitions `σ`
+put in their place, and whose call keeps its function once they are in place. -/
+def semStarts (J : List (SmtTerm × SmtTerm))
+    (σ : List (SmtEval.native_String × SmtType × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  J.filter fun q => substB σ q.1 && substB σ q.2 &&
     decide (subst2 σ (smtHead q.2) = smtHead q.2)
 
 /-- The clauses of the instances that hold in the intended models, given the base clauses and the
@@ -81,19 +80,9 @@ def sourceFacts (r : TermSteps) : List Term :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   let K := r.baseLits
   let eqs := funEqs r
+  let J := startsI r
   r.instances.flatMap fun (defs, cs) =>
     let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
-    cs.filter (srcClauseB eqs (semStarts r σ) K σ)
-
-/-- Of the facts: how many `sourceFacts` accepts, how many of those `instanceFacts` doesn't accept
-without the equations (`inst0` of the reached check), and how many `instanceFacts` accepts with the
-equations that `sourceFacts` doesn't. -/
-def sourceStats (r : TermSteps) : Nat × Nat × Nat :=
-  let src := Std.HashSet.ofList (sourceFacts r)
-  let none := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
-  let all := Std.HashSet.ofList r.instanceFacts
-  ((r.facts.filter src.contains).length,
-    (r.facts.filter fun t => src.contains t && !none.contains t).length,
-    (r.facts.filter fun t => all.contains t && !src.contains t).length)
+    cs.filter (srcClauseB eqs (semStarts J σ) K σ)
 
 end Inox.Sources

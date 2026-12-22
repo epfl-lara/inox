@@ -1,11 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached
-import Inox.Input
 import Inox.Joined
-import Inox.LamInput
-import Inox.Trusted
-import Inox.Justified
-import Inox.SetRefs
 
 /-!
 # The census of `inox-solution`: what the end-to-end check doesn't cover

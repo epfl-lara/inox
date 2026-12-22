@@ -1,9 +1,9 @@
 #!/bin/bash
 # measure.sh [options] ANSWERS [NAME...]
 #
-# Runs `inox-solution --input` on what Inox prints for each file of the directory ANSWERS (one
+# Runs `inox-solution` on what Inox prints for each file of the directory ANSWERS (one
 # `<name>.txt` per input, run with a `get-proof` after each `check-sat`), JOBS files at a time,
-# and says of each certificate which theorem applies to it. NAMEs restrict the run to the files
+# and says of each certificate whether its input is proved to have no solution. NAMEs restrict the run to the files
 # whose names contain one of them.
 #
 #   -b BIN    the inox-solution binary (default: verification/.lake/build/bin/inox-solution here)
@@ -14,7 +14,7 @@
 #   -j JOBS   files at a time (default: the number of processors)
 #   -t SECS   the time limit of each file (default 600)
 #   -s SKIP   a file of names to leave out, one per line
-#   -x ARGS   more arguments of inox-solution, such as `--trusted`
+#   -x ARGS   more arguments of inox-solution, such as `--remaining`
 #
 # The suite of a file is its name up to the first `_` (`smtlib3`, `tip`), as the names that
 # `src/it/resources/regression/<suite>/...` gets when its `/` become `_`.
@@ -47,36 +47,29 @@ export BIN ANS OUT TMO XARGS
 start=$(date +%s%N)
 xargs -P "$JOBS" -I{} bash -c '
   s=$(date +%s%N)
-  timeout "$TMO" "$BIN" --input $XARGS "$ANS/{}.txt" > "$OUT/res/{}.out" 2>&1; rc=$?
+  timeout "$TMO" "$BIN" $XARGS "$ANS/{}.txt" > "$OUT/res/{}.out" 2>&1; rc=$?
   printf "%s\t%s\t%d.%02d\n" {} $rc $((($(date +%s%N) - s) / 1000000000)) $((($(date +%s%N) - s) / 10000000 % 100))' \
   < "$OUT/order" > "$OUT/times.tsv"
 wall=$((($(date +%s%N) - start) / 1000000000))
 
-# One line per certificate: the file, the certificate's number, what the theorem on the terms
-# says (`applies`, `tr: ...` where it applies trusting facts, `no: ...`) and what the theorem on
-# the input says. A file without an answer, timed out or crashed, has one line with the number of
-# unsat answers that Inox printed for it.
+# One line per certificate: the file, the certificate's number, and why its input has no solution
+# (`proved: ...`) or what fails (`no: ...`). A file without an answer, timed out or crashed, has one
+# line with the number of unsat answers that Inox printed for it.
 while read -r f; do
-  if grep -q "^no_solution_of_reached applies to" "$OUT/res/$f.out"; then
+  if grep -q "^certify holds of" "$OUT/res/$f.out"; then
     awk -v f="$f" '
-      function flush() { if (n) print f "\t" n "\t" v "\t" i }
       /^(no solution|not shown )/ {
-        flush(); n++; v = $0; sub(/^[^:]*: /, "", v)
-        v = (substr($0, 1, 11) == "no solution") ? "applies" : "no: " v; i = "" }
-      /^  no_solution_of_reachedTr: / { v = "tr: " substr($0, 29) }
-      /^  no_input_solution: / { i = substr($0, 22) }
-      END { flush() }' "$OUT/res/$f.out"
+        v = $0; sub(/^[^:]*: /, "", v)
+        print f "\t" ++n "\t" (substr($0, 1, 11) == "no solution" ? "proved: " : "no: ") v }' "$OUT/res/$f.out"
   else
     rc=$(awk -F'\t' -v f="$f" '$1 == f { print $2 }' "$OUT/times.tsv")
-    printf '%s\t-\tNO ANSWER (exit %s)\t%s unsat answers\n' "$f" "$rc" "$(grep -c '^unsat' "$ANS/$f.txt")"
+    printf '%s\t-\tNO ANSWER (exit %s), %s unsat answers\n' "$f" "$rc" "$(grep -c '^unsat' "$ANS/$f.txt")"
   fi
 done < "$OUT/files" | sort > "$OUT/verdicts.tsv"
 
-# The counts, by suite. Each certificate is counted once on the theorem on the input, by the first
-# of: from its certificate without trust (where the counterexamples are ones, or the members of
-# sets satisfy their refinements, or through the encoding of its bags, included), a constraint that
-# simplifies to false (`isFalse`),
-# one of the theorems on lambdas, trusting facts, trusting the lowering, or none.
+# The counts, by suite. Each certificate is counted once: its input has no solution from the
+# certificate, by a constraint that simplifies to false, or by one of the theorems on lambdas, or it
+# isn't proved, by the first check that fails.
 {
   echo "Ran in ${wall} s, $JOBS files at a time, with ${TMO} s for each file."
   echo
@@ -84,32 +77,30 @@ done < "$OUT/files" | sort > "$OUT/verdicts.tsv"
     function add(s, k, n) { c[s, k] += n; c["all", k] += n; if (!(s in seen)) { seen[s] = 1; names[++ns] = s } }
     {
       s = $1; sub(/_.*/, "", s)
-      if ($2 == "-") { add(s, "files", 1); add(s, "noanswer", 1); u = $4; sub(/ .*/, "", u); add(s, "lost", u); next }
+      if ($2 == "-") { add(s, "files", 1); add(s, "noanswer", 1); u = $3; sub(/^.*, /, "", u); sub(/ .*/, "", u); add(s, "lost", u); next }
       if ($2 == 1) add(s, "files", 1)
       add(s, "certs", 1)
-      if ($3 == "applies") add(s, "script", 1)
-      else if ($3 ~ /^tr: /) add(s, "scriptTr", 1)
-      i = $4
-      if (i ~ /^the input has no solution($|, where | \(|, through the encoding of its bags$)/) add(s, "proved", 1)
-      else if (i ~ /^the input has no solution: a constraint simplifies to false/) add(s, "isFalse", 1)
-      else if (i ~ /^the input has no solution: (its (two lambdas|lambda)|the bodies of its lambdas|the outcomes of its functions)/) add(s, "special", 1)
-      else if (i ~ /^the input has no solution, trusting its lowering/) add(s, "lowering", 1)
-      else if (i ~ /^the input has no solution, trusting/) add(s, "facts", 1)
+      i = $3
+      if (i ~ /^proved: .*simplifies to false/) add(s, "isFalse", 1)
+      else if (i ~ /^proved: the input has no solution: /) add(s, "special", 1)
+      else if (i ~ /^proved: /) add(s, "proved", 1)
+      else if (i ~ /the checker doesn.t accept it/) add(s, "refused", 1)
+      else if (i ~ /facts are not covered/) add(s, "facts", 1)
+      else if (i ~ /linked with|refinements|function variables are not read/) add(s, "link", 1)
       else add(s, "none", 1)
     }
     END {
       n = ns; names[n + 1] = "all"
-      split("files|certs|script|scriptTr|proved|isFalse|special|facts|lowering|none|noanswer|lost", keys, "|")
+      split("files|certs|proved|isFalse|special|facts|link|refused|none|noanswer|lost", keys, "|")
       label["files"] = "Files with certificates"
       label["certs"] = "Certificates read"
-      label["script"] = "Theorem on the terms applies"
-      label["scriptTr"] = "Theorem on the terms applies, trusting facts"
-      label["proved"] = "**Input has no solution, from the certificate, without trust**"
+      label["proved"] = "**Input has no solution, from the certificate**"
       label["isFalse"] = "Input has no solution: a constraint simplifies to false"
       label["special"] = "Input has no solution: a theorem on lambdas"
-      label["facts"] = "Input has no solution, trusting facts"
-      label["lowering"] = "Input has no solution, trusting the lowering"
-      label["none"] = "No theorem on the input applies"
+      label["facts"] = "Not proved: facts are not covered"
+      label["link"] = "Not proved: the input is not linked with the query"
+      label["refused"] = "Not proved: the checker does not accept the certificate"
+      label["none"] = "Not proved: another check fails"
       label["noanswer"] = "Files without an answer (time limit or crash)"
       label["lost"] = "Unsat answers in those files"
       printf "| |"; for (j = 1; j <= n + 1; j++) printf " %s |", names[j]; print ""

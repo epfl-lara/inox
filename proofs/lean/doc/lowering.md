@@ -7,15 +7,16 @@ input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` thro
 The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),
 and `no_input_solution` covers it through `lowerC_eval`, so the lowering is already sound end to
 end where it applies. The input half of `no_input_solution` is its own theorem, `input_link_model`: a solution of
-the input gives a model of the query (`LinkModel`: a graph and values that make the query true,
+the input gives a model of the query (`LinkModelBase`: a graph and values that make the query true,
 with what the script half asks of them), and `no_input_solution_atTr` composes it with
-`no_solutionQ_of_reachedTrAt`. `lower_solution` is that theorem with `lowerCheck` for
-`linkCheck`. Quantified constraints, the check of its own and `lower_solution` are next.
+`no_solutionQ_of_reachedTrAt`, as `no_input_solution_rules` does with the rules theorem.
+`lowerCheck` is the link check that the lowering alone decides. Quantified constraints and
+`lower_solution`, below, are next.
 
 ## What has to be proved
 
 The end-to-end theorem composes two halves. The script half says that the query that cvc5
-refuted has no solution (`no_typed_solution_tr`, `¬ Solution G O Pq D Γq Qq vs'`). The input half
+refuted has no solution (`¬ Solution G O Pq D Γq Qq vs'`). The input half
 has to say:
 
 > every solution of the input, after its encoders and its recorded steps, gives a solution of
@@ -186,7 +187,7 @@ type), `fnT`, `gt`, `wa` and `lm` (all "which dispatcher applies this value", wh
 answers), and `υ` (the code of an interpretation is `κ` of that interpretation).
 
 On the question from the lambda-mode thread: the lambda equations of the script (`r.lambdas`,
-`LamClos`, `LamVal`) are clauses of rules, of kinds `LambdaEquality`, `SameLambda` and
+`LamClos`) are clauses of rules, of kinds `LambdaEquality`, `SameLambda` and
 `Dispatched`, and say that the intended model's dispatcher agrees with the lambda's body. They are
 for the rule-kinds thread to prove in the intended model, not something the lowering reads. The
 lowering needs only that a lambda lowers to the code of its closure. So `mkClo` closures, and the
@@ -309,8 +310,8 @@ occurs (`propify` for every input, with `isProp` knowing the functions that are 
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
 
 `lowerCheck` is the link check (`linkCheckWith`) where every expression of the query is the
-conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and `lower_solution` is the input
-half under it (`linkCheckWith_mono`, `input_link_model`). What remains of `linkCheckWith` names
+conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and implies it (`linkCheckWith_mono`), so `input_link_model` is the input
+half under it. What remains of `linkCheckWith` names
 the functions and the variables of the query, and goes away with the types and the intended
 model of function values. Eventually `lowerCheck` checks
 `r.query = R.final.flatMap lowerC` in the order of the templates. The function bodies are checked
@@ -327,8 +328,7 @@ witness names, at its instance.
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 
-Nothing here adds trust. `LowerTrusted` stays as it is until the new check covers what it is used
-for, and is then removed.
+Nothing here adds trust: an input that no lowering relates to the query gets no theorem.
 
 ## Order of work
 

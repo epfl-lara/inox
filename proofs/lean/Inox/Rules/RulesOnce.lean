@@ -9,11 +9,11 @@ import Inox.Rules.DispatchedOnce
 # The rule recognizers of the rulesIT check, reading the certificate once
 
 `extraRulesB`, `equalityI`, `enablesEqB` and `bodyInstNI` read the paths of the intended model
-(`pathsI r`), its calls (`callsI r`), the clauses of the witnesses (`witClausesV`) and the
+(`pathsI r`), its calls (`callsI r`), clauses that hold in its intended models (`X`) and the
 substituted clauses of the instances (`substituted r`) of the certificate, and the check of the
 facts asks them of each fact, so that it reads these again for each fact. The functions here take
 them as arguments (`RuleCtx`), and the check reads them once (`ruleCtx`); each is the function it
-replaces at `ruleCtx r` (`extraRulesB_eq_P`, `equalityI_eq_P`, `enablesEqB_eq_P`,
+replaces at `ruleCtx r X` (`extraRulesB_eq_P`, `equalityI_eq_P`, `enablesEqB_eq_P`,
 `bodyInstNI_eq_P`).
 -/
 
@@ -38,9 +38,9 @@ structure RuleCtx where
   D : List Data
   S : List Sig
   Γ : List (Id × Ty)
-  /-- `witClausesV r D S Γ true` -/
-  W : List SmtTerm
-  /-- `startCands r` and `allTargets r` -/
+  /-- the clauses that hold in the intended models -/
+  X : List SmtTerm
+  /-- `startCands r` and `semTargets r` -/
   cands : List (SmtTerm × SmtTerm)
   cyc : List SmtTerm
   /-- `substituted r` -/
@@ -49,13 +49,13 @@ structure RuleCtx where
   B : List SmtTerm
   F : List CStep
 
-/-- What the rule recognizers read of `r`. -/
-def ruleCtx (r : TermSteps) : RuleCtx :=
+/-- What the rule recognizers read of `r`, and the clauses `X` that hold in its intended models. -/
+def ruleCtx (r : TermSteps) (X : List SmtTerm) : RuleCtx :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  { p := pathsI r, J := callsI r, D, S, Γ, W := witClausesV r D S Γ true
-    cands := startCands r, cyc := allTargets r, sub := substituted r,
+  { p := pathsI r, J := callsI r, D, S, Γ, X
+    cands := startCands r, cyc := semTargets r, sub := substituted r,
     B := baseC r, F := freshC r }
 
 /-- `dispatchedB`, from what it reads of the certificate. -/
@@ -74,8 +74,8 @@ def dispatchedBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
     | _, _ => false
   | none => false
 
-theorem dispatchedB_eq_P (r : TermSteps) (t : Term) :
-    dispatchedB r t = dispatchedBP (ruleCtx r) r t := by
+theorem dispatchedB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
+    dispatchedB r t = dispatchedBP (ruleCtx r X) r t := by
   simp only [dispatchedB, dispatchedBP, ruleCtx, dTrueC_eq, dFalseC_eq, contraC_eq]
   rfl
 
@@ -100,8 +100,8 @@ def sameLambdaBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
       contraC c.B c.F K prem fuel || sameTermC c.B c.F K prem fuel lhs rhs
     | none => false
 
-theorem sameLambdaB_eq_P (r : TermSteps) (t : Term) :
-    sameLambdaB r t = sameLambdaBP (ruleCtx r) r t := by
+theorem sameLambdaB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
+    sameLambdaB r t = sameLambdaBP (ruleCtx r X) r t := by
   simp only [sameLambdaB, sameLambdaBP, ruleCtx, contraC_eq, sameTermC_eq]
   rfl
 
@@ -116,7 +116,7 @@ def witnessBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   let fuel := r.fresh.length + 4
   contraC c.B c.F K prem fuel ||
   dTrueC c.B c.F K prem fuel concl ||
-  c.W.any fun wc =>
+  c.X.any fun wc =>
     match asImp wc with
     | some (wcPrem, wcConc) =>
       decide (__smtx_typeof wcPrem = SmtType.Bool) &&
@@ -124,8 +124,8 @@ def witnessBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
       witConcC c.B c.F K prem fuel wcConc concl
     | none => witConcC c.B c.F K prem fuel wc concl
 
-theorem witnessB_eq_P (r : TermSteps) (t : Term) :
-    witnessB r t = witnessBP (ruleCtx r) r t := by
+theorem witnessB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
+    witnessB r X t = witnessBP (ruleCtx r X) r t := by
   simp only [witnessB, witnessBP, ruleCtx, contraC_eq, dTrueC_eq, boolFromTermC_eq', witConcC_eq]
   rfl
 
@@ -133,32 +133,34 @@ theorem witnessB_eq_P (r : TermSteps) (t : Term) :
 def extraRulesBP (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   dispatchedBP c r t || sameLambdaBP c r t || witnessBP c r t
 
-theorem extraRulesB_eq_P (r : TermSteps) (t : Term) :
-    extraRulesB r t = extraRulesBP (ruleCtx r) r t := by
-  simp only [extraRulesB, extraRulesBP, dispatchedB_eq_P, sameLambdaB_eq_P, witnessB_eq_P]
+theorem extraRulesB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
+    extraRulesB r X t = extraRulesBP (ruleCtx r X) r t := by
+  simp only [extraRulesB, extraRulesBP, dispatchedB_eq_P r X, sameLambdaB_eq_P r X,
+    witnessB_eq_P]
 
 /-- `extraRulesSitesB`, from what it reads of the certificate. -/
 def extraRulesSitesBP (c : RuleCtx) (r : TermSteps) (D : List Data) (sites : List LamSite)
     (t : Term) : Bool :=
   dispatchedBP c r t || sameLambdaSitesB r D sites t || witnessBP c r t
 
-theorem extraRulesSitesB_eq_P (r : TermSteps) (D : List Data) (sites : List LamSite) (t : Term) :
-    extraRulesSitesB r D sites t = extraRulesSitesBP (ruleCtx r) r D sites t := by
-  simp only [extraRulesSitesB, extraRulesSitesBP, dispatchedB_eq_P, witnessB_eq_P]
+theorem extraRulesSitesB_eq_P (r : TermSteps) (X : List SmtTerm) (D : List Data)
+    (sites : List LamSite) (t : Term) :
+    extraRulesSitesB r X D sites t = extraRulesSitesBP (ruleCtx r X) r D sites t := by
+  simp only [extraRulesSitesB, extraRulesSitesBP, dispatchedB_eq_P r X, witnessB_eq_P]
 
 /-- `equalityI`, from what it reads of the certificate. -/
 def equalityIP (c : RuleCtx) (eqs : List Id) (t : Term) : Bool :=
   symmetryBP c.p c.J eqs t || transitivityBP c.p c.J eqs t || reflexivityBP c.p c.J eqs t
 
-theorem equalityI_eq_P (r : TermSteps) (eqs : List Id) (t : Term) :
-    equalityI r eqs t = equalityIP (ruleCtx r) eqs t := rfl
+theorem equalityI_eq_P (r : TermSteps) (X : List SmtTerm) (eqs : List Id) (t : Term) :
+    equalityI r eqs t = equalityIP (ruleCtx r X) eqs t := rfl
 
 /-- `enablesEqB`, from what it reads of the certificate. -/
 def enablesEqBC (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
   enablesEqBP r c.p c.J c.cands c.cyc t
 
-theorem enablesEqB_eq_P (r : TermSteps) (t : Term) :
-    enablesEqB r t = enablesEqBC (ruleCtx r) r t := rfl
+theorem enablesEqB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
+    enablesEqB r t = enablesEqBC (ruleCtx r X) r t := rfl
 
 /-- `bodyInstNIRaw`, from what it reads of the certificate. -/
 def bodyInstNIRawP (c : RuleCtx) (Rf : List Refinement) (typed : Bool) (φ : SmtTerm) : Bool :=
@@ -170,7 +172,8 @@ def bodyInstNIP (c : RuleCtx) (Rf : List Refinement) (typed : Bool) (t : Term) :
   bodyInstNIRawP c Rf typed (__eo_to_smt t) ||
     c.sub.any fun q => decide (q.1 = t) && bodyInstNIRawP c Rf typed q.2
 
-theorem bodyInstNI_eq_P (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) :
-    bodyInstNI r Rf typed t = bodyInstNIP (ruleCtx r) Rf typed t := rfl
+theorem bodyInstNI_eq_P (r : TermSteps) (X : List SmtTerm) (Rf : List Refinement) (typed : Bool)
+    (t : Term) :
+    bodyInstNI r Rf typed t = bodyInstNIP (ruleCtx r X) Rf typed t := rfl
 
 end Inox.Rules

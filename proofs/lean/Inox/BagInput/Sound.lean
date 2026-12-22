@@ -12,7 +12,7 @@ and their encodings (`encVal`) are values of the encoder's datatype, of its type
 (`has_type_entries`, `ofTy_entries`), that relate to them (`rel_entries`). The constraints of
 `Re` are then true of them, as `Coverage.encoded` shows of the encoded terms of the constraints
 of `R0`, with the names of the encoder that `bagsCheck` checks, so that nothing of the encoder
-is trusted (`Base`). Where `Re` has no solution, neither has `R0` (`no_input_solution_bags`).
+is trusted (`Base`). Where `Re` has no solution, neither has `R0`.
 -/
 
 namespace Inox.BagInput
@@ -432,37 +432,6 @@ section
 -- would be of the instance `FunTyping.any`
 variable [FunTyping]
 
-/-- The input with bags has no solution, whatever the interpretations of its uninterpreted
-functions, where its encoding `Re` has none (`no_input_solution_at`) and the check holds. -/
-theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R0 Re : InputRead} {L0 : Link}
-    (hreached : reachedCheckU r (L0.refinements Re) (resultRefsOf Re r L0) L0.fnT.isEmpty
-      (appRefsOf Re r L0) [] [] (witFlag Re r L0) = true) (hplain : plainCheck r = true)
-    {sk ms gd ps : Bool} (_hR0 : readInput certificate sk ms gd ps = .ok R0)
-    (_hRe : readInput (encodedInput certificate) sk ms true ps = .ok Re)
-    (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
-    (hinst : ‹FunTyping› = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
-    ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hTW0 vs hs
-  have hu : Re.unintTys = [] := by
-    unfold check at hbags
-    split at hbags
-    · simp only [Bool.and_eq_true, List.isEmpty_iff] at hbags
-      exact hbags.1.1.2
-    · cases hbags
-  have hit : Re.InterpsTyped O :=
-    ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
-  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
-    hfnT hinst hit hTW hTQ vs' hs'
-
 omit [FunTyping] in
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -471,33 +440,6 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     exact h.1.1.2
   · cases h
-
-/-- `no_input_solution_bags`, where the facts that the check doesn't cover are trusted, of the
-encoded input (`InputTrusted`). -/
-theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R0 Re : InputRead} {L0 : Link}
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    (htrustF : InputTrusted O Re r L0)
-    {sk ms gd ps : Bool} (_hR0 : readInput certificate sk ms gd ps = .ok R0)
-    (_hRe : readInput (encodedInput certificate) sk ms true ps = .ok Re)
-    (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
-    (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
-    (hinst : ‹FunTyping› = mkTyping (linkHs Re r L0)) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
-    ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hTW0 vs hs
-  have hu := unintTys_of_check hbags
-  have hit : Re.InterpsTyped O :=
-    ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
-  obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF (List.Subset.refl _) hlink
-    htyped hft hfnT hinst hit hTW hTQ (guards_sub_steps hr _) vs' hs'
 
 end
 

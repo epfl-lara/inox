@@ -224,10 +224,11 @@ def Paths.guards (p : Paths) (J : List (SmtTerm × SmtTerm)) (d c : SmtTerm) : B
   p.enab.any fun q => decide (q.1 = d) && !q.2.isEmpty && q.2.all fun b =>
     reachedBy p.eqs p.base p.alls J (p.under b) c
 
-/-- The pairs of `cands` of an activation literal and a call that it guards, each given those
-before it. -/
-def Paths.calls (p : Paths) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  cands.foldl (fun J q => if p.guards J q.1 q.2 then q :: J else J) []
+/-- The pairs `J`, and those of `cands` of an activation literal and a call that it guards, each
+given those before it. -/
+def Paths.calls (p : Paths) (cands : List (SmtTerm × SmtTerm))
+    (J : List (SmtTerm × SmtTerm) := []) : List (SmtTerm × SmtTerm) :=
+  cands.foldl (fun J q => if p.guards J q.1 q.2 then q :: J else J) J
 
 /-- The left side of an equation. -/
 def lhsOf (e : Equation) : SmtTerm :=
@@ -676,9 +677,10 @@ def Paths.condGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equa
   | _ => false
 
 /-- The calls of `cands` that their guards make give values (`Paths.condGuards`). -/
-def condCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+def condCalls (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
+    List (SmtTerm × SmtTerm) :=
   if realFreeB (dataOf r) then
-    cands.filter ((pathsOf r).condGuards (dataOf r) (sigsR r) (funEqs r))
+    cands.filter (p.condGuards (dataOf r) (sigsR r) (funEqs r))
   else []
 
 /-- The subterms of `t`. -/
@@ -801,19 +803,25 @@ def Paths.fwdGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equat
 
 /-- The calls of `cands` that give values as calls of `J` do (`Paths.fwdGuards`), `n` times
 over, after `J`. -/
-def fwdIter (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
+def fwdIter (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
-  | n + 1, J => fwdIter r cands n (J ++ cands.filter ((pathsOf r).fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
+  | n + 1, J => fwdIter r p cands n
+    (J ++ cands.filter (p.fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
 
-/-- The calls that the activation literals of `r` guard, among those of its facts and of the
-clauses of its instances, those of functions whose calls give values, those whose
-assumptions hold under their guards, and those of functions that call these at their
+/-- The calls `J`, and those that the activation literals guard on the paths `p`, among those of
+the facts of `r` and of the clauses of its instances, those of functions whose calls give values,
+those whose assumptions hold under their guards, and those of functions that call these at their
 parameters. -/
+def guardedCallsOn (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) :
+    List (SmtTerm × SmtTerm) :=
+  let cands := callCands r
+  fwdIter r p cands 3
+    (p.calls cands J ++ totalCalls r cands ++ condCalls r p cands ++ flatCalls r cands)
+
+/-- `guardedCallsOn` the paths of the steps of `r`, where every target means its blockers. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  fwdIter r (callCands r) 3
-    ((pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r) ++
-      flatCalls r (callCands r))
+  guardedCallsOn r (pathsOf r) []
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm
@@ -1009,7 +1017,6 @@ def pevalOr (ρ : List (Id × Value)) : List Expr → Option Value
     | some (.BoolV c), some (.BoolV d) => some (.BoolV (c || d))
     | _, _ => none
 end
-
 
 mutual
 /-- The term of the predicate `e` where the variables are the terms `σ`. -/
@@ -1426,16 +1433,6 @@ theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = som
     · cases h
     · cases h; rfl
   · cases h
-
-/-- The values of a type of a quantifier are those of the type whatever the values of the
-variables. -/
-theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : flatTy A = true)
-    (hw : ∀ vs, O.WF (.has_type P (Env.Env tys vs) v A)) :
-    O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
-  rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
-  cases A <;> simp only [flatTy] at hA <;> try cases hA
-  all_goals rfl
 
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/

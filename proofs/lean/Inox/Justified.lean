@@ -18,7 +18,7 @@ query by its instance `ψ = u` at a symbol `k` (`TermSteps.skolems`), which the 
 have in place of `q`: `k` is then a variable of the query that they read. Where the value of `k` is
 a counterexample of `q` (`CxOk`), as the link with the input can choose it to be, the quantifier
 holds where `ψ` does, and so does each instance of it: a fact `(=> g φ)` where `φ` is an
-instance of `q` and `(=> g ψ)` follows from the clauses before it (`cxCoveredBy`).
+instance of `q` and `(=> g ψ)` follows from the clauses before it (`cxCoveredByE`).
 
 The steps of `Inox/Extend.lean` (`Step.skolem`) state the same of a fresh `k`.
 -/
@@ -91,60 +91,6 @@ theorem cxOkJ_of {r : TermSteps} {M : SmtModel} (hcx : CxOk r M) {A : List Term}
     | _ => simp at hm
   | _ => simp at hmem
 
-/-- `t` follows from the clauses `A`, or `(=> g φ)` where `φ` follows from them and the literals
-of `g`; or `t` is an instance `φ` of the quantifier `q` of a counterexample, or `(=> g φ)`, where
-`ψ`, the instance of `q` at the counterexample, or `(=> g ψ)`, follows from the clauses `A`, `ψ`
-or `(= (=> true ψ) true)` from them and the literals of `g`. -/
-def cxCoveredBy (r : TermSteps) (A : List Term) (t : Term) : Bool :=
-  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
-    (entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt t) ||
-    (match t with
-      | .Apply (.Apply (.UOp .imp) g) φ =>
-        entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) (__eo_to_smt φ)
-      | _ => false) ||
-    (skolemsJ r).any fun (_, _, q, ψ) =>
-      (Instantiate.instanceOf q t && entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt ψ)) ||
-        match t with
-        | .Apply (.Apply (.UOp .imp) g) φ =>
-          Instantiate.instanceOf q φ &&
-            (entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt (mkImp g ψ)) ||
-              entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) (__eo_to_smt ψ) ||
-              entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
-                (__eo_to_smt (.Apply (.Apply (.UOp .eq) (mkImp (.Boolean true) ψ))
-                  (.Boolean true))))
-        | _ => false)
-
-/-- `cxCoveredBy`, with what the entailments of the same clauses and literals share computed
-once (`EntailCache`). -/
-def cxCoveredByFast (r : TermSteps) (A : List Term) (t : Term) : Bool :=
-  let c0 := entailCache [] (A.map __eo_to_smt) []
-  match t with
-  | .Apply (.Apply (.UOp .imp) g) φ =>
-    let cg := entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
-    decide (__smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) = SmtType.Bool) &&
-      (c0.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) ||
-      cg.entailedBy (__eo_to_smt φ) ||
-      (skolemsJ r).any fun (_, _, q, ψ) =>
-        (Instantiate.instanceOf q (.Apply (.Apply (.UOp .imp) g) φ) &&
-            c0.entailedBy (__eo_to_smt ψ)) ||
-          (Instantiate.instanceOf q φ &&
-            (c0.entailedBy (__eo_to_smt (mkImp g ψ)) || cg.entailedBy (__eo_to_smt ψ) ||
-              cg.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .eq) (mkImp (.Boolean true) ψ))
-                (.Boolean true))))))
-  | t =>
-    decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
-      (c0.entailedBy (__eo_to_smt t) ||
-      (skolemsJ r).any fun (_, _, q, ψ) =>
-        Instantiate.instanceOf q t && c0.entailedBy (__eo_to_smt ψ))
-
-@[csimp] theorem cxCoveredBy_eq_fast : @cxCoveredBy = @cxCoveredByFast := by
-  funext r A t
-  unfold cxCoveredBy cxCoveredByFast
-  simp only [entailCache_entailedBy]
-  split
-  · rfl
-  · simp only [Bool.or_false]
-
 theorem imp_false_left {y : SmtValue} (hy : ∃ b, y = SmtValue.Boolean b) :
     __smtx_model_eval_imp (SmtValue.Boolean false) y = SmtValue.Boolean true := by
   obtain ⟨b, rfl⟩ := hy
@@ -154,73 +100,6 @@ theorem imp_true_right {x : SmtValue} (hx : ∃ b, x = SmtValue.Boolean b) :
     __smtx_model_eval_imp x (SmtValue.Boolean true) = SmtValue.Boolean true := by
   obtain ⟨b, rfl⟩ := hx
   cases b <;> rfl
-
-/-- What `cxCoveredBy` decides holds where the clauses `A` and `CxOk` do. -/
-theorem cxCoveredBy_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
-    (hcx : CxOkJ r M) {A : List Term}
-    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
-    (h : cxCoveredBy r A t = true) :
-    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
-  simp only [cxCoveredBy, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨htb, h⟩ := h
-  have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
-  have hK : KSound M [] := fun _ hp => absurd hp List.not_mem_nil
-  have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
-    intro x hx
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
-    exact hA a ha
-  simp only [Bool.or_eq_true] at h
-  rcases h with (he | h) | h
-  · exact entailedBy_sound hty hgood hwf hC hK he
-  · split at h
-    · next g φ =>
-      obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt g) (y := __eo_to_smt φ) htb
-      show __smtx_model_eval_imp _ _ = _
-      obtain ⟨b, hb⟩ := eval_bool hty hwf hgb
-      cases b
-      · rw [hb]
-        exact imp_false_left (eval_bool hty hwf hφb)
-      · rw [entailedBy_sound hty hgood hwf hC (lits_sound _ true hb) h]
-        exact imp_true_right (eval_bool hty hwf hgb)
-    · exact absurd h (by simp)
-  rw [List.any_eq_true] at h
-  obtain ⟨⟨c, k, q, ψ⟩, hmem, h⟩ := h
-  have hq := hcx c k q ψ hmem
-  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨hi, he⟩ | h
-  · exact Instantiate.instanceOf_sound hwf hi (hq (entailedBy_sound hty hgood hwf hC hK he))
-  · split at h
-    · next g φ =>
-      simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-      obtain ⟨hi, he⟩ := h
-      obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt g) (y := __eo_to_smt φ) htb
-      have hor : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean false ∨
-          __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
-        rcases he with (he | he) | he
-        · have himp := entailedBy_sound hty hgood hwf hC hK he
-          rw [eo_to_smt_mkImp] at himp
-          exact imp_true himp
-        all_goals
-          obtain ⟨b, hb⟩ := eval_bool hty hwf hgb
-          cases b
-          · exact .inl hb
-          refine .inr ?_
-          have he' := entailedBy_sound hty hgood hwf hC (lits_sound _ true hb) he
-        · exact he'
-        · have he'' : __smtx_model_eval M (SmtTerm.eq (SmtTerm.imp (SmtTerm.Boolean true)
-              (__eo_to_smt ψ)) (SmtTerm.Boolean true)) = SmtValue.Boolean true := he'
-          have himp := eval_eq_bool he'' (v := true) rfl
-          rcases imp_true himp with h0 | h0
-          · simp [__smtx_model_eval] at h0
-          · exact h0
-      show __smtx_model_eval_imp _ _ = _
-      rcases hor with hg | hψ
-      · rw [hg]
-        exact imp_false_left (eval_bool hty hwf hφb)
-      · rw [show __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true from
-          Instantiate.instanceOf_sound hwf hi (hq hψ)]
-        exact imp_true_right (eval_bool hty hwf hgb)
-    · exact absurd h (by simp)
 
 /-! ## Congruences of the instances of quantifiers -/
 
@@ -265,29 +144,6 @@ def congPair (ent : Term → Bool) (qa qb : Term) : Bool :=
       (ent (.Apply (.Apply (.UOp .eq) s1) s2) || ent (.Apply (.Apply (.UOp .eq) s2) s1))
   | _ => false
 
-/-- The value of the local symbol `c` of a counterexample of `q`, with the instance `ψ`, is that of
-`q`, under `g`: `(= c ψ)` or `(= c (=> true ψ))` follows from the clauses `A` and the literals of
-`g`. -/
-def cxValue (A : List Term) (g c q ψ : Term) : Bool :=
-  Instantiate.instanceOf q ψ && decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-    decide (__smtx_typeof (__eo_to_smt q) = .Bool) &&
-    (entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
-        (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) ψ)) ||
-      entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
-        (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) (mkImp (.Boolean true) ψ))))
-
-/-- `t` is `(=> g (= a b))`, where `a` and `b` are the local symbols of counterexamples of
-quantifiers that are the same or differ by terms that are equal under `g`. -/
-def cxCongB (r : TermSteps) (A : List Term) (t : Term) : Bool :=
-  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
-    match t with
-    | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) a) b) =>
-      (skolemsJ r).any fun (ca, _, qa, ψa) => (skolemsJ r).any fun (cb, _, qb, ψb) =>
-        decide (ca = a) && decide (cb = b) && cxValue A g a qa ψa && cxValue A g b qb ψb &&
-          (decide (qa = qb) || congPair (fun e => entailedBy [] (A.map __eo_to_smt)
-            (lits (__eo_to_smt g) true) (__eo_to_smt e)) qa qb)
-    | _ => false
-
 theorem congPair_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {ent : Term → Bool}
     (hent : ∀ e, ent e = true → __smtx_model_eval M (__eo_to_smt e) = SmtValue.Boolean true)
@@ -329,119 +185,17 @@ theorem congPair_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       hs]
   · simp at h
 
-/-- What `cxValue` decides: the value of `c` is that of `q`, where `g` holds. -/
-theorem cxValue_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
-    (hcx : CxOkJ r M) {A : List Term}
-    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true)
-    {g c k q ψ : Term} (hmem : (c, k, q, ψ) ∈ skolemsJ r)
-    (hg : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true)
-    (h : cxValue A g c q ψ = true) :
-    __smtx_model_eval M (__eo_to_smt c) = __smtx_model_eval M (__eo_to_smt q) := by
-  simp only [cxValue, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨hi, hψb⟩, hqb⟩, he⟩ := h
-  have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
-  have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
-    intro x hx
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
-    exact hA a ha
-  have hK := lits_sound _ true hg
-  -- the value of `ψ` is that of `q`
-  obtain ⟨bq, hbq⟩ := eval_bool hty hwf hqb
-  obtain ⟨bψ, hbψ⟩ := eval_bool hty hwf hψb
-  have hψq : bψ = bq := by
-    cases bq
-    · cases bψ
-      · rfl
-      · have := hcx c k q ψ hmem hbψ
-        rw [hbq] at this; cases this
-    · have := Instantiate.instanceOf_sound hwf hi hbq
-      rw [hbψ] at this; cases this; rfl
-  subst hψq
-  rcases he with he | he
-  · have heq := entailedBy_sound hty hgood hwf hC hK he
-    have := eval_eq_bool (x := __eo_to_smt c) (y := __eo_to_smt ψ) heq hbψ
-    rw [this, hbq]
-  · have heq := entailedBy_sound hty hgood hwf hC hK he
-    have himp : __smtx_model_eval M (SmtTerm.imp (SmtTerm.Boolean true) (__eo_to_smt ψ)) =
-        SmtValue.Boolean bψ := by
-      simp only [__smtx_model_eval, hbψ]
-      cases bψ <;> rfl
-    have := eval_eq_bool (x := __eo_to_smt c)
-      (y := SmtTerm.imp (SmtTerm.Boolean true) (__eo_to_smt ψ)) heq himp
-    rw [this, hbq]
-
 theorem eval_eq_self_bool (b : Bool) :
     __smtx_model_eval_eq (SmtValue.Boolean b) (SmtValue.Boolean b) = SmtValue.Boolean true := by
   cases b <;> simp [__smtx_model_eval_eq, native_veq]
 
-/-- What `cxCongB` decides holds where the clauses `A` and `CxOk` do. -/
-theorem cxCongB_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
-    (hcx : CxOkJ r M) {A : List Term}
-    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
-    (h : cxCongB r A t = true) :
-    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
-  simp only [cxCongB, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨htb, h⟩ := h
-  split at h
-  · next g a b =>
-    simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨ca, ka, qa, ψa⟩, hma, ⟨cb, kb, qb, ψb⟩, hmb, ⟨⟨⟨⟨rfl, rfl⟩, hva⟩, hvb⟩, hc⟩⟩ := h
-    obtain ⟨hgb, heqb⟩ := typeof_imp_bool (x := __eo_to_smt g)
-      (y := __eo_to_smt (.Apply (.Apply (.UOp .eq) ca) cb)) htb
-    show __smtx_model_eval_imp _ _ = _
-    obtain ⟨bg, hbg⟩ := eval_bool hty hwf hgb
-    cases bg
-    · rw [hbg]
-      exact imp_false_left (eval_bool hty hwf heqb)
-    · have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
-      have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
-        intro x hx
-        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
-        exact hA a ha
-      have hq : __smtx_model_eval M (__eo_to_smt qa) = __smtx_model_eval M (__eo_to_smt qb) := by
-        rcases Bool.or_eq_true_iff.mp hc with hc | hc
-        · have hc : qa = qb := of_decide_eq_true hc
-          rw [hc]
-        · exact congPair_sound hty hwf
-            (fun e he => entailedBy_sound hty hgood hwf hC (lits_sound _ true hbg) he) hc
-      have h1 := cxValue_sound hty hwf hcx hA hma hbg hva
-      have h2 := cxValue_sound hty hwf hcx hA hmb hbg hvb
-      have hqb : __smtx_typeof (__eo_to_smt qa) = .Bool := by
-        simp only [cxValue, Bool.and_eq_true, decide_eq_true_eq] at hva
-        exact hva.1.2
-      obtain ⟨bq, hbq⟩ := eval_bool hty hwf hqb
-      have heq : __smtx_model_eval M (__eo_to_smt (.Apply (.Apply (.UOp .eq) ca) cb)) =
-          SmtValue.Boolean true := by
-        show __smtx_model_eval_eq _ _ = _
-        rw [h1, h2, ← hq, hbq]
-        exact eval_eq_self_bool bq
-      rw [heq]
-      exact imp_true_right (eval_bool hty hwf hgb)
-  · simp at h
-
-/-- What `cxCoveredBy` or `cxCongB` decides. -/
-def cxCovers (r : TermSteps) (A : List Term) (t : Term) : Bool :=
-  cxCoveredBy r A t || cxCongB r A t
-
-theorem cxCovers_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
-    (hcx : CxOk r M) {A : List Term}
-    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true)
-    (hext : ∀ a ∈ extend r.base r.fresh, a ∈ A) {t : Term}
-    (h : cxCovers r A t = true) :
-    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
-  have hcx' := cxOkJ_of hcx hA hext
-  simp only [cxCovers, Bool.or_eq_true] at h
-  rcases h with h | h
-  · exact cxCoveredBy_sound hty hwf hcx' hA h
-  · exact cxCongB_sound hty hwf hcx' hA h
-
 /-! ## The check from any entailment
 
-`cxCoveredByE`, `cxValueE` and `cxCongBE` are `cxCoveredBy`, `cxValue` and `cxCongB`, with the
-entailments from the clauses (`E0`) and from the clauses and the literals of the guard of the fact
-(`Eg`) given: they hold where what these give does. -/
+`cxCoveredByE`, `cxValueE` and `cxCongBE` take the entailments from the clauses (`E0`) and from the
+clauses and the literals of the guard of the fact (`Eg`): they hold where what these give does. -/
 
-/-- `cxCoveredBy`, with the entailments `E0` and `Eg`. -/
+/-- Whether a fact follows from the clauses, or is an instance of a quantifier whose instance at
+its counterexample follows from them, with the entailments `E0` and `Eg`. -/
 def cxCoveredByE (r : TermSteps) (E0 Eg : SmtTerm → Bool) (t : Term) : Bool :=
   decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
     (E0 (__eo_to_smt t) ||
@@ -521,7 +275,8 @@ theorem cxCoveredByE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (h
         exact imp_true_right (eval_bool hty hwf hgb)
     · exact absurd h (by simp)
 
-/-- `cxValue`, with the entailment `E` from the clauses and the literals of the guard. -/
+/-- Whether `c` is equal to `q` by its instance `ψ` at its counterexample, with the entailment `E`
+from the clauses and the literals of the guard. -/
 def cxValueE (E : SmtTerm → Bool) (c q ψ : Term) : Bool :=
   Instantiate.instanceOf q ψ && decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
     decide (__smtx_typeof (__eo_to_smt q) = .Bool) &&
@@ -560,7 +315,8 @@ theorem cxValueE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf :
       (y := SmtTerm.imp (SmtTerm.Boolean true) (__eo_to_smt ψ)) heq himp
     rw [this, hbq]
 
-/-- `cxCongB`, with the entailment `Eg` from the clauses and the literals of the guard. -/
+/-- Whether a fact is the congruence of the symbols of two quantifiers, with the entailment `Eg`
+from the clauses and the literals of the guard. -/
 def cxCongBE (r : TermSteps) (Eg : SmtTerm → Bool) (t : Term) : Bool :=
   decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
     match t with
@@ -657,7 +413,7 @@ def guardOf : Term → Term
   | .Apply (.Apply (.UOp .imp) g) _ => g
   | _ => .Boolean true
 
-/-- `cxCovers`, with the entailments from the cache `c` of the clauses before the fact, and from
+/-- Whether a fact holds where the counterexamples are ones, with the entailments from the cache `c` of the clauses before the fact, and from
 it with the literals of the guard of the fact. -/
 def cxCoversI (r : TermSteps) (c : Refute.RCache) (t : Term) : Bool :=
   let c0 := entailCacheR [] (Thunk.mk fun _ => c)
@@ -691,12 +447,6 @@ theorem cxCoversI_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf 
   rcases h with h | h
   · exact cxCoveredByE_sound hty hwf hcx' hE0 hEg h
   · exact cxCongBE_sound hty hwf hcx' hEg h
-
-/-- The facts that the check covers, or `cxCoversI` from the clauses and the facts before them,
-from their first occurrence. -/
-def justCovered (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
-  covered t ||
-    cxCoversI r (accOf r (r.facts.takeWhile fun x => !decide (x = t))) t
 
 theorem takeWhile_sub {t : Term} :
     ∀ (pre post : List Term) x, x ∈ (pre ++ t :: post).takeWhile (fun x => !decide (x = t)) →
@@ -739,50 +489,6 @@ theorem factsHoldExcept_weaken {Good : SmtModel → Prop} {cov1 cov2 : Term → 
 
 set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping]
-
-/-- Where the counterexamples have values that are ones (`CxOk`) in the models that agree with
-the values `bs`, trusting the facts that `justCovered` doesn't cover at them trusts those that
-`covered` doesn't. -/
-theorem factsHold_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
-    {bs : List Binding}
-    (hcx : ∀ M, Agrees G O P D S Γ (Env.Env [] bs) M → model_wf M → CxOk r M)
-    (h : FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) (justCovered r covered) (extend r.base r.fresh) r.facts) :
-    FactsHoldExcept (Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r) covered (extend r.base r.fresh) r.facts := by
-  have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
-    (base := extend r.base r.fresh) (L := r.facts)
-    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
-    (fun t ht => by
-      simp only [justCovered, Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl ht
-      · refine .inr fun assums hsub M hG hsat => ?_
-        exact cxCoversI_sound hty hsat.1 (hcx M hG.1 hsat.1)
-          (fun a ha => hsat.2 a (hsub a ha)) ht)
-    [] r.facts (by simp) (by simpa using h)
-  simpa using this
-
-/-- Where the counterexamples have values that are ones (`CxOk`) in the models of `TrustedFacts`,
-trusting the facts that `justCovered` doesn't cover trusts those that `covered` doesn't. -/
-theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
-    (hcx : ∀ bs M, Agrees G O P D S Γ (Env.Env [] bs) M → CxOk r M)
-    (h : TrustedFacts G O P D S Γ r (justCovered r covered)) :
-    TrustedFacts G O P D S Γ r covered := by
-  intro bs
-  have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
-    (base := extend r.base r.fresh) (L := r.facts)
-    (Good := Inox.Rules.RulesGood G O P D S Γ (Env.Env [] bs) r)
-    (fun t ht => by
-      simp only [justCovered, Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl ht
-      · refine .inr fun assums hsub M hG hsat => ?_
-        exact cxCoversI_sound hty hsat.1 (hcx bs M hG.1)
-          (fun a ha => hsat.2 a (hsub a ha)) ht)
-    [] r.facts (by simp) (by simpa using h bs)
-  simpa using this
-
 
 /-- Where a quantifier of one variable is not true, the instance at a constant that it doesn't
 mention is not true where the constant is some value of the sort of the variable. -/
@@ -848,50 +554,5 @@ theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
     exact hfree y hyc M hwf hA i a ha
   next => exact absurd hsk (by simp)
-
-/-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither
-the check nor `cxCovers` covers, where each counterexample instance is at a variable of the
-query that the link gives any value and follows from the base clauses (`cxCheck`). -/
-theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
-    {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
-    (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.linkCd O R.program) O R L (Joined.codesT (Joined.linkCd O R.program)) (dataOf r)) O
-        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-          (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0) (Joined.typedVarsX R r L0))))) :
-    Joined.InputTrusted O R r L0 :=
-  fun L hL bs hfree _ => factsHold_of_justified hty
-    (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
-
-/-- `Joined.no_input_solution`, where each fact is covered by the check or follows where the
-counterexamples are ones (`justCovered`), as they are where each counterexample instance is at a
-variable of the query that the link gives any value and follows from the base clauses
-(`cxCheck`). -/
-theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : Joined.InputRead} (L : Joined.Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    (hall : r.facts.all (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
-      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L) (Joined.typedVarsX R r L)))) = true)
-    (hcx : cxCheck R r L = true)
-    {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
-    (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
-    (hTQ : O.TypingWF (Joined.linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
-  let : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
-  have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
-    htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
-  rw [e1, Joined.witFlag_interps]
-  exact hall
 
 end Inox.Justified

@@ -3428,8 +3428,8 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
   have hnd : (targetsOf r.fresh).Nodup := by
     simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
-  have hC := ctx_intended hM hnd hsub hsat hbase hE halls
-  have hJ := inv_intended hM
+  have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
+  have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
   exact factTermB_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw hE hEB hqs hRr hNA
     hbound hAdt hRa hInvs hC hJ hsub hsat hf
 

@@ -120,7 +120,8 @@ activation literal to the blockers of the paths that reach the call:
       (extend r.base r.fresh) r.facts) :
 ```
 
-The theorem without `Total` uses it (`no_solution_of_reached`, below).
+The theorems without `Total` use it
+([`Inox/Reached/Theorem.lean`](../Inox/Reached/Theorem.lean)).
 
 [`Inox/Unfold.lean`](../Inox/Unfold.lean) discharges `hkeep`, and `hfacts` for
 the unfoldings of functions without branches, with `Good` the models of the
@@ -356,7 +357,7 @@ accepts:
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
   without, for the calls that evaluation goes through
-  (`no_solution_of_reached`).
+  (`Inox/Reached/Theorem.lean`).
 - **The typing of a set**: a variable or a parameter of a type of sets has
   clauses for the typing of its elements,
   `(=> nonEmpty (= s (set.union (set.insert e empty) rest)))` with the typing

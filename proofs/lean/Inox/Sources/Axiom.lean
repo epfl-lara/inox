@@ -67,21 +67,6 @@ def axiomB (r : TermSteps) (σ : List (native_String × SmtType × SmtTerm)) (t 
 def axiomSubst (r : TermSteps) (t : Term) : List (native_String × SmtType × SmtTerm) :=
   defsOf r.baseLits (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t))
 
-/-- The facts that `axiomB` accepts, given the steps and the facts before them. -/
-def axiomFacts (r : TermSteps) : List Term :=
-  let sk := skolemsJ r
-  r.facts.filter fun t =>
-    -- the instances of the quantifiers of counterexamples, before the definitions are read
-    (match t with
-      | .Apply (.Apply (.UOp .imp) _) φ => sk.any fun (_, _, q, _) => Instantiate.instanceOf q φ
-      | _ => false) && axiomB r (axiomSubst r t) t
-
-/-- Of the facts: how many `axiomB` accepts, and how many of those `cxCovers` doesn't. -/
-def axiomStats (r : TermSteps) : Nat × Nat :=
-  let ax := axiomFacts r
-  (ax.length, (ax.filter fun t =>
-    !cxCovers r (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t).length)
-
 /-! ## Soundness -/
 
 theorem defsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
@@ -181,43 +166,5 @@ theorem holds_axiom (hty : LogosTyping) {r : TermSteps} {Good : SmtModel → Pro
   exact axiomB_sound hty hsat.1
     (cxOkJ_of (hcx M hG hsat.1 fun a ha => hsat.2 a (hext a (mem_extend ha))) hsat.2 hext) hK
     (defsOf_sound hty hsat.1 hK hA) h
-
-section Theorem
-variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-/-- `no_agreeing_model_of_sources`, with the instances of the axioms that `axiomB` accepts covered
-too, where the counterexamples of the query are ones in the intended models. -/
-theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : Rules.intendedCheck r = true)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Rules.Intended G O P D S Γ env r M → model_wf M → CxOk r M)
-    (hfacts : FactsHoldExcept (Rules.Intended G O P D S Γ env r)
-      (fun t => (sourceFacts r).contains t || axiomB r (axiomSubst r t) t)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := by
-  have := factsHoldExcept_weaken (cov1 := fun t => (sourceFacts r).contains t)
-    (cov2 := fun t => (sourceFacts r).contains t || axiomB r (axiomSubst r t) t)
-    (base := extend r.base r.fresh) (L := r.facts)
-    (Good := Rules.Intended G O P D S Γ env r)
-    (fun t ht => by
-      simp only [Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl ht
-      · exact .inr fun assums hsub => holds_axiom hty (fun M h hw _ => hcx M h hw) ht hsub)
-    [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_sources sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hbase hE halls (by simpa using this)
-
-end Theorem
 
 end Inox.Sources
