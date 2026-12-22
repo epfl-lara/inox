@@ -789,14 +789,36 @@ trait QuotientTemplates { self: Templates =>
   /** The built values that the model defines and whose representatives aren't tied, each with a
     * literal that says that the representative is the representation that the value is built
     * from, and the clauses that define the new literals. A model that these literals hold in
-    * needs no other tie, and the equivalence stays folded (see [[modelTies]]). */
-  protected def untiedQuotients(holds: Encoded => Option[Boolean], evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) = {
+    * needs no other tie, and the equivalence stays folded (see [[modelTies]]).
+    *
+    * The representative of a class only has to be tied to one of its members, as the members of a
+    * class of a model are equivalent (see [[modelQuotients]]): to a free value, which is its own
+    * representative, or to a built value that is tied already (`assumed` are the values whose
+    * literals are) or else that is built from the representative in the model. */
+  protected def untiedQuotients(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
+                                assumed: Encoded => Boolean, evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
+
+    // The values without another member of their class that ties it. Only where the equivalence is
+    // evaluated on the members of each class, and not at some points.
+    def needed(tpe: ADTType, values: Seq[(Encoded, Encoded, Encoded)]): Seq[(Encoded, Encoded, Encoded)] = {
+      def own(v: (Encoded, Encoded, Encoded)) = v._2 == v._3 || quotientManager.state.get.tied(v._3) || assumed(v._3)
+      if (!evaluable || !structuralValues(tpe)) values
+      else {
+        val classes = values.filter(v => holds(v._1) != Some(false)).map(v => value(v._3, tpe) -> v)
+        val tied = classes.collect { case (Some(cls), v) if own(v) => cls }.toOrderedSet
+        // those that are built from the representative in the model come first
+        val (direct, others) = classes.collect { case (Some(cls), v) if !tied(cls) => cls -> v }
+          .partition { case (cls, v) => value(v._2, tpe) == Some(cls) }
+        classes.collect { case (None, v) => v } ++ (direct ++ others).distinctBy(_._1).map(_._2)
+      }
+    }
+
     val untied = for {
       (tpe, values) <- quotientManager.state.get.built.toSeq
       // an equivalence that quantifies is not evaluated on the values of a model
       if evaluable != inlinedEquality(tpe.getSort.definition.quotient.get.id)
-      (blocker, rep, abs) <- values
+      (blocker, rep, abs) <- needed(tpe, values)
       if rep != abs && !quotientManager.state.get.tied(abs) && holds(blocker) != Some(false)
     } yield abs -> quotientManager.state.get.direct.getOrElse(abs -> rep, {
       val lit = encodeSymbol(Variable.fresh("tie", BooleanType(), true))

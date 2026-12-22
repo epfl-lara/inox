@@ -79,8 +79,9 @@ trait SolverFacades { self: Templates =>
     def tiesOfModel(holds: Encoded => Option[Boolean], only: Set[Encoded]): Clauses = self.modelTies(holds, only)
 
     /** @see [[QuotientTemplates.untiedQuotients]] */
-    def untied(holds: Encoded => Option[Boolean], evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) =
-      self.untiedQuotients(holds, evaluable)
+    def untied(holds: Encoded => Option[Boolean], value: (Encoded, Type) => Option[Expr],
+               assumed: Encoded => Boolean, evaluable: Boolean): (Clauses, Seq[(Encoded, Encoded)]) =
+      self.untiedQuotients(holds, value, assumed, evaluable)
   }
 
   /** The distinguishing inputs of first-class functions (see [[WitnessTemplates]]). */

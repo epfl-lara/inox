@@ -2221,12 +2221,12 @@ abstract class AbstractUnrollingSolver private
     private def tieQuotients(model: underlying.Model, evaluable: Boolean): Boolean = {
       val wrapped = wrapModel(model)
       val holds = (e: Encoded) => wrapped.modelEval(e, t.BooleanType()).collect { case t.BooleanLiteral(b) => b }
-      val (definitions, untied) = templates.quotients.untied(holds, evaluable)
+      val (definitions, untied) = templates.quotients.untied(holds, wrapped.modelEval(_, _), directTies.map(_._1).toOrderedSet, evaluable)
       for (cl <- definitions) assertClause(cl)
       val assumed = directTies.toOrderedSet
       val direct = untied.filter(p => !refutedTies(p._1) && !assumed(p))
       directTies ++= direct
-      val clauses = templates.quotients.tiesOfModel(holds, refutedTies)
+      val clauses = templates.quotients.tiesOfModel(holds, untied.map(_._1).toOrderedSet.filter(refutedTies))
       for (cl <- clauses) assertClause(cl)
       direct.nonEmpty || clauses.nonEmpty
     }
