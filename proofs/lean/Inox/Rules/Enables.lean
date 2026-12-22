@@ -239,12 +239,13 @@ theorem onlyNC_of_mix {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {M : S
 
 /-! ## The paths of the steps before a target -/
 
-/-- A model of the clauses of the steps `done` where the calls and the variables agree and the
+/-- A model of the definitions of the steps `done` where the calls and the variables agree and the
 targets hold where their meanings do is one that the check is about, with the paths of `done`. -/
-theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : List Step}
+theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : List Step}
     {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
-    {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
-    (hsub : ∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M)
+    (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
+      __smtx_model_eval M (__eo_to_smt (Extend.mkEq c rhs)) = SmtValue.Boolean true)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -255,7 +256,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M where
   alls := halls
-  wf := hsat.1
+  wf := hwf
   calls := hA.1
   vars := hA.2.1
   base := hbase
@@ -266,7 +267,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hd
     case define c rhs =>
       subst hd
-      have h := hsat.2 (Extend.mkEq c rhs) (hsub _ hst _ (by simp [Step.clauses]))
+      have h := hdef c rhs hst
       simpa only [Extend.eo_to_smt_mkEq] using h
   enab := by
     intro q hq _ hv
@@ -285,6 +286,24 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
         exact ⟨_, List.mem_map_of_mem hb, hbv⟩
   known := by intro p hp; simp [pathsSem, pathsSemP] at hp
   eqs := hE
+
+/-- A model of the clauses of the steps `done` where the calls and the variables agree and the
+targets hold where their meanings do is one that the check is about, with the paths of `done`. -/
+theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : List Step}
+    {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
+    (hsub : ∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
+    (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
+    (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    Ctx G O P D S Γ env (pathsSem r cyc done) M :=
+  ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
+    hdone hbase hE halls
 
 /-- The targets of `done` of `cyc` that hold where their meanings do imply that the calls they
 guard give values. -/
@@ -310,6 +329,40 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 /-! ## The obligation of a step -/
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
+model of the definitions of the steps `done` where the calls and the variables agree and the targets before it
+hold where their meanings do, each call that the target guards gives a value. -/
+theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
+    {all done : List Step} {c : Term} {bs : List Term}
+    (hchk : enablesSemB r cands cyc done c bs = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M)
+    (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
+      __smtx_model_eval M (__eo_to_smt (Extend.mkEq c rhs)) = SmtValue.Boolean true)
+    (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) :
+    ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
+      callMeans G O P D S cands c M := by
+  intro b hb hbv q hq hqc
+  have hM := ctx_sem_of (r := r) hA hwf hdef hnd hdin hdone hbase hE halls
+  have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
+  simp only [enablesSemB, enablesSemBP, enablesSemBQ, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    decide_eq_false_iff_not] at hchk
+  rcases hchk q hq with h | h
+  · exact absurd hqc h
+  · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ
+      (kSound_under hty hM.wf
+        (kSound_append (kSound_closeK hM.close
+          ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
+          (lits_sound _ true hbv)) hM.known)) (h b hb)
+
+/-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
 theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
@@ -328,19 +381,9 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hsub : ∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) :
     ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
-      callMeans G O P D S cands c M := by
-  intro b hb hbv q hq hqc
-  have hM := ctx_sem (r := r) hA hsub hsat hnd hdin hdone hbase hE halls
-  have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
-  simp only [enablesSemB, enablesSemBP, enablesSemBQ, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    decide_eq_false_iff_not] at hchk
-  rcases hchk q hq with h | h
-  · exact absurd hqc h
-  · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ
-      (kSound_under hty hM.wf
-        (kSound_append (kSound_closeK hM.close
-          ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
-          (lits_sound _ true hbv)) hM.known)) (h b hb)
+      callMeans G O P D S cands c M :=
+  enables_sem_obligation_of hO hTW hty hS hP hEnv hchk hbase hE halls hnd hdin hA hsat.1
+    (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hdone
 
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
 holds in the models of all the clauses of the steps where the calls and the variables agree and

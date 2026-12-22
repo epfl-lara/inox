@@ -1122,9 +1122,21 @@ theorem setConst_intended {G : Graph} {O : Oracle} {P : Program} {D : List Data}
       have hec' : __smtx_model_eval M' (__eo_to_smt c') = __smtx_model_eval M (__eo_to_smt c') :=
         eval_setConst ur.unreserved M (.Boolean v) (__eo_to_smt c') hmc'
       have hmeans : StartMeans G O P D S r c' M' ↔ StartMeans G O P D S r c' M := by
-        simp only [StartMeans, callMeans]
-        refine forall_congr' fun q => imp_congr_right fun hq => imp_congr_right fun _ => ?_
-        exact called_setConst (.Boolean v) ur.unreserved (ur.noStartCands q hq).2
+        simp only [StartMeans, mixMeans]
+        split
+        · simp only [callMeans]
+          refine forall_congr' fun q => imp_congr_right fun hq => imp_congr_right fun _ => ?_
+          exact called_setConst (.Boolean v) ur.unreserved (ur.noStartCands q hq).2
+        · refine exists_congr fun b => and_congr_right fun hb => ?_
+          have hmb : mentions ur.name .Bool (__eo_to_smt b) = false := by
+            simp only [blockersOf, List.mem_flatMap] at hb
+            obtain ⟨st0, h0, hb⟩ := hb
+            have ho0 := ur.noStepOnly st0 h0
+            cases st0 <;> simp only [List.not_mem_nil] at hb
+            split at hb
+            · exact ho0.2 b hb
+            · cases hb
+          rw [eval_setConst ur.unreserved M (.Boolean v) (__eo_to_smt b) hmb]
       simpa only [hec', hmeans] using hprev
     | defineGuarded c' g' rhs' =>
       simp only [SemOnly, Step.Only] at hprev ⊢

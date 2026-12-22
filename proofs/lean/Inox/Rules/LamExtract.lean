@@ -785,10 +785,10 @@ def witConcEntailsIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTer
     (disjuncts concl).any fun d2 =>
       (conjuncts d2).all fun c2 => boolFromTermIn r Kd prem fuel c2
 
-/-- Recognizes `Witness` facts implied by `witClausesV r (dataOf r) (sigsR r) Γ true` under
-`(pathsI r)` and `r.fresh` (allowing normalized `or`/`and`, swapped equalities, and
+/-- Recognizes `Witness` facts implied by a clause of `X`, clauses that hold in the intended models
+such as those of the witnesses (`witClausesV`), under `(pathsI r)` and `r.fresh` (allowing normalized `or`/`and`, swapped equalities, and
 step-defined symbols). -/
-def witnessB (r : TermSteps) (t : Term) : Bool :=
+def witnessB (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
   let φ := __eo_to_smt t
   decide (__smtx_typeof φ = SmtType.Bool) &&
   let (prem, concl) := match asImp φ with
@@ -798,10 +798,7 @@ def witnessB (r : TermSteps) (t : Term) : Bool :=
   let fuel := r.fresh.length + 4
   contraIn r K prem fuel ||
   dispatchedTrueIn r K prem fuel concl ||
-  let D := dataOf r
-  let S := sigsR r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  (witClausesV r D S Γ true).any fun wc =>
+  X.any fun wc =>
     match asImp wc with
     | some (wcPrem, wcConc) =>
       decide (__smtx_typeof wcPrem = SmtType.Bool) &&
@@ -811,12 +808,13 @@ def witnessB (r : TermSteps) (t : Term) : Bool :=
 
 /-- Combined computable recognizer for the extra intended-model rules (`Dispatched`, `SameLambda`,
 `Witness`) without requiring `sites`. -/
-def extraRulesB (r : TermSteps) (t : Term) : Bool :=
-  dispatchedB r t || sameLambdaB r t || witnessB r t
+def extraRulesB (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
+  dispatchedB r t || sameLambdaB r t || witnessB r X t
 
 /-- Combined computable recognizer for extra intended-model rules plus site-aware `SameLambda`. -/
-def extraRulesSitesB (r : TermSteps) (D : List Data) (sites : List LamSite) (t : Term) : Bool :=
-  dispatchedB r t || sameLambdaSitesB r D sites t || witnessB r t
+def extraRulesSitesB (r : TermSteps) (X : List SmtTerm) (D : List Data) (sites : List LamSite)
+    (t : Term) : Bool :=
+  dispatchedB r t || sameLambdaSitesB r D sites t || witnessB r X t
 
 end ExtraRecognizers
 
@@ -1270,7 +1268,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         rw [asNot_eq hn1] at hbool ⊢
         rw [asNot_eq hn2] at hbool ⊢
         refine eval_imp_of' hty hsat.1 hbool fun hprem => ?_
-        have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+        have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
         have hK := kSound_under_prem' hty hctx hprem
         rw [← asNot_eq hn1] at hK hprem
         rcases h with (h | h) | h
@@ -1300,7 +1298,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
   cases himp : asImp (__eo_to_smt t) with
   | some pc =>
     rcases pc with ⟨prem, conc⟩
@@ -1444,8 +1442,7 @@ private theorem witConcEntailsIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)
 theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    {r : TermSteps}
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -1453,8 +1450,10 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hWv : WitsV G O P D S Γ env r)
-    {t : Term} (h : witnessB r t = true) {assums : List Term}
+    {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    {t : Term} (h : witnessB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
@@ -1462,13 +1461,12 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have core : ∀ {prem concl : SmtTerm},
       __smtx_model_eval M prem = SmtValue.Boolean true →
       (contraIn r ((pathsI r).under prem) prem (r.fresh.length + 4) ||
        dispatchedTrueIn r ((pathsI r).under prem) prem (r.fresh.length + 4) concl ||
-       (witClausesV r (dataOf r) (sigsR r)
-           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true).any fun wc =>
+       X.any fun wc =>
          match asImp wc with
          | some (wcPrem, wcConc) =>
            decide (__smtx_typeof wcPrem = SmtType.Bool) &&
@@ -1484,9 +1482,8 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · exact False.elim (contraIn_false hty hM hsub hsat hK hprem hct)
     · exact dispatchedTrueIn_sound hty hM hsub hsat hK hprem hdt
     · obtain ⟨wc, hwcm, hwch⟩ := List.any_eq_true.mp hwc
-      have hwcEval : __smtx_model_eval M wc = SmtValue.Boolean true := by
-        subst hDr hSr hΓr
-        exact witClausesV_sound hS hP hty hEnv hM.1 hsat.1 (fun _ => hWv) wc hwcm
+      have hwcEval : __smtx_model_eval M wc = SmtValue.Boolean true :=
+        hX M hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩ wc hwcm
       cases himpwc : asImp wc with
       | some pc =>
         rcases pc with ⟨wcPrem, wcConc⟩
@@ -1515,8 +1512,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    {r : TermSteps}
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -1524,15 +1520,17 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hWv : WitsV G O P D S Γ env r)
-    {t : Term} (h : extraRulesB r t = true) {assums : List Term}
+    {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    {t : Term} (h : extraRulesB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   simp only [extraRulesB, Bool.or_eq_true] at h
   rcases h with (h | h) | h
   · exact holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
   · exact holds_sameLambdaB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
-  · exact holds_witnessB hO hTW hty hS hP hEnv hDr hSr hΓr hnd hbase hE halls hWv h hsub
+  · exact holds_witnessB hO hTW hty hS hP hEnv hnd hbase hE halls hX h hsub
 
 end ExtraSoundness
 
@@ -1676,7 +1674,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM.1.1 hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM.1.1 hnd hsub hsat hbase hE halls
   have core : ∀ {prem conc lhs rhs : SmtTerm},
       asEq conc = some (lhs, rhs) →
       __smtx_model_eval M prem = SmtValue.Boolean true →
@@ -1784,8 +1782,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
 theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    {r : TermSteps}
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -1794,8 +1791,10 @@ theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
-    {t : Term} (h : extraRulesSitesB r D sites t = true) {assums : List Term}
+    {X : List SmtTerm}
+    (hX : letI := FunCodes.classes; ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    {t : Term} (h : extraRulesSitesB r X D sites t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     (letI := FunCodes.classes;
      Holds (fun M => IntendedL G O P D S Γ env r sites M ∧ SiteVarsOk D sites M) assums t) := by
@@ -1805,7 +1804,7 @@ theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
   rcases h with (h | h) | h
   · exact holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1.1 hsat
   · exact holds_sameLambdaSitesB hO hTW hty hS hP hEnv hnd hbase hE hSiteEnv hSiteTys halls h hsub M hM hsat
-  · exact holds_witnessB hO hTW hty hS hP hEnv hDr hSr hΓr hnd hbase hE halls hWv h hsub M hM.1.1 hsat
+  · exact holds_witnessB hO hTW hty hS hP hEnv hnd hbase hE halls hX h hsub M hM.1.1 hsat
 
 end SiteExtraSoundness
 

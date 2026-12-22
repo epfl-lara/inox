@@ -180,13 +180,13 @@ theorem lamSigSplit_eq {e : Equation} {c : Id} {C : Ty} {xs : List (Id × Ty)}
     obtain ⟨rfl, rfl, rfl⟩ := h
     rfl
 
-/-- Checks whether `call` is one of `startCands r` whose `Unfold` start step holds under `(p, prem)`. -/
+/-- Checks whether `call` is one of `startsI r` whose `Unfold` start step holds under `(p, prem)`. -/
 def startReached (r : TermSteps) (p : Paths) (prem call : SmtTerm) : Bool :=
   r.fresh.any fun st =>
     match st with
     | .enables st' _ =>
       termTrueIn (p.under prem) prem (__eo_to_smt st') &&
-      (startCands r).any fun q => decide (q.1 = __eo_to_smt st') && decide (q.2 = call)
+      (startsI r).any fun q => decide (q.1 = __eo_to_smt st') && decide (q.2 = call)
     | _ => false
 
 -- All variable identifiers occurring anywhere in an expression, type, or parameter list.
@@ -1834,7 +1834,7 @@ def unfoldConc (conc : SmtTerm) : Option (SmtTerm × SmtTerm) :=
     | some (_, c) => asEq c
     | none => none
 
-/-- `lamUnfoldSiteB` over `sites` at `pathsI r` and `callsI r`. -/
+/-- `lamUnfoldSiteB` over `sites` at `pathsI r` and `startsI r`. -/
 def lamUnfoldBP (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
     (D : List Data) (S : List Sig) (sites : List LamSite) (t : Term) : Bool :=
   let φ := __eo_to_smt t
@@ -1848,7 +1848,7 @@ def lamUnfoldBP (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
 
 def lamUnfoldB (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
     (t : Term) : Bool :=
-  lamUnfoldBP (pathsI r) (callsI r) r D S sites t
+  lamUnfoldBP (pathsI r) (startsI r) r D S sites t
 
 /-- Recognizes an assumption `(=> prem ψ)` of the body of the lambda of site `q`: `ψ` is, with the
 arguments of a reached application of the dispatcher to the lambda's code for its parameters, an
@@ -1862,7 +1862,7 @@ def lamAssumesSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
   | some (c, C, xs) =>
     let cTerm := SmtTerm.UConst (nm c) (trT D C)
     let head := SmtTerm.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
-    ((startCands r).map (·.2) ++ J.map (·.2)).any fun call =>
+    ((startsI r).map (·.2) ++ J.map (·.2)).any fun call =>
       match smtArgs call with
       | u0 :: us =>
         decide (call = spine head (u0 :: us)) &&
@@ -1874,13 +1874,13 @@ def lamAssumesSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
       | [] => false
   | none => false
 
-/-- `lamAssumesSiteB` over `sites` at `pathsI r` and `callsI r`. -/
+/-- `lamAssumesSiteB` over `sites` at `pathsI r` and `startsI r`. -/
 def lamAssumesB (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
     (t : Term) : Bool :=
   let φ := __eo_to_smt t
   decide (__smtx_typeof φ = SmtType.Bool) &&
   match asImp φ with
-  | some (prem, ψ) => sites.any (lamAssumesSiteB (pathsI r) (callsI r) r D S prem ψ)
+  | some (prem, ψ) => sites.any (lamAssumesSiteB (pathsI r) (startsI r) r D S prem ψ)
   | none => false
 
 /-- The failure-call specification from the defining equations `funEqs r`. -/
@@ -2344,7 +2344,7 @@ theorem holds_lamFailsB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       obtain ⟨q, hq, hsiteB⟩ := h
       rw [asImp_eq himp, asEq_eq heq] at hbool ⊢
       exact holds_lamFailsSiteB hO hty hS hP hEB hSiteEnv hq hI hSV
-        (ctx_intended hI.1 hnd hsub hsat hbase hE halls) hbool hsiteB
+        (ctx_intended hty hI.1 hnd hsub hsat hbase hE halls) hbool hsiteB
 
 private theorem holds_lamEqExtCapSiteB_eval (hty : LogosTyping) {cs : List CapSite}
     (hSiteTys : SiteTysOk (cs.map (·.site)))
@@ -2452,7 +2452,7 @@ theorem holds_lamEqExtCapB (hty : LogosTyping)
       simp only [heq, List.any_eq_true] at h
       obtain ⟨c1, hc1, c2, hc2, hsiteB⟩ := h
       rw [asImp_eq himp, asEq_eq heq] at hbool ⊢
-      have hctx := ctx_intended hI.1 hnd hsub hsat hbase hE halls
+      have hctx := ctx_intended hty hI.1 hnd hsub hsat hbase hE halls
       refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
       have hK := kSound_under_prem hty hctx hprem
       unfold lamEqExtCapSiteB at hsiteB
@@ -2562,9 +2562,9 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
     (hI : (letI := FunCodes.classes; IntendedL G O P D S Γ env r sites M))
     (hSV : (letI := FunCodes.classes; SiteVarsOk D sites M))
     (hctx : (letI := FunCodes.classes; Ctx G O P D S Γ env (pathsI r) M))
-    (hJ : (letI := FunCodes.classes; Inv G O P D S M (callsI r)))
+    (hJ : (letI := FunCodes.classes; Inv G O P D S M (startsI r)))
     {prem lhs rhs : SmtTerm}
-    (hsiteB : lamUnfoldSiteB (pathsI r) (callsI r) r D S prem lhs rhs q = true)
+    (hsiteB : lamUnfoldSiteB (pathsI r) (startsI r) r D S prem lhs rhs q = true)
     (hprem : (letI := FunCodes.classes; __smtx_model_eval M prem = SmtValue.Boolean true)) :
     (letI := FunCodes.classes;
      __smtx_model_eval M (.eq lhs rhs) = SmtValue.Boolean true) := by
@@ -2618,7 +2618,7 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
             obtain ⟨hst', sc, hsc, hsc1, hsc2⟩ := hmatch
             have hstM := eval_of_termTrueIn hK hprem hst'
             exact lam_unfold_intended hO hty hS hP hctx.wf hI hq' hguardM hEe hVe hinj hps
-              hparams hnb hst hstM hsc hsc1 hsc2
+              hparams hnb hstM hsc hsc1 hsc2
           | _ => simp at hmatch
         · have hcalled := called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hcreach
           exact lam_unfold hO hty hS hP hctx.wf hI.1.1.1 hLam hEe hVe hinj hps hparams hnb hcalled
@@ -2685,9 +2685,9 @@ theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       rcases lr with ⟨lhs, rhs⟩
       simp only [heq, List.any_eq_true] at h
       obtain ⟨q, hq, hsiteB⟩ := h
-      have hctx := ctx_intended hI.1 hnd hsub hsat hbase hE halls
+      have hctx := ctx_intended hty hI.1 hnd hsub hsat hbase hE halls
       have hunf := fun hprem => holds_lamUnfoldSiteB hO hTW hty hS hP hF hEnv hSiteEnv hq hI hSV
-        hctx (inv_intended hI.1) hsiteB hprem
+        hctx (inv_startsI hI.1) hsiteB hprem
       rw [asImp_eq himp] at hbool ⊢
       refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
       rcases unfoldConc_eq heq with rfl | ⟨g, rfl⟩
@@ -2703,9 +2703,9 @@ private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typ
     (hI : (letI := FunCodes.classes; IntendedL G O P D S Γ env r sites M))
     (hSV : (letI := FunCodes.classes; SiteVarsOk D sites M))
     (hctx : (letI := FunCodes.classes; Ctx G O P D S Γ env (pathsI r) M))
-    (hJ : (letI := FunCodes.classes; Inv G O P D S M (callsI r)))
+    (hJ : (letI := FunCodes.classes; Inv G O P D S M (startsI r)))
     {prem ψ : SmtTerm} (hbool : __smtx_typeof (.imp prem ψ) = SmtType.Bool)
-    (hsiteB : lamAssumesSiteB (pathsI r) (callsI r) r D S prem ψ q = true) :
+    (hsiteB : lamAssumesSiteB (pathsI r) (startsI r) r D S prem ψ q = true) :
     (letI := FunCodes.classes;
      __smtx_model_eval M (.imp prem ψ) = SmtValue.Boolean true) := by
   letI := FunCodes.classes
@@ -2753,7 +2753,7 @@ private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typ
             simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at hmatch
             obtain ⟨hst', sc, hsc, hsc1, hsc2⟩ := hmatch
             have hstM := eval_of_termTrueIn hK hprem hst'
-            exact hsc2 ▸ called_of_start hI.1 hst hstM hsc hsc1
+            exact hsc2 ▸ called_of_start hI.1 hstM hsc hsc1
           | _ => simp at hmatch
         · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hcreach
       rw [hcl] at hcalled0
@@ -2804,7 +2804,7 @@ theorem holds_lamAssumesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     obtain ⟨q, hq, hsiteB⟩ := h
     rw [asImp_eq himp] at hbool ⊢
     exact holds_lamAssumesSiteB hO hTW hty hS hP hF hEnv hSiteEnv hq hI hSV
-      (ctx_intended hI.1 hnd hsub hsat hbase hE halls) (inv_intended hI.1) hbool hsiteB
+      (ctx_intended hty hI.1 hnd hsub hsat hbase hE halls) (inv_startsI hI.1) hbool hsiteB
 
 private theorem holds_lamNeIntSiteB (hty : LogosTyping)
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {sites : List LamSite} {M : SmtModel}
@@ -2906,7 +2906,7 @@ theorem holds_lamNeIntB (hty : LogosTyping)
         obtain ⟨q1, hq1, q2, hq2, hsiteB⟩ := h
         rw [asImp_eq himp, asNot_eq hnot, asEq_eq heq] at hbool ⊢
         exact holds_lamNeIntSiteB hty hSiteTys hq1 hq2 hI
-          (ctx_intended hI.1 hnd hsub hsat hbase hE halls) hbool hsiteB
+          (ctx_intended hty hI.1 hnd hsub hsat hbase hE halls) hbool hsiteB
 
 private theorem holds_lamEqIntCapSiteB (hty : LogosTyping)
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {cs : List CapSite}
@@ -3061,7 +3061,7 @@ theorem holds_lamEqIntCapB (hty : LogosTyping)
     | some lr =>
       rcases lr with ⟨lhs, rhs⟩
       simp only [heq, Bool.or_eq_true] at h
-      have hctx := ctx_intended hI.1 hnd hsub hsat hbase hE halls
+      have hctx := ctx_intended hty hI.1 hnd hsub hsat hbase hE halls
       rw [asImp_eq himp, asEq_eq heq] at hbool ⊢
       refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
       rcases h with hR | hL

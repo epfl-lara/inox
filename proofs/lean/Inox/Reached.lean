@@ -10,9 +10,9 @@ where its call gives a value (`goodOn_calls`), so a certificate has to use the e
 calls only. It does: an instance of an equation is guarded by the activation literal of its call,
 which holds only if a blocker of a path to the call does (`Step.Only` of `Inox/Extend.lean`), and
 a blocker holds only where evaluation takes its path. This module checks it, and proves the
-theorem without `Total`, `no_solution_of_reached`.
+theorems without `Total` (`Inox/Reached/Theorem.lean`).
 
-The check, `reachedCheck`:
+The check, `reachedCheckU`:
 
 - `guardedCalls` collects the pairs of an activation literal and a call that it guards
   (`Paths.guards`): the literal has blockers, and for each of them, evaluation goes through the
@@ -23,7 +23,7 @@ The check, `reachedCheck`:
   parameters (`reachesBody`); where the check takes lambdas as the closures of their bodies,
   `guardedCallsL` adds the calls that the body of a lambda reaches at an application of its
   dispatcher that evaluation goes through (`reachesLam`);
-- `reachedCovered` accepts a fact that holds without the defining equations (`TermSteps.covered`
+- `reachedCoveredT` accepts a fact that holds without the defining equations (`TermSteps.covered`
   with no equation), or that is an instance of a defining equation guarded by the literal that
   guards its call (`guardedEq`), or that states an assumption that the body of a guarded call
   goes through, such as its precondition, or that a divisor of it is not zero, under literals

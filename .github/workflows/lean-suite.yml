@@ -2,8 +2,7 @@ name: Lean checker on the regression suite
 # Which theorem of the checker in Lean applies to each certificate of the whole regression suite
 # (smtlib3 and tip), not only the corpus that the Certificates workflow checks: Inox prints the
 # certificates of every file (proofs/lean/answers.sh), and inox-solution says of each whether the
-# input has no solution from the certificate alone, from a constraint that simplifies to false, by
-# a theorem on lambdas, or only trusting facts or the lowering (proofs/lean/measure.sh). It runs
+# input is proved to have no solution, or which check fails (proofs/lean/measure.sh). It runs
 # every night and by hand, never on pull requests, and fails only when it can't measure: the
 # counts are a report, in the run's summary, with the verdicts that changed since the last run.
 on:

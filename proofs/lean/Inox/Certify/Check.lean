@@ -5,12 +5,10 @@ import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
 import Inox.LamClo
-import Inox.JustifiedOnce
-import Inox.SetRefs
 import Inox.BagInput.Check
 import Inox.Certify.Rules
-import Inox.Certify.NestedSets
-import Inox.Certify.Cycle
+import Inox.Certify.Cover
+import Inox.Rules.Arrange
 
 /-!
 # The verdict on a certificate
@@ -31,8 +29,7 @@ choice that the verdict needs:
 
 Each choice is a hint. The theorems hold of any reading of the script and of any link, and the
 readings of the input differ in their kinds only (`readInput_sigs`), so that the conclusion is of
-one input, as `readInput` reads it. The arms that cover the facts of the script share the facts
-that the check covers (`flags`), computed once for each reading and link.
+one input, as `readInput` reads it.
 
 `certifyWhy` is `certify` with what to say of the theorem that applies: `inox-solution` prints it.
 -/
@@ -78,143 +75,57 @@ def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List
 /-- `some why` where `b`. -/
 def arm (b : Bool) (why : String) : Option String := if b then some why else none
 
-/-- Whether the fact `t` of `r` follows where the counterexamples of the quantifiers of the query
-are ones, as `Inox.Justified.justCovered` reads it, where `b` says whether the check covers it. -/
-def cxAt (r : TermSteps) (b : Bool) (t : Term) : Bool :=
-  b || Inox.Justified.cxCoversI r
-    (Inox.Justified.accOf r (r.facts.takeWhile fun x => !decide (x = t))) t
+/-- The choices of what the targets of the steps mean in the intended model: that the calls that
+they start give values, where these are known, or, for none of them, that one of their blockers
+holds. -/
+def startChoices (r : TermSteps) : List (List (Term × Term)) :=
+  if r.starts.isEmpty then [[]] else [r.starts, []]
 
-/-- `cxAt r b t` of each fact `t` of `r` with its flag `b` of `flags`, growing the cache of the
-clauses once for all the facts (`Inox.Justified.justFlagsOnce`, `cxAll_eq`). -/
-def cxAll (r : TermSteps) (flags : List (Term × Bool)) : List Bool :=
-  Inox.Justified.justFlagsOnce r (flags.map (·.2))
+/-- Whether the query of `r` reads as expressions of its program, and `L` links these with the input
+`R`: what the rules theorem has of the input. -/
+def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
 
-theorem cxAll_eq (r : TermSteps) (f : Term → Bool) :
-    cxAll r (r.facts.zip (r.facts.map f)) =
-      (r.facts.zip (r.facts.map f)).map fun p => cxAt r p.2 p.1 := by
-  unfold cxAll
-  rw [show (r.facts.zip (r.facts.map f)).map (·.2) = r.facts.map f from
-    List.map_snd_zip (by simp), Inox.Justified.justFlagsOnce_eq]
-  rfl
+/-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
+each choice of the meanings of their targets (`startChoices`): with the typing symbols of the link
+as guards of the instances of quantifiers, and in an order where each target comes with what it
+means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+constants. -/
+def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+  let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
+  (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
-/-- Whether the fact `t` of `r` follows from the clauses of the sets `zs`, as
-`Inox.SetRefs.setJustCovered` reads it, where `b` says whether it is covered otherwise. -/
-def setAt (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (b : Bool) (t : Term) : Bool :=
-  b || Inox.SetRefs.setCoveredBy zs (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
-
-/-- Whether the fact `t` of `r` follows from the clauses of nested sets `nzs`, as
-`Inox.SetTypings.setJustCoveredN` reads it, where `b` says whether it is covered otherwise. -/
-def setNAt (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (b : Bool) (t : Term) : Bool :=
-  b || Inox.SetTypings.setCoveredByN nzs (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
-
-theorem cxAll_all (r : TermSteps) (f : Term → Bool) :
-    (cxAll r (r.facts.zip (r.facts.map f))).all id =
-      (r.facts.zip (r.facts.map f)).all fun p => cxAt r p.2 p.1 := by
-  rw [cxAll_eq, List.all_map]
-  rfl
-
-/-- `setAt r zs j t` of each fact `t` of `flags` and the flag `j` of `js`. -/
-def setAllJ (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr))
-    (flags : List (Term × Bool)) (js : List Bool) : Bool :=
-  (flags.zip js).all fun x => setAt r zs x.2 x.1.1
-
-/-- `setNAt r nzs j t` of each fact `t` of `flags` and the flag `j` of `js`. -/
-def setNAllJ (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (flags : List (Term × Bool))
-    (js : List Bool) : Bool :=
-  (flags.zip js).all fun x => setNAt r nzs x.2 x.1.1
-
-theorem cxAll_set (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr))
-    (f : Term → Bool) :
-    setAllJ r zs (r.facts.zip (r.facts.map f)) (cxAll r (r.facts.zip (r.facts.map f))) =
-      (r.facts.zip (r.facts.map f)).all fun p => setAt r zs (cxAt r p.2 p.1) p.1 := by
-  rw [setAllJ, cxAll_eq]
-  generalize r.facts.zip (r.facts.map f) = l
-  induction l with
-  | nil => rfl
-  | cons p l ih => simp only [List.map_cons, List.zip_cons_cons, List.all_cons, ih]
-
-theorem cxAll_setN (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (f : Term → Bool) :
-    setNAllJ r nzs (r.facts.zip (r.facts.map f)) (cxAll r (r.facts.zip (r.facts.map f))) =
-      (r.facts.zip (r.facts.map f)).all fun p => setNAt r nzs (cxAt r p.2 p.1) p.1 := by
-  rw [setNAllJ, cxAll_eq]
-  generalize r.facts.zip (r.facts.map f) = l
-  induction l with
-  | nil => rfl
-  | cons p l ih => simp only [List.map_cons, List.zip_cons_cons, List.all_cons, ih]
-
-/-- The arms of the input `R` linked with the query of `r`: `no_input_solution` where the check
-covers every fact, `Inox.Justified.no_input_solution_cx` where the others follow where the
-counterexamples are ones, `Inox.SetRefs.no_input_solution_sets` and
-`Inox.SetRefs.no_input_solution_setsNoCx` where they also follow from the clauses of the sets of
-refined integers of the input, `no_input_solution_setsN_linked` and
-`no_input_solution_setsNNoCx_linked` where they follow from arbitrary-depth nested sets of refined
-integers, `no_input_solution_rulesI` where the rules theorem holds in the intended model, and
-`no_input_solution_rulesIT` / `no_input_solution_rulesIT_sets` where the generalized rules theorem
-holds in the intended model with refinements, typed query variables, arbitrary-arity function-body
-instantiation (`BodyInstN.bodyInstNI`), completeness (`Complete.openJunctionB`), equality-aware
-enabling (`CycleBlock.enablesEqB`), computable structural equality (`EqLawsCheck` /
-`EqualityCheck.equalityI`), extra intended-model rules (`Inox.Rules.extraRulesB`), and
-arbitrary-depth nested refined integer sets (`setNestQs` / `SetOkN`). -/
+/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
+holds in the intended model of the steps, for one of the choices of the meanings of their targets
+(`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
+it, with the counterexamples of the query and the refinements of the members of the sets of the
+input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  if !(apart (dataOf r) (sigsR r) Γ r && plainCheck r && linkCheck R r L && typedCheck R r L &&
-      R.funTysOk && fnTCheck R r L) then none else
-  -- the covering arms may instantiate quantifiers guarded by the typing symbols of the link
-  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
-  let Γg := varsOf rg.tuples (fnVars rg.tuples rg.fns) (sigsR rg) rg.query
-  let cover := coverT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty (appRefsOf R rg L) [] []
-    (witFlag R rg L) (typedVarsX R rg L)
-  let ec := Inox.Rules.enablesCheck rg
-  let cands := callCands rg
-  let cyc := cycTargets rg
-  let p := Inox.Rules.pathsSemP (pathsOf rg) cyc rg.fresh
-  let J := Inox.Rules.candsOf cands cyc rg.fresh
-  let flags := rg.facts.zip (rg.facts.map fun t => cover.covers t || (ec && Inox.Rules.cyclicFactQ rg p J cands cyc t))
-  let cx := Inox.Justified.cxCheck R rg L
-  let zs := Inox.SetRefs.setZs R Γg L
-  let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γg L)
-  arm (flags.all fun p => p.2) "the input has no solution" <|>
-  -- `cxAt` of each fact, growing the cache of the clauses once
-  let js := Thunk.mk fun _ => cxAll rg flags
-  arm (cx && js.get.all id)
-    "the input has no solution, where its counterexamples are ones" <|>
-  arm (cx && setAllJ rg zs flags js.get)
-    "the input has no solution, where the members of its sets satisfy their refinements" <|>
-  arm (flags.all fun p => setAt rg zs p.2 p.1)
-    "the input has no solution, where the members of its sets satisfy their refinements" <|>
-  arm (cx && !nzs.isEmpty && setNAllJ rg nzs flags js.get)
-    "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
-  arm (!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1)
-    "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
-  arm (rulesICheck R rg L)
-    "the input has no solution, where the rules hold in the intended model" <|>
-  arm (rulesITCheck R rg L)
-    "the input has no solution, where the typed rules hold in the intended model" <|>
-  arm (rulesITSetCheck R rg L)
-    "the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements"
+  -- the link of the steps as they are read, first, to give up early
+  if !(R.funTysOk && linkedCheck R r L) then none else
+  arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
+    "the input has no solution"
 
-/-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
-`Re` is linked with the query of `r`, the check covers every fact, and a solution of the input
-`R0` gives one of `Re` (`Inox.BagInput.check`). -/
+/-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
+of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
 def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    let L := Link.choose encoded checked Re r
-    arm (Inox.BagInput.check certificate R0 Re &&
-      reachedCheckU r (L.refinements Re) (resultRefsOf Re r L) L.fnT.isEmpty (appRefsOf Re r L) [] []
-        (witFlag Re r L) && plainCheck r && linkCheck Re r L && typedCheck Re r L && Re.funTysOk &&
-        fnTCheck Re r L)
-      "the input has no solution, through the encoding of its bags"
+    if Inox.BagInput.check certificate R0 Re then
+      (linkedWhy encoded checked r Re).map fun _ =>
+        "the input has no solution, through the encoding of its bags"
+    else none
   | .error _ => none
 
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and that of its bags. -/
 def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !(r.trusted.isEmpty && r.check && sourceCheck r) then none else
+  if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     (inputReadings R0 sigsAt plain).findSome? (linkedWhy certificate checked r) <|>
@@ -252,36 +163,6 @@ def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
       "the input has no solution: its two lambdas don't differ"
   | _, _ => none
 
-/-- The cyclic fallback arms of the input `R` linked with the query of `r` (used when `r.check`
-is false): `no_input_solution_cycleSyntax` (`CycleTerms.no_good_model_of_partitionCycleBlocks`)
-and `no_input_solution_cycleSem` (`CycleBlock.extend_sat_startMeansBlock`). -/
-def cycleLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
-    Option String :=
-  let L := Link.choose certificate checked R r
-  if !(plainCheck r && linkCheck R r L && typedCheck R r L && R.funTysOk && fnTCheck R r L) then
-    none
-  else
-    let rg : TermSteps := { r with guards := L.tys.map (·.1) }
-    arm (cycleSyntaxCheck R rg L)
-      "the input has no solution, through syntactic cycle-block certification" <|>
-    arm (cycleSemCheck R rg L)
-      "the input has no solution, through semantic cycle-block certification"
-
-/-- The cyclic fallback arms for a reading `r` of the script whose linear `r.check` is false. -/
-def cycleTermsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !(r.trusted.isEmpty && !r.check && sourceCheck r) then none else
-  match readInputKinds certificate with
-  | .ok (R0, sigsAt, plain) =>
-    (inputReadings R0 sigsAt plain).findSome? (cycleLinkedWhy certificate checked r)
-  | .error _ => none
-
-/-- The cyclic fallback arms for a reading of the script with hints `(tups, h)`. -/
-def cycleWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
-    (h : FnHints) : Option String :=
-  match termSteps checked tups h with
-  | .ok r => cycleTermsWhy certificate checked r
-  | .error _ => none
-
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
 (`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
 decide its constraint against it (`Inox.LamInput.no_input_solution_lamApp`,
@@ -309,7 +190,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
       lamNeWhy certificate checked <|>
-      (hintsOf certificate checked).findSome? (fun (tups, h) => cycleWhy certificate checked tups h) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 

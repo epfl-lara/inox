@@ -322,18 +322,6 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra) t ||
         plainSubst r.fresh C r.baseLits t)))
 
-/-- `reachedCoveredT` where the variables of the query may not be of their types. -/
-def reachedCoveredX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
-    Term → Bool :=
-  reachedCoveredT r R Rr false []
-
-/-- `reachedCoveredX` without refinements of results. -/
-def reachedCoveredR (r : TermSteps) (R : List Refinement) : Term → Bool :=
-  reachedCoveredX r R []
-
-/-- `reachedCoveredR` in the program without refinements. -/
-def reachedCovered (r : TermSteps) : Term → Bool := reachedCoveredR r []
-
 /-- No fresh symbol is a function of `S` or a variable of `Γ`. -/
 def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) : Bool :=
   r.fresh.all fun st => match asConst (__eo_to_smt st.const) with
@@ -413,10 +401,6 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     instQ := p.instQuery D S Γ qs Qs R typed
     instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
-
-theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) :
-    reachedCovered0T r R Rr typed Ra Ls Lc = (cover0T r R Rr typed Ra Ls Lc).covers := rfl
 
 /-- `guardedSubst`, given what the entailment computes from the clauses alone. -/
 def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
@@ -514,31 +498,6 @@ omit [FunTyping] [FunCodes] in
 @[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
   funext r R Rr typed Ra Ls Lc wit
   simp only [reachedCheckU, reachedCheckUOnce, reachedCoveredT_eq_cover]
-
-/-- `reachedCheckU` where the variables of the query may not be of their types. -/
-def reachedCheckX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) : Bool :=
-  reachedCheckU r R Rr false []
-
-/-- `reachedCheckU` where the variables of the query are of their types in the program, which
-takes the instances of the quantifiers that the query assumes at its variables. -/
-def reachedCheckT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) : Bool :=
-  reachedCheckU r R Rr true []
-
-/-- `reachedCheckX` without refinements of results. -/
-def reachedCheckR (r : TermSteps) (R : List Refinement) : Bool := reachedCheckX r R []
-
-/-- `reachedCheckR` in the program without refinements. -/
-def reachedCheck (r : TermSteps) : Bool := reachedCheckR r []
-
-/-- `reachedCheck`, given what it reads from the certificate: a program that also reports on the
-facts computes it once. -/
-def reachedCheckWith (r : TermSteps) (c : CoverT) : Bool :=
-  apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && r.facts.all fun t => c.covers t
-
-theorem reachedCheck_eq_with (r : TermSteps) :
-    reachedCheck r = reachedCheckWith r (coverT r [] [] false []) := by
-  simp only [reachedCheck, reachedCheckR, reachedCheckX, reachedCheckU_eq_once, reachedCheckUOnce,
-    reachedCheckWith, propsOk, List.isEmpty_nil, Bool.or_true, Bool.and_true]
 
 /-! ## Applications and substitutions -/
 

@@ -49,10 +49,9 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hS : SigOk D S
   hP : ProgTy G O D S P
   hEnv : EnvTy D Γ env
-  hAccept : ∃ (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
-    (fns : FnHints) (gs : List String), accept certificate = .ok checked ∧
-      termSteps checked tups fns gs = .ok r
-  hcheck : r.check = true
+  hAccept : ∃ (certificate : Logos.Sexp) (checked : Checked), accept certificate = .ok checked ∧
+    ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds)
+  hcheck : closedCheck r = true
   htrust : r.TrustedHold
   hapart : apart D S Γ r = true
   hin : intendedCheck r = true
@@ -69,7 +68,6 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M
   hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  hWv : WitsV G O P D S Γ env r
   hpw : ∃ (eqs : List Equation) (extra : List FunDef) (fe : FunctionEquality),
     P = programWithR D Rf eqs extra fe
   hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v
@@ -151,14 +149,14 @@ theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : L
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → R.Good M → ¬ Satisfies M r.base := by
   obtain ⟨PW, hTW⟩ := C.hTW
-  obtain ⟨certificate, checked, tups, fns, gs, hAccept, hr⟩ := C.hAccept
+  obtain ⟨certificate, checked, hAccept, hassums⟩ := C.hAccept
   have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false) (cov2 := R.covers)
     (base := extend r.base r.fresh) (L := r.facts)
     (Good := fun M => Intended G O P D S Γ env r M ∧ R.Good M)
     (fun t ht => .inr fun assums hsub => R.sound C t ht assums hsub)
     [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_intendedK C.sound C.hO hTW C.hty C.hS C.hP C.hEnv hAccept hr C.hcheck
-    C.htrust C.hapart C.hin C.hbase C.hE C.halls R.keeps
+  exact no_agreeing_model_of_intended C.sound C.hO hTW C.hty C.hS C.hP C.hEnv hAccept hassums
+    C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls R.keeps
     (factsHold_of_except_sub (covered := fun _ => false) (ctx := extend r.base r.fresh)
       (fun _ ht => by cases ht) (fun _ h => h) (by simpa using this))
 

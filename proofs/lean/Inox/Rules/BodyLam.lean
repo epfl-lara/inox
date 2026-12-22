@@ -8,7 +8,7 @@ Models lambda closures created inside `Unfold` instances of enclosing function b
 lines 238–263):
 
 1. `BodyLamSpec` pairs an enclosing function equation `fnEq ∈ funEqs r`, an `Unfold` start literal
-   `start : Term` (`Step.enables start bs ∈ r.fresh`, `(__eo_to_smt start, call) ∈ startCands r`),
+   `start : Term` (`Step.enables start bs ∈ r.fresh`, `(__eo_to_smt start, call) ∈ startsI r`),
    and a lambda equation `lamEq` whose captured free variables draw from `(sigOf fnEq).params`
    (and outer query variables `Γ`), mapped via `CapSite.caps` to `argTerms := smtArgs call`.
 2. In `Intended G O P D S Γ env r M`, whenever `start` holds in `M`, `called_of_start` yields
@@ -108,7 +108,7 @@ def BodyLamSpec.okB (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
   r.fresh.any (fun st => match st with
     | .enables st' _ => decide (st' = sp.start)
     | _ => false) &&
-  (startCands r).contains (__eo_to_smt sp.start, sp.call) &&
+  (startsI r).contains (__eo_to_smt sp.start, sp.call) &&
   decide (smtHead sp.call = .UConst (nm (sigOf sp.fnEq).name) ((sigOf sp.fnEq).toDef D).ty) &&
   decide (sp.argTerms.length = (sigOf sp.fnEq).params.length) &&
   decide ((sigOf sp.fnEq).params.map Prod.fst).Nodup &&
@@ -120,7 +120,7 @@ def BodyLamSpec.okB (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
   | none => false
 
 /-- Extracts candidate `BodyLamSpec` records for `r` at `(D, S, Γ)` from `funEqs r`, `r.fresh`,
-`startCands r`, and `r.lambdas`, keeping those whose lambda code occurs in `fnEq` and that pass
+`startsI r`, and `r.lambdas`, keeping those whose lambda code occurs in `fnEq` and that pass
 `BodyLamSpec.okB`. -/
 def bodyLamSpecsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
     List BodyLamSpec :=
@@ -129,7 +129,7 @@ def bodyLamSpecsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
     | _ => none
   (funEqs r).flatMap fun fnEq =>
     starts.flatMap fun start =>
-      (startCands r).flatMap fun q =>
+      (startsI r).flatMap fun q =>
         if decide (q.1 = __eo_to_smt start) then
           r.lambdas.filterMap fun lamEq =>
             match lamSigSplit lamEq with
@@ -456,7 +456,7 @@ theorem bodyLamSpec_env_of_start (hS : SigOk D S)
   case enables st' bs =>
     have hstEq : st' = sp.start := of_decide_eq_true hstc
     subst hstEq
-    have hcalled : Called G O P D S M sp.call := called_of_start hI hst hstart hcand rfl
+    have hcalled : Called G O P D S M sp.call := called_of_start hI hstart hcand rfl
     obtain ⟨s, hs, us, vs, hsp, hus, hvs, _, _, _⟩ := hcalled
     have husEq : sp.argTerms = us := by
       have := congrArg smtArgs hsp
@@ -583,7 +583,7 @@ theorem bodyLamSpec_params_env_of_start (hS : SigOk D S)
   case enables st' bs =>
     have hstEq : st' = sp.start := of_decide_eq_true hstc
     subst hstEq
-    have hcalled : Called G O P D S M sp.call := called_of_start hI hst hstart hcand rfl
+    have hcalled : Called G O P D S M sp.call := called_of_start hI hstart hcand rfl
     obtain ⟨s, hs, us, vs, hsp, hus, hvs, _, _, _⟩ := hcalled
     have husEq : sp.argTerms = us := by
       have := congrArg smtArgs hsp

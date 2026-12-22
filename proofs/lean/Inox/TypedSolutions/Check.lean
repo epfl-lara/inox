@@ -2,10 +2,9 @@
 import Inox.SetRefs
 
 /-!
-# The check of the typed script theorem
+# The program and the variables that the types of the input are about
 
-What the check covers where the solutions of the query have the types of the certificate's input
-(`typedCovered`): see `Inox/TypedSolutions/Sound.lean`.
+See `Inox/TypedSolutions/Sound.lean`.
 -/
 
 namespace Inox.TypedSolutions
@@ -20,14 +19,5 @@ input `R` through the link `L`. -/
 abbrev progT (R : InputRead) (r : TermSteps) (L : Link) (extra : List FunDef)
     (fe : FunctionEquality) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations extra fe
-
-/-- What the check covers where the solutions are typed (`Typed`): the facts that the recognizers
-of the refinements of the input cover (`reachedCoveredT`), and those that follow from the
-predicates of the members of the sets of refined integers (`Inox.SetRefs.setJustCovered`). -/
-def typedCovered (R : InputRead) (r : TermSteps) (L : Link) (Lc : List Equation) (wit : Bool) :
-    Eo.Term → Bool :=
-  Inox.SetRefs.setJustCovered r (Inox.SetRefs.setZs R (varsR r) L)
-    (Inox.Rules.coveredMix r
-      (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) [] Lc wit))
 
 end Inox.TypedSolutions

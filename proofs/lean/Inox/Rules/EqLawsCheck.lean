@@ -20,7 +20,7 @@ equality functions in `eqs` whose bodies define equivalence relations up to `trV
   (including recursive and mutually recursive ADT field calls on strict `ADTSelector` subfields).
 
 Proves `trV_inj_fo`, `eqLaws_nil`, `eqLaws_append` and `eqLaws_of_check`, which gives the
-`EqLaws` that the rule `Inox.Rules.ruleEq` takes.
+`EqLaws` that `Inox.Rules.holds_equalityI` takes.
 -/
 
 set_option linter.unusedVariables false

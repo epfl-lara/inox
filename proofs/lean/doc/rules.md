@@ -16,7 +16,7 @@ The Lean checker doesn't prove that sentence per kind. It proves it for 4 kinds 
 (`Define`, `Hypothesis`, `Root`, `Outside` are fresh-symbol steps), for 3 in every model
 (`Congruence`, `Decreases`, `Reflexivity` under its axiom), and for the other 13 it recognises the
 individual facts that a certificate has (`reachedCoveredT`, 30 recognisers and clause families,
-below), and trusts the rest (`TrustedFacts`, `no_input_solution_tr`). A recogniser looks at the
+below), and leaves the rest to `TrustedFacts`. A recogniser looks at the
 terms of one fact and rebuilds, from the shapes of the clauses around it, what the template's
 source already says: which path a blocker guards, which call or assumption it reaches.
 
@@ -114,11 +114,11 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Enables | `b` true means `J`'s start and `π`, so `I`'s call is reached in an `Ok` evaluation (lemma Enables) | none | `enables_extends`; the uncovered cyclic Enables facts; `guardedTrue` |
 | Hypothesis | the literal is false | none | `hypothesis_extends` (kept) |
 | Root | the query holds (`σ` is a solution); a free variable's typing holds of a typed solution | typed solution for typing roots | `root_extends` (kept) |
-| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none for the fragment; RaOk/SetOk for refined calls (link) | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.refined`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
-| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution (`no_typed_solution_tr`), RaOk, SetOk (link) | `Paths.assumedQuery`, `Paths.refinedA`, `typedFn`, `fieldClauses`, `refClauses`, `setJustCovered`, `predEq`, `exhaustClauses` |
+| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none for the fragment; RaOk/SetOkN for refined calls (link) | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.refined`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
+| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution, RaOk, SetOkN (link) | `Paths.assumedQuery`, `Paths.refinedA`, `typedFn`, `fieldClauses`, `refClauses`, `setCoveredByN`, `predEq`, `exhaustClauses` |
 | Instance (axiom) | the quantification holds where its path is reached, so each instance on matched terms holds, or fails as `failure` says | none | `Paths.instQuery`, `instE` |
 | Instance (counterexample) | skolems chosen as the counterexample where the quantifier is false | none | `skolem_extends` (kept), `cxInst` |
-| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution; RaOk/SetOk for refined components (link) | `typedFn`, the typing tags of the tag table that are typings of free values |
+| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution; RaOk/SetOkN for refined components (link) | `typedFn`, the typing tags of the tag table that are typings of free values |
 | Holds | the quantification is reached in a position that must hold (a conjunct of the query, an assumption) on the way to `Ok true`, so it holds | none | the clauses of `Holds` that today come only inside instances (`instQuery`) |
 | Unreachable | `literal` is the blocker of a call whose ground arguments fail (a call that gives a value has arguments with values), or a failure of a template that isn't a body (a solution doesn't fail) | none | `Paths.unreach`, `Paths.failsAt` |
 | Decreases | `diverges` is true where a call doesn't return, and ranks are evaluation depth; captured functions before lambdas by size, under intensional equality only | none | the unconstrained-`diverges` root step (kept); `ordClauses` for captures |
@@ -155,9 +155,7 @@ the theorems differ only in the facts they cover and in the models they are abou
   variables agree with a solution, and that `R` is about, satisfies the base clauses, given that
   the facts that `R` doesn't cover hold.
 
-The kinds of the base theorems are rules: `ruleI` (`coveredIX`) and `ruleIT` (`coveredITX`), and so
-are the families added to them: `ruleEq` (the equality rules, `equalityI`) and `ruleFacts`
-(`factRulesWithB`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
+The kinds of the base theorem are a rule, `ruleIT` (`coveredITX`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
 one more theorem with the shared hypotheses.
 
 ## What this changes
@@ -165,7 +163,7 @@ one more theorem with the shared hypotheses.
 - New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Rules/Model.lean` (`M σ`), the Enables lemma, `Inox/Rules/<Kind>/{Check,Sound}.lean`, `Inox/Rules/Table.lean`, and one theorem
   `no_solution_of_rules` beside `no_solution_of_reachedTr`, with `TrustedFacts` over the facts
   whose rule fails `kindCheck`, counted as today. Its hypotheses are those the link already
-  discharges (typed solution, RaOk, SetOk, AppExts) plus the equality laws.
+  discharges (typed solution, RaOk, SetOkN, AppExts) plus the equality laws.
 - Unchanged: `Accept`, `Checker` (`ruleClauses`), `Terms`, the fresh-step framework (it stays for
   the existing theorems), the final theorem families. The final theorem picks which script
   theorem the final theorem composes with.
@@ -200,7 +198,7 @@ one more theorem with the shared hypotheses.
 3. `Inox/Sources/Sound.lean` and the Enables lemma.
 4. The kinds that only need the Enables lemma and the source theorem: Unfold, Instance, Enables,
    Unreachable, Holds, DispatchFailure, Dispatched.
-5. The kinds with solution hypotheses: Typed (with `SetOk`), Witness,
+5. The kinds with solution hypotheses: Typed (with `SetOkN`), Witness,
    LambdaEquality, then the equality kinds after question 1.
 6. `no_solution_of_rules` and its trust counter.
 
@@ -237,8 +235,8 @@ one more theorem with the shared hypotheses.
   the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
   refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  nested sets of refined integers (`SetOkN`, `coveredITN`), proving `no_agreeing_model_of_rulesITK_nf`
-  (through the rule `ruleIT`), `no_agreeing_model_of_rulesIT`, and `no_agreeing_model_of_rulesITN`.
+  extra clauses `X` that hold in the intended models, and proves
+  `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
 
 ### Next: Unfold of lambda applications
 
@@ -313,20 +311,23 @@ that of its closure (`LamAt`) and the dispatchers and failure functions are as `
 give: the extensional coding identifies closures with the same eventual values, and the classes
 coding gives equivalent, not equal, results.
 
-#### Longer `Enables` cycles and equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`)
+#### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
-- **Finite monotone least fixed points (`lfp`):** formalizes Knaster–Tarski least fixed points on
-  `Fin k → Bool` via `Nat.iterate F k (botState k)` (`lfp_is_fixpoint`, `lfp_least`, `lfp_mono`),
-  with zero Mathlib imports.
-- **Simultaneous `CycleBlock` extension:** computable syntactic positivity/antimonotonicity
-  recognizers (`posInConsts`, `negInConsts`, rejecting occurrences under `not`, `imp` antecedents,
-  `ite` conditions, equalities, etc.) validate mutually dependent Boolean `define`,
-  `defineGuarded`, and `enables` steps (`cycleBlockFreshB`). `extend_sat_cycleBlock` simultaneously
-  assigns `lfp F`, `extend_sat_semBlock` (and `extend_sat_startMeansBlock`) assigns semantic
-  `StartMeans` truth values to mutually dependent `Enables` targets alongside cyclic definitions,
-  and `no_good_model_of_accept_block` composes with `no_model_of_accept` (`LogosSound`).
-- **Equality-aware `Enables`:** computable `enablesEqB` closes call arguments under multi-step
-  equality chains and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
+- **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
+  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
+  where its blockers reach its calls, and the second elsewhere, such as for the target of an
+  instance of a quantifier, which starts no call.
+- **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
+  whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
+  meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point
+  of the definitions and of the disjunctions of blockers. `blockMonoB` checks that these are
+  monotone in the symbols of the block. A step alone is a block of its own, as before.
+- **The steps as arranged.** `arranged` gives a target that means its blockers all of them, those of
+  the clauses `(=> b c)` that a later `Enables` rule adds included, and puts the steps that then
+  depend on each other next to each other. `Inox/Rules/Model.lean` holds of any steps that have the
+  assumptions of the proof as clauses (`closedCheck`), so that nothing relies on the arrangement.
+- **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
+  under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).
 
 #### Function-body lambda sites (`Inox/Rules/BodyLam.lean`)

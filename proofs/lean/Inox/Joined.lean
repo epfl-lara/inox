@@ -5,7 +5,7 @@ import Inox.Joined.WitDefs
 /-!
 # The input has no solution
 
-`no_solution_of_reached` (`Inox/Reached.lean`) is about the program and the query that Logos
+The theorems of `Inox/Reached/Theorem.lean` and `Inox/Rules` are about the program and the query that Logos
 reads from the certificate. This module joins it to the input of the certificate, as
 `Inox/Input.lean` reads it, where the input is lowered to them: its functions, and its
 constraints after the steps of their simplifications (`Inox/Simplified.lean`), are lowered
@@ -27,7 +27,7 @@ A constraint is lowered to an expression of the query, or, where the query assum
 to the assumption of that expression, conjunct by conjunct (`holdsCheck`). The query may also
 assume Boolean variables of its own, which no variable of the input is matched with, and that
 values of the variables of the query make true (`litOk`). The functions that the query calls and
-that no equation defines are those of the input that they are matched with: the theorem of
-`no_solution_of_reached` holds whatever their bodies are, so it holds of the bodies that those of
+that no equation defines are those of the input that they are matched with: the theorems on
+the query hold whatever their bodies are, so they hold of the bodies that those of
 the input are lowered to (`freeBodies`).
 -/
