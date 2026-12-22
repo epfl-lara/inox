@@ -114,22 +114,6 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases β
     · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
     · simp [hqa.2 _ _ (hTW.det_has_type hO (hty qa hqa vs fuel r ha (hO.det hβ)))]
-  have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
-  have hq2 : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
-      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
-      (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
-        qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
-    intro qa hqa vs fuel r ha
-    obtain ⟨β, hβ, hβ'⟩ := have_shapes_ib_two (O := O) (P := R.program)
-      (Q := R.program) (env := .Env [] E) (env' := .Env [] E) vs hib
-    cases β
-    · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
-    · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
-        (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
-      have := hty qa hqa vs fuel r ha (hO.det hβ')
-      have hγt : γ = true := (hO.det hγ').symm.trans this
-      subst hγt
-      simp [hqa.2 _ _ (hTW.detC_of_det hγ)]
   have hf : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] E) (.ClosureV ps b e)
       (erase_all Ts) (erase U)) true := by
     refine hTW.step fun qa hqa => ?_
@@ -137,11 +121,10 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     intro vs fuel r
     by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
-      have h2 := hq2 qa hqa vs fuel r ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO]
       rw [erase_all_erase_all, erase_erase]
-      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, h2, Bool.and_self]
+      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, Bool.and_self]
     · simp [ha]
   exact hTW.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]

@@ -160,7 +160,7 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     have := hf [a] fuel res
     simp only [ha, hAs, decide_true, Bool.not_true, Bool.false_or,
       Bool.and_eq_true] at this
-    have h2 := this.2.2
+    have h2 := this.2
     (rw [(hTW.so hO).has_type] at h2 <;> try twf)
     simp only [Bool.and_eq_true] at h2
     exact h2.2
@@ -189,7 +189,7 @@ theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
     have := hf [a] fuel res [.Binding y a]
     simp only [ha, hAs, hbs, decide_true, Bool.not_true, Bool.false_or,
       Bool.and_true, Bool.and_eq_true] at this
-    have h2 := this.2.2
+    have h2 := this.2
     (rw [(hTW.so hO).has_type] at h2 <;> try twf)
     simp only [Bool.and_eq_true] at h2
     simpa [env_bind, env_types, env_vars, append_env] using h2.2

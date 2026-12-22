@@ -374,7 +374,7 @@ theorem function_has_type_apply {P : Program} {env : Env} {f : Value} {As : List
   have := h vs fuel r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true', hvs, Bool.false_or] at this
-  exact this.2.2
+  exact this.2
 
 theorem has_type_pi {P : Program} {env : Env} {v : Value} {ps' : List Param} {B : Ty} :
     O.has_type P env v (.PiType ps' B) = true ↔
@@ -406,7 +406,7 @@ theorem pi_has_type_apply {P : Program} {env : Env} {f : Value} {ps : List Param
   have := h vs fuel r bs
   simp only [hb, ha, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     Bool.or_eq_true, Bool.not_eq_true', (params_have_types_iff hO hTW).mpr hvs] at this
-  exact this.2.2
+  exact this.2
 
 theorem has_type_prim {P : Program} {env : Env} {v : Value} {T : Ty}
     (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType ∨ T = .CharType ∨ T = .RealType ∨

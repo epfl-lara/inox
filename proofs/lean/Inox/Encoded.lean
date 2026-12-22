@@ -2323,30 +2323,6 @@ theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
     cases T <;> simp only [] at h <;>
       first | rfl | (simp [erase]; done) | (subst h; simp [SimpleTy] at hs)
 
-/-- The value of a simple type has its shape, at any type that resolves to it. -/
-theorem hs_valOf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
-    ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
-      O.Det (.has_shape Q (.Env tenv vars) (valOf T0) T) true
-  | tenv, vars, T, h => by
-    rw [hO.resolve] at h
-    cases T <;> simp only [] at h
-    case TypeParameter x =>
-      cases hl : lookup_type tenv x with
-      | none =>
-        rw [hl] at h; subst h
-        have hl' : lookup_type (env_types (.Env tenv vars)) x = none := hl
-        exact Oracle.Det.leaf fun _ _ => by rw [Oracle.rhsWith_hs_tparam_none _ hl']; simp [valOf]
-      | some b =>
-        cases b with
-        | TypeBinding y u uenv =>
-        rw [hl] at h
-        have := lookup_type_size hl
-        exact Oracle.Det.hs_tparam (env := .Env tenv vars) hl (hs_valOf hO Q hs uenv [] u h)
-    all_goals first
-      | (subst h; simp [SimpleTy] at hs; done)
-      | (subst h; exact Oracle.Det.leaf fun _ _ => rfl)
-termination_by tenv => sizeOf tenv
-
 open Classical in
 /-- Types of `Inhab` have values in any program, of a determined typing. -/
 theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)

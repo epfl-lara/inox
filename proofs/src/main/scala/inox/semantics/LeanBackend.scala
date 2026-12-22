@@ -169,8 +169,7 @@ object LeanBackend {
     "value-eq", "same-entries", "map-get", "sub-bag", "bag-get", "subset", "set-contains", "values-eq",
     "resolve", "resolve-params", "resolve-all",
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
-    "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at",
-    "has-shape", "have-shapes", "function-has-shape", "all-have-shape", "bag-has-shape", "map-has-shape")
+    "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at")
 
   /** The functions of the oracle that answer questions of types and truth. Their definitions are
     * equations that may have no solution, or several: a closure that applies its argument to
@@ -181,8 +180,7 @@ object LeanBackend {
   val questions: Set[String] = Set(
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
-    "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails",
-    "has-shape", "have-shapes", "function-has-shape", "all-have-shape", "bag-has-shape", "map-has-shape")
+    "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
     /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */

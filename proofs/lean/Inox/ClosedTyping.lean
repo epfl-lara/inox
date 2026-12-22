@@ -181,20 +181,18 @@ theorem bind_types_nil (ids : List Id) (tys : List TypeBinding) : bind_types ids
 
 /-- The question is at closed types, or calls an invariant without type arguments. -/
 def CQ : Question → Bool
-  | .has_type _ _ _ t | .has_shape _ _ _ t | .all_have_type _ _ _ t | .all_have_shape _ _ _ t
-  | .bag_has_type _ _ _ t | .bag_has_shape _ _ _ t => tyClosed t
-  | .have_types _ _ _ ts | .have_shapes _ _ _ ts | .function_terminates _ _ _ ts => tysClosed ts
-  | .map_has_type _ _ _ t u | .map_has_shape _ _ _ t u => tyClosed t && tyClosed u
-  | .function_has_type _ _ _ ts u | .function_has_shape _ _ _ ts u => tysClosed ts && tyClosed u
+  | .has_type _ _ _ t | .all_have_type _ _ _ t | .bag_has_type _ _ _ t => tyClosed t
+  | .have_types _ _ _ ts | .function_terminates _ _ _ ts => tysClosed ts
+  | .map_has_type _ _ _ t u => tyClosed t && tyClosed u
+  | .function_has_type _ _ _ ts u => tysClosed ts && tyClosed u
   | .invariant_holds _ _ args _ _ => args.isEmpty
   | _ => false
 
 /-- The types that the question reads. -/
 def tysOf : Question → Option (List TypeBinding)
-  | .has_type _ e _ _ | .has_shape _ e _ _ | .all_have_type _ e _ _ | .all_have_shape _ e _ _
-  | .bag_has_type _ e _ _ | .bag_has_shape _ e _ _ | .have_types _ e _ _ | .have_shapes _ e _ _
-  | .function_terminates _ e _ _ | .map_has_type _ e _ _ _ | .map_has_shape _ e _ _ _
-  | .function_has_type _ e _ _ _ | .function_has_shape _ e _ _ _ => some (env_types e)
+  | .has_type _ e _ _ | .all_have_type _ e _ _ | .bag_has_type _ e _ _ | .have_types _ e _ _
+  | .function_terminates _ e _ _ | .map_has_type _ e _ _ _
+  | .function_has_type _ e _ _ _ => some (env_types e)
   | .invariant_holds _ _ _ t _ => some t
   | _ => none
 
@@ -205,18 +203,12 @@ def reT (t2 : List TypeBinding) : Env → Env
 /-- The question with the types `t2`. -/
 def retys (t2 : List TypeBinding) : Question → Question
   | .has_type P e v t => .has_type P (reT t2 e) v t
-  | .has_shape P e v t => .has_shape P (reT t2 e) v t
   | .all_have_type P e vs t => .all_have_type P (reT t2 e) vs t
-  | .all_have_shape P e vs t => .all_have_shape P (reT t2 e) vs t
   | .bag_has_type P e xs t => .bag_has_type P (reT t2 e) xs t
-  | .bag_has_shape P e xs t => .bag_has_shape P (reT t2 e) xs t
   | .have_types P e vs ts => .have_types P (reT t2 e) vs ts
-  | .have_shapes P e vs ts => .have_shapes P (reT t2 e) vs ts
   | .function_terminates P e f ts => .function_terminates P (reT t2 e) f ts
   | .map_has_type P e xs t u => .map_has_type P (reT t2 e) xs t u
-  | .map_has_shape P e xs t u => .map_has_shape P (reT t2 e) xs t u
   | .function_has_type P e f ts u => .function_has_type P (reT t2 e) f ts u
-  | .function_has_shape P e f ts u => .function_has_shape P (reT t2 e) f ts u
   | .invariant_holds P f args _ v => .invariant_holds P f args t2 v
   | q => q
 
@@ -352,55 +344,6 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         resolve_all_closed hO t2 (rfl : tysClosed [] = true), e1, e2]
     | TypeParameter _ | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
       simp [tyClosed] at hc
-  | has_shape P env v T =>
-    obtain ⟨t, w⟩ := env
-    have hg := gt_rel t t2 (by simpa [tysOf, env_types] using hne)
-    simp only [CQ] at hc
-    simp only [retys, reT]
-    cases T with
-    | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType _ _
-    | FPType _ _ | RoundingModeType => exact ⟨id, hid, fun qa => rfl⟩
-    | TupleType ts =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-          .have_shapes P (.Env t2 w) vs ts := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1]
-    | SetType u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.all_have_shape P (.Env t w) vs u) =
-          .all_have_shape P (.Env t2 w) vs u := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1]
-    | BagType u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ xs, gt t t2 (.bag_has_shape P (.Env t w) xs u) =
-          .bag_has_shape P (.Env t2 w) xs u := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1]
-    | MapType u u' =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ d, gt t t2 (.has_shape P (.Env t w) d u') = .has_shape P (.Env t2 w) d u' := by
-        gmove
-      have e2 : ∀ xs, gt t t2 (.map_has_shape P (.Env t w) xs u u') =
-          .map_has_shape P (.Env t2 w) xs u u' := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1, e2]
-    | FunctionType ts u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.function_has_shape P (.Env t w) f ts u) =
-          .function_has_shape P (.Env t2 w) f ts u := by gmove
-      simp only [tyClosed, Bool.and_eq_true] at hc
-      cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, env_types]
-      simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
-        resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
-        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])]
-    | ADTType s args =>
-      simp only [tyClosed, List.isEmpty_iff] at hc
-      subst hc
-      refine ⟨id, hid, fun qa => ?_⟩
-      simp only [Oracle.rhsWith, Function.comp_id, env_types, bind_types_nil,
-        resolve_all_closed hO t (rfl : tysClosed [] = true),
-        resolve_all_closed hO t2 (rfl : tysClosed [] = true)]
-    | TypeParameter _ | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
-      simp [tyClosed] at hc
   | have_types P env vs ts =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
@@ -417,22 +360,6 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         have e2 : gt t t2 (.have_types P (.Env t w) vs ts) = .have_types P (.Env t2 w) vs ts :=
           gt_of (by simp [CQ, hc.2]) rfl
         simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | have_shapes P env vs ts =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases vs with
-    | nil => rfl
-    | cons v vs =>
-      cases ts with
-      | nil => rfl
-      | cons T ts =>
-        simp only [CQ, tysClosed, Bool.and_eq_true] at hc
-        have e1 : gt t t2 (.has_shape P (.Env t w) v T) = .has_shape P (.Env t2 w) v T :=
-          gt_of (by simp [CQ, hc.1]) rfl
-        have e2 : gt t t2 (.have_shapes P (.Env t w) vs ts) = .have_shapes P (.Env t2 w) vs ts :=
-          gt_of (by simp [CQ, hc.2]) rfl
-        simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | all_have_type P env vs T =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
@@ -445,19 +372,6 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         gt_of (by simp [CQ, hc]) rfl
       have e2 : gt t t2 (.all_have_type P (.Env t w) vs T) = .all_have_type P (.Env t2 w) vs T :=
         gt_of (by simp [CQ, hc]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_shape P env vs T =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases vs with
-    | nil => rfl
-    | cons v vs =>
-      simp only [CQ] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) v T) = .has_shape P (.Env t2 w) v T :=
-        gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.all_have_shape P (.Env t w) vs T) =
-          .all_have_shape P (.Env t2 w) vs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | bag_has_type P env xs T =>
     obtain ⟨t, w⟩ := env
@@ -472,20 +386,6 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
         gt_of (by simp [CQ, hc]) rfl
       have e2 : gt t t2 (.bag_has_type P (.Env t w) xs T) = .bag_has_type P (.Env t2 w) xs T :=
         gt_of (by simp [CQ, hc]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_shape P env xs T =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases xs with
-    | nil => rfl
-    | cons b xs =>
-      obtain ⟨x, n⟩ := b
-      simp only [CQ] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) x T) = .has_shape P (.Env t2 w) x T :=
-        gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.bag_has_shape P (.Env t w) xs T) =
-          .bag_has_shape P (.Env t2 w) xs T := gt_of (by simp [CQ, hc]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2]
   | map_has_type P env xs T U =>
     obtain ⟨t, w⟩ := env
@@ -503,32 +403,11 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       have e3 : gt t t2 (.map_has_type P (.Env t w) xs T U) =
           .map_has_type P (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
       simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | map_has_shape P env xs T U =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases xs with
-    | nil => rfl
-    | cons b xs =>
-      obtain ⟨k, v⟩ := b
-      simp only [CQ, Bool.and_eq_true] at hc
-      have e1 : gt t t2 (.has_shape P (.Env t w) k T) = .has_shape P (.Env t2 w) k T :=
-        gt_of (by simp [CQ, hc.1]) rfl
-      have e2 : gt t t2 (.has_shape P (.Env t w) v U) = .has_shape P (.Env t2 w) v U :=
-        gt_of (by simp [CQ, hc.2]) rfl
-      have e3 : gt t t2 (.map_has_shape P (.Env t w) xs T U) =
-          .map_has_shape P (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
   | function_has_type P env f ts u =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
     simp only [retys, reT]
     simp only [CQ, Bool.and_eq_true] at hc
-    have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-        .have_shapes P (.Env t2 w) vs ts :=
-      fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eh : ∀ r, gt t t2 (.has_shape P (.Env t w) r u) = .has_shape P (.Env t2 w) r u :=
-      fun r => gt_of (by simp [CQ, hc.2]) rfl
     have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
         .have_types P (.Env t2 w) vs ts :=
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
@@ -537,30 +416,13 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     have htn : t ≠ [] := by simpa [tysOf, env_types] using hne
     have off : ∀ r, tysOf r = some [] → gt t t2 r = r := fun r hr =>
       gt_off (by rw [hr]; simpa using fun h => htn h)
-    have z1 : ∀ vs Us, gt t t2 (.have_shapes P (.Env [] w) vs Us) = .have_shapes P (.Env [] w) vs Us :=
-      fun _ _ => off _ rfl
-    have z2 : ∀ r U, gt t t2 (.has_shape P (.Env [] w) r U) = .has_shape P (.Env [] w) r U :=
-      fun _ _ => off _ rfl
     have z3 : ∀ vs Us, gt t t2 (.have_types P (.Env [] w) vs Us) = .have_types P (.Env [] w) vs Us :=
       fun _ _ => off _ rfl
     have z4 : ∀ r U, gt t t2 (.has_type P (.Env [] w) r U) = .has_type P (.Env [] w) r U :=
       fun _ _ => off _ rfl
     have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, resolve_all_closed hO _ hc.1,
-      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, et, eu, z1, z2, z3, z4]
-    simp only [ea]
-  | function_has_shape P env f ts u =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    simp only [CQ, Bool.and_eq_true] at hc
-    have es : ∀ vs, gt t t2 (.have_shapes P (.Env t w) vs ts) =
-        .have_shapes P (.Env t2 w) vs ts :=
-      fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eh : ∀ r, gt t t2 (.has_shape P (.Env t w) r u) = .has_shape P (.Env t2 w) r u :=
-      fun r => gt_of (by simp [CQ, hc.2]) rfl
-    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
-    simp only [Oracle.rhsWith, Function.comp, es, eh]
+      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, et, eu, z3, z4]
     simp only [ea]
   | function_terminates P env f ts =>
     obtain ⟨t, w⟩ := env
