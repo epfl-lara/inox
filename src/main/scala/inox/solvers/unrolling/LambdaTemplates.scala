@@ -209,7 +209,12 @@ trait LambdaTemplates { self: Templates =>
         // Under `optAssumeChecked`, the front-end has checked that applications only receive
         // arguments in the domain, so the codomain is assumed directly. This spares a membership
         // check per application, which is costly when the domain is an ADT with refined fields.
-        val domainResults = if (modes.assumeChecked) Seq.empty else (params zip app.args).collect {
+        // The applications on distinguishing inputs are the solver's own, and their arguments
+        // range over the parameter types without their refinements, as extensional equality
+        // compares functions there (see [[Templates.instantiateWitness]]), so their codomain is
+        // still only assumed in the domain: it may be empty outside of it.
+        val checked = modes.assumeChecked && !app.args.exists(arg => isWitnessArgument(arg.encoded))
+        val domainResults = if (checked) Seq.empty else (params zip app.args).collect {
           case (vd, arg) if ContractUnrolling.unroll(vd.tpe) =>
             val domResult = encodeSymbol(Variable.fresh("dom", BooleanType(), true))
             val domClosures = typeOps.variablesOf(vd.tpe).toSeq.sortBy(_.id).map(subst)

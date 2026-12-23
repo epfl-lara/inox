@@ -1,0 +1,95 @@
+; Extensional equality compares functions on every input of their parameter types without their
+; refinements, so functions that agree where the refinements of their parameters hold may still
+; differ elsewhere. Outside of the domain, a function's result only has the result type without its
+; refinements, also under `assume-checked`, so a refined result type that is empty there doesn't
+; keep the distinguishing input in the domain.
+(set-option :function-equality extensional)
+; the options hold until they are set again
+
+(define-type Pos () (! Int :var x :restrict (> x 0)))
+(define-type Big () (! Int :var a :restrict (> a 1)))
+; empty outside of the domain
+(define-type Below () (-> (! Big :var a) (! Int :var r :restrict (and (< 0 r) (< r a)))))
+
+; lambdas that agree on the refinement and differ outside of it
+(push 1)
+(set-option :assume-checked false)
+(assert (= (lambda ((x Pos)) x) (lambda ((x Pos)) (ite (> x 0) x 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-option :assume-checked true)
+(assert (= (lambda ((x Pos)) x) (lambda ((x Pos)) (ite (> x 0) x 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-option :assume-checked true)
+(assert (not (= (lambda ((x Pos)) x) (lambda ((x Pos)) (ite (> x 0) x 1)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-option :assume-checked true)
+(assert (= (lambda ((x Big)) (ite (> x 1) 1 5)) (lambda ((x Big)) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; a free function equal to a lambda that differs from another one outside of the domain only
+(push 1)
+(set-option :assume-checked true)
+(declare-const g Below)
+(assert (= g (lambda ((x Big)) (ite (> x 1) 1 5))))
+(assert (not (= g (lambda ((x Big)) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; free functions that agree on the domain
+(push 1)
+(set-option :assume-checked false)
+(declare-const g Below)
+(declare-const h Below)
+(assert (not (= g h)))
+(assert (forall ((x Big)) (= (g x) (h x))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-option :assume-checked true)
+(set-info :inox-may-be-unknown true)
+(declare-const g Below)
+(declare-const h Below)
+(assert (not (= g h)))
+(assert (forall ((x Big)) (= (g x) (h x))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-option :assume-checked true)
+(set-info :inox-may-be-unknown true)
+(declare-const g Below)
+(assert (not (= g (lambda ((x Big)) 1))))
+(assert (forall ((x Int)) (=> (> x 1) (= (g x) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; curried functions whose inner domain depends on the outer argument
+(push 1)
+(set-option :assume-checked true)
+(set-info :inox-may-be-unknown true)
+(declare-const g (-> (! Big :var a) (-> (! Int :var b :restrict (> b a)) (! Int :var r :restrict (and (< 0 r) (< r b))))))
+(declare-const h (-> (! Big :var a) (-> (! Int :var b :restrict (> b a)) (! Int :var r :restrict (and (< 0 r) (< r b))))))
+(assert (not (= g h)))
+(assert (forall ((x Big) (y Int)) (=> (> y x) (= (@ (g x) y) (@ (h x) y)))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
