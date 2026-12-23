@@ -187,6 +187,16 @@ applications agree in the model, there is no condition to test. Such an argument
 branch under the negated domain if it lies outside the domain, where the result needn't lie in the
 codomain, and gives the whole model of the function otherwise.
 
+**Witness types.** The pairs are keyed by function types without refinements (`getType`), so the
+witness arguments range over the parameter types without their refinements, as extensional
+equality compares functions there: two functions that agree where the refinements of their
+parameters hold may differ elsewhere. Outside of the domain, the result of an application only has
+the result type without its refinements. So the codomain of an application on witness arguments is
+only assumed where the arguments lie in the domain, also under `optAssumeChecked`, which otherwise
+assumes it for every application, as the front-end has checked the applications of the program
+but not the solver's own: a refined codomain that is empty outside of the domain would otherwise
+keep the witnesses in the domain.
+
 Unsat cores are only hints here. Every decision that matters is backed by a check, so no result
 below depends on cores being correct or minimal.
 
