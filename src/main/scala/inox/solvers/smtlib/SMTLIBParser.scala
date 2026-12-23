@@ -6,6 +6,7 @@ package smtlib
 
 import utils._
 import utils.CaseSplit.*
+import inox.collections.*
 
 import _root_.smtlib.lexer.{Tokens => LT, _}
 import _root_.smtlib.trees.Commands.{FunDef => SMTFunDef, _}
@@ -65,14 +66,14 @@ trait SMTLIBParser {
       (throw new MissformedSMTException(term, s"Unknown SMT term of class: ${term.getClass}:\n$term"))
 
   /** The SMT-LIB operators that are `:left-assoc`, so that `(op a b c)` is `(op (op a b) c)`. */
-  private val leftAssoc: Set[String] =
-    Set("+", "-", "*", "/", "div", "bvadd", "bvmul", "bvand", "bvor", "bvxor")
+  private val leftAssoc: OrderedSet[String] =
+    OrderedSet("+", "-", "*", "/", "div", "bvadd", "bvmul", "bvand", "bvor", "bvxor")
 
   /** The SMT-LIB operators that are `:chainable`, so that `(op a b c)` is `(and (op a b) (op b c))`. */
-  private val chainable: Set[String] = Set("=", "<", "<=", ">", ">=")
+  private val chainable: OrderedSet[String] = OrderedSet("=", "<", "<=", ">", ">=")
 
   /** The SMT-LIB operators that are `:right-assoc`, so that `(op a b c)` is `(op a (op b c))`. */
-  private val rightAssoc: Set[String] = Set("=>")
+  private val rightAssoc: OrderedSet[String] = OrderedSet("=>")
 
   /** Applications of the SMT-LIB operators that take more than two operands, which are parsed as the
     * binary applications they stand for, e.g. `(+ a b c)` as `(+ (+ a b) c)`. Inox's binary
