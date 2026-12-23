@@ -78,7 +78,7 @@ class PrinterSuite extends AnyFunSuite {
       BVLiteral(false, 5, 6) -> "x000101",
       Float32Literal(1.5f) -> "1.5",
       Float64Literal(-0.25) -> "-0.25",
-      FPLiteral(2, 3, scala.collection.immutable.BitSet(1, 3, 4, 5)) -> "x11101",
+      FPLiteral(2, 3, scala.collection.immutable.BitSet(1, 4, 5)) -> "x11001",
       IntegerLiteral(BigInt("123456789012345678901234567890")) -> "123456789012345678901234567890",
       FractionLiteral(6, 1) -> "6",
       FractionLiteral(1, 3) -> "1/3",
