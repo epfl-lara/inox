@@ -186,6 +186,32 @@ class PrinterSuite extends AnyFunSuite {
       |(assert (or (bvult c (! #x0000 :char)) (not (= (! #x0041 :char) (! #x0041 :char)))))
       |(check-sat)""".stripMargin)
 
+  scriptTest("operators of more than two operands", "unsat")(
+    """(declare-const x Int)
+      |(declare-const r Real)
+      |(declare-const b (_ BitVec 8))
+      |(declare-const u (! (_ BitVec 8) :unsigned))
+      |(assert (or (not (= (+ x 1 2) (+ (+ x 1) 2)))
+      |            (not (= (- 10 3 2) 5))
+      |            (not (= (* 2 3 x) (* 6 x)))
+      |            (not (= (div 100 5 2) 10))
+      |            (not (= (+ r 1.5 0.5) (+ r 2.0)))
+      |            (not (= (/ 12.0 2.0 3.0) 2.0))
+      |            (not (= (bvadd b #x01 #x02) (bvadd b #x03)))
+      |            (not (= (bvmul #x02 #x03 #x04) #x18))
+      |            (not (= (bvand #xFF #x0F #x3C) #x0C))
+      |            (not (= (bvor #x01 #x02 #x04) #x07))
+      |            (not (= (bvxor #x01 #x03 #x07) #x05))
+      |            (not (= (bvadd u #xFF #x02) (bvadd u #x01)))
+      |            (not (=> false false false))
+      |            (not (< 1 2 3))
+      |            (<= 1 3 2)
+      |            (> 3 1 2)
+      |            (not (>= 3 3 1))
+      |            (= 1 1 2)
+      |            (not (= x x x))))
+      |(check-sat)""".stripMargin)
+
   test("ground expressions keep their values") {
     val program = InoxProgram(NoSymbols)
     val evaluator = evaluators.RecursiveEvaluator(program, ctx)
@@ -199,6 +225,9 @@ class PrinterSuite extends AnyFunSuite {
       Modulo(s8(-7), s8(2)), Modulo(s8(7), s8(-2)), Modulo(u8(249), u8(2)),
       LessThan(s8(-1), s8(1)), LessThan(u8(255), u8(1)), GreaterEquals(u8(128), u8(127)),
       Plus(u8(200), u8(100)), Minus(u8(1), u8(2)), Times(s8(-3), s8(5)), UMinus(u8(1)),
+      // nested sums and products are printed as single applications of more than two operands
+      Plus(Plus(s8(100), s8(20)), s8(10)), Plus(u8(200), Plus(u8(50), u8(10))),
+      Times(Times(u8(3), u8(5)), u8(7)), Times(s8(-3), Times(s8(5), s8(2))),
       BVAShiftRight(s8(-8), s8(1)), BVLShiftRight(s8(-8), s8(1)), BVShiftLeft(u8(129), u8(1)),
       BVAnd(u8(12), u8(10)), BVOr(s8(12), s8(10)), BVXor(u8(12), u8(10)), BVNot(u8(0)),
       BVWideningCast(s8(-1), BVType(true, 16)), BVWideningCast(u8(255), BVType(false, 16)),
@@ -217,6 +246,11 @@ class PrinterSuite extends AnyFunSuite {
       Division(IntegerLiteral(-7), IntegerLiteral(2)), Division(IntegerLiteral(7), IntegerLiteral(-2)),
       Remainder(IntegerLiteral(-7), IntegerLiteral(2)),
       Modulo(IntegerLiteral(-7), IntegerLiteral(2)), Modulo(IntegerLiteral(7), IntegerLiteral(-2)), Plus(FractionLiteral(1, 2), FractionLiteral(1, 3)),
+      Plus(Plus(IntegerLiteral(1), IntegerLiteral(2)), IntegerLiteral(3)),
+      Plus(IntegerLiteral(1), Plus(IntegerLiteral(2), Plus(IntegerLiteral(3), IntegerLiteral(4)))),
+      Times(Times(IntegerLiteral(2), IntegerLiteral(-3)), IntegerLiteral(5)),
+      Plus(Plus(FractionLiteral(1, 2), FractionLiteral(1, 3)), FractionLiteral(1, 6)),
+      Times(FractionLiteral(1, 2), Times(FractionLiteral(2, 3), FractionLiteral(3, 4))),
       StringConcat(StringLiteral("ab"), StringLiteral("c")), StringLength(StringLiteral("abc")),
       SubString(StringLiteral("abcd"), IntegerLiteral(1), IntegerLiteral(3)),
       MapApply(MapUpdated(FiniteMap(Seq.empty, IntegerLiteral(0), IntegerType(), IntegerType()),
