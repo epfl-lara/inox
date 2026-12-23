@@ -1221,8 +1221,10 @@ trait Templates
     * Fresh witness arguments `ws` are introduced such that `f1` and `f2` differ on `ws` whenever
     * `guard` holds and `f1 != f2`: one of `f1(ws)` and `f2(ws)` fails and the other doesn't, or
     * neither fails and `f1(ws) != f2(ws)`. The applications on `ws` are the only ones whose failure
-    * the witness doesn't exclude. The witnesses are typed as free variables, so function-typed
-    * witnesses are themselves registered as free functions (and will in turn receive witnesses).
+    * the witness doesn't exclude. Under `none` function equality, a fresh literal, which only the
+    * model checks assume, states that neither fails (see [[UnfoldingModes.definedWitnesses]]). The
+    * witnesses are typed as free variables, so function-typed witnesses are themselves registered as
+    * free functions (and will in turn receive witnesses).
     *
     * @see [[LambdaTemplates]] for a discussion of how these witnesses are used.
     */
@@ -1241,18 +1243,19 @@ trait Templates
     val differ = Variable.fresh("differ", BooleanType(), true)
     val differT = encodeSymbol(differ)
     val wsT = ws.map(bindings)
-    // Only extensional equality observes where functions fail (see [[UnfoldingModes.extensionalFailures]]).
-    // Without function equality, distinguishing inputs only tell apart the functions of models, whose
-    // tests can't observe failures (applying a function where it fails fails the test).
-    val partial = modes.extensionalFailures
+    // Functions that only differ in where they fail are distinct, whatever the function equality:
+    // under `none` as well, identifying them could make a model of the query fail.
+    val partial = modes.partialFunctions
     def isWitnessApp(app: App): Boolean = partial &&
       (app.caller == f1 || app.caller == f2) && app.tpe == tpe && app.args.map(_.encoded) == wsT
+    val failures = if (partial) Some((appFailure(f1, tpe, wsT), appFailure(f2, tpe, wsT))) else None
 
     // the witness condition starts the instantiation, where the query would be its root
+    var witnessStart: Option[Encoded] = None
     def root(encodedStart: Encoded): Clauses = {
-      val (err1, err2) = (appFailure(f1, tpe, wsT), appFailure(f2, tpe, wsT))
+      witnessStart = Some(encodedStart)
       Rule.Define(None, encodedStart, mkAnd(guard, mkNot(mkEquals(f1, f2)))).clauses ++
-        Rule.Witness(encodedStart, differT, if (partial) Some((err1, err2)) else None).clauses
+        Rule.Witness(encodedStart, differT, failures).clauses
     }
 
     val clauses = instantiate(bindings + (differ -> differT), { (start, encodedStart) =>
@@ -1271,7 +1274,15 @@ trait Templates
       (tpeClauses.foldLeft(tmplClauses)(_ ++ _), Some(source), None)
     }, isWitnessApp, root)
 
-    clauses ++ newFailureDefinitions()
+    // the literal under which the model checks look for an input where neither function fails
+    // (see [[UnfoldingModes.definedWitnesses]]), once the failures are defined
+    val defined = failures.filter(_ => modes.definedWitnesses).toSeq.flatMap { (err1, err2) =>
+      val literal = encodeSymbol(Variable.fresh("b_def", BooleanType(), true))
+      recordDefinedWitness(literal)
+      Rule.Hypothesis(literal, witnessStart.get, mkAnd(mkNot(err1), mkNot(err2))).clauses
+    }
+
+    clauses ++ newFailureDefinitions() ++ defined
   }
 
   /** Instantiates the comparison of the bodies of the lambdas of `t1` and `t2`, which are both defined
@@ -1300,7 +1311,7 @@ trait Templates
     val literal = encodeSymbol(Variable.fresh("b_cmp", BooleanType(), true))
     val ws = tpe.from.map(tp => Variable.fresh("w", tp, true))
     val wsT = ws.map(encodeSymbol)
-    val partial = modes.extensionalFailures
+    val partial = modes.partialFunctions
 
     def body(t: LambdaTemplate): (Encoded, Option[Encoded], Clauses) = {
       val copy = encodeSymbol(Variable.fresh("body", tpe, true))
@@ -1350,7 +1361,7 @@ trait Templates
     declared += v2 -> f2
     for ((v, e) <- terms) declared += v -> e
 
-    val partial = modes.extensionalFailures
+    val partial = modes.partialFunctions
     def isProbeApp(app: App): Boolean = partial && (app.caller == f1 || app.caller == f2) && app.tpe == tpe
 
     val expr = Equals(agree, Equals(Application(v1, args), Application(v2, args)))

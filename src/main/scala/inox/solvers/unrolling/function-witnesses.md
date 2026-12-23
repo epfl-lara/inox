@@ -135,8 +135,15 @@ distinguishing input otherwise (§9).
 - a blocker `s_p` with `s_p ⇔ (c_p ∧ f ≄ h)`,
 - the embedding of `f(w̄) != h(w̄)` under `s_p`, where functions are partial: either exactly one of
   `f(w̄)` and `h(w̄)` fails, or neither fails and their results differ (see
-  `partial-execution.md` §4), and
-- the free typing of `w̄` under `s_p`.
+  `partial-execution.md` §4), under `none` as well as under `extensional`,
+- the free typing of `w̄` under `s_p`, and
+- under `none`, where functions are partial, a fresh literal `d_p` and the clause
+
+      (def_p)  d_p ∧ s_p ⇒ ¬fails(f(w̄)) ∧ ¬fails(h(w̄))
+
+  Extracted models can't tell apart two functions that only differ in where they fail, as their
+  tests apply the functions, and applying a function where it fails fails the test. So the model
+  checks first look for inputs on which neither fails (`UnfoldingModes.definedWitnesses`).
 
 When `w̄` has function type, it is registered as free, so it gets pairs of its own.
 
@@ -154,7 +161,13 @@ Everything created while instantiating `p`, or later unfolded from it, inherits 
 **Level.** `L` is 0 until the first model is found, then grows by one with each unrolling. `E_i` is
 the set of `e_p` for pairs not instantiated yet. It is assumed only while `L > 0`.
 
-**Rules.** The model check runs on `Φi ∪ Ψi` under `U ∪ Bi ∪ Ei`. If it is UNSAT and `Ei` is not empty:
+**Rules.** `Di` is the set of `d_p` of the instantiated pairs. The model check runs on `Φi ∪ Ψi`
+under `U ∪ Bi ∪ Ei ∪ Di`.
+
+- **RD.** If it is UNSAT and `Di` is not empty, check again under `U ∪ Bi ∪ Ei`, and continue with
+  that check.
+
+If the check is UNSAT and `Ei` is not empty:
 
 - **R1.** Let `N` be the set of literals `e_p` in the unsat core, or all of `Ei` when the solver gives
   no core. If some pairs of `N` have depth at most `L`, instantiate them and check again.
@@ -171,8 +184,8 @@ All further decisions are therefore based on a check that didn't assume `Ei`.
   range check for quantifiers. UNSAT goes to the proof check, which runs under `U ∪ R`, where `R` is
   the set of refutation assumptions, or answers UNSAT when there is nothing left to unroll.
 
-The **finite range check** (thesis Chapter 4) also assumes `Ei`, and applies R1 and R2 to its own
-UNSAT answers.
+The **finite range check** (thesis Chapter 4) also assumes `Ei` and `Di`, and applies RD, R1 and R2
+to its own UNSAT answers.
 
 **Extraction order.** Extraction rebuilds a free function as an `if`-chain over its applications in
 the model. Its default branch, for inputs outside these points, is taken from the first application.
@@ -186,6 +199,14 @@ conditions of the `if`-chain tell arguments apart by their distinguishing inputs
 applications agree in the model, there is no condition to test. Such an argument then takes the
 branch under the negated domain if it lies outside the domain, where the result needn't lie in the
 codomain, and gives the whole model of the function otherwise.
+
+**Arguments that fail.** Under `none`, the conditions of the `if`-chain test function arguments on
+their distinguishing inputs, which can't tell apart two functions that only differ in where they
+fail (`RD` makes them rare, but they may be the only ones, as for `g` and `λy. error` with
+`g(0) = 1`). Such an argument needn't be told apart when every application at it has the same
+result as the application whose condition is built, and the condition then leaves it out. When the
+condition of an application leaves out every other argument, every application has its result, and
+the extracted function is that result, so that no test is applied to the function that fails.
 
 **Witness types.** The pairs are keyed by function types without refinements (`getType`), so the
 witness arguments range over the parameter types without their refinements, as extensional
@@ -215,19 +236,26 @@ below depends on cores being correct or minimal.
 ## 4. Witnesses are conservative
 
 **Lemma W1 (inert equalities).** Every model `M` of `Φi ∪ Ψi ∪ X` extends to a model with
-`e_p` false for every `p`, where `X` is any set of clauses that mentions no `e_p`.
+`e_p` and `d_p` false for every `p`, where `X` is any set of clauses that mentions no `e_p` or `d_p`.
 
-*Proof sketch.* The `e_p` only occur in the antecedents of the `eq_p` clauses. ∎
+*Proof sketch.* The `e_p` and `d_p` only occur in the antecedents of the `eq_p` and `def_p`
+clauses. ∎
 
 **Lemma W2' (witnesses are valid).** Under `none` and `extensional` function equality, every
 counterexample `γ` that agrees with a model `M` of `Φi ∪ X` as in the proof of thesis Theorem 2
-gives a model of `Φi ∪ Ψi ∪ X` with all `e_p` false.
+gives a model of `Φi ∪ Ψi ∪ X` with all `e_p` and `d_p` false.
 
 *Proof sketch.* Under these semantics, two functions are distinct only if some input tells them
 apart: under `extensional` by definition, and under `none` because a query can't compare functions,
-so identifying the functions of `γ` that agree on every input leaves a counterexample (§9). Each
-instantiated pair `p` with `c_p ∧ f ≄ h` gets such an input for `w̄`, and `s_p` is false for the
-others. The rest of `Ψi` is unfolded from the witnesses as calls and applications are in the
+so identifying the functions of `γ` that agree on every input leaves a counterexample (§9). Where
+functions are partial, agreeing on an input means that both fail there or neither does and their
+results are equal, under both semantics: under `none` too, a function of `γ` may give different
+results to two functions that only differ in where they fail. Each instantiated pair `p` with
+`c_p ∧ f ≄ h` gets such an input for `w̄`, on which exactly one of the applications may fail, and
+`s_p` is false for the others. Requiring that neither fails, as the witnesses did under `none`
+before, isn't valid: `g(0) = 1 ∧ k(g) = k(λy. error)` was UNSAT, although `g = λy. 1`, `k = λf. 0`
+is a counterexample, as `g ≄ λy. error` had no witness and `g(0)` then failed. That requirement is
+only the `def_p`, under `d_p`. The rest of `Ψi` is unfolded from the witnesses as calls and applications are in the
 thesis, and its blockers follow the evaluation of `γ` on the witness applications, as in the proof of
 Theorem 2. ∎
 
@@ -235,8 +263,8 @@ Theorem 2. ∎
 
 *Proof sketch.* An UNSAT answer comes from the proof check, where `Φi ∪ Ψi ∪ U ∪ R` is
 unsatisfiable, or from a model check with nothing left to unroll, where `Φi ∪ Ψi ∪ U ∪ Bi` is
-unsatisfiable. No `e_p` was assumed in either case: R1 and R2 make every decision after an UNSAT
-check under `Ei` on a check without it. A counterexample would give a model of these clauses by
+unsatisfiable. No `e_p` or `d_p` was assumed in either case: RD, R1 and R2 make every decision after
+an UNSAT check under `Ei` or `Di` on a check without them. A counterexample would give a model of these clauses by
 Lemma W2', as the counterexamples of thesis Theorem 3 (and its Chapter 3 and 4 counterparts) give
 models of `Φi`. ∎
 
@@ -424,7 +452,7 @@ Theorem B is therefore checked on every model.
 | A, E on refutable queries | equal functions agree; unsatisfiable query with distinct functions |
 | Extraction without comparing functions (§1) | functions applied to distinct functions; functions applied to a function and a lambda; functions applied to distinct curried functions (skipped on unrollz3, whose models give `f` the same result on both arguments); distinct higher-order functions |
 | Rejecting comparisons under `none` (§9) | function comparisons are rejected without function equality; function comparisons at type parameters are rejected without function equality; function comparisons in callees are found at their type arguments (an intermediate callee, polymorphic recursion); comparisons with constructors without functions are accepted |
-| Models under `none` and `extensional` (§9) | functions applied to functions without function equality (lambda pairs on demand); free functions passed to a function without function equality (free pairs promoted from on demand, §2); functions applied to datatypes with functions without function equality; functions applied to curried lambdas without function equality (requested witnesses deeper than the level); functions applied to functions returning datatypes without function equality (§7); models with extensional function equality |
+| Models under `none` and `extensional` (§9) | functions applied to functions without function equality (lambda pairs on demand); free functions passed to a function without function equality (free pairs promoted from on demand, §2); functions applied to datatypes with functions without function equality; functions applied to curried lambdas without function equality (requested witnesses deeper than the level); functions applied to functions returning datatypes without function equality (§7); models with extensional function equality; `function-semantics/none-functions-that-only-differ-in-where-they-fail.smt3` |
 | Refutations under `none` and `extensional` (§9) | intensional counterexamples don't exist without function equality; extensionally equal functions are equal; extensionally distinct lambdas are distinct; structurally distinct lambdas remain distinct |
 | Evaluation (§9) | quantified function comparisons are evaluated extensionally; `EvaluatorSuite`'s "Function equality" (rejected under `none`, by results under `extensional`, undecidable comparisons, tuples, intensional) |
 | Incremental state | incremental solving |
@@ -448,7 +476,9 @@ admit equality, and past eight instantiations of the same function (polymorphic 
 generic body is checked instead. #34 replaces this check with equality types.
 
 Without comparisons, a query can't observe function equality: functions only occur in applications,
-and a model stays a model when functions that agree on every input are identified. So the solver
+and a model stays a model when functions that agree on every input are identified. Where functions
+are partial, functions agree on an input when both fail there or neither does and their results are
+equal: `λy. 1` and `λy. error` don't, and a free function may give them different results. So the solver
 may interpret function equality as extensional equality, and witnesses hold unconditionally, in
 refutations as well as in models. A query that needs two functions to be distinct while they agree on every input, like
 `f(g) ≠ f(eta(g))`, is UNSAT, which is the correct answer in a language without function equality.

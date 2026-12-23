@@ -245,6 +245,20 @@ trait WitnessTemplates { self: Templates =>
   private[unrolling] def registerWitnessedFunction(ft: FunctionType, guard: Encoded, f: Encoded): Unit =
     witnessFunctions += ft -> (witnessFunctions(ft) + (guard -> f))
 
+  /** The literals under which the instantiated distinguishing inputs are ones where neither function
+    * fails (see [[UnfoldingModes.definedWitnesses]]).
+    *
+    * Where functions are partial, two distinct functions may only differ in where they fail, so a
+    * distinguishing input may be one where exactly one of them fails. Without function equality,
+    * extracted models can't tell such functions apart, so the model checks first assume these
+    * literals, and only check again without them when that is unsatisfiable. Like the equalities,
+    * they only occur in antecedents and are never assumed by refutations. */
+  protected def definedWitnesses: Set[Encoded] = definedLiterals.toOrderedSet
+
+  /** Records the literal under which an instantiated distinguishing input is one where neither
+    * function fails (see [[definedWitnesses]]). */
+  private[unrolling] def recordDefinedWitness(literal: Encoded): Unit = definedLiterals += literal
+
   /** Records the distinguishing input `ws` of type `tpe` of the functions `f1` and `f2`. */
   private[unrolling] def recordDistinguishingInput(f1: Encoded, f2: Encoded, tpe: FunctionType, ws: Seq[Encoded]): Unit = {
     witnessArguments ++= ws
@@ -278,6 +292,9 @@ trait WitnessTemplates { self: Templates =>
     /** The type and arguments of the distinguishing input of each pair of functions that received one. */
     private[WitnessTemplates] val witnessInputs = new IncrementalMap[(Encoded, Encoded), (FunctionType, Seq[Encoded])]
 
+    /** The literals under which the distinguishing inputs are ones where neither function fails. */
+    private[WitnessTemplates] val definedLiterals = new IncrementalSet[Encoded]
+
     /** The distinguishing inputs that haven't been instantiated yet. */
     private[WitnessTemplates] val pendingWitnesses = new IncrementalSet[PendingWitness]
 
@@ -303,7 +320,7 @@ trait WitnessTemplates { self: Templates =>
     private[WitnessTemplates] val comparedLambdas = new IncrementalSet[LambdaTemplate]
 
     val incrementals: Seq[IncrementalState] =
-      Seq(witnessFunctions, witnessDepths, appDepths, witnessArguments, witnessInputs, pendingWitnesses,
+      Seq(witnessFunctions, witnessDepths, appDepths, witnessArguments, witnessInputs, definedLiterals, pendingWitnesses,
         lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, comparedLambdas)
   }
 }

@@ -122,10 +122,13 @@ though the evaluator never evaluates them, so a call in such a refinement is als
 ## 4. Where functions fail
 
 Unless the front-end has checked that nothing fails (`--assume-checked`), functions are partial
-(`UnfoldingModes.partialFunctions`): the instances of quantifiers hold unless they fail, and under
-extensional equality, two functions differ on an input on which one of them fails and the other
-doesn't, and agree on an input on which both fail. `x => error[Unit]` and `x => ()` are distinct,
-while `() => 1 / y` and `() => 2 / y` are equal when `y == 0`. Telling these apart needs a literal
+(`UnfoldingModes.partialFunctions`): the instances of quantifiers hold unless they fail, and two
+functions differ on an input on which one of them fails and the other doesn't, and agree on an
+input on which both fail. `x => error[Unit]` and `x => ()` are distinct, while `() => 1 / y` and
+`() => 2 / y` are equal when `y == 0`. This holds under `none` function equality too, where queries
+don't compare functions but a free function may still give these two different results, so that
+identifying them would lose models: with `g(0) == 1`, `k(g) == k(x => error[Int])` has the model
+`g = x => 1`, `k = f => 0`. Telling these apart needs a literal
 for "`f(a)` fails", which the encoding builds as follows:
 
 - Each point where evaluation may fail (an `Error`, an `Assume`, a partial operation) gets a literal
@@ -152,7 +155,10 @@ for "`f(a)` fails", which the encoding builds as follows:
   before it that may fail, and the assumptions of the body stay in it.
 - The distinguishing input `w` of two functions `f` and `g` (see `function-witnesses.md`) is the one
   place where an application may fail: if `f != g`, either exactly one of `f(w)` and `g(w)` fails, or
-  neither fails and `f(w) != g(w)`.
+  neither fails and `f(w) != g(w)`. Under `none`, the extracted models can't tell apart functions
+  that only differ in where they fail (their tests apply them, and fail where they do), so the model
+  checks first assume, under a literal of each input that refutations never assume, that neither
+  fails (`UnfoldingModes.definedWitnesses`).
 
 The evaluator compares functions the same way (`RecursiveEvaluator.valuesEqual`).
 

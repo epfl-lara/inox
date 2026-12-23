@@ -1183,17 +1183,30 @@ abstract class AbstractUnrollingSolver private
             (params zip args).map { case (vd, arg) => extractValue(arg, vd.getType, nextSeen) }
           }
 
-          /* The condition under which the `i`-th parameter `v` takes the model value `arg`.
-           * Values that contain functions are told apart from the other values at that position
-           * through the distinguishing inputs of their functions, so that the extracted function only
-           * compares the results of applications, and never functions themselves. */
-          def argumentCondition(v: ValDef, i: Int, arg: Encoded, exArg: Expr): Expr =
+          // Whether the applications of `f` to `args1` and to `args2` have the same result in the model
+          def sameResult(args1: Seq[Encoded], args2: Seq[Encoded]): Boolean = {
+            val (fails1, fails2) = (fails(args1), fails(args2))
+            fails1 == fails2 && (fails1 || modelEq(templates.mkApp(f, tpe, args1), templates.mkApp(f, tpe, args2)))
+          }
+
+          /* The condition under which the `i`-th parameter `v` of the application to `args` takes the
+           * model value `arg`. Values that contain functions are told apart from the other values at
+           * that position through the distinguishing inputs of their functions, so that the extracted
+           * function only compares the results of applications, and never functions themselves.
+           * Functions that only differ in where they fail can't be told apart this way (applying them
+           * where one fails fails the test), but an application at such a value needn't be when it
+           * has the same result as the application to `args`: the condition may then hold for it. */
+          def argumentCondition(v: ValDef, i: Int, args: Seq[Encoded], exArg: Expr): Expr =
             if (!hasFunctions(v.getType)) Equals(v.toVariable, exArg) else {
+              val arg = args(i)
               val others = arguments.map(_(i)).foldLeft(Seq.empty[Encoded]) { (acc, other) =>
                 if (modelEq(other, arg) || acc.exists(modelEq(_, other))) acc else acc :+ other
               }
-              val conds = others.map(other => separate(v.toVariable, v.getType, arg, other))
-              if (conds.forall(_.isDefined)) andJoin(conds.flatten) else Equals(v.toVariable, exArg)
+              val conds = others.map(other => other -> separate(v.toVariable, v.getType, arg, other))
+              def interchangeable(other: Encoded): Boolean =
+                arguments.forall(as => !modelEq(as(i), other) || sameResult(as, args))
+              if (conds.forall((other, cond) => cond.isDefined || interchangeable(other))) andJoin(conds.flatMap(_._2))
+              else Equals(v.toVariable, exArg)
             }
 
           /* A test that holds when `x` is the model value `a`, and fails when it is `b`, if the model
@@ -1265,7 +1278,7 @@ abstract class AbstractUnrollingSolver private
             (for (subset <- subsets; (args, exArgs) <- arguments zip exArguments) yield {
               val (concreteArgs, condOpts) = params.zipWithIndex.map { case (v, i) =>
                 if (!subset(v)) {
-                  (args(i), Some(argumentCondition(v, i, args(i), exArgs(i))))
+                  (args(i), Some(argumentCondition(v, i, args, exArgs(i))))
                 } else {
                   (projections(v.getType), None)
                 }
@@ -1277,8 +1290,8 @@ abstract class AbstractUnrollingSolver private
             }).toSeq
 
           val (withConds, default) = optDefault match {
-            // all arguments agree in the model when one of them has a trivial condition
-            // A trivial condition means that all arguments agree in the model, and that no
+            // A trivial condition means that all applications have the same result in the model (as
+            // all arguments agree, or the others have the same result, see `argumentCondition`), and that no
             // condition tells them apart without comparing functions. Outside of the domain, the
             // result needn't lie in the codomain, so it's only taken there.
             case Some(default) => argumentsWithConds.indexWhere(_._2 == BooleanLiteral(true)) match {
@@ -1296,9 +1309,16 @@ abstract class AbstractUnrollingSolver private
                     (Seq.empty, image(concreteArgs, resType))
                 }
             }
-            case None =>
-              val withConds :+ ((concreteArgs, _, _)) = argumentsWithConds: @unchecked
-              (withConds, image(concreteArgs, imageType))
+            // a trivial condition of an exact mapping (the first ones) means that all applications
+            // have its result, also those that the conditions of the others couldn't be applied to
+            case None => argumentsWithConds.take(arguments.size).indexWhere(_._2 == BooleanLiteral(true)) match {
+              case -1 =>
+                val withConds :+ ((concreteArgs, _, _)) = argumentsWithConds: @unchecked
+                (withConds, image(concreteArgs, imageType))
+              case i =>
+                val (concreteArgs, _, resType) = argumentsWithConds(i)
+                (Seq.empty, image(concreteArgs, resType))
+            }
           }
 
           // arguments whose conditions are trivial are covered by the default value. The first
@@ -1591,6 +1611,12 @@ abstract class AbstractUnrollingSolver private
       * made on a check without either. */
     private def lambdaDistinctions: Set[Encoded] = templates.witnesses.distinctions
 
+    /** The literals under which the distinguishing inputs are ones where neither function fails, which
+      * the model checks assume first (see [[WitnessTemplates.definedWitnesses]]). A check that is
+      * unsatisfiable under them is run again without them, so that the decisions are made on a check
+      * that doesn't assume them. */
+    private def definedWitnesses: Set[Encoded] = templates.witnesses.defined
+
     /* The equalities between functions without distinguishing inputs that appear in the unsat core
      * of `res`, or all of them if the solver gave no core. Cores aren't necessarily reported as
      * literals, so they are compared modulo negation. */
@@ -1672,9 +1698,17 @@ abstract class AbstractUnrollingSolver private
           )
         }
 
+      // a check that is unsatisfiable with the distinguishing inputs where neither function fails
+      // is run again with any distinguishing inputs, so that an UNSAT answer doesn't assume them
+      val defined = definedWitnesses
+      var resWithEqualities = check(equalities.keySet ++ distinctions ++ defined)
+      if (resWithEqualities.isInstanceOf[Unsatisfiable] && defined.nonEmpty) {
+        reporter.debug(" - Checking again with distinguishing inputs where functions may fail")
+        resWithEqualities = check(equalities.keySet ++ distinctions)
+      }
+
       // a check that the ties refute is run again without those it blames, so that an UNSAT
       // answer assumes none of them
-      var resWithEqualities = check(equalities.keySet ++ distinctions)
       if (resWithEqualities.isInstanceOf[Unsatisfiable] && directTies.nonEmpty) {
         val assumed = directTies
         directTies = Seq.empty
@@ -1795,7 +1829,12 @@ abstract class AbstractUnrollingSolver private
               equalities.toOrderedSet
             )
           }
-          val res = check(equalities.keySet ++ distinctions)
+          // with the distinguishing inputs where neither function fails first (see [[modelCheck]])
+          val defined = definedWitnesses
+          val res = check(equalities.keySet ++ distinctions ++ defined) match {
+            case _: Unsatisfiable if defined.nonEmpty && !abort => check(equalities.keySet ++ distinctions)
+            case res => res
+          }
           val next = res match {
             case _: Unsatisfiable if (equalities.nonEmpty || distinctions.nonEmpty) && !abort =>
               val inCore = coreEqualities(res, equalities).filter(_._2 <= witnessLevel)

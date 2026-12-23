@@ -24,10 +24,16 @@ class UnfoldingModes(options: Options) {
     * `optAssumeChecked`, functions are total and failures make their paths infeasible. */
   val partialFunctions: Boolean = !assumeChecked
 
-  /** Whether function equality observes where functions fail: under extensional equality, a
-    * function that fails on an input differs from one that doesn't, so their distinguishing inputs
-    * and comparisons tell failures apart (see `function-witnesses.md`). */
-  val extensionalFailures: Boolean = partialFunctions && functionEquality == FunctionEquality.Extensional
+  /** Whether the model checks prefer distinguishing inputs on which neither function fails.
+    *
+    * Where functions are partial, two functions may only differ in where they fail, and their
+    * distinguishing input is then one where exactly one of them fails (see `function-witnesses.md`).
+    * Without function equality, extracted models can't tell such functions apart: their tests apply
+    * functions, and applying a function where it fails fails the test. So the model checks first look
+    * for inputs on which neither fails, as the checks under the pending equalities do (see
+    * [[WitnessTemplates.definedWitnesses]]), and refutations never assume it. Under extensional
+    * equality, the evaluator compares functions by their results, failures included. */
+  val definedWitnesses: Boolean = partialFunctions && functionEquality == FunctionEquality.None
 
   /** Whether distinct functions have a distinguishing input, that is whether function equality is
     * extensional or unobservable (see [[optFunctionEquality]]).

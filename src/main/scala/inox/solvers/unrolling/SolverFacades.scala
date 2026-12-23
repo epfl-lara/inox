@@ -95,6 +95,9 @@ trait SolverFacades { self: Templates =>
     /** @see [[WitnessTemplates.promoteWitnesses]] */
     def promote(equalities: Set[Encoded]): Clauses = self.promoteWitnesses(equalities)
 
+    /** @see [[WitnessTemplates.definedWitnesses]] */
+    def defined: Set[Encoded] = self.definedWitnesses
+
     /** @see [[WitnessTemplates.hasLambdaPairs]] */
     def hasLambdaPairs: Boolean = self.hasLambdaPairs
 
