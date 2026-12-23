@@ -102,6 +102,16 @@ class SimplificationsSuite extends AnyFunSuite {
     assert(equality(FPLiteral.plusInfinity(8, 24), FPLiteral.minusInfinity(8, 24)) == BooleanLiteral(false))
   }
 
+  test("equality of fraction literals") {
+    for ((n, d) <- Seq((2, 4), (-1, -2), (50, 100))) {
+      assert(FractionLiteral(n, d) == FractionLiteral(1, 2))
+      assert(equality(FractionLiteral(n, d), FractionLiteral(1, 2)) == BooleanLiteral(true))
+    }
+    assert(FractionLiteral(1, -2) == FractionLiteral(-1, 2))
+    assert(FractionLiteral(0, -3) == FractionLiteral(0, 1))
+    assert(equality(FractionLiteral(1, -2), FractionLiteral(1, 2)) == BooleanLiteral(false))
+  }
+
   test("simplifyArithmetic on integers") {
     def i(n: Int) = IntegerLiteral(n)
     checkArith(i(3) + i(2), i(5))

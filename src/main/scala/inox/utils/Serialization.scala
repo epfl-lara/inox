@@ -506,6 +506,17 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
   // large methods poorly.
   private type ClassSerializers = Seq[(Class[?], Serializer[?])]
 
+  // As a class serializer would, but reading through `FractionLiteral.apply`, as the constructor is
+  // private
+  private object FractionLiteralSerializer extends Serializer[FractionLiteral](22) {
+    override protected def write(element: FractionLiteral, out: OutputStream): Unit = {
+      writeObject(element.numerator, out)
+      writeObject(element.denominator, out)
+    }
+    override protected def read(in: InputStream): FractionLiteral =
+      FractionLiteral(readObject(in).asInstanceOf[BigInt], readObject(in).asInstanceOf[BigInt])
+  }
+
   /** Bindings, functions, ADTs, tuples and strings. */
   private def coreSerializers: ClassSerializers = Seq(
     classSerializer[Assume]            (10),
@@ -534,7 +545,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     // Bitvector literals are treated specially to avoid having to serialize BitSets
     mappingSerializer[BVLiteral](20)(bv => (bv.signed, bv.toBigInt, bv.size))(p => BVLiteral(p._1, p._2, p._3)),
     classSerializer[IntegerLiteral]    (21),
-    classSerializer[FractionLiteral]   (22),
+    classOf[FractionLiteral] -> FractionLiteralSerializer,
     classSerializer[BooleanLiteral]    (23),
     classSerializer[StringLiteral]     (24),
     classSerializer[UnitLiteral]       (25),

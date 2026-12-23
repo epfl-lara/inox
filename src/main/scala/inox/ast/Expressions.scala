@@ -285,10 +285,24 @@ trait Expressions { self: Trees =>
     def getTpe(stripRefinements: Boolean)(using Symbols): Type = IntegerType()
   }
 
-  /** $encodingof a fraction literal */
-  sealed case class FractionLiteral(numerator: BigInt, denominator: BigInt) extends Literal[(BigInt, BigInt)] {
+  /** $encodingof a fraction literal
+    *
+    * A fraction literal is in lowest terms, with a positive denominator, whatever numbers it was
+    * built from: literals are then equal iff they are the same real. A denominator of zero, which
+    * stands for a division by zero, is left as it is, with its numerator.
+    */
+  sealed case class FractionLiteral private (numerator: BigInt, denominator: BigInt) extends Literal[(BigInt, BigInt)] {
     val value = (numerator, denominator)
     def getTpe(stripRefinements: Boolean)(using Symbols): Type = RealType()
+  }
+
+  object FractionLiteral {
+    def apply(numerator: BigInt, denominator: BigInt): FractionLiteral =
+      if (denominator == 0) new FractionLiteral(numerator, denominator)
+      else {
+        val divisor = numerator.gcd(denominator) * denominator.signum
+        new FractionLiteral(numerator / divisor, denominator / divisor)
+      }
   }
 
   /** $encodingof a floating point literal
