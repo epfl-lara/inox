@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Complete
+module
+
+public import Inox.Rules.Complete
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The search of `openJunctionB`, with a table of what it has found
@@ -600,19 +613,6 @@ theorem openJunctionWithBFast_eq (r : TermSteps) (X : List SmtTerm) (t : Term) :
   rw [h]
   simp only [spec, List.nil_append, openJunctionWithB, completeAndWithB, completeOrWithB,
     openTrueIn, Bool.or_assoc, Bool.or_self]
-
-/-- `openJunctionWithB r X t`, from the tables `I` of the context and the steps, and the table
-`c` of the answers to the questions asked of other terms, which it returns with those of `t`:
-the checks of several terms share the answers to their common questions. -/
-def openJunctionWithBC (r : TermSteps) (X : List SmtTerm) (I : Ix r (X ++ baseCtx r))
-    (c : Cache r (X ++ baseCtx r)) (t : Term) :
-    {b : Bool // b = openJunctionWithB r X t} × Cache r (X ++ baseCtx r) :=
-  let p := orM (memo r _ I .andT (r.fresh.length + 1) [] (__eo_to_smt t))
-    (memo r _ I .orT (r.fresh.length + 1) [] (__eo_to_smt t)) c
-  (⟨p.1.1, by
-    rw [p.1.2]
-    simp only [spec, List.nil_append, openJunctionWithB, completeAndWithB, completeOrWithB,
-      openTrueIn, Bool.or_assoc, Bool.or_self]⟩, p.2)
 
 end CompleteMemo
 

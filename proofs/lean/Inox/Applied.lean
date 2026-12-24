@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge
-import Inox.ClassCodes
+module
+
+public import Inox.Bridge
+public import Inox.ClassCodes
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Applications of function values, for the bridge
@@ -147,16 +160,6 @@ theorem sames_of_trV [FunTyping] : ∀ {vs ws : List Value} {Ts : List Ty}, ArgT
     simp only [List.map_cons, List.cons.injEq] at h
     exact Sames.cons (same_of_trV (hT _ List.mem_cons_self) hv hw h.1)
       (sames_of_trV (fun T hm => hT T (List.mem_cons_of_mem _ hm)) hvs hws h.2)
-
-/-- Function values of one class applied to arguments of one class have results that are the
-same value of Logos. -/
-theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs ws : List Value}
-    (hf : Same f g) (hv : Sames vs ws) {r s : Value} (hr : apply O P true n f vs = .Ok r)
-    (hs : apply O P true n g ws = .Ok s) : trV D r = trV D s := by
-  obtain ⟨s', hs', hsame⟩ := (apply_same hR n hf hv).rr.ok hr
-  rw [hs] at hs'
-  cases hs'
-  exact trV_same D hsame
 
 /-- The oracle types the values of the types of `ArgTy` as the bridge does, where the bridge
 types the function values as the oracle does. -/

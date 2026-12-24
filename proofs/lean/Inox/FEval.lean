@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
+module
+
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The evaluator with a graph for the functions that no equation defines, and with a truth for
@@ -1531,6 +1536,13 @@ def finstanceA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
 
 /-! ## The truth of quantifiers -/
 
+/-- Whether the function values of the program may get stuck or diverge (`PartialFunctions`), in
+which case the instances of a quantifier that get stuck don't count against it, as in the
+semantics. -/
+def partialFns : Program → Bool
+  | .Program _ _ _ _ _ .PartialFunctions => true
+  | .Program _ _ _ _ _ .TotalFunctions => false
+
 /-- The depths of the truth of quantifiers: at `node g`, the instance at `vs` of the quantifier
 `env`, `ps`, `b` is evaluated with the truth at the depth `g env ps b vs`. -/
 inductive Depth : Type where
@@ -1550,7 +1562,9 @@ true when the instances at all values that aren't so determined to be of other t
 `true`, each with some fuel: as in the semantics, a quantifier holds
 when its body holds whatever the answers of the questions of types that its definitions leave
 open. The instances are evaluated in the environment that the quantifier captures, and the types
-of its parameters in the one that they capture. -/
+of its parameters in the one that they capture. Under `PartialFunctions`, the instances that get
+stuck don't count, as in the semantics, while one that diverges makes the quantifier neither hold
+nor fail. -/
 def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .zero => ⟨fun _ _ _ => none, fun _ _ => none⟩
   | .node g => ⟨fun env0 ps b =>
@@ -1560,6 +1574,7 @@ def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
         ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
       some false
     else if ∀ vs, (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Stuck) →
         ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
       some true
     else none,

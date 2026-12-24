@@ -1,6 +1,17 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Checker
-import Cpc.Api
+module
+
+public import Inox.Checker
+public import Cpc.Api
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 What the checker accepts: a certificate whose rules account for its script (`Inox.check`), and

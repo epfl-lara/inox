@@ -1,13 +1,86 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Correct
-import Inox.RuleSteps
-import Inox.Unfold
-import Inox.Instances
-import Inox.Relative
-import Inox.Certify.Sound
-import Cpc.ApiCorrect
-import Cpc.Proofs.TypePreservation.Full
-import Cpc.Proofs.Canonical.Eval
+module
+
+public import Inox.Correct
+public import Inox.RuleSteps
+public import Inox.Unfold
+public import Inox.Instances
+public import Inox.Relative
+public import Inox.Certify.Sound
+public import Cpc.ApiCorrect
+public import Cpc.Proofs.TypePreservation.Full
+public import Cpc.Proofs.Canonical.Eval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.CheckerCore
+import all Cpc.Proofs.CheckerState
+import all Cpc.Proofs.Closed.ContainsAtomicTermListFree
+import all Cpc.Proofs.Closed.Support
+import all Cpc.Proofs.Common
+import all Cpc.Proofs.Invariants.Stability
+import all Cpc.Proofs.RuleSupport.ArithFactorSupport
+import all Cpc.Proofs.RuleSupport.ArithMultSupport
+import all Cpc.Proofs.RuleSupport.ArithPolyNormRelSupport
+import all Cpc.Proofs.RuleSupport.ArithValueSupport
+import all Cpc.Proofs.RuleSupport.BvAllOnesCmpSupport
+import all Cpc.Proofs.RuleSupport.BvAndSimplifySupport
+import all Cpc.Proofs.RuleSupport.BvCommutativeXorSupport
+import all Cpc.Proofs.RuleSupport.BvConcatPullupSupport
+import all Cpc.Proofs.RuleSupport.BvExtractConcatSupport
+import all Cpc.Proofs.RuleSupport.BvExtractRewriteSupport
+import all Cpc.Proofs.RuleSupport.BvMultPow2NarySupport
+import all Cpc.Proofs.RuleSupport.BvMultPow2PosSupport
+import all Cpc.Proofs.RuleSupport.BvMultPow2Support
+import all Cpc.Proofs.RuleSupport.BvNaryAddSupport
+import all Cpc.Proofs.RuleSupport.BvNaryAndSupport
+import all Cpc.Proofs.RuleSupport.BvNaryOrSupport
+import all Cpc.Proofs.RuleSupport.BvNaryXorSupport
+import all Cpc.Proofs.RuleSupport.BvOrSimplifySupport
+import all Cpc.Proofs.RuleSupport.BvOverflowSupport
+import all Cpc.Proofs.RuleSupport.BvUltAddOneSupport
+import all Cpc.Proofs.RuleSupport.BvXorOnesSupport
+import all Cpc.Proofs.RuleSupport.BvXorSimplifySupport
+import all Cpc.Proofs.RuleSupport.Cong.Core
+import all Cpc.Proofs.RuleSupport.Cong.TupleBvSeq
+import all Cpc.Proofs.RuleSupport.DatatypeSupport
+import all Cpc.Proofs.RuleSupport.DtConsEqSupport
+import all Cpc.Proofs.RuleSupport.QdsCtor
+import all Cpc.Proofs.RuleSupport.QuantDtSplitSupport
+import all Cpc.Proofs.RuleSupport.ReInclusionSupport
+import all Cpc.Proofs.RuleSupport.ReLoopElimSupport
+import all Cpc.Proofs.RuleSupport.RegexSupport
+import all Cpc.Proofs.RuleSupport.SequenceSupport
+import all Cpc.Proofs.RuleSupport.SetsBasicRewritesSupport
+import all Cpc.Proofs.RuleSupport.StrInReEvalSupport
+import all Cpc.Proofs.RuleSupport.StrReplaceReEvalSupport
+import all Cpc.Proofs.RuleSupport.StringEagerReductionSupport
+import all Cpc.Proofs.RuleSupport.StringRewriteSupport
+import all Cpc.Proofs.RuleSupport.SubstituteSimulEvalSupport
+import all Cpc.Proofs.Rules.Aci_norm
+import all Cpc.Proofs.Rules.Arith_mod_over_mod
+import all Cpc.Proofs.Rules.Arith_mod_over_mod_mult
+import all Cpc.Proofs.Rules.Bv_bitwise_slicing
+import all Cpc.Proofs.Rules.Eq_cond_deq
+import all Cpc.Proofs.Rules.Sets_insert_elim
+import all Cpc.Proofs.Rules.Str_in_re_concat_star_char
+import all Cpc.Proofs.Rules.Str_replace_re_all_eval
+import all Cpc.Proofs.Translation.EoTypeofCore
+import all Cpc.Proofs.Translation.Inversions
+import all Cpc.Proofs.TypePreservation.Common
+import all Cpc.Proofs.TypePreservation.Datatypes
+import all Cpc.Proofs.TypePreservation.Helpers
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The theorems of `Inox/Correct.lean`, `Inox/Extend.lean`, `Inox/RuleSteps.lean`, `Inox/Unfold.lean`,
@@ -106,8 +179,9 @@ theorem certify_sound_closed {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
-      ∀ vs, ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, Joined.InputRead.CallsChecked Semantics.Oracle.intended.extVariant { R with interps := is } vs →
+        ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
   Certify.certify_sound_intended logos_sound logos_typing h hR
 
 /-- Semantic version of `certify_sound_closed`: where `Inox.Certify.certify` holds of a
@@ -117,8 +191,9 @@ theorem certify_sound_closed_sem {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
-      ∀ vs, ¬ Joined.DecidedSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, Joined.InputRead.CallsChecked Semantics.Oracle.intended.extVariant { R with interps := is } vs →
+        ¬ Joined.DecidedSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
   Certify.certify_sound_intended_sem logos_sound logos_typing h hR
 
 end Inox

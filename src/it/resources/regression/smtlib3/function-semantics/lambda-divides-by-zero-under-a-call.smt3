@@ -1,0 +1,8 @@
+; A lambda that a function applies divides by zero.
+(set-option :assume-checked false)
+(set-info :status unsat)
+(define-fun ap ((g (-> Int Int)) (x Int)) Int (@ g x))
+(declare-const y Int)
+(assert (= y 0))
+(assert (= (ap (lambda ((x Int)) (+ 1 (mod x y))) 3) 2))
+(check-sat)

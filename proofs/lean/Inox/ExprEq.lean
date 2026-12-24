@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+module
+
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Structural equality of types and expressions
@@ -20,13 +25,6 @@ def intsBeq : List Int → List Int → Bool
   | [], [] => true
   | x :: xs, y :: ys => x == y && intsBeq xs ys
   | _, _ => false
-
-theorem intsBeq_eq : ∀ xs ys : List Int, intsBeq xs ys = true → xs = ys
-  | [], [], _ => rfl
-  | x :: xs, y :: ys, h => by
-    simp only [intsBeq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, intsBeq_eq xs ys h.2]
-  | [], _ :: _, h | _ :: _, [], h => by simp [intsBeq] at h
 
 mutual
 /-- Structural AST depth of a `Ty`, for bounding fuel in computable checks. -/
@@ -111,12 +109,18 @@ def exprPairsDepth : List ExprPair → Nat
   | p :: ps => max (exprPairDepth p) (exprPairsDepth ps)
 end
 
-/-- Three-valued conjunction (`none` = out of fuel). -/
-def optAnd : Option Bool → Option Bool → Option Bool
-  | some false, _ => some false
+/-- Three-valued conjunction (`none` = out of fuel), of values of which the first isn't `some false`. -/
+def optAndThen : Option Bool → Option Bool → Option Bool
   | _, some false => some false
   | some true, some true => some true
   | _, _ => none
+
+/-- Three-valued conjunction (`none` = out of fuel). The second value isn't computed where the first is
+`some false`. -/
+@[macro_inline] def optAnd (a b : Option Bool) : Option Bool :=
+  match a with
+  | some false => some false
+  | a => optAndThen a b
 
 private theorem optAnd_spec {o1 o2 : Option Bool} {P Q : Prop}
     (h1 : ∀ b, o1 = some b → (b = true ↔ P))
@@ -126,26 +130,26 @@ private theorem optAnd_spec {o1 o2 : Option Bool} {P Q : Prop}
   cases o1 with
   | none =>
     cases o2 with
-    | none => simp [optAnd] at h
+    | none => simp [optAnd, optAndThen] at h
     | some y =>
       cases y
-      · simp only [optAnd, Option.some.injEq] at h
+      · simp only [optAnd, optAndThen, Option.some.injEq] at h
         subst h
         exact ⟨(fun hf => Bool.noConfusion hf), fun ⟨_, hq⟩ => (h2 false rfl).mpr hq⟩
-      · simp [optAnd] at h
+      · simp [optAnd, optAndThen] at h
   | some x =>
     cases x
     · simp only [optAnd, Option.some.injEq] at h
       subst h
       exact ⟨(fun hf => Bool.noConfusion hf), fun ⟨hp, _⟩ => (h1 false rfl).mpr hp⟩
     · cases o2 with
-      | none => simp [optAnd] at h
+      | none => simp [optAnd, optAndThen] at h
       | some y =>
         cases y
-        · simp only [optAnd, Option.some.injEq] at h
+        · simp only [optAnd, optAndThen, Option.some.injEq] at h
           subst h
           exact ⟨(fun hf => Bool.noConfusion hf), fun ⟨_, hq⟩ => (h2 false rfl).mpr hq⟩
-        · simp only [optAnd, Option.some.injEq] at h
+        · simp only [optAnd, optAndThen, Option.some.injEq] at h
           subst h
           exact ⟨fun _ => ⟨(h1 true rfl).mp rfl, (h2 true rfl).mp rfl⟩, fun _ => rfl⟩
 
@@ -251,7 +255,7 @@ def tyFullEqStep (tyF : Ty → Ty → Option Bool) (exF : Expr → Expr → Opti
   | .PiType ps t => match b with | .PiType qs u => optAnd (listEqM (paramEqMWith tyF) ps qs) (tyF t u) | _ => some false
   | .SigmaType ps t => match b with | .SigmaType qs u => optAnd (listEqM (paramEqMWith tyF) ps qs) (tyF t u) | _ => some false
 
-private theorem tyFullEqStep_spec {tyF : Ty → Ty → Option Bool} {exF : Expr → Expr → Option Bool}
+theorem tyFullEqStep_spec {tyF : Ty → Ty → Option Bool} {exF : Expr → Expr → Option Bool}
     (ht : ∀ a b r, tyF a b = some r → (r = true ↔ a = b))
     (he : ∀ a b r, exF a b = some r → (r = true ↔ a = b))
     (a b : Ty) (r : Bool) (h : tyFullEqStep tyF exF a b = some r) : r = true ↔ a = b := by
@@ -477,7 +481,7 @@ def exprEqStep (tyF : Ty → Ty → Option Bool) (exF : Expr → Expr → Option
   | .ExtElementOfSet e s => match b with | .ExtElementOfSet e' s' => optAnd (exF e e') (exF s s') | _ => some false
   | .ExtSubsetOf l r => match b with | .ExtSubsetOf l' r' => optAnd (exF l l') (exF r r') | _ => some false
 
-private theorem exprEqStep_spec {tyF : Ty → Ty → Option Bool} {exF : Expr → Expr → Option Bool}
+theorem exprEqStep_spec {tyF : Ty → Ty → Option Bool} {exF : Expr → Expr → Option Bool}
     (ht : ∀ a b r, tyF a b = some r → (r = true ↔ a = b))
     (he : ∀ a b r, exF a b = some r → (r = true ↔ a = b))
     (a b : Expr) (r : Bool) (h : exprEqStep tyF exF a b = some r) : r = true ↔ a = b := by
@@ -997,6 +1001,123 @@ theorem tyBeq_eq (a b : Ty) (h : tyBeq a b = true) : a = b := by
   split at h
   · next heq => exact ((fullEqFuel_spec (tyDepth a + 1)).1 a b true heq).mp rfl
   · cases h
+
+theorem optAnd_true {o1 o2 : Option Bool} (h1 : o1 = some true) (h2 : o2 = some true) :
+    optAnd o1 o2 = some true := by rw [h1, h2]; rfl
+
+theorem intsBeq_refl : ∀ xs : List Int, intsBeq xs xs = true
+  | [] => rfl
+  | x :: xs => by simp [intsBeq, intsBeq_refl xs]
+
+theorem listEqM_refl {α : Type} {eq : α → α → Option Bool} :
+    ∀ {xs : List α}, (∀ x ∈ xs, eq x x = some true) → listEqM eq xs xs = some true
+  | [], _ => rfl
+  | x :: _, h => optAnd_true (h x (.head _)) (listEqM_refl fun y hy => h y (.tail _ hy))
+
+theorem tysDepth_mem : ∀ {ts : List Ty} {t : Ty}, t ∈ ts → tyDepth t ≤ tysDepth ts
+  | _ :: _, _, .head _ => by simp only [tysDepth]; omega
+  | _ :: _, _, .tail _ h => by have := tysDepth_mem h; simp only [tysDepth]; omega
+
+theorem paramsDepth_mem : ∀ {ps : List Param} {p : Param}, p ∈ ps → paramDepth p ≤ paramsDepth ps
+  | _ :: _, _, .head _ => by simp only [paramsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := paramsDepth_mem h; simp only [paramsDepth]; omega
+
+theorem exprsDepth_mem : ∀ {es : List Expr} {e : Expr}, e ∈ es → exprDepth e ≤ exprsDepth es
+  | _ :: _, _, .head _ => by simp only [exprsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := exprsDepth_mem h; simp only [exprsDepth]; omega
+
+theorem exprPairsDepth_mem : ∀ {ps : List ExprPair} {p : ExprPair}, p ∈ ps →
+    exprPairDepth p ≤ exprPairsDepth ps
+  | _ :: _, _, .head _ => by simp only [exprPairsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := exprPairsDepth_mem h; simp only [exprPairsDepth]; omega
+
+set_option maxHeartbeats 2000000 in
+/-- With as much fuel as the depth of a type or an expression, the equality finds it equal to
+itself. -/
+theorem fullEqFuel_refl : ∀ n : Nat, (∀ a, tyDepth a < n → tyFullEqFuel n a a = some true) ∧
+    (∀ e, exprDepth e < n → exprEqFuel n e e = some true)
+  | 0 => ⟨fun _ h => by omega, fun _ h => by omega⟩
+  | n + 1 => by
+    obtain ⟨ht, he⟩ := fullEqFuel_refl n
+    have hts : ∀ ts, tysDepth ts < n → listEqM (tyFullEqFuel n) ts ts = some true := fun ts h =>
+      listEqM_refl fun t hm => ht t (by have := tysDepth_mem hm; omega)
+    have hes : ∀ es, exprsDepth es < n → listEqM (exprEqFuel n) es es = some true := fun es h =>
+      listEqM_refl fun e hm => he e (by have := exprsDepth_mem hm; omega)
+    have hps : ∀ ps, paramsDepth ps < n →
+        listEqM (paramEqMWith (tyFullEqFuel n)) ps ps = some true := fun ps h =>
+      listEqM_refl fun p hm => by
+        have := paramsDepth_mem hm
+        cases p with
+        | Param x t => exact optAnd_true (by simp) (ht t (by simp only [paramDepth] at this; omega))
+    have hqs : ∀ ps, exprPairsDepth ps < n →
+        listEqM (exprPairEqMWith (exprEqFuel n)) ps ps = some true := fun ps h =>
+      listEqM_refl fun p hm => by
+        have := exprPairsDepth_mem hm
+        cases p with
+        | ExprPair x y =>
+          simp only [exprPairDepth] at this
+          exact optAnd_true (he x (by omega)) (he y (by omega))
+    constructor
+    · intro a h
+      cases a <;> simp only [tyDepth] at h <;> simp only [tyFullEqFuel, tyFullEqStep] <;>
+        repeat' first
+          | rfl | apply optAnd_true
+          | (simp; done)
+          | (first | apply ht | apply he | apply hts | apply hps); omega
+    · intro e h
+      cases e <;> simp only [exprDepth] at h <;> simp only [exprEqFuel, exprEqStep] <;>
+        repeat' first
+          | rfl | apply optAnd_true
+          | (simp [intsBeq_refl]; done)
+          | (first | apply ht | apply he | apply hts | apply hps | apply hes | apply hqs); omega
+
+theorem tyBeq_refl (a : Ty) : tyBeq a a = true := by
+  simp only [tyBeq, (fullEqFuel_refl (tyDepth a + 1)).1 a (by omega)]
+
+theorem exprBeq_refl (a : Expr) : exprBeq a a = true := by
+  simp only [exprBeq, (fullEqFuel_refl (exprDepth a + 1)).2 a (by omega)]
+
+/-- The answer `r` whether the types `a` and `b` are equal, not asked for where they are the same in
+memory. -/
+@[inline] def tyPtrBy (a b : Ty) (r : Unit → { r : Bool // r = true ↔ a = b }) :
+    { r : Bool // r = true ↔ a = b } :=
+  ⟨withPtrEq a b (fun u => (r u).1) fun h => (r ()).2.mpr h, (r ()).2⟩
+
+/-- `tyPtrBy`, of expressions. -/
+@[inline] def exprPtrBy (a b : Expr) (r : Unit → { r : Bool // r = true ↔ a = b }) :
+    { r : Bool // r = true ↔ a = b } :=
+  ⟨withPtrEq a b (fun u => (r u).1) fun h => (r ()).2.mpr h, (r ()).2⟩
+
+mutual
+/-- Equality of types that doesn't compare a type, nor a part of it, with itself in memory, to the depth
+`n`. -/
+def tyEqPtr : Nat → (a b : Ty) → { r : Bool // r = true ↔ a = b }
+  | 0, a, b => ⟨tyBeq a b, tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩
+  | n + 1, a, b =>
+    tyPtrBy a b fun _ => match h : tyFullEqStep (fun a b => some (tyEqPtr n a b).1)
+        (fun a b => some (exprEqPtr n a b).1) a b with
+      | some r => ⟨r, tyFullEqStep_spec (fun a b _ h => by cases h; exact (tyEqPtr n a b).2)
+          (fun a b _ h => by cases h; exact (exprEqPtr n a b).2) a b r h⟩
+      | none => ⟨tyBeq a b, tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩
+
+/-- `tyEqPtr`, of expressions. -/
+def exprEqPtr : Nat → (a b : Expr) → { r : Bool // r = true ↔ a = b }
+  | 0, a, b => ⟨exprBeq a b, exprBeq_eq a b, fun h => h ▸ exprBeq_refl a⟩
+  | n + 1, a, b =>
+    exprPtrBy a b fun _ => match h : exprEqStep (fun a b => some (tyEqPtr n a b).1)
+        (fun a b => some (exprEqPtr n a b).1) a b with
+      | some r => ⟨r, exprEqStep_spec (fun a b _ h => by cases h; exact (tyEqPtr n a b).2)
+          (fun a b _ h => by cases h; exact (exprEqPtr n a b).2) a b r h⟩
+      | none => ⟨exprBeq a b, exprBeq_eq a b, fun h => h ▸ exprBeq_refl a⟩
+end
+
+/-- `tyBeq`, where the parts that both types hold in memory aren't compared. The bound of the depth is a
+fixed one: where a type is deeper, `tyBeq` compares its parts below. -/
+def tyBeqFast (a b : Ty) : Bool := (tyEqPtr 1000000 a b).1
+
+@[csimp] theorem tyBeq_eq_fast : @tyBeq = @tyBeqFast := by
+  funext a b
+  exact Bool.eq_iff_iff.mpr (Iff.trans ⟨tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩ (tyEqPtr _ a b).2.symm)
 
 /-- Computable structural equality on lists of types. -/
 def tysBeq : List Ty → List Ty → Bool

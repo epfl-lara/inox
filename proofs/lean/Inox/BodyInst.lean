@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Terms
+module
+
+public import Inox.Terms
+import all Cpc.SmtEval
+
+@[expose] public section
 
 /-!
 # Instances of a quantifier at a term

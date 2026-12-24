@@ -1,5 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetMaps
+module
+
+public import Inox.SetMaps
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+
+@[expose] public section
 
 /-!
 # The sets of Logos, from lists
@@ -322,7 +331,7 @@ theorem choose_mem {M : SmtModel} (huc : usort_dom_wf M.usortDom) {A : SmtType} 
   rcases bool_value_canonical
     (SetMaps.set_map_lookup_bool (i := native_eval_map_diff M m
       (SmtMap.default A (SmtValue.Boolean false))) htm) with ⟨b, hb⟩
-  rw [hb]
+  erw [hb]
   rw [__smtx_map_lookup] at hDiff
   erw [hb] at hDiff
   cases b <;> simp_all [__smtx_model_eval_eq, native_veq]

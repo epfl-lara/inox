@@ -1,0 +1,7 @@
+; A lambda captures a parameter of an uninterpreted sort.
+(set-info :status unsat)
+(declare-sort S 0)
+(define-fun f ((c S)) (-> Int S) (lambda ((n Int)) c))
+(declare-const u S)
+(assert (not (= (@ (f u) 1) u)))
+(check-sat)

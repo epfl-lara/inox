@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a map.
+(set-info :status unsat)
+(define-fun f ((c (Array Int Int))) (-> Int Int) (lambda ((n Int)) (+ n (select c n))))
+(declare-const u (Array Int Int))
+(assert (not (= (@ (f u) 1) (+ 1 (select u 1)))))
+(check-sat)

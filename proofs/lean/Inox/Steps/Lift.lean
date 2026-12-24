@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
+module
+
+public import Inox.Simplified
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `lift`
@@ -20,15 +26,15 @@ def lift (_ : List Fact) (t t' : Expr) : Bool :=
   | .Application (.Assume p f) args => exprEq 1000 (.Assume p (.Application f args)) t'
   | _ => false
 
-theorem lift_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : lift Fs t t' = true) : Refines O P Fs t t' := by
+theorem lift_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : lift Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v _ hv
   unfold lift at h
   split at h
   · next p f args =>
     rw [← exprEq_eq _ _ _ h]
     simp only [fevalA] at hv ⊢
-    cases hb : feval_boolA (asmC noGraph O P) noGraph O P fuel env p with
+    cases hb : feval_boolA As noGraph O P fuel env p with
     | Ok b => cases b <;> simp_all
     | Stuck => simp_all
     | OutOfFuel => simp_all

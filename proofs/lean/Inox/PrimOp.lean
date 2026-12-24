@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
+module
+
+public import Inox.FEval
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Operators on primitive values
@@ -196,6 +202,71 @@ theorem primOp_cong {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pr
     (try casesm* _ ∧ _)
     subst_vars
     simp_all [fevalA, feval_rmA, feval_intA]
+
+theorem listA_cons_stuck {e : Expr} {es : List Expr} :
+    feval_listA A G O P fuel env (e :: es) = .Stuck ↔
+      fevalA A G O P fuel env e = .Stuck ∨
+        (∃ w, fevalA A G O P fuel env e = .Ok w) ∧ feval_listA A G O P fuel env es = .Stuck := by
+  rw [feval_listA]
+  split <;> simp_all
+  split <;> simp_all
+
+theorem listA_cons_oof {e : Expr} {es : List Expr} :
+    feval_listA A G O P fuel env (e :: es) = .OutOfFuel ↔
+      fevalA A G O P fuel env e = .OutOfFuel ∨
+        (∃ w, fevalA A G O P fuel env e = .Ok w) ∧ feval_listA A G O P fuel env es = .OutOfFuel := by
+  rw [feval_listA]
+  split <;> simp_all
+  split <;> simp_all
+
+/-- An operator whose operands get stuck gets stuck. -/
+theorem primOp_stuck_of_list {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK}
+    (hp : PrimOp e e' es es' ks k) (h : feval_listA A G O P fuel env es' = .Stuck) :
+    fevalA A G O P fuel env e' = .Stuck := by
+  cases hp <;> (try simp only [listA_cons_stuck] at h) <;>
+    (try (simp [feval_listA] at h; done)) <;>
+    casesm* _ ∨ _, _ ∧ _, ∃ _, _ <;>
+    (try simp [feval_listA] at *) <;>
+    simp only [fevalA, feval_rmA, feval_intA, *] <;> (repeat' split) <;> simp_all
+  all_goals (split at * <;> simp_all)
+
+/-- An operator whose operands have the values of those of another that gets stuck gets
+stuck. -/
+theorem primOp_stuck_cong {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK}
+    {ws : List Value} (hp : PrimOp e e' es es' ks k)
+    (h1 : feval_listA A G O P fuel env es = .Ok ws)
+    (h2 : feval_listA A' G' O' P' fuel' env' es' = .Ok ws)
+    (he : fevalA A G O P fuel env e = .Stuck) : fevalA A' G' O' P' fuel' env' e' = .Stuck := by
+  cases hp
+  all_goals
+    simp only [listA_cons, listA_nil] at h1 h2
+    (try casesm* ∃ _, _, _ ∧ _)
+    subst_vars
+    simp only [List.cons.injEq, and_true] at *
+    (try casesm* _ ∧ _)
+    subst_vars
+    simp_all [fevalA, feval_rmA, feval_intA]
+
+/-- An operator that gets stuck where its operands run out of fuel gets stuck on the value of its
+first operand, a rounding mode: so does any operator of the same kind whose first operand has
+that value. -/
+theorem primOp_stuck_oof {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK}
+    (hp : PrimOp e e' es es' ks k) (h : feval_listA A G O P fuel env es = .OutOfFuel)
+    (he : fevalA A G O P fuel env e = .Stuck) :
+    ∃ m rest m' rest' v, es = m :: rest ∧ es' = m' :: rest' ∧
+      fevalA A G O P fuel env m = .Ok v ∧
+      ∀ {A' : Asm} {G' : Graph} {O' : Oracle} {P' : Program} {fuel' : Int} {env' : Env},
+        fevalA A' G' O' P' fuel' env' m' = .Ok v → fevalA A' G' O' P' fuel' env' e' = .Stuck := by
+  cases hp <;> (try simp only [listA_cons_oof] at h) <;>
+    (try (simp [feval_listA] at h; done)) <;>
+    casesm* _ ∨ _, _ ∧ _, ∃ _, _ <;>
+    (try (simp [feval_listA] at *; done)) <;>
+    simp only [fevalA, feval_rmA, feval_intA] at he
+  all_goals first
+    | (exfalso; simp_all; done)
+    | (refine ⟨_, _, _, _, _, rfl, rfl, ‹_›, fun h' => ?_⟩
+       simp only [fevalA, feval_rmA, h']
+       (repeat' split) <;> simp_all)
 
 /-- The value of an operator is of the kind of its result. -/
 theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK} {v : Value}

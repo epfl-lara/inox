@@ -1,0 +1,7 @@
+; A function applies a lambda that takes a map.
+(set-info :status unsat)
+(define-fun ap ((g (-> (Array Int Int) Int)) (m (Array Int Int))) Int (@ g m))
+(declare-const u (Array Int Int))
+(assert (not (= (ap (lambda ((a (Array Int Int))) (select a 1)) u) (select u 1))))
+(check-sat)
+(get-proof)

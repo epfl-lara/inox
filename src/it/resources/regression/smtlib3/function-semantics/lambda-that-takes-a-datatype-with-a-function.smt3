@@ -1,0 +1,9 @@
+; A lambda applies the function of the datatype that it takes.
+(set-info :status unsat)
+(declare-datatypes ((Box 0)) (((box (run (-> Int Int)) (tag Int)))))
+(define-fun ap ((g (-> Box Int)) (b Box)) Int (@ g b))
+(declare-const y Int)
+(declare-const h (-> Int Int))
+(assert (not (= (ap (lambda ((b Box)) (@ (run b) (tag b))) (box h y)) (@ h y))))
+(check-sat)
+(get-proof)

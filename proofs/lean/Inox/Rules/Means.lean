@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.RuleSteps
+module
+
+public import Inox.RuleSteps
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The target of an `Enables` rule, by what it means
@@ -220,69 +233,6 @@ def StepsSemOk (Good : SmtModel → Prop) (means : Term → SmtModel → Prop) :
   | done, assums, st :: sts =>
     SemOk Good means done st assums ∧ StepsSemOk Good means (done ++ [st]) (assums ++ st.clauses) sts
 
-/-- A model of the base assumptions that `Good` selects extends to one of them and of the clauses
-of steps that can follow them, in which the targets of the `Enables` steps hold exactly where their
-meanings do. -/
-theorem extend_sat_sem (hty : LogosTyping) (Good : SmtModel → Prop)
-    (means : Term → SmtModel → Prop) :
-    ∀ (sts : List Step) (assums : List Term) (done : List Step),
-      StepsSemOk Good means done assums sts → ∀ M, Good M → Satisfies M assums →
-        (∀ st ∈ done, (∀ t ∈ st.clauses, t ∈ assums) ∧ SemKept means st assums ∧
-          SemOnly means st M) →
-        ∃ M', Good M' ∧ Satisfies M' (extend assums sts) ∧ ∀ st ∈ done ++ sts, SemOnly means st M'
-  | [], _, _, _, M, hgood, hsat, hdone =>
-    ⟨M, hgood, hsat, fun st h => (hdone st (by simpa using h)).2.2⟩
-  | st :: sts, assums, done, ⟨hst, hsts⟩, M, hgood, hsat, hdone => by
-    obtain ⟨M', hgood', hM', hkept, ho, hkeep⟩ := extends_sem hty hst hgood hsat hdone
-    obtain ⟨M'', hg, hs, hall⟩ := extend_sat_sem hty Good means sts (assums ++ st.clauses)
-      (done ++ [st]) hsts M' hgood' hM' (by
-        intro st0 h0
-        have hsub : ∀ a ∈ assums, a ∈ assums ++ st.clauses := fun a ha => List.mem_append_left _ ha
-        rcases List.mem_append.mp h0 with h0 | h0
-        · exact ⟨fun t ht => hsub t ((hdone st0 h0).1 t ht), (hdone st0 h0).2.1.mono hsub,
-            hkeep st0 h0⟩
-        · rw [List.mem_singleton.mp h0]
-          exact ⟨fun t ht => List.mem_append_right _ ht, hkept.mono hsub, ho⟩)
-    exact ⟨M'', hg, hs, fun st0 h0 => hall st0 (by simpa using h0)⟩
-
 /-! ## An accepted certificate -/
-
-/-- `no_good_model_of_accept_only`, where the targets of the `Enables` steps have the meanings
-`means`: the facts only have to hold in the models in which each target holds exactly where its
-meaning does, and each `Enables` step's blockers imply its target's meaning (`StepsSemOk`), which
-is what the rule states about the semantics. -/
-theorem no_good_model_of_accept_sem (sound : LogosSound) (hty : LogosTyping)
-    (Good : SmtModel → Prop) (means : Term → SmtModel → Prop) {certificate : Logos.Sexp}
-    {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hsem : StepsSemOk Good means [] r.base r.fresh)
-    (hfacts : FactsHold (fun M => Good M ∧ ∀ st ∈ r.fresh, SemOnly means st M)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Good M → ¬ Satisfies M r.base := by
-  obtain ⟨cmds, hParse⟩ := termSteps_parse hr
-  simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
-    List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck
-  obtain ⟨⟨_, hderived⟩, hmem⟩ := hcheck
-  have hno0 := no_model_of_accept sound certificate checked r.assums cmds hAccept hParse
-  have hno : ∀ M, ¬ Satisfies M (extend r.base r.steps) := fun M ⟨hwf, h⟩ =>
-    hno0 M ⟨hwf, fun a ha => by
-      have hm := hmem a ha
-      simp only [List.mem_append] at hm
-      exact hm.elim (h a) fun ht => htrust a ht M hwf⟩
-  intro M hgood hsat
-  obtain ⟨M', hgood', hsat', hsemM⟩ := extend_sat_sem hty Good means r.fresh r.base [] hsem M
-    hgood hsat (by simp)
-  have hrest : StepsOk (fun M => Good M ∧ ∀ st ∈ r.fresh, SemOnly means st M)
-      (extend r.base r.fresh)
-      (r.facts.map Step.fact ++ r.derived.map (Step.fact ∘ Derived.clause)) :=
-    stepsOk_append (stepsOk_facts hfacts)
-      (stepsOk_derived hty _ (fun t ht => mem_extend ht) fun d hd =>
-        ⟨(hderived d hd).1.1, (hderived d hd).1.2, (hderived d hd).2⟩)
-  obtain ⟨M'', _, hsat''⟩ := extend_sat_good hty _ _ _ hrest M'
-    ⟨hgood', fun st h => hsemM st (by simpa using h)⟩ hsat'
-  rw [← extend_append] at hsat''
-  exact hno M'' (by simpa [TermSteps.steps, List.append_assoc] using hsat'')
 
 end Inox.Rules

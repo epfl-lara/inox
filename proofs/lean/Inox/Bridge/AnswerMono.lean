@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoWith
+module
+
+public import Inox.MonoWith
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Monotonicity of evaluation with answers, in the fuel and in the answers to assumptions
@@ -14,11 +19,15 @@ and where `qa` says that it fails, `qa'` says so too. The evaluator reads its an
 namespace Inox.AnswerMono
 open Inox.Semantics Inox.Bridge
 
-/-- The answers `qa'` say at least as much as `qa` of the assumptions of propositions of `P`. -/
+/-- The answers `qa'` say at least as much as `qa` of the assumptions of propositions of `P`, in
+what the propositions capture of environments, as evaluation asks them. -/
 def AnsLe (P : Program) (qa qa' : Question → Bool) : Prop :=
-  ∀ env p, (qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) ∧
-    (qa (.assumption_holds P env p) = false → qa (.assumption_fails P env p) = true →
-      qa' (.assumption_holds P env p) = false ∧ qa' (.assumption_fails P env p) = true)
+  ∀ env p, (qa (.assumption_holds P (capture env p) p) = true →
+      qa' (.assumption_holds P (capture env p) p) = true) ∧
+    (qa (.assumption_holds P (capture env p) p) = false →
+      qa (.assumption_fails P (capture env p) p) = true →
+      qa' (.assumption_holds P (capture env p) p) = false ∧
+        qa' (.assumption_fails P (capture env p) p) = true)
 
 theorem AnsLe.refl (P : Program) (qa : Question → Bool) : AnsLe P qa qa :=
   fun _ _ => ⟨id, fun h1 h2 => ⟨h1, h2⟩⟩

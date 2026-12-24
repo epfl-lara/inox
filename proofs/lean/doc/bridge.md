@@ -1,36 +1,28 @@
-# The bridge to the semantics (partly proved)
+# The bridge to the semantics
 
-The theorem of an UNSAT answer is about Inox's semantics: no values of the free
-variables make the query evaluate to `(Ok true)`. The semantics is
-[`semantics.md`](../../semantics.md), and its Lean form,
-[`proofs/semantics/Inox/Semantics.lean`](../../semantics/Inox/Semantics.lean), is
-generated from it, as its Scala form is (`inox.semantics.Codegen`): the
-inductive types `Value`, `Expr`, `Ty`, `Program` and `Env` of its `inox-sem`
-blocks, and total definitions `eval O P fuel env e` and
-`call O P fuel f tps tenv vs`, by well-founded recursion on `fuel.toNat`. They
-are relative to an oracle `O` for the functions that quantify over values, and
-`O.Sound` states that it gives them as the semantics defines them. The checker
-and Logos, on the other side, work on SMT-LIB terms and on `SmtValue`s. This
-section says what connects them. The proved part is the first-order fragment of
-integers, Booleans, reals, bit-vectors, datatypes without type parameters and
-sets, against the generated evaluator (see [What is proved of it so
-far](bridge-proved.md#what-is-proved-of-it-so-far)).
+The theorem of an UNSAT answer is about Inox's semantics: no values of the free variables make the
+query evaluate to `(Ok true)`. The semantics is [`semantics.md`](../../semantics.md), and its Lean
+form, [`proofs/semantics/Inox/Semantics.lean`](../../semantics/Inox/Semantics.lean), is generated
+from it, as its Scala form is (`inox.semantics.Codegen`): the inductive types `Value`, `Expr`, `Ty`,
+`Program` and `Env` of its `inox-sem` blocks, and total definitions `eval O P guarded fuel env e`
+and `call O P guarded fuel f tps tenv vs`, by well-founded recursion on `fuel.toNat`. They are
+relative to an oracle `O` for the functions that quantify over values, type them or compare function
+values, and `O.Sound` states that it gives them as the semantics defines them. The checker and
+Logos, on the other side, work on SMT-LIB terms and on `SmtValue`s. This page describes what
+connects them in the first-order fragment; [the theorems of the bridge](bridge-proved.md) lists the
+theorems, and [the input and the encoders](input.md) says how the whole input is related to the
+query.
 
 ### The fragment
 
-The first-order core: `Variable`, `Let`, the literals of integers, Booleans and
-unit, `IfExpr`, `And`, `Or`, `Implies`, `Not`, `Equals` on values that are not
-closures, `FunctionInvocation` without type arguments, `ADT` without type
-arguments, `IsConstructor`, `ADTSelector`, `Assume` and `Error`, in a program
-whose functions have no type parameters and whose sorts may have invariants.
-Lambdas, applications, quantifiers, sets, bags, maps, strings, reals,
-bit-vectors and floating point come after it. Each needs the same three pieces:
-a translation, a case of the agreement theorem, and the clauses of its
-templates.
+The first-order fragment has integers, Booleans, reals, bit-vectors, strings, datatypes without type
+parameters, tuples, sets and maps (`HasTy`, [`Inox/Data.lean`](../Inox/Data.lean)). The link of an
+input with the query relates the rest of the language, function values included, by the lowering
+([lowering.md](lowering.md)).
 
 ### The translation
 
-A translation `tr Γ` from the semantics to Logos, for this fragment:
+A translation `tr D S Γ` goes from expressions to terms of Logos:
 
 - types: `IntegerType` to `Int`, `BooleanType` to `Bool`, `UnitType` and
   `ADTType s []` to the datatype of the script's encoding, by name;
@@ -41,16 +33,13 @@ A translation `tr Γ` from the semantics to Logos, for this fragment:
   from `Γ`), `IfExpr` to `ite`, `And` and `Or` to nested `and` and `or`,
   `Implies`, `Not` and `Equals` to `=>`, `not` and `=`, an invocation of `f` to
   the application spine of `f`'s symbol, `ADT` to the constructor's, and
-  `IsConstructor` and `ADTSelector` to the tester and the selector. `Let`
-  becomes a fresh symbol bound in `Γ` with its definition, as the templates
-  name it. `Assume` and `Error` have no term: they show up as clauses (see
-  below).
+  `IsConstructor` and `ADTSelector` to the tester and the selector.
+  `Assume` and `Error` show up as clauses (see below).
 
-`Γ` is needed because the semantics' expressions don't carry the types of their
-variables: `FunDef` has `params (List Id)` and no types. The types come from
-the certificate (below). The names come from the same place: the certificate's
-symbols map back to Inox identifiers (`Proofs.scala`), and the translation is
-that map read backwards.
+`Γ` is needed because the semantics' expressions don't carry the types of their variables, and
+`S` because a `FunDef` has no types of its parameters. The types and the names come from the
+certificate: its symbols map back to Inox identifiers, and the translation is that map read
+backwards.
 
 ### The intended model
 
@@ -59,7 +48,7 @@ Given a program `P` and a solution `σ` of the query, the intended model
 
 - gives each free variable of the query `tr σ(x)`;
 - interprets the symbol of each function `f`, on the translations of values
-  `vs` of its parameter types, by `tr v` when `call O P n f [] [] vs = Ok v`
+  `vs` of its parameter types, by `tr v` when the call of `f` on `vs` is `Ok v`
   for some fuel `n` (unique by the fuel lemma), and by an arbitrary value of
   the return type otherwise;
 - interprets a function symbol of arity `k > 1` applied to fewer arguments as a
@@ -79,7 +68,7 @@ countable, and a value is written injectively as a list of reals and naturals
 ### The agreement theorem
 
 For `e` in the fragment, well-typed in `Γ`, and `env` matching `Γ`: if
-`eval O P n env e = Ok v`, then Logos evaluates `tr Γ e` in `M(P, σ)`, with the
+`e` evaluates to `Ok v` in `env` at some fuel, then Logos evaluates `tr Γ e` in `M(P, σ)`, with the
 constants of `Γ` set to `tr env`, to `tr v`.
 
 It is proved by induction on `n` and then on `e`. The cases follow `eval`'s
@@ -95,15 +84,11 @@ the certificate comes in.
 
 - **The defining equations.** `Good` asks that each function's equation
   `(= (f x1 … xn) body)` hold for all arguments. In `M(P, σ)` it holds where
-  `call O P n f [] [] vs` is `Ok` for some `n`. Elsewhere the interpretation is
-  arbitrary, and so the equation may fail. For a program whose functions
-  terminate and never get stuck on values of their parameter types, `M(P, σ)`
-  is `Good`, and the current theorems apply to it as they are, with the facts
-  that remain as their hypothesis. In general, `Good` has to be relativized to
-  the calls that are `Ok`. The rules of the templates only use the equation of
-  a call under the blocker that guards it. A blocker holds iff evaluation
-  reaches its path (`RuleKernel`), and a call reached on the way to `Ok true`
-  is itself `Ok`.
+  `call O P n f [] [] vs` is `Ok` for some fuel. Elsewhere the interpretation is
+  arbitrary, and so the equation may fail. So the equations are only used on the calls that are
+  `Ok`. The rules of the templates only use the equation of a call under the blocker that guards
+  it. A blocker holds only where evaluation reaches its path (`RuleKernel`), and a call reached on
+  the way to `Ok true` is itself `Ok`.
 - **Contracts** (`Assume`, `Error`, invariants, partial operations). These are
   `Stuck` in the semantics. In the certificate they are clauses that say the
   condition holds on the path that reaches it. In a solution, every reached
@@ -113,49 +98,24 @@ the certificate comes in.
   agreement theorem's induction has to carry the blockers: each blocker is true
   in the model iff `eval` reaches the guarded subexpression with `Ok` results
   so far.
-- **Decreases** (`diverges`, ranks). `OutOfFuel` for every fuel is divergence.
-  The decreases clauses give each call a rank from the termination measure, and
-  `diverges` stands for calls that may not terminate. Their intended meaning
-  is: the rank of a call bounds the fuel its evaluation needs, and `diverges`
-  is false exactly when every reached call has a rank. With it, a reached call
-  of a solution is `Ok` at fuel equal to its rank. The checker needs this so
-  that the relativized `Good` covers every call that the rules use.
+- **Decreases** (`diverges`, ranks). `OutOfFuel` for every fuel is divergence. The decreases
+  clauses give each call a rank from the termination measure, and `diverges` stands for calls that
+  may not terminate.
 
-### What the certificate has to carry
+### What the certificate carries
 
-Today the sources are SMT terms, `(function (f x1 … xn) body)` and
-`(expression t)`. To tie them to the semantics, the certificate needs:
+The certificate has the input of Inox (`readInput`), the sources of its templates as SMT terms,
+`(function (f x1 … xn) body)` and `(expression t)`, a lowering witness that says which symbols of
+the script stand for which symbols of the input, and the map between the script's symbols and
+their identifiers. The checker reads the program and the query back from the sources
+(`sourceCheck`) and links them with the input (`linkCheck`).
 
-- the program `P` as a value of the semantics' `Program`, printed as the
-  `inox-sem` datatypes' s-expressions;
-- the query as an `Expr`, with its free variables and their types;
-- a typing environment for the translation: the parameter and return types of
-  each function, and the field types of each constructor;
-- the map between the script's symbols and the program's identifiers (the
-  `Sym`s already hold it).
+### The equations of the generated Lean
 
-The checker would then check that each `(function …)` source is `tr` of the
-function's body in `P`, and that each `(expression …)` is `tr` of the query.
-One gap remains: the body in a source is the one the solver unfolds, after its
-simplifications. Either the certificate gives the unsimplified body, or the
-simplifications have to be shown to preserve `eval`. The first is simpler.
-
-### What the proofs need from the generated Lean
-
-The generated file already gives the form the proofs need. `eval`, `eval_list`,
-`call` and `apply` are ordinary definitions, not `partial` ones, so their
-equation lemmas (`eval.eq_def`) unfold them; since the recursion is
-well-founded, `rfl` and `decide` don't. There is one inductive per `datatype`
-and one constructor per constructor, with the names of `semantics.md`, `Id` is
-`String`, and `Result` is its own inductive. The functions that quantify over
-values or compare closures (`forall_result`, `closures_equal`, `value_eq`, the
-typing of values) are fields of the oracle, so a theorem about `eval` assumes
-`O.Sound` where it reaches them.
-
-What is still missing:
-
-- **Fuel monotonicity.** "More fuel never changes a result other than
-  `OutOfFuel`" is the lemma the intended model needs, since it makes a call's
-  value independent of the fuel that finds it. It is proved for the fragment
-  (`Inox/Mono.lean`), by induction over `eval`'s cases against the generated
-  definitions, and is still missing for the rest of `eval`.
+`eval`, `eval_list`, `call` and `apply` are ordinary definitions, not `partial` ones, so their
+equation lemmas (`eval.eq_def`) unfold them; since the recursion is well-founded, `rfl` and
+`decide` don't. There is one inductive per `datatype` and one constructor per constructor, with the
+names of `semantics.md`, `Id` is `String`, and `Result` is its own inductive. The functions that
+quantify over values, type them or compare them are fields of the oracle, so a theorem about `eval`
+assumes `O.Sound` where it reaches them. More fuel never changes a result other than `OutOfFuel`
+(`eval_mono_all`, [`Inox/MonoAll.lean`](../Inox/MonoAll.lean)).

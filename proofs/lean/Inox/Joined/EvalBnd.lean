@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehEval
+module
+
+public import Inox.Joined.BehEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! # The evaluator's cases as chains of `bnd` (generated from `Semantics.lean`) -/
 
@@ -44,21 +49,6 @@ theorem eval_bnd_Forall (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int)
     eval O P guarded fuel env (Expr.Forall params body) =
     (Result.Ok (Value.PropV (Expr.Forall params body) (capture env (Expr.Forall params body)))) := by
   rw [eval]
-
-theorem eval_bnd_UninterpretedCall (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (f) (tps) (args) :
-    eval O P guarded fuel env (Expr.UninterpretedCall f tps args) =
-    (bnd (eval_list O P guarded fuel env args) (fun vs =>
-      (if _h : fuel ≤ (0 : Int) then
-        Result.OutOfFuel
-      else
-        (match P with
-        | (Program.Program _ _ _ is _ _) =>
-          (bnd (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) (fun i =>
-            (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
-              (bnd (bind_all params vs) (fun bs =>
-                (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)))))))))) := by
-  rw [eval]; repeat' (split <;> (try simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
 
 theorem eval_bnd_Error (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env)  :
     eval O P guarded fuel env (Expr.Error) =

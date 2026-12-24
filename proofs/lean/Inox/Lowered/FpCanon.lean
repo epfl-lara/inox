@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.FpToInt
+module
+
+public import Inox.Lowered.FpToInt
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The operations on floating-point numbers give canonical bits

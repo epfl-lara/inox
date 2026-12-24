@@ -1,0 +1,6 @@
+; The bodies of a lambda and of the lambda that it returns are simplified.
+(set-info :status unsat)
+(define-fun add ((a Int)) (-> Int (-> Int Int)) (lambda ((m Int)) (let ((k (+ m a))) (lambda ((n Int)) (+ (+ k n) k)))))
+(declare-const u Int)
+(assert (not (= (@ (@ (add u) 1) 2) (+ (+ u u) 4))))
+(check-sat)

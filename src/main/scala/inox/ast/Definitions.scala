@@ -507,11 +507,17 @@ trait Definitions { self: Trees =>
     * reads a representation of a class: `abs(q.rep) == q` for each value `q`, and `abs(r).rep` is
     * `r`, as when it is evaluated.
     *
-    * The equivalence must be reflexive, symmetric and transitive, and every function must respect
-    * it, giving equal results on equivalent representations, which nothing checks: the solvers
-    * read the representation that a value is built from, where any other member of its class
-    * would give the same result, and assume this of the program like a contract. Front-ends prove
-    * it, as Stainless does with the laws of its quotient classes.
+    * The equivalence must be reflexive, symmetric and transitive, and the program must respect it:
+    * each read of a representation may give any member of the class of the value that it reads,
+    * whatever the other reads give, without changing a result, up to the equality of the sort.
+    * It is not enough that each function gives equal results on equal arguments: a function
+    * without arguments of the sort may build two equal values, store them in a map and tell them
+    * apart by reading them there, while the solvers read both as the same representative. It is
+    * enough that each read is only passed to functions and operations that give equal results on
+    * equivalent representations, and whose preconditions hold of both or of neither. Nothing
+    * checks this: the solvers read the representation that a value is built from where they know
+    * it, or else a representative of its class, and assume this of the program like a contract.
+    * Front-ends prove it, as Stainless does with the laws of its quotient classes.
     *
     * @see [[solvers.unrolling.QuotientTemplates]] for how the solvers reason about these sorts */
   sealed case class IsQuotient(id: Identifier) extends Flag("quotient", Seq(id))

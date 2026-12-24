@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+public import Batteries.Data.List.Basic
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Typing at types with their type parameters replaced
@@ -436,6 +442,109 @@ theorem pair_esubst (hS : TSub σ tys1 tys2) (rho : List IdPair) (e : Expr) :
     pair_expr tys1 tys2 rho e (esubst σ e) = pair_expr tys1 tys1 rho e e :=
   (sub_all hS _).1 e (Nat.lt_succ_self _) rho
 
+
+/-! ## Expressions without type parameters -/
+
+/-- The substitution that replaces each type parameter by the unit type: an expression that it
+leaves alone has no type parameter. -/
+def unitS : Id → Option Ty := fun _ => some .UnitType
+
+theorem free_exprs : ∀ (es : List Expr) (rho : List IdPair), esubsts unitS es = es →
+    (∀ e ∈ es, esubst unitS e = e → ∀ rho,
+      pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e) →
+    pair_exprs tys1 tys2 rho es es = pair_exprs tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_exprs]
+  | e :: es, rho, hs, h => by
+    simp only [esubsts, List.cons.injEq] at hs
+    simp only [pair_exprs]
+    rw [h e List.mem_cons_self hs.1 rho,
+      free_exprs es rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem free_types : ∀ (ts : List Ty) (rho : List IdPair), dsubsts unitS ts = ts →
+    (∀ t ∈ ts, dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
+    pair_types tys1 tys2 rho ts ts = pair_types tys1 tys1 rho ts ts
+  | [], _, _, _ => by simp only [pair_types]
+  | t :: ts, rho, hs, h => by
+    simp only [dsubsts, List.cons.injEq] at hs
+    simp only [pair_types]
+    rw [h t List.mem_cons_self hs.1 rho,
+      free_types ts rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem free_params : ∀ (ps : List Param) (rho : List IdPair), psubst unitS ps = ps →
+    (∀ x t, Param.Param x t ∈ ps → dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
+    pair_params tys1 tys2 rho ps ps = pair_params tys1 tys1 rho ps ps
+  | [], _, _, _ => by simp only [pair_params]
+  | .Param x t :: ps, rho, hs, h => by
+    simp only [psubst, List.cons.injEq, Param.Param.injEq, true_and] at hs
+    simp only [pair_params]
+    rw [h x t List.mem_cons_self hs.1 rho,
+      free_params ps _ hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
+
+theorem free_entries : ∀ (es : List ExprPair) (rho : List IdPair), epsubst unitS es = es →
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (esubst unitS a = a → ∀ rho, pair_expr tys1 tys2 rho a a = pair_expr tys1 tys1 rho a a) ∧
+      (esubst unitS b = b → ∀ rho, pair_expr tys1 tys2 rho b b = pair_expr tys1 tys1 rho b b)) →
+    pair_entries tys1 tys2 rho es es = pair_entries tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_entries]
+  | .ExprPair a b :: es, rho, hs, h => by
+    simp only [epsubst, List.cons.injEq, ExprPair.ExprPair.injEq] at hs
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    rw [h1.1 hs.1.1 rho, h1.2 hs.1.2 rho,
+      free_entries es rho hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
+
+set_option hygiene false in
+/-- One step of `free_all`: the subterms are smaller than `s`. -/
+macro "free_auto" : tactic => `(tactic| repeat' (first
+  | exact ih.1 _ (by omega) (by assumption) _
+  | exact ih.2 _ (by omega) (by assumption) _
+  | exact free_exprs _ _ (by assumption)
+      fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact free_types _ _ (by assumption)
+      fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | exact free_params _ _ (by assumption)
+      fun x t ha => ih.2 t (by have := Equivalent.param_size ha; omega)
+  | exact free_entries _ _ (by assumption) fun a b ha =>
+      ⟨ih.1 a (by have := Equivalent.pair_size_left ha; omega),
+       ih.1 b (by have := Equivalent.pair_size_left ha; omega)⟩
+  | apply join_congr
+  | rfl))
+
+theorem free_all : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → esubst unitS e = e → ∀ rho,
+      pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e) ∧
+    (∀ t : Ty, sizeOf t < s → dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) := by
+  intro s
+  induction s with
+  | zero => exact ⟨fun e hs => by omega, fun t hs => by omega⟩
+  | succ s ih =>
+    constructor
+    · intro e hs he rho
+      cases e <;> simp at hs <;> simp only [esubst] at he <;> (try injections) <;>
+        unfold pair_expr <;> free_auto
+    · intro t hs ht rho
+      by_cases htp : ∃ x, t = .TypeParameter x
+      · obtain ⟨x, rfl⟩ := htp
+        simp [dsubst, unitS] at ht
+      have ht' : ∀ x, t ≠ .TypeParameter x := fun x h => htp ⟨x, h⟩
+      rw [Equivalent.pair_type_shape ht' (Equivalent.not_bound ht'),
+        Equivalent.pair_type_shape ht' (Equivalent.not_bound ht')]
+      cases t <;> simp at hs <;> (try exact absurd ⟨_, rfl⟩ htp) <;>
+        simp only [dsubst] at ht <;> (try injections) <;>
+        unfold pair_shape <;> dsimp only <;> free_auto
+
+/-- An expression without type parameters matches itself in any type environments as in one. -/
+theorem pair_free {e : Expr} (he : esubst unitS e = e) (rho : List IdPair) :
+    pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e :=
+  (free_all _).1 e (Nat.lt_succ_self _) he rho
+
+theorem pair_free_params {ps : List Param} (hp : psubst unitS ps = ps) (rho : List IdPair) :
+    pair_params tys1 tys2 rho ps ps = pair_params tys1 tys1 rho ps ps :=
+  free_params ps rho hp fun _ t _ ht rho => (free_all _).2 t (Nat.lt_succ_self _) ht rho
+
 end
 
 /-! ## Substitutions of the types that an environment binds -/
@@ -555,23 +664,119 @@ theorem has_type_bind_types (hT : O.TypingWF P) (tparams : List Id) (Us : List T
         (dsubst (bindS noS (bind_types tparams Us [])) T)) :=
   has_type_dsubst hT (erc_bind_types erc_nil tparams Us hU) w v T
 
-/-- The same, at a type that reads no variable, with any variables on the substituted side. -/
-theorem has_type_bind_types_closed (hT : O.TypingWF P) (tparams : List Id) (Us : List Ty)
-    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some []) (vars : List Binding) (v : Value) (T : Ty)
-    (hc : pair_type (bind_types tparams Us []) (bind_types tparams Us []) [] T T = some []) :
-    O.has_type P (.Env (bind_types tparams Us []) []) v T =
-      O.has_type P (.Env [] vars) v (dsubst (bindS noS (bind_types tparams Us [])) T) :=
-  has_type_dsubst_closed hT (erc_bind_types erc_nil tparams Us hU) [] vars v T hc
+/-- The fields of a value of a datatype that Inox gives the datatype are of the types of the
+fields of its constructor, in the environment binding the type parameters of its sort to the
+type arguments, each in the variables binding the fields before it. -/
+theorem adt_fields (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eq ft) {env : Env} {c : Id} {tps : List Ty}
+    {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}
+    {inv : Option Id} {eq0 : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
+    (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq0))
+    (h : O.answer (.has_type P env (.ADTV c tps vs) (.ADTType s Us)) = true) :
+    O.answer (.params_have_types P (.Env (bind_types tparams Us (env_types env)) []) vs fs) =
+      true := by
+  have h' := h
+  rw [hT.answer (hT.wf h)] at h'
+  subst hP
+  simp only [Oracle.rhsWith, hc, hs, Bool.and_eq_true] at h'
+  exact h'.2.1
 
-/-- The substitution of `bind_types` with closed types gives each type parameter its type. -/
-theorem bindS_bind_types (tparams : List Id) (Us : List Ty) (x : Id) :
-    bindS noS (bind_types tparams Us []) x =
-      match lookup_type (bind_types tparams Us []) x with
-      | some (.TypeBinding _ t _) => some t
-      | none => none := by
-  simp only [bindS]
-  split <;> simp_all [dsubst_noS]
+/-- Values of parameters that Inox gives their types in a type environment are of the deeply
+substituted types without it, each in some variables. -/
+theorem params_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+    (hE : ERc σ tenv) : ∀ (fs : List Param) (vs : List Value) (w : List Binding),
+    O.answer (.params_have_types P (.Env tenv w) vs fs) = true →
+    List.Forall₂ (fun p v => match p with
+      | .Param _ T0 => ∃ w', O.answer (.has_type P (.Env [] w') v (dsubst σ T0)) = true) fs vs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by
+    rw [hT.answer (hT.wf h)] at h; simp [Oracle.rhsWith] at h
+  | _ :: _, [], _, h => by
+    rw [hT.answer (hT.wf h)] at h; simp [Oracle.rhsWith] at h
+  | .Param x T0 :: fs, v :: vs, w, h => by
+    rw [hT.answer (hT.wf h)] at h
+    simp only [Oracle.rhsWith, env_bind, Bool.and_eq_true] at h
+    exact .cons ⟨w, by rw [← has_type_dsubst hT hE]; exact h.1⟩
+      (params_dsubst hT hE fs vs _ h.2)
+
+/-- The fields of a value of a datatype of closed type arguments that Inox gives the datatype
+without type environment are of the types of the fields of its constructor, where the type
+parameters of its sort are deeply substituted by the type arguments. -/
+theorem adt_fields_dsubst (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eq ft) {E : List Binding} {c : Id} {tps : List Ty}
+    {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}
+    {inv : Option Id} {eq0 : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
+    (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq0))
+    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some [])
+    (h : O.has_type P (.Env [] E) (.ADTV c tps vs) (.ADTType s Us) = true) :
+    List.Forall₂ (fun p v => match p with
+      | .Param _ T0 => ∃ w', O.has_type P (.Env [] w') v
+          (dsubst (bindS noS (bind_types tparams Us [])) T0) = true) fs vs :=
+  params_dsubst hT (erc_bind_types erc_nil tparams Us hU) fs vs []
+    (adt_fields hT hP hc hs h)
 
 end
+
+
+/-! ## Erasure of substituted types -/
+
+section
+variable {σ1 σ2 : Id → Option Ty}
+
+mutual
+/-- Substitutions that bind the type parameters to types of the same erasure give types of the
+same erasure. -/
+theorem erase_dsubst_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ t : Ty, erase (dsubst σ1 t) = erase (dsubst σ2 t)
+  | .TypeParameter x => by
+    have hx := h x
+    simp only [dsubst]
+    cases h1 : σ1 x <;> cases h2 : σ2 x <;> simp_all [erase]
+  | .TupleType ts => by simp only [dsubst, erase, erase_dsubsts_congr h ts]
+  | .SetType u => by simp only [dsubst, erase, erase_dsubst_congr h u]
+  | .BagType u => by simp only [dsubst, erase, erase_dsubst_congr h u]
+  | .MapType u w => by simp only [dsubst, erase, erase_dsubst_congr h u, erase_dsubst_congr h w]
+  | .FunctionType ts u => by
+    simp only [dsubst, erase, erase_dsubsts_congr h ts, erase_dsubst_congr h u]
+  | .ADTType s ts => by simp only [dsubst, erase, erase_dsubsts_congr h ts]
+  | .RefinementType x b p => by simp only [dsubst, erase, erase_dsubst_congr h b]
+  | .PiType ps u => by simp only [dsubst, erase, erase_psubst_congr h ps, erase_dsubst_congr h u]
+  | .SigmaType ps u => by
+    simp only [dsubst, erase, erase_psubst_congr h ps, erase_dsubst_congr h u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by simp only [dsubst]
+theorem erase_dsubsts_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ ts : List Ty, erase_all (dsubsts σ1 ts) = erase_all (dsubsts σ2 ts)
+  | [] => rfl
+  | t :: ts => by simp only [dsubsts, erase_all, erase_dsubst_congr h t, erase_dsubsts_congr h ts]
+theorem erase_psubst_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ ps : List Param, erase_params (psubst σ1 ps) = erase_params (psubst σ2 ps)
+  | [] => rfl
+  | .Param x t :: ps => by
+    simp only [psubst, erase_params, erase_dsubst_congr h t, erase_psubst_congr h ps]
+end
+end
+
+/-- The substitution of `bind_types` with closed types gives each type parameter the first of its
+types, as the lookup of the type parameters zipped with the types does. -/
+theorem bindS_bind_types_lookup : ∀ (tparams : List Id) (Us : List Ty) (x : Id),
+    bindS noS (bind_types tparams Us []) x = (tparams.zip Us).lookup x
+  | [], _, x => by simp [bindS, bind_types, lookup_type]
+  | _ :: _, [], x => by simp [bindS, bind_types, lookup_type]
+  | y :: ids, U :: Us, x => by
+    have ih := bindS_bind_types_lookup ids Us x
+    simp only [bindS] at ih ⊢
+    simp only [bind_types, lookup_type, List.zip_cons_cons, List.lookup_cons]
+    by_cases hxy : x = y
+    · subst hxy; simp [dsubst_noS]
+    · rw [dite_eq_right hxy, ← ih]
+      have : (x == y) = false := by simpa using hxy
+      rw [this]
+
+/-! ## Closures up to instantiation -/
 
 end Inox.TypeSubst

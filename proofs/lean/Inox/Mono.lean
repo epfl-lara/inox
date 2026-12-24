@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+module
+
+public import Inox.ContainsFunction
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of the generated evaluator, on a first-order fragment
@@ -35,7 +41,6 @@ macro "le_step " h:term : tactic => `(tactic| (split <;> rename_i heq <;> first
   | exact Or.inl rfl
   | (rw [Le.ok $h heq]; dsimp only)
   | (rw [Le.stuck $h heq]; exact Le.refl _)))
-
 
 /-- The fragment on which fuel monotonicity is proved. -/
 inductive Frag : Expr → Prop where
@@ -427,7 +432,7 @@ theorem le_set_insert {xs : List Value} {v : Value} :
   rw [set_insert, set_insert]
   split
   · exact Le.refl _
-  le_step (le_set_contains hO.toSoundRest fun x _ => hve x v)
+  le_step (le_set_contains (xs := without_functions xs) hO.toSoundRest fun x _ => hve x v)
   exact Le.refl _
 
 theorem le_set_insert_all : ∀ {xs vs : List Value},
@@ -537,20 +542,6 @@ theorem le_map_take {xs : List MapEntry} {d : Value} : ∀ {acc : List MapEntry}
     le_step (le_map_put hve (xs := acc) (k := k))
     exact le_map_take
 
-theorem le_distinct_values : ∀ {xs : List Value},
-    Le (distinct_values O P n xs) (distinct_values O P m xs)
-  | [] => by rw [distinct_values, distinct_values]; exact Le.refl _
-  | x :: rest => by
-    rw [distinct_values, distinct_values]
-    by_cases hc : has_closure x = true
-    · rw [dite_eq_left hc, dite_eq_left hc]; exact le_distinct_values
-    · rw [dite_eq_right hc, dite_eq_right hc]
-      le_step (le_set_contains' hO hve (xs := rest) (v := x))
-      split
-      · exact Le.refl _
-      · exact le_distinct_values
-
-
 end
 
 /-! The operations that compare values are the same at all fuels where the equality of values
@@ -591,11 +582,6 @@ theorem map_remove_fuel {xs : List MapEntry} {k : Value} :
 theorem map_put_fuel {xs : List MapEntry} {k v : Value} :
     map_put O P n xs k v = map_put O P m xs k v :=
   Le.antisymm (le_map_put (veLe_fuel hO hEq n m)) (le_map_put (veLe_fuel hO hEq m n))
-
-theorem map_without_fuel {xs : List MapEntry} {ks : List Value} :
-    map_without O P n xs ks = map_without O P m xs ks :=
-  Le.antisymm (le_map_without hO (veLe_fuel hO hEq n m))
-    (le_map_without hO (veLe_fuel hO hEq m n))
 
 theorem map_take_fuel {xs acc : List MapEntry} {d : Value} {ks : List Value} :
     map_take O P n acc ks xs d = map_take O P m acc ks xs d :=
@@ -714,28 +700,6 @@ theorem eval_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {e : Expr} (h
 theorem call_mono' (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) (g f tps tenv vs) :
     Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) :=
   call_mono hO hP n.toNat (eval_mono_k hO hP n.toNat) (Nat.le_succ _) hnm g f tps tenv vs
-
-theorem eval_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {e : Expr} (he : Frag e) {env : Env}
-    {v : Value}
-    (h : eval O P g n env e = .Ok v) : eval O P g m env e = .Ok v :=
-  (eval_mono hO hP hnm he env).ok h
-
-theorem call_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {f tps tenv vs} {v : Value}
-    (h : call O P g n f tps tenv vs = .Ok v) : call O P g m f tps tenv vs = .Ok v :=
-  (call_mono' hO hP hnm g f tps tenv vs).ok h
-
-/-- A call has at most one value, whatever the fuel. -/
-theorem call_ok_unique (hO : O.Sound) (hP : ProgFrag P) {f tps tenv vs} {v v' : Value}
-    (h : call O P g n f tps tenv vs = .Ok v) (h' : call O P g m f tps tenv vs = .Ok v') : v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := call_ok_mono hO hP hnm h; rw [h'] at this; cases this; rfl
-  · have := call_ok_mono hO hP hnm h'; rw [h] at this; cases this; rfl
-
-theorem eval_ok_unique (hO : O.Sound) (hP : ProgFrag P) {e : Expr} (he : Frag e) {env : Env} {v v' : Value}
-    (h : eval O P g n env e = .Ok v) (h' : eval O P g m env e = .Ok v') : v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := eval_ok_mono hO hP hnm he h; rw [h'] at this; cases this; rfl
-  · have := eval_ok_mono hO hP hnm he h'; rw [h] at this; cases this; rfl
 
 end
 

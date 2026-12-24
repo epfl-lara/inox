@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Binders
+module
+
+public import Inox.Bridge.Binders
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Quantifiers over sets and maps
@@ -25,7 +39,6 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-
 
 /-! ## Sets of values of base types -/
 
@@ -202,41 +215,6 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
 
 /-- The value of Inox of a type of `QBindTy` that the program gives it, in datatypes whose fields may
 be refined, is a value of the type for the bridge. -/
-theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env : Env} :
-    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value},
-      O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T
-  | _, .base hb, hT, _, hw, h => hasV_of_has_type_w_base hO hD hPD hT hb hw h
-  | .SetType A, .set hq, hT, u, hw, h => by
-    cases u
-    case SetV B xs =>
-      have hwA := wf_set_all hO hw h
-      have h' := h
-      rw [hO.has_type _ _ _ _ hw] at h'
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
-      rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
-      have hall := all_have_type_mem_w hO hwA h'.2.1
-      exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
-        QBindTy.hasV_w hO hD hPD hq hT.1 (hall x hx).1 (hall x hx).2
-    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
-  | _, .real, _, _, _, h => (real_has_type_iff hO).mp h
-  | .MapType A B, .map ha hb, hT, u, hw, h => by
-    cases u
-    case MapV A' B' es d =>
-      obtain ⟨hwd, hwes⟩ := wf_map_parts hO hw h
-      have h' := h
-      rw [hO.has_type _ _ _ _ hw] at h'
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
-      rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1,
-        erase_frag hT.2.1] at h'
-      obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
-      have hall := map_has_type_mem_w hO hwes hes
-      exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
-        (QBindTy.hasV_w hO hD hPD hb hT.2.1 hwd hd) fun e he =>
-          ⟨QBindTy.hasV_w hO hD hPD ha hT.1 (hall e he).1.1 (hall e he).1.2,
-            QBindTy.hasV_w hO hD hPD hb hT.2.1 (hall e he).2.1 (hall e he).2.2⟩
-    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
-
-/-- `QBindTy.hasV_w`, for an oracle of `Oracle.TypingWF`. -/
 theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} :
     ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value}, O.has_type P env u T = true → HasV D u T
@@ -371,12 +349,6 @@ theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
 
 /-- The value of Inox of the type of the parameter of a quantifier that the program gives it, in
 datatypes whose fields may be refined, is a value of the type for the bridge. -/
-theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
-    {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T :=
-  hB.data.hasV_w hO hD hPD hB.ty hw h
-
-/-- `hasV_of_has_type_w`, for an oracle of `Oracle.TypingWF`. -/
 theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T :=

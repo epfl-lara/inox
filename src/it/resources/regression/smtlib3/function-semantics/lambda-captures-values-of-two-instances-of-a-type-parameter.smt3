@@ -1,0 +1,7 @@
+; A lambda captures a parameter of the type of a type parameter, at two types.
+(set-info :status unsat)
+(define-fun (par (A) (k ((a A)) (-> Int A) (lambda ((n Int)) a))))
+(declare-const u Int)
+(declare-const b Bool)
+(assert (not (and (= (@ (k u) 1) u) (= (@ (k b) 1) b))))
+(check-sat)

@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Enables
+module
+
+public import Inox.Rules.Enables
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The equality rules, under the laws of the equalities
@@ -42,10 +56,12 @@ def EqR (s : Sig) (a b : Value) : Prop :=
   ∃ n v, SRes G O P n s [a, b] v ∧ trV D v = .Boolean true
 
 /-- The laws of the equality functions of `S` named in `eqs`: each has two parameters of one type,
-and on the values of that type it is reflexive and transitive up to the translation of values,
-and symmetric. -/
+and on the values of that type it gives a Boolean with some fuel, and is reflexive and transitive up
+to the translation of values, and symmetric. -/
 structure EqLaws (eqs : List Id) : Prop where
   params : ∀ s ∈ S, s.name ∈ eqs → ∃ T, s.params.map Prod.snd = [T, T]
+  total : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b, s.params.map Prod.snd = [T, T] → HasV D a T →
+    HasV D b T → ∃ n r, SRes G O P n s [a, b] (.BoolV r)
   refl : ∀ s ∈ S, s.name ∈ eqs → ∀ T a b, s.params.map Prod.snd = [T, T] → HasV D a T →
     HasV D b T → trV D a = trV D b → EqR G O P D s a b
   symm : ∀ s ∈ S, s.name ∈ eqs → ∀ T n a b v, s.params.map Prod.snd = [T, T] → HasV D a T →
@@ -167,40 +183,6 @@ theorem transitivity_eval {M : SmtModel} (hS : SigOk D S) (hcalls : ∀ m, Calls
   obtain ⟨k, w, hres'', hw⟩ :=
     hlaws.trans s hs hn T x y y' z hT hxT hyT hyT' hzT (hy.symm.trans hy') e12 e23
   rw [eval_call2 hcalls hs hT hxT hzT hx hz hres'', hw]
-
-/-- The clause `(=> q (= eq12 eq21))` of a `Symmetry` rule holds where `q` implies that the call
-`eq12` gives a value, as the start of the equality's template does (`callMeans`). -/
-theorem symmetry_fact (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
-    {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
-    (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
-    (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
-    (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
-    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
-    (hq : __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true →
-      Called G O P D S M (__eo_to_smt eq12)) :
-    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true :=
-  enables_fact_of_means hty hwf hbool Iff.rfl fun hqv => by
-    have hc : Called G O P D S M (spine (.UConst a A) [u1, u2]) := by rw [← h12]; exact hq hqv
-    rw [Extend.eo_to_smt_mkEq]
-    simp only [__smtx_model_eval]
-    rw [h12, h21, ← symmetry_eval hcalls hlaws hname hc]
-    exact eval_eq_refl _
-
-/-- `symmetry_fact` where the blocker is the activation literal of a pair of `J`, which guards the
-call `eq12`, and the literals of `J` imply that the calls they guard give values (`Inv`), as the
-start of the equality's template does. -/
-theorem symmetry_fact_inv (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    (hcalls : ∀ m, CallsOk G O P D S m M) {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
-    {a : native_String} {A : SmtType} {u1 u2 : SmtTerm}
-    (hname : ∀ s ∈ S, nm s.name = a → s.name ∈ eqs) {q eq12 eq21 : Term}
-    (h12 : __eo_to_smt eq12 = spine (.UConst a A) [u1, u2])
-    (h21 : __eo_to_smt eq21 = spine (.UConst a A) [u2, u1])
-    (hbool : __smtx_typeof (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtType.Bool)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hq : (__eo_to_smt q, __eo_to_smt eq12) ∈ J) :
-    __smtx_model_eval M (__eo_to_smt (mkImp q (Extend.mkEq eq12 eq21))) = SmtValue.Boolean true :=
-  symmetry_fact hty hwf hcalls hlaws hname h12 h21 hbool fun hqv => hJ _ hq hqv
 
 end Equality
 

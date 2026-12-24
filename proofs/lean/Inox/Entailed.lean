@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Instances
-import Inox.Refute
+module
+
+public import Inox.Instances
+public import Inox.Refute
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Facts that the clauses before them entail
@@ -234,13 +247,46 @@ theorem leafD_eq (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm 
       (litMap (Refute.litsFrom T rc.s.V V ++ Kb)) φ :=
   verifyDO_eq eqs Kb φ (LitO.ins_of (LitO.over_of Kb) _)
 
+/-- The definitions that the equalities of `K` that are true give of constants that aren't Booleans. -/
+def eqBinds (K : List (SmtTerm × Bool)) : List (SmtEval.native_String × SmtType × SmtTerm) :=
+  let bind (x y : SmtTerm) : Option (SmtEval.native_String × SmtType × SmtTerm) := match x with
+    | .UConst s T => if decide (Unreserved s) && plainHead y && decide (T ≠ .Bool) &&
+        decide (__smtx_typeof x ≠ .None) && decide (__smtx_typeof x ≠ .RegLan) then some (s, T, y)
+      else none
+    | _ => none
+  K.filterMap fun
+    | (.eq x y, true) => (bind x y).or (bind y x)
+    | _ => none
+
+/-- The literals `K`, with the equalities of their equalities the other way around. -/
+def withFlips (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  K ++ K.filterMap fun
+    | (.eq x y, b) => some (.eq y x, b)
+    | _ => none
+
+/-- `t` under the literals `K`, whose table is `m`, with the definitions `σ` in place, up to `n`
+times over. -/
+def redDefs (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitMap)
+    (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t => if noBinder t then redDefs σ m K n (redM m K (substSmt σ t)) else t
+
+/-- The values that `V` gives the nodes of `T` can't all hold: one of the atoms has the other value
+once the constants have in their place what the equalities make them, and the conditionals the branch
+that their conditions choose. -/
+def leafClash (T : Refute.Nodes) (V : Refute.Vals) : Bool :=
+  let K := withFlips (Refute.litsFrom T #[] V)
+  let σ := eqBinds K
+  let m := litMap K
+  !σ.isEmpty && (Refute.atomLits T V).any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
 value of the atoms that a search splits on, or it gives the nodes values from which `verifyD`
-accepts `φ`. `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
+accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`). `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
     (mb : LitMap) (φ : SmtTerm) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) φ
+  rc.entails (leafD eqs rc Kb mb φ) leafClash φ
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -350,6 +396,116 @@ theorem clash_false (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM
   have := verify_base hty hM hwf hK (.Boolean false) (by simp [h])
   simp [__smtx_model_eval] at this
 
+theorem eval_eq_flip {M : SmtModel} {x y : SmtTerm} {b : Bool}
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean b) :
+    __smtx_model_eval M (.eq y x) = SmtValue.Boolean b := by
+  rw [← h]
+  simp only [__smtx_model_eval]
+  generalize __smtx_model_eval M x = u
+  generalize __smtx_model_eval M y = v
+  by_cases hr : ∃ r1 r2, u = .RegLan r1 ∧ v = .RegLan r2
+  · obtain ⟨r1, r2, rfl, rfl⟩ := hr
+    simp only [__smtx_model_eval_eq]
+    split <;> split
+    · rfl
+    · next h1 h2 => exact False.elim (h2 fun s hs => (h1 s hs).symm)
+    · next h1 h2 => exact False.elim (h1 fun s hs => (h2 s hs).symm)
+    · rfl
+  · unfold __smtx_model_eval_eq
+    split
+    · exact (hr ⟨_, _, rfl, rfl⟩).elim
+    · split
+      · exact (hr ⟨_, _, rfl, rfl⟩).elim
+      · simp only [native_veq, eq_comm]
+
+theorem withFlips_sound {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    KSound M (withFlips K) := by
+  intro p hp
+  rcases List.mem_append.mp hp with hp | hp
+  · exact hK p hp
+  · obtain ⟨q, hq, he⟩ := List.mem_filterMap.mp hp
+    split at he
+    · cases he
+      exact eval_eq_flip (hK _ hq)
+    · cases he
+
+/-- An equality that is true makes its sides the same, where one is of a sort that has values and is
+not that of regular languages. -/
+theorem eval_of_eq_true (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {x y : SmtTerm}
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
+    (h1 : __smtx_typeof x ≠ .None) (h2 : __smtx_typeof x ≠ .RegLan) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  have hx : ∀ r, __smtx_model_eval M x ≠ .RegLan r := by
+    intro r he
+    have ht := (hty.1 M x hwf h1).1
+    rw [he] at ht
+    exact h2 (by simpa [__smtx_typeof_value] using ht.symm)
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · exact (hx _ (by assumption)).elim
+  · simpa only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] using h
+
+theorem eqBinds_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) : ∀ e ∈ eqBinds K,
+      (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+        M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  have key : ∀ {x y : SmtTerm} {e : SmtEval.native_String × SmtType × SmtTerm},
+      __smtx_model_eval M (.eq x y) = SmtValue.Boolean true →
+      (match x with
+        | .UConst s T => if decide (Unreserved s) && plainHead y && decide (T ≠ .Bool) &&
+            decide (__smtx_typeof x ≠ .None) && decide (__smtx_typeof x ≠ .RegLan)
+          then some (s, T, y) else none
+        | _ => none) = some e →
+      (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+        M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+    intro x y e h he
+    split at he
+    · split at he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        exact ⟨hc.1.1.1, by
+          simpa only [__smtx_model_eval, native_model_lookup] using eval_of_eq_true hty hwf h hc.1.2 hc.2⟩
+      · cases he
+    · cases he
+  intro e he
+  obtain ⟨p, hp, h⟩ := List.mem_filterMap.mp he
+  split at h
+  · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · exact key (hK _ hp) h
+    · exact key (eval_eq_flip (hK _ hp)) h
+  · cases h
+
+theorem eval_redDefs (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {σ : List (SmtEval.native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
+    ∀ (n : Nat) (t : SmtTerm),
+      __smtx_model_eval M (redDefs σ (litMap K) K n t) = __smtx_model_eval M t
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold redDefs
+    split
+    · next hnb =>
+      rw [eval_redDefs hty hwf hK hσ n, redM_eq, eval_red hty hwf hK,
+        eval_subst (fun e he => (hσ e he).1) M _ hnb, setConsts_self]
+      intro e he
+      obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+      exact (hσ e' he').2
+    · rfl
+
+/-- No model has the values that `leafClash` accepts. -/
+theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
+    {V : Refute.Vals} (hV : Refute.SoundV M T V) (h : leafClash T V = true) : False := by
+  simp only [leafClash, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  obtain ⟨-, p, hp, he⟩ := h
+  have hK := withFlips_sound (Refute.litsFrom_sound hV #[])
+  have h1 := eval_redDefs hty hwf hK (eqBinds_sound hty hwf hK) 4 p.1
+  rw [he, Refute.atomLits_sound hV p hp] at h1
+  simp [__smtx_model_eval] at h1
+
 /-- What `entailedBy` accepts holds. -/
 theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
     (hM : Good eqs M) (hwf : model_wf M) {C : List SmtTerm}
@@ -363,7 +519,8 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
   rcases h with h | h
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
       verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
-        (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl)) h
+        (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl))
+      (fun _ _ => leafClash_false hty hwf) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox

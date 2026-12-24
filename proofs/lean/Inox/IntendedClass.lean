@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.QEquiv
+module
+
+public import Inox.QEquiv
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The oracle of the semantics answers as the semantics defines
@@ -25,10 +30,14 @@ theorem Oracle.intended_answer :
     Oracle.intended.answer = Oracle.base.detCAnswer SQ := by
   rw [Oracle.intended, Oracle.answer_withAnswers]
 
+/-- The oracle of the semantics admits every closure. -/
+theorem Oracle.intended_admits (P : Program) : Oracle.intended.AdmitsAll P := fun _ _ => by
+  simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
+
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
 theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
-  admits _ _ := by simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
+  admits_iff := Oracle.admits_iff_of_all (Oracle.intended_admits P)
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]
@@ -70,11 +79,6 @@ theorem Oracle.intended_respects : Oracle.intended.Respects :=
     Oracle.base_respects.bag_get, Oracle.base_respects.map_get, Oracle.base_respects.resolve,
     Oracle.base_respects.resolve_all, Oracle.intended_respects_assumption,
     fun _ _ _ _ => by simp [respects_admits, Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]⟩
-
-/-- An oracle has the three properties that the theorems take of theirs. -/
-theorem Oracle.exists_sound_respects :
-    ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
 
 /-- A sound oracle that admits the closures that the oracle of the semantics admits gives each
 well-founded question the answer of the oracle of the semantics. -/

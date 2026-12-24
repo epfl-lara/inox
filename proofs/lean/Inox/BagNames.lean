@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagValues
-import Inox.Lowered
+module
+
+public import Inox.BagValues
+public import Inox.Lowered
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The names of the encoder of bags in a program
@@ -22,7 +27,7 @@ open Inox.Semantics Inox.Lowered
 `fs` and the constructors `cs`. -/
 def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Names :=
   match lookup_fun fs get with
-  | .Ok (.FunDef _ [T] [b, x] _ _ (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
+  | .Ok (.FunDef _ [T] [x, b] _ _ (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
       (.IfExpr (.And [.IsConstructor _ elem, _]) _ _))) =>
     match lookup_ctor cs node, lookup_ctor cs elem with
     | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),
@@ -100,12 +105,38 @@ theorem ctorIs_sound {d : Result Constructor} {c s : Id} {fs : List (Id × Ty)}
     rw [fieldsAre_sound hf]
   · cases h
 
+/-- Whether the datatypes of the encoder have no constructors but its own (`OnlyTrees`,
+`OnlyWrap`). -/
+def onlyCheck (N : Names) (cs : List Constructor) : Bool :=
+  cs.all fun
+    | .Constructor c s _ =>
+      (s != N.bag || c == N.node || c == N.elem || c == N.leaf) && (s != N.wbag || c == N.wrap)
+
+theorem onlyCheck_sound {N : Names} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (h : onlyCheck N cs = true) :
+    OnlyTrees N (.Program fs cs ss is eqm ft) ∧ OnlyWrap N (.Program fs cs ss is eqm ft) := by
+  have key : ∀ c k s ps, lookup_ctor cs c = .Ok (.Constructor k s ps) →
+      ((s = N.bag → c = N.node ∨ c = N.elem ∨ c = N.leaf) ∧ (s = N.wbag → c = N.wrap)) := by
+    intro c k s ps hl
+    obtain ⟨hm, _, _, e⟩ := Inox.Simplified.lookup_ctor_mem hl
+    cases e
+    have := List.all_eq_true.1 h _ hm
+    simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at this
+    refine ⟨fun e => ?_, fun e => this.2.resolve_left (not_not_intro e)⟩
+    rcases this.1 with ((h | h) | h) | h
+    · exact absurd e h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
+  exact ⟨fun c k ps hl => (key c k _ ps hl).1 rfl, fun c k ps hl => (key c k _ ps hl).2 rfl⟩
+
 /-- Whether the program defines the encoder of the names `N` as the encoder does, with the
 invariant `inv` of the parameter `bi` and the equality `eq` of the parameters `b1` and `b2`. -/
 def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
   | .Program fs cs ss _ _ _ =>
     distinctCheck N &&
-    funIs (lookup_fun fs N.get) N.get [N.T] [N.b, N.x] (getBody N) &&
+    funIs (lookup_fun fs N.get) N.get [N.T] [N.x, N.b] (getBody N) &&
     ctorIs (lookup_ctor cs N.node) N.node N.bag
       [(N.op, .IntegerType), (N.left, .ADTType N.bag [.TypeParameter N.T]),
        (N.right, .ADTType N.bag [.TypeParameter N.T])] &&
@@ -128,18 +159,18 @@ def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
               funIs (lookup_fun fs same) same [N.T] [keys, c1, c2] (sameBody N same keys c1 c2)
           | _ => false)
       | _ => false) &&
-    b1 != N.x && b2 != N.x && b1 != b2
+    b1 != N.x && b2 != N.x && b1 != b2 && onlyCheck N cs
 
 theorem bagsCheck_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
     (h : bagsCheck N inv bi eq b1 b2 P = true) :
     N.Distinct ∧ HasBags N P ∧ HasSort N inv bi P ∧ HasEquals N eq b1 b2 P ∧
-      b1 ≠ N.x ∧ b2 ≠ N.x ∧ b1 ≠ b2 ∧ HasWrap N eq P := by
+      b1 ≠ N.x ∧ b2 ≠ N.x ∧ b1 ≠ b2 ∧ HasWrap N eq P ∧ OnlyTrees N P ∧ OnlyWrap N P := by
   cases P with
   | Program fs cs ss is eqm ft =>
   simp only [bagsCheck, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hg⟩, hn⟩, he⟩, hl⟩, hi⟩, hs⟩, hw⟩, hws⟩, hq⟩, h1⟩, h2⟩, h12⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hg⟩, hn⟩, he⟩, hl⟩, hi⟩, hs⟩, hw⟩, hws⟩, hq⟩, h1⟩, h2⟩, h12⟩, ho⟩ := h
   refine ⟨distinctCheck_sound hd, ⟨funIs_sound hg, ctorIs_sound hn, ctorIs_sound he⟩,
-    ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12, ctorIs_sound hw, ?_⟩
+    ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12, ⟨ctorIs_sound hw, ?_⟩, onlyCheck_sound ho⟩
   rotate_left
   · split at hq
     · split at hq

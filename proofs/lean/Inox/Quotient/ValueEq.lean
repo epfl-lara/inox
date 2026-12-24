@@ -1,0 +1,861 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Quotient.Folds
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# The equality of values, in a program with quotients
+
+A quotient is a sort with an equivalence (`sort_equality`), and the semantics compares two of
+its values by calling the equivalence on their representations (`value_eq`). Without quotients,
+the comparison of two values never runs out of fuel and is an equivalence on the values of each
+type that has an equality. With them, it calls the program, and it is an equivalence only if the
+equivalences of the quotients are.
+
+`Laws O P Rep` states that they are: on the representations `Rep f tps` of the values of the
+quotients whose equivalence is `f`, at the type arguments `tps`, `f` gives a Boolean with some
+fuel, and is reflexive, symmetric and transitive. `Rep` is a parameter, so that the laws can be
+stated on the representations of the values of the quotient's type (`Inox/Quotient/Laws.lean`),
+or on any set that contains them.
+
+Under the laws, the comparison is an equivalence on the values of each shape (`HasS`): the values
+that are compared without functions and propositions, of the same kind position by position. A
+comparison has a result from some fuel on, which more fuel doesn't change (`Ev`, from the
+monotonicity of `Inox/MonoAll.lean`): `veq_total`. Its results are an equivalence: `veq_refl`,
+`veq_symm` and `veq_eucl`, from which `veq_trans`. The fields of the values of a sort without an
+equivalence have the shapes `F c tps` given for their constructor `c` and type arguments `tps`,
+whatever they are, and two bags of a shape have distinct elements.
+-/
+
+namespace Inox.Quotient
+open Inox.Semantics Inox.Bridge
+
+/-- The sort of the constructor `c`. -/
+def ctorSort : Program → Id → Option Id
+  | .Program _ cs _ _ _ _, c =>
+    match lookup_ctor cs c with
+    | .Ok (.Constructor _ s _) => some s
+    | _ => none
+
+/-- Two constructors of a sort have the equality of the sort. -/
+theorem sort_equality_same {P : Program} {c d s : Id} (hc : ctorSort P c = some s)
+    (hd : ctorSort P d = some s) : sort_equality P c = sort_equality P d := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  simp only [ctorSort] at hc hd
+  simp only [sort_equality]
+  split at hc
+  · rename_i s1 _ h1
+    split at hd
+    · rename_i s2 _ h2
+      cases hc; cases hd
+      rw [h1, h2]
+    · cases hd
+  · cases hc
+
+/-- The kinds of data, with the width and the sign of the bit-vectors and the format of the
+floating-point numbers. `none` is of no value. -/
+inductive Kind : Type where
+  | int | bool | unit | char | real | str | rm | none
+  | bv (signed : Bool) (w : Int)
+  | fp (e s : Int)
+  | generic (x : Id)
+  deriving DecidableEq
+
+/-- The kind of a value that is compared as data: values of different kinds are not
+compared. -/
+def baseKind : Value → Option Kind
+  | .IntV _ => some .int
+  | .BoolV _ => some .bool
+  | .UnitV => some .unit
+  | .CharV _ => some .char
+  | .RealV _ _ => some .real
+  | .StringV _ => some .str
+  | .BVV s w _ => some (.bv s w)
+  | .FPV e s _ => some (.fp e s)
+  | .RoundingModeV _ => some .rm
+  | .GenericV x _ => some (.generic x)
+  | _ => none
+
+/-- The shapes of the values that are compared: of a kind of data, tuples, sets, bags and maps of
+values of shapes, and the values of a sort at type arguments. -/
+inductive Shape : Type where
+  | base (k : Kind)
+  | tuple (ss : List Shape)
+  | set (s : Shape)
+  | bag (s : Shape)
+  | map (k v : Shape)
+  | adt (s : Id) (tps : List Ty)
+
+section
+variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+  (Rep : Id → List Ty → Value → Prop)
+
+/-- The value has the shape: of a kind of data; a tuple, set, bag or map of values of shapes, the
+elements of a bag distinct; a value of a sort without an equivalence, whose constructor `c` has
+the fields of shapes `F c tps`, or a value of a quotient of equivalence `f`, whose representation
+is of `Rep f tps`. -/
+inductive HasS : Shape → Value → Prop where
+  | base {k : Kind} {v : Value} : baseKind v = some k → HasS (.base k) v
+  | tuple {ss : List Shape} {xs : List Value} : xs.length = ss.length →
+      (∀ p ∈ xs.zip ss, HasS p.2 p.1) → HasS (.tuple ss) (.TupleV xs)
+  | set {s : Shape} {b : Ty} {xs : List Value} : (∀ x ∈ xs, HasS s x) → HasS (.set s) (.SetV b xs)
+  | bag {s : Shape} {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → HasS s x) →
+      List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) (bag_elems xs) →
+      HasS (.bag s) (.BagV b xs)
+  | map {k w : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value} :
+      (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS k x) → (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS w v) →
+      HasS w d → HasS (.map k w) (.MapV kt vt xs d)
+  | adt {s c : Id} {tps : List Ty} {ss : List Shape} {vs : List Value} : ctorSort P c = some s →
+      sort_equality P c = none → F c tps = some ss → vs.length = ss.length →
+      (∀ p ∈ vs.zip ss, HasS p.2 p.1) → HasS (.adt s tps) (.ADTV c tps vs)
+  | quot {s c f : Id} {tps : List Ty} {x : Value} : ctorSort P c = some s →
+      sort_equality P c = some f → Rep f tps x → HasS (.adt s tps) (.ADTV c tps [x])
+
+/-- The equivalences of the quotients are equivalences on the representations of `Rep`: with
+some fuel, `f` gives a Boolean on any two of them, `true` on a representation and itself, and is
+symmetric and transitive. -/
+structure Laws : Prop where
+  total : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    ∃ n b, call O P false n f tps [] [x, y] = .Ok (.BoolV b)
+  refl : ∀ c f tps x, sort_equality P c = some f → Rep f tps x →
+    ∃ n, call O P false n f tps [] [x, x] = .Ok (.BoolV true)
+  symm : ∀ c f tps x y n, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    call O P false n f tps [] [x, y] = .Ok (.BoolV true) →
+      ∃ m, call O P false m f tps [] [y, x] = .Ok (.BoolV true)
+  trans : ∀ c f tps x y z n n', sort_equality P c = some f → Rep f tps x → Rep f tps y →
+    Rep f tps z → call O P false n f tps [] [x, y] = .Ok (.BoolV true) →
+    call O P false n' f tps [] [y, z] = .Ok (.BoolV true) →
+      ∃ m, call O P false m f tps [] [x, z] = .Ok (.BoolV true)
+
+end
+
+/-- The comparison of `a` and `b` gives `r` from some fuel on. -/
+def Veq (O : Oracle) (P : Program) (a b : Value) (r : Bool) : Prop :=
+  Ev (fun n => O.value_eq P n a b) r
+
+
+/-! The comparison of each kind of values, unfolded. -/
+
+section Unfold
+variable {O : Oracle} {P : Program} (hO : O.SoundRest)
+include hO
+
+open Classical in
+theorem ve_base {a b : Value} {k : Kind} (ha : baseKind a = some k) (hb : baseKind b = some k)
+    (n : Int) : O.value_eq P n a b = .Ok (decide (a = b)) := by
+  rw [hO.value_eq]
+  cases a <;> cases b <;> simp only [baseKind, Option.some.injEq, reduceCtorEq] at ha hb <;>
+    first | rfl | (subst ha; cases hb)
+
+theorem ve_tuple (xs ys : List Value) (n : Int) :
+    O.value_eq P n (.TupleV xs) (.TupleV ys) = O.values_eq P n xs ys := by
+  rw [hO.value_eq]
+
+theorem ve_adt_none {c d : Id} {tps tps' : List Ty} {xs ys : List Value}
+    (hc : sort_equality P c = none) (n : Int) :
+    O.value_eq P n (.ADTV c tps xs) (.ADTV d tps' ys) =
+      if c = d then O.values_eq P n xs ys else .Ok false := by
+  rw [hO.value_eq]; simp only [hc]; split <;> rfl
+
+theorem ve_adt_quot {c d f : Id} {tps tps' : List Ty} {x y : Value}
+    (hc : sort_equality P c = some f) {r : Bool} {n : Int}
+    (h : call O P false n f tps [] [x, y] = .Ok (.BoolV r)) :
+    O.value_eq P n (.ADTV c tps [x]) (.ADTV d tps' [y]) = .Ok r := by
+  rw [hO.value_eq]; simp only [hc, h]
+
+theorem ve_adt_quot' {c d f : Id} {tps tps' : List Ty} {x y : Value}
+    (hc : sort_equality P c = some f) {r : Bool} {n : Int}
+    (h : O.value_eq P n (.ADTV c tps [x]) (.ADTV d tps' [y]) = .Ok r) :
+    call O P false n f tps [] [x, y] = .Ok (.BoolV r) := by
+  rw [hO.value_eq] at h; simp only [hc] at h
+  split at h
+  · rename_i v hv
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+/-- Two sets are compared by their classes of elements. -/
+theorem veq_set (e : Value → Value → Bool) {b b' : Ty} {xs ys : List Value}
+    (h : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, Veq O P x y (e x y)) :
+    Veq O P (.SetV b xs) (.SetV b' ys) (setEqB e xs ys) := by
+  have h1 := ev_subset hO e (xs := xs) (ys := ys) fun x hx y hy =>
+    h y (List.mem_append_right _ hy) x (List.mem_append_left _ hx)
+  have h2 := ev_subset hO e (xs := ys) (ys := xs) fun y hy x hx =>
+    h x (List.mem_append_left _ hx) y (List.mem_append_right _ hy)
+  obtain ⟨N, hN⟩ := h1.and h2
+  refine ⟨N, fun m hm => ?_⟩
+  obtain ⟨e1, e2⟩ := hN m hm
+  dsimp only at e1 e2 ⊢
+  rw [hO.value_eq]
+  simp only [e1, setEqB]
+  cases (xs.all fun x => ys.any fun y => e y x) <;> simp [e2]
+
+/-- Two bags are compared by the multiplicities of their elements. -/
+theorem veq_bag (e : Value → Value → Bool) {b b' : Ty} {xs ys : List BagEntry}
+    (h : ∀ x ∈ bag_elems xs ++ bag_elems ys, ∀ y ∈ bag_elems xs ++ bag_elems ys,
+      Veq O P x y (e x y)) :
+    Veq O P (.BagV b xs) (.BagV b' ys) (bagEqB e xs ys) := by
+  have h1 := ev_sub_bag hO e (xs := xs) (ys := ys) fun x n hx y k hy =>
+    h y (List.mem_append_right _ (mem_bag_elems hy)) x (List.mem_append_left _ (mem_bag_elems hx))
+  have h2 := ev_sub_bag hO e (xs := ys) (ys := xs) fun y k hy x n hx =>
+    h x (List.mem_append_left _ (mem_bag_elems hx)) y (List.mem_append_right _ (mem_bag_elems hy))
+  obtain ⟨N, hN⟩ := h1.and h2
+  refine ⟨N, fun m hm => ?_⟩
+  obtain ⟨e1, e2⟩ := hN m hm
+  dsimp only at e1 e2 ⊢
+  rw [hO.value_eq]
+  simp only [e1, bagEqB]
+  cases subBagB e ys xs <;> simp [e2]
+
+/-- Two maps are compared by their defaults and their values at each key. -/
+theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
+    {d d' : Value}
+    (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y))
+    (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
+      MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
+    Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') (mapEqB e xs d ys d') := by
+  have mx : ∀ {a}, MapVal xs d a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
+    rintro a (rfl | ⟨x, hx⟩)
+    · exact .inl (.inl rfl)
+    · exact .inl (.inr ⟨x, List.mem_append_left _ hx⟩)
+  have my : ∀ {a}, MapVal ys d' a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
+    rintro a (rfl | ⟨x, hx⟩)
+    · exact .inr (.inl rfl)
+    · exact .inr (.inr ⟨x, List.mem_append_right _ hx⟩)
+  have h0 := hv d d' (.inl (.inl rfl)) (.inr (.inl rfl))
+  have h1 := ev_same_entries hO e (ks := xs) (xs := xs) (ys := ys) (d := d) (d' := d')
+    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_left _ hkw),
+      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_left _ hkw)⟩)
+    fun a b ha hb => hv a b (mx ha) (my hb)
+  have h2 := ev_same_entries hO e (ks := ys) (xs := xs) (ys := ys) (d := d) (d' := d')
+    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw),
+      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_right _ hkw)⟩)
+    fun a b ha hb => hv a b (mx ha) (my hb)
+  obtain ⟨N, hN⟩ := h0.and h1
+  obtain ⟨N', hN'⟩ := h0.and h2
+  refine ⟨max N N', fun m hm => ?_⟩
+  obtain ⟨e0, e1⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
+  obtain ⟨-, e2⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
+  dsimp only at e0 e1 e2 ⊢
+  rw [hO.value_eq]
+  simp only [e0, mapEqB]
+  cases e d d' <;> simp [e1]
+  cases sameEntriesB e xs d ys d' xs <;> simp [e2]
+
+end Unfold
+
+
+/-! Sizes of the values in values. -/
+
+section Sizes
+
+theorem size_tuple {x : Value} {xs : List Value} (h : x ∈ xs) : sizeOf x < sizeOf (Value.TupleV xs) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.TupleV.sizeOf_spec]; omega
+
+theorem size_set {x : Value} {b : Ty} {xs : List Value} (h : x ∈ xs) :
+    sizeOf x < sizeOf (Value.SetV b xs) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.SetV.sizeOf_spec]; omega
+
+theorem size_bag {x : Value} {n : Int} {b : Ty} {xs : List BagEntry} (h : BagEntry.BagEntry x n ∈ xs) :
+    sizeOf x < sizeOf (Value.BagV b xs) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this ⊢
+  omega
+
+theorem size_map_key {x v : Value} {kt vt : Ty} {xs : List MapEntry} {d : Value}
+    (h : MapEntry.MapEntry x v ∈ xs) : sizeOf x < sizeOf (Value.MapV kt vt xs d) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.MapV.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+  omega
+
+theorem size_map_val {x v : Value} {kt vt : Ty} {xs : List MapEntry} {d : Value}
+    (h : MapEntry.MapEntry x v ∈ xs) : sizeOf v < sizeOf (Value.MapV kt vt xs d) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.MapV.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at this ⊢
+  omega
+
+theorem size_map_default {kt vt : Ty} {xs : List MapEntry} {d : Value} :
+    sizeOf d < sizeOf (Value.MapV kt vt xs d) := by
+  simp only [Value.MapV.sizeOf_spec]; omega
+
+theorem size_adt {x : Value} {c : Id} {tps : List Ty} {xs : List Value} (h : x ∈ xs) :
+    sizeOf x < sizeOf (Value.ADTV c tps xs) := by
+  have := List.sizeOf_lt_of_mem h; simp only [Value.ADTV.sizeOf_spec]; omega
+
+end Sizes
+
+/-! Lists of values whose positions have common shapes. -/
+
+section Zips
+variable {α β : Type} {R : β → α → Prop}
+
+theorem zip_common : ∀ {us vs : List α} {ss : List β}, us.length = ss.length →
+    vs.length = ss.length → (∀ p ∈ us.zip ss, R p.2 p.1) → (∀ p ∈ vs.zip ss, R p.2 p.1) →
+      ∀ p ∈ us.zip vs, ∃ S, R S p.1 ∧ R S p.2
+  | [], [], [], _, _, _, _, _, hp => by cases hp
+  | u :: us, v :: vs, S :: ss, h1, h2, hu, hv, p, hp => by
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact ⟨S, hu (u, S) List.mem_cons_self, hv (v, S) List.mem_cons_self⟩
+    · exact zip_common (by simpa using h1) (by simpa using h2)
+        (fun q hq => hu q (List.mem_cons_of_mem _ hq)) (fun q hq => hv q (List.mem_cons_of_mem _ hq)) p hp
+
+theorem zip3_common : ∀ {us vs ws : List α} {ss : List β}, us.length = ss.length →
+    vs.length = ss.length → ws.length = ss.length → (∀ p ∈ us.zip ss, R p.2 p.1) →
+    (∀ p ∈ vs.zip ss, R p.2 p.1) → (∀ p ∈ ws.zip ss, R p.2 p.1) →
+      ∀ p ∈ us.zip (vs.zip ws), ∃ S, R S p.1 ∧ R S p.2.1 ∧ R S p.2.2
+  | [], [], [], [], _, _, _, _, _, _, _, hp => by cases hp
+  | u :: us, v :: vs, w :: ws, S :: ss, h1, h2, h3, hu, hv, hw, p, hp => by
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact ⟨S, hu (u, S) List.mem_cons_self, hv (v, S) List.mem_cons_self,
+        hw (w, S) List.mem_cons_self⟩
+    · exact zip3_common (by simpa using h1) (by simpa using h2) (by simpa using h3)
+        (fun q hq => hu q (List.mem_cons_of_mem _ hq)) (fun q hq => hv q (List.mem_cons_of_mem _ hq))
+        (fun q hq => hw q (List.mem_cons_of_mem _ hq)) p hp
+
+end Zips
+
+/-! The properties of the comparison of three values, from those of their components. -/
+
+section Tri
+variable {O : Oracle} {P : Program}
+
+/-- What the comparison of `a` and `b`, and of each with `c`, satisfies: `a` and `b` are compared
+with enough fuel, `a` is equal to itself, the comparison is symmetric, and a value equal to `a`
+compares to `c` as `a` does. -/
+def Tri (O : Oracle) (P : Program) (a b c : Value) : Prop :=
+  (∃ r, Veq O P a b r) ∧ Veq O P a a true ∧ (∀ r, Veq O P a b r → Veq O P b a r) ∧
+    (Veq O P a b true → ∀ r, Veq O P a c r → Veq O P b c r)
+
+open Classical in
+/-- The result of the comparison of `a` and `b` with enough fuel, `false` if it has none. -/
+noncomputable def eqB (O : Oracle) (P : Program) (a b : Value) : Bool := decide (Veq O P a b true)
+
+open Classical in
+theorem eqB_of_veq {a b : Value} {r : Bool} (h : Veq O P a b r) : eqB O P a b = r := by
+  unfold eqB
+  cases r
+  · exact decide_eq_false fun h' => Bool.noConfusion (Ev.unique h h')
+  · exact decide_eq_true h
+
+theorem veq_eqB {a b : Value} (h : ∃ r, Veq O P a b r) : Veq O P a b (eqB O P a b) := by
+  obtain ⟨r, hr⟩ := h; rw [eqB_of_veq hr]; exact hr
+
+theorem Tri.veq {a b c : Value} (h : Tri O P a b c) : Veq O P a b (eqB O P a b) := veq_eqB h.1
+
+theorem Tri.refl {a b c : Value} (h : Tri O P a b c) : eqB O P a a = true := eqB_of_veq h.2.1
+
+theorem Tri.symm {a b c : Value} (h : Tri O P a b c) : eqB O P a b = eqB O P b a :=
+  (eqB_of_veq (h.2.2.1 _ h.veq)).symm
+
+theorem Tri.eucl {a b c : Value} (h : Tri O P a b c) (hac : ∃ r, Veq O P a c r)
+    (hab : eqB O P a b = true) : eqB O P a c = eqB O P b c := by
+  have := h.veq; rw [hab] at this
+  exact (eqB_of_veq (h.2.2.2 this _ (veq_eqB hac))).symm
+
+theorem tri_of {a b c : Value} {rab raa rba rac rbc : Bool} (h1 : Veq O P a b rab)
+    (h2 : Veq O P a a raa) (h3 : Veq O P b a rba) (h4 : Veq O P a c rac) (h5 : Veq O P b c rbc)
+    (hr : raa = true) (hs : rab = rba) (he : rab = true → rac = rbc) : Tri O P a b c := by
+  refine ⟨⟨_, h1⟩, hr ▸ h2, fun r hr' => ?_, fun hab r hr' => ?_⟩
+  · rw [← Ev.unique h1 hr', hs]; exact h3
+  · rw [← Ev.unique h4 hr', he (Ev.unique h1 hab)]; exact h5
+
+/-- An equivalence of the values of a set, of what the comparison satisfies on its triples. -/
+theorem equivOn_of {C : Value → Prop} (h : ∀ a b c, C a → C b → C c → Tri O P a b c) :
+    EquivOn C (eqB O P) where
+  refl x hx := (h x x x hx hx hx).refl
+  symm x y hx hy := (h x y x hx hy hx).symm
+  eucl x y z hx hy hz hxy := (h x y z hx hy hz).eucl (h x z x hx hz hx).1 hxy
+
+end Tri
+
+
+/-! The comparison of three values of a shape, by induction on their sizes. -/
+
+section Main
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- What the comparison satisfies on the values of shapes smaller than `N`. -/
+def TriBelow (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (N : Nat) : Prop :=
+  ∀ T x y z, sizeOf x < N → sizeOf y < N → sizeOf z < N → HasS O P F Rep T x →
+    HasS O P F Rep T y → HasS O P F Rep T z → Tri O P x y z
+
+open Classical in
+theorem tri_base (hO : O.SoundRest) {a b c : Value} {k : Kind} (ha : baseKind a = some k)
+    (hb : baseKind b = some k) (hc : baseKind c = some k) : Tri O P a b c := by
+  have v : ∀ {x y}, baseKind x = some k → baseKind y = some k → Veq O P x y (decide (x = y)) :=
+    fun hx hy => ev_const fun m => ve_base hO hx hy m
+  refine tri_of (v ha hb) (v ha ha) (v hb ha) (v ha hc) (v hb hc) (by simp) ?_ ?_
+  · by_cases h : a = b
+    · subst h; rfl
+    · simp [h, Ne.symm h]
+  · intro h; have : a = b := of_decide_eq_true h
+    subst this; rfl
+
+section Lists
+variable (ih : TriBelow O P F Rep N)
+include ih
+
+omit ih in
+theorem shapes_of {us : List Value} {ss : List Shape} (hu : us.length = ss.length)
+    (hus : ∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) :
+    ∀ p ∈ us.zip us, ∃ S, HasS O P F Rep S p.1 ∧ HasS O P F Rep S p.2 :=
+  zip_common hu hu hus hus
+
+omit ih in
+theorem mem_zip_self {us : List Value} {x : Value} (h : x ∈ us) : (x, x) ∈ us.zip us := by
+  induction us with
+  | nil => cases h
+  | cons u us ihu =>
+    rcases List.mem_cons.1 h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ihu h)
+
+theorem veq_values (hO : O.SoundRest) {us vs : List Value} {ss : List Shape}
+    (hu : us.length = ss.length) (hv : vs.length = ss.length)
+    (hus : ∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) (hvs : ∀ p ∈ vs.zip ss, HasS O P F Rep p.2 p.1)
+    (su : ∀ x ∈ us, sizeOf x < N) (sv : ∀ x ∈ vs, sizeOf x < N) :
+    Ev (fun n => O.values_eq P n us vs) (listEqB (eqB O P) us vs) :=
+  ev_values_eq hO (eqB O P) (hu.trans hv.symm) fun p hp => by
+    obtain ⟨S, h1, h2⟩ := zip_common hu hv hus hvs p hp
+    have m := List.of_mem_zip hp
+    exact (ih S p.1 p.2 p.1 (su _ m.1) (sv _ m.2) (su _ m.1) h1 h2 h1).veq
+
+theorem listEqB_refl' {us : List Value} {ss : List Shape} (hu : us.length = ss.length)
+    (hus : ∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) (su : ∀ x ∈ us, sizeOf x < N) :
+    listEqB (eqB O P) us us = true :=
+  listEqB_refl fun x hx => by
+    obtain ⟨S, h1, -⟩ := shapes_of hu hus _ (mem_zip_self hx)
+    exact (ih S x x x (su x hx) (su x hx) (su x hx) h1 h1 h1).refl
+
+theorem listEqB_symm' {us vs : List Value} {ss : List Shape}
+    (hu : us.length = ss.length) (hv : vs.length = ss.length)
+    (hus : ∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) (hvs : ∀ p ∈ vs.zip ss, HasS O P F Rep p.2 p.1)
+    (su : ∀ x ∈ us, sizeOf x < N) (sv : ∀ x ∈ vs, sizeOf x < N) :
+    listEqB (eqB O P) us vs = listEqB (eqB O P) vs us :=
+  listEqB_symm fun p hp => by
+    obtain ⟨S, h1, h2⟩ := zip_common hu hv hus hvs p hp
+    have m := List.of_mem_zip hp
+    exact (ih S p.1 p.2 p.1 (su _ m.1) (sv _ m.2) (su _ m.1) h1 h2 h1).symm
+
+theorem listEqB_eucl' {us vs ws : List Value} {ss : List Shape}
+    (hu : us.length = ss.length) (hv : vs.length = ss.length) (hw : ws.length = ss.length)
+    (hus : ∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) (hvs : ∀ p ∈ vs.zip ss, HasS O P F Rep p.2 p.1)
+    (hws : ∀ p ∈ ws.zip ss, HasS O P F Rep p.2 p.1)
+    (su : ∀ x ∈ us, sizeOf x < N) (sv : ∀ x ∈ vs, sizeOf x < N) (sw : ∀ x ∈ ws, sizeOf x < N)
+    (h : listEqB (eqB O P) us vs = true) :
+    listEqB (eqB O P) us ws = listEqB (eqB O P) vs ws :=
+  listEqB_eucl (hu.trans hv.symm) (hv.trans hw.symm) (fun p hp hxy => by
+    obtain ⟨S, h1, h2, h3⟩ := zip3_common hu hv hw hus hvs hws p hp
+    have m := List.of_mem_zip hp
+    have m' := List.of_mem_zip m.2
+    exact (ih S p.1 p.2.1 p.2.2 (su _ m.1) (sv _ m'.1) (sw _ m'.2) h1 h2 h3).eucl
+      (ih S p.1 p.2.2 p.1 (su _ m.1) (sw _ m'.2) (su _ m.1) h1 h3 h1).1 hxy) h
+
+end Lists
+
+section Cases
+variable (ih : TriBelow O P F Rep N) (hO : O.Sound)
+include ih hO
+
+theorem tri_tuple {ss : List Shape} {xs ys zs : List Value}
+    (hx : xs.length = ss.length) (hy : ys.length = ss.length) (hz : zs.length = ss.length)
+    (hxs : ∀ p ∈ xs.zip ss, HasS O P F Rep p.2 p.1) (hys : ∀ p ∈ ys.zip ss, HasS O P F Rep p.2 p.1)
+    (hzs : ∀ p ∈ zs.zip ss, HasS O P F Rep p.2 p.1)
+    (sx : ∀ x ∈ xs, sizeOf x < N) (sy : ∀ x ∈ ys, sizeOf x < N) (sz : ∀ x ∈ zs, sizeOf x < N) :
+    Tri O P (.TupleV xs) (.TupleV ys) (.TupleV zs) := by
+  have hR := hO.toSoundRest
+  have v : ∀ {us vs : List Value}, us.length = ss.length → vs.length = ss.length →
+      (∀ p ∈ us.zip ss, HasS O P F Rep p.2 p.1) → (∀ p ∈ vs.zip ss, HasS O P F Rep p.2 p.1) →
+      (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) →
+      Veq O P (.TupleV us) (.TupleV vs) (listEqB (eqB O P) us vs) := by
+    intro us vs hu hv hus hvs su sv
+    obtain ⟨M, hM⟩ := veq_values ih hR hu hv hus hvs su sv
+    exact ⟨M, fun m hm => by dsimp only; rw [ve_tuple hR]; exact hM m hm⟩
+  exact tri_of (v hx hy hxs hys sx sy) (v hx hx hxs hxs sx sx) (v hy hx hys hxs sy sx)
+    (v hx hz hxs hzs sx sz) (v hy hz hys hzs sy sz) (listEqB_refl' ih hx hxs sx)
+    (listEqB_symm' ih hx hy hxs hys sx sy) (listEqB_eucl' ih hx hy hz hxs hys hzs sx sy sz)
+
+theorem tri_adt {s c1 c2 c3 : Id} {tps : List Ty} {ss1 ss2 ss3 : List Shape} {xs ys zs : List Value}
+    (hs1 : ctorSort P c1 = some s) (hs2 : ctorSort P c2 = some s) (hs3 : ctorSort P c3 = some s)
+    (he1 : sort_equality P c1 = none) (he2 : sort_equality P c2 = none)
+    (hf1 : F c1 tps = some ss1) (hf2 : F c2 tps = some ss2) (hf3 : F c3 tps = some ss3)
+    (hx : xs.length = ss1.length) (hy : ys.length = ss2.length) (hz : zs.length = ss3.length)
+    (hxs : ∀ p ∈ xs.zip ss1, HasS O P F Rep p.2 p.1) (hys : ∀ p ∈ ys.zip ss2, HasS O P F Rep p.2 p.1)
+    (hzs : ∀ p ∈ zs.zip ss3, HasS O P F Rep p.2 p.1)
+    (sx : ∀ x ∈ xs, sizeOf x < N) (sy : ∀ x ∈ ys, sizeOf x < N) (sz : ∀ x ∈ zs, sizeOf x < N) :
+    Tri O P (.ADTV c1 tps xs) (.ADTV c2 tps ys) (.ADTV c3 tps zs) := by
+  have hR := hO.toSoundRest
+  -- the comparison of two values of the sort: of their fields, if they have the same constructor
+  have v : ∀ {d1 d2 : Id} {ts1 ts2 : List Shape} {us vs : List Value}, sort_equality P d1 = none →
+      F d1 tps = some ts1 → F d2 tps = some ts2 → us.length = ts1.length → vs.length = ts2.length →
+      (∀ p ∈ us.zip ts1, HasS O P F Rep p.2 p.1) → (∀ p ∈ vs.zip ts2, HasS O P F Rep p.2 p.1) →
+      (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) →
+      Veq O P (.ADTV d1 tps us) (.ADTV d2 tps vs)
+        (if d1 = d2 then listEqB (eqB O P) us vs else false) := by
+    intro d1 d2 ts1 ts2 us vs he hf1 hf2 hu hv hus hvs su sv
+    by_cases hd : d1 = d2
+    · subst hd
+      rw [hf1] at hf2; cases hf2
+      obtain ⟨M, hM⟩ := veq_values ih hR hu hv hus hvs su sv
+      exact ⟨M, fun m hm => by dsimp only; simp only [ve_adt_none hR he, ite_true]; exact hM m hm⟩
+    · exact ev_const fun m => by simp only [ve_adt_none hR he, hd, ite_false]
+  have he3 : sort_equality P c3 = none := (sort_equality_same hs3 hs1).trans he1
+  refine tri_of (v he1 hf1 hf2 hx hy hxs hys sx sy) (v he1 hf1 hf1 hx hx hxs hxs sx sx)
+    (v he2 hf2 hf1 hy hx hys hxs sy sx) (v he1 hf1 hf3 hx hz hxs hzs sx sz)
+    (v he2 hf2 hf3 hy hz hys hzs sy sz) (by simp [listEqB_refl' ih hx hxs sx]) ?_ ?_
+  · by_cases hd : c1 = c2
+    · subst hd; rw [hf1] at hf2; cases hf2
+      simp only [ite_true]; exact listEqB_symm' ih hx hy hxs hys sx sy
+    · simp [hd, Ne.symm hd]
+  · intro h
+    by_cases hd : c1 = c2
+    · subst hd; rw [hf1] at hf2; cases hf2
+      simp only [ite_true] at h
+      by_cases hd3 : c1 = c3
+      · subst hd3; rw [hf1] at hf3; cases hf3
+        simp only [ite_true]; exact listEqB_eucl' ih hx hy hz hxs hys hzs sx sy sz h
+      · simp [hd3]
+    · simp [hd] at h
+
+omit ih in
+theorem veq_quot_true {c d f : Id} {tps tps' : List Ty} {x y : Value}
+    (hc : sort_equality P c = some f) :
+    Veq O P (.ADTV c tps [x]) (.ADTV d tps' [y]) true ↔
+      ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) := by
+  constructor
+  · intro h; obtain ⟨n, hn⟩ := h.at; exact ⟨n, ve_adt_quot' hO.toSoundRest hc hn⟩
+  · rintro ⟨n, hn⟩
+    exact ev_of_mono (fun _ _ h => value_eq_mono_all hO h _ _) (ve_adt_quot hO.toSoundRest hc hn)
+
+omit ih in
+theorem veq_quot_total (hL : Laws O P Rep) {c d f : Id} {tps tps' : List Ty} {x y : Value}
+    (hc : sort_equality P c = some f) (hx : Rep f tps x) (hy : Rep f tps y) :
+    ∃ r, Veq O P (.ADTV c tps [x]) (.ADTV d tps' [y]) r := by
+  obtain ⟨n, r, hn⟩ := hL.total c f tps x y hc hx hy
+  exact ⟨r, ev_of_mono (fun _ _ h => value_eq_mono_all hO h _ _) (ve_adt_quot hO.toSoundRest hc hn)⟩
+
+omit ih in
+theorem tri_quot (hL : Laws O P Rep) {s c1 c2 c3 f1 f2 f3 : Id} {tps : List Ty} {x y z : Value}
+    (hs1 : ctorSort P c1 = some s) (hs2 : ctorSort P c2 = some s) (hs3 : ctorSort P c3 = some s)
+    (he1 : sort_equality P c1 = some f1) (he2 : sort_equality P c2 = some f2)
+    (he3 : sort_equality P c3 = some f3)
+    (hx : Rep f1 tps x) (hy : Rep f2 tps y) (hz : Rep f3 tps z) :
+    Tri O P (.ADTV c1 tps [x]) (.ADTV c2 tps [y]) (.ADTV c3 tps [z]) := by
+  have e2 := (sort_equality_same hs2 hs1).trans he1
+  rw [he2] at e2; cases e2
+  have e3 := (sort_equality_same hs3 hs1).trans he1
+  rw [he3] at e3; cases e3
+  obtain ⟨rab, hab⟩ := veq_quot_total hO hL (d := c2) (tps' := tps) he1 hx hy
+  obtain ⟨rba, hba⟩ := veq_quot_total hO hL (d := c1) (tps' := tps) he2 hy hx
+  obtain ⟨rac, hac⟩ := veq_quot_total hO hL (d := c3) (tps' := tps) he1 hx hz
+  obtain ⟨rbc, hbc⟩ := veq_quot_total hO hL (d := c3) (tps' := tps) he2 hy hz
+  have haa : Veq O P (.ADTV c1 tps [x]) (.ADTV c1 tps [x]) true :=
+    (veq_quot_true hO he1).2 (hL.refl c1 _ tps x he1 hx)
+  have sym : ∀ {u v : Value}, Rep f1 tps u → Rep f1 tps v →
+      (∃ n, call O P false n f1 tps [] [u, v] = .Ok (.BoolV true)) →
+      ∃ n, call O P false n f1 tps [] [v, u] = .Ok (.BoolV true) := by
+    rintro u v hu hv ⟨n, hn⟩; exact hL.symm c1 f1 tps u v n he1 hu hv hn
+  have tr : ∀ {u v w : Value}, Rep f1 tps u → Rep f1 tps v → Rep f1 tps w →
+      (∃ n, call O P false n f1 tps [] [u, v] = .Ok (.BoolV true)) →
+      (∃ n, call O P false n f1 tps [] [v, w] = .Ok (.BoolV true)) →
+      ∃ n, call O P false n f1 tps [] [u, w] = .Ok (.BoolV true) := by
+    rintro u v w hu hv hw ⟨n, hn⟩ ⟨n', hn'⟩; exact hL.trans c1 f1 tps u v w n n' he1 hu hv hw hn hn'
+  refine tri_of hab haa hba hac hbc rfl ?_ ?_
+  · cases rab <;> cases rba
+    · rfl
+    · exact absurd (Ev.unique hab ((veq_quot_true hO he1).2 (sym hy hx ((veq_quot_true hO he2).1 hba))))
+        Bool.false_ne_true
+    · exact absurd (Ev.unique hba ((veq_quot_true hO he2).2 (sym hx hy ((veq_quot_true hO he1).1 hab))))
+        Bool.false_ne_true
+    · rfl
+  · intro hr; subst hr
+    have hxy := (veq_quot_true hO he1).1 hab
+    have hyx := sym hx hy hxy
+    cases rac <;> cases rbc
+    · rfl
+    · exact absurd (Ev.unique hac ((veq_quot_true hO he1).2
+        (tr hx hy hz hxy ((veq_quot_true hO he2).1 hbc)))) Bool.false_ne_true
+    · exact absurd (Ev.unique hbc ((veq_quot_true hO he2).2
+        (tr hy hx hz hyx ((veq_quot_true hO he1).1 hac)))) Bool.false_ne_true
+    · rfl
+
+theorem tri_set {S : Shape} {b1 b2 b3 : Ty} {xs ys zs : List Value}
+    (hxs : ∀ x ∈ xs, HasS O P F Rep S x) (hys : ∀ x ∈ ys, HasS O P F Rep S x)
+    (hzs : ∀ x ∈ zs, HasS O P F Rep S x)
+    (sx : ∀ x ∈ xs, sizeOf x < N) (sy : ∀ x ∈ ys, sizeOf x < N) (sz : ∀ x ∈ zs, sizeOf x < N) :
+    Tri O P (.SetV b1 xs) (.SetV b2 ys) (.SetV b3 zs) := by
+  let C := fun x => HasS O P F Rep S x ∧ sizeOf x < N
+  have hE : EquivOn C (eqB O P) :=
+    equivOn_of fun a b c ha hb hc => ih S a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
+  have cx : ∀ x ∈ xs, C x := fun x hx => ⟨hxs x hx, sx x hx⟩
+  have cy : ∀ x ∈ ys, C x := fun x hx => ⟨hys x hx, sy x hx⟩
+  have cz : ∀ x ∈ zs, C x := fun x hx => ⟨hzs x hx, sz x hx⟩
+  have v : ∀ {c1 c2 : Ty} {us vs : List Value}, (∀ x ∈ us, C x) → (∀ x ∈ vs, C x) →
+      Veq O P (.SetV c1 us) (.SetV c2 vs) (setEqB (eqB O P) us vs) := by
+    intro c1 c2 us vs cu cv
+    have c : ∀ x ∈ us ++ vs, C x := fun x hx => (List.mem_append.1 hx).elim (cu x) (cv x)
+    exact veq_set hO.toSoundRest (eqB O P) fun x hx y hy =>
+      (ih S x y x (c x hx).2 (c y hy).2 (c x hx).2 (c x hx).1 (c y hy).1 (c x hx).1).veq
+  exact tri_of (v cx cy) (v cx cx) (v cy cx) (v cx cz) (v cy cz) (setEqB_refl hE cx)
+    (setEqB_symm _ _) (setEqB_eucl hE cx cy cz)
+
+omit ih hO in
+theorem mem_bag_elems' {x : Value} : ∀ {xs : List BagEntry}, x ∈ bag_elems xs →
+    ∃ n, BagEntry.BagEntry x n ∈ xs
+  | .BagEntry y k :: rest, h => by
+    rw [bag_elems] at h
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨k, List.mem_cons_self⟩
+    · obtain ⟨n, hn⟩ := mem_bag_elems' h; exact ⟨n, List.mem_cons_of_mem _ hn⟩
+
+omit ih in
+theorem bagDistinct_of {xs : List BagEntry}
+    (h : List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) (bag_elems xs)) :
+    BagDistinct (eqB O P) xs :=
+  h.imp fun ⟨_, hn⟩ => eqB_of_veq (ev_of_mono (fun _ _ h => value_eq_mono_all hO h _ _) hn)
+
+theorem tri_bag {S : Shape} {b1 b2 b3 : Ty} {xs ys zs : List BagEntry}
+    (hxs : ∀ x n, BagEntry.BagEntry x n ∈ xs → HasS O P F Rep S x)
+    (hys : ∀ x n, BagEntry.BagEntry x n ∈ ys → HasS O P F Rep S x)
+    (hzs : ∀ x n, BagEntry.BagEntry x n ∈ zs → HasS O P F Rep S x)
+    (dx : List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) (bag_elems xs))
+    (dy : List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) (bag_elems ys))
+    (dz : List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) (bag_elems zs))
+    (sx : ∀ x n, BagEntry.BagEntry x n ∈ xs → sizeOf x < N)
+    (sy : ∀ x n, BagEntry.BagEntry x n ∈ ys → sizeOf x < N)
+    (sz : ∀ x n, BagEntry.BagEntry x n ∈ zs → sizeOf x < N) :
+    Tri O P (.BagV b1 xs) (.BagV b2 ys) (.BagV b3 zs) := by
+  let C := fun x => HasS O P F Rep S x ∧ sizeOf x < N
+  have hE : EquivOn C (eqB O P) :=
+    equivOn_of fun a b c ha hb hc => ih S a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
+  have cx : BagIn C xs := fun x n hx => ⟨hxs x n hx, sx x n hx⟩
+  have cy : BagIn C ys := fun x n hx => ⟨hys x n hx, sy x n hx⟩
+  have cz : BagIn C zs := fun x n hx => ⟨hzs x n hx, sz x n hx⟩
+  have v : ∀ {c1 c2 : Ty} {us vs : List BagEntry}, BagIn C us → BagIn C vs →
+      Veq O P (.BagV c1 us) (.BagV c2 vs) (bagEqB (eqB O P) us vs) := by
+    intro c1 c2 us vs cu cv
+    have c : ∀ x ∈ bag_elems us ++ bag_elems vs, C x := fun x hx =>
+      (List.mem_append.1 hx).elim (fun h => let ⟨n, hn⟩ := mem_bag_elems' h; cu x n hn)
+        (fun h => let ⟨n, hn⟩ := mem_bag_elems' h; cv x n hn)
+    exact veq_bag hO.toSoundRest (eqB O P) fun x hx y hy =>
+      (ih S x y x (c x hx).2 (c y hy).2 (c x hx).2 (c x hx).1 (c y hy).1 (c x hx).1).veq
+  have ex := bagDistinct_of hO dx
+  have ey := bagDistinct_of hO dy
+  have ez := bagDistinct_of hO dz
+  exact tri_of (v cx cy) (v cx cx) (v cy cx) (v cx cz) (v cy cz) (bagEqB_refl hE cx ex)
+    (bagEqB_symm _ _) (bagEqB_eucl hE cx cy cz ex ey ez)
+
+theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List MapEntry}
+    {d1 d2 d3 : Value}
+    (kx : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep K x ∧ sizeOf x < N)
+    (ky : ∀ x v, MapEntry.MapEntry x v ∈ ys → HasS O P F Rep K x ∧ sizeOf x < N)
+    (kz : ∀ x v, MapEntry.MapEntry x v ∈ zs → HasS O P F Rep K x ∧ sizeOf x < N)
+    (wx : ∀ x v, MapEntry.MapEntry x v ∈ xs → HasS O P F Rep W v ∧ sizeOf v < N)
+    (wy : ∀ x v, MapEntry.MapEntry x v ∈ ys → HasS O P F Rep W v ∧ sizeOf v < N)
+    (wz : ∀ x v, MapEntry.MapEntry x v ∈ zs → HasS O P F Rep W v ∧ sizeOf v < N)
+    (h1 : HasS O P F Rep W d1 ∧ sizeOf d1 < N) (h2 : HasS O P F Rep W d2 ∧ sizeOf d2 < N)
+    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) :
+    Tri O P (.MapV kt1 vt1 xs d1) (.MapV kt2 vt2 ys d2) (.MapV kt3 vt3 zs d3) := by
+  let CK := fun x => HasS O P F Rep K x ∧ sizeOf x < N
+  let CV := fun x => HasS O P F Rep W x ∧ sizeOf x < N
+  have hK : EquivOn CK (eqB O P) :=
+    equivOn_of fun a b c ha hb hc => ih K a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
+  have hV : EquivOn CV (eqB O P) :=
+    equivOn_of fun a b c ha hb hc => ih W a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
+  have mi : ∀ {us : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ us → CK x) →
+      (∀ x v, MapEntry.MapEntry x v ∈ us → CV v) → MapIn CK CV us :=
+    fun hk hv x v hm => ⟨hk x v hm, hv x v hm⟩
+  have cx := mi kx wx
+  have cy := mi ky wy
+  have cz := mi kz wz
+  have v : ∀ {a1 b1 a2 b2 : Ty} {us vs : List MapEntry} {e1 e2 : Value}, MapIn CK CV us →
+      MapIn CK CV vs → CV e1 → CV e2 →
+      Veq O P (.MapV a1 b1 us e1) (.MapV a2 b2 vs e2) (mapEqB (eqB O P) us e1 vs e2) := by
+    intro a1 b1 a2 b2 us vs e1 e2 cu cv ce1 ce2
+    have ck : ∀ x v, MapEntry.MapEntry x v ∈ us ++ vs → CK x := fun x v hm =>
+      (List.mem_append.1 hm).elim (fun h => (cu x v h).1) (fun h => (cv x v h).1)
+    have cw : ∀ a, MapVal (us ++ vs) e1 a ∨ MapVal (us ++ vs) e2 a → CV a := by
+      rintro a ((rfl | ⟨x, hx⟩) | (rfl | ⟨x, hx⟩))
+      · exact ce1
+      · exact (List.mem_append.1 hx).elim (fun h => (cu x a h).2) (fun h => (cv x a h).2)
+      · exact ce2
+      · exact (List.mem_append.1 hx).elim (fun h => (cu x a h).2) (fun h => (cv x a h).2)
+    exact veq_map hO.toSoundRest (eqB O P)
+      (fun x _ hx y _ hy => (ih K x y x (ck x _ hx).2 (ck y _ hy).2 (ck x _ hx).2 (ck x _ hx).1
+        (ck y _ hy).1 (ck x _ hx).1).veq)
+      (fun a b ha hb => (ih W a b a (cw a ha).2 (cw b hb).2 (cw a ha).2 (cw a ha).1 (cw b hb).1
+        (cw a ha).1).veq)
+  exact tri_of (v cx cy h1 h2) (v cx cx h1 h1) (v cy cx h2 h1) (v cx cz h1 h3) (v cy cz h2 h3)
+    (mapEqB_refl hK hV cx h1) (mapEqB_symm hK hV cx cy h1 h2) (mapEqB_eucl hK hV cx cy cz h1 h2 h3)
+
+end Cases
+
+/-- Under the laws, the comparison satisfies `Tri` on all triples of values of a shape. -/
+theorem tri_below (hO : O.Sound) (hL : Laws O P Rep) : ∀ N, TriBelow O P F Rep N
+  | 0 => fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)
+  | N + 1 => fun T a b c sa sb sc ha hb hc => by
+    have ih := tri_below hO hL N
+    cases ha with
+    | base hk =>
+      cases hb with | base hk' =>
+      cases hc with | base hk'' =>
+      exact tri_base hO.toSoundRest hk hk' hk''
+    | tuple hx hxs =>
+      cases hb with | tuple hy hys =>
+      cases hc with | tuple hz hzs =>
+      exact tri_tuple ih hO hx hy hz hxs hys hzs
+        (fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sa))
+        (fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sb))
+        (fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sc))
+    | set hxs =>
+      cases hb with | set hys =>
+      cases hc with | set hzs =>
+      exact tri_set ih hO hxs hys hzs
+        (fun _ m => Nat.lt_of_lt_of_le (size_set m) (Nat.le_of_lt_succ sa))
+        (fun _ m => Nat.lt_of_lt_of_le (size_set m) (Nat.le_of_lt_succ sb))
+        (fun _ m => Nat.lt_of_lt_of_le (size_set m) (Nat.le_of_lt_succ sc))
+    | bag hxs dx =>
+      cases hb with | bag hys dy =>
+      cases hc with | bag hzs dz =>
+      exact tri_bag ih hO hxs hys hzs dx dy dz
+        (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sa))
+        (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sb))
+        (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sc))
+    | map kx wx hd1 =>
+      cases hb with | map ky wy hd2 =>
+      cases hc with | map kz wz hd3 =>
+      exact tri_map ih hO
+        (fun x v m => ⟨kx x v m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sa)⟩)
+        (fun x v m => ⟨ky x v m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sb)⟩)
+        (fun x v m => ⟨kz x v m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sc)⟩)
+        (fun x v m => ⟨wx x v m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sa)⟩)
+        (fun x v m => ⟨wy x v m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sb)⟩)
+        (fun x v m => ⟨wz x v m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sc)⟩)
+        ⟨hd1, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa)⟩
+        ⟨hd2, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sb)⟩
+        ⟨hd3, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sc)⟩
+    | adt hs1 he1 hf1 hx hxs =>
+      cases hb with
+      | adt hs2 he2 hf2 hy hys =>
+        cases hc with
+        | adt hs3 he3 hf3 hz hzs =>
+          exact tri_adt ih hO hs1 hs2 hs3 he1 he2 hf1 hf2 hf3 hx hy hz hxs hys hzs
+            (fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sa))
+            (fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sb))
+            (fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sc))
+        | quot hs3 he3 _ =>
+          have := (sort_equality_same hs3 hs1).trans he1; rw [he3] at this; cases this
+      | quot hs2 he2 _ =>
+        have := (sort_equality_same hs2 hs1).trans he1; rw [he2] at this; cases this
+    | quot hs1 he1 hx =>
+      cases hb with
+      | adt hs2 he2 _ _ _ =>
+        have := (sort_equality_same hs1 hs2).trans he2; rw [he1] at this; cases this
+      | quot hs2 he2 hy =>
+        cases hc with
+        | adt hs3 he3 _ _ _ =>
+          have := (sort_equality_same hs1 hs3).trans he3; rw [he1] at this; cases this
+        | quot hs3 he3 hz =>
+          exact tri_quot hO hL hs1 hs2 hs3 he1 he2 he3 hx hy hz
+
+end Main
+
+/-! The comparison of values of a shape, under the laws. -/
+
+section Results
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop} {T : Shape} {a b c : Value} {r r' : Bool}
+
+/-- A comparison has at most one result. -/
+theorem veq_unique (h : Veq O P a b r) (h' : Veq O P a b r') : r = r' := Ev.unique h h'
+
+/-- A comparison has a result with some fuel when it has it with any more fuel. -/
+theorem veq_iff (hO : O.Sound) : Veq O P a b r ↔ ∃ n, O.value_eq P n a b = .Ok r :=
+  ev_iff_mono fun _ _ h => value_eq_mono_all hO h _ _
+
+/-- The result of a comparison doesn't depend on the fuel that finds it. -/
+theorem value_eq_fuel_ok (hO : O.Sound) {n m : Int} (h : O.value_eq P n a b = .Ok r)
+    (h' : O.value_eq P m a b = .Ok r') : r = r' :=
+  veq_unique ((veq_iff hO).2 ⟨n, h⟩) ((veq_iff hO).2 ⟨m, h'⟩)
+
+variable (hO : O.Sound) (hL : Laws O P Rep)
+include hO hL
+
+theorem tri_of_shape (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b)
+    (hc : HasS O P F Rep T c) : Tri O P a b c :=
+  tri_below hO hL (sizeOf a + sizeOf b + sizeOf c + 1) T a b c (by omega) (by omega) (by omega)
+    ha hb hc
+
+/-- Two values of a shape are compared with enough fuel. -/
+theorem veq_total (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) : ∃ r, Veq O P a b r :=
+  (tri_of_shape hO hL ha hb ha).1
+
+theorem veq_refl (ha : HasS O P F Rep T a) : Veq O P a a true :=
+  (tri_of_shape hO hL ha ha ha).2.1
+
+theorem veq_symm (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (h : Veq O P a b r) :
+    Veq O P b a r :=
+  (tri_of_shape hO hL ha hb ha).2.2.1 r h
+
+/-- Equal values compare alike to any value of their shape. -/
+theorem veq_eucl (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (hc : HasS O P F Rep T c)
+    (hab : Veq O P a b true) (h : Veq O P a c r) : Veq O P b c r :=
+  (tri_of_shape hO hL ha hb hc).2.2.2 hab r h
+
+theorem veq_trans (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (hc : HasS O P F Rep T c)
+    (hab : Veq O P a b true) (hbc : Veq O P b c true) : Veq O P a c true :=
+  veq_eucl hO hL hb ha hc (veq_symm hO hL ha hb hab) hbc
+
+/-- Equal values compare alike to any value of their shape, on either side. -/
+theorem veq_congr_right (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b)
+    (hc : HasS O P F Rep T c) (hab : Veq O P a b true) (h : Veq O P c a r) : Veq O P c b r :=
+  veq_symm hO hL hb hc (veq_eucl hO hL ha hb hc hab (veq_symm hO hL hc ha h))
+
+/-- The equality of the values of a shape, with enough fuel, as an equivalence. -/
+def veqSetoid : Setoid {v : Value // HasS O P F Rep T v} where
+  r x y := Veq O P x.1 y.1 true
+  iseqv := ⟨fun x => veq_refl hO hL x.2, fun {x y} h => veq_symm hO hL x.2 y.2 h,
+    fun {x y z} h h' => veq_trans hO hL x.2 y.2 z.2 h h'⟩
+
+instance : Nonempty Value := ⟨.UnitV⟩
+
+omit hO hL in
+/-- A chosen value of the class of `a` among the values of the shape `T`: the same for all the
+values of a class. -/
+noncomputable def canon (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (T : Shape) (a : Value) : Value :=
+  Classical.epsilon fun x => HasS O P F Rep T x ∧ Veq O P a x true
+
+/-- The chosen value of the class of a value has its shape and is equal to it. -/
+theorem canon_spec (ha : HasS O P F Rep T a) :
+    HasS O P F Rep T (canon O P F Rep T a) ∧ Veq O P a (canon O P F Rep T a) true :=
+  Classical.epsilon_spec (p := fun x => HasS O P F Rep T x ∧ Veq O P a x true)
+    ⟨a, ha, veq_refl hO hL ha⟩
+
+/-- Two values of a shape are equal exactly when their classes have the same chosen value. -/
+theorem canon_eq_iff (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) :
+    canon O P F Rep T a = canon O P F Rep T b ↔ Veq O P a b true := by
+  constructor
+  · intro h
+    obtain ⟨hca, hac⟩ := canon_spec hO hL ha
+    obtain ⟨-, hbc⟩ := canon_spec hO hL hb
+    rw [← h] at hbc
+    exact veq_congr_right hO hL hca hb ha (veq_symm hO hL hb hca hbc) hac
+  · intro h
+    unfold canon
+    congr 1
+    funext x
+    apply propext
+    constructor
+    · rintro ⟨hx, hax⟩; exact ⟨hx, veq_eucl hO hL ha hb hx h hax⟩
+    · rintro ⟨hx, hbx⟩; exact ⟨hx, veq_eucl hO hL hb ha hx (veq_symm hO hL ha hb h) hbx⟩
+
+end Results
+
+end Inox.Quotient

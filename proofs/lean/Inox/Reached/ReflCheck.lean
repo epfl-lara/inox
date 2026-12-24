@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Check
+module
+
+public import Inox.Reached.Check
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The functions of several parameters whose calls give values, and the reflexivity of equalities
@@ -33,15 +46,6 @@ def varsAre : List Expr → List Id → Bool
   | [], [] => true
   | .Variable y :: es, x :: xs => y == x && varsAre es xs
   | _, _ => false
-
-theorem varsAre_eq : ∀ {es : List Expr} {ys : List Id}, varsAre es ys = true →
-    es = ys.map .Variable
-  | [], [], _ => rfl
-  | .Variable y :: es, x :: xs, h => by
-    simp only [varsAre, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, varsAre_eq h.2]
-    rfl
-  | [], _ :: _, h | _ :: _, [], h => by simp [varsAre] at h
 
 /-- The constructor that the condition `g`, a conjunction, tests the variable `x` to be of first. -/
 def andGuard (x : Id) : Expr → Option Id
@@ -123,7 +127,7 @@ def totT (D : List Data) (S : List Sig) (done : List Id) (self x : Id) (ys : Lis
 
 /-- The equation `e` defines a function whose body `totT` accepts, given the functions `done`. -/
 def totEqN (D : List Data) (S : List Sig) (done : List Id) (e : Equation) : Bool :=
-  match (sigOf e).params with
+  e.refs.isEmpty && match (sigOf e).params with
   | (x, _) :: ys =>
     !(sigOf e).prop && ((sigOf e).params.map Prod.fst).Nodup &&
       (totT D S done (sigOf e).name x (ys.map Prod.fst) (sigOf e).params none (bodyOf e)).isSome
@@ -142,14 +146,6 @@ def totalStrata (D : List Data) (S : List Sig) (eqs : List Equation) : List Id :
       if fs.contains (sigOf e).name then fs
       else if totEqN D S fs e then (sigOf e).name :: fs else fs) fs) []
   if strataOk D S eqs fs then fs else []
-
-theorem totalStrata_ok (D : List Data) (S : List Sig) (eqs : List Equation) :
-    strataOk D S eqs (totalStrata D S eqs) = true := by
-  unfold totalStrata
-  dsimp only
-  split
-  · assumption
-  · rfl
 
 /-! ## Reflexivity -/
 
@@ -218,7 +214,7 @@ def reflE (D : List Data) (S : List Sig) (done : List Id) (refl : List (Id × Na
 positions `i` and `j`. -/
 def reflEqN (D : List Data) (S : List Sig) (done : List Id) (refl : List (Id × Nat × Nat))
     (e : Equation) (i j : Nat) : Bool :=
-  match (sigOf e).params with
+  e.refs.isEmpty && match (sigOf e).params with
   | (x, _) :: ys =>
     match (sigOf e).params[i]?, (sigOf e).params[j]? with
     | some (y1, _), some (y2, _) =>
@@ -248,14 +244,6 @@ def reflFns (D : List Data) (S : List Sig) (eqs : List Equation) : List (Id × N
       else if reflEqN D S done R e i j then ((sigOf e).name, i, j) :: R else R) R) []
   if reflOk D S eqs done R then R else []
 
-theorem reflFns_ok (D : List Data) (S : List Sig) (eqs : List Equation) :
-    reflOk D S eqs (totalStrata D S eqs) (reflFns D S eqs) = true := by
-  unfold reflFns
-  dsimp only
-  split
-  · assumption
-  · rfl
-
 /-- The terms that the premise of a `Reflexivity` fact equates: `(= a b)`, or `(and g (and (= a b)
 true))` under a guard `g`. -/
 def reflPrem : SmtTerm → Option (SmtTerm × SmtTerm)
@@ -279,7 +267,7 @@ def reflFact (D : List Data) (S : List Sig) (refl : List (Id × Nat × Nat)) (Lc
     Lc.any fun e => match (sigOf e).params, bodyOf e with
       | [(c, C), (p1, T1), (_, T2)], .FunctionInvocation f [] [.Variable q1, .Variable q2] =>
         decide (dn = nm (sigOf e).name) && decide (dT = ((sigOf e).toDef D).ty) &&
-        decide (code = .UConst (nm c) (trT D C)) && tyBeq T1 T2 && noRealB T1 &&
+        decide (code = .UConst (nm c) (trT D C)) && tyBeq T1 T2 && invTyB D T1 &&
         decide (__smtx_typeof a = trT D T1) && q1 == p1 &&
         q2 == ((sigOf e).params[2]?.map Prod.fst).getD p1 && refl.contains (f, 0, 1) &&
         match findSig S f with
@@ -296,7 +284,7 @@ def reflClauses (r : TermSteps) (Lc : List Equation) : List SmtTerm :=
   match Lc with
   | [] => []
   | _ :: _ =>
-    if realFreeB (dataOf r) && dataCheck (dataOf r) then
+    if dataCheck (dataOf r) then
       let refl := reflFns (dataOf r) (sigsR r) (funEqs r)
       if refl.isEmpty then []
       else (r.facts.map __eo_to_smt).filter (reflFact (dataOf r) (sigsR r) refl Lc)

@@ -1,0 +1,25 @@
+; Under `assume-checked`, functions are total: a stream comes back to itself through the result of the
+; function that it holds, and is told apart by its head and the results of that function (certified
+; with `--total`)
+(set-option :function-equality extensional)
+(set-option :assume-checked true)
+(declare-datatype U ((u)))
+(declare-datatypes ((Stream 0)) (((cons (hd Int) (tl (-> U Stream))))))
+(declare-const f (-> U Stream))
+(declare-const g (-> U Stream))
+
+; streams of equal heads and tails are equal
+(push 1)
+(assert (= f g))
+(assert (not (= (cons 1 f) (cons 1 g))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; streams of tails that differ are different
+(push 1)
+(assert (not (= (hd (@ f u)) (hd (@ g u)))))
+(assert (= (cons 1 f) (cons 1 g)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

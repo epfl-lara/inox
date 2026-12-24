@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sources.Check
-import Inox.Rules.Model
-import Inox.Reached.Sound
+module
+
+public import Inox.Sources.Check
+public import Inox.Rules.Model
+public import Inox.Reached.Sound
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The clauses of the instances hold in the intended model
@@ -142,7 +156,7 @@ theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     refine hgood.2 ?_
     intro s hs hfor
     obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hcalled
-    obtain ⟨-, body, hbody, _, _, hterm⟩ := hfor
+    obtain ⟨-, _, body, hbody, _, _, hterm⟩ := hfor
     rw [hl] at hhead ⊢
     simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
       List.nil_append] at hhead ⊢

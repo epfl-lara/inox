@@ -1,7 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Accept
-import Inox.InstArgs
-import Cpc.SmtTranslate
+module
+
+public import Inox.Accept
+public import Inox.InstArgs
+public import Cpc.SmtTranslate
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typings of counterexamples, closed through their unrolling

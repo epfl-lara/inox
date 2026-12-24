@@ -4,6 +4,19 @@ module
 public import Inox.InstArgs
 public import Cpc.Proofs.RuleSupport.InstantiateSupport
 import all Cpc.Proofs.RuleSupport.InstantiateSupport
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Proofs.Closed.ContainsAtomicTermListFree
+import all Cpc.Proofs.Closed.Support
+import all Cpc.Proofs.Common
+import all Cpc.Proofs.RuleSupport.SubstituteSimulEvalSupport
+import all Cpc.Proofs.Translation.EoTypeofCore
+import all Cpc.Proofs.Translation.Inversions
+import all Cpc.Proofs.TypePreservation.Common
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
 
 /-!
 # Instances of universal quantifiers

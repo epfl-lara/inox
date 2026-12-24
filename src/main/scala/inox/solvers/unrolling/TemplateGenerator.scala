@@ -362,15 +362,83 @@ trait TemplateGenerator { self: Templates =>
       case Operator(es, recons) => recons(es.map(named(_, seen)))
     }
     exprOps.postMap {
+      // under partial functions, the arguments are evaluated once, before the call, whose result
+      // is then named: the refinement is about that result, and the call is stuck where an
+      // argument is
+      case uc @ UninterpretedCall(id, tps, args, _)
+          if uninterpretedFunctions.contains(id -> tps) && modes.partialFunctions &&
+            !uninterpretedConstants(id -> tps) && refinedResult(uc, args) =>
+        val f = uninterpretedFunctions(id -> tps)._1
+        val ys = args.map(a => sourceVariable(a.getType))
+        val (app, resTpe) = uninterpretedApplication(uc, f, ys)
+        val r = sourceVariable(app.getType)
+        val (baseTpe, preds) = typeOps.refinements(resTpe, r)
+        Some(Assume(freeTyping(f.tpe, f), sourceLets(ys, args,
+          Let(r.toVal, app, Assume(andJoin(freeTyping(baseTpe, r) +: preds), r)))))
       case uc @ UninterpretedCall(id, tps, args, _) if uninterpretedFunctions.contains(id -> tps) =>
         val f = uninterpretedFunctions(id -> tps)._1
         val (app, resTpe) = uninterpretedApplication(uc, f, args)
         val (baseTpe, preds) = typeOps.refinements(resTpe, app)
         Some(Assume(freeTyping(f.tpe, f), Assume(andJoin(freeTyping(baseTpe, app) +: preds), app)))
-      // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]])
-      case adt: ADT if guard(adt).isDefined => constructionInvariant(adt).map(Assume(_, adt))
+      // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]]),
+      // which holds of the values of its arguments: they are evaluated once, before it
+      case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
+        val xs = args.map(a => sourceVariable(a.getType))
+        val named = ADT(id, tps, xs).copiedFrom(adt)
+        constructionInvariant(named, args.forall(isAlwaysPure)).map(inv => sourceLets(xs, args, Assume(inv, named)))
       case _ => None
-    }(named(expr, OrderedSet.empty))
+    }(letElements(named(expr, OrderedSet.empty)))
+  }
+
+  /** Under partial functions, `expr` with the elements of its sets, and the keys, values and
+    * defaults of its maps, bound to variables of lets of the source, in the order of their
+    * evaluation: a set or a map is then stuck where one of them is, whichever order the solver
+    * gives them. */
+  private def letElements(expr: Expr): Expr = {
+    def isSourceVariable(e: Expr): Boolean = e match {
+      case v: Variable => v.id.name == "src.let"
+      case _ => false
+    }
+    def setArgs(e: Expr): Option[Seq[Expr]] = e match {
+      case FiniteSet(es, _) => Some(es)
+      case SetAdd(t, a) => setArgs(t).map(_ :+ a)
+      case _ => None
+    }
+    def setFill(e: Expr, xs: Seq[Expr]): Expr = e match {
+      case fs @ FiniteSet(_, base) => FiniteSet(xs, base).copiedFrom(fs)
+      case sa @ SetAdd(t, _) => SetAdd(setFill(t, xs.init), xs.last).copiedFrom(sa)
+      case _ => e
+    }
+    if (!modes.partialFunctions) expr
+    else exprOps.preMap {
+      case s @ (_: FiniteSet | _: SetAdd) => setArgs(s) match {
+        case Some(es) if !es.forall(isSourceVariable) =>
+          val xs = es.map(e => sourceVariable(e.getType))
+          Some(sourceLets(xs, es, setFill(s, xs)))
+        case _ => None
+      }
+      case m @ FiniteMap(pairs, dflt, kt, vt) if !(pairs.flatMap(p => Seq(p._1, p._2)) :+ dflt).forall(isSourceVariable) =>
+        val es = pairs.flatMap(p => Seq(p._1, p._2)) :+ dflt
+        val xs = es.map(e => sourceVariable(e.getType))
+        val vars = xs.init.grouped(2).map(p => (p(0): Expr) -> (p(1): Expr)).toSeq
+        Some(sourceLets(xs, es, FiniteMap(vars, xs.last, kt, vt).copiedFrom(m)))
+      case _ => None
+    }(expr)
+  }
+
+  /** A variable of a let of a source expression, which the checker reads as a let (its name
+    * starts with `src.let`) rather than inline as the lets of the input. */
+  private def sourceVariable(tpe: Type): Variable = Variable.fresh("src.let", tpe, true)
+
+  /** `body` under the lets of the variables `xs` to the values `es`, in order. */
+  private def sourceLets(xs: Seq[Variable], es: Seq[Expr], body: Expr): Expr =
+    (xs zip es).foldRight(body) { case ((x, e), b) => Let(x.toVal, e, b) }
+
+  /** Whether the result of the uninterpreted call `uc` on `args` is refined. */
+  private def refinedResult(uc: UninterpretedCall, args: Seq[Expr]): Boolean = {
+    val f = uninterpretedFunctions(uc.id -> uc.tps)._1
+    val (app, resTpe) = uninterpretedApplication(uc, f, args)
+    typeOps.refinements(resTpe, app)._2.nonEmpty
   }
 
   /** The application of the free function `f` that stands for the uninterpreted call `uc` on the

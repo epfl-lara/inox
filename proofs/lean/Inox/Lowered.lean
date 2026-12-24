@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Check
+module
+
+public import Inox.Lowered.Check
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the lowering to SMT-LIB makes of an expression
@@ -21,7 +26,7 @@ lowered to have none, lets, which the lowering inlines or drops, and universal q
 the integers or the Booleans, whose instances the fuel of `lowers_eval` evaluates whatever the
 value of the parameter: no lambdas yet. A
 construction of a sort with an invariant is lowered to the assumption of the invariant of its
-arguments (`instInv`), where its body doesn't depend on the fuel or the types, and where whether
+arguments (`instInv`), where its body doesn't depend on the types, and where whether
 the construction is of a constructor is known. A signed
 bit-vector may be lowered to the signed view of an unsigned one, as Logos reads bit-vectors,
 whose unsigned view is then the unsigned one (`toUnsigned`), and an operation on signed

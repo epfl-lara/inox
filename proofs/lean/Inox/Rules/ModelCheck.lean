@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Blocks
+module
+
+public import Inox.Rules.Blocks
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The check of the intended model
@@ -112,6 +125,14 @@ targets that mean their blockers, and the literals that the clauses of the steps
 def pathsI (r : TermSteps) : Paths :=
   { pathsSem r (semTargets r) r.fresh with K0 := r.baseLits }
 
+/-- `pathsI`, reading the paths of the certificate once. -/
+def pathsIOnce (r : TermSteps) : Paths :=
+  let p0 := pathsOf r
+  { pathsSemP p0 (semTargetsP p0 (startCands r) [] [] r.base (blocksOf r.fresh)) r.fresh with
+    K0 := r.baseLits }
+
+@[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := rfl
+
 /-- The starts of the instances with the calls that they start, of the targets that mean that
 these calls give values. -/
 def startsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
@@ -122,6 +143,15 @@ starts give values to, and those that evaluation goes through, given these, or t
 whatever their arguments (`guardedCallsOn`). -/
 def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   guardedCallsOn r (pathsI r) (startsI r)
+
+/-- `callsI`, reading the paths of the certificate once. -/
+def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  let p0 := pathsOf r
+  let cs := startCands r
+  let ts := semTargetsP p0 cs [] [] r.base (blocksOf r.fresh)
+  guardedCallsOn r { pathsSemP p0 ts r.fresh with K0 := r.baseLits } (candsOf cs ts r.fresh)
+
+@[csimp] theorem callsI_eq_once : @callsI = @callsIOnce := rfl
 
 /-! ## The check -/
 

@@ -46,7 +46,7 @@ class EncodersSuite extends AnyFunSuite {
   def node(op: Int, a: String, b: String) = s"((as Node!1 (Tree!1 Int)) $op $a $b)"
   def elem(k: String, v: String) = s"((as Elem!1 (Tree!1 Int)) $k $v)"
   val leaf = "(as Leaf!1 (Tree!1 Int))"
-  def treeGet(t: String, x: String, T: String = "Int") = s"((as treeGet!1 ($T)) $t $x)"
+  def treeGet(t: String, x: String, T: String = "Int") = s"((as treeGet!1 ($T)) $x $t)"
 
   test("a certificate without an input has nothing to check") {
     assert(Encoders.check(Nil, Nil, sourceSymbols) == 0)
@@ -68,7 +68,7 @@ class EncodersSuite extends AnyFunSuite {
     assert(Encoders.check(input(
       "(= (bag.singleton k!0 3) (bag.singleton k!0 k!0))",
       s"(= ${wrap(s"(ite false $leaf ${node(0, leaf, elem("k!0", "3"))})")}" +
-        s" ${wrap(s"(ite false $leaf ${node(0, leaf, s"(ite (> k!0 0) ${elem("k!0", "k!0")} $leaf)")})")})"), Nil, sourceSymbols) == 1)
+        s" ${wrap(s"(ite false $leaf ${node(0, leaf, elem("k!0", "(ite (> k!0 0) k!0 0)"))})")})"), Nil, sourceSymbols) == 1)
     // an operand that is a conditional is the conditional of the operands
     assert(Encoders.check(input(
       "(= (bag.union (ite (> k!0 0) b!0 (as bag.empty Int)) b!0) b!0)",
@@ -95,8 +95,8 @@ class EncodersSuite extends AnyFunSuite {
   // a function `count` of the input, its source definition, and what the certificate says of it
   val counts = sexprs("""
     (define-fun-rec (par (A!1) (count!1 ((b!5 (Bag!1 A!1)) (x!5 A!1)) Int
-      (ite (> ((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5) 0)
-        ((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5) 0))))
+      (ite (> ((as treeGet!1 (A!1)) x!5 ((as tree!1 (Bag!1 A!1)) b!5)) 0)
+        ((as treeGet!1 (A!1)) x!5 ((as tree!1 (Bag!1 A!1)) b!5)) 0))))
   """)
   def function(body: String, encoded: String): List[SExpr] = parse(s"""
     (encoders "bags")
@@ -108,7 +108,7 @@ class EncodersSuite extends AnyFunSuite {
   """)
   val countSymbols = sourceSymbols ++ sexprs("""(count!1 function "count$3")""")
   val count = "(ite (> (bag.multiplicity x!2 b!2) 0) (bag.multiplicity x!2 b!2) 0)"
-  val countGet = "((as treeGet!1 (A!1)) ((as tree!1 (Bag!1 A!1)) b!5) x!5)"
+  val countGet = "((as treeGet!1 (A!1)) x!5 ((as tree!1 (Bag!1 A!1)) b!5))"
   val encodedCount = s"(ite (> $countGet 0) $countGet 0)"
 
   test("a function of the sources is the encoding of the function of the input, simplified") {

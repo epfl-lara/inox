@@ -917,7 +917,7 @@ object Simplifications {
       case SList(List(Atom("expression"), Atom(i), o, SList(Atom("names") :: names), steps)) =>
         val index = if (i.nonEmpty && i.forall(_.isDigit)) i.toIntOption.getOrElse(fail(s"$i is not the index of a template"))
           else fail(s"$i is not the index of a template")
-        val source = expressions(index).getOrElse(fail(s"template $i has no expression to simplify into"))
+        val source0 = expressions(index).getOrElse(fail(s"template $i has no expression to simplify into"))
         // A name is a symbol that the solver made for a subterm (a lambda, the instantiations of a
         // quantifier, which the source may negate, or the equality of a sort, which the source
         // applies to the operands of the equality): it is not one of the original expression
@@ -929,11 +929,24 @@ object Simplifications {
               original.selectors.contains(x) || x == "true" || x == "false" ||
               x.headOption.forall(c => c.isDigit || c == '"' || c == '#'))
             fail(s"$x is not a name that the solver made for a subterm")
-        val pairs: Map[SExpr, SExpr] = names.map {
+        // The solver names the elements of sets and maps, the arguments of constructions and of
+        // calls of uninterpreted functions with refined results, by lets of the source (variables
+        // that start with `src.let`), so that they are evaluated once, in order: the source and
+        // its names are read with them in place.
+        def unlet(t: SExpr): SExpr = t match {
+          case SList(List(Atom("let"), SList(List(SList(List(Atom(x), v)))), body)) if x.startsWith("src.let") =>
+            subst(unlet(body), Map(x -> unlet(v)))
+          case SList(items) => SList(items.map(unlet))
+          case a => a
+        }
+        val stated: Map[SExpr, SExpr] = names.map {
           case SList(List(n, t)) => n -> t
           case other => fail(s"$other is not a name")
         }.toMap
-        if (pairs.size != names.size) fail(s"the simplification of the expression of template $i names two subterms the same")
+        if (stated.size != names.size) fail(s"the simplification of the expression of template $i names two subterms the same")
+        // a name that is its subterm once its lets are in place names nothing
+        val pairs: Map[SExpr, SExpr] = stated.map((n, t) => unlet(n) -> t).filter((n, t) => n != t)
+        val source = unlet(source0)
         // a named subterm may itself have names, of its own subterms
         def named(t: SExpr, seen: Set[SExpr] = Set()): SExpr = pairs.get(t) match {
           case Some(_) if seen(t) => fail(s"$t names itself")
@@ -953,7 +966,9 @@ object Simplifications {
           case SList(Atom("and") :: ps) => ps.flatMap(conjuncts)
           case _ => List(p)
         }
-        for ((n, t) <- pairs) (n, t) match {
+        for ((n0, t) <- stated) { val n = unlet(n0); (n, t) match {
+          // a term under lets of the source, the term itself
+          case _ if n != n0 && (n match { case SList(items) => SList(items.map(named(_))); case a => a }) == t =>
           case (Atom(x), _) => symbol(x)
           case (SList(List(Atom("not"), Atom(x))), _) => symbol(x)
           // the instantiations of the conjuncts of a quantifier
@@ -1025,9 +1040,9 @@ object Simplifications {
               }
               if (refinements.nonEmpty)
                 unexplained += s"the expression of template $i has the call $t under the assumptions ${refinements.mkString(", ")} of its type, which are not checked"
-            case _ => fail(s"${SList(List(n, t))} is not a name")
+            case _ => fail(s"${SList(List(n0, t))} is not a name")
           }
-        }
+        }}
         // a marker of the sources is an uninterpreted function that the program doesn't declare
         def marker(m: String): Boolean =
           !original.declared(m) && !original.functions.contains(m) && !original.constructors.contains(m) && !original.selectors.contains(m) && !keywords(m)

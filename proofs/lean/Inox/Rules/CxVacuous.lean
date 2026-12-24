@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Justified
-import Inox.QuantSubst
-import Inox.Bridge.Binders
+module
+
+public import Inox.Justified
+public import Inox.QuantSubst
+public import Inox.Bridge.Binders
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Counterexamples whose quantifiers the base clauses make true or whose instances they make false

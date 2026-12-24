@@ -1,0 +1,8 @@
+; A lambda gives a pair of a pair of lambdas that capture its parameter.
+(set-info :status unsat)
+(define-fun ap ((g (-> Int (Tuple Bool (Tuple (-> Int Int) (-> Int Bool))))) (x Int)) Bool
+  (@ ((_ tuple.select 1) ((_ tuple.select 1) (@ g x))) (@ ((_ tuple.select 0) ((_ tuple.select 1) (@ g x))) x)))
+(declare-const y Int)
+(assert (not (ap (lambda ((a Int)) (tuple true (tuple (lambda ((b Int)) (- a b)) (lambda ((b Int)) (= b 0))))) y)))
+(check-sat)
+(get-proof)

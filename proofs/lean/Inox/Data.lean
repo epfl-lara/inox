@@ -1,10 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Mono
-import Inox.Model
-import Inox.Sets
-import Inox.Maps
-import Inox.Classes
-import Cpc.Proofs.TypePreservation.Helpers
+module
+
+public import Inox.Mono
+public import Inox.Model
+public import Inox.Sets
+public import Inox.Maps
+public import Inox.Classes
+public import Cpc.Proofs.TypePreservation.Helpers
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The types and the values of the bridge: integers, Booleans, reals, bit-vectors, datatypes, sets
@@ -718,7 +734,6 @@ def entKey : MapEntry → Value
 /-- The value of an entry. -/
 def entVal : MapEntry → Value
   | .MapEntry _ v => v
-
 
 mutual
 /-- The values of the bridge, as SMT values: a value of a datatype is its constructor applied to
@@ -1712,9 +1727,27 @@ theorem exists_tuple {D : List Data} : ∀ {as : List SmtValue} {Ts : List Ty},
 /-- No datatype has a field with a real. -/
 def RealFree (D : List Data) : Prop := ∀ d ∈ D, ∀ c ∈ d.ctors, ∀ f ∈ c.2, NoReal f.2
 
-theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
+/-- The types of `N` are without reals and functions, also in the fields of their datatypes: `N` holds
+of the parts of its types. -/
+structure InvClosed (D : List Data) (N : Ty → Prop) : Prop where
+  real : ¬ N .RealType
+  fn : ∀ As B, ¬ N (.FunctionType As B)
+  set : ∀ A, N (.SetType A) → N A
+  map : ∀ A B, N (.MapType A B) → N A ∧ N B
+  tuple : ∀ Ts, N (.TupleType Ts) → ∀ T ∈ Ts, N T
+  data : ∀ d ∈ D, N (.ADTType d.name []) → ∀ c ∈ d.ctors, ∀ f ∈ c.2, N f.2
+
+theorem invClosed_noReal {D : List Data} (hR : RealFree D) : InvClosed D NoReal where
+  real := id
+  fn _ _ := id
+  set _ := id
+  map _ _ := id
+  tuple _ h := noReals_iff.mp (by simpa only [NoReal] using h)
+  data d hd _ := hR d hd
+
+theorem typed_inv_k {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvClosed D N)
     (uc : SmtUSortDom) : ∀ (k : Nat) (w : SmtValue),
-    sizeOf w < k → ∀ T, FragTy D T → NoReal T → __smtx_typeof_value w = trT D T →
+    sizeOf w < k → ∀ T, FragTy D T → N T → __smtx_typeof_value w = trT D T →
     __smtx_value_canonical uc w = true → ∃ v, HasV D v T ∧ w = trV D v
   | 0, _, h, _, _, _, _, _ => by omega
   | k + 1, w, hk, T, hT, hne, hw, hcw => by
@@ -1722,7 +1755,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       rfl | rfl | rfl | ⟨sg, u, hu, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, hA, hB, hkA, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
     rotate_right 2
-    · exact absurd hne id
+    · exact absurd hne (hN.fn _ _)
     · obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
       rw [hT'] at hw
       obtain ⟨s, dd, i, as, fs, rfl, hfs, hch, hall⟩ := spine_inv w (by rw [hw]; trivial)
@@ -1748,14 +1781,14 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
         have htake : (trTs D Ts).take as.length = trTs D Ts :=
           List.take_of_length_le (List.drop_eq_nil_iff.mp hdrop)
         rw [htake, trTs_eq] at hall
-        have hfr : ∀ T ∈ Ts, NoReal T := noReals_iff.mp (by simpa only [NoReal] using hne)
+        have hfr : ∀ T ∈ Ts, N T := hN.tuple _ hne
         have hcan := (canonical_applyVs_inv uc as _ hcw).2
         have hsz : ∀ a ∈ as, sizeOf a < k := fun a ha => by
           have := sizeOf_applyVs_lt as (.DtCons (nm d.name) d.decl 0) a ha
           omega
         have hex : ∀ (Ts : List Ty) (as : List SmtValue),
             List.Forall₂ (fun a U => __smtx_typeof_value a = U) as (Ts.map (trT D)) →
-            (∀ T ∈ Ts, FragTy D T) → (∀ T ∈ Ts, NoReal T) →
+            (∀ T ∈ Ts, FragTy D T) → (∀ T ∈ Ts, N T) →
             (∀ a ∈ as, __smtx_value_canonical uc a = true) → (∀ a ∈ as, sizeOf a < k) →
             List.Forall₂ (fun a T => ∃ v, HasV D v T ∧ a = trV D v) as Ts := by
           intro Ts
@@ -1769,7 +1802,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
             rw [List.map_cons] at h
             cases h with
             | cons ha has =>
-              exact .cons (typed_inv_k hD hR uc k _ (h4 _ (.head _)) T (h1 T (.head _))
+              exact .cons (typed_inv_k hD hN uc k _ (h4 _ (.head _)) T (h1 T (.head _))
                   (h2 T (.head _)) ha (h3 _ (.head _)))
                 (ih _ has (fun g hg => h1 g (.tail _ hg)) (fun g hg => h2 g (.tail _ hg))
                   (fun b hb => h3 b (.tail _ hb)) fun b hb => h4 b (.tail _ hb))
@@ -1780,7 +1813,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       exact ⟨.IntV i, by simp [HasV], rfl⟩
     · obtain ⟨b, rfl⟩ := bool_value_canonical hw
       exact ⟨.BoolV b, by simp [HasV], rfl⟩
-    · exact absurd hne id
+    · exact absurd hne hN.real
     · simp only [trT] at hw
       obtain ⟨n, rfl⟩ := bitvec_value_canonical hw
       have hu' : native_nat_to_int u.toNat = u := by
@@ -1815,7 +1848,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
           exact this
         rw [htake] at hall
         have hflds : ∀ f ∈ flds, FragTy D f.2 := hD.fields d hd (c, flds) (List.mem_of_getElem? hi)
-        have hfr : ∀ f ∈ flds, NoReal f.2 := hR d hd (c, flds) (List.mem_of_getElem? hi)
+        have hfr : ∀ f ∈ flds, N f.2 := hN.data d hd hne (c, flds) (List.mem_of_getElem? hi)
         have hcan := (canonical_applyVs_inv uc as _ hcw).2
         have hex : List.Forall₂ (fun a f => ∃ v, HasV D v f.2 ∧ a = trV D v) as flds := by
           have hsz : ∀ a ∈ as, sizeOf a < k := fun a ha => by
@@ -1827,7 +1860,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
           | cons f flds ih =>
             cases hall with
             | cons ha has =>
-              exact .cons (typed_inv_k hD hR uc k _ (hsz _ (.head _)) f.2 (hflds f (.head _))
+              exact .cons (typed_inv_k hD hN uc k _ (hsz _ (.head _)) f.2 (hflds f (.head _))
                   (hfr f (.head _)) ha (hcan _ (.head _)))
                 (ih _ has (fun g hg => hflds g (.tail _ hg)) (fun g hg => hfr g (.tail _ hg))
                   (fun b hb => hcan b (.tail _ hb)) fun b hb => hsz b (.tail _ hb))
@@ -1839,8 +1872,8 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       obtain ⟨hm, hks⟩ := set_inv uc hw hcw
       have hex : ∀ j ∈ keys m, ∃ v, HasV D v A ∧ j = trV D v := fun j hj => by
         obtain ⟨h1, h2, h3⟩ := hks j hj
-        exact typed_inv_k hD hR uc k j (by simp only [SmtValue.Set.sizeOf_spec] at hk; omega) A hA
-          hne h1 h2
+        exact typed_inv_k hD hN uc k j (by simp only [SmtValue.Set.sizeOf_spec] at hk; omega) A hA
+          (hN.set _ hne) h1 h2
       obtain ⟨xs, hxs, hkeys⟩ := exists_all hex
       refine ⟨.SetV A xs, hasV_set_of hA hT.2 hxs, ?_⟩
       simp only [trV, trVl_eq, erase_frag hA]
@@ -1853,18 +1886,26 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
         simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hdc
         exact hdc.2
       have hsm : sizeOf m < k := by simp only [SmtValue.Map.sizeOf_spec] at hk; omega
-      obtain ⟨dv, hdv, hdeq⟩ := typed_inv_k hD hR uc k _
-        (Nat.lt_trans (sizeOf_get_default m) hsm) B hB hne.2 hdt hdcan
+      obtain ⟨dv, hdv, hdeq⟩ := typed_inv_k hD hN uc k _
+        (Nat.lt_trans (sizeOf_get_default m) hsm) B hB (hN.map _ _ hne).2 hdt hdcan
       have hex : ∀ p ∈ entries m, (∃ v, HasV D v A ∧ p.1 = trV D v) ∧
           ∃ v, HasV D v B ∧ p.2 = trV D v := fun p hp => by
         obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hks p hp
-        exact ⟨typed_inv_k hD hR uc k _ (by omega) A hA hne.1 h1 h3,
-          typed_inv_k hD hR uc k _ (by omega) B hB hne.2 h2 h4⟩
+        exact ⟨typed_inv_k hD hN uc k _ (by omega) A hA (hN.map _ _ hne).1 h1 h3,
+          typed_inv_k hD hN uc k _ (by omega) B hB (hN.map _ _ hne).2 h2 h4⟩
       obtain ⟨es, hes, hents⟩ := exists_entries hex
       refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2 hdv hes, ?_⟩
       simp only [trV, erase_frag hA]
       rw [← hents, ← hdeq]
       exact congrArg SmtValue.Map hm
+
+/-- A canonical value of the sort of a type of the bridge is that of a value of the type, for the types
+of `N`, which reach no real nor function: a real of the models needs not be a fraction. -/
+theorem typed_inv_of {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvClosed D N)
+    {uc : SmtUSortDom} {w : SmtValue} {T : Ty} (hT : FragTy D T) (hne : N T)
+    (hw : __smtx_typeof_value w = trT D T) (hcw : __smtx_value_canonical uc w = true) :
+    ∃ v, HasV D v T ∧ w = trV D v :=
+  typed_inv_k hD hN uc _ w (Nat.lt_succ_self _) T hT hne hw hcw
 
 /-- A canonical value of the sort of a type of the bridge is that of a value of the type, where
 no real is involved: a real of the models needs not be a fraction. -/
@@ -1872,7 +1913,7 @@ theorem typed_inv1 {D : List Data} (hD : DataOk D) (hR : RealFree D) {uc : SmtUS
     {w : SmtValue} {T : Ty} (hT : FragTy D T) (hne : NoReal T)
     (hw : __smtx_typeof_value w = trT D T) (hcw : __smtx_value_canonical uc w = true) :
     ∃ v, HasV D v T ∧ w = trV D v :=
-  typed_inv_k hD hR uc _ w (Nat.lt_succ_self _) T hT hne hw hcw
+  typed_inv_of hD (invClosed_noReal hR) hT hne hw hcw
 
 /-! ## The operators of the sets, on the values -/
 
@@ -2164,16 +2205,6 @@ theorem lookupE_of_not_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValu
     simp only [lookupE, h p (.head _), ↓reduceIte]
     exact lookupE_of_not_mem d x ps fun q hq => h q (.tail _ hq)
 
-theorem lookupE_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValue),
-    lookupE d x ps ≠ d → ∃ p ∈ ps, p.1 = x
-  | [], h => absurd rfl h
-  | p :: ps, h => by
-    simp only [lookupE] at h
-    split at h
-    · exact ⟨p, .head _, by assumption⟩
-    · obtain ⟨q, hq, hqx⟩ := lookupE_mem d x ps h
-      exact ⟨q, .tail _ hq, hqx⟩
-
 theorem getE_props {D : List Data} {A B : Ty} {d k : Value} {xs : List MapEntry}
     (hd : HasV D d B) (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B) (A' B' : Ty) :
     HasV D (getE D d k xs) B ∧ sizeOf (getE D d k xs) < sizeOf (Value.MapV A' B' xs d) := by
@@ -2241,11 +2272,6 @@ fields. -/
 def ProgPlain (D : List Data) : Program → Prop
   | .Program _ cs _ _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
       lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
-
-theorem fieldParams_map : ∀ fs : List (Id × Ty),
-    List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
-  | [] => .nil
-  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
 
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},
@@ -2474,30 +2500,30 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
 
 theorem hasVs_no_closure {D : List Data} : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → has_closure x = false) →
-      any_has_closure xs = false
-  | [], [], _, _ => by simp [any_has_closure]
+    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → contains_function x = false) →
+      any_contains_function xs = false
+  | [], [], _, _ => by simp [any_contains_function]
   | x :: xs, T :: Ts, .cons h1 h2, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff]
     exact ⟨hc x (.head _) T (.head _) h1,
       hasVs_no_closure h2 fun y hy U hU => hc y (.tail _ hy) U (.tail _ hU)⟩
 
 theorem no_closure_k {D : List Data} :
     ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → EqTy D T → HasV D a T →
-      has_closure a = false
+      contains_function a = false
   | 0, _, _, h, _, _ => by omega
   | k + 1, a, T, hka, hE, ha => by
     rcases fragTy_cases (hasV_fragTy ha) with
       rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
-    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [has_closure]
-    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [has_closure]
-    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [has_closure]
-    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [has_closure]
+    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [contains_function]
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [contains_function]
+    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [contains_function]
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [contains_function]
     · cases a <;> try no_hasV ha
-      simp [has_closure]
+      simp [contains_function]
     · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.ADTV.sizeOf_spec] at hka
@@ -2512,11 +2538,26 @@ theorem no_closure_k {D : List Data} :
           rw [hs]; exact this
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
-    · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
-    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [contains_function]
+      exact any_no_closure_iff.mpr fun x hx => no_closure_k k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) hE (hxs x hx)
+    · have hf := hasV_fragTy ha
+      simp only [FragTy] at hf
+      obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [contains_function, Bool.or_eq_false_iff]
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      have h1 := sizeOf_entries hm
+      have h2 := hxs _ hm
+      simp only [entKey, entVal] at h1 h2
+      exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
+        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.TupleV.sizeOf_spec] at hka
@@ -2524,7 +2565,7 @@ theorem no_closure_k {D : List Data} :
 
 /-- The values of a type that the semantics compares have no closures. -/
 theorem no_closure_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) :
-    has_closure a = false :=
+    contains_function a = false :=
   no_closure_k _ a T (Nat.lt_succ_self _) hE ha
 
 open Classical in
@@ -2635,23 +2676,6 @@ theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEn
   congr 1
   exact mapOf_ext default _ _ (default_canonical hD default hkA hd) hkv
     (entries_canonical hD default hys) fun x => (hl _ x).symm
-
-open Classical in
-/-- A value is found in a list of values of its type when its SMT value is among theirs. -/
-theorem set_contains_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hv : HasV D v A) :
-    O.set_contains P fuel xs v = .Ok (decide (trV D v ∈ xs.map (trV D))) :=
-  set_contains_of hO P v xs fun x hx => value_eq_hasV hD hO P hPD hE (hxs x hx) hv
-
-open Classical in
-theorem subset_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs ys : List Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hys : ∀ y ∈ ys, HasV D y A) :
-    O.subset P fuel xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) :=
-  subset_of hO P ys xs fun x hx y hy => value_eq_hasV hD hO P hPD hE (hys y hy) (hxs x hx)
 
 end Equality
 
@@ -2844,8 +2868,6 @@ theorem ret_typeof_sel_rec : ∀ (d : SmtDatatype) (i j : Nat),
     exact this
   | .sum c d, i + 1, j => by
     simp [__smtx_ret_typeof_sel_rec, ctorFields, ret_typeof_sel_rec d i j]
-
-/-! ## The datatypes of a program -/
 
 /-! ## Reals -/
 

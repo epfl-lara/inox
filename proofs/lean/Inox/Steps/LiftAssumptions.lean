@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
-import Inox.TypingClass
+module
+
+public import Inox.Steps.Drop
+public import Inox.TypingClass
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `lift-assumptions`
@@ -234,7 +240,7 @@ theorem lifts_true {n : Int} {E : Env} : ∀ (seen qs : List Expr),
 
 end
 
-theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : liftAsm Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -283,7 +289,7 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
             obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
             exact ⟨vs, fun _ => hvs, m, hm⟩
           | true =>
-            have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
+            have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
             obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))
             exact ⟨vs, fun _ => hvs, hall vs fun _ => hvs⟩
         obtain ⟨bs, hi, hqe⟩ := hagree vs hvs
@@ -307,8 +313,8 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (
           obtain ⟨vs, hw, hvs, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
           exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, trans vs false (fun _ => hvs) hm⟩
         | true =>
-          have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
-          exact (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => trans vs true hvs (hall vs hvs)
+          have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
+          exact (Inox.FLocal.asmC_true_iff_total hO hpf).2 fun vs hvs => trans vs true hvs (hall vs hvs)
       have hF' : ftruth noGraph O P 0 (.Env tys vars) (.Forall ps b) = .Ok r :=
         (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hFb
       have h1 := bool_mono hO (show fuel ≤ max K fuel by omega) hpt
@@ -485,7 +491,7 @@ theorem common_truth_fuel (hO : O.Sound) {E : Env} : ∀ (pqs : List (Bool × Ex
     · obtain ⟨hxt, hxb⟩ := hK x hx
       exact ⟨truth_mono hO (by omega) hxt, fun h0 => bool_mono hO (by omega) (hxb h0)⟩
 
-theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem forall_lift_core (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW)
     {ps : List Param} {pqs : List (Bool × Expr)} {b : Expr}
     {tys : List TypeBinding} {vars : List Binding} {r : Bool}
     (hav : pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true)
@@ -536,7 +542,7 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
         exact ⟨vs, fun _ => hvs, m, hm⟩
       | true =>
-        have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
+        have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
         obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin
           (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))
         exact ⟨vs, fun _ => hvs, hall vs fun _ => hvs⟩
@@ -564,8 +570,8 @@ theorem forall_lift_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       obtain ⟨vs, hwv, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
       exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hwv, hvs, trans vs false (fun _ => hvs) ⟨m, hm⟩⟩
     | true =>
-      have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
-      exact (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => trans vs true hvs (hall vs hvs)
+      have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
+      exact (Inox.FLocal.asmC_true_iff_total hO hpf).2 fun vs hvs => trans vs true hvs (hall vs hvs)
   exact ⟨⟨K, hK⟩, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hFb⟩
 
 def propJoin : List Expr → Expr
@@ -671,7 +677,7 @@ def liftAsmBare (_ : List Fact) (t t' : Expr) : Bool :=
     | _ => false
   | _, _ => false)
 
-theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program}
+theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
     (hTW : O.TypingWF PW) {Fs : List Fact} {t t' : Expr} (h : liftAsmBare Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -697,7 +703,7 @@ theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
         have hav' : (qs.map (false, ·)).all
             (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true := by
           simpa [List.all_map] using hav
-        obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hTW hav' hin hF
+        obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hpf hTW hav' hin hF
         have hKb : ∀ q ∈ qs, feval_bool noGraph O P K (.Env tys vars) q = .Ok true :=
           fun q hq => (hK (false, q) (List.mem_map_of_mem hq)).2 rfl
         have hand : feval_bool noGraph O P K (.Env tys vars) (.And cs) = .Ok true := by
@@ -730,7 +736,7 @@ theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
             have hav' : [(false, q)].all
                 (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true := by
               simpa using hav
-            obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hTW hav' hin hF
+            obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hpf hTW hav' hin hF
             have hqK := (hK (false, q) List.mem_cons_self).2 rfl
             exact assume_of hO Inox.FLocal.asmC_local hqK hF'
     · cases h2
@@ -959,7 +965,7 @@ theorem propOuterPrefixes_false {p : Expr} {ps0 : List (Bool × Expr)}
   · simp only [List.mem_singleton] at hps0; subst hps0
     intro x hx; simp at hx; subst hx; rfl
 
-theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program}
+theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
     (hTW : O.TypingWF PW) {ps0 : List (Bool × Expr)} {ps : List Param} {B : Expr}
     {onlyBool : Bool} {cs_all : List Expr} {f' : Expr} {m0 : Int}
     {tys : List TypeBinding} {vars : List Binding} {r : Bool}
@@ -988,7 +994,7 @@ theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Pro
       have hFc : asmC noGraph O P (.Env tys vars) ps (pAsmChain pqs b) = some r := by
         rw [← hB]
         exact (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 hF
-      obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hTW hav hin hFc
+      obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hpf hTW hav hin hFc
       refine ⟨max K m0, fun c hc => ?_, hF'⟩
       rw [stripPrefix_eq hs] at hc
       rcases List.mem_append.mp hc with hc | hc
@@ -1002,7 +1008,7 @@ theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Pro
         exact ⟨truth_mono hO (show K ≤ max K m0 by omega) hxt,
           fun h0 => bool_mono hO (show K ≤ max K m0 by omega) (hxb h0)⟩
 
-theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program}
+theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
     (hTW : O.TypingWF PW) {Fs : List Fact} {t t' : Expr} (h : liftPropAsm Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -1016,7 +1022,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
     have hpt' := truth_mono hO (show k0 ≤ max k0 m0 by omega) hpt
     have hps0 := propOuterPrefixes_true hps0_mem hpt' (fun h0 => by cases h0)
     have hFm' := truth_mono hO (show m0 ≤ max k0 m0 by omega) hFm
-    obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hTW hchk
+    obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hpf hTW hchk
       (fun ho => by cases ho) hps0 hFm'
     exact propAssume_of hO (propAnd_true fun c hc => (hK c hc).1) hF'
   · next p ps B r' f' =>
@@ -1029,7 +1035,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
       have hpb' := bool_mono hO (show fuel ≤ max fuel m0 by omega) hpb
       have hps0 := propOuterPrefixes_true hps0_mem hpt' (fun _ => hpb')
       have hFm' := truth_mono hO (show m0 ≤ max fuel m0 by omega) hFm
-      obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hTW hchk
+      obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hpf hTW hchk
         (fun ho => by cases ho) hps0 hFm'
       exact propAssume_of hO (propAnd_true fun c hc => (hK c hc).1) hF'
     · next cs_all =>
@@ -1040,7 +1046,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
       have hpb' := bool_mono hO (show fuel ≤ max fuel m0 by omega) hpb
       have hps0 := propOuterPrefixes_true hps0_mem hpt' (fun _ => hpb')
       have hFm' := truth_mono hO (show m0 ≤ max fuel m0 by omega) hFm
-      obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hTW hchk
+      obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hpf hTW hchk
         (fun _ => propOuterPrefixes_false hps0_mem) hps0 hFm'
       exact propAssume_of hO
         (ftruth_of_feval_bool (and_true fun c hc => (hK c hc).2 rfl)) hF'
@@ -1053,7 +1059,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
     have hpb' := bool_mono hO (show fuel ≤ max fuel m0 by omega) hpb
     have hps0 := propOuterPrefixes_true hps0_mem hpt' (fun _ => hpb')
     have hFm' := truth_mono hO (show m0 ≤ max fuel m0 by omega) hFm
-    obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hTW hchk
+    obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hpf hTW hchk
       (fun _ => propOuterPrefixes_false hps0_mem) hps0 hFm'
     exact assume_of hO Inox.FLocal.asmC_local
       (and_true fun c hc => (hK c hc).2 rfl) hF'
@@ -1061,7 +1067,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
     rcases Bool.or_eq_true_iff.mp h with h1 | h2
     · split at h1
       · next cs =>
-        obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hTW h1
+        obtain ⟨K, hK, hF'⟩ := propOuterCheck_sound hO hpf hTW h1
           (fun ho => by cases ho) (fun _ hx => by simp at hx) ht
         exact propAssume_of hO (propAnd_true fun c hc => (hK c hc).1) hF'
       · cases h1
@@ -1084,7 +1090,7 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Progra
             have hav' : [pq].all
                 (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true := by
               simpa using hav
-            obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hTW hav' hin hF
+            obtain ⟨⟨K, hK⟩, hF'⟩ := forall_lift_core hO hpf hTW hav' hin hF
             have hqK := (hK pq List.mem_cons_self).1
             exact propAssume_of hO hqK hF'
   · cases h

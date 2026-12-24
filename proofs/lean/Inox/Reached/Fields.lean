@@ -1,6 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Lambdas
-import Inox.Reached.ReflCheck
+module
+
+public import Inox.Reached.Lambdas
+public import Inox.Reached.ReflCheck
+public import Inox.SelFold
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Bridge
 
@@ -203,24 +218,13 @@ def plainBindings (fresh : List Step) : List (native_String × SmtType × SmtTer
     | _ => none
 
 /-- The Boolean constant `res` is the typing of the result of an application of a variable of
-function values: a step defines it under a guard `tb`, and with the definitions that `tb` guards
-and those without a guard in place, it is a refinement `(=> δ φ)` of `refs` of that application
-under `tb`, which is stated `(=> tb (or (not δ) φ))`, or `(=> tb φ)` where it has no domain. -/
-def typedApp (fresh : List Step) (refs : List SmtTerm) (res : SmtTerm) : Bool :=
+function values: a step defines it under a guard `tb`, and it holds under `tb`, as `ok` decides of
+`(=> tb res)`. -/
+def typedApp (fresh : List Step) (ok : Term → Bool) (res : SmtTerm) : Bool :=
   fresh.any fun st => match st with
     | .defineGuarded c tb _ =>
       decide (__eo_to_smt c = res) && decide (__smtx_typeof res = .Bool) &&
-      decide (__smtx_typeof (__eo_to_smt tb) = .Bool) &&
-      (let σ := guardedBindings fresh tb ++ plainBindings fresh
-       substNB σ (σ.length + 1) res &&
-       refs.any fun ψ => match ψ with
-         | .imp g (.or (.not δ) φ) =>
-           decide (g = __eo_to_smt tb) && substNB σ (σ.length + 1) (.imp δ φ) &&
-             decide (substN σ (σ.length + 1) res = substN σ (σ.length + 1) (.imp δ φ))
-         | .imp g φ =>
-           decide (g = __eo_to_smt tb) && substNB σ (σ.length + 1) φ &&
-             decide (substN σ (σ.length + 1) res = substN σ (σ.length + 1) φ)
-         | _ => false)
+      decide (__smtx_typeof (__eo_to_smt tb) = .Bool) && ok (Extend.mkImp tb c)
     | _ => false
 
 /-- The term is the typing of a variable of function values as Inox defines it: the conjunction,
@@ -228,32 +232,33 @@ along the definitions `defs` of its constants, of the typings of the results of 
 of the variable (`typedApp`), each under the literal of its application, down to a constant that
 the literals `K` of the base make true. -/
 def typedChain (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool))
-    (refs : List SmtTerm) : Nat → SmtTerm → Bool
+    (ok : Term → Bool) : Nat → SmtTerm → Bool
   | 0, _ => false
   | n + 1, t => match t with
-    | .and x y => typedChain fresh defs K refs n x && typedChain fresh defs K refs n y
+    | .and x y => typedChain fresh defs K ok n x && typedChain fresh defs K ok n y
     | .imp a c => decide (__smtx_typeof a = .Bool) &&
-      (typedApp fresh refs c || typedChain fresh defs K refs n c)
+      (typedApp fresh ok c || typedChain fresh defs K ok n c)
     | .Boolean true => true
-    | c => decide (known K c = some true) || typedApp fresh refs c ||
-      defs.any fun d => decide (d.1 = c) && typedChain fresh defs K refs n d.2
+    | c => decide (known K c = some true) || typedApp fresh ok c ||
+      defs.any fun d => decide (d.1 = c) && typedChain fresh defs K ok n d.2
 
 /-- The fact `t` is the typing `(=> s tp)` of a variable of function values, whose definition
 under `s` is what `typedChain` accepts. -/
 def typedFn (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool))
-    (refs : List SmtTerm) : Term → Bool
+    (ok : Term → Bool) : Term → Bool
   | .Apply (.Apply (.UOp .imp) s) tp =>
     decide (__smtx_typeof (__eo_to_smt s) = .Bool) &&
     decide (__smtx_typeof (__eo_to_smt tp) = .Bool) &&
     fresh.any fun st => match st with
       | .defineGuarded c g rhs => c == tp && g == s &&
-        typedChain fresh defs K refs (defs.length + 2) (__eo_to_smt rhs)
+        typedChain fresh defs K ok (defs.length + 2) (__eo_to_smt rhs)
       | _ => false
   | _ => false
 
 /-- `t` is `(=> g φ)`, and `(=> g φ')` follows from the clauses `C` under the literals `K`, where
 `φ'` is `φ` with the definitions of the steps that `g` guards in place (`guardedBindings`), as
-often as there are such definitions: as the root of the template of a query `(not inst)`, where
+often as there are such definitions, or that with the fields in place of their selections from the
+constructions that the definitions put under them (`selAll`): as the root of the template of a query `(not inst)`, where
 `inst` is the instance of a quantifier at its counterexample, and the query states that instance
 with the local symbols of the instance, all defined under the same guard, in place. -/
 def guardedSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
@@ -263,7 +268,9 @@ def guardedSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bo
     !σ.isEmpty && decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
       substNB σ (σ.length + 1) (__eo_to_smt φ) &&
-      entailedBy [] C K (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
+      (let φ' := substN σ (σ.length + 1) (__eo_to_smt φ)
+      entailedBy [] C K (.imp (__eo_to_smt g) φ') ||
+        (decide (selAll φ' ≠ φ') && entailedBy [] C K (.imp (__eo_to_smt g) (selAll φ'))))
   | _ => false
 
 /-- The definitions of the steps of `fresh` without a guard of the symbols that are not Booleans:
@@ -274,12 +281,14 @@ def valueBindings (fresh : List Step) : List (native_String × SmtType × SmtTer
 /-- `t` follows from the clauses `C` under the literals `K` once the definitions of
 `valueBindings` are in place, in what they put too: a fact may state the value of an
 application as the local symbol of the body of its instance, where a clause states it as the
-body. -/
+body, with the fields in place of their selections from constructions (`selAll`). -/
 def plainSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (t : Term) :
     Bool :=
   let σ := valueBindings fresh
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
-    substNB σ 4 (__eo_to_smt t) && entailedBy [] C K (substN σ 4 (__eo_to_smt t))
+    substNB σ 4 (__eo_to_smt t) &&
+      (let t' := substN σ 4 (__eo_to_smt t)
+      entailedBy [] C K t' || (decide (selAll t' ≠ t') && entailedBy [] C K (selAll t')))
 
 /-- The clauses of the steps with the definitions of `valueBindings` in place, where that changes
 them: a clause may define a Boolean from a local symbol of a value, which the reduction decides
@@ -318,8 +327,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       (fieldClauses r R typed ++ (X ++ reflClauses r Lc))))
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
-      (typedFn r.fresh (pathsOf r).defs r.baseLits
-        (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra) t ||
+      (typedFn r.fresh (pathsOf r).defs r.baseLits (guardedSubst r.fresh C r.baseLits) t ||
         plainSubst r.fresh C r.baseLits t)))
 
 /-- No fresh symbol is a function of `S` or a variable of `Γ`. -/
@@ -333,11 +341,6 @@ def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) 
 /-- The certificate uses no predicate (`plainCheck`), or the program has no refinements `R`, over
 which the quantifiers of the predicates would range. -/
 def propsOk (r : TermSteps) (R : List Refinement) : Bool := plainCheck r || R.isEmpty
-
-theorem propsOk_spec {r : TermSteps} {R : List Refinement} (h : propsOk r R = true) :
-    plainCheck r = false → R = [] := by
-  intro hp
-  simpa [propsOk, hp] using h
 
 /-- The check: the fresh symbols are apart from the program and the query, the certificate uses
 no predicate where the program has refinements (`propsOk`), and every fact is covered where the
@@ -393,14 +396,17 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     p.unreach D S J φ || R.isEmpty && predEq D S Γ r.equations pq r.fresh φ ||
     R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
+  let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
   { r0 := { r with equations := [] }
     inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
     ok
     inst := Std.HashSet.ofList (sub.map Prod.fst)
-    instQ := p.instQuery D S Γ qs Qs R typed
+    instQ := iq
     instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
-      decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
+      decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1)) }
 
 /-- `guardedSubst`, given what the entailment computes from the clauses alone. -/
 def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
@@ -409,13 +415,15 @@ def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
     !σ.isEmpty && decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
       substNB σ (σ.length + 1) (__eo_to_smt φ) &&
-      e.entailedBy (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
+      (let φ' := substN σ (σ.length + 1) (__eo_to_smt φ)
+      e.entailedBy (.imp (__eo_to_smt g) φ') ||
+        (decide (selAll φ' ≠ φ') && e.entailedBy (.imp (__eo_to_smt g) (selAll φ'))))
   | _ => false
 
 omit [FunTyping] [FunCodes] in
-theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (t : Term) :
-    guardedSubstC fresh (entailCache [] C K) t = guardedSubst fresh C K t := by
+theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
+    guardedSubstC fresh (entailCache [] C K) = guardedSubst fresh C K := by
+  funext t
   unfold guardedSubstC guardedSubst
   split
   · simp only [entailCache_entailedBy]
@@ -425,7 +433,9 @@ theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTe
 def plainSubstC (fresh : List Step) (e : EntailCache) (t : Term) : Bool :=
   let σ := valueBindings fresh
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
-    substNB σ 4 (__eo_to_smt t) && e.entailedBy (substN σ 4 (__eo_to_smt t))
+    substNB σ 4 (__eo_to_smt t) &&
+      (let t' := substN σ 4 (__eo_to_smt t)
+      e.entailedBy t' || (decide (selAll t' ≠ t') && e.entailedBy (selAll t')))
 
 omit [FunTyping] [FunCodes] in
 theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
@@ -443,13 +453,11 @@ structure CoverT where
   K : List (SmtTerm × Bool)
   /-- the definitions of the constants -/
   defs : List (SmtTerm × SmtTerm)
-  /-- the refinements of the applications of the variables of function values -/
-  refs : List SmtTerm
 
 /-- `reachedCoveredT`, given what it reads from the certificate. -/
 def CoverT.covers (c : CoverT) (t : Term) : Bool :=
   c.c0.covers t || (c.e.entailedBy (__eo_to_smt t) ||
-    (guardedSubstC c.c0.r0.fresh c.e t || (typedFn c.c0.r0.fresh c.defs c.K c.refs t ||
+    (guardedSubstC c.c0.r0.fresh c.e t || (typedFn c.c0.r0.fresh c.defs c.K (guardedSubstC c.c0.r0.fresh c.e) t ||
       plainSubstC c.c0.r0.fresh c.e t)))
 
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
@@ -475,8 +483,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
           (fieldClauses r R typed ++ (X ++ reflClauses r Lc))))) r.baseLits
     K := r.baseLits
-    defs := (pathsOf r).defs
-    refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
+    defs := (pathsOf r).defs }
 
 omit [FunTyping] [FunCodes] in
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)

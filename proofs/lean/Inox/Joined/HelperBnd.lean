@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehEval
+module
+
+public import Inox.Joined.BehEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! # Helpers of the evaluator as chains of `bnd` (generated from `Semantics.lean`) -/
 
@@ -178,10 +183,10 @@ theorem apply_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : 
 
 theorem set_insert_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) :
     set_insert O P fuel xs v =
-  (if _h : (has_closure v) = true then
+  (if _h : (contains_function v) = true then
     (Result.Ok (List.cons v xs))
   else
-    (bnd (O.set_contains P fuel xs v) (fun in_ =>
+    (bnd (O.set_contains P fuel (without_functions xs) v) (fun in_ =>
       (if _h : in_ = true then
         (Result.Ok xs)
       else

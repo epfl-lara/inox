@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Canon
-import Inox.Mathlib.CasesM
+module
+
+public import Inox.ContainsFunction
+public import Inox.Canon
+public import Inox.Mathlib.CasesM
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation gives equivalent values to matching expressions
@@ -177,16 +183,6 @@ theorem Flat.tp_left (tys1 tys2 : List TypeBinding) (rho : List IdPair) (x : Id)
   · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp]; exact Flat.pairs_if _
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]; exact Or.inl rfl
 
-theorem Flat.tp_right (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (y : Id) :
-    Flat (pair_type tys1 tys2 rho t (.TypeParameter y)) := by
-  by_cases ht : ∃ x, t = .TypeParameter x
-  · obtain ⟨x, rfl⟩ := ht; exact Flat.tp_left _ _ _ _ _
-  rw [pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, ite_false]
-  split
-  · exact Flat.unfold_right _ _ _ _
-  · rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]; exact Or.inl rfl
-
 /-- The match of a type parameter doesn't depend on the binders. -/
 theorem pair_type_tp_left (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair) (x : Id)
     (u : Ty) : pair_type tys1 tys2 rho (.TypeParameter x) u =
@@ -200,18 +196,6 @@ theorem pair_type_tp_left (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair
   · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp, pair_shape_tp]
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩),
       pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]
-
-theorem pair_type_tp_right (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair) (t : Ty)
-    (y : Id) : pair_type tys1 tys2 rho t (.TypeParameter y) =
-      pair_type tys1 tys2 rho' t (.TypeParameter y) := by
-  by_cases ht : ∃ x, t = .TypeParameter x
-  · obtain ⟨x, rfl⟩ := ht; exact pair_type_tp_left _ _ _ _ _ _
-  rw [pair_type_unfold, pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, ite_false]
-  split
-  · rfl
-  rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩),
-    pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]
 
 /-- The match of a type that isn't a type parameter with one that no environment binds is that
 of their shapes. -/
@@ -546,9 +530,6 @@ theorem refl_type (hT : TEq tys1 tys2) {rho : List IdPair} (hd : Diag rho) (t : 
     Refl (pair_type tys1 tys2 rho t t) :=
   (refl_all hT _).2 t (Nat.lt_succ_self _) rho hd
 
-theorem forget_forget (p : Option (List IdPair)) : forget_pairs (forget_pairs p) = forget_pairs p := by
-  cases p <;> rfl
-
 theorem forget_some {p : Option (List IdPair)} {ps : List IdPair} (h : p = some ps) :
     forget_pairs p = some [] := by
   subst h; rfl
@@ -677,15 +658,6 @@ theorem pair_types_cons {rho : List IdPair} {t u : Ty} {ts us : List Ty} {ps : L
   obtain ⟨xs, ys, h1, h2, -⟩ := join_some h
   exact ⟨⟨xs, h1⟩, ⟨ys, h2⟩⟩
 
-theorem pair_types_length {rho : List IdPair} : ∀ {ts us : List Ty} {ps : List IdPair},
-    pair_types tys1 tys2 rho ts us = some ps → ts.length = us.length
-  | [], [], _, _ => rfl
-  | [], _ :: _, _, h => by simp [pair_types] at h
-  | _ :: _, [], _, h => by simp [pair_types] at h
-  | _ :: _, _ :: _, _, h => by
-    obtain ⟨-, ⟨_, h2⟩⟩ := pair_types_cons h
-    simp [pair_types_length h2]
-
 /-- The type parameters that matching type arguments are bound to. -/
 theorem lookup_bind2 (x : Id) : ∀ (ids : List Id) (ts us : List Ty) {ps : List IdPair},
     pair_types tys1 tys2 [] ts us = some ps →
@@ -713,7 +685,6 @@ theorem TEq.bind {rho : List IdPair} (ids : List Id) {ts us : List Ty} {ps : Lis
   rcases lookup_bind2 x ids ts us h' with ⟨h1, h2⟩ | ⟨a, t, u, p, h1, h2, hp⟩
   · rw [pair_type_unbound _ h1 h2]; simp
   · rw [pair_type_bound _ h1 h2]; exact forget_some hp
-
 
 /-! ## The pairs of a match are of free variables
 
@@ -990,25 +961,6 @@ theorem fr_expr {e f : Expr} {ps : List IdPair} (h : pair_expr tys1 tys2 [] e f 
   obtain ⟨-, -, h1, h2⟩ := (fr_all _).1 e (Nat.lt_succ_self _) [] f ps h x y hm
   exact ⟨h1, h2⟩
 
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
-
 /-! ## The values of paired variables -/
 
 theorem lookup_not_oof (vars : List Binding) (x : Id) : lookup_var vars x ≠ .OutOfFuel := by
@@ -1219,23 +1171,28 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
           exists_false, Bool.false_eq_true]; (grind))
 
 /-- Equivalent values contain closures alike. -/
-theorem has_closure_eqv_k : ∀ s : Nat,
-    (∀ v w, sizeOf v < s → equiv_value v w = true → has_closure v = has_closure w) ∧
-    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_has_closure vs = any_has_closure ws)
-  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+theorem contains_function_eqv_k : ∀ s : Nat,
+    (∀ v w, sizeOf v < s → equiv_value v w = true → contains_function v = contains_function w) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_contains_function vs = any_contains_function ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_bag vs ws = true →
+      any_contains_function_bag vs = any_contains_function_bag ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_map vs ws = true →
+      any_contains_function_map vs = any_contains_function_map ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | s + 1 => by
-    have ih := has_closure_eqv_k s
-    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    have ih := contains_function_eqv_k s
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_⟩
     · have hi := (eqv_iff v w).1 h
       cases v <;> simp only [Inv] at hi
       case TupleV vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
-        simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        simp only [contains_function]
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
       case ADTV c tps vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
-        simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        simp only [contains_function]
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
       case ClosureV ps b env =>
         cases env; simp only at hi
         obtain ⟨_, _, _, _, _, rfl, -⟩ := hi
@@ -1244,9 +1201,19 @@ theorem has_closure_eqv_k : ∀ s : Nat,
         cases env; simp only at hi
         obtain ⟨_, _, _, _, rfl, -⟩ := hi
         rfl
-      case SetV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case BagV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case MapV => obtain ⟨_, _, _, _, rfl, -⟩ := hi; rfl
+      case SetV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        exact ih.2.1 _ _ (by simp at hs; omega) (by grind)
+      case BagV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        exact ih.2.2.1 _ _ (by simp at hs; omega) (by grind)
+      case MapV =>
+        obtain ⟨_, _, _, _, rfl, hw⟩ := hi
+        simp only [contains_function]
+        simp only [Value.MapV.sizeOf_spec] at hs
+        rw [ih.2.2.2 _ _ (by omega) hw.2.2.1, ih.1 _ _ (by omega) hw.2.2.2]
       all_goals subst hi; rfl
     · cases vs <;> cases ws
       · rfl
@@ -1254,12 +1221,31 @@ theorem has_closure_eqv_k : ∀ s : Nat,
       · simp at h
       · rename_i v vs w ws
         simp only [values_cons, Bool.and_eq_true] at h
-        simp only [any_has_closure]
-        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2 vs ws (by simp at hs; omega) h.2]
+        simp only [any_contains_function]
+        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [bag_cons, Bool.and_eq_true] at h
+        simp only [any_contains_function_bag]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.2, ih.2.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [map_cons, Bool.and_eq_true] at h
+        simp only [any_contains_function_map]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.1, ih.1 _ _ (by simp at hs; omega) h.1.2,
+          ih.2.2.2 vs ws (by simp at hs; omega) h.2]
 
-theorem has_closure_eqv {v w : Value} (h : equiv_value v w = true) :
-    has_closure v = has_closure w :=
-  (has_closure_eqv_k _).1 v w (Nat.lt_succ_self _) h
+theorem contains_function_eqv {v w : Value} (h : equiv_value v w = true) :
+    contains_function v = contains_function w :=
+  (contains_function_eqv_k _).1 v w (Nat.lt_succ_self _) h
 
 /-! ## A value is equivalent to itself -/
 
@@ -1369,9 +1355,6 @@ theorem eqv_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → equiv_value v v
 
 /-- A value is equivalent to itself. -/
 theorem eqv_refl (v : Value) : equiv_value v v = true := eqv_refl_k _ v (Nat.lt_succ_self _)
-
-theorem eqr_refl (r : Result Value) : equiv_result r r = true := by
-  cases r <;> simp [equiv_result, eqv_refl]
 
 theorem values_refl' (vs : List Value) : equiv_values vs vs = true :=
   values_refl vs fun v _ => eqv_refl v
@@ -1803,10 +1786,23 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
+omit hR in
+theorem without_functions_ev : ∀ {xs ys : List Value}, EVs xs ys →
+    EVs (without_functions xs) (without_functions ys)
+  | [], [], _ => by simp [without_functions, EVs]
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | x :: xs, y :: ys, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    have ih := without_functions_ev (xs := xs) (ys := ys) h.2
+    rw [without_functions, without_functions, contains_function_eqv h.1]
+    split
+    · exact ih
+    · simp only [EVs, values_cons, Bool.and_eq_true]; exact ⟨h.1, ih⟩
+
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv, has_closure_eqv hv]
+  rw [set_contains_eq hR (without_functions_ev hx) hv, contains_function_eqv hv]
   split
   · simp [RR, EVs, show equiv_values xs ys = true from hx, show equiv_value v w = true from hv]
   split

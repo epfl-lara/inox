@@ -1,5 +1,18 @@
-import Inox.Joined.GTMonoSpec
-import Inox.Joined.Admissible
+module
+
+public import Inox.Joined.GTMonoSpec
+public import Inox.Joined.Admissible
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Combining lists of instances
@@ -22,6 +35,19 @@ def instFuns : Program → List FunDef
 /-- The instances of `gt` are of functions of the program. -/
 def FunsOk (P : Program) (gt : List Instance) : Prop :=
   ∀ g tps ts u, Instance.Instance g tps ts u ∈ gt → ∃ fd, lookup_fun (instFuns P) g = .Ok fd
+
+/-- Consistent instances are of functions of the program. -/
+theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
+    FunsOk P gt := by
+  intro g tps ts u hi
+  have hc := instances_ok_mem h _ hi
+  cases P with
+  | Program fs cs ss is eqs x =>
+  simp only [instances_ok, Bool.and_true] at hc
+  simp only [instFuns]
+  split at hc
+  · exact ⟨_, ‹lookup_fun fs g = _›⟩
+  · cases hc
 
 theorem funsOk_append {P : Program} {gt1 gt2 : List Instance} (f1 : FunsOk P gt1)
     (f2 : FunsOk P gt2) : FunsOk P (gt1 ++ gt2) := fun g tps ts u h =>

@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Cpc.SmtModel
-import Inox.Terms
+module
+
+public import Cpc.SmtModel
+public import Inox.Terms
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Fresh symbols preserve satisfiability
@@ -23,14 +36,6 @@ namespace Inox.Fresh
 
 open SmtEval
 open Smtm
-
-/-- The constants of a proof, `Term.UConst i T`, are named `@u.i` by Logos. -/
-theorem unreserved_uconst_id (i : native_Nat) : Unreserved (native_uconst_id i) := by
-  simp [Unreserved, native_uconst_id, native_string_lit, reservedPrefixes]
-
-/-- The constants `@const`, named `@c.i` by Logos. -/
-theorem unreserved_const_id (i : native_Nat) : Unreserved (native_const_id i) := by
-  simp [Unreserved, native_const_id, native_string_lit, reservedPrefixes]
 
 /-- The model `M` with the constant `s` of sort `T` interpreted as `v`. -/
 def setConst (s : native_String) (T : SmtType) (M : SmtModel) (v : SmtValue) : SmtModel :=

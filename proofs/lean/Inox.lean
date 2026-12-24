@@ -1,6 +1,11 @@
-import Inox.Sexp
-import Inox.Checker
-import Inox.Accept
-import Inox.Terms
-import Inox.TypingFold
-import Inox.TypingMeaning
+module
+
+public import Inox.Sexp
+public import Inox.Checker
+public import Inox.Accept
+public import Inox.Terms
+public import Inox.TypingFold
+public import Inox.TypingMeaning
+
+@[expose] public section
+

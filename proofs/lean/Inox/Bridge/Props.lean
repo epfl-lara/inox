@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Agreement
+module
+
+public import Inox.Bridge.Calls
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The query, where it compares functions by their values
@@ -13,7 +27,11 @@ true in the models where the calls and the variables agree (`qh_sound`), and one
 false (`qf_sound`). Where the input compares functions by their values, the lowering relates its
 extensional equalities to these equalities of integers, as the integers of the function values
 of the link are those of their classes of extensionally equal closures
-(`Inox.Joined.linkCode`).
+(`Inox.Joined.chainCodeT`).
+
+A call of a function that says where the applications of function values fail (`Sig.fail`), which
+evaluation never answers, holds in that reading where the application has no value (`Fails`), and
+doesn't where it has one, as the model interprets it.
 -/
 
 namespace Inox.Bridge
@@ -51,6 +69,25 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | impR {a b : Expr} (h : QH n Γ env b) : QH n Γ env (.Implies a b)
   | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QH n Γ env b) :
       QH n Γ env (.Assume p b)
+  /-- under the assumption of a proposition that holds -/
+  | assumeP {p b : Expr}
+      (hp : feval G O P n env (.PropAssume p (.BooleanLiteral true)) = .Ok (.BoolV true))
+      (h : QH n Γ env b) : QH n Γ env (.PropAssume p b)
+  /-- a conditional whose condition holds, and whose first branch does -/
+  | iteT {c a b : Expr} (hc : QH n Γ env c) (h : QH n Γ env a) : QH n Γ env (.IfExpr c a b)
+  /-- a conditional whose condition doesn't hold, and whose second branch does -/
+  | iteF {c a b : Expr} (hc : QF n Γ env c) (h : QH n Γ env b) : QH n Γ env (.IfExpr c a b)
+  /-- an equality of two Booleans that both hold -/
+  | eqT {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QH n Γ env a)
+      (hb : QH n Γ env b) : QH n Γ env (.Equals a b)
+  /-- an equality of two Booleans neither of which holds -/
+  | eqF {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QF n Γ env a)
+      (hb : QF n Γ env b) : QH n Γ env (.Equals a b)
+  /-- the failure of an application that has no value -/
+  | fails {f : Id} {args : List Expr} {s : Sig} {v : Value} {vs : List Value}
+      (hs : findSig S f = some s) (hf : s.fail = true)
+      (ha : feval_list G O P n env args = .Ok (v :: vs)) (h : Fails G O P v vs) :
+      QH n Γ env (.FunctionInvocation f [] args)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
@@ -63,6 +100,25 @@ inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | imp {a b : Expr} (ha : QH n Γ env a) (hb : QF n Γ env b) : QF n Γ env (.Implies a b)
   | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QF n Γ env b) :
       QF n Γ env (.Assume p b)
+  /-- under the assumption of a proposition that holds -/
+  | assumeP {p b : Expr}
+      (hp : feval G O P n env (.PropAssume p (.BooleanLiteral true)) = .Ok (.BoolV true))
+      (h : QF n Γ env b) : QF n Γ env (.PropAssume p b)
+  /-- a conditional whose condition holds, and whose first branch doesn't -/
+  | iteT {c a b : Expr} (hc : QH n Γ env c) (h : QF n Γ env a) : QF n Γ env (.IfExpr c a b)
+  /-- a conditional whose condition doesn't hold, nor its second branch -/
+  | iteF {c a b : Expr} (hc : QF n Γ env c) (h : QF n Γ env b) : QF n Γ env (.IfExpr c a b)
+  /-- an equality of two Booleans of which the first holds and the second doesn't -/
+  | neTF {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QH n Γ env a)
+      (hb : QF n Γ env b) : QF n Γ env (.Equals a b)
+  /-- an equality of two Booleans of which the first doesn't hold and the second does -/
+  | neFT {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QF n Γ env a)
+      (hb : QH n Γ env b) : QF n Γ env (.Equals a b)
+  /-- the failure of an application that has a value -/
+  | called {f : Id} {args : List Expr} {s : Sig} {v : Value} {vs : List Value}
+      (hs : findSig S f = some s) (hf : s.fail = true)
+      (ha : feval_list G O P n env args = .Ok (v :: vs)) (h : ¬ Fails G O P v vs) :
+      QF n Γ env (.FunctionInvocation f [] args)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV false)) : QF n Γ env e
 end
 
@@ -160,6 +216,25 @@ theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
     rw [eval_eq_trV hS.data hxT]
     rfl
 
+/-- The term of the failure of an application is whether the application has no value. -/
+theorem fails_sound {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
+    {s : Sig} {v : Value} {vs : List Value} (hs : findSig S f = some s) (hf : s.fail = true)
+    (ha : feval_list G O P n env args = .Ok (v :: vs)) :
+    __smtx_model_eval M (tr D S Γ (.FunctionInvocation f [] args)) =
+      .Boolean (decide (Fails G O P v vs)) := by
+  generalize hU : Ty.BooleanType = U at ht
+  generalize he : Expr.FunctionInvocation f [] args = e at ht
+  cases ht with
+  | @invoke _ s' args' hs' hl hargs hp =>
+    cases he
+    obtain rfl : s' = s := Option.some.inj (hs'.symm.trans hs)
+    obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s'.params.map Prod.snd) _ (by simpa using hl)
+      (fun p hp => ev hO hty hS hPD hct (hargs p hp)) ha
+    simp only [tr, hs', trs_eq]
+    rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
+    exact hc.2.2 s' (findSig_spec hs').1 hf v vs hvsT
+  | _ => cases he
+
 mutual
 theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean true
@@ -203,6 +278,37 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qh_sound h htb
+  | _, .assumeP _ h, ht => by
+    cases ht with
+    | assumeAll _ _ _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeP _ htb => simp only [tr]; exact qh_sound h htb
+  | _, .iteT hc' h, ht => by
+    cases ht with
+    | ite htc hta _ =>
+      simp only [tr, __smtx_model_eval, qh_sound hc' htc, qh_sound h hta]
+      rfl
+  | _, .iteF hc' h, ht => by
+    cases ht with
+    | ite htc _ htb =>
+      simp only [tr, __smtx_model_eval, qf_sound hc' htc, qh_sound h htb]
+      rfl
+  | _, .eqT hT ha hb, ht => by
+    cases ht with
+    | equals hta htb _ =>
+      rw [tyE_eq hta] at hT
+      subst hT
+      simp only [tr, __smtx_model_eval, qh_sound ha hta, qh_sound hb htb]
+      rfl
+  | _, .eqF hT ha hb, ht => by
+    cases ht with
+    | equals hta htb _ =>
+      rw [tyE_eq hta] at hT
+      subst hT
+      simp only [tr, __smtx_model_eval, qf_sound ha hta, qf_sound hb htb]
+      rfl
+  | _, .fails hs hf ha h, ht => by
+    rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
@@ -239,6 +345,37 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qf_sound h htb
+  | _, .assumeP _ h, ht => by
+    cases ht with
+    | assumeAll _ _ _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeP _ htb => simp only [tr]; exact qf_sound h htb
+  | _, .iteT hc' h, ht => by
+    cases ht with
+    | ite htc hta _ =>
+      simp only [tr, __smtx_model_eval, qh_sound hc' htc, qf_sound h hta]
+      rfl
+  | _, .iteF hc' h, ht => by
+    cases ht with
+    | ite htc _ htb =>
+      simp only [tr, __smtx_model_eval, qf_sound hc' htc, qf_sound h htb]
+      rfl
+  | _, .neTF hT ha hb, ht => by
+    cases ht with
+    | equals hta htb _ =>
+      rw [tyE_eq hta] at hT
+      subst hT
+      simp only [tr, __smtx_model_eval, qh_sound ha hta, qf_sound hb htb]
+      rfl
+  | _, .neFT hT ha hb, ht => by
+    cases ht with
+    | equals hta htb _ =>
+      rw [tyE_eq hta] at hT
+      subst hT
+      simp only [tr, __smtx_model_eval, qf_sound ha hta, qh_sound hb htb]
+      rfl
+  | _, .called hs hf ha h, ht => by
+    rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 end
 

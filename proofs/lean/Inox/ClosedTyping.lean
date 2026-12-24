@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.LocalTyping
+module
+
+public import Inox.LocalTyping
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Typing at closed types reads no environment
@@ -212,25 +217,9 @@ def retys (t2 : List TypeBinding) : Question → Question
   | .invariant_holds P f args _ v => .invariant_holds P f args t2 v
   | q => q
 
-/-- Questions at closed types, with type bindings, with their types moved to other bindings.
-Without type bindings, the erased typing of the results of functions and their typing are the
-same question, which they are not elsewhere. -/
-def TRel (q q' : Question) : Prop :=
-  q' = q ∨ ∃ t2, CQ q = true ∧ tysOf q ≠ some [] ∧ q' = retys t2 q
-
 /-- The questions at closed types that read the types `t`, moved to `t2`. -/
 noncomputable def gt (t t2 : List TypeBinding) (r : Question) : Question :=
   open Classical in if CQ r = true ∧ tysOf r = some t then retys t2 r else r
-
-theorem gt_rel (t t2 : List TypeBinding) (ht : t ≠ []) (r : Question) : TRel r (gt t t2 r) := by
-  unfold gt
-  split
-  · next h => exact .inr ⟨t2, h.1, by rw [h.2]; simpa using ht, rfl⟩
-  · exact .inl rfl
-
-theorem gt_off {t t2 : List TypeBinding} {r : Question} (ht : tysOf r ≠ some t) :
-    gt t t2 r = r := by
-  simp [gt, ht]
 
 theorem gt_of {t t2 : List TypeBinding} {r : Question} (hc : CQ r = true)
     (ht : tysOf r = some t) : gt t t2 r = retys t2 r := by
@@ -241,226 +230,10 @@ set_option hygiene false in
 macro "gmove" : tactic => `(tactic|
   (intros; apply gt_of <;> simp_all [CQ, tysOf, env_types, tyClosed, tysClosed]))
 
-theorem call_tys {O : Oracle} {P : Program} {g : Bool} {n : Int} (f : Id) (t t2 : List TypeBinding)
-    (vs : List Value) : call O P g n f [] t vs = call O P g n f [] t2 vs := by
-  rw [call, call]
-  simp only [bind_types_nil]
-
 theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
     (f : Id) (t t2 : List TypeBinding) (vs : List Value) :
     call_with O qa P g n f [] t vs = call_with O qa P g n f [] t2 vs := by
   rw [call_with, call_with]
   simp only [bind_types_nil]
-
-/-- Guarded application reads the answers through a map of questions as it reads them directly,
-where the map leaves the questions of guarded evaluation alone. -/
-theorem apply_with_comp {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
-    {H : Question → Question}
-    (h1 : ∀ P env p, H (.assumption_holds P env p) = .assumption_holds P env p)
-    (h2 : ∀ P env p, H (.assumption_fails P env p) = .assumption_fails P env p)
-    (n : Int) (f : Value) (vs : List Value) :
-    apply_with O (qa ∘ H) P g n f vs = apply_with O qa P g n f vs :=
-  apply_with_congr' (fun _ => ⟨fun P env p => by simp [Function.comp, h1],
-    fun P env p => by simp [Function.comp, h2]⟩) n f vs
-
-/-- Moving the types of questions at closed types leaves the questions of guarded evaluation
-alone. -/
-theorem agree_gt (t t2 : List TypeBinding) (qa : Question → Bool) :
-    AgreeGuard (qa ∘ gt t t2) qa :=
-  ⟨fun _ _ _ => by simp [Function.comp, gt, CQ], fun _ _ _ => by simp [Function.comp, gt, CQ]⟩
-
-set_option maxHeartbeats 4000000 in
-/-- The definitions of questions of `TRel` agree, with the questions they consult in `TRel`. -/
-theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
-    ∃ g : Question → Question, (∀ r, TRel r (g r)) ∧
-      ∀ qa, O.rhsWith qa q' = O.rhsWith (qa ∘ g) q := by
-  rintro q q' (rfl | ⟨t2, hc, hne, rfl⟩)
-  · exact ⟨id, fun r => .inl rfl, fun qa => rfl⟩
-  have hid : ∀ r, TRel r (id r) := fun r => .inl rfl
-  cases q with
-  | has_type P env v T =>
-    obtain ⟨t, w⟩ := env
-    have hg := gt_rel t t2 (by simpa [tysOf, env_types] using hne)
-    simp only [CQ] at hc
-    simp only [retys, reT]
-    cases T with
-    | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType _ _
-    | FPType _ _ | RoundingModeType => exact ⟨id, hid, fun qa => rfl⟩
-    | TupleType ts =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-          .have_types P (.Env t2 w) vs ts := by gmove
-      simp only [Oracle.rhsWith, Function.comp, e1]
-    | SetType u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ vs, gt t t2 (.all_have_type P (.Env t w) vs u) =
-          .all_have_type P (.Env t2 w) vs u := by gmove
-      simp only [tyClosed] at hc
-      cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, env_types]
-      simp only [resolve_closed hO t hc, resolve_closed hO t2 hc]
-    | BagType u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ xs, gt t t2 (.bag_has_type P (.Env t w) xs u) =
-          .bag_has_type P (.Env t2 w) xs u := by gmove
-      simp only [tyClosed] at hc
-      cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, env_types]
-      simp only [resolve_closed hO t hc, resolve_closed hO t2 hc]
-    | MapType u u' =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ d, gt t t2 (.has_type P (.Env t w) d u') = .has_type P (.Env t2 w) d u' := by
-        gmove
-      have e2 : ∀ xs, gt t t2 (.map_has_type P (.Env t w) xs u u') =
-          .map_has_type P (.Env t2 w) xs u u' := by gmove
-      simp only [tyClosed, Bool.and_eq_true] at hc
-      cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, e2, env_types]
-      simp only [resolve_closed hO t hc.1, resolve_closed hO t2 hc.1,
-        resolve_closed hO t hc.2, resolve_closed hO t2 hc.2]
-    | FunctionType ts u =>
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.function_has_type P (.Env t w) f ts u) =
-          .function_has_type P (.Env t2 w) f ts u := by gmove
-      have e2 : ∀ f, gt t t2 (.function_terminates P (.Env t w) f ts) =
-          .function_terminates P (.Env t2 w) f ts := by gmove
-      simp only [tyClosed, Bool.and_eq_true] at hc
-      cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith, Function.comp,
-        e1, e2, env_types]
-      simp only [resolve_all_closed hO t hc.1, resolve_all_closed hO t2 hc.1,
-        resolve_closed hO t (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2]),
-        resolve_closed hO t2 (t := .FunctionType ts u) (by simp [tyClosed, hc.1, hc.2])]
-    | ADTType s args =>
-      simp only [tyClosed, List.isEmpty_iff] at hc
-      subst hc
-      refine ⟨gt t t2, hg, fun qa => ?_⟩
-      have e1 : ∀ f, gt t t2 (.invariant_holds P f [] t v) = .invariant_holds P f [] t2 v := by
-        intro f; apply gt_of <;> simp [CQ, tysOf]
-      have e2 : ∀ vs fields, gt t t2 (.params_have_types P (.Env [] []) vs fields) =
-          .params_have_types P (.Env [] []) vs fields := by
-        intros; simp [gt, CQ]
-      simp only [Oracle.rhsWith, Function.comp, env_types, bind_types_nil,
-        resolve_all_closed hO t (rfl : tysClosed [] = true),
-        resolve_all_closed hO t2 (rfl : tysClosed [] = true), e1, e2]
-    | TypeParameter _ | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
-      simp [tyClosed] at hc
-  | have_types P env vs ts =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases vs with
-    | nil => rfl
-    | cons v vs =>
-      cases ts with
-      | nil => rfl
-      | cons T ts =>
-        simp only [CQ, tysClosed, Bool.and_eq_true] at hc
-        have e1 : gt t t2 (.has_type P (.Env t w) v T) = .has_type P (.Env t2 w) v T :=
-          gt_of (by simp [CQ, hc.1]) rfl
-        have e2 : gt t t2 (.have_types P (.Env t w) vs ts) = .have_types P (.Env t2 w) vs ts :=
-          gt_of (by simp [CQ, hc.2]) rfl
-        simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | all_have_type P env vs T =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases vs with
-    | nil => rfl
-    | cons v vs =>
-      simp only [CQ] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) v T) = .has_type P (.Env t2 w) v T :=
-        gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.all_have_type P (.Env t w) vs T) = .all_have_type P (.Env t2 w) vs T :=
-        gt_of (by simp [CQ, hc]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | bag_has_type P env xs T =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases xs with
-    | nil => rfl
-    | cons b xs =>
-      obtain ⟨x, n⟩ := b
-      simp only [CQ] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) x T) = .has_type P (.Env t2 w) x T :=
-        gt_of (by simp [CQ, hc]) rfl
-      have e2 : gt t t2 (.bag_has_type P (.Env t w) xs T) = .bag_has_type P (.Env t2 w) xs T :=
-        gt_of (by simp [CQ, hc]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2]
-  | map_has_type P env xs T U =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    cases xs with
-    | nil => rfl
-    | cons b xs =>
-      obtain ⟨k, v⟩ := b
-      simp only [CQ, Bool.and_eq_true] at hc
-      have e1 : gt t t2 (.has_type P (.Env t w) k T) = .has_type P (.Env t2 w) k T :=
-        gt_of (by simp [CQ, hc.1]) rfl
-      have e2 : gt t t2 (.has_type P (.Env t w) v U) = .has_type P (.Env t2 w) v U :=
-        gt_of (by simp [CQ, hc.2]) rfl
-      have e3 : gt t t2 (.map_has_type P (.Env t w) xs T U) =
-          .map_has_type P (.Env t2 w) xs T U := gt_of (by simp [CQ, hc.1, hc.2]) rfl
-      simp only [Oracle.rhsWith, Function.comp, e1, e2, e3]
-  | function_has_type P env f ts u =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    simp only [CQ, Bool.and_eq_true] at hc
-    have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-        .have_types P (.Env t2 w) vs ts :=
-      fun vs => gt_of (by simp [CQ, hc.1]) rfl
-    have eu : ∀ r, gt t t2 (.has_type P (.Env t w) r u) = .has_type P (.Env t2 w) r u :=
-      fun r => gt_of (by simp [CQ, hc.2]) rfl
-    have htn : t ≠ [] := by simpa [tysOf, env_types] using hne
-    have off : ∀ r, tysOf r = some [] → gt t t2 r = r := fun r hr =>
-      gt_off (by rw [hr]; simpa using fun h => htn h)
-    have z3 : ∀ vs Us, gt t t2 (.have_types P (.Env [] w) vs Us) = .have_types P (.Env [] w) vs Us :=
-      fun _ _ => off _ rfl
-    have z4 : ∀ r U, gt t t2 (.has_type P (.Env [] w) r U) = .has_type P (.Env [] w) r U :=
-      fun _ _ => off _ rfl
-    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
-    simp only [Oracle.rhsWith, Function.comp, env_types, env_vars, resolve_all_closed hO _ hc.1,
-      resolve_closed hO _ hc.2, erase_all_closed hc.1, erase_closed hc.2, et, eu, z3, z4]
-    simp only [ea]
-  | function_terminates P env f ts =>
-    obtain ⟨t, w⟩ := env
-    refine ⟨gt t t2, gt_rel t t2 (by simpa [tysOf, env_types] using hne), fun qa => ?_⟩
-    simp only [retys, reT]
-    simp only [CQ] at hc
-    have et : ∀ vs, gt t t2 (.have_types P (.Env t w) vs ts) =
-        .have_types P (.Env t2 w) vs ts :=
-      fun vs => gt_of (by simp [CQ, hc]) rfl
-    obtain ⟨a1, a2, a3, a4, a5, ft⟩ := P
-    cases ft
-    · rfl
-    · have ea := apply_with_congr' (O := O)
-        (P := .Program a1 a2 a3 a4 a5 .TotalFunctions) (g := true) (fun _ => agree_gt t t2 qa)
-      simp only [Oracle.rhsWith, Function.comp, et]
-      simp only [ea]
-  | invariant_holds P f args t v =>
-    simp only [CQ, List.isEmpty_iff] at hc
-    subst hc
-    refine ⟨id, hid, fun qa => ?_⟩
-    simp only [retys, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
-  | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ] at hc
-
-/-- A question at closed types is determined alike with its types moved to other bindings. -/
-theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : CQ q = true)
-    (hn : tysOf q ≠ some []) (h : O.Det q β) (t2 : List TypeBinding) : O.Det (retys t2 q) β :=
-  det_rel TRel (rel_comm_tys hO) h _ (.inr ⟨t2, hc, hn, rfl⟩)
-
-/-- Typing at a closed type is determined alike in any two environments. -/
-theorem det_has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} {env env' : Env}
-    {v : Value} {T : Ty} {β : Bool} (hT : tyClosed T = true) (he : env_types env ≠ [])
-    (h : O.Det (.has_type P env v T) β) : O.Det (.has_type P env' v T) β := by
-  obtain ⟨t, w⟩ := env
-  obtain ⟨t2, w2⟩ := env'
-  have h1 := det_retys hO (q := .has_type P (.Env t w) v T) (by simp [CQ, hT])
-    (by simpa [tysOf] using he) h t2
-  simp only [retys, reT] at h1
-  exact det_has_type_agree (fun z hz => by simp [fv_closed z hT] at hz) h1
 
 end Inox.Local

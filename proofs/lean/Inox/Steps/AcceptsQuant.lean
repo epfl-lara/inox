@@ -1,0 +1,749 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Steps.Accepts
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# The checks accept the steps of the simplifier on quantifiers
+
+Rows Q1–Q4 of `/mnt/project-files/simplification-steps/inventory.md`: the steps that
+`SymbolOps.simpForallSteps` and `SymbolOps.recordedForall` (`ast/SymbolOps.scala`) record on a
+quantifier. A quantifier is a proposition, so its steps are checked by `truthCheck`, the checks of
+`truthTable`, which keep whether it holds or fails (`TruthRefines`). The checks that are `total`
+there are sound only where the functions are total; Inox makes those steps only where it assumes
+that nothing fails (`assumeChecked`), so the statements of those take `truthCheck true`.
+
+Each section says which steps of the simplifier its theorems cover, and under which conditions
+on what Inox makes; the conditions that the simplifier doesn't ensure are the gaps of the
+inventory.
+
+## Gaps
+
+- `merge`: Inox doesn't ensure that the inner quantifier binds no name of the outer one; the
+  check refuses such a step (`merge_accepts` takes the names apart).
+- `unused`, `drop-variables`: Inox drops the parameters of types that `hasInstance` says have
+  values, the check those that `Drop.inhabTy` says have values, which nothing relates. Dropping
+  some parameters needs distinct names and types that don't read the dropped ones (`drop_some`).
+- `prenex`: the check lifts the first quantifier of a conjunction, so it refuses a step where a
+  quantifier that Inox keeps (its types aren't `certifiablyInhabited`) comes before one that it
+  lifts, or one that `Drop.inhab` takes and `certifiablyInhabited` doesn't. Inox freshens every
+  binder of a lifted body (`freshenLocals`); the theorems take bodies that the renaming of the
+  parameters alone makes (`Renamed`), which aren't propositions. Where the result is a connective
+  of Booleans, the check needs operands of Boolean shape (`boolShaped`) or variables with a fact
+  of a primitive type: calls, selections and other variables are refused. Where functions may be
+  partial, the check takes no result that stays a proposition (`Prenex.prenexPart`).
+- `lift-assumptions`: `LiftAsm.liftAsm` takes the assumptions that are a chain at the top of the
+  body of a quantifier that is the body of the assumption (`lift_assumptions`). Inox also lifts
+  them from under connectives, bindings and conditions, where `env.implies` puts the path in
+  front, from the predicate, from lambdas and from deeper quantifiers, and freshens their binders.
+-/
+
+namespace Inox.Steps.AcceptsQuant
+
+open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Steps.Quant
+
+/-! ## The checks of the rules -/
+
+theorem truthCheck_merge (tot : Bool) (Fs : List Fact) (t t' : Expr) :
+    truthCheck tot "merge" Fs t t' = Merge.mergeCheck Fs t t' := by
+  simp [truthCheck, truthTable, List.lookup]
+
+theorem truthCheck_unused (tot : Bool) (Fs : List Fact) (t t' : Expr) :
+    truthCheck tot "unused" Fs t t' =
+      (tot && Drop.dropCheck Fs t t' || DropPart.dropSome Fs t t' || DropPart.trueBody Fs t t') := by
+  simp [truthCheck, truthTable, List.lookup, Bool.or_assoc]
+
+theorem truthCheck_dropVariables (tot : Bool) (Fs : List Fact) (t t' : Expr) :
+    truthCheck tot "drop-variables" Fs t t' =
+      (tot && Drop.dropCheck Fs t t' || DropPart.dropSome Fs t t' || DropPart.trueBody Fs t t') := by
+  simp [truthCheck, truthTable, Bool.or_assoc]
+
+theorem truthCheck_prenex (tot : Bool) (Fs : List Fact) (t t' : Expr) :
+    truthCheck tot "prenex" Fs t t' = (tot && Prenex.prenexCheck Fs t t' ||
+      tot && Prenex.prenexBare Fs t t' || Prenex.prenexPart Fs t t') := by
+  simp [truthCheck, truthTable, List.lookup, Bool.or_assoc]
+
+theorem truthCheck_liftAssumptions (tot : Bool) (Fs : List Fact) (t t' : Expr) :
+    truthCheck tot "lift-assumptions" Fs t t' = (tot && LiftAsm.liftAsm Fs t t' ||
+      tot && LiftAsm.liftAsmBare Fs t t' || tot && LiftAsm.liftPropAsm Fs t t') := by
+  simp [truthCheck, truthTable, List.lookup, Bool.or_assoc]
+
+/-! ## Q1: `merge`
+
+`simpForallSteps` makes `forall (ps ++ qs) b` of `forall ps (forall qs b)`. `Merge.mergeCheck`
+takes it where the names of `ps` are distinct or the types of `qs` don't read them (`Quant.sep`),
+and the names of `qs` aren't those of `ps`. Both hold where all the names are distinct
+(`merge_nodup`). -/
+
+/-- Q1: the check of `merge` accepts the quantifiers that Inox merges, of any types and bodies. -/
+theorem merge_accepts (tot : Bool) (Fs : List Fact) (ps qs : List Param) (b : Expr)
+    (hne : ps ≠ []) (hs : sep ps qs = true) (hd : ∀ y ∈ param_ids ps, y ∉ param_ids qs) :
+    truthCheck tot "merge" Fs (.Forall ps (.Forall qs b)) (.Forall (ps ++ qs) b) = true := by
+  obtain ⟨⟨x, T⟩, xr, rfl⟩ : ∃ p xr, ps = p :: xr := by
+    cases ps with
+    | nil => exact absurd rfl hne
+    | cons p xr => exact ⟨p, xr, rfl⟩
+  have hc : Merge.mergeCheck Fs (.Forall (.Param x T :: xr) (.Forall qs b))
+      (.Forall (.Param x T :: xr ++ qs) b) = true := by
+    simp only [Merge.mergeCheck, List.cons_append, Accepts.exprEq_self, hs, Bool.true_and,
+      List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+    exact hd
+  rw [truthCheck_merge, hc]
+
+/-- The names of the parameters of both quantifiers are distinct. -/
+theorem merge_nodup (tot : Bool) (Fs : List Fact) (ps qs : List Param) (b : Expr)
+    (hne : ps ≠ []) (hn : (param_ids ps ++ param_ids qs).Nodup) :
+    truthCheck tot "merge" Fs (.Forall ps (.Forall qs b)) (.Forall (ps ++ qs) b) = true :=
+  merge_accepts tot Fs ps qs b hne
+    (by simp [sep, (List.nodup_append.mp hn).1])
+    (fun y hy hq => (List.nodup_append.mp hn).2.2 y hy y hq rfl)
+
+/-! ## Q3, Q4: `unused` and `drop-variables`
+
+`recordedForall` records the step from `forall ps b` to `SymbolOps.forall(ps, b)`, as the rule
+`unused` where the types of the dropped parameters are `certifiablyInhabited`, and as
+`drop-variables` otherwise. The two rules have the same checks. `forall` makes:
+
+- `true` where `b` is `true` (`trueBody`, whatever the parameters and the functions);
+- `b` where `b` reads none of `ps` and their types have values, and Inox assumes that nothing fails
+  (`Drop.dropCheck`, which is `total`);
+- the quantifier over the parameters that `b` reads or whose types may have no values
+  (`DropPart.dropSome`), where the names of `ps` are distinct and the types of `ps` don't read the
+  dropped ones.
+
+That the type of a dropped parameter has values is `hasInstance(tpe) == Some(true)` in Inox and
+`Drop.inhabTy` in the checker. -/
+
+/-- The rules of `recordedForall`. -/
+def DropRule (rule : String) : Prop := rule = "unused" ∨ rule = "drop-variables"
+
+theorem truthCheck_drop {tot : Bool} {rule : String} (hr : DropRule rule) {Fs : List Fact}
+    {t t' : Expr} (h : (tot && Drop.dropCheck Fs t t' || DropPart.dropSome Fs t t' ||
+      DropPart.trueBody Fs t t') = true) :
+    truthCheck tot rule Fs t t' = true := by
+  rcases hr with rfl | rfl
+  · rw [truthCheck_unused]; exact h
+  · rw [truthCheck_dropVariables]; exact h
+
+/-- Q3, Q4: a quantifier of the body `true` is `true`. -/
+theorem drop_true (tot : Bool) {rule : String} (hr : DropRule rule) (Fs : List Fact)
+    (ps : List Param) :
+    truthCheck tot rule Fs (.Forall ps (.BooleanLiteral true)) (.BooleanLiteral true) = true :=
+  truthCheck_drop hr (by simp [DropPart.trueBody, Accepts.exprEq_self])
+
+/-- Q3, Q4: a quantifier is its body where the body reads none of its parameters, of types with
+values, and nothing fails. -/
+theorem drop_all {rule : String} (hr : DropRule rule) (Fs : List Fact) (ps : List Param) (b : Expr)
+    (hoff : offX (param_ids ps) b = true) (hin : inhab ps = true) :
+    truthCheck true rule Fs (.Forall ps b) b = true :=
+  truthCheck_drop hr (by simp [Drop.dropCheck, Accepts.exprEq_self, hoff, hin])
+
+/-! The parameters that are kept are those of `ps` that `keep` holds of. -/
+
+theorem ofp_sublist {z : Id} : ∀ {ps qs : List Param}, qs.Sublist ps →
+    (∀ T ∈ param_types ps, occurs_free_type z T = false) → occurs_free_params z qs = false
+  | _, [], _, _ => by simp [occurs_free_params]
+  | [], _ :: _, h, _ => by cases h
+  | .Param y U :: ps, .Param y' U' :: qs, h, hT => by
+    have hT' : ∀ T ∈ param_types ps, occurs_free_type z T = false := fun T hm =>
+      hT T (by simp [param_types, hm])
+    cases h with
+    | cons _ h => exact ofp_sublist h hT'
+    | cons_cons _ h =>
+      simp only [occurs_free_params, hT U (by simp [param_types]), Bool.false_or,
+        Bool.and_eq_false_imp]
+      exact fun _ => ofp_sublist h hT'
+
+/-- The name of a parameter. -/
+def pid : Param → Id
+  | .Param x _ => x
+
+theorem param_ids_eq : ∀ (ps : List Param), param_ids ps = ps.map pid
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [param_ids, pid, param_ids_eq ps]
+
+/-- The first parameter named `z`, where the names are distinct, is the one that the filter of
+those not named `z` drops. -/
+theorem split1_nodup : ∀ {ps : List Param} {z : Id}, (param_ids ps).Nodup → z ∈ param_ids ps →
+    ∃ U, (DropPart.split1 ps z).map (fun r => (r.1 ++ r.2.2, r.2.1)) =
+      some (ps.filter (fun p => pid p != z), U) ∧ .Param z U ∈ ps
+  | [], _, _, hz => by simp [param_ids] at hz
+  | .Param y U :: ps, z, hn, hz => by
+    simp only [param_ids, List.nodup_cons] at hn
+    unfold DropPart.split1
+    by_cases hy : y = z
+    · subst hy
+      refine ⟨U, ?_, List.mem_cons_self⟩
+      have : ps.filter (fun p => pid p != y) = ps :=
+        List.filter_eq_self.mpr fun p hp => by
+          have hm : pid p ∈ param_ids ps := by rw [param_ids_eq]; exact List.mem_map_of_mem hp
+          have hne : pid p ≠ y := fun h => hn.1 (h ▸ hm)
+          simpa using hne
+      rw [List.filter_cons_of_neg (by simp [pid]), this]
+      simp
+    · have hz' : z ∈ param_ids ps := by simpa [param_ids, Ne.symm hy] using hz
+      obtain ⟨U', h1, h2⟩ := split1_nodup hn.2 hz'
+      refine ⟨U', ?_, List.mem_cons_of_mem _ h2⟩
+      cases hs : DropPart.split1 ps z with
+      | none => simp [hs] at h1
+      | some r =>
+        simp only [hs, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h1
+        simp [hy, pid, h1.1, h1.2]
+
+theorem nodup_filter_ids {ps : List Param} (f : Param → Bool) (hn : (param_ids ps).Nodup) :
+    (param_ids (ps.filter f)).Nodup := by
+  rw [param_ids_eq] at hn ⊢
+  exact (List.filter_sublist.map pid).nodup hn
+
+/-- Dropping the names `ds` one at a time drops the parameters of those names. -/
+theorem dropNames_filter (b : Expr) (ps0 : List Param) : ∀ (ds : List Id) (ps : List Param),
+    ps.Sublist ps0 → (param_ids ps).Nodup → (∀ z ∈ ds, z ∈ param_ids ps) → ds.Nodup →
+    (∀ z ∈ ds, ∀ T ∈ param_types ps0, occurs_free_type z T = false) →
+    (∀ z ∈ ds, ∀ U, .Param z U ∈ ps0 → inhab [.Param z U] = true) →
+    (∀ z ∈ ds, offX [z] b = true) →
+    DropPart.dropNames b ds ps = some (ps.filter fun p => !ds.contains (pid p))
+  | [], ps, _, _, _, _, _, _, _ => by simp [DropPart.dropNames]
+  | z :: ds, ps, hsub, hn, hin, hdn, hT, hinh, hoff => by
+    obtain ⟨U, hsp, hmem⟩ := split1_nodup hn (hin z List.mem_cons_self)
+    cases hs : DropPart.split1 ps z with
+    | none => simp [hs] at hsp
+    | some r =>
+      obtain ⟨pre, U', post⟩ := r
+      simp only [hs, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hsp
+      obtain ⟨hpp, rfl⟩ := hsp
+      have hps := DropPart.split1_eq hs
+      have hpost : post.Sublist ps0 :=
+        (List.sublist_append_right pre post).trans
+          (hpp ▸ List.filter_sublist |>.trans hsub)
+      simp only [DropPart.dropNames, hs]
+      rw [ofp_sublist hpost (hT z List.mem_cons_self),
+        hinh z List.mem_cons_self _ (hsub.subset hmem), hoff z List.mem_cons_self]
+      simp only [Bool.not_false, Bool.or_true, Bool.and_self, ite_true, hpp]
+      have hdn' := List.nodup_cons.mp hdn
+      rw [dropNames_filter b ps0 ds _ (List.filter_sublist.trans hsub)
+        (nodup_filter_ids _ hn)
+        (fun y hy => by
+          have hyp := hin y (List.mem_cons_of_mem _ hy)
+          rw [param_ids_eq] at hyp ⊢
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hyp
+          exact List.mem_map_of_mem (List.mem_filter.mpr ⟨hp, by
+            simpa using fun (h : pid p = z) => hdn'.1 (h ▸ hy)⟩))
+        hdn'.2 (fun y hy => hT y (List.mem_cons_of_mem _ hy))
+        (fun y hy => hinh y (List.mem_cons_of_mem _ hy))
+        (fun y hy => hoff y (List.mem_cons_of_mem _ hy))]
+      rw [List.filter_filter]
+      congr 1
+      apply List.filter_congr
+      intro p _
+      by_cases h : pid p = z
+      · simp [h]
+      · simp [h, bne]
+
+/-- Q3, Q4: the quantifier over the parameters of `ps` that `keep` holds of, where `b` reads none
+of the others, their types have values, and the types of `ps` don't read them. -/
+theorem drop_some (tot : Bool) {rule : String} (hr : DropRule rule) (Fs : List Fact)
+    (ps : List Param) (b : Expr) (keep : Id → Bool) (hn : (param_ids ps).Nodup)
+    (hT : ∀ z ∈ param_ids ps, keep z = false → ∀ T ∈ param_types ps, occurs_free_type z T = false)
+    (hinh : ∀ z U, .Param z U ∈ ps → keep z = false → inhabTy U = true)
+    (hoff : ∀ z ∈ param_ids ps, keep z = false → offX [z] b = true) :
+    truthCheck tot rule Fs (.Forall ps b) (.Forall (ps.filter fun p => keep (pid p)) b) = true := by
+  let qs := ps.filter fun p => keep (pid p)
+  let ds := (param_ids ps).filter fun y => !(param_ids qs).contains y
+  have hds : ∀ z, z ∈ ds ↔ z ∈ param_ids ps ∧ keep z = false := by
+    intro z
+    simp only [ds, qs, List.mem_filter, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not, param_ids_eq, List.mem_map, List.mem_filter]
+    constructor
+    · rintro ⟨⟨p, hp, rfl⟩, h⟩
+      refine ⟨⟨p, hp, rfl⟩, ?_⟩
+      cases hk : keep (pid p)
+      · rfl
+      · exact absurd ⟨p, ⟨hp, hk⟩, rfl⟩ h
+    · rintro ⟨⟨p, hp, rfl⟩, h⟩
+      refine ⟨⟨p, hp, rfl⟩, ?_⟩
+      rintro ⟨q, ⟨_, hk⟩, he⟩
+      rw [he, h] at hk
+      cases hk
+  have hdrop := dropNames_filter b ps ds ps (List.Sublist.refl _) hn
+    (fun z hz => ((hds z).1 hz).1) (hn.sublist List.filter_sublist)
+    (fun z hz => hT z ((hds z).1 hz).1 ((hds z).1 hz).2)
+    (fun z hz U hU => by simp [inhab, hinh z U hU ((hds z).1 hz).2])
+    (fun z hz => hoff z ((hds z).1 hz).1 ((hds z).1 hz).2)
+  have hfe : (ps.filter fun p => !ds.contains (pid p)) = qs := by
+    apply List.filter_congr
+    intro p hp
+    have hpi : pid p ∈ param_ids ps := by rw [param_ids_eq]; exact List.mem_map_of_mem hp
+    cases hk : keep (pid p)
+    · simp [(hds (pid p)).2 ⟨hpi, hk⟩]
+    · have : pid p ∉ ds := fun h => by simp [((hds _).1 h).2] at hk
+      simp [this]
+  apply truthCheck_drop hr
+  simp only [DropPart.dropSome, Accepts.exprEq_self, Bool.true_and]
+  rw [show (param_ids ps).filter (fun y => !(param_ids qs).contains y) = ds from rfl, hdrop, hfe]
+  simp only [Option.any_some, qs, Accepts.exprEq_self, Bool.or_true, Bool.true_or]
+
+/-! ## Q2: `prenex`
+
+`simpForallSteps` lifts the quantifiers among the operands of the body of a quantifier over `ps`:
+those of a conjunction whose types are `certifiablyInhabited`, where Inox assumes that nothing
+fails; the last operand of a disjunction; the conclusion of an implication. Each lifted quantifier
+is freshened (`exprOps.freshenLocals`): its parameters `zs` get the new names `ys`, and its body
+`b` becomes `b'`. The step goes to `forall (ps ++ zs') (conn bodies)`, where the reader of the
+certificate makes the connective a propositional one where one of its operands is a proposition,
+and the one of Booleans otherwise (`Input.mkAnd`).
+
+`Renamed zs ys b b'` is what the theorems take of the freshening: `b'` is `b` with the variables
+`zs` renamed `ys` (`Quant.substs`), neither is a proposition, the new names are distinct and
+read by neither the body nor the types of `zs`. -/
+
+open Inox.Steps.Prenex Inox.Steps.RenameLam
+
+/-- The quantifier over `zs` of `b` is freshened into the one over `ys` of `b'`. -/
+def Renamed (zs : List Param) (ys : List Id) (b b' : Expr) : Prop :=
+  zs ≠ [] ∧ ys.length = zs.length ∧ (param_ids zs).Nodup ∧ ys.Nodup ∧
+    (∀ y ∈ ys, y ∉ param_ids zs) ∧ substs ((param_ids zs).zip ys) b = some b' ∧
+    Inox.FMono.propForm b = false ∧ Inox.FMono.propForm b' = false ∧
+    offX ys b = true ∧ offX (param_ids zs) b' = true ∧ avoidsTys (param_ids zs ++ ys) zs = true
+
+section
+variable {zs : List Param} {ys : List Id} {b b' : Expr}
+
+theorem Renamed.ne (h : Renamed zs ys b b') : ys ≠ param_ids zs := by
+  obtain ⟨hne, -, -, -, hd, -⟩ := h
+  intro he
+  obtain ⟨⟨z, U⟩, zr, rfl⟩ : ∃ p zr, zs = p :: zr := by
+    cases zs with
+    | nil => exact absurd rfl hne
+    | cons p zr => exact ⟨p, zr, rfl⟩
+  exact hd z (by simp [he, param_ids]) (by simp [param_ids])
+
+theorem Renamed.substBody (h : Renamed zs ys b b') : substBody zs ys b = some b' := by
+  have hne := h.ne
+  obtain ⟨-, -, -, -, -, hs, -⟩ := h
+  simp [Prenex.substBody, hne, hs]
+
+theorem Renamed.renP (h : Renamed zs ys b b') : renP ((param_ids zs).zip ys) 1000 b b' = true := by
+  obtain ⟨-, -, -, -, -, hs, hp, hp', -⟩ := h
+  unfold RenameLam.renP
+  split <;> simp_all [Inox.FMono.propForm, Accepts.exprEq_self]
+
+theorem Renamed.renStep (h : Renamed zs ys b b') : renStep zs ys b b' = true := by
+  have hr := h.renP
+  obtain ⟨-, hl, hz, hy, hd, -, -, -, ho, ho', -⟩ := h
+  simp only [Prenex.renStep, renOK, renamesP, hl, hz, hy, hr, ho, ho']
+  simp only [beq_self_eq_true, decide_true, List.all_eq_true, Bool.not_eq_true',
+    List.contains_eq_mem, decide_eq_false_iff_not, Bool.true_and, Bool.and_true, Bool.or_eq_true]
+  exact Or.inr (Or.inr hd)
+
+theorem Renamed.rnTys (h : Renamed zs ys b b') : rnTys zs ys = true := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, ht⟩ := h
+  simp [Prenex.rnTys, ht]
+
+theorem Renamed.notForall (h : Renamed zs ys b b') : ∀ qs c, b' ≠ .Forall qs c := by
+  obtain ⟨-, -, -, -, -, -, -, hp', -⟩ := h
+  rintro qs c rfl
+  simp [Inox.FMono.propForm] at hp'
+
+theorem Renamed.rn_length (h : Renamed zs ys b b') : (rn zs ys).length = zs.length := by
+  rw [← param_ids_length, rn_ids _ _ h.2.1, h.2.1]
+
+end
+
+/-- `e` is no quantifier. -/
+def NotForall (e : Expr) : Prop := ∀ qs c, e ≠ .Forall qs c
+
+theorem splitForall_cons {e : Expr} (es : List Expr) (he : NotForall e) :
+    splitForall (e :: es) = (splitForall es).map fun r => (e :: r.1, r.2.1, r.2.2.1, r.2.2.2) := by
+  conv_lhs => rw [splitForall.eq_def]
+  simp only
+  split
+  · exfalso; rename_i zs c; exact he zs c rfl
+  · rfl
+
+theorem splitForall_none : ∀ {es : List Expr}, (∀ e ∈ es, NotForall e) → splitForall es = none
+  | [], _ => rfl
+  | e :: es, h => by
+    rw [splitForall_cons es (h e List.mem_cons_self),
+      splitForall_none fun e he => h e (List.mem_cons_of_mem _ he)]
+    rfl
+
+theorem splitForall_at : ∀ {A : List Expr} (zs : List Param) (b : Expr) (B : List Expr),
+    (∀ e ∈ A, NotForall e) → splitForall (A ++ .Forall zs b :: B) = some (A, zs, b, B)
+  | [], _, _, _, _ => rfl
+  | e :: A, zs, b, B, h => by
+    rw [List.cons_append, splitForall_cons _ (h e List.mem_cons_self),
+      splitForall_at zs b B fun e he => h e (List.mem_cons_of_mem _ he)]
+    rfl
+
+theorem tav_of_offX {X : List Id} {e : Expr} (h : offX X e = true) : tav X e = true := by
+  simp [tav, h]
+
+theorem sep_of_nodup {ps : List Param} (qs : List Param) (h : (param_ids ps).Nodup) :
+    sep ps qs = true := by
+  simp [sep, h]
+
+/-- An operand of the conjunction: kept, or a quantifier over `zs` of `b` that comes out of it with
+the names `ys`, its body freshened into `b'`. -/
+inductive Op where
+  | keep (e : Expr)
+  | lift (zs : List Param) (ys : List Id) (b b' : Expr)
+
+namespace Op
+
+/-- The operand before the step. -/
+def src : Op → Expr
+  | keep e => e
+  | lift zs _ b _ => .Forall zs b
+
+/-- The operand after the step. -/
+def dst : Op → Expr
+  | keep e => e
+  | lift _ _ _ b' => b'
+
+/-- The parameters that come out of the operand. -/
+def params : Op → List Param
+  | keep _ => []
+  | lift zs ys _ _ => rn zs ys
+
+/-- The names of the parameters that come out of it. -/
+def names : Op → List Id
+  | keep _ => []
+  | lift _ ys _ _ => ys
+
+/-- The number of quantifiers that come out of it. -/
+def lifts : Op → Nat
+  | keep _ => 0
+  | lift _ _ _ _ => 1
+
+/-- What Inox makes of the operand of a conjunction: a kept operand is no quantifier (Inox lifts
+every quantifier of a conjunction whose types have values), and a lifted one is freshened, over
+types that have values. -/
+def OK : Op → Prop
+  | keep e => NotForall e
+  | lift zs ys b b' => Renamed zs ys b b' ∧ inhab zs = true
+
+theorem dst_notForall : ∀ {o : Op}, o.OK → NotForall o.dst
+  | keep _, h => h
+  | lift _ _ _ _, h => h.1.notForall
+
+theorem params_ids : ∀ {o : Op}, o.OK → param_ids o.params = o.names
+  | keep _, _ => rfl
+  | lift _ _ _ _, h => rn_ids _ _ h.1.2.1
+
+theorem params_length : ∀ {o : Op}, o.OK → o.params.length = o.names.length
+  | o, h => by rw [← param_ids_length, params_ids h]
+
+end Op
+
+theorem flatMap_ids : ∀ {ops : List Op}, (∀ o ∈ ops, o.OK) →
+    param_ids (ops.flatMap Op.params) = ops.flatMap Op.names
+  | [], _ => rfl
+  | o :: ops, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, param_ids_append, Op.params_ids (h o List.mem_cons_self),
+      flatMap_ids fun o ho => h o (List.mem_cons_of_mem _ ho)]
+
+/-- The lifts of the operands `rest` of a conjunction, from the first, after those of `done`. -/
+theorem go_and (x : Id) (T : Ty) : ∀ (rest : List Op) (done : List Expr) (xr : List Param) (n : Nat),
+    (rest.map Op.lifts).sum ≤ n → (∀ e ∈ done, NotForall e) → (∀ o ∈ rest, o.OK) →
+    (param_ids (.Param x T :: xr) ++ rest.flatMap Op.names).Nodup →
+    (∀ o ∈ rest, ∀ e ∈ done, offX o.names e = true) →
+    (∀ o ∈ rest, ∀ o' ∈ rest, offX o.names o'.src = true) →
+    rest.Pairwise (fun o o' => offX o'.names o.dst = true) →
+    prenexGo n (.Param x T :: xr) (.PropAnd (done ++ rest.map Op.src)) (rest.flatMap Op.names) =
+      (.Param x T :: (xr ++ rest.flatMap Op.params), .PropAnd (done ++ rest.map Op.dst))
+  | [], done, xr, n, _, hdone, _, _, _, _, _ => by
+    cases n with
+    | zero => simp [prenexGo]
+    | succ n =>
+      simp only [List.map_nil, List.append_nil, List.flatMap_nil]
+      unfold prenexGo
+      unfold lift1
+      simp only [splitForall_none hdone]
+  | .keep e :: rest, done, xr, n, hn, hdone, hok, hnd, hdo, hsrc, hpw => by
+    have hpw' := List.pairwise_cons.mp hpw
+    have ih := go_and x T rest (done ++ [e]) xr n (by simpa [Op.lifts] using hn)
+      (fun e' he' => by
+        rcases List.mem_append.mp he' with h | h
+        · exact hdone e' h
+        · simp only [List.mem_singleton] at h; subst h; exact hok _ List.mem_cons_self)
+      (fun o ho => hok o (List.mem_cons_of_mem _ ho))
+      (by simpa [Op.names] using hnd)
+      (fun o ho e' he' => by
+        rcases List.mem_append.mp he' with h | h
+        · exact hdo o (List.mem_cons_of_mem _ ho) e' h
+        · simp only [List.mem_singleton] at h; subst h
+          exact hsrc o (List.mem_cons_of_mem _ ho) _ List.mem_cons_self)
+      (fun o ho o' ho' => hsrc o (List.mem_cons_of_mem _ ho) o' (List.mem_cons_of_mem _ ho'))
+      hpw'.2
+    simpa [Op.src, Op.dst, Op.names, Op.params] using ih
+  | .lift zs ys b b' :: rest, done, xr, n, hn, hdone, hok, hnd, hdo, hsrc, hpw => by
+    have hpw' := List.pairwise_cons.mp hpw
+    obtain ⟨hR, hin⟩ : Renamed zs ys b b' ∧ inhab zs = true := hok _ List.mem_cons_self
+    obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp [Op.lifts] at hn; omega⟩
+    have hnd' : (param_ids (.Param x T :: (xr ++ rn zs ys)) ++ rest.flatMap Op.names).Nodup := by
+      simpa [Op.names, param_ids_append, rn_ids _ _ hR.2.1, param_ids] using hnd
+    have hout : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ ys := fun y hy hy' =>
+      (List.nodup_append.mp hnd).2.2 y hy y (by simp [Op.names, hy']) rfl
+    have hlift : lift1 (.Param x T :: xr) (.PropAnd (done ++ (Op.lift zs ys b b' :: rest).map Op.src))
+        ((Op.lift zs ys b b' :: rest).flatMap Op.names) =
+        some (.Param x T :: (xr ++ rn zs ys), .PropAnd (done ++ b' :: rest.map Op.src)) := by
+      simp only [List.map_cons, Op.src, List.flatMap_cons, Op.names]
+      unfold lift1
+      simp only [splitForall_at zs b _ hdone, List.take_left' hR.2.1, hR.substBody]
+      have hok1 : liftOK x T xr zs ys b b' = true := by
+        simp only [liftOK, Bool.and_eq_true]
+        refine ⟨⟨⟨sep_of_nodup _ (List.nodup_append.mp hnd).1, hR.rnTys⟩, ?_⟩, hR.renStep⟩
+        simpa using hout
+      have htav : (done ++ rest.map Op.src).all (tav ys) = true := by
+        simp only [List.all_eq_true, List.mem_append, List.mem_map]
+        rintro e (he | ⟨o, ho, rfl⟩)
+        · exact tav_of_offX (hdo _ List.mem_cons_self e he)
+        · exact tav_of_offX (hsrc _ List.mem_cons_self o (List.mem_cons_of_mem _ ho))
+      simp [hok1, hin, htav]
+    have ih := go_and x T rest (done ++ [b']) (xr ++ rn zs ys) n
+      (by simp [Op.lifts] at hn; omega)
+      (fun e' he' => by
+        rcases List.mem_append.mp he' with h | h
+        · exact hdone e' h
+        · simp only [List.mem_singleton] at h; subst h; exact hR.notForall)
+      (fun o ho => hok o (List.mem_cons_of_mem _ ho)) hnd'
+      (fun o ho e' he' => by
+        rcases List.mem_append.mp he' with h | h
+        · exact hdo o (List.mem_cons_of_mem _ ho) e' h
+        · simp only [List.mem_singleton] at h; subst h
+          exact hpw'.1 o ho)
+      (fun o ho o' ho' => hsrc o (List.mem_cons_of_mem _ ho) o' (List.mem_cons_of_mem _ ho'))
+      hpw'.2
+    have hdrop : (ys ++ rest.flatMap Op.names).drop zs.length = rest.flatMap Op.names := by
+      rw [← hR.2.1]; exact List.drop_left
+    unfold prenexGo
+    rw [hlift]
+    simp only [List.length_cons, List.length_append, hR.rn_length, List.flatMap_cons, Op.names,
+      Op.params, List.map_cons, Op.dst,
+      show xr.length + zs.length + 1 - (xr.length + 1) = zs.length by omega, hdrop]
+    simpa [List.append_assoc] using ih
+
+/-- Q2 on a conjunction: the quantifiers among the operands `ops` of the conjunction that is the
+body of the quantifier over `x :: xr` come out of it, from the first, and the connective is the
+propositional one, or the one of Booleans where its operands are of Boolean shape. -/
+theorem prenex_and (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param) (ops : List Op) (B : Expr)
+    (hok : ∀ o ∈ ops, o.OK) (hn : (ops.map Op.lifts).sum ≤ 64)
+    (hnd : (param_ids (.Param x T :: xr) ++ ops.flatMap Op.names).Nodup)
+    (hsrc : ∀ o ∈ ops, ∀ o' ∈ ops, offX o.names o'.src = true)
+    (hpw : ops.Pairwise (fun o o' => offX o'.names o.dst = true))
+    (hB : B = .PropAnd (ops.map Op.dst) ∨
+      (B = .And (ops.map Op.dst) ∧ ∀ o ∈ ops, boolShaped 1000 o.dst = true)) :
+    truthCheck true "prenex" Fs (.Forall (.Param x T :: xr) (.PropAnd (ops.map Op.src)))
+      (.Forall (.Param x T :: (xr ++ ops.flatMap Op.params)) B) = true := by
+  have hgo := go_and x T ops [] xr 64 hn (by simp) hok hnd (by simp) hsrc hpw
+  simp only [List.nil_append] at hgo
+  have hnames : (param_ids (.Param x T :: (xr ++ ops.flatMap Op.params))).drop
+      (Param.Param x T :: xr).length = ops.flatMap Op.names := by
+    simp only [param_ids, param_ids_append, List.length_cons, flatMap_ids hok]
+    rw [show xr.length + 1 = (x :: param_ids xr).length by simp [param_ids_length]]
+    exact List.drop_left
+  have hc : prenexCheck Fs (.Forall (.Param x T :: xr) (.PropAnd (ops.map Op.src)))
+      (.Forall (.Param x T :: (xr ++ ops.flatMap Op.params)) B) = true := by
+    simp only [prenexCheck]
+    rw [hnames, hgo]
+    unfold prenexFinish
+    rcases hB with rfl | ⟨rfl, hb⟩
+    · simp [Accepts.exprEq_self]
+    · have hall : ∀ V, (ops.map Op.dst).all (bsh V) = true := fun V =>
+        List.all_eq_true.mpr fun e hm => by
+          obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hm
+          simp [bsh, hb o ho]
+      have ht : ∀ V, Prenex.toBool V (.PropAnd (ops.map Op.dst)) = some (.And (ops.map Op.dst)) :=
+        fun V => by simp only [Prenex.toBool, hall V, ite_true]
+      simp [ht, Accepts.exprEq_self]
+  rw [truthCheck_prenex, hc]
+  simp
+
+/-! The last operand of a disjunction and the conclusion of an implication: Inox lifts a quantifier
+out of them whether or not it assumes that nothing fails. Where the connective of the result is
+the one of Booleans, `Prenex.prenexPart` takes the step for partial functions too; where it is the
+propositional one, `Prenex.prenexCheck` takes it where nothing fails. -/
+
+theorem names_of {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id} (hl : ys.length = zs.length) :
+    (param_ids (.Param x T :: (xr ++ rn zs ys))).drop (xr.length + 1) = ys := by
+  simp only [param_ids, param_ids_append, rn_ids _ _ hl, List.drop_succ_cons]
+  rw [← param_ids_length]
+  exact List.drop_left
+
+theorem take_names {zs : List Param} {ys : List Id} (hl : ys.length = zs.length) :
+    ys.take zs.length = ys := by
+  rw [← hl]; exact List.take_length
+
+theorem bool_all {V : List Id} {es : List Expr} (h : ∀ e ∈ es, boolShaped 1000 e = true) :
+    es.all (bsh V) = true :=
+  List.all_eq_true.mpr fun e he => by simp [bsh, h e he]
+
+/-- The outer names and the new ones are distinct. -/
+theorem sep_out {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id}
+    (hl : ys.length = zs.length) (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) :
+    sep (.Param x T :: xr) (rn zs ys) = true ∧
+      (param_ids (.Param x T :: xr)).all (fun y => !(param_ids (rn zs ys)).contains y) = true := by
+  refine ⟨sep_of_nodup _ (List.nodup_append.mp hnd).1, ?_⟩
+  rw [rn_ids _ _ hl]
+  simp only [List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+  exact fun y hy hy' => (List.nodup_append.mp hnd).2.2 y hy y hy' rfl
+
+/-- Q2 on a disjunction, of Booleans after the step: the quantifier of its last operand comes out. -/
+theorem prenex_or (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (pre : List Expr) (zs : List Param) (ys : List Id) (b b' : Expr) (hR : Renamed zs ys b b')
+    (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) (hpre : ∀ e ∈ pre, offX ys e = true)
+    (hb : ∀ e ∈ pre ++ [b'], boolShaped 1000 e = true) :
+    truthCheck tot "prenex" Fs (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Or (pre ++ [b']))) = true := by
+  have hl := hR.2.1
+  have hlp : liftPart (.PropOr (pre ++ [.Forall zs b])) ys =
+      some (rn zs ys, .PropOr (pre ++ [b'])) := by
+    simp only [liftPart, List.reverse_append, List.reverse_singleton, List.singleton_append,
+      take_names hl, hR.substBody, hR.rnTys, hR.renStep, Bool.true_and, List.reverse_reverse]
+    rw [show pre.reverse.all (tav ys) = true from List.all_eq_true.mpr fun e he =>
+      tav_of_offX (hpre e (List.mem_reverse.mp he))]
+    rfl
+  have hc : prenexPart Fs (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Or (pre ++ [b']))) = true := by
+    obtain ⟨hs, ho⟩ := sep_out hl hnd (zs := zs)
+    have hne : (rn zs ys).isEmpty = false := by
+      rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, hR.rn_length, List.length_pos_iff]
+      exact hR.1
+    simp only [prenexPart, names_of hl, hlp, hs, ho, hne, Prenex.toBool, bool_all hb]
+    simp [Accepts.exprEq_self]
+  rw [truthCheck_prenex, hc]
+  simp
+
+/-- Q2 on an implication, of Booleans after the step: the quantifier of its conclusion comes out. -/
+theorem prenex_implies (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (a : Expr) (zs : List Param) (ys : List Id) (b b' : Expr) (hR : Renamed zs ys b b')
+    (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) (ha : offX ys a = true)
+    (hba : boolShaped 1000 a = true) (hbb : boolShaped 1000 b' = true) :
+    truthCheck tot "prenex" Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Implies a b')) = true := by
+  have hl := hR.2.1
+  have hlp : liftPart (.PropImplies a (.Forall zs b)) ys = some (rn zs ys, .PropImplies a b') := by
+    simp [liftPart, take_names hl, hR.substBody, hR.rnTys, hR.renStep, tav_of_offX ha]
+  have hc : prenexPart Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Implies a b')) = true := by
+    obtain ⟨hs, ho⟩ := sep_out hl hnd (zs := zs)
+    have hne : (rn zs ys).isEmpty = false := by
+      rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, hR.rn_length, List.length_pos_iff]
+      exact hR.1
+    simp only [prenexPart, names_of hl, hlp, hs, ho, hne, Prenex.toBool]
+    simp [bsh, hba, hbb, Accepts.exprEq_self]
+  rw [truthCheck_prenex, hc]
+  simp
+
+theorem liftOK_of {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id} {b b' : Expr}
+    (hR : Renamed zs ys b b') (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) :
+    liftOK x T xr zs ys b b' = true := by
+  have hs := sep_out hR.2.1 hnd (zs := zs)
+  rw [rn_ids _ _ hR.2.1] at hs
+  simp only [liftOK, hs.1, hR.rnTys, hR.renStep, Bool.true_and, Bool.and_true]
+  exact hs.2
+
+/-- Q2 on a disjunction that stays a proposition, where nothing fails. -/
+theorem prenex_or_prop (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (pre : List Expr) (zs : List Param) (ys : List Id) (b b' : Expr) (hR : Renamed zs ys b b')
+    (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) (hpre : ∀ e ∈ pre, offX ys e = true) :
+    truthCheck true "prenex" Fs (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropOr (pre ++ [b']))) = true := by
+  have hl := hR.2.1
+  have h1 : lift1 (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])) ys =
+      some (.Param x T :: (xr ++ rn zs ys), .PropOr (pre ++ [b'])) := by
+    simp only [lift1, List.reverse_append, List.reverse_singleton, List.singleton_append,
+      take_names hl, hR.substBody, liftOK_of hR hnd, Bool.true_and, List.reverse_reverse]
+    rw [show pre.reverse.all (tav ys) = true from List.all_eq_true.mpr fun e he =>
+      tav_of_offX (hpre e (List.mem_reverse.mp he))]
+    rfl
+  have h2 : ∀ (ps : List Param) (names : List Id), lift1 ps (.PropOr (pre ++ [b'])) names = none := by
+    intro ps names
+    unfold lift1
+    split
+    · rfl
+    · simp only [List.reverse_append, List.reverse_singleton, List.singleton_append]
+      split
+      · next zs' c rpre heq =>
+        exact absurd (List.cons.inj heq).1 (hR.notForall zs' c)
+      · rfl
+  have hc : prenexCheck Fs (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropOr (pre ++ [b']))) = true := by
+    simp only [prenexCheck, List.length_cons]
+    rw [names_of hl]
+    simp only [prenexGo, h1, h2]
+    simp [prenexFinish, Accepts.exprEq_self]
+  rw [truthCheck_prenex, hc]
+  simp
+
+/-- Q2 on an implication that stays a proposition, where nothing fails. -/
+theorem prenex_implies_prop (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (a : Expr) (zs : List Param) (ys : List Id) (b b' : Expr) (hR : Renamed zs ys b b')
+    (hnd : (param_ids (.Param x T :: xr) ++ ys).Nodup) (ha : offX ys a = true) :
+    truthCheck true "prenex" Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropImplies a b')) = true := by
+  have hl := hR.2.1
+  have h1 : lift1 (.Param x T :: xr) (.PropImplies a (.Forall zs b)) ys =
+      some (.Param x T :: (xr ++ rn zs ys), .PropImplies a b') := by
+    simp [lift1, take_names hl, hR.substBody, liftOK_of hR hnd, tav_of_offX ha]
+  have h2 : ∀ (ps : List Param) (names : List Id), lift1 ps (.PropImplies a b') names = none := by
+    intro ps names
+    have hnf := hR.notForall
+    unfold lift1
+    split
+    · rfl
+    · split
+      all_goals first | rfl | simp_all
+  have hc : prenexCheck Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
+      (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropImplies a b')) = true := by
+    simp only [prenexCheck, List.length_cons]
+    rw [names_of hl]
+    simp only [prenexGo, h1, h2]
+    simp [prenexFinish, Accepts.exprEq_self]
+  rw [truthCheck_prenex, hc]
+  simp
+
+/-! ## S1: `lift-assumptions`
+
+`FormulaSimplifier.lifted` makes of `assume(p, b)` the assumption of
+`andJoin(predAsms ++ (newPred +: bodyAsms))` on `newBody`, where `SymbolOps.liftAssumptions`
+collects the assumptions of `p` and `b` that read no variable bound inside them, each as
+`env.implies(q)` under the conditions of the path to it, and removes them. It records the step as
+`lift-assumptions` where an assumption comes out of a lambda or a quantifier. It goes into those
+only where Inox assumes that nothing fails and the types of their parameters are
+`certifiablyInhabited`.
+
+`LiftAsm.liftAsm` takes the step where the body is a quantifier whose body is a chain of
+assumptions `q1, ..., qn` on `b`, and `p` has none: the lifted conditions are `q1`,
+`q1 ==> q2`, `(q1 && q2) ==> q3`, ... (`LiftAsm.lifts`), which is what `env.implies` gives with
+the conditions `q1, ..., q(i-1)` of the path. -/
+
+open Inox.Steps.LiftAsm in
+theorem peel_chain (b : Expr) : ∀ qs : List Expr, peel qs.length (asmChain qs b) = some (qs, b)
+  | [] => rfl
+  | q :: qs => by simp [LiftAsm.peel, asmChain, peel_chain b qs]
+
+open Inox.Steps.LiftAsm in
+theorem lifts_length : ∀ (seen qs : List Expr), (lifts seen qs).length = qs.length
+  | _, [] => rfl
+  | seen, q :: qs => by simp [lifts, lifts_length (seen ++ [q]) qs]
+
+open Inox.Steps.LiftAsm in
+/-- S1: the assumptions at the top of the body of a quantifier come out of it, where they read
+none of its parameters, whose types have values, and nothing fails. -/
+theorem lift_assumptions (Fs : List Fact) (p : Expr) (ps : List Param) (qs : List Expr) (b : Expr)
+    (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.Assume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+  have hc : liftAsm Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.Assume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+    have hq : qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun q hm => by simp [hoff q hm]
+    simp only [liftAsm, lifts_length, peel_chain, Accepts.exprEq_self, hq, hin, Bool.and_self]
+  rw [truthCheck_liftAssumptions, hc]
+  simp
+
+end Inox.Steps.AcceptsQuant

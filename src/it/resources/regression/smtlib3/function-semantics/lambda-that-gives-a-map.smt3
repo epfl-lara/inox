@@ -1,0 +1,8 @@
+; A lambda gives a map that is updated at its parameter.
+(set-info :status unsat)
+(define-fun ap ((g (-> Int (Array Int Int))) (x Int)) Int (select (@ g x) x))
+(declare-const y Int)
+(declare-const m (Array Int Int))
+(assert (not (= (ap (lambda ((a Int)) (store m a a)) y) y)))
+(check-sat)
+(get-proof)

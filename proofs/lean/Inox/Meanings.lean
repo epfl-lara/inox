@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
+module
+
+public import Inox.Sexp
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The meanings of the symbols of a template
@@ -27,7 +32,8 @@ any when the set is not empty. `setTyping` reads them as the element that `set.c
 the others, which makes the typing true.
 
 Symbols in a meaning are replaced by theirs. A symbol defined from itself, such as an element of a
-set that is a union with it, has no meaning, nor has one defined several times.
+set that is a union with it, has no meaning, nor has one defined several times, nor has an element
+of a set that is a set in turn, whose typing says that it is the union of an element and a rest.
 
 Nothing relies on this for soundness: the meanings are definitions of fresh symbols, which
 `Inox/Instances.lean` checks as any other, and the clauses of an instance are checked once they
@@ -201,6 +207,12 @@ def Shape.of (start : String) (free : String → Bool) (givenMeanings : Std.Hash
     | _ => false
   let mut definitions : Std.HashMap String (List Sexp) := {}
   for (_, clause) in guarded do
+    match clause with
+    -- what the typing of a set `v` splits it into is what its element and its rest are, not what
+    -- `v` is, where `v` is an element of a set in turn
+    | .expr [.atom "=", .atom _, .expr [.atom "set.union", .expr [.atom "set.insert", .atom e, _], .atom r]] =>
+      if definable (.atom e) && definable (.atom r) then continue
+    | _ => pure ()
     match clause with
     | .expr [.atom "=", v@(.atom a), t] =>
       if definable v && !(atoms t).contains a then

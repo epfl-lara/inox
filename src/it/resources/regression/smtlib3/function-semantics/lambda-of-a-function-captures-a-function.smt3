@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a function.
+(set-info :status unsat)
+(define-fun f ((c (-> Int Int))) (-> Int Int) (lambda ((n Int)) (+ n (@ c n))))
+(declare-const u (-> Int Int))
+(assert (not (= (@ (f u) 1) (+ 1 (@ u 1)))))
+(check-sat)

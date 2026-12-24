@@ -48,9 +48,10 @@ import scala.collection.mutable.{Map => MutableMap}
   *    when `eqv` quantifies (see [[TemplateGenerator]]): the body of `eqv` is encoded there at that
   *    polarity.
   *
-  * These clauses are satisfiable when `eqv` is an equivalence and the functions of the program
-  * respect it: take a member in each class of `eqv` and `abs_Q` as the function that maps a
-  * construction to that of the member of its class. Nothing checks either: where they don't hold,
+  * These clauses are satisfiable when `eqv` is an equivalence and the program respects it, whichever
+  * member of its class each read gives (see [[ast.Definitions.IsQuotient]]): take a member in each
+  * class of `eqv` and `abs_Q` as the function that maps a construction to that of the member of its
+  * class. Nothing checks either: where they don't hold,
   * the clauses are inconsistent (the calls of a function that reads the first component of an
   * unordered pair as it is built are equal on `(1, 2)` and `(2, 1)`, and are `1` and `2`), so the
   * users of quotients must ensure it, as Stainless does with the congruence laws of the functions

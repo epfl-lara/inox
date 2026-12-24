@@ -1,8 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Skolem
-import Inox.Reached
-import Inox.Joined
-import Inox.Incremental
+module
+
+public import Inox.Skolem
+public import Inox.Reached
+public import Inox.Joined
+public import Inox.Incremental
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Closed.ContainsAtomicTermListFree
+import all Cpc.Proofs.Closed.Support
+import all Cpc.Proofs.Common
+import all Cpc.Proofs.RuleSupport.SubstituteSimulEvalSupport
+import all Cpc.Proofs.Translation.EoTypeofCore
+import all Cpc.Proofs.Translation.Inversions
+import all Cpc.Proofs.TypePreservation.Common
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Facts justified by the tags of their clauses
@@ -43,12 +65,14 @@ def CxOk (r : TermSteps) (M : SmtModel) : Prop :=
 
 /-- The counterexamples of the quantifiers of bodies: for each skolem step of the counterexample
 `k` of `q`, with the instance `ψ`, the local symbols `c` that a guarded definition gives the value
-of `ψ`, or of `(=> true ψ)`. The skolem step states `(=> ψ q)`, so where the clauses hold, these
+of `ψ`, or of `(=> true ψ)`, or that a definition gives this value and its guard. The skolem step states `(=> ψ q)`, so where the clauses hold, these
 counterexamples are ones (`cxOkJ_of`). -/
 def bodySkolems (r : TermSteps) : List (Term × Term × Term × Term) :=
   r.fresh.flatMap fun st => match st with
     | .skolem k q ψ => r.fresh.filterMap fun st' => match st' with
       | .defineGuarded c _ rhs =>
+        if rhs = ψ ∨ rhs = mkImp (.Boolean true) ψ then some (c, k, q, ψ) else none
+      | .define c (.Apply (.Apply (.UOp .and) _) rhs) =>
         if rhs = ψ ∨ rhs = mkImp (.Boolean true) ψ then some (c, k, q, ψ) else none
       | _ => none
     | _ => []
@@ -77,18 +101,21 @@ theorem cxOkJ_of {r : TermSteps} {M : SmtModel} (hcx : CxOk r M) {A : List Term}
   | skolem k' q' ψ' =>
     simp only [List.mem_filterMap] at hmem
     obtain ⟨st', -, hm⟩ := hmem
-    cases st' with
-    | defineGuarded c' g' rhs =>
-      simp only at hm
+    have key : ψ' = ψ ∧ q' = q := by
       split at hm
+      · split at hm
+        · cases hm; exact ⟨rfl, rfl⟩
+        · cases hm
+      · split at hm
+        · cases hm; exact ⟨rfl, rfl⟩
+        · cases hm
       · cases hm
-        have hcl := hA _ (hext _ (clause_mem_extend (t := mkImp ψ q) hst (by simp [Step.clauses])))
-        rw [eo_to_smt_mkImp] at hcl
-        rcases imp_true hcl with h0 | h0
-        · rw [hψ] at h0; cases h0
-        · exact h0
-      · cases hm
-    | _ => simp at hm
+    obtain ⟨rfl, rfl⟩ := key
+    have hcl := hA _ (hext _ (clause_mem_extend (t := mkImp ψ' q') hst (by simp [Step.clauses])))
+    rw [eo_to_smt_mkImp] at hcl
+    rcases imp_true hcl with h0 | h0
+    · rw [hψ] at h0; cases h0
+    · exact h0
   | _ => simp at hmem
 
 theorem imp_false_left {y : SmtValue} (hy : ∃ b, y = SmtValue.Boolean b) :
@@ -369,18 +396,9 @@ theorem cxCongBE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf :
 
 /-! ## The check from caches that grow with the facts -/
 
-/-- The cache of the clauses `extend r.base r.fresh` without binders. -/
-def baseCache (r : TermSteps) : Refute.RCache :=
-  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt).filter noBinder) []
-
 /-- The cache `c` with the fact `t`, where it has no binder. -/
 def addFact (c : Refute.RCache) (t : Term) : Refute.RCache :=
   if noBinder (__eo_to_smt t) then c.extend [(__eo_to_smt t, true)] else c
-
-/-- The cache of the clauses `extend r.base r.fresh` and of the facts `pre`, without binders,
-grown fact by fact. -/
-def accOf (r : TermSteps) (pre : List Term) : Refute.RCache :=
-  pre.foldl addFact (baseCache r)
 
 theorem addFacts_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) :
     ∀ (pre : List Term) {c : Refute.RCache}, c.Sound M →
@@ -397,17 +415,6 @@ theorem addFacts_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) :
         exact hp t List.mem_cons_self)
     · exact hc
 
-theorem accOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {r : TermSteps}
-    {pre : List Term}
-    (hA : ∀ a ∈ extend r.base r.fresh ++ pre,
-      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) :
-    (accOf r pre).Sound M :=
-  addFacts_sound hty hwf pre
-    (Refute.refuteCache_sound hty hwf (fun c hc => by
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (List.mem_of_mem_filter hc)
-      exact hA a (List.mem_append_left _ ha)) (fun _ hp => absurd hp List.not_mem_nil))
-    (fun a ha => hA a (List.mem_append_right _ ha))
-
 /-- The guard of an implication, and `true` of other terms. -/
 def guardOf : Term → Term
   | .Apply (.Apply (.UOp .imp) g) _ => g
@@ -420,28 +427,28 @@ def cxCoversI (r : TermSteps) (c : Refute.RCache) (t : Term) : Bool :=
   let cg := entailCacheR [] (Thunk.mk fun _ => c.extend (lits (__eo_to_smt (guardOf t)) true))
   cxCoveredByE r c0.entailedBy cg.entailedBy t || cxCongBE r cg.entailedBy t
 
-/-- What `cxCoversI` decides holds where the clauses before the fact and `CxOk` do. -/
+/-- What `cxCoversI` decides from a cache of clauses that hold does where the clauses before the
+fact and `CxOk` do. -/
 theorem cxCoversI_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
     (hcx : CxOk r M) {pre : List Term}
     (hA : ∀ a ∈ extend r.base r.fresh ++ pre,
-      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
-    (h : cxCoversI r (accOf r pre) t = true) :
+      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {c : Refute.RCache}
+    (hc : c.Sound M) {t : Term} (h : cxCoversI r c t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   have hcx' := cxOkJ_of hcx hA (fun a ha => List.mem_append_left _ ha)
   have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
-  have hc := accOf_sound hty hwf hA
-  have hE0 : ∀ φ, (entailCacheR [] (Thunk.mk fun _ => accOf r pre)).entailedBy φ = true →
+  have hE0 : ∀ φ, (entailCacheR [] (Thunk.mk fun _ => c)).entailedBy φ = true →
       __smtx_model_eval M φ = SmtValue.Boolean true :=
-    fun _ he => entailCacheR_sound (rc := Thunk.mk fun _ => accOf r pre) hty hgood hwf hc he
+    fun _ he => entailCacheR_sound (rc := Thunk.mk fun _ => c) hty hgood hwf hc he
   have hEg : ∀ g φ, t = .Apply (.Apply (.UOp .imp) g) φ →
       __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true →
       ∀ ψ, (entailCacheR [] (Thunk.mk fun _ =>
-        (accOf r pre).extend (lits (__eo_to_smt (guardOf t)) true))).entailedBy ψ = true →
+        c.extend (lits (__eo_to_smt (guardOf t)) true))).entailedBy ψ = true →
       __smtx_model_eval M ψ = SmtValue.Boolean true := by
     intro g φ ht hg ψ he
     subst ht
     exact entailCacheR_sound
-      (rc := Thunk.mk fun _ => (accOf r pre).extend (lits (__eo_to_smt g) true)) hty hgood hwf
+      (rc := Thunk.mk fun _ => c.extend (lits (__eo_to_smt g) true)) hty hgood hwf
       (Refute.RCache.extend_sound hty hwf hc (lits_sound _ true hg)) he
   simp only [cxCoversI, Bool.or_eq_true] at h
   rcases h with h | h

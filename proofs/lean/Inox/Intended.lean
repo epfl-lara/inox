@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Equivalent
-import Inox.Founded
+module
+
+public import Inox.Equivalent
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The oracle of the semantics
@@ -158,7 +163,6 @@ theorem construct_agree (h : O.AgreeTo O' n)
     construct O P false n env c tps vs = construct O' P false n env c tps vs := by
   rw [construct, construct]
   simp only [h.resolve_all, call_agree hpred]
-
 
 theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
     ∀ env, eval_list O P false n env es = eval_list O' P false n env es
@@ -489,6 +493,12 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
         (Result.Ok (decide (a = b)))
       | _ =>
         Result.Stuck)
+    | (Value.GenericV _ _) =>
+      (match b with
+      | (Value.GenericV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
@@ -590,7 +600,6 @@ def μ (a b : Value) : Nat := max (sizeOf a) (sizeOf b)
 def veq (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b : Value) :
     Result Bool :=
   veqN P ce (μ a b + 1) a b
-
 
 /-! ### The equality compares the values that the compared values hold -/
 
@@ -719,7 +728,6 @@ theorem veq_eq (P : Program) (ce : Id → List Ty → List Value → Result Valu
   intro x y hx hy
   exact veqN_stable P ce _ x y (Nat.lt_succ_self _) _ (by unfold μ at *; omega)
 
-
 /-! ### The resolution of type parameters
 
 A type parameter is resolved in the environment of its binding, which is part of the
@@ -782,7 +790,6 @@ termination_by (sizeOf tenv, sizeOf ps)
 decreasing_by all_goals (apply Prod.Lex.right; simp; omega)
 end
 
-
 /-! ### The oracles of the custom equalities -/
 
 /-- The oracle whose functions that aren't questions are those of the semantics, where `C P fuel`
@@ -809,6 +816,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   pi_has_type := fun _ _ _ _ _ => false
   function_terminates := fun _ _ _ _ => false
   pi_terminates := fun _ _ _ _ => false
+  congruent := fun _ _ => false
   sigma_has_type := fun _ _ _ _ _ => false
   have_types := fun _ _ _ _ => false
   params_have_types := fun _ _ _ _ => false
@@ -920,7 +928,6 @@ theorem Oracle.base_soundRest : Oracle.base.SoundRest where
     rcases ts with _ | ⟨t, rest⟩ <;> rfl
 
 namespace Intended
-
 
 /-! ## The oracle of the semantics answers alike on equivalent values -/
 
@@ -1427,33 +1434,12 @@ theorem equiv_chain_trans {a b c : Value} {vs ws : List Value} (h1 : equiv_chain
     simp only [equiv_chain, List.cons_append, Bool.and_eq_true] at h1 ⊢
     exact ⟨h1.1, ih h1.2⟩
 
-/-- A chain of equivalences read backwards. -/
-theorem equiv_chain_symm {a b : Value} {vs : List Value} (h : equiv_chain a vs b = true) :
-    ∃ ws, equiv_chain b ws a = true := by
-  induction vs generalizing a with
-  | nil => exact ⟨[], by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.symm⟩
-  | cons u rest ih =>
-    simp only [equiv_chain, Bool.and_eq_true] at h
-    obtain ⟨ws, hw⟩ := ih h.2
-    refine ⟨ws ++ [u], ?_⟩
-    exact equiv_chain_trans hw (by simp only [equiv_chain, Bool.or_eq_true] at h ⊢; exact h.1.symm)
-
 /-- The propositions of a class: those that a chain joins to it. -/
 theorem equiv_chain_class {a b : Value} (hab : equiv_value a b = true) (c : Value) :
     (∃ vs, equiv_chain a vs c = true) ↔ (∃ vs, equiv_chain b vs c = true) := by
   have hba : equiv_chain b [] a = true := by simp [equiv_chain, hab]
   have hab' : equiv_chain a [] b = true := by simp [equiv_chain, hab]
   exact ⟨fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hba h⟩, fun ⟨_, h⟩ => ⟨_, equiv_chain_trans hab' h⟩⟩
-
-/-- Questions with the same definitions are given the same answer by determination. -/
-theorem Oracle.detAnswer_of_rhs {O : Oracle} {q q' : Question}
-    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.detAnswer q' = O.detAnswer q := by
-  by_cases h : ∃ β, O.Det q β
-  · obtain ⟨β, hb⟩ := h
-    rw [Oracle.detAnswer_eq hb, Oracle.detAnswer_eq (hb.of_rhs e)]
-  · have h' : ¬∃ β, O.Det q' β := fun ⟨β, hb⟩ => h ⟨β, hb.of_rhs fun qa => (e qa).symm⟩
-    unfold Oracle.detAnswer
-    rw [dite_eq_right h, dite_eq_right h']
 
 namespace Intended
 
@@ -1665,10 +1651,6 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits 
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
-
-namespace Intended
-
-end Intended
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
 
 end Inox.Semantics

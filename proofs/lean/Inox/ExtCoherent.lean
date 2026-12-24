@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Answers to extensional equalities that match the values of the functions
@@ -145,7 +150,7 @@ theorem sq_isExt {r r' : Question} (h : QEquiv.SQ r r') : r.IsExt ↔ r'.IsExt :
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 section
-variable {P' : Program} (hT : O.TypingWF P')
+variable (hT : O.TypingDet)
 include hT
 
 theorem wfc_sq {r r' : Question} (h : QEquiv.SQ r r') (hw : O.WFC r) : O.WFC r' :=
@@ -163,9 +168,6 @@ theorem extCoh_detC : ∀ r γ, O.DetC QEquiv.SQ r γ → extCoh O r = γ := by
   have : ¬ExtOpen O r := fun ho => ho.2 ⟨γ, h⟩
   simp only [extCoh, extAns, this, ite_false]
   exact hT.detC r γ h
-
-theorem extCoh_consistent : O.Consistent (extCoh O) :=
-  fun r γ h => extCoh_detC hT r γ (hT.detC_of_det h)
 
 /-- The answers with `true` to the open extensional equalities of a set closed under the
 equivalence of questions answer equivalent questions alike. -/
@@ -203,7 +205,7 @@ end
 
 /-- The answers of the greatest fixed point are those of the definitions of the extensional
 equalities. -/
-theorem extCoh_coherent {P' : Program} (hT : O.TypingWF P') (P : Program) (a b : Value) :
+theorem extCoh_coherent (hT : O.TypingDet) (P : Program) (a b : Value) :
     extCoh O (.ext_equal P a b) = O.rhsWith (extCoh O) (.ext_equal P a b) := by
   by_cases hw : O.WFC (.ext_equal P a b)
   · obtain ⟨β, h⟩ := hw
@@ -251,9 +253,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
     O.extVariant.answer q = O.answer q := by
   rw [Oracle.extVariant, Oracle.answer_withAnswers, extCoh_rest hq]
 
-theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.TypingWF P where
-  admits t v := by rw [Oracle.extVariant]; exact hT.admits t v
+theorem Oracle.TypingDet.extVariant (hT : O.TypingDet) : O.extVariant.TypingDet where
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by
@@ -264,17 +264,27 @@ theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     rw [Oracle.extVariant, Oracle.detC_withAnswers]
     exact hT.true_detC q hq h
 
+theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.TypingWF P where
+  toTypingDet := hT.toTypingDet.extVariant
+  admits_iff t v := hT.admits_iff t v
+
 /-- The variant is sound. -/
-theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
+theorem Oracle.TypingDet.extVariant_sound (hT : O.TypingDet) (hO : O.SoundRest) :
     O.extVariant.Sound :=
-  (Oracle.extVariant_typingWF hT).toSound (Oracle.soundRest_withAnswers hO.toSoundRest _)
+  hT.extVariant.toSound (Oracle.soundRest_withAnswers hO _)
+
+theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.Sound := hT.toTypingDet.extVariant_sound hO.toSoundRest
 
 /-- The variant answers the extensional equalities as their definitions do. -/
-theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.ExtCoherent := by
+theorem Oracle.TypingDet.extVariant_extCoherent (hT : O.TypingDet) : O.extVariant.ExtCoherent := by
   intro P a b
   rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
   exact extCoh_coherent hT P a b
+
+theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
+    O.extVariant.ExtCoherent := hT.toTypingDet.extVariant_extCoherent
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
   have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P env p :=

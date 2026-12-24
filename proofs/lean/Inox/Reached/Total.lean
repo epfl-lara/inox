@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Sound
-import Inox.FSound
-import Inox.Truth
+module
+
+public import Inox.Reached.Sound
+public import Inox.FSound
+public import Inox.Truth
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The functions whose calls give values
@@ -31,14 +46,6 @@ variable [FunTyping] [FunCodes]
 section Total
 
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem noRealB_sound {T : Ty} (h : noRealB T = true) : NoReal T := by
-  cases T <;> simp_all [noRealB, NoReal]
-
-theorem realFree_of {D : List Data} (h : realFreeB D = true) : RealFree D := by
-  intro d hd c hc f hf
-  simp only [realFreeB, List.all_eq_true] at h
-  exact noRealB_sound (h d hd c hc f hf)
 
 theorem ev_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {r : Value}
     (h : feval G O P n env e = .Ok r) : feval G O P m env e = .Ok r :=
@@ -112,7 +119,6 @@ theorem sel_eval (hS : SigOk D S) (hPD : ProgData D P) {x s : Id} {env : Env} {v
   simp only [fevalA, hx, hlc]
   rw [select_field_params hps]
   exact select_field_get fs' vs j s T w hnd hlen hj hw
-
 
 theorem totR_intLit {fs : List Id} {x : Id} {c : Option Id} {b : Expr} (hb : isIntLit b = true) :
     totR D fs x c b = true := by
@@ -491,7 +497,6 @@ theorem totR_eval (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {Gs : Gra
       | (simp only [totR, Bool.and_eq_true] at ht; cases intLit_ty ht.1 (by assumption))
       | (simp [totR] at ht)
 
-
 theorem totalFns_spec {eqs : List Equation} {f : Id} (h : f ∈ totalFns D eqs) :
     ∃ e ∈ eqs, (sigOf e).name = f ∧ totEq D (totalFns D eqs) e = true := by
   simp only [totalFns] at h ⊢
@@ -541,9 +546,12 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
         (fun s' hs' hfn' k vs hvk w hw B' hB' hwB' =>
           total_call hO hS hPD hE hfs N w (by have := sizeOf_field hvk hw; omega) s' hs' hfn' B'
             hB' hwB' _)
-        hty (by rw [hps]) none htot.2 (fun _ h => by cases h)
+        hty (by rw [hps]) none htot.2.1 (fun _ h => by cases h)
       refine ⟨max n0 0 + 1, r, fun G' hG' => ?_, hrT⟩
-      have hb' : HasBody G' P (sigOf e) (bodyOf e) := ⟨hG' _ hfn, hbody.2⟩
+      have hb' : HasBody G' P (sigOf e) (bodyOf e) := by
+        have hr0 : refsOf e = [] := by
+          simp only [List.isEmpty_iff] at htot; simp [refsOf, htot.2.2]
+        exact ⟨hG' _ hfn, by rw [← hr0]; exact hbody.2⟩
       rw [fcall_body hb' (by omega), hps]
       simp only [List.map_cons, List.map_nil, bind_all]
       exact ev_mono hO (by omega) (hr G' hG')
@@ -551,7 +559,7 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
 
 /-- The calls of `totalCall` give values, whatever their guards. -/
 theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
     (hq : totalCall D S (totalFns D eqs) q = true) : Called G O P D S M q.2 := by
   obtain ⟨g, c⟩ := q
@@ -570,7 +578,7 @@ theorem inv_totalCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       have hfA : FragTy D A := hS.params s hs (x, A) (by rw [hps]; exact .head _)
       have hT := hty.1 M u hw hne
       rw [hut] at hT
-      obtain ⟨v, hv, hvu⟩ := typed_inv1 hS.data (realFree_of hR) hfA (noRealB_sound hnr) hT.1 hT.2
+      obtain ⟨v, hv, hvu⟩ := typed_invB hS.data hfA hnr hT.1 hT.2
       obtain ⟨e, he, hname, htot⟩ := totalFns_spec hfn
       obtain ⟨hes, -, -, -, -, -⟩ := hE e he
       have hse : sigOf e = s := sig_eq_of_name hS.nodup hes hs hname
@@ -599,15 +607,7 @@ theorem inv_totalCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping) (hP : 
     Inv G O P (dataOf r) (sigsR r) M (totalCalls r cands) := by
   intro q hq _
   unfold totalCalls at hq
-  split at hq
-  · next hR => exact inv_totalCall hO hty hS hP hE hR hw (List.mem_filter.mp hq).2
-  · cases hq
-
-theorem flatParam_sound {T : Ty} (h : flatParam T = true) : NoReal T := by
-  unfold flatParam at h
-  split at h
-  · simp [NoReal]
-  · exact noRealB_sound h
+  exact inv_totalCall hO hty hS hP hE hw (List.mem_filter.mp hq).2
 
 /-- An integer is or isn't among integers. -/
 theorem set_contains_ints (hO : O.Sound) {Q : Program} {f : Int} (n : Int) :
@@ -835,16 +835,19 @@ theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
   have hE' : ∀ x T, (sigOf e).params.lookup x = some T →
       ∃ v, lookup_var (env_vars (Env.Env (bind_types [] [] []) bs)) x = .Ok v ∧ HasV D v T :=
     fun x T hx => bind_lookup _ vs bs hbs hvs x T hx
-  obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.2
+  obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.1
   refine ⟨max n0 0 + 1, r, ?_⟩
+  have hr0 : refsOf e = [] := by
+    simp only [List.isEmpty_iff] at hfl; simp [refsOf, hfl.2]
+  rw [hr0] at hbody
   rw [fcall_body hbody (by omega), hbs]
   exact ev_mono hO (by omega) (hr G)
 
 /-- The arguments of a call that `flatCall` accepts have values of the types of the
 parameters. -/
-theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : SmtModel}
+theorem flat_args (hty : LogosTyping) (hD : DataOk D) {M : SmtModel}
     (hw : model_wf M) : ∀ (us : List SmtTerm) (ps : List (Id × Ty)), us.length = ps.length →
-      ((us.zip ps).all fun (u, (_, A)) => flatParam A &&
+      ((us.zip ps).all fun (u, (_, A)) => invTyB D A &&
         decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)) = true →
       (∀ p ∈ ps, FragTy D p.2) →
       ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
@@ -857,22 +860,21 @@ theorem flat_args (hty : LogosTyping) (hD : DataOk D) (hR : RealFree D) {M : Smt
     obtain ⟨⟨⟨hfA, hut⟩, hne⟩, hrest⟩ := hall
     have hT := hty.1 M u hw hne
     rw [hut] at hT
-    obtain ⟨v, hv, hvu⟩ := typed_inv1 hD hR (hF (x, A) List.mem_cons_self)
-      (flatParam_sound hfA) hT.1 hT.2
-    obtain ⟨vs, hvs, hF2⟩ := flat_args hty hD hR hw us ps (by simpa using h) hrest
+    obtain ⟨v, hv, hvu⟩ := typed_invB hD (hF (x, A) List.mem_cons_self) hfA hT.1 hT.2
+    obtain ⟨vs, hvs, hF2⟩ := flat_args hty hD hw us ps (by simpa using h) hrest
       (fun p hp => hF p (List.mem_cons_of_mem _ hp))
     exact ⟨v :: vs, by simp [hvu, hvs], .cons hv hF2⟩
 
 /-- The calls of `flatCall` give values, whatever their guards. -/
 theorem inv_flatCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {M : SmtModel} (hw : model_wf M) {q : SmtTerm × SmtTerm}
     (hq : flatCall D S (flatFns eqs) q = true) : Called G O P D S M q.2 := by
   obtain ⟨g, c⟩ := q
   obtain ⟨s, hs, hq1⟩ := List.any_eq_true.mp hq
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem, beq_iff_eq] at hq1
   obtain ⟨⟨⟨hfn, hc⟩, hlen⟩, hargs⟩ := hq1
-  obtain ⟨vs, hvs, hF2⟩ := flat_args hty hS.data (realFree_of hR) hw _ s.params hlen hargs
+  obtain ⟨vs, hvs, hF2⟩ := flat_args hty hS.data hw _ s.params hlen hargs
     (hS.params s hs)
   obtain ⟨hprop, n, r, hr⟩ := flat_call hO hS hE hs hfn hF2
   exact ⟨s, hs, smtArgs c, vs, hc, hvs, hF2, n, r, .inl ⟨hprop, hr⟩⟩
@@ -884,9 +886,7 @@ theorem inv_flatCalls {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     Inv G O P (dataOf r) (sigsR r) M (flatCalls r cands) := by
   intro q hq _
   unfold flatCalls at hq
-  split at hq
-  · next hR => exact inv_flatCall hO hty hS hE hR hw (List.mem_filter.mp hq).2
-  · cases hq
+  exact inv_flatCall hO hty hS hE hw (List.mem_filter.mp hq).2
 
 theorem inv_append {J K : List (SmtTerm × SmtTerm)} {M : SmtModel}
     (hJ : Inv G O P D S M J) (hK : Inv G O P D S M K) : Inv G O P D S M (J ++ K) := by
@@ -911,7 +911,7 @@ theorem foldOf_of_foldLook {eqs : List Equation} {hs : List (Term × SmtTerm)} {
 
 /-- The binding of `foldOf` holds. -/
 theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) (hR : realFreeB D = true)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {hs : List (Term × SmtTerm)} {d : Term} {b : (native_String × SmtType × SmtTerm) × (Term × Term)}
     (h : foldOf p.eqs hs D S (totalFns D eqs) d = some b)
@@ -935,7 +935,7 @@ theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
         have hJ : Inv G O P D S M [(SmtTerm.Boolean true, .Apply hh (__eo_to_smt a))] := by
           intro q hq _
           cases List.mem_singleton.mp hq
-          exact inv_totalCall hO hty hS hP hE hR hM.wf htot
+          exact inv_totalCall hO hty hS hP hE hM.wf htot
         have heq := guardedEq0_sound hO hty hS hP hM hJ hg
         simp only [__smtx_model_eval, __smtx_model_eval_imp] at heq
         rw [eval_eq_veq (by rw [(hty.1 M _ hM.wf hne).1]; exact hrl)] at heq
@@ -946,217 +946,6 @@ theorem foldOf_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
       · cases he
     · cases h
   · cases h
-
-/-- A clause of `foldedE` has the value of the clause with the definitions in place. -/
-theorem eval_of_foldedE {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
-    {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsOf r) M)
-    {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
-    {q : Term × SmtTerm × Term} (hq : q ∈ foldedE r) :
-    __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
-  unfold foldedE at hq
-  dsimp only at hq
-  split at hq
-  · cases hq
-  · next hc =>
-    have hR : realFreeB (dataOf r) = true := by
-      cases h : realFreeB (dataOf r) <;> simp_all
-    simp only [List.mem_flatMap] at hq
-    obtain ⟨⟨defs, cs⟩, _, hq⟩ := hq
-    dsimp only at hq
-    split at hq
-    · cases hq
-    · simp only [List.mem_map, List.mem_filter] at hq
-      obtain ⟨c', ⟨_, hnb⟩, rfl⟩ := hq
-      refine (eval_subst2 ?_ hnb).symm
-      intro b hb
-      rcases List.mem_append.mp hb with hb | hb
-      · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
-        obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
-        simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
-      · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
-        simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
-
-set_option linter.internalConstructors false in
-/-- The refinement of a field by the call of a total Boolean function, such as the invariant of
-the sort of the field, holds in the models where the calls agree: the call evaluates to `true` in
-the semantics, and the evaluator of the proofs gives it the same value with or without the graph,
-since the calls of total functions go through no function of the graph. -/
-theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D) (hS : SigOk D S)
-    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
-    {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
-    {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
-    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
-    {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
-    {gs : List SmtTerm} {c f c0 f0 y g a : Id} {fs : List (Id × Ty)} {sg : Sig}
-    (hp : pathOf D Γ 32 t = some gs) (hds : dataOfSort D s dd = some d)
-    (hci : d.ctors[i]? = some (c, fs)) (hfj : fs[j]? = some (f, .ADTType a []))
-    (hR : R.find? (fun r => r.1 == c && r.2.1 == f) =
-      some (c0, f0, y, .FunctionInvocation g [] [.Variable y]))
-    (hsg : S.find? (fun sg => sg.name == g) = some sg) (hT : g ∈ totalFns D Teqs)
-    (hps : sg.params.map Prod.snd = [.ADTType a []]) (hret : sg.ret = .BooleanType) :
-    __smtx_model_eval M (andAll (gs ++ [SmtTerm.Apply (SmtTerm.DtTester s dd i) t])) =
-        SmtValue.Boolean true →
-      __smtx_model_eval M (.Apply (.UConst (nm sg.name) (sg.toDef D).ty)
-        (.Apply (.DtSel s dd i j) t)) = SmtValue.Boolean true := by
-  intro hA
-  have hg := andAll_true hA
-  obtain ⟨v, a', E, hv, hvT, hvt⟩ := pathOf_sound hO hTW hD hE hV hTy 32 t gs hp
-    (fun g hg' => hg g (List.mem_append_left _ hg'))
-  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hTW hD hv hvT hvt hds hci hfj
-    (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
-  unfold refineTy at h3
-  rw [hR] at h3
-  simp only at h3
-  have h3e : O.has_type _ _ _ _ = true := hTW.detC _ _ h3
-  have hwh := hTW.wf_refinement_holds hO h3e
-  rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h3e)] at h3e
-  simp only [Bool.and_eq_true] at h3e
-  have h3h := h3e.2
-  rw [(hTW.so hO).holds _ _ _ hwh] at h3h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h3h
-  obtain ⟨fuel, w, hfuel, hwh⟩ := h3h
-  -- the function of the refinement
-  have hsgS : sg ∈ S := List.mem_of_find?_eq_some hsg
-  have hsgn : sg.name = g := by simpa using List.find?_some hsg
-  obtain ⟨e, he, hname, htot⟩ := totalFns_spec hT
-  have hse : sigOf e = sg := sig_eq_of_name hS.nodup (hEq e he).1 hsgS (hname.trans hsgn.symm)
-  have hprop : sg.prop = false := by
-    subst hse
-    simp only [totEq] at htot
-    split at htot
-    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at htot
-      exact htot.1
-    · cases htot
-  obtain ⟨n, r, hr, hrT⟩ := total_call hO hS (progData_programWithR D R eqs extra fe) hEq
-    (fun f hf => totalFns_spec hf) (sizeOf vj + 1) vj (Nat.lt_succ_self _) sg hsgS
-    (hsgn ▸ hT) _ hps h2 (env_types (env_bind E' y vj))
-  have hfree : ∀ f ∈ totalFns D Teqs, G f = none := fun f hf => by
-    obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
-    exact hname' ▸ (hEq e' he').2.1.1
-  have hrG := hr G hfree
-  have hrN := hr noGraph fun _ _ => rfl
-  -- the evaluator of the proofs without the graph gives the call the value of the semantics
-  have hfe : feval noGraph O (programWithR D R eqs extra fe) n (env_bind E' y vj)
-      (.FunctionInvocation g [] [.Variable y]) = .Ok r := by
-    rw [fevalA]
-    cases E'
-    simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
-    exact hrN
-  have hev := Inox.Truth.feval_sound_guarded hO hTW hfe
-  have hrw : r = w := by
-    have := eval_det hO (by rw [hev]; simp) (by rw [hfuel]; simp)
-    rw [hev, hfuel] at this
-    cases this; rfl
-  subst hrw
-  rw [hret] at hrT
-  obtain ⟨b, rfl⟩ : ∃ b, r = .BoolV b := by
-    cases r <;> first | exact ⟨_, rfl⟩ | exact hrT.elim
-  simp only [value_holds] at hwh
-  subst hwh
-  have hcall := (hC n).1 sg hsgS hprop _ [vj] _ (by rw [hps]; exact .cons h2 .nil) hrG
-  have := eval_spine M (.UConst (nm sg.name) (sg.toDef D).ty) [.Apply (.DtSel s dd i j) t] rfl
-  simp only [spine, List.map_cons, List.map_nil] at this
-  rw [this, h1]
-  simpa [trV] using hcall
-
-set_option linter.internalConstructors false in
-/-- A clause of `fieldRefClause` is true where the variables of the query have their values, of
-their types in the program with the refinements, and the calls agree: if its testers hold, the
-selector reads the field of the value of its term, whose refinement holds, as `peval` evaluates
-it, or as the call of the total function of the refinement does. -/
-theorem fieldRefClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hD : DataOk D) (hS : SigOk D S)
-    {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hwf : model_wf M) (hE : EnvTy D Γ env)
-    (hV : VarsOk D Γ env M)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧
-        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
-    {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
-    (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
-    {u φ : SmtTerm} (h : fieldRefClause D S (totalFns D Teqs) Γ R u = some φ) :
-    __smtx_model_eval M φ = .Boolean true := by
-  cases u with
-  | Apply f t =>
-    cases f with
-    | DtSel s dd i j =>
-      simp only [fieldRefClause] at h
-      split at h
-      · next gs d hp hds =>
-        split at h
-        · next c fs hci =>
-          split at h
-          · next f hfj =>
-            split at h
-            · next c0 f0 y p hR =>
-              split at h
-              · next hk =>
-                cases h
-                obtain ⟨hk, hT⟩ := hk
-                have key := fieldRef_key hO hTW hD hE hV hTy hp hds hci hfj hR hk
-                obtain ⟨b, hb⟩ := eval_bool hty hwf hT
-                rw [hb]
-                cases b
-                · exfalso
-                  simp only [__smtx_model_eval, __smtx_model_eval_imp] at hb
-                  revert hb key
-                  generalize __smtx_model_eval M (andAll _) = va
-                  generalize __smtx_model_eval M (trP _ p) = vb
-                  intro key hb
-                  obtain ⟨x, rfl⟩ : ∃ x, va = .Boolean x := by
-                    cases va <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                  obtain ⟨y, rfl⟩ : ∃ y, vb = .Boolean y := by
-                    cases vb <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                  cases x <;> cases y <;>
-                    simp_all [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
-                · rfl
-              · cases h
-            · cases h
-          · next f a hfj =>
-            split at h
-            · next c0 f0 y g y' hR =>
-              split at h
-              · next sg hsg =>
-                split at h
-                · next a' hps hret =>
-                  split at h
-                  · next hk =>
-                    cases h
-                    obtain ⟨rfl, hT, rfl, hTy'⟩ := hk
-                    have key := invRef_key hO hTW hD hS hE hV hTy hEq hC hp hds hci hfj hR hsg hT hps hret
-                    obtain ⟨b, hb⟩ := eval_bool hty hwf hTy'
-                    rw [hb]
-                    cases b
-                    · exfalso
-                      change __smtx_model_eval_imp (__smtx_model_eval M (andAll _))
-                        (__smtx_model_eval M (.Apply (.UConst _ _) _)) = _ at hb
-                      revert hb key
-                      generalize __smtx_model_eval M (andAll _) = va
-                      generalize __smtx_model_eval M (.Apply (.UConst _ _) _) = vb
-                      intro key hb
-                      simp only [__smtx_model_eval_imp] at hb
-                      obtain ⟨x, rfl⟩ : ∃ x, va = .Boolean x := by
-                        cases va <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                      obtain ⟨y, rfl⟩ : ∃ y, vb = .Boolean y := by
-                        cases vb <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
-                      cases x <;> cases y <;>
-                        simp_all [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
-                    · rfl
-                  · cases h
-                · cases h
-              · cases h
-            · cases h
-          · cases h
-        · cases h
-      · cases h
-    | _ => simp [fieldRefClause] at h
-  | _ => simp [fieldRefClause] at h
 
 end Total
 

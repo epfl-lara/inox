@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Means
-import Inox.Rules.Enables
-import Inox.Rules.Equality
-import Inox.Rules.Model
-import Inox.Sources.Check
-import Inox.Rules.Kinds
-import Inox.Rules.Theorem
+module
+
+public import Inox.Rules.Means
+public import Inox.Rules.Enables
+public import Inox.Rules.Equality
+public import Inox.Rules.Model
+public import Inox.Sources.Check
+public import Inox.Rules.Kinds
+public import Inox.Rules.Theorem
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules of the unrolling, kind by kind

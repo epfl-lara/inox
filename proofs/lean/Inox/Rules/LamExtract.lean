@@ -1,14 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Theorem
+module
+
+public import Inox.Rules.Theorem
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
-# Lambda site extraction and extra intended-model rule recognizers
+# Recognizers of further rules of the intended model
 
-Extracts `LamSite` entries directly from `lamsOf r`, bridges `LamCodes`/`LamEnvOk`/`CodesFresh` to
-`LamSites`/`SiteEnvOk`/`SiteTysOk`/`SiteVarsOk`/`KeepsConst` under `FunCodes.classes`, and
-provides computable intended-model recognizers and soundness theorems for uncovered `Dispatched`,
-`SameLambda`, and `Witness` fact shapes (`dispatchedB`, `sameLambdaB`, `sameLambdaSitesB`,
-`witnessB`).
+Computed checks of the facts of the kinds `Dispatched`, `SameLambda` and `Witness` that the other
+rules leave (`dispatchedB`, `sameLambdaB`, `witnessB`), with their soundness in the intended model.
 -/
 
 namespace Inox.Rules
@@ -21,284 +32,6 @@ open Inox.Extend
 open Inox.Bridge
 open Inox.Model
 open Inox.Semantics
-
-section SiteExtraction
-
-/-- Extracts `LamSite` records with `guard := .Boolean true` from `lamEnvs Γ env Lc`. -/
-def sitesOfEqs (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) : List LamSite :=
-  (lamEnvs Γ env Lc).map fun q => ⟨.Boolean true, q.2.1, q.2.2, q.1⟩
-
-/-- Extracts `LamSite` records for the certificate's lambdas `lamsOf r`. -/
-def sitesOfLams (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) : List LamSite :=
-  sitesOfEqs Γ env (lamsOf r)
-
-/-- Computable environment-free site list used for syntactic certificate checking (`lamI` is
-invariant in `site.env`). -/
-def sitesOfLams0 (Γ : List (Id × Ty)) (r : TermSteps) : List LamSite :=
-  sitesOfLams Γ (.Env [] []) r
-
-/-- Computable syntactic well-formedness check for lambda sites extracted from `lamsOf r`. -/
-def lamSiteCheck (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
-  lamsCheck r D S Γ (lamsOf r) &&
-  (sitesOfLams0 Γ r).all fun q =>
-    decide (q.guard = .Boolean true) && (lamSigSplit q.eq).isSome
-
-private theorem lamSigSplit_isSome_of_lamClosB {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {e : Equation} (h : lamClosB D S Γ e = true) :
-    (lamSigSplit e).isSome = true := by
-  unfold lamClosB at h
-  unfold lamSigSplit
-  split at h
-  · next c C xs hp => rw [hp]; rfl
-  · cases h
-
-private theorem sitesOfEqs_ctx_ok (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (env : Env) :
-    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (Lc : List Equation),
-      (lamCtxsFrom Γ Λ Lc).all (fun q => lamClosB D S q.2 q.1) = true →
-      ((lamEnvsFrom Γ env Λ acc Lc).map (fun q => (⟨.Boolean true, q.2.1, q.2.2, q.1⟩ : LamSite))).all
-        (fun q => decide (q.guard = .Boolean true) && (lamSigSplit q.eq).isSome) = true
-  | _, _, [], _ => rfl
-  | Λ, acc, e :: es, h => by
-    simp only [lamCtxsFrom, List.all_cons, Bool.and_eq_true] at h
-    simp only [lamEnvsFrom, List.map_cons, List.all_cons, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨trivial, lamSigSplit_isSome_of_lamClosB h.1⟩, sitesOfEqs_ctx_ok D S Γ env _ _ es h.2⟩
-
-theorem lamSiteCheck_self (r : TermSteps) :
-    lamSiteCheck r (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = true := by
-  have hall := lamsOf_all r
-  have hcheck := hall
-  simp only [lamsCheck, Bool.and_eq_true] at hall
-  unfold lamSiteCheck
-  rw [hcheck, Bool.true_and]
-  exact sitesOfEqs_ctx_ok _ _ _ (.Env [] []) [] [] _ hall.1
-
-private theorem list_any_congr₂ {α : Type _} {f g : α → Bool} :
-    ∀ {xs ys : List α},
-      List.Forall₂ (fun a b => f a = g b) xs ys → xs.any f = ys.any g
-  | [], [], .nil => rfl
-  | x :: xs, y :: ys, .cons hxy htl => by
-    simp only [List.any_cons, hxy, list_any_congr₂ htl]
-
-private theorem capTerm_nil (q : LamSite) (D : List Data) (z : Id) (T : Ty) :
-    capTerm ⟨q, []⟩ D z T = .UConst (nm z) (trT D T) := rfl
-
-private theorem sites_skeleton_for₂ {Γ : List (Id × Ty)} {env1 env2 : Env} :
-    ∀ {Λ : List (Id × Ty)} {acc1 acc2 : List Binding} {Lc : List Equation},
-      List.Forall₂ (fun a b : LamSite => a.guard = b.guard ∧ a.ctx = b.ctx ∧ a.eq = b.eq)
-        ((lamEnvsFrom Γ env1 Λ acc1 Lc).map fun q => ⟨.Boolean true, q.2.1, q.2.2, q.1⟩)
-        ((lamEnvsFrom Γ env2 Λ acc2 Lc).map fun q => ⟨.Boolean true, q.2.1, q.2.2, q.1⟩)
-  | _, _, _, [] => .nil
-  | _, _, _, _ :: _ => .cons ⟨rfl, rfl, rfl⟩ sites_skeleton_for₂
-
-theorem lamI_sitesOfEqs_eq (r : TermSteps) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (env1 env2 : Env) (Lc : List Equation) (t : Term) :
-    lamI r D S (sitesOfEqs Γ env1 Lc) t = lamI r D S (sitesOfEqs Γ env2 Lc) t := by
-  have hrel :
-      List.Forall₂ (fun a b : LamSite => a.guard = b.guard ∧ a.ctx = b.ctx ∧ a.eq = b.eq)
-        (sitesOfEqs Γ env1 Lc) (sitesOfEqs Γ env2 Lc) :=
-    sites_skeleton_for₂
-  have hunfold : lamUnfoldB r D S (sitesOfEqs Γ env1 Lc) t =
-      lamUnfoldB r D S (sitesOfEqs Γ env2 Lc) t := by
-    unfold lamUnfoldB lamUnfoldBP
-    dsimp only
-    split <;> try rfl
-    split <;> try rfl
-    congr 1
-    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg, hc, heq⟩ => by
-      simp [lamUnfoldSiteB, hg, hc, heq])
-  have hfails : lamFailsB r D S (sitesOfEqs Γ env1 Lc) t =
-      lamFailsB r D S (sitesOfEqs Γ env2 Lc) t := by
-    unfold lamFailsB lamFailsBP
-    dsimp only
-    split <;> try rfl
-    split <;> try rfl
-    congr 1
-    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg, hc, heq⟩ => by
-      simp [lamFailsSiteB, hg, hc, heq])
-  have hne : lamNeIntB r D (sitesOfEqs Γ env1 Lc) t =
-      lamNeIntB r D (sitesOfEqs Γ env2 Lc) t := by
-    unfold lamNeIntB lamNeIntBP
-    dsimp only
-    split <;> try rfl
-    split <;> try rfl
-    split <;> try rfl
-    congr 1
-    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg1, _, heq1⟩ =>
-      list_any_congr₂ (hrel.imp fun {c d} ⟨hg2, _, heq2⟩ => by
-        simp [lamNeIntSiteB, hg1, hg2, heq1, heq2]))
-  have heqExt : lamEqExtB r D (sitesOfEqs Γ env1 Lc) t =
-      lamEqExtB r D (sitesOfEqs Γ env2 Lc) t := by
-    unfold lamEqExtB lamEqExtCapB lamEqExtCapBP
-    dsimp only
-    split <;> try rfl
-    split <;> try rfl
-    congr 1
-    simp only [List.any_map]
-    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg1, hc1, heq1⟩ =>
-      list_any_congr₂ (hrel.imp fun {c d} ⟨hg2, hc2, heq2⟩ => by
-        simp [lamEqExtCapSiteB, fvsAgreeIn, capTerm_nil, hg1, hg2, hc1, hc2, heq1, heq2]))
-  have heqInt : lamEqIntB r D (sitesOfEqs Γ env1 Lc) t =
-      lamEqIntB r D (sitesOfEqs Γ env2 Lc) t := by
-    have hany : ∀ u1 u2 u3 u4,
-        ((sitesOfEqs Γ env1 Lc).map (fun q => CapSite.mk q [])).any
-          (fun c1 => ((sitesOfEqs Γ env1 Lc).map (fun q => CapSite.mk q [])).any fun c2 =>
-            lamEqIntCapSiteB (pathsI r) D u1 u2 u3 u4 c1 c2) =
-        ((sitesOfEqs Γ env2 Lc).map (fun q => CapSite.mk q [])).any
-          (fun c1 => ((sitesOfEqs Γ env2 Lc).map (fun q => CapSite.mk q [])).any fun c2 =>
-            lamEqIntCapSiteB (pathsI r) D u1 u2 u3 u4 c1 c2) := by
-      intro u1 u2 u3 u4
-      simp only [List.any_map]
-      exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg1, hc1, heq1⟩ =>
-        list_any_congr₂ (hrel.imp fun {c d} ⟨hg2, hc2, heq2⟩ => by
-          simp [lamEqIntCapSiteB, fvsAgreeIn, eqsFromCapturesIn, capTerm_nil,
-            hg1, hg2, hc1, hc2, heq1, heq2]))
-    unfold lamEqIntB lamEqIntCapB lamEqIntCapBP
-    dsimp only
-    simp only [hany]
-  have hasm : lamAssumesB r D S (sitesOfEqs Γ env1 Lc) t =
-      lamAssumesB r D S (sitesOfEqs Γ env2 Lc) t := by
-    unfold lamAssumesB
-    dsimp only
-    split <;> try rfl
-    congr 1
-    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg, hc, heq⟩ => by
-      simp [lamAssumesSiteB, hg, hc, heq])
-  simp [lamI, hunfold, hfails, heqExt, heqInt, hne, hasm]
-
-theorem lamI_sitesOfLams_eq (r : TermSteps) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (env : Env) (t : Term) :
-    lamI r D S (sitesOfLams Γ env r) t = lamI r D S (sitesOfLams0 Γ r) t :=
-  lamI_sitesOfEqs_eq r D S Γ env (.Env [] []) (lamsOf r) t
-
-end SiteExtraction
-
-section SiteBridges
-
-set_option linter.unusedSectionVars false
-set_option linter.concreteInstances false
-
-variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem lamSites_of_lamCodes {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {M : SmtModel}
-    (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1)
-    (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M) :
-    LamSites D S (sitesOfEqs Γ env Lc) M := by
-  intro qs hqs _
-  simp only [sitesOfEqs, List.mem_map] at hqs
-  obtain ⟨q, hq, rfl⟩ := hqs
-  exact (lamClos_of hq (hLc q hq) hV hk).1
-
-theorem siteEnvOk_of_lamEnvOk {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
-    (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) :
-    SiteEnvOk D (sitesOfEqs Γ env Lc) := by
-  intro qs hqs
-  simp only [sitesOfEqs, List.mem_map] at hqs
-  obtain ⟨q, hq, rfl⟩ := hqs
-  exact (hLc q hq).ty
-
-theorem siteTysOk_of_lamEnvOk {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
-    (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) :
-    SiteTysOk (sitesOfEqs Γ env Lc) := by
-  intro qs1 hqs1 qs2 hqs2
-  simp only [sitesOfEqs, List.mem_map] at hqs1 hqs2
-  obtain ⟨q1, hq1, rfl⟩ := hqs1
-  obtain ⟨q2, hq2, rfl⟩ := hqs2
-  obtain ⟨tys1, vars1, vars1', henv1, hq1e⟩ := (hLc q1 hq1).tys
-  obtain ⟨tys2, vars2, vars2', henv2, hq2e⟩ := (hLc q2 hq2).tys
-  rw [henv1] at henv2
-  cases henv2
-  simp [hq1e, hq2e, env_types]
-
-theorem siteVarsOk_of_lamCodes {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {M : SmtModel}
-    (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1)
-    (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M) :
-    SiteVarsOk D (sitesOfEqs Γ env Lc) M := by
-  intro qs hqs _
-  simp only [sitesOfEqs, List.mem_map] at hqs
-  obtain ⟨q, hq, rfl⟩ := hqs
-  exact varsOk_lamEnv (hLc q hq) hV hk
-
-theorem keepsConst_lamCodes {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hcodes : CodesFresh D S Γ r (lamsOf r)) :
-    ∀ st ∈ r.fresh, KeepsConst (LamCodes D Γ env (lamsOf r)) st.const :=
-  keeps_codes hcodes
-
-private theorem apart_var_ne {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps}
-    (hapart : apart D S Γ r = true) {st : Step} (hst : st ∈ r.fresh)
-    {s : native_String} {T : SmtType} (hc : __eo_to_smt st.const = .UConst s T)
-    {x : Id} {X : Ty} (hx : Γ.lookup x = some X) :
-    ¬ (nm x = s ∧ trT D X = T) := by
-  have h := List.all_eq_true.mp hapart st hst
-  simp only [hc, asConst, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
-    decide_eq_false_iff_not] at h
-  obtain ⟨l₁, l₂, heq, _⟩ := List.lookup_eq_some_iff.mp hx
-  exact h.2 (x, X) (by rw [heq]; simp)
-
-private theorem codesFresh_var_ne {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
-    {r : TermSteps} {Lc : List Equation} (hcodes : CodesFresh D S Γ r Lc)
-    {st : Step} (hst : st ∈ r.fresh) {s : native_String} {T : SmtType}
-    (hc : __eo_to_smt st.const = .UConst s T)
-    {x : Id} {X : Ty} (hx : (codesOf Γ Lc).lookup x = some X) :
-    ¬ (nm x = s ∧ trT D X = T) := by
-  obtain ⟨l₁, l₂, heq, _⟩ := List.lookup_eq_some_iff.mp hx
-  exact hcodes.apart (x, X) (by rw [heq]; simp) st hst s T hc
-
-theorem keepsConst_lamSites {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    {Lc : List Equation} (hapart : apart D S Γ r = true) (hcodes : CodesFresh D S Γ r Lc)
-    (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) :
-    ∀ st ∈ r.fresh, KeepsConst (fun M =>
-      LamSites D S (sitesOfEqs Γ env Lc) M ∧ SiteVarsOk D (sitesOfEqs Γ env Lc) M) st.const := by
-  intro st hst s T hc M v ⟨hLS, hSV⟩
-  refine ⟨?_, ?_⟩
-  · intro qs hqs hguard
-    have hguardM : __smtx_model_eval M qs.guard = SmtValue.Boolean true := by
-      simp only [sitesOfEqs, List.mem_map] at hqs
-      obtain ⟨q, _, rfl⟩ := hqs
-      simp [__smtx_model_eval]
-    have hL := hLS qs hqs hguardM
-    simp only [sitesOfEqs, List.mem_map] at hqs
-    obtain ⟨q, hq, rfl⟩ := hqs
-    obtain ⟨c, C, xs, sig, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
-      hcM, hcΓ⟩ := hL
-    have hne : ¬ (nm c = s ∧ trT D C = T) := by
-      cases hΓ : Γ.lookup c with
-      | some C' =>
-        have h1 := (hLc q hq).sub c C' hΓ
-        obtain ⟨rfl, _⟩ := hcΓ C' h1
-        exact apart_var_ne hapart hst hc hΓ
-      | none =>
-        have hcode : codeOf Γ q.1 = some (c, C) := by
-          unfold codeOf; rw [hps]; simp [hΓ]
-        exact codesFresh_var_ne hcodes hst hc ((hLc q hq).own c C hcode).1
-    refine ⟨c, C, xs, sig, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
-      ?_, hcΓ⟩
-    rw [eval_uconst_setConst M v hne]
-    exact hcM
-  · intro qs hqs hguard
-    have hguardM : __smtx_model_eval M qs.guard = SmtValue.Boolean true := by
-      simp only [sitesOfEqs, List.mem_map] at hqs
-      obtain ⟨q, _, rfl⟩ := hqs
-      simp [__smtx_model_eval]
-    have hV := hSV qs hqs hguardM
-    simp only [sitesOfEqs, List.mem_map] at hqs
-    obtain ⟨q, hq, rfl⟩ := hqs
-    intro x X hx w hw
-    have hne : ¬ (nm x = s ∧ trT D X = T) := by
-      cases hΓ : Γ.lookup x with
-      | some X' =>
-        have h1 := (hLc q hq).sub x X' hΓ
-        rw [hx] at h1
-        cases h1
-        exact apart_var_ne hapart hst hc hΓ
-      | none =>
-        exact codesFresh_var_ne hcodes hst hc ((hLc q hq).codes x X hx hΓ).1
-    rw [eval_uconst_setConst M v hne]
-    exact hV x X hx w hw
-
-end SiteBridges
 
 /-! ## General helper lemmas for extra intended-model rules -/
 
@@ -519,6 +252,15 @@ section ExtraRecognizers
 def nonRegTerm (t : SmtTerm) : Bool :=
   !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
 
+/-- Whether `a` is a side of an equality of `K` that holds, or of one of the clauses `r.base`. -/
+def inEqOf (r : TermSteps) (K : List (SmtTerm × Bool)) (a : SmtTerm) : Bool :=
+  (K.any fun p => match p with
+    | (.eq x y, true) => decide (x = a) || decide (y = a)
+    | _ => false) ||
+  r.base.any fun t => match __eo_to_smt t with
+    | .eq x y => decide (x = a) || decide (y = a)
+    | _ => false
+
 mutual
 /-- Propagates Boolean truth under `(r, K, prem)` across Boolean connectives, `r.base`,
 and step definitions/roots/guards (`Only` of `defineGuarded`), with fuel `n`. -/
@@ -591,7 +333,10 @@ def dispatchedFalseIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTe
 definitions (`define`, `defineGuarded`, `defineGuardedR`), with fuel `n`. The search rewrites `a`
 and `b` by the definitions, and never back to the terms it rewrote them from (`sa`, `sb`): without
 this, it goes back and forth along a definition until it runs out of fuel, and the searches that
-fail take time exponential in the fuel. The guard of a guarded definition is only checked where the
+fail take time exponential in the fuel. It rewrites `a` first, and then `b` alone, for the same reason: the
+order of the rewrites of one and of the other doesn't matter. `b` needs to be rewritten only where an
+equality of `K` or `r.base` tells something of `a`: what definitions alone show equal, the rewrites of `a`
+reach. The guard of a guarded definition is only checked where the
 definition rewrites `a` or `b`. -/
 def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
     (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
@@ -608,30 +353,30 @@ def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | _ => false)
 end
 
@@ -694,56 +439,6 @@ def sameLambdaB (r : TermSteps) (t : Term) : Bool :=
       let K := (pathsI r).under prem
       let fuel := r.fresh.length + 4
       contraIn r K prem fuel || sameTermIn r K prem fuel lhs rhs
-    | none => false
-
-/-- Equates `u1` and `u2` either by `sameTermIn` or extensional `LambdaEquality` at `sites`. -/
-def sameTermOrLamIn (r : TermSteps) (D : List Data) (sites : List LamSite)
-    (K : List (SmtTerm × Bool)) (prem : SmtTerm) (fuel : Nat) (u1 u2 : SmtTerm) : Bool :=
-  sameTermIn r K prem fuel u1 u2 ||
-  sites.any fun q1 => sites.any fun q2 =>
-    let c1 : CapSite := ⟨q1, []⟩
-    let c2 : CapSite := ⟨q2, []⟩
-    lamEqExtCapSiteB (pathsI r) D prem u1 u2 c1 c2 ||
-    lamEqExtCapSiteB (pathsI r) D prem u2 u1 c1 c2
-
-/-- Core check for `sameLambdaSitesB` on equality `(= lhs rhs)` under `(r, D, sites, prem)`. -/
-def sameLambdaSitesCore (r : TermSteps) (D : List Data) (sites : List LamSite)
-    (prem lhs rhs : SmtTerm) : Bool :=
-  let K := (pathsI r).under prem
-  let fuel := r.fresh.length + 4
-  contraIn r K prem fuel ||
-  (nonRegTerm lhs && nonRegTerm rhs &&
-    (sameTermOrLamIn r D sites K prem fuel lhs rhs ||
-     r.fresh.any fun st =>
-      let checkRep (c rhs0 : Term) (g0 : Option Term) : Bool :=
-        let gOk := match g0 with
-          | some g => dispatchedTrueIn r K prem fuel (__eo_to_smt g)
-          | none => true
-        let c' := __eo_to_smt c
-        let r' := __eo_to_smt rhs0
-        nonRegTerm c' && nonRegTerm r' && gOk &&
-        ((sameTermIn r K prem fuel rhs c' && sameTermOrLamIn r D sites K prem fuel lhs r') ||
-         (sameTermIn r K prem fuel lhs c' && sameTermOrLamIn r D sites K prem fuel rhs r'))
-      match st with
-      | .define c rhs0 => checkRep c rhs0 none
-      | .defineGuarded c g rhs0 => checkRep c rhs0 (some g)
-      | .defineGuardedR c g rhs0 => checkRep c rhs0 (some g)
-      | _ => false))
-
-/-- Recognizes `SameLambda` facts `(=> prem (= lhs rhs))` (or `(= lhs rhs)`) including when two
-lambdas at `sites` with the same body and captured variables are equated via a shared
-`SameLambda` representative (`defineGuardedR`). -/
-def sameLambdaSitesB (r : TermSteps) (D : List Data) (sites : List LamSite) (t : Term) : Bool :=
-  let φ := __eo_to_smt t
-  decide (__smtx_typeof φ = SmtType.Bool) &&
-  match asImp φ with
-  | some (prem, conc) =>
-    match asEq conc with
-    | some (lhs, rhs) => sameLambdaSitesCore r D sites prem lhs rhs
-    | none => false
-  | none =>
-    match asEq φ with
-    | some (lhs, rhs) => sameLambdaSitesCore r D sites (.Boolean true) lhs rhs
     | none => false
 
 /-- Checks `(not (= x y))` against `K`, `prem`, and `r`, modulo equality symmetry and `sameTermIn`. -/
@@ -811,11 +506,6 @@ def witnessB (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
 def extraRulesB (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
   dispatchedB r t || sameLambdaB r t || witnessB r X t
 
-/-- Combined computable recognizer for extra intended-model rules plus site-aware `SameLambda`. -/
-def extraRulesSitesB (r : TermSteps) (X : List SmtTerm) (D : List Data) (sites : List LamSite)
-    (t : Term) : Bool :=
-  dispatchedB r t || sameLambdaSitesB r D sites t || witnessB r X t
-
 end ExtraRecognizers
 
 /-! ## Soundness of the extra intended-model recognizers -/
@@ -828,12 +518,6 @@ set_option linter.unusedVariables false
 
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-private theorem eval_ne_regLan' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {t : SmtTerm} (h : nonRegTerm t = true) :
-    ∀ r, __smtx_model_eval M t ≠ .RegLan r := by
-  simp only [nonRegTerm, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
-  exact eval_ne_regLan hty hwf h.1 h.2
 
 private theorem eval_ne_regLan'' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {t : SmtTerm}
@@ -1241,9 +925,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : dispatchedB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -1287,9 +969,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : sameLambdaB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -1447,16 +1127,14 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    {K : SmtModel → Prop} {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     {t : Term} (h : witnessB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := by
-  intro M hM hsat
+    Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
+  intro M ⟨hM, hKM⟩ hsat
   unfold witnessB at h
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -1483,7 +1161,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · exact dispatchedTrueIn_sound hty hM hsub hsat hK hprem hdt
     · obtain ⟨wc, hwcm, hwch⟩ := List.any_eq_true.mp hwc
       have hwcEval : __smtx_model_eval M wc = SmtValue.Boolean true :=
-        hX M hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩ wc hwcm
+        hX M hM hKM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩ wc hwcm
       cases himpwc : asImp wc with
       | some pc =>
         rcases pc with ⟨wcPrem, wcConc⟩
@@ -1517,307 +1195,22 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    {K : SmtModel → Prop} {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     {t : Term} (h : extraRulesB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := by
+    Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
   simp only [extraRulesB, Bool.or_eq_true] at h
   rcases h with (h | h) | h
-  · exact holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
-  · exact holds_sameLambdaB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
+  · exact fun M hM => holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1
+  · exact fun M hM => holds_sameLambdaB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1
   · exact holds_witnessB hO hTW hty hS hP hEnv hnd hbase hE halls hX h hsub
 
 end ExtraSoundness
 
-section SiteExtraSoundness
-
-set_option linter.unusedSectionVars false
-set_option linter.concreteInstances false
-set_option linter.style.haveILetI false
-set_option linter.unusedVariables false
-
-variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-private theorem holds_lamEqExtCapSiteB_eval' (hty : LogosTyping) {sites : List LamSite}
-    (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
-    {M : SmtModel} {q1 q2 : LamSite} (hq1 : q1 ∈ sites) (hq2 : q2 ∈ sites)
-    (hL : (letI := FunCodes.classes; LamSites D S sites M)) (hSV : SiteVarsOk D sites M)
-    (hwf : model_wf M) {r : TermSteps} {prem lhs rhs : SmtTerm}
-    (hK : KSound M ((pathsI r).under prem))
-    (hprem : __smtx_model_eval M prem = SmtValue.Boolean true)
-    (hsiteB : lamEqExtCapSiteB (pathsI r) D prem lhs rhs ⟨q1, []⟩ ⟨q2, []⟩ = true) :
-    __smtx_model_eval M (.eq lhs rhs) = SmtValue.Boolean true := by
-  letI := FunCodes.classes
-  let cs := sites.map fun q => CapSite.mk q []
-  have hc1 : CapSite.mk q1 [] ∈ cs := List.mem_map_of_mem hq1
-  have hc2 : CapSite.mk q2 [] ∈ cs := List.mem_map_of_mem hq2
-  have hCap := capVarsOk_of_sites hL hSiteEnv hSV
-  have hL' : LamSites D S (cs.map (·.site)) M := by simpa [cs, Function.comp_def] using hL
-  have hTys' : SiteTysOk (cs.map (·.site)) := by simpa [cs, Function.comp_def] using hSiteTys
-  unfold lamEqExtCapSiteB at hsiteB
-  dsimp only at hsiteB
-  simp only [Bool.and_eq_true] at hsiteB
-  obtain ⟨⟨hg1, hg2⟩, hrest⟩ := hsiteB
-  cases hs1 : lamSigSplit q1.eq with
-  | none => simp [hs1] at hrest
-  | some s1 =>
-    rcases s1 with ⟨id1, C1, xs⟩
-    cases hs2 : lamSigSplit q2.eq with
-    | none => simp [hs1, hs2] at hrest
-    | some s2 =>
-      rcases s2 with ⟨id2, C2, ys⟩
-      simp only [hs1, hs2, Bool.and_eq_true] at hrest
-      obtain ⟨⟨⟨⟨⟨hC, hxy⟩, hbd⟩, hlhs⟩, hrhs⟩, hfvs⟩ := hrest
-      have hCeq := tyBeq_eq _ _ hC
-      have hxyeq := paramsTyBeq_eq _ _ hxy
-      have hbdEq := exprBeq_eq _ _ hbd
-      subst hCeq hxyeq
-      have hps1 := lamSigSplit_eq hs1
-      have hps2 := lamSigSplit_eq hs2
-      have hguard1 := eval_of_conjunctsTrueIn hty hwf hK hprem hg1
-      have hguard2 := eval_of_conjunctsTrueIn hty hwf hK hprem hg2
-      have hL1 := hL' (CapSite.mk q1 []).site (List.mem_map_of_mem hc1) hguard1
-      have hL2 := hL' (CapSite.mk q2 []).site (List.mem_map_of_mem hc2) hguard2
-      obtain ⟨hE1, hC1⟩ := hCap ⟨q1, []⟩ hc1 hguard1
-      obtain ⟨hE2, hC2⟩ := hCap ⟨q2, []⟩ hc2 hguard2
-      have htys := hTys' q1 (by simp [cs, hq1]) q2 (by simp [cs, hq2])
-      rcases h1 : q1.env with ⟨tys1, vars1⟩
-      rcases h2 : q2.env with ⟨tys2, vars2⟩
-      simp only [h1, h2, env_types] at htys
-      subst htys
-      rw [h1] at hL1 hE1 hC1
-      rw [h2] at hL2 hE2 hC2
-      have hag : ∀ z, occurs_free z (.Lambda (lamParams xs) (bodyOf q1.eq)) = true →
-          lookup_var vars1 z = lookup_var vars2 z := by
-        intro z hz
-        have hzmem := mem_lamFVs_of_occurs_free hz
-        unfold fvsAgreeIn at hfvs
-        have hfz := List.all_eq_true.mp hfvs z hzmem
-        cases hl1 : q1.ctx.lookup z <;> cases hl2 : q2.ctx.lookup z <;>
-          simp [hl1, hl2] at hfz
-        next T1 T2 =>
-        obtain ⟨⟨hT12, hbT⟩, hteq⟩ := hfz
-        have hT := tyBeq_eq _ _ hT12
-        subst hT
-        obtain ⟨v1, hv1, hm1⟩ := hC1 z T1 hl1
-        obtain ⟨v2, hv2, hm2⟩ := hC2 z T1 hl2
-        have htr : trV D v1 = trV D v2 := by
-          rw [← hm1, ← hm2]
-          exact eval_eq_of_termEqIn_left' hK hteq (by rw [hm2]; exact trV_ne_regLanV D v2)
-        have hv : v1 = v2 :=
-          eq_of_trV_base (argTy_of_baseArgTyB hbT) (baseTy_of_baseArgTyB hbT)
-            (hE1 z T1 hl1 v1 hv1) (hE2 z T1 hl2 v2 hv2) htr
-        simp only [env_vars] at hv1 hv2
-        rw [hv1, hv2, hv]
-      have hcEq := lam_eq_ext hL1 hL2 hps1 hps2 hbdEq hag
-      obtain ⟨_, _, _, _, hps1', _, _, _, _, _, _, _, _, _, _, _, _, hcM1, _⟩ := hL1
-      obtain ⟨_, _, _, _, hps2', _, _, _, _, _, _, _, _, _, _, _, _, hcM2, _⟩ := hL2
-      rw [hps1] at hps1'; rw [hps2] at hps2'
-      simp only [List.cons.injEq, Prod.mk.injEq] at hps1' hps2'
-      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps1'
-      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps2'
-      have hu1 := eval_eq_of_termEqIn_left' hK hlhs (by rw [hcM1]; exact trV_ne_regLanV D _)
-      have hu2 := eval_eq_of_termEqIn_left' hK hrhs (by rw [hcM2]; exact trV_ne_regLanV D _)
-      change __smtx_model_eval_eq (__smtx_model_eval M lhs) (__smtx_model_eval M rhs) =
-        SmtValue.Boolean true
-      rw [hu1, hu2, hcEq]
-      exact eval_eq_refl _
-
-private theorem sameTermOrLamIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
-    {r : TermSteps} {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites)
-    (hSiteTys : SiteTysOk sites) {M : SmtModel}
-    (hI : (letI := FunCodes.classes; IntendedL G O P D S Γ env r sites M ∧ SiteVarsOk D sites M))
-    {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) (hKp : KSound M ((pathsI r).under prem))
-    (hprem : __smtx_model_eval M prem = SmtValue.Boolean true)
-    {fuel : Nat} {u1 u2 : SmtTerm}
-    (h : sameTermOrLamIn r D sites K prem fuel u1 u2 = true)
-    (hne1 : ∀ reg, __smtx_model_eval M u1 ≠ .RegLan reg)
-    (hne2 : ∀ reg, __smtx_model_eval M u2 ≠ .RegLan reg) :
-    __smtx_model_eval M u1 = __smtx_model_eval M u2 := by
-  letI := FunCodes.classes
-  simp only [sameTermOrLamIn, Bool.or_eq_true, List.any_eq_true] at h
-  rcases h with h | ⟨q1, hq1, q2, hq2, hl⟩
-  · exact sameTermIn_sound hty hI.1.1 hsub hsat hK hprem h
-  · rcases hl with hl | hl
-    · have heq := holds_lamEqExtCapSiteB_eval' hty hSiteEnv hSiteTys hq1 hq2 hI.1.2 hI.2 hsat.1
-        hKp hprem hl
-      exact eval_eq_true_eq heq hne2
-    · have heq := holds_lamEqExtCapSiteB_eval' hty hSiteEnv hSiteTys hq1 hq2 hI.1.2 hI.2 hsat.1
-        hKp hprem hl
-      exact (eval_eq_true_eq heq hne1).symm
-
-theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {t : Term} (h : sameLambdaSitesB r D sites t = true) {assums : List Term}
-    (hsub : extend r.base r.fresh ⊆ assums) :
-    (letI := FunCodes.classes;
-     Holds (fun M => IntendedL G O P D S Γ env r sites M ∧ SiteVarsOk D sites M) assums t) := by
-  letI := FunCodes.classes
-  intro M hM hsat
-  unfold sameLambdaSitesB at h
-  dsimp only at h
-  rw [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hty hM.1.1 hnd hsub hsat hbase hE halls
-  have core : ∀ {prem conc lhs rhs : SmtTerm},
-      asEq conc = some (lhs, rhs) →
-      __smtx_model_eval M prem = SmtValue.Boolean true →
-      sameLambdaSitesCore r D sites prem lhs rhs = true →
-      __smtx_model_eval M conc = SmtValue.Boolean true := by
-    intro prem conc lhs rhs heq hprem hc
-    rw [asEq_eq heq]
-    have hK := kSound_under_prem' hty hctx hprem
-    unfold sameLambdaSitesCore at hc
-    dsimp only at hc
-    simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
-    rcases hc with hct | ⟨⟨⟨hlN, hrN⟩, hc⟩⟩
-    · exact False.elim (contraIn_false hty hM.1.1 hsub hsat hK hprem hct)
-    · have hneL : ∀ reg, __smtx_model_eval M lhs ≠ .RegLan reg :=
-        eval_ne_regLan' hty hsat.1 hlN
-      have hneR : ∀ reg, __smtx_model_eval M rhs ≠ .RegLan reg :=
-        eval_ne_regLan' hty hsat.1 hrN
-      rcases hc with hlam | hstL
-      · have heqs := sameTermOrLamIn_sound hty hSiteEnv hSiteTys hM hsub hsat hK hK hprem hlam
-          hneL hneR
-        simp only [__smtx_model_eval, heqs]
-        exact eval_eq_refl _
-      · obtain ⟨st, hst, hstB⟩ := List.any_eq_true.mp hstL
-        have solveStep : ∀ {c rhs0 : Term} (g0 : Option Term),
-            (match g0 with
-             | some g => dispatchedTrueIn r ((pathsI r).under prem) prem (r.fresh.length + 4) (__eo_to_smt g)
-             | none => true) = true →
-            (∀ reg, __smtx_model_eval M (__eo_to_smt rhs0) ≠ .RegLan reg) →
-            ((∀ g, g0 = some g → __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true) →
-              __smtx_model_eval M (__eo_to_smt c) = __smtx_model_eval M (__eo_to_smt rhs0)) →
-            ((sameTermIn r ((pathsI r).under prem) prem (r.fresh.length + 4) rhs (__eo_to_smt c) &&
-              sameTermOrLamIn r D sites ((pathsI r).under prem) prem (r.fresh.length + 4) lhs (__eo_to_smt rhs0)) ||
-             (sameTermIn r ((pathsI r).under prem) prem (r.fresh.length + 4) lhs (__eo_to_smt c) &&
-              sameTermOrLamIn r D sites ((pathsI r).under prem) prem (r.fresh.length + 4) rhs (__eo_to_smt rhs0))) = true →
-            __smtx_model_eval M (.eq lhs rhs) = SmtValue.Boolean true := by
-          intro c rhs0 g0 hg hneR' hEqC hr
-          have heqStep : __smtx_model_eval M (__eo_to_smt c) = __smtx_model_eval M (__eo_to_smt rhs0) :=
-            hEqC fun g hg0 => by
-              subst hg0
-              exact dispatchedTrueIn_sound hty hM.1.1 hsub hsat hK hprem hg
-          simp only [Bool.or_eq_true, Bool.and_eq_true] at hr
-          rcases hr with ⟨h1, h2⟩ | ⟨h1, h2⟩
-          · have e1 := sameTermIn_sound hty hM.1.1 hsub hsat hK hprem h1
-            have e2 := sameTermOrLamIn_sound hty hSiteEnv hSiteTys hM hsub hsat hK hK hprem h2 hneL hneR'
-            have heqLR : __smtx_model_eval M lhs = __smtx_model_eval M rhs := by
-              rw [e2, ← heqStep, ← e1]
-            simp only [__smtx_model_eval, heqLR]
-            exact eval_eq_refl _
-          · have e1 := sameTermIn_sound hty hM.1.1 hsub hsat hK hprem h1
-            have e2 := sameTermOrLamIn_sound hty hSiteEnv hSiteTys hM hsub hsat hK hK hprem h2 hneR hneR'
-            have heqLR : __smtx_model_eval M lhs = __smtx_model_eval M rhs := by
-              rw [e1, heqStep, ← e2]
-            simp only [__smtx_model_eval, heqLR]
-            exact eval_eq_refl _
-        cases st <;> simp only [Bool.false_eq_true] at hstB
-        · next c rhs0 =>
-          simp only [Bool.and_eq_true] at hstB
-          obtain ⟨⟨⟨_, hrNR⟩, _⟩, hr⟩ := hstB
-          have hneR' := eval_ne_regLan' hty hsat.1 hrNR
-          exact solveStep none rfl hneR'
-            (fun _ => eval_eq_true_eq (step_define_eval hsub hsat hst) hneR') hr
-        · next c g rhs0 =>
-          simp only [Bool.and_eq_true] at hstB
-          obtain ⟨⟨⟨_, hrNR⟩, hg⟩, hr⟩ := hstB
-          have hneR' := eval_ne_regLan' hty hsat.1 hrNR
-          exact solveStep (some g) hg hneR'
-            (fun hfg => by
-              have hg1 := hfg g rfl
-              have hcl := step_defineGuarded_eval hsub hsat hst
-              rcases imp_true (by simpa only [__smtx_model_eval, hg1] using hcl) with h' | h'
-              · cases h'
-              · exact eval_eq_true_eq (by simpa only [__smtx_model_eval] using h') hneR') hr
-        · next c g rhs0 =>
-          simp only [Bool.and_eq_true] at hstB
-          obtain ⟨⟨⟨hcNR, hrNR⟩, hg⟩, hr⟩ := hstB
-          have hneC := eval_ne_regLan' hty hsat.1 hcNR
-          have hneR' := eval_ne_regLan' hty hsat.1 hrNR
-          exact solveStep (some g) hg hneR'
-            (fun hfg => by
-              have hg1 := hfg g rfl
-              have hcl := step_defineGuardedR_eval hsub hsat hst
-              rcases imp_true (by simpa only [__smtx_model_eval, hg1] using hcl) with h' | h'
-              · cases h'
-              · exact (eval_eq_true_eq (by simpa only [__smtx_model_eval] using h') hneC).symm) hr
-  cases himp : asImp (__eo_to_smt t) with
-  | some pc =>
-    rcases pc with ⟨prem, conc⟩
-    simp only [himp] at h
-    cases heq : asEq conc with
-    | none => simp [heq] at h
-    | some lr =>
-      rcases lr with ⟨lhs, rhs⟩
-      simp only [heq] at h
-      rw [asImp_eq himp] at hbool ⊢
-      exact eval_imp_of' hty hsat.1 hbool fun hprem => core heq hprem h
-  | none =>
-    simp only [himp] at h
-    cases heq : asEq (__eo_to_smt t) with
-    | none => simp [heq] at h
-    | some lr =>
-      rcases lr with ⟨lhs, rhs⟩
-      simp only [heq] at h
-      exact core heq rfl h
-
-theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps}
-    (hnd : (targetsOf r.fresh).Nodup)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {X : List SmtTerm}
-    (hX : letI := FunCodes.classes; ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    {t : Term} (h : extraRulesSitesB r X D sites t = true) {assums : List Term}
-    (hsub : extend r.base r.fresh ⊆ assums) :
-    (letI := FunCodes.classes;
-     Holds (fun M => IntendedL G O P D S Γ env r sites M ∧ SiteVarsOk D sites M) assums t) := by
-  letI := FunCodes.classes
-  intro M hM hsat
-  simp only [extraRulesSitesB, Bool.or_eq_true] at h
-  rcases h with (h | h) | h
-  · exact holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1.1 hsat
-  · exact holds_sameLambdaSitesB hO hTW hty hS hP hEnv hnd hbase hE hSiteEnv hSiteTys halls h hsub M hM hsat
-  · exact holds_witnessB hO hTW hty hS hP hEnv hnd hbase hE halls hX h hsub M hM.1.1 hsat
-
-end SiteExtraSoundness
-
-/-! ## Top-level soundness theorems composing site extraction and extra rules -/
-
-section TopRulesK
-
-set_option linter.unusedSectionVars false
-set_option linter.concreteInstances false
-variable [FunTyping] [FunCodes]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-end TopRulesK
+/-! ## The clauses about lambdas -/
 
 section TopRulesClasses
 
@@ -1827,29 +1220,6 @@ set_option linter.style.haveILetI false
 
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1)) :
-    (letI := FunCodes.classes;
-     ∀ M, Intended G O P D S Γ env r M → LamCodes D Γ env (lamsOf r) M →
-       Satisfies M (extend r.base r.fresh) →
-       ∀ c ∈ lamClausesI r, __smtx_model_eval M c = SmtValue.Boolean true) := by
-  letI := FunCodes.classes
-  intro M hM hk hsat c hc
-  have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
-    fun q hq => lamClos_of hq (hLc q hq) hM.1.2.1 hk
-  simp only [lamClausesI, List.mem_append] at hc
-  subst hDr hSr hΓr
-  rcases hc with (hc | hc) | hc
-  · exact closValClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact closFailClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact ordClauses_sound hP hEnv hM.1 hL c hc
 
 end TopRulesClasses
 

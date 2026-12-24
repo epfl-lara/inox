@@ -1,0 +1,9 @@
+; A function has equal results at equal sets.
+(set-info :status unsat)
+(declare-const g (-> (Set Int) Int))
+(declare-const s (Set Int))
+(declare-const t (Set Int))
+(assert (= s t))
+(assert (not (= (@ g s) (@ g t))))
+(check-sat)
+(get-proof)

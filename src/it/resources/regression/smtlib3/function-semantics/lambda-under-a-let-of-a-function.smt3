@@ -1,0 +1,6 @@
+; A lambda uses the variable of a let around it twice.
+(set-info :status unsat)
+(define-fun f ((a Int)) (-> Int Int) (let ((k (+ a 1))) (lambda ((n Int)) (+ (+ k n) k))))
+(declare-const u Int)
+(assert (not (= (@ (f u) 2) (+ (+ u u) 4))))
+(check-sat)

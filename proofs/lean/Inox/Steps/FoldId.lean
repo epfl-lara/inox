@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
+module
+
+public import Inox.Steps.Drop
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `fold`: identities of bit vectors and reals
@@ -226,11 +232,11 @@ theorem bv_neg_neg {s : Bool} {w x : Int} (hx : 0 ≤ x ∧ x < pow2 w) :
     show (0 : Int) - (0 - x) = x by omega, Int.emod_eq_of_lt hx.1 hx.2]
 
 section
-variable {O : Oracle} {P : Program}
+variable {As : Asm} {O : Oracle} {P : Program}
 
 theorem cbv_canon {Fs : List Fact} {fuel : Int} {env : Env}
-    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) {a : Expr} (ha : cbv Fs a = true) {v : Value}
-    (hv : feval noGraph O P fuel env a = .Ok v) : CanonBV v := by
+    (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) {a : Expr} (ha : cbv Fs a = true) {v : Value}
+    (hv : fevalA As noGraph O P fuel env a = .Ok v) : CanonBV v := by
   unfold cbv at ha
   split at ha
   · next x =>
@@ -306,8 +312,8 @@ theorem cbv_canon {Fs : List Fact} {fuel : Int} {env : Env}
   · cases ha
 
 private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
-    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ (n : Nat) {a : Expr} {v : Value},
-    sizeOf a ≤ n → cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonR v
+    (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) : ∀ (n : Nat) {a : Expr} {v : Value},
+    sizeOf a ≤ n → cr Fs a = true → fevalA As noGraph O P fuel env a = .Ok v → CanonR v
   | 0, a, _, hn, _, _ => by cases a <;> simp at hn
   | n + 1, a, v, hn, ha, hv => by
     cases a with
@@ -336,12 +342,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
       simp only [fevalA] at hv; exact real_isCanon hv
     | Plus a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -359,12 +365,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           · cases hv
     | Minus a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -382,12 +388,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           · cases hv
     | Times a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -405,12 +411,12 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
           · cases hv
     | Division a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -435,7 +441,7 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
     | UMinus a =>
       simp only [cr] at ha
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
@@ -457,13 +463,13 @@ private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
     | _ => simp [cr] at ha
 
 theorem cr_canon {Fs : List Fact} {fuel : Int} {env : Env}
-    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ {a : Expr} {v : Value},
-    cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonR v :=
+    (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) : ∀ {a : Expr} {v : Value},
+    cr Fs a = true → fevalA As noGraph O P fuel env a = .Ok v → CanonR v :=
   fun ha hv => cr_canon_aux hFs (sizeOf _) (Nat.le_refl _) ha hv
 
 theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
-    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ {a : Expr} {v : Value},
-    cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonBV v
+    (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) : ∀ {a : Expr} {v : Value},
+    cr Fs a = true → fevalA As noGraph O P fuel env a = .Ok v → CanonBV v
   | a, v, ha, hv => by
     cases a with
     | Variable x =>
@@ -488,12 +494,12 @@ theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
       split at hv <;> cases hv; trivial
     | Plus a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -505,12 +511,12 @@ theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
             | (unfold real at hv; split at hv <;> cases hv; trivial)
     | Minus a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -522,12 +528,12 @@ theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
             | (unfold real at hv; split at hv <;> cases hv; trivial)
     | Times a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -539,12 +545,12 @@ theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
             | (unfold real at hv; split at hv <;> cases hv; trivial)
     | Division a b =>
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
         rw [hva] at hv
-        cases hvb : feval noGraph O P fuel env b with
+        cases hvb : fevalA As noGraph O P fuel env b with
         | Stuck => rw [hvb] at hv; cases hv
         | OutOfFuel => rw [hvb] at hv; cases hv
         | Ok vb =>
@@ -559,7 +565,7 @@ theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
     | UMinus a =>
       simp only [cr] at ha
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
@@ -588,8 +594,8 @@ theorem isRealOne_eq {e : Expr} (h : isRealOne e = true) : e = .FractionLiteral 
   · rfl
   · cases h
 
-private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : foldIdCore Fs t t' = true) : Refines O P Fs t t' := by
+private theorem foldIdCore_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdCore Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v hFs hv
   unfold foldIdCore at h
   split at h
@@ -599,7 +605,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq hb
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Ok va =>
         rw [hva] at hv
         simp only at hv
@@ -620,7 +626,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq ha
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hvb : feval noGraph O P fuel env b with
+      cases hvb : fevalA As noGraph O P fuel env b with
       | Ok vb =>
         rw [hvb] at hv
         simp only at hv
@@ -642,7 +648,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
       subst hb'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Ok va =>
         rw [hva] at hv
         simp only at hv
@@ -659,7 +665,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
       subst ha'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv
-      cases hvb : feval noGraph O P fuel env b with
+      cases hvb : fevalA As noGraph O P fuel env b with
       | Ok vb =>
         rw [hvb] at hv
         simp only at hv
@@ -678,7 +684,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     obtain ⟨s, w, rfl⟩ := isBV_eq hb
     rw [← exprEq_eq _ _ _ he]
     simp only [fevalA] at hv
-    cases hva : feval noGraph O P fuel env a with
+    cases hva : fevalA As noGraph O P fuel env a with
     | Ok va =>
       rw [hva] at hv
       simp only at hv
@@ -700,7 +706,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq hb
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Ok va =>
         rw [hva] at hv
         simp only at hv
@@ -721,7 +727,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq ha
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hvb : feval noGraph O P fuel env b with
+      cases hvb : fevalA As noGraph O P fuel env b with
       | Ok vb =>
         rw [hvb] at hv
         simp only at hv
@@ -742,7 +748,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq hb
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Ok va =>
         rw [hva] at hv
         simp only at hv
@@ -761,7 +767,7 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     · obtain ⟨s, w, rfl⟩ := isBV_eq ha
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv
-      cases hvb : feval noGraph O P fuel env b with
+      cases hvb : fevalA As noGraph O P fuel env b with
       | Ok vb =>
         rw [hvb] at hv
         simp only at hv
@@ -787,8 +793,8 @@ private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {
     simp [fevalA, bv]
   · cases h
 
-theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : foldIdExt Fs t t' = true) : Refines O P Fs t t' := by
+theorem foldIdExt_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdExt Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v hFs hv
   unfold foldIdExt at h
   split at h
@@ -798,7 +804,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have hb' := isRealZero_eq hb; subst hb'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
@@ -813,7 +819,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have ha' := isRealZero_eq ha; subst ha'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv ⊢
-      cases hbv : feval noGraph O P fuel env b with
+      cases hbv : fevalA As noGraph O P fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -832,7 +838,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · obtain ⟨s, w, rfl⟩ := isBV_eq ha
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA] at hv ⊢
-      cases hbv : feval noGraph O P fuel env b with
+      cases hbv : fevalA As noGraph O P fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -852,7 +858,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have hb' := isRealOne_eq hb; subst hb'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_one] at hv
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
@@ -867,7 +873,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have ha' := isRealOne_eq ha; subst ha'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_one] at hv
-      cases hbv : feval noGraph O P fuel env b with
+      cases hbv : fevalA As noGraph O P fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -882,7 +888,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have hb' := isRealZero_eq hb; subst hb'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv ⊢
-      cases hva : feval noGraph O P fuel env a with
+      cases hva : fevalA As noGraph O P fuel env a with
       | Stuck => rw [hva] at hv; cases hv
       | OutOfFuel => rw [hva] at hv; cases hv
       | Ok va =>
@@ -897,7 +903,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     · have ha' := isRealZero_eq ha; subst ha'
       rw [← exprEq_eq _ _ _ he]
       simp only [fevalA, real_zero] at hv ⊢
-      cases hbv : feval noGraph O P fuel env b with
+      cases hbv : fevalA As noGraph O P fuel env b with
       | Stuck => rw [hbv] at hv; cases hv
       | OutOfFuel => rw [hbv] at hv; cases hv
       | Ok vb =>
@@ -915,7 +921,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
     have hb' := isRealOne_eq hb; subst hb'
     rw [← exprEq_eq _ _ _ he]
     simp only [fevalA, real_one] at hv
-    cases hva : feval noGraph O P fuel env a with
+    cases hva : fevalA As noGraph O P fuel env a with
     | Stuck => rw [hva] at hv; cases hv
     | OutOfFuel => rw [hva] at hv; cases hv
     | Ok va =>
@@ -939,7 +945,7 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hnn
         rw [← exprEq_eq _ _ _ hnn.2]
         simp only [fevalA] at hv
-        cases hxv : feval noGraph O P fuel env x with
+        cases hxv : fevalA As noGraph O P fuel env x with
         | Stuck => rw [hxv] at hv; cases hv
         | OutOfFuel => rw [hxv] at hv; cases hv
         | Ok vx =>
@@ -980,8 +986,8 @@ theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Ex
       · cases hnn
   · cases h
 
-theorem foldId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : foldId Fs t t' = true) : Refines O P Fs t t' := by
+theorem foldId_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldId Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact foldIdCore_refines h
   · exact foldIdExt_refines h

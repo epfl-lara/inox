@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Check
+module
+
+public import Inox.Reached.Check
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The check of the rule `Enables`, for calls
@@ -282,15 +295,5 @@ check reads once for all the facts. -/
 def cyclicFactP (r : TermSteps) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
     (cyc : List SmtTerm) (t : Term) : Bool :=
   cyclicFactQ r (pathsSemP p0 cyc r.fresh) (candsOf cands cyc r.fresh) cands cyc t
-
-/-- A Boolean fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
-call that the target guards, with all the steps. -/
-def cyclicFactB (r : TermSteps) (t : Term) : Bool :=
-  cyclicFactP r (pathsOf r) (callCands r) (cycTargets r) t
-
-/-- The facts that `covered` covers, and the cyclic `Enables` facts when `enablesCheck` accepts
-`r` (`cyclicFactB`). -/
-def coveredMix (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
-  covered t || (enablesCheck r && cyclicFactB r t)
 
 end Inox.Rules

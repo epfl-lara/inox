@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a floating-point number.
+(set-info :status unsat)
+(define-fun f ((c (_ FloatingPoint 8 24))) (-> Int Int) (lambda ((n Int)) (ite (fp.isNaN c) n 0)))
+(declare-const u (_ FloatingPoint 8 24))
+(assert (not (= (@ (f u) 1) (ite (fp.isNaN u) 1 0))))
+(check-sat)
