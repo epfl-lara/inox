@@ -1,0 +1,29 @@
+; A quantifier that applies one of its quantified functions can't be decided from its instances:
+; the matchers only instantiate the arguments of the applications, never the function, so its
+; fresh ground is the only function that the instances talk about. It stands for none of the
+; others, which differ at every argument, and these false quantifiers must not be found
+; satisfiable. The same holds for the quantified maps, sets and bags that a quantifier reads.
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(declare-const p (-> Int Int))
+(declare-const m (Array Int Int))
+(declare-const s (Set Int))
+(push 1)
+(assert (forall ((x Int) (h (-> Int Int))) (= (@ h x) 7)))
+(assert (= (@ p 3) 1))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((h (-> Int Int))) (= (@ h 0) (@ p 0))))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((x Int) (n (Array Int Int))) (= (select n x) 7)))
+(assert (= (select m 3) 1))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((x Int) (t (Set Int))) (member x t)))
+(assert (not (member 3 s)))
+(check-sat)
+(pop 1)

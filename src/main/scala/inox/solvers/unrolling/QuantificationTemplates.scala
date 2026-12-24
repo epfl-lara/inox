@@ -949,6 +949,15 @@ trait QuantificationTemplates { self: Templates =>
       if (matchers.isEmpty)
         return Some("No matchers found.")
 
+      // A quantified function, map, set or bag that a matcher reads is never instantiated: only
+      // the arguments of the matchers are. Its fresh ground can't stand for the values that the
+      // model doesn't list either, as these values differ at every argument (e.g. `∀x,h. h(x) = 7`
+      // holds at its fresh ground `h`, but not for `h = λx. 0`).
+      matchers.collectFirst { case (v: Variable, _) if quantified(v) => v } match {
+        case Some(v) => return Some("Can't guarantee model for reads of quantified " + v.asString)
+        case None =>
+      }
+
       val matcherToQuants = matchers.foldLeft(OrderedMap.empty[Expr, Set[Variable]]) {
         case (acc, (m, args)) => acc + (m -> (acc.getOrElse(m, OrderedSet.empty) ++ args.flatMap {
           case v: Variable if quantified(v) => OrderedSet(v)
