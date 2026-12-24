@@ -512,6 +512,12 @@ class EvaluatorSuite extends AnyFunSuite {
       entries.map((k, v) => BVLiteral(false, k, 1) -> Int32Literal(v)), Int32Literal(default), BVType(false, 1), Int32Type())
     eval(e, Equals(bits(0, 0 -> 3, 1 -> 3), bits(3))) === BooleanLiteral(true)
     eval(e, Equals(bits(0, 0 -> 3), bits(3))) === BooleanLiteral(false)
+
+    // too wide to be listed: the defaults are the values at some key
+    def wide(default: Int) = FiniteMap(
+      Seq(BVLiteral(false, 0, 128) -> Int32Literal(1)), Int32Literal(default), BVType(false, 128), Int32Type())
+    eval(e, Equals(wide(0), wide(2))) === BooleanLiteral(false)
+    eval(e, Equals(wide(0), wide(0))) === BooleanLiteral(true)
   }
 
   test("Set Operations") {

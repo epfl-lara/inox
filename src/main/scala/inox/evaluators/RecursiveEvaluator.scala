@@ -137,37 +137,39 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   private val customEqualities = ConcurrentLookupMap.empty[Type, Boolean]
 
-  /** The number of values of `tpe`, where it is finite and small enough for the keys of a map to
-    * be all of them. Refinements are ignored: the solvers compare maps over the refined type. */
-  private def keyCount(tpe: Type): Option[BigInt] = {
-    val max = BigInt(Int.MaxValue)
-    def bounded(n: BigInt): Option[BigInt] = Some(n).filter(_ <= max)
-    def power(base: BigInt, exponent: BigInt): Option[BigInt] =
-      if (base <= 1) Some(if (exponent == 0) BigInt(1) else base)
-      else if (exponent > 31) None
-      else bounded(base.pow(exponent.toInt))
+  /** The number of values of `tpe`, or `limit` if it has more, where it is finite; `None` where
+    * it isn't. Refinements are ignored: the solvers compare maps over the refined type. A map
+    * lists too few keys to cover a type with more values than it lists, so a `limit` of one more
+    * than its number of keys is enough, and keeps the count small for wide types. */
+  private def keyCount(tpe: Type, limit: BigInt): Option[BigInt] = {
+    def capped(n: BigInt): BigInt = n min limit
+    def power(base: BigInt, exponent: BigInt): BigInt =
+      if (base <= 1) capped(if (exponent == 0) BigInt(1) else base)
+      // `base` is at least two, so the power is above `limit` without being computed
+      else if (exponent >= limit.bitLength) limit
+      else capped(base.pow(exponent.toInt))
     def product(tps: Seq[Type]): Option[BigInt] =
-      tps.foldLeft(Option(BigInt(1)))((acc, tp) => for (a <- acc; n <- keyCount(tp); p <- bounded(a * n)) yield p)
+      tps.foldLeft(Option(capped(1)))((acc, tp) => for (a <- acc; n <- keyCount(tp, limit)) yield capped(a * n))
 
     tpe match {
-      case BooleanType() => Some(2)
-      case UnitType() => Some(1)
-      case CharType() => Some(65536)
-      case BVType(_, size) => power(2, size)
-      case RoundingMode => Some(5)
+      case BooleanType() => Some(capped(2))
+      case UnitType() => Some(capped(1))
+      case CharType() => Some(capped(65536))
+      case BVType(_, size) => Some(power(2, size))
+      case RoundingMode => Some(capped(5))
       // all the bit patterns of a NaN are one value
       case FPType(exponent, significand) =>
-        power(2, exponent + significand).map(_ - (BigInt(2).pow(significand) - 3))
-      case RefinementType(vd, _) => keyCount(vd.tpe)
+        Some(capped(BigInt(2).pow(exponent + significand) - BigInt(2).pow(significand) + 3))
+      case RefinementType(vd, _) => keyCount(vd.tpe, limit)
       case TupleType(tps) => product(tps)
       case SigmaType(params, to) => product(params.map(_.tpe) :+ to)
-      case SetType(base) => keyCount(base).flatMap(power(2, _))
-      case MapType(from, to) => for (f <- keyCount(from); t <- keyCount(to); n <- power(t, f)) yield n
+      case SetType(base) => keyCount(base, limit).map(power(2, _))
+      case MapType(from, to) => for (f <- keyCount(from, limit); t <- keyCount(to, limit)) yield power(t, f)
       case adt: ADTType =>
         val sort = adt.getSort
         if (sort.definition.isInductive || sort.definition.isQuotient) None
         else sort.constructors.foldLeft(Option(BigInt(0))) { (acc, cons) =>
-          for (a <- acc; n <- product(cons.fields.map(_.getType)); s <- bounded(a + n)) yield s
+          for (a <- acc; n <- product(cons.fields.map(_.getType))) yield capped(a + n)
         }
       case _ => None
     }
@@ -180,7 +182,7 @@ abstract class RecursiveEvaluator(override val program: Program,
       case (_: FunctionType) | (_: PiType) => false
       case RefinementType(vd, _) => rec(vd.tpe)
       case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
-      case MapType(from, to) => keyCount(from).isDefined || rec(from) || rec(to)
+      case MapType(from, to) => keyCount(from, 1).isDefined || rec(from) || rec(to)
       case adt: ADTType => lookupSort(adt.id, adt.tps).exists { sort =>
         seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe)))
       }
@@ -259,12 +261,12 @@ abstract class RecursiveEvaluator(override val program: Program,
     case (FiniteBag(els1, base), FiniteBag(els2, _)) if keysByValue(base) =>
       els1.size == els2.size && els1.forall((k, v) => lookupKey(base)(els2, k).contains(v))
     case (FiniteMap(pairs1, dflt1, from, to), FiniteMap(pairs2, dflt2, _, _))
-        if keysByValue(from) || keyCount(from).isDefined || customEquality(to) ||
+        if keysByValue(from) || keyCount(from, 1).isDefined || customEquality(to) ||
           (functionEquality != solvers.unrolling.FunctionEquality.Intensional &&
            solvers.unrolling.FunctionEquality.containsFunctions(program)(to)) =>
       val keys = distinctKeys(from)(pairs1.map(_._1) ++ pairs2.map(_._1))
       // the defaults are the values at the other keys, where there are any
-      (keyCount(from).contains(BigInt(keys.size)) || valuesEqual(dflt1, dflt2)) && keys.forall { k =>
+      (keyCount(from, BigInt(keys.size) + 1).contains(BigInt(keys.size)) || valuesEqual(dflt1, dflt2)) && keys.forall { k =>
         valuesEqual(lookupKey(from)(pairs1, k).getOrElse(dflt1), lookupKey(from)(pairs2, k).getOrElse(dflt2))
       }
     case (l1: Lambda, l2: Lambda) if functionEquality == solvers.unrolling.FunctionEquality.None =>
