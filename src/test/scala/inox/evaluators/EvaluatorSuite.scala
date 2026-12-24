@@ -486,6 +486,34 @@ class EvaluatorSuite extends AnyFunSuite {
     eval(e, Equals(realVar.toVariable, FractionLiteral(1, 2)), env) === BooleanLiteral(true)
   }
 
+  test("Equality of maps over finite key types") {
+    val e = evaluator(ctx)
+
+    def bools(default: Int, entries: (Boolean, Int)*) = FiniteMap(
+      entries.map((k, v) => BooleanLiteral(k) -> Int32Literal(v)), Int32Literal(default), BooleanType(), Int32Type())
+
+    // the keys are all the Booleans, so the defaults are the values at no key
+    eval(e, Equals(bools(0, true -> 1, false -> 1), bools(1))) === BooleanLiteral(true)
+    eval(e, Equals(bools(0, true -> 1), bools(2, false -> 0))) === BooleanLiteral(false)
+    eval(e, Equals(bools(0, true -> 1), bools(2, false -> 0, true -> 1))) === BooleanLiteral(true)
+    eval(e, Equals(bools(0, true -> 1), bools(1))) === BooleanLiteral(false)
+    // also inside of other values
+    eval(e, Equals(
+      Tuple(Seq(bools(0, true -> 1, false -> 1), UnitLiteral())),
+      Tuple(Seq(bools(1), UnitLiteral())))) === BooleanLiteral(true)
+    val mapType = MapType(BooleanType(), Int32Type())
+    eval(e, ElementOfSet(bools(0, true -> 1, false -> 1), FiniteSet(Seq(bools(1)), mapType))) === BooleanLiteral(true)
+
+    def units(default: Int, entries: Int*) = FiniteMap(
+      entries.map(v => UnitLiteral() -> Int32Literal(v)), Int32Literal(default), UnitType(), Int32Type())
+    eval(e, Equals(units(0, 1), units(2, 1))) === BooleanLiteral(true)
+
+    def bits(default: Int, entries: (Int, Int)*) = FiniteMap(
+      entries.map((k, v) => BVLiteral(false, k, 1) -> Int32Literal(v)), Int32Literal(default), BVType(false, 1), Int32Type())
+    eval(e, Equals(bits(0, 0 -> 3, 1 -> 3), bits(3))) === BooleanLiteral(true)
+    eval(e, Equals(bits(0, 0 -> 3), bits(3))) === BooleanLiteral(false)
+  }
+
   test("Set Operations") {
     val e = evaluator(ctx)
 

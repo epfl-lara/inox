@@ -124,17 +124,70 @@ abstract class RecursiveEvaluator(override val program: Program,
     functionEquality == solvers.unrolling.FunctionEquality.Extensional &&
       solvers.unrolling.FunctionEquality.containsFunctions(program)(tpe)
 
-  /** Whether values of `tpe` hold values of a quotient somewhere (see
-    * [[ast.TypeOps.reachesQuotient]]), so that structurally distinct values can be equal. */
+  /** Whether values of `tpe` hold values of a quotient (see [[ast.TypeOps.reachesQuotient]]), or
+    * maps whose keys can cover their type (see [[keyCount]]), somewhere, so that structurally
+    * distinct values can be equal. */
   private def customEquality(tpe: Type): Boolean =
-    hasCustomEqualities && customEqualities.getOrElseUpdate(tpe, reachesQuotient(tpe))
+    customEqualities.getOrElseUpdate(tpe, hasQuotients && reachesQuotient(tpe) || reachesFiniteMap(tpe))
 
-  private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
+  private lazy val hasQuotients: Boolean = sorts.values.exists(_.flags.exists {
     case IsQuotient(_) => true
     case _ => false
   })
 
   private val customEqualities = ConcurrentLookupMap.empty[Type, Boolean]
+
+  /** The number of values of `tpe`, where it is finite and small enough for the keys of a map to
+    * be all of them. Refinements are ignored: the solvers compare maps over the refined type. */
+  private def keyCount(tpe: Type): Option[BigInt] = {
+    val max = BigInt(Int.MaxValue)
+    def bounded(n: BigInt): Option[BigInt] = Some(n).filter(_ <= max)
+    def power(base: BigInt, exponent: BigInt): Option[BigInt] =
+      if (base <= 1) Some(if (exponent == 0) BigInt(1) else base)
+      else if (exponent > 31) None
+      else bounded(base.pow(exponent.toInt))
+    def product(tps: Seq[Type]): Option[BigInt] =
+      tps.foldLeft(Option(BigInt(1)))((acc, tp) => for (a <- acc; n <- keyCount(tp); p <- bounded(a * n)) yield p)
+
+    tpe match {
+      case BooleanType() => Some(2)
+      case UnitType() => Some(1)
+      case CharType() => Some(65536)
+      case BVType(_, size) => power(2, size)
+      case RoundingMode => Some(5)
+      // all the bit patterns of a NaN are one value
+      case FPType(exponent, significand) =>
+        power(2, exponent + significand).map(_ - (BigInt(2).pow(significand) - 3))
+      case RefinementType(vd, _) => keyCount(vd.tpe)
+      case TupleType(tps) => product(tps)
+      case SigmaType(params, to) => product(params.map(_.tpe) :+ to)
+      case SetType(base) => keyCount(base).flatMap(power(2, _))
+      case MapType(from, to) => for (f <- keyCount(from); t <- keyCount(to); n <- power(t, f)) yield n
+      case adt: ADTType =>
+        val sort = adt.getSort
+        if (sort.definition.isInductive || sort.definition.isQuotient) None
+        else sort.constructors.foldLeft(Option(BigInt(0))) { (acc, cons) =>
+          for (a <- acc; n <- product(cons.fields.map(_.getType)); s <- bounded(a + n)) yield s
+        }
+      case _ => None
+    }
+  }
+
+  /** Whether values of `tpe` hold maps whose keys can cover their type, somewhere. */
+  private def reachesFiniteMap(tpe: Type): Boolean = {
+    val seen = scala.collection.mutable.Set.empty[ADTType]
+    def rec(tpe: Type): Boolean = tpe match {
+      case (_: FunctionType) | (_: PiType) => false
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case MapType(from, to) => keyCount(from).isDefined || rec(from) || rec(to)
+      case adt: ADTType => lookupSort(adt.id, adt.tps).exists { sort =>
+        seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe)))
+      }
+      case NAryType(tps, _) => tps.exists(rec)
+    }
+    rec(tpe)
+  }
 
   /** The index in `keys` of a key equal to `key`, of type `tpe` (see [[keysByValue]]). */
   private def indexOfKey(tpe: Type)(keys: Seq[Expr], key: Expr)(using RC, GC): Int = {
@@ -189,7 +242,7 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   private def structurallyEqual(v1: Expr, v2: Expr)(using rctx: RC, gctx: GC): Boolean = (v1, v2) match {
     // the values of a quotient are equal when their representations are equivalent
-    case (adt @ ADT(_, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasCustomEqualities && adt.getConstructor.sort.definition.isQuotient =>
+    case (adt @ ADT(_, tps, Seq(r1)), ADT(_, _, Seq(r2))) if hasQuotients && adt.getConstructor.sort.definition.isQuotient =>
       e(FunctionInvocation(adt.getConstructor.sort.definition.quotient.get.id, tps, Seq(r1, r2))) match {
         case BooleanLiteral(b) => b
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
@@ -206,9 +259,12 @@ abstract class RecursiveEvaluator(override val program: Program,
     case (FiniteBag(els1, base), FiniteBag(els2, _)) if keysByValue(base) =>
       els1.size == els2.size && els1.forall((k, v) => lookupKey(base)(els2, k).contains(v))
     case (FiniteMap(pairs1, dflt1, from, to), FiniteMap(pairs2, dflt2, _, _))
-        if keysByValue(from) || customEquality(to) || (functionEquality != solvers.unrolling.FunctionEquality.Intensional &&
-                                 solvers.unrolling.FunctionEquality.containsFunctions(program)(to)) =>
-      valuesEqual(dflt1, dflt2) && (pairs1.map(_._1) ++ pairs2.map(_._1)).forall { k =>
+        if keysByValue(from) || keyCount(from).isDefined || customEquality(to) ||
+          (functionEquality != solvers.unrolling.FunctionEquality.Intensional &&
+           solvers.unrolling.FunctionEquality.containsFunctions(program)(to)) =>
+      val keys = distinctKeys(from)(pairs1.map(_._1) ++ pairs2.map(_._1))
+      // the defaults are the values at the other keys, where there are any
+      (keyCount(from).contains(BigInt(keys.size)) || valuesEqual(dflt1, dflt2)) && keys.forall { k =>
         valuesEqual(lookupKey(from)(pairs1, k).getOrElse(dflt1), lookupKey(from)(pairs2, k).getOrElse(dflt2))
       }
     case (l1: Lambda, l2: Lambda) if functionEquality == solvers.unrolling.FunctionEquality.None =>
