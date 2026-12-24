@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Instances
+module
+
+public import Inox.Instances
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The intended model of a program, over an abstract interpretation of its functions
@@ -43,13 +56,6 @@ structure Def where
 /-- The function of `P` that the constant `s` of sort `T` names, if it names one: the first. -/
 def lookup (P : List Def) (s : native_String) (T : SmtType) : Option Def :=
   P.find? fun d => d.name == s && d.ty == T
-
-theorem lookup_spec {P : List Def} {s : native_String} {T : SmtType} {d : Def}
-    (h : lookup P s T = some d) : d ∈ P ∧ d.name = s ∧ d.ty = T := by
-  have hm := List.mem_of_find?_eq_some h
-  have hp := List.find?_some h
-  simp only [Bool.and_eq_true, beq_iff_eq] at hp
-  exact ⟨hm, hp.1, hp.2⟩
 
 /-- The function type from the types of `ps` to `R`. -/
 def arrow : List (native_String × SmtType) → SmtType → SmtType

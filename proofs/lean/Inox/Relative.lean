@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Instances
+module
+
+public import Inox.Instances
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The defining equations where the calls have values
@@ -42,15 +55,6 @@ def GoodOn (ok : Equation → List SmtValue → Prop) (eqs : List Equation) (M :
     (ok e vs → __smtx_model_eval (setConsts M (bindValues e.params vs)) (__eo_to_smt e.term) =
       SmtValue.Boolean true)
 
-theorem goodOn_of_good {ok : Equation → List SmtValue → Prop} {eqs : List Equation}
-    {M : SmtModel} (h : Good eqs M) : GoodOn ok eqs M :=
-  fun e he vs hvs => ⟨⟨true, h e he vs hvs⟩, fun _ => h e he vs hvs⟩
-
-/-- `Good` is `GoodOn` the predicate that accepts every argument. -/
-theorem good_iff_goodOn {eqs : List Equation} {M : SmtModel} :
-    Good eqs M ↔ GoodOn (fun _ _ => True) eqs M :=
-  ⟨goodOn_of_good, fun h e he vs hvs => (h e he vs hvs).2 trivial⟩
-
 /-- Reinterpreting a constant that `keepsB` accepts keeps the models of `GoodOn`. -/
 theorem keepsOn_of_keepsB {ok : Equation → List SmtValue → Prop} {eqs : List Equation}
     {s : native_String} {T : SmtType} (h : keepsB eqs s T = true) : Keeps (GoodOn ok eqs) s T := by
@@ -78,11 +82,6 @@ def GuardOk (ok : Equation → List SmtValue → Prop) (eqs : List Equation) (as
   ∀ M, GoodOn ok eqs M → Satisfies M assums → ∀ g s, __eo_to_smt c = SmtTerm.imp g s →
     __smtx_model_eval M g = SmtValue.Boolean true →
     ∀ e ∈ eqs, ∀ us, instB e g s us = true → ok e (us.map (__smtx_model_eval M))
-
-/-- With the predicate that accepts every argument, every guard is fine. -/
-theorem guardOk_true (eqs : List Equation) (assums : List Term) (c : Term) :
-    GuardOk (fun _ _ => True) eqs assums c :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => trivial
 
 /-- An instance of a defining equation, guarded by a Boolean that implies that its arguments are
 accepted, holds in the models of `GoodOn`, given the clauses before it. -/

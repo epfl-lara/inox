@@ -1,0 +1,7 @@
+; A lambda divides the value of a let by a positive constant.
+(set-info :status unsat)
+(define-fun ap ((g (-> Int Int)) (x Int)) Int (@ g x))
+(declare-const y Int)
+(assert (> y 0))
+(assert (not (= (ap (lambda ((x Int)) (let ((k (+ x y))) (+ (div k y) k))) 0) (+ y 1))))
+(check-sat)

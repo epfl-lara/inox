@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Canon
-import Inox.Guarded
+module
+
+public import Inox.Canon
+public import Inox.Guarded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation reads only the free variables of an expression
@@ -45,75 +50,6 @@ theorem tr_seen {p : Id → Bool} : ∀ {s1 s2 : List Id} (l : List Binding),
     by_cases hy : p y = true
     · rw [h y hy]
     · simp [hy]
-
-/-- Only the variables out of `seen` matter in `p`. -/
-theorem tr_pred {p q : Id → Bool} : ∀ {s : List Id} (l : List Binding),
-    (∀ z, mem_id z s = false → p z = q z) → tr p s l = tr q s l
-  | _, [], _ => rfl
-  | s, .Binding y v :: rest, h => by
-    have ih := tr_pred (s := y :: s) rest
-      (fun z hz => h z (by rw [mem_id_cons] at hz; simp at hz; simp [hz.2]))
-    simp only [tr, ih]
-    by_cases hy : mem_id y s = true
-    · simp [hy]
-    · rw [h y (by simpa using hy)]
-
-/-- Keeping the bindings for `p`, then for `q` that implies it, keeps those for `q`. -/
-theorem tr_tr {p q : Id → Bool} (hq : ∀ z, q z = true → p z = true) :
-    ∀ (s : List Id) (l : List Binding), tr q s (tr p s l) = tr q s l
-  | _, [] => rfl
-  | s, .Binding y v :: rest => by
-    have ih := tr_tr hq (y :: s) rest
-    by_cases hk : p y = true ∧ ¬ mem_id y s = true
-    · simp only [tr, ite_eq_left hk, ih]
-    · simp only [tr, ite_eq_right hk]
-      have hq' : ¬ (q y = true ∧ ¬ mem_id y s = true) := fun h => hk ⟨hq y h.1, h.2⟩
-      rw [ite_eq_right hq', ← ih]
-      refine tr_seen _ fun z hz => ?_
-      rw [mem_id_cons]
-      by_cases hzy : z = y
-      · subst hzy
-        by_cases hm : mem_id z s = true
-        · simp [hm]
-        · exact absurd ⟨hz, hm⟩ hq'
-      · simp [hzy]
-
-/-- Environments that keep the same bindings for `p` keep the same for `q` that implies it. -/
-theorem tr_mono {p q : Id → Bool} (hq : ∀ z, q z = true → p z = true) {s : List Id}
-    {l1 l2 : List Binding} (h : tr p s l1 = tr p s l2) : tr q s l1 = tr q s l2 := by
-  rw [← tr_tr hq s l1, h, tr_tr hq]
-
-/-- The bindings kept after a binding. -/
-theorem tr_cons (q : Id → Bool) (x : Id) (v : Value) (l : List Binding) :
-    tr q [] (.Binding x v :: l) =
-      (if q x = true then [.Binding x v] else []) ++ tr (fun z => q z && !decide (z = x)) [] l := by
-  have h1 : tr q [x] l = tr (fun z => q z && !decide (z = x)) [x] l :=
-    tr_pred l fun z hz => by
-      have : z ≠ x := by intro h; subst h; simp [mem_id] at hz
-      simp [this]
-  have h2 : tr (fun z => q z && !decide (z = x)) [x] l = tr (fun z => q z && !decide (z = x)) [] l :=
-    tr_seen l fun z hz => by
-      have : z ≠ x := by intro h; subst h; simp at hz
-      simp [mem_id, this]
-  by_cases hx : q x = true
-  · simp [tr, hx, mem_id, h1, h2]
-  · simp [tr, hx, h1, h2]
-
-/-- Environments that keep the same bindings for `p` keep the same for `q` after the same
-bindings `bs`, where `q` implies `p` out of the variables of `bs`. -/
-theorem tr_append {p : Id → Bool} {l1 l2 : List Binding} (h : tr p [] l1 = tr p [] l2) :
-    ∀ (bs : List Binding) (q : Id → Bool),
-      (∀ z, q z = true → (∀ b ∈ bs, match b with | .Binding x _ => z ≠ x) → p z = true) →
-      tr q [] (bs ++ l1) = tr q [] (bs ++ l2)
-  | [], q, hq => tr_mono (fun z hz => hq z hz (fun _ hb => nomatch hb)) h
-  | .Binding x v :: bs, q, hq => by
-    simp only [List.cons_append, tr_cons]
-    congr 1
-    refine tr_append h bs _ fun z hz hb => hq z (by simp at hz; exact hz.1) ?_
-    intro b hb'
-    rcases List.mem_cons.1 hb' with rfl | hb'
-    · simp at hz; exact hz.2
-    · exact hb b hb'
 
 /-- The bindings kept for `p` give the variables that satisfy it the values that all do. -/
 theorem lookup_tr {p : Id → Bool} {x : Id} (hx : p x = true) :
@@ -414,11 +350,6 @@ theorem eval_with_capture {e a : Expr} (hs : ∀ z, occurs_free z a = true → o
     refine eval_with_local (Agree.sub ?_ hs) n
     exact agree_capture e tys vars
 
-/-- An expression whose free variables are free in `e` evaluates in what `e` captures of an
-environment as it does in the environment. -/
-theorem eval_capture {e a : Expr} (hs : ∀ z, occurs_free z a = true → occurs_free z e = true)
-    (env : Env) (n : Int) : eval O P true n (capture env e) a = eval O P true n env a := by
-  rw [← eval_with_answer, ← eval_with_answer]; exact eval_with_capture hs env n
 end
 
 end Inox.Local

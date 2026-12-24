@@ -1,5 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FailTerm
+module
+
+public import Inox.FailTerm
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # A term that is false wherever an expression has a value
@@ -12,8 +27,8 @@ would unroll it without end (`failK` stops), and `failT` has terms only for part
 Half of it needs less. `failO` is a term of every expression of the fragment that is false wherever
 the expression has a value (`failO_ok`), given terms of the calls that are false where the calls
 have values (`CallOk`), such as `false` for every call (`callOk_false`). It states where the
-expression fails as `failT` does, an assumption that doesn't hold, a division by zero, a call or an
-application of a function value that fails, and otherwise where an operand fails. A condition, a
+expression fails as `failT` does, an assumption that doesn't hold, a division by zero, a field of
+another constructor, a call or an application of a function value that fails, and otherwise where an operand fails. A condition, a
 conjunction or a disjunction looks at its operands only where evaluation does (`ite`), so the term
 needs no value of the operands that evaluation doesn't reach.
 
@@ -41,7 +56,10 @@ def failO (D : List Data) (S : List Sig) (call : Id → List SmtTerm → SmtTerm
     (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a | .StringLength a
-  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => failO D S call Γ a
+  | .IsConstructor a _ | .TupleSelect a _ => failO D S call Γ a
+  | .ADTSelector a s => match (findSel D s).bind fun q => q.1.ctors[q.2.1]? with
+    | some (c, _) => .or (failO D S call Γ a) (.not (tr D S Γ (.IsConstructor a c)))
+    | none => failO D S call Γ a
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
   | .GreaterEquals a b | .Equals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
   | .BVAShiftRight a b | .BVLShiftRight a b | .StringConcat a b | .SetAdd a b | .ElementOfSet a b
@@ -119,52 +137,6 @@ theorem eval_ite_ff {c x y : SmtTerm} (hc : __smtx_model_eval M c = .Boolean fal
     __smtx_model_eval M (.ite c x y) = .Boolean false := by
   simp only [__smtx_model_eval, hc, hy]
   rfl
-
-omit [FunTyping] [FunCodes] in
-theorem ok_of_int {A : Asm} {n : Int} {e : Expr} {i : Int}
-    (h : feval_intA A G O P n env e = .Ok i) : fevalA A G O P n env e = .Ok (.IntV i) := by
-  rw [feval_intA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-omit [FunTyping] [FunCodes] in
-theorem ok_of_string {A : Asm} {n : Int} {e : Expr} {cs : List Int}
-    (h : feval_stringA A G O P n env e = .Ok cs) : fevalA A G O P n env e = .Ok (.StringV cs) := by
-  rw [feval_stringA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-omit [FunTyping] [FunCodes] in
-theorem ok_of_set {A : Asm} {n : Int} {e : Expr} {v : Value}
-    (h : feval_setA A G O P n env e = .Ok v) : fevalA A G O P n env e = .Ok v := by
-  rw [feval_setA] at h
-  split at h
-  · next w hw =>
-    split at h
-    · cases h; exact hw
-    · cases h
-  · cases h
-  · cases h
-
--- The value of an operand, from what evaluation gives of it.
-set_option hygiene false in
-local macro "val_of " h:ident : tactic => `(tactic|
-  first
-    | exact ⟨n, _, $h⟩
-    | exact ⟨n, _, eval_bool_ok $h⟩
-    | exact ⟨n, _, ok_of_int $h⟩
-    | exact ⟨n, _, ok_of_string $h⟩
-    | exact ⟨n, _, ok_of_set $h⟩)
 
 /-- What `call` is to be for `failO_ok`: its term of a call of a function of `S` is false where
 the call has a value. -/
@@ -318,7 +290,7 @@ theorem failArgsO_ok : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.lengt
       (failArgsO_ok es Ts (by simpa using hl) (fun p hp => ih p (.tail _ hp))
         hE hV hwf hC hVars ⟨n, ws, h2⟩)
 
-set_option maxHeartbeats 1000000 in
+set_option maxHeartbeats 3000000 in
 include hO hty hS hP in
 /-- The term `failO` of an expression of the fragment is false, in the models that agree with the
 calls and the variables, wherever the expression has a value, given terms of the calls that are
@@ -339,7 +311,37 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
   | int2bv _ _ iha => unop_ok iha
   | strLen _ iha => unop_ok iha
   | isCons _ _ iha => unop_ok iha
-  | sel _ _ iha => unop_ok iha
+  | @sel Γ a s d i j T hs ha iha =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hs
+    have hcons : HasTy D S Γ (.IsConstructor a c) .BooleanType := .isCons (findCtor_of hS.data hd hi) ha
+    simp only [failO, hs, Option.bind_some, hi]
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i va hva
+    refine eval_or_ff (iha hE hV hwf hC hVars ⟨n, _, hva⟩) ?_
+    obtain ⟨c', vs, d', i', fs', rfl, hc', -, hvs⟩ :=
+      hasV_data (val_ty hO hty hS hP hE hwf hC hVars ha hva).1
+    have hPD := hP.data
+    have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs s = .Ok v := by
+      cases P with
+      | Program fns cs ss is eq _ =>
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
+      simp only [hlc] at hv
+      rw [← select_field_params hps]
+      exact hv
+    obtain ⟨j', T', hj', -⟩ := select_field_spec fs' vs hsel
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    have hfs := findSel_of hS.data hd' hi' hj'
+    rw [hs] at hfs
+    cases hfs
+    rw [hi] at hi'
+    cases hi'
+    have ht := (val_ty hO hty hS hP hE hwf hC hVars hcons (n := n) (v := .BoolV true)
+      (by rw [fevalA, hva]; simp)).2
+    simp only [__smtx_model_eval, ht, trV]
+    rfl
   | tupSel _ _ _ iha => unop_ok iha
   | plus ha _ iha ihb => binop_ok ha iha ihb
   | minus ha _ iha ihb => binop_ok ha iha ihb
@@ -493,12 +495,12 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
         (eval_or_ff ?_ (iha hE hV hwf hC hVars ⟨n, v, hv⟩))
       simp only [__smtx_model_eval, hbc]
       rfl
-  | assumeAll _ _ _ _ ihb =>
+  | assumeAll _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
     exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
-  | assumeAlls _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb | assumeP _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
@@ -703,6 +705,25 @@ theorem failO_q (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : E
     ok_split hv
     rename_i b0 hb0
     exact ⟨n, _, eval_bool_ok hb0⟩
+  | implies hqa _ iha ihb =>
+    intro env M hE hV hwf hC hVars hval
+    obtain ⟨n, v, hv⟩ := hval
+    rw [fevalA] at hv
+    ok_split hv
+    rename_i x hx
+    have h1 := eval_bool_ok hx
+    obtain ⟨bc, hbv, hbc⟩ := val_bool hO hty hS hP hE hwf hC hVars (hasTy_of_q hqa)
+      (eval_of_q hqa _ _ h1)
+    rw [← tr_of_q hqa] at hbc
+    cases hbv
+    have hf := iha hE hV hwf hC hVars ⟨n, _, h1⟩
+    simp only [failO]
+    cases x
+    · exact eval_or_ff hf (eval_ite_ff hbc rfl)
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hv
+      ok_split hv
+      rename_i y hy
+      exact eval_or_ff hf (eval_ite_tf hbc (ihb hE hV hwf hC hVars ⟨n, _, eval_bool_ok hy⟩))
 
 end Ok
 

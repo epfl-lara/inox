@@ -35,7 +35,7 @@ of most constraints over floating-point numbers, is refused unless the checker
 is run with `--trusted` (so is `inox-solution`). Logos then reads each trusted
 step as an assumption of what it concludes, and `TermSteps.check` takes these
 as assumptions of the proof besides the clauses. The theorems that rest on the
-proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
+proof (from `no_good_model_of_accept` to `no_input_solution_rules`) take as a
 hypothesis that what they conclude holds in every model
 (`TermSteps.TrustedHold`), which holds of a proof without any.
 
@@ -109,12 +109,32 @@ will cover.
 does on the corpus of the Scala checker, with `--terms` (the `certificates`
 job).
 
+## The files are modules
+
+Every file is a module (`module`, in Lean's module system): what its importers read of it is what
+its `public section` states, with the bodies of its definitions (`@[expose]`) and without its proofs,
+so that a change of a proof recompiles its file only, and not those that import it. A new file starts
+as the others do:
+
+```lean
+module
+
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
+```
+
+`import all M` also gives what `M` keeps to itself: the functions that the compiler doesn't expose
+(those that recurse on a measure, `where` helpers of theorems), which a proof that unfolds them needs.
+
 ## The parts of this description
 
 - [What is proved](doc/proved.md): what `inox-check` checks and the theorems about the script of a certificate.
-- [The bridge to the semantics (partly proved)](doc/bridge.md): how the terms that Logos reads relate to the semantics of Inox: the fragment, the translation, the intended model.
-- [What is proved of it so far](doc/bridge-proved.md): the theorems of the bridge, module by module, and how `inox-solution` runs their checks.
+- [The bridge to the semantics](doc/bridge.md): how the terms that Logos reads relate to the semantics of Inox: the fragment, the translation, the intended model.
+- [The theorems of the bridge](doc/bridge-proved.md): the verdict on a certificate, the modules of the bridge, and how `inox-solution` runs their checks.
+- [The rules of the unrolling](doc/rules.md): how the facts of a script are shown to hold in the intended model of a solution.
 - [The input and the encoders](doc/input.md): what is checked and proved between the input of a certificate and the script: the encoders, the steps of the simplification, function values, the lowering to the query.
 - [What the checker covers of what Inox can emit](doc/coverage.md): each expression of the semantics, kind of rule and rule of a step of the simplification, with what the checker has of it; written and checked by [`coverage.py`](coverage.py).
-- [The lowering as one theorem: where it stands](doc/lowering-status.md): which inputs the lowering function relates to the query, which it still rejects, and the plan for the rest.
+- [The lowering of the input to the query](doc/lowering.md): what expressions, types and values are lowered to, the theorems about it, and how the link reads and checks it.
 - [What is not proved yet](doc/not-proved.md): what the theorems leave out: the rules, the input and the encoders, the link between the proof and the script.

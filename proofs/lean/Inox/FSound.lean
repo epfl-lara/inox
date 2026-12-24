@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
+module
+
+public import Inox.FMono
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The values of `feval` without a graph are values of `eval`
@@ -252,23 +258,10 @@ theorem fapply_sound_with {A : Asm} {O : Oracle} {qa : Question → Bool} {P : P
     apply_with O qa P g n f vs = .Ok v :=
   sub_apply_of (fun _ _ _ _ h => feval_sound_with hG h) f vs v h
 
-/-- Without a graph, a value of the evaluator of the proofs is the value of unguarded evaluation
-of the semantics: that of an evaluation in which the assumed propositions hold. -/
-theorem feval_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {env : Env} {e : Expr}
-    {v : Value} (h : fevalA A noGraph O P n env e = .Ok v) : eval O P false n env e = .Ok v := by
-  have := feval_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
-  rwa [eval_with_answer] at this
-
 theorem fcall_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA A noGraph O P n f tps tenv vs = .Ok v) : call O P false n f tps tenv vs = .Ok v := by
   have := fcall_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
   rwa [call_with_answer'] at this
-
-theorem fapply_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Value}
-    {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
-    apply O P false n f vs = .Ok v := by
-  have := fapply_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
-  rwa [apply_with_answer'] at this
 
 end Inox.FMono

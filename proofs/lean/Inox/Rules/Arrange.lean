@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.ModelCheck
+module
+
+public import Inox.Rules.ModelCheck
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The steps of a certificate, arranged for the intended model
@@ -103,6 +116,33 @@ def arrangement (r : TermSteps) : List Step :=
 def arranged (r : TermSteps) : TermSteps :=
   let fresh := arrangement r
   { r with fresh := if intendedCheck { r with fresh } then fresh else r.fresh }
+
+/-- `r` where the values of the instances that the blockers of others are read from, the symbols `c` of
+the definitions `(= b c)`, are false where the guard `g` of their definition `(=> g (= c rhs))` is: the
+definition is `(= c (and g rhs))`, and the clause a fact. A blocker so holds only where the
+quantifier of its instance is one that the solver reached. None where there is no such definition. -/
+def strictInsts (r : TermSteps) : Option TermSteps :=
+  let syms := r.fresh.filterMap fun st => match st with
+    | .define _ c@(.UConst _ _) => some c
+    | _ => none
+  let strict (c : Term) : Bool :=
+    syms.contains c && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+  let more := r.fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if strict c then st.clauses else []
+    | _ => []
+  if more.isEmpty then none else some { r with
+    fresh := r.fresh.map fun st => match st with
+      | .defineGuarded c g rhs => if strict c then .define c (Extend.mkAnd g rhs) else st
+      | st => st
+    facts := r.facts ++ more }
+
+theorem strictInsts_same {r r' : TermSteps} (h : strictInsts r = some r') :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted ∧ r'.guards = r.guards := by
+  unfold strictInsts at h
+  simp only at h
+  split at h
+  · cases h
+  · cases h; exact ⟨rfl, rfl, rfl⟩
 
 theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := rfl
 

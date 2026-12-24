@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamRen
-import Inox.Canon
-import Inox.Founded
+module
+
+public import Inox.Joined.LamRen
+public import Inox.Canon
+public import Inox.Founded
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Renaming the parameters of a quantifier in propositions with lambdas
@@ -439,8 +445,7 @@ theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
 
 theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renamesP zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   unfold renamesP at hn
   simp only [Bool.and_eq_true] at hn
   obtain ⟨⟨⟨⟨⟨⟨hly, hnd⟩, hnd'⟩, hdis⟩, hrn⟩, hof⟩, hof'⟩ := hn
@@ -453,8 +458,7 @@ theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : 
   | Env tys V =>
   obtain ⟨cs, hcs⟩ := bind_of_length (param_ids zs) ws (by rw [param_ids_length]; exact hl)
   obtain ⟨cs', hcs'⟩ := bind_of_length ys ws (by rw [hly]; exact hl)
-  simp only [ftinstanceA, hcs] at h
-  simp only [ftinstanceA, hids, hcs']
+  simp only [ftinstanceA, hcs, hids, hcs']
   have hk : bkeys cs = param_ids zs := bind_all_keys hcs
   have hk' : bkeys cs' = ys := bind_all_keys hcs'
   -- `b` holds or fails alike in the environment that binds both the parameters and their names
@@ -474,16 +478,14 @@ theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : 
   have h3 : ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b' =
       ftruth noGraph O P m (.Env tys (append_env cs' V)) b' :=
     ftruth_offX (X := param_ids zs) hof' (fun y hy => lookup_append_out cs _ y (by rw [hk]; exact hy))
-  rw [← h3, ← h2, ← h1]
-  exact h
+  rw [h1, h2, h3]
 
 theorem inst_renOK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renOK zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   rcases Bool.or_eq_true_iff.mp hn with hn | hn
-  · exact inst_rename hn hl h
-  · exact inst_renamesP hO hTW hn hl h
+  · exact inst_rename hn hl
+  · exact inst_renamesP hO hTW hn hl
 
 end
 

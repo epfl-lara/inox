@@ -1,0 +1,40 @@
+; The predicate of the domain calls an uninterpreted function through a definition. The results of
+; the declared functions exist at every argument, so that under `assume-checked` the calls have
+; values, and the domain holds the arguments at which the refinement of the results makes the
+; predicate true.
+
+(set-option :assume-checked true)
+
+; true for a > 0, and any Boolean elsewhere
+(declare-fun positiveWitness ((a Int)) (! Bool :var r :restrict (=> (> a 0) r)))
+(define-fun witnessPositive ((a Int)) Bool (positiveWitness a))
+
+(define-type Guarded () (! Int :var x :restrict (witnessPositive x)))
+
+; in domain
+(push 1)
+(declare-const g (-> Int Int))
+(assert (not (=> (forall ((w Guarded)) (= (g w) 1)) (= (g 2) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; nothing says that 0 is in the domain
+(push 1)
+(declare-const g (-> Int Int))
+(assert (not (=> (forall ((w Guarded)) (= (g w) 1)) (= (g 0) 1))))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; through two definitions, with a value that the refinement bounds
+(declare-fun above ((a Int)) (! Int :var r :restrict (> r a)))
+(define-fun next ((a Int)) Int (above a))
+(define-fun isBelow ((a Int)) Bool (< a (next (+ a 1))))
+(define-type Below () (! Int :var x :restrict (isBelow x)))
+(push 1)
+(declare-const g (-> Int Int))
+(assert (not (=> (forall ((w Below)) (= (g w) 1)) (= (g 3) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

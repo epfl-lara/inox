@@ -28,11 +28,11 @@ import Lowering.{Entry, entry}
   * (bag.union a b)             is  (Bag (Node 0 <a> <b>))
   * (bag.difference a b)        is  (Bag (Node 1 <a> <b>))
   * (bag.intersection a b)      is  (Bag (Node 2 <a> <b>))
-  * (bag.multiplicity e b)      is  (treeGet <b> e)
+  * (bag.multiplicity e b)      is  (treeGet e <b>)
   * (bag.singleton k v)         is  (Bag (ite false Leaf (Node 0 Leaf <elem>)))
   * }}}
-  * where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another
-  * literal, and `(ite (> v 0) (Elem k v) Leaf)` otherwise, and where the operand `<b>` is the
+  * where `<elem>` is `(Elem k v)` when `v` is a positive literal, `(Elem k 0)` when it is
+  * another literal, and `(Elem k (ite (> v 0) v 0))` otherwise, and where the operand `<b>` is the
   * tree `t` when `b` is encoded as `(Bag t)`, `(ite c <b1> <b2>)` when `b` is `(ite c b1 b2)`,
   * and `(tree b)` otherwise. A bag of several elements, which the
   * input prints as the union of its singletons, is only accepted when it is encoded as that
@@ -136,12 +136,12 @@ object Encoders {
   private val TreeDatatype = Checker.parse(
     "(par (?T) ((?Node (?op Int) (?left (?BagTree ?T)) (?right (?BagTree ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))").head
   // the sort parameters, the parameters, the sort and the body of `get`
-  private val BagGet = Checker.parse("""((?T) ((?b (?Bag ?T)) (?x ?T)) Int
-    ((as ?treeGet (?T)) ((as ?tree (?Bag ?T)) ?b) ?x))""").head
-  private val TreeGet = Checker.parse("""((?T) ((?b (?BagTree ?T)) (?x ?T)) Int
+  private val BagGet = Checker.parse("""((?T) ((?x ?T) (?b (?Bag ?T))) Int
+    ((as ?treeGet (?T)) ?x ((as ?tree (?Bag ?T)) ?b)))""").head
+  private val TreeGet = Checker.parse("""((?T) ((?x ?T) (?b (?BagTree ?T))) Int
     (ite ((as (_ is ?Node) (?BagTree ?T)) ?b)
-      (let ((?v1 ((as ?treeGet (?T)) ((as ?left (?BagTree ?T)) ?b) ?x)))
-      (let ((?v2 ((as ?treeGet (?T)) ((as ?right (?BagTree ?T)) ?b) ?x)))
+      (let ((?v1 ((as ?treeGet (?T)) ?x ((as ?left (?BagTree ?T)) ?b))))
+      (let ((?v2 ((as ?treeGet (?T)) ?x ((as ?right (?BagTree ?T)) ?b))))
       (ite (= ((as ?op (?BagTree ?T)) ?b) 0) (+ ?v1 ?v2)
       (ite (= ((as ?op (?BagTree ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2))
       (ite (<= ?v1 ?v2) ?v1 ?v2)))))
@@ -151,11 +151,11 @@ object Encoders {
     (ite ((as (_ is ?Node) (?BagTree ?T)) ?keys)
       (and ((as ?sameOn (?T)) ((as ?left (?BagTree ?T)) ?keys) ?b1 ?b2) ((as ?sameOn (?T)) ((as ?right (?BagTree ?T)) ?keys) ?b1 ?b2))
       (or (not ((as (_ is ?Elem) (?BagTree ?T)) ?keys))
-        (= ((as ?treeGet (?T)) ?b1 ((as ?key (?BagTree ?T)) ?keys)) ((as ?treeGet (?T)) ?b2 ((as ?key (?BagTree ?T)) ?keys))))))""").head
+        (= ((as ?treeGet (?T)) ((as ?key (?BagTree ?T)) ?keys) ?b1) ((as ?treeGet (?T)) ((as ?key (?BagTree ?T)) ?keys) ?b2)))))""").head
   // the equivalence of the quotient: the trees have the same multiplicities, which the type of the
   // result says, and which the body decides at the keys of both
   private val BagEquals = Checker.parse("""((?T) ((?b1 (?BagTree ?T)) (?b2 (?BagTree ?T)))
-    (! Bool :var ?res :restrict (= ?res (forall ((?x ?T)) (= ((as ?treeGet (?T)) ?b1 ?x) ((as ?treeGet (?T)) ?b2 ?x)))))
+    (! Bool :var ?res :restrict (= ?res (forall ((?x ?T)) (= ((as ?treeGet (?T)) ?x ?b1) ((as ?treeGet (?T)) ?x ?b2)))))
     (and ((as ?sameOn (?T)) ?b1 ?b1 ?b2) ((as ?sameOn (?T)) ?b2 ?b1 ?b2)))""").head
   // the invariant of the trees: multiplicities are not negative
   private val BagInvariant = Checker.parse("""((?T) ((?b (?BagTree ?T))) Bool
@@ -343,18 +343,16 @@ object Encoders {
 
     // `out` is what the encoder of bags makes of the element `k` with the multiplicity `v`
     private def elem(k: SExpr, v: SExpr, out: SExpr, bound: Map[Atom, Atom]): Boolean = {
-      def isElem(e: SExpr): Boolean = e match {
-        case SList(List(head, k2, v2)) if bagConstructor(head, "Elem") => relate(k, k2, bound); relate(v, v2, bound); true
+      def multiplicity(v2: SExpr): Boolean = (isInt(v), v2) match {
+        case (Some(i), _) if i > 0 => relate(v, v2, bound); true
+        case (Some(_), _) => v2 == Atom("0")
+        case (None, SList(List(Atom("ite"), SList(List(Atom(">"), v3, Atom("0"))), v4, Atom("0")))) =>
+          relate(v, v3, bound); relate(v, v4, bound); true
         case _ => false
       }
-      isInt(v) match {
-        case Some(i) if i > 0 => isElem(out)
-        case Some(_) => bagConstructor(out, "Leaf")
-        case None => out match {
-          case SList(List(Atom("ite"), SList(List(Atom(">"), v2, Atom("0"))), e, leaf)) =>
-            relate(v, v2, bound); isElem(e) && bagConstructor(leaf, "Leaf")
-          case _ => false
-        }
+      out match {
+        case SList(List(head, k2, v2)) if bagConstructor(head, "Elem") => relate(k, k2, bound); multiplicity(v2)
+        case _ => false
       }
     }
 
@@ -377,7 +375,7 @@ object Encoders {
         case Some(t) => tree(in, t, bound)
         case None => no(in, out)
       }
-      case (SList(List(Atom("bag.multiplicity"), e, b)), SList(List(SList(List(Atom("as"), g, SList(List(_)))), b2, e2))) if encoders("bags") =>
+      case (SList(List(Atom("bag.multiplicity"), e, b)), SList(List(SList(List(Atom("as"), g, SList(List(_)))), e2, b2))) if encoders("bags") =>
         if (!theory(g, "function", "treeGet")) no(in, out)
         operand(b, b2, bound); relate(e, e2, bound)
       case (SList(Atom("bag.multiplicity") :: _), _) if encoders("bags") => no(in, out)

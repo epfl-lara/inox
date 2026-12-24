@@ -486,15 +486,15 @@ TY_LK = {
     "RoundingModeType": (".rm", "Lowered to unsigned 3-bit rounding-mode codes."),
     "TypeParameter": (".wrap", "Uninterpreted sorts wrap integers in a datatype."),
     "TupleType": (".tuple", ""),
-    "SetType": (".set, .mset", "`.mset` relates sets up to membership order."),
+    "SetType": (".mset", "`.mset` relates sets by their members, whatever their order."),
     "BagType": ("none", "Covered via the datatype encoding in `BagInput/`."),
-    "MapType": (".map, .mmap", "`.mmap` relates maps up to entry order."),
+    "MapType": (".mmap", "`.mmap` relates maps by their lookups, whatever the order of their entries."),
     "FunctionType": (".code, .fn", "`.code` for integer codes, `.fn` for closures."),
     "ADTType": (".data", ""),
-    "RefinementType": ("erased", "Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately."),
+    "RefinementType": ("erased", "Unwrapped to its base type in `kindOfTy` and `lowSetTy`; refinements are checked separately."),
     "PropType": ("none", "Propositional connectives are tracked on `Expr` (`Prop*`)."),
     "PiType": ("none", "Dependent function types have no lowered kind."),
-    "SigmaType": ("none", "Dependent tuple types have no lowered kind."),
+    "SigmaType": ("none", "Of the kind of the tuple of its components (`kA_sigma`, `ekOf_sigma`)."),
 }
 
 LOWER_MISSING_NOTES = {
@@ -584,10 +584,10 @@ def read_pure_exprs(expr_list):
 def lower_exprs(expr_list):
     text = read(LEAN / "Inox" / "Lowered" / "Lower.lean")
     expr_set = set(expr_list)
-    body = lean_block(text, "def lower ")
+    body = lean_block(text, "def lowerStep ")
     found = set()
     for line in body.splitlines():
-        if re.match(r"^    \| ", line):
+        if re.match(r"^  \| ", line):
             lhs = line.split("=>")[0]
             for alt in lhs.split("|"):
                 m = re.match(r"^\s*\.(\w+)\b", alt)
@@ -721,7 +721,7 @@ def informational_sections(expr_list):
     out += [
         "## `Lower.lower` executable coverage",
         "",
-        "Informational table computed from the top-level match arms of `def lower` in "
+        "Informational table computed from the top-level match arms of `def lowerStep` in "
         "`proofs/lean/Inox/Lowered/Lower.lean`. "
         f"{len(ll_covered)} / {len(expr_list)} `Expr` constructors have an executable lowering arm "
         f"({len(ll_missing)} omitted below, falling through to `none`).",

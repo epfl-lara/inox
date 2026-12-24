@@ -1,0 +1,30 @@
+; Under `assume-checked`, functions are total: a datatype that holds a function is told apart by the
+; results of the function (certified with `--total`)
+(set-option :function-equality extensional)
+(set-option :assume-checked true)
+(declare-datatype Box ((box (fn (-> Int Int)))))
+(declare-const g (-> Int Int))
+(declare-const h (-> Int Int))
+
+; boxes of equal functions are equal
+(push 1)
+(assert (= g h))
+(assert (not (= (box g) (box h))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; boxes of functions that differ somewhere are different
+(push 1)
+(assert (not (= (@ g 0) (@ h 0))))
+(assert (= (box g) (box h)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; boxes of lambdas with the same results are equal
+(push 1)
+(assert (not (= (box (lambda ((x Int)) (+ x 1))) (box (lambda ((x Int)) (+ 1 x))))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

@@ -1,5 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox
+module
+
+public import Inox
+
+@[expose] public section
 
 /-!
 `inox-check <file>...` checks the certificates of each file, such as what Inox prints for an

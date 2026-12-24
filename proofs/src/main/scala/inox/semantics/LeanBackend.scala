@@ -11,7 +11,8 @@ package semantics
   * form a `mutual` block, and Lean has to see that they terminate: `measures` gives the measure
   * of a function where Lean doesn't find one.
   *
-  * A function that quantifies and is defined in terms of itself has no such measure. The file
+  * A function that quantifies and is defined in terms of itself has no such measure, unless
+  * `measures` gives one, as for a recursion on a depth. For the others, the file
   * declares an `Oracle` that gives these functions, and those of `assumed`, and the functions
   * that depend on them take the oracle as their first parameter. `Oracle.Sound` states that the
   * oracle satisfies their definitions.
@@ -140,6 +141,16 @@ object LeanBackend {
       "pair-unfold-right" -> "termination_by (sizeOf tys1 + sizeOf bs, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
       "pair-bound-left" -> "termination_by (sizeOf bs + sizeOf tys2, sizeOf t, 0)\ndecreasing_by all_goals pair_decreasing",
       "pair-bound-right" -> "termination_by (sizeOf tenv + sizeOf bs, 0, 0)\ndecreasing_by all_goals pair_decreasing",
+      "same-upto" -> "termination_by (n.toNat, sizeOf a + sizeOf b, 0)",
+      "all-same-upto" -> "termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)",
+      "same-member" -> "termination_by (n.toNat, sizeOf xs + sizeOf v, 0)",
+      "same-subset" -> "termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)",
+      "same-counts" -> "termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)\ndecreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)",
+      "same-element" -> "termination_by (n.toNat, sizeOf seen + sizeOf x, 0)",
+      "same-key" -> "termination_by (n.toNat, sizeOf seen + sizeOf k, 0)",
+      "same-count" -> "termination_by (n.toNat, sizeOf ys + sizeOf v, 0)",
+      "same-entries-of" -> "termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)\ndecreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)",
+      "same-entry" -> "termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)",
       "equiv-value" -> "termination_by (sizeOf v + sizeOf w, 0, 0)",
       "equiv-values" -> "termination_by (sizeOf vs + sizeOf ws, 0, 0)",
       "equiv-bag" -> "termination_by (sizeOf xs + sizeOf ys, 0, 0)",
@@ -155,6 +166,8 @@ object LeanBackend {
       "bit-xor" -> "termination_by a.toNat\ndecreasing_by omega",
       "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega",
       "eq-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "fo-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "comparable-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
       "value-checks" -> "termination_by (sizeOf v, sizeOf t)",
       "values-check" -> "termination_by (sizeOf vs, 0)",
       "all-check" -> "termination_by (sizeOf vs, 0)",
@@ -180,14 +193,15 @@ object LeanBackend {
   val questions: Set[String] = Set(
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
-    "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails")
+    "congruent", "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
-    /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */
+    /** The functions that quantify and are defined in terms of themselves without a measure: an
+      * oracle gives them. */
     val oracle: Set[String] = {
       val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
       val recursive = groups.filter(g => g.size > 1 || calls(g.head).contains(g.head.name)).flatten.map(_.name).toSet
-      (spec.noncomputable & recursive) ++ assumed ++ declared
+      ((spec.noncomputable & recursive) -- measures.keySet) ++ assumed ++ declared
     }
 
     /** The parameters of the semantics: the functions that it declares without defining them. The
@@ -609,7 +623,7 @@ object LeanBackend {
       questions: Set[String] = LeanBackend.questions): String = {
     val w = new Writer(spec, measures, assumed, questions)
     val b = new StringBuilder
-    b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\n\n"
+    b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\nmodule\n\n@[expose] public section\n\n"
     b ++= s"-- Generated from $source by inox.semantics.Codegen. Do not edit: change $source\n"
     b ++= "-- and regenerate (see proofs/README.md).\n\n"
     b ++= "set_option autoImplicit false\n"

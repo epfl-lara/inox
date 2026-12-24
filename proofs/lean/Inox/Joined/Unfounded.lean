@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A typing question that isn't well-founded, whatever the program
@@ -54,110 +59,7 @@ def R : Value := .ClosureV [.Param y .UnitType] L (.Env [] [])
 /-- `y` is `R`. -/
 def e0 : Env := .Env [] [.Binding y R]
 
-/-- In an environment where `y` is `R`, `y(y)` evaluates, with some fuel, to `¬ y(y)` where `y`
-is `R`. -/
-theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
-    (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval O P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
-  rw [A, eval]
-  simp only [eval, env_vars, hy, eval_list]
-  rw [R, apply]
-  by_cases h : fuel ≤ 0
-  · simp only [h, dite_true]
-    constructor
-    · intro e; cases e
-    · intro ⟨h', _⟩; omega
-  · simp [h, param_ids, bind_all, L, eval, append_env, e0, eq_comm]
-    constructor
-    · intro e; exact ⟨by omega, e⟩
-    · intro ⟨_, e⟩; exact e
-
-/-- In an environment where `y` is `R`, `y(y)` evaluates, with some fuel, to `¬ y(y)` where `y`
-is `R`. -/
-theorem eval_with_A (qa : Question → Bool) {P : Program} {tys : List TypeBinding} {vs : List Binding}
-    (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval_with O qa P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
-  rw [A, eval_with]
-  simp only [eval_with, env_vars, hy, eval_list_with]
-  rw [R, apply_with]
-  by_cases h : fuel ≤ 0
-  · simp only [h, dite_true]
-    constructor
-    · intro e; cases e
-    · intro ⟨h', _⟩; omega
-  · simp [h, param_ids, bind_all, L, eval_with, append_env, e0, eq_comm]
-    constructor
-    · intro e; exact ⟨by omega, e⟩
-    · intro ⟨_, e⟩; exact e
-
-theorem holds_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
-    (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
-    O.rhsWith qa (.holds P (.Env tys vs) A) = qa (.prop_holds P e0 L) := by
-  simp only [Oracle.rhsWith]
-  cases hq : qa (.prop_holds P e0 L)
-  · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
-    intro fuel v he
-    obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
-    simp [value_holds_with, hq]
-  · simp only [decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨1, .PropV L e0, (eval_with_A qa hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_holds_with, hq]⟩
-
-theorem fails_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
-    (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
-    O.rhsWith qa (.fails P (.Env tys vs) A) = qa (.prop_fails P e0 L) := by
-  simp only [Oracle.rhsWith]
-  cases hq : qa (.prop_fails P e0 L)
-  · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
-    intro fuel v he
-    obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
-    simp [value_fails_with, hq]
-  · simp only [decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨1, .PropV L e0, (eval_with_A qa hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_fails_with, hq]⟩
-
-theorem lookup_e0 : lookup_var (env_vars e0) y = .Ok R := by
-  simp [e0, env_vars, lookup_var]
-
-/-- `¬ y(y)` captures all of `e0`. -/
-theorem capture_e0 : capture e0 L = e0 := by
-  simp [e0, L, A, capture, trim_vars, sort_bindings, insert_binding, occurs_free, occurs_free_exprs, mem_id]
-
-/-- The four questions of the cycle. -/
-def Cyc (P : Program) (q : Question) : Prop :=
-  q = .prop_holds P e0 L ∨ q = .fails P e0 A ∨ q = .prop_fails P e0 L ∨ q = .holds P e0 A
-
-theorem cyc_step (P : Program) :
-    ∀ q, Cyc P q → ∃ r, Cyc P r ∧ ∀ qa, O.rhsWith qa q = qa r := by
-  intro q hq
-  rcases hq with rfl | rfl | rfl | rfl
-  · exact ⟨_, .inr (.inl rfl), fun qa => by simp only [Oracle.rhsWith, capture_e0]; simp [L]⟩
-  · exact ⟨_, .inr (.inr (.inl rfl)), fun qa => by
-      rw [e0]; exact fails_A (by simpa [e0, env_vars] using lookup_e0) qa⟩
-  · exact ⟨_, .inr (.inr (.inr rfl)), fun qa => by simp only [Oracle.rhsWith, capture_e0]; simp [L]⟩
-  · exact ⟨_, .inl rfl, fun qa => by
-      rw [e0]; exact holds_A (by simpa [e0, env_vars] using lookup_e0) qa⟩
-
 end Unfounded
-
-open Unfounded in
-/-- No program has all its typing questions well-founded: that of `0` at the refinement of the
-integers by `y(y)`, where `y` is `fun y => ¬ y(y)`, isn't. -/
-theorem not_all_typing_wf (hO : O.Sound) (P : Program) :
-    ¬ ∀ env v T, O.WF (.has_type P env v T) := by
-  intro hT
-  let x : Id := "x"
-  have hw := hT e0 (.IntV 0) (.RefinementType x .IntegerType A)
-  have hi : O.has_type P e0 (.IntV 0) .IntegerType = true := by
-    rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl
-  have hwh := hO.wf_refinement_holds' hw hi
-  have hx : lookup_var (.Binding x (.IntV 0) :: [.Binding y R]) y = .Ok R := by
-    simp [lookup_var, x, y]
-  have hw1 : O.WF (.prop_holds P e0 L) := by
-    refine hO.wf_sub hwh _ ?_
-    rw [show env_bind e0 x (.IntV 0) = .Env [] (.Binding x (.IntV 0) :: [.Binding y R]) from rfl,
-      holds_A hx, holds_A hx]
-    simp
-  obtain ⟨β, hd⟩ := hw1
-  exact cycle_not_det (cyc_step P) (.inl rfl) hd
 
 end Inox.Semantics
 

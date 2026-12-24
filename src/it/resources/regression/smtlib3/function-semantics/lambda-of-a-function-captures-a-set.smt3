@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a set.
+(set-info :status unsat)
+(define-fun f ((c (Set Int))) (-> Int Int) (lambda ((n Int)) (ite (member n c) n 0)))
+(declare-const u (Set Int))
+(assert (not (= (@ (f u) 1) (ite (member 1 u) 1 0))))
+(check-sat)

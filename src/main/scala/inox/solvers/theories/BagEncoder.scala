@@ -73,19 +73,21 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   val DifferenceOp = BigInt(1)
   val IntersectionOp = BigInt(2) // any other value is also treated as an intersection
 
+  // `get` takes the element before the bag, in the order in which `MultiplicityInBag`
+  // evaluates them, so that an encoded multiplicity gets stuck where the input does.
   val GetID = FreshIdentifier("get")
   val TreeGetID = FreshIdentifier("treeGet")
   val Get = mkFunDef(GetID)("T") { case Seq(aT) => (
-    Seq("bag" :: Bag(aT), "x" :: aT), IntegerType(), {
-    case Seq(bag, x) => E(TreeGetID)(aT)(bag.getField(tree), x)
+    Seq("x" :: aT, "bag" :: Bag(aT)), IntegerType(), {
+    case Seq(x, bag) => E(TreeGetID)(aT)(x, bag.getField(tree))
   })
   }
 
   val TreeGet = mkFunDef(TreeGetID)("T") { case Seq(aT) => (
-    Seq("t" :: Tree(aT), "x" :: aT), IntegerType(), {
-    case Seq(bag, x) => if_ (bag `is` NodeID) {
-      let("v1" :: IntegerType(), E(TreeGetID)(aT)(bag.getField(left), x)) { v1 =>
-        let("v2" :: IntegerType(), E(TreeGetID)(aT)(bag.getField(right), x)) { v2 =>
+    Seq("x" :: aT, "t" :: Tree(aT)), IntegerType(), {
+    case Seq(x, bag) => if_ (bag `is` NodeID) {
+      let("v1" :: IntegerType(), E(TreeGetID)(aT)(x, bag.getField(left))) { v1 =>
+        let("v2" :: IntegerType(), E(TreeGetID)(aT)(x, bag.getField(right))) { v2 =>
           if_ (bag.getField(op) === E(UnionOp)) {
             v1 + v2
           } else_ {
@@ -122,7 +124,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
       E(SameID)(aT)(keys.getField(left), b1, b2) && E(SameID)(aT)(keys.getField(right), b1, b2)
     } else_ {
       if_ (keys `is` ElemID) {
-        E(TreeGetID)(aT)(b1, keys.getField(key)) === E(TreeGetID)(aT)(b2, keys.getField(key))
+        E(TreeGetID)(aT)(keys.getField(key), b1) === E(TreeGetID)(aT)(keys.getField(key), b2)
       } else_ {
         E(true)
       }
@@ -140,7 +142,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
     val res = "res" :: BooleanType()
     (Seq(b1, b2),
       RefinementType(res, res.toVariable === forall("x" :: aT)(x =>
-        E(TreeGetID)(aT)(b1.toVariable, x) === E(TreeGetID)(aT)(b2.toVariable, x))), {
+        E(TreeGetID)(aT)(x, b1.toVariable) === E(TreeGetID)(aT)(x, b2.toVariable))), {
       case Seq(b1, b2) => E(SameID)(aT)(b1, b1, b2) && E(SameID)(aT)(b2, b1, b2)
     })
   }
@@ -193,11 +195,13 @@ def bagEnc(sourceProgram: Program)
         val newTpe = transform(tpe)
         val newElems = elems.map(p => transform(p._1) -> transform(p._2))
         // Later occurrences of a key override earlier ones and entries with
-        // non-positive multiplicities do not belong to the bag (as in the evaluator).
+        // non-positive multiplicities do not belong to the bag (as in the evaluator): they
+        // get the multiplicity 0. The key is kept, and evaluated before the multiplicity as
+        // in the evaluator, so that the encoding gets stuck where the bag does.
         def elem(key: Expr, value: Expr): Expr = value match {
           case IntegerLiteral(i) if i > 0 => Elem(newTpe)(key, value)
-          case IntegerLiteral(_) => Leaf(newTpe)()
-          case _ => IfExpr(GreaterThan(value, IntegerLiteral(0)), Elem(newTpe)(key, value), Leaf(newTpe)())
+          case IntegerLiteral(_) => Elem(newTpe)(key, IntegerLiteral(0))
+          case _ => Elem(newTpe)(key, IfExpr(GreaterThan(value, IntegerLiteral(0)), value, IntegerLiteral(0)))
         }
 
         wrap(newTpe)(newElems.foldRight((Leaf(newTpe)(): Expr, Seq[Expr]())) {
@@ -217,7 +221,7 @@ def bagEnc(sourceProgram: Program)
         // the tree of the bag is read directly, so that the multiplicity unfolds as early as it
         // would on a tree
         val newBase = transform(base)
-        E(TreeGetID)(newBase)(operand(newBase)(transform(bag)), transform(elem)).copiedFrom(e)
+        E(TreeGetID)(newBase)(transform(elem), operand(newBase)(transform(bag))).copiedFrom(e)
 
       case BagIntersection(b1, b2) =>
         val BagType(base) = b1.getType: @unchecked
@@ -294,7 +298,7 @@ def bagDec(sourceProgram: Program)
       case ADT(LeafID, Seq(tpe), Seq()) =>
         FiniteBag(Seq.empty, transform(tpe)).copiedFrom(e)
 
-      case FunctionInvocation(GetID | TreeGetID, _, Seq(bag, elem)) =>
+      case FunctionInvocation(GetID | TreeGetID, _, Seq(elem, bag)) =>
         MultiplicityInBag(transform(elem), transform(bag)).copiedFrom(e)
 
       case _ => super.transform(e)

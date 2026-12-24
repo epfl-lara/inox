@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamExtract
-import Inox.Rules.EqualityCheck
-import Inox.Rules.CycleBlock
-import Inox.Reached.BodyInstN
-import Inox.Rules.DispatchedOnce
+module
+
+public import Inox.Rules.LamExtract
+public import Inox.Rules.EqualityCheck
+public import Inox.Rules.CycleBlock
+public import Inox.Reached.BodyInstN
+public import Inox.Rules.DispatchedOnce
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rule recognizers of the rulesIT check, reading the certificate once
@@ -137,16 +150,6 @@ theorem extraRulesB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
     extraRulesB r X t = extraRulesBP (ruleCtx r X) r t := by
   simp only [extraRulesB, extraRulesBP, dispatchedB_eq_P r X, sameLambdaB_eq_P r X,
     witnessB_eq_P]
-
-/-- `extraRulesSitesB`, from what it reads of the certificate. -/
-def extraRulesSitesBP (c : RuleCtx) (r : TermSteps) (D : List Data) (sites : List LamSite)
-    (t : Term) : Bool :=
-  dispatchedBP c r t || sameLambdaSitesB r D sites t || witnessBP c r t
-
-theorem extraRulesSitesB_eq_P (r : TermSteps) (X : List SmtTerm) (D : List Data)
-    (sites : List LamSite) (t : Term) :
-    extraRulesSitesB r X D sites t = extraRulesSitesBP (ruleCtx r X) r D sites t := by
-  simp only [extraRulesSitesB, extraRulesSitesBP, dispatchedB_eq_P r X, witnessB_eq_P]
 
 /-- `equalityI`, from what it reads of the certificate. -/
 def equalityIP (c : RuleCtx) (eqs : List Id) (t : Term) : Bool :=

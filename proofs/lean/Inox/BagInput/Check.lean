@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
-import Inox.BagNames
-import Inox.Joined
+module
+
+public import Inox.Input
+public import Inox.BagNames
+public import Inox.Joined
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The input with bags and its encoding: the check
@@ -90,7 +103,8 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
 def sigEmpty (C : Coverage) : Bool :=
   C.sig.ctors.isEmpty && C.sig.funs.isEmpty && C.sig.unint.isEmpty && C.sig.sorts.isEmpty &&
     C.sig.funsAt.isEmpty && C.sig.pctors.isEmpty && C.sig.merge.isNone &&
-    (match C.elem with | .IntegerType => true | _ => false)
+    (match C.elem with | .IntegerType => true | _ => false) &&
+    (kindEq C.sig.elemKind .elem || kindEq C.sig.elemKind .int)
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
@@ -98,7 +112,7 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
     let C := coversAt certificate "Int" (some L.N)
-    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
+    R0.total == Re.total && decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
       (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
       Re.unintTys.isEmpty && varsOk L.N R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered

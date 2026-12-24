@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a Boolean.
+(set-info :status unsat)
+(define-fun f ((c Bool)) (-> Int Int) (lambda ((n Int)) (ite c n 0)))
+(declare-const u Bool)
+(assert (not (= (@ (f u) 1) (ite u 1 0))))
+(check-sat)

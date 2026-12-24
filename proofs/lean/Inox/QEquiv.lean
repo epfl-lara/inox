@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Classes
-import Inox.Guarded
-import Inox.Intended
-import Inox.CheckEquiv
+module
+
+public import Inox.Classes
+public import Inox.Guarded
+public import Inox.Intended
+public import Inox.CheckEquiv
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent questions have the same definitions
@@ -154,14 +159,6 @@ theorem mem_append_types : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types xs
 variable. -/
 def Closed (t : Ty) : Prop := ∀ ta tb rho, pair_type ta tb rho t t = some []
 
-theorem closed_list : ∀ (ts : List Ty), (∀ t ∈ ts, Closed t) →
-    ∀ ta tb rho, pair_types ta tb rho ts ts = some []
-  | [], _, _, _, _ => by simp [pair_types]
-  | t :: ts, h, ta, tb, rho => by
-    simp only [pair_types, h t List.mem_cons_self ta tb rho,
-      closed_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha)) ta tb rho, join_some_some,
-      List.append_nil]
-
 theorem mem_erase_params' : ∀ {ps : List Param} {t : Ty}, t ∈ erase_params ps →
     ∃ x a, Param.Param x a ∈ ps ∧ t = erase a
   | [], _, h => by simp [erase_params] at h
@@ -290,8 +287,6 @@ theorem pk_pair {ta tb : List TypeBinding} {rho xs : List IdPair} {t u : Expr}
     pk t = pk u := by
   cases t <;> unfold pair_expr at h <;> split at h <;> first | rfl | (exfalso; simp at h)
 
-/-! ## Equivalent questions -/
-
 /-! ## Shapes of equivalent values -/
 
 theorem ev_bool_right {b : Bool} {w : Value} (h : EV (.BoolV b) w) : w = .BoolV b := by
@@ -331,7 +326,7 @@ theorem distinct_eq (hR : O.Respects) {P : Program} {n : Int} :
     change equiv_values _ _ = true at h
     simp only [values_cons, Bool.and_eq_true] at h
     simp only [distinct_values]
-    rw [has_closure_eqv h.1, set_contains_eq hR h.2 h.1, distinct_eq hR h.2]
+    rw [contains_function_eqv h.1, set_contains_eq hR (without_functions_ev h.2) h.1, distinct_eq hR h.2]
 
 theorem distinct_eq' (hR : O.Respects) (P : Program) {xs ys : List Value} (h : EVs xs ys) :
     ∀ n, distinct_values O P n xs = distinct_values O P n ys := fun _ => distinct_eq hR h
@@ -358,9 +353,6 @@ theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs
     simp only [map_keys, values_cons, Bool.and_eq_true]
     exact ⟨h.1.1, map_keys_ev h.2⟩
 
-theorem rel_nil (ps : List IdPair) (hd : Diag ps) : Rel [] ps [] [] :=
-  Rel.same hd fun x => lookup_refl [] x fun v h => by simp [lookup_var] at h
-
 /-- Empty environments give no variable a value. -/
 theorem rel_nil_any (rho ps : List IdPair) : Rel rho ps [] [] := by
   intro x y qs _ _
@@ -372,12 +364,6 @@ theorem rel_nil_pairs (v1 v2 : List Binding) : Rel [] [] v1 v2 := by
   simp only [pair_var, Option.some.injEq] at hq
   subst hq
   exact absurd (hm _ List.mem_cons_self) (by simp)
-
-/-- Matches that pair no variable hold of any environments related by some match. -/
-theorem envm_closed {m m' : List TypeBinding → List TypeBinding → List IdPair → Option (List IdPair)}
-    {e1 e2 : Env} (h : EnvM m e1 e2) (hc : ∀ ta tb rho, m' ta tb rho = some []) : EnvM m' e1 e2 := by
-  obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, xs, -, hrel⟩ := h
-  exact ⟨ta, tb, v1, v2, rho, rfl, rfl, [], hc ta tb rho, hrel.mono fun _ h => by cases h⟩
 
 theorem envm_nil {m m' : List TypeBinding → List TypeBinding → List IdPair → Option (List IdPair)}
     {ta tb : List TypeBinding} {v1 v2 : List Binding} (h : EnvM m (.Env ta v1) (.Env tb v2))
@@ -492,14 +478,6 @@ theorem ok2_exists_iff {r1 s1 r2 s2 : Int → Result Value} (h1 : ∀ n, RR EV (
     obtain ⟨b, hb, hbb⟩ := rr_ok_rev (h2 n) hb'
     exact ⟨n, a, b, ⟨ha, hb⟩, (hp _ _ _ _ haa hbb).2 hp1⟩
 
-theorem forall_or_ok_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A : Prop}
-    {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
-    (∀ n v, A ∨ ¬r n = .Ok v ∨ p v) ↔ (∀ n w, A ∨ ¬s n = .Ok w ∨ p' w) := by
-  by_cases hA : A
-  · simp [hA]
-  · simp only [hA, false_or, not_or_iff_imp]
-    exact ok_forall_iff h hp
-
 theorem forall_or_ok_and_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A M : Prop}
     {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
     (∀ n v, A ∨ (¬r n = .Ok v ∨ p v) ∧ M) ↔ (∀ n w, A ∨ (¬s n = .Ok w ∨ p' w) ∧ M) := by
@@ -546,26 +524,6 @@ theorem ok_some_iff {α : Type} {r s : α → Result Value} (h : ∀ n, RR EV (r
   have := ok_exists_iff h (p := fun _ => True) (p' := fun _ => True) (fun _ _ _ => Iff.rfl)
   simpa using this
 
-/-- The proposition of matching expressions in environments related under `rho`. -/
-theorem prop_ev' {ta tb : List TypeBinding} {rho : List IdPair} {v1 v2 : List Binding}
-    {t u : Expr} (h : G rho v1 v2 (pair_expr ta tb rho t u)) :
-    EV (.PropV t (.Env ta v1)) (.PropV u (.Env tb v2)) := by
-  obtain ⟨xs, hx, hrel⟩ := h
-  have hr : Restr rho (pair_expr ta tb ([] ++ rho) t u) (pair_expr ta tb [] t u) :=
-    restr_expr rho [] t u
-  simp only [List.nil_append] at hr
-  obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  exact ev_prop h0 (hrel.captures hcov)
-
-/-- The environments of equivalent propositions are related by the match of the propositions. -/
-theorem prop_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :
-    EnvM (fun ta tb rho => pair_expr ta tb rho t u) e1 e2 := by
-  obtain ⟨tys, v1⟩ := e1
-  obtain ⟨_, v2⟩ := e2
-  obtain ⟨u', tys2, vars2, pairs, he, hm, hc⟩ := (eqv_iff _ _).1 h
-  cases he
-  exact ⟨tys, _, _, _, [], rfl, rfl, pairs, hm, Rel.of_captures hc⟩
-
 /-- The environments of equivalent propositions, trimmed to what the propositions read. -/
 theorem capture_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :
     EnvM (fun ta tb rho => pair_expr ta tb rho t u) (capture e1 t) (capture e2 u) := by
@@ -597,12 +555,6 @@ theorem apply_rr' {P : Program} {gd : Bool} {f g : Value} {vs ws : List Value} (
     RR EV (apply_with O qa P gd n f vs) (apply_with O qa P gd n g ws) := by
   rw [apply_with_eq]
   exact (eqr_iff _ _).1 (apply_respects (respects_qa hR hqa) n hf hv)
-
-theorem call_rr' {P : Program} {gd : Bool} (f : Id) (tps : List Ty) (tenv : List TypeBinding)
-    {vs ws : List Value} (hv : EVs vs ws) (n : Int) :
-    RR EV (call_with O qa P gd n f tps tenv vs) (call_with O qa P gd n f tps tenv ws) := by
-  rw [call_with_eq]
-  exact (eqr_iff _ _).1 (call_respects (respects_qa hR hqa) n f tps tenv hv)
 
 omit hR in
 theorem value_holds_ev {P : Program} {v w : Value} (h : EV v w) :
@@ -729,6 +681,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
       rw [closure_params (ta := env_types (.Env cta vars)) (tb := env_types (.Env ctb vars2)) hO hj, e1,
         qe_eq hqa (.function_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.function_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.congruent (P := P) hv'),
         admitted_erase eT, admitted_equiv hO hR hj hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
@@ -745,6 +698,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
       rw [closure_params (ta := env_types (.Env cta vars)) (tb := env_types (.Env ctb vars2)) hO hj, e1,
         qe_eq hqa (.pi_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.pi_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.congruent (P := P) hv'),
         admitted_erase eT, admitted_equiv hO hR hj hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
@@ -1091,6 +1045,167 @@ theorem rhs_pi_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ps qs : Lis
     refine forall_congr' fun vs => ?_
     rw [qe_eq hqa (.params_have_types (values_refl' vs) h)]
     exact or_congr Iff.rfl (ok_some_iff fun n => apply_rr' hR hqa hf (values_refl' vs) n)
+
+/-- Sameness at depth `n` gives equal answers on equivalent values whose sizes add up to less
+than `N`. -/
+def SameBelow (P : Program) (n : Int) (N : Nat) : Prop :=
+  ∀ u u' w w', sizeOf u + sizeOf w < N → EV u u' → EV w w' →
+    same_upto_with O qa P n u w = same_upto_with O qa P n u' w'
+
+/-- The sizes of lists and entries, for `omega`. -/
+macro "size_omega" : tactic => `(tactic| (
+  simp only [List.cons.sizeOf_spec, List.nil.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec,
+    MapEntry.MapEntry.sizeOf_spec, Value.TupleV.sizeOf_spec, Value.SetV.sizeOf_spec,
+    Value.BagV.sizeOf_spec, Value.MapV.sizeOf_spec, Value.ADTV.sizeOf_spec] at *
+  omega))
+
+omit hR hqa in
+theorem all_same_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N) :
+    ∀ (xs xs' ys ys' : List Value), EVs xs xs' → EVs ys ys' → sizeOf xs + sizeOf ys < N →
+      all_same_upto_with O qa P n xs ys = all_same_upto_with O qa P n xs' ys'
+  | [], [], [], [], _, _, _ => rfl
+  | [], [], _ :: _, _ :: _, _, _, _ => by simp only [all_same_upto_with]
+  | _ :: _, _ :: _, [], [], _, _, _ => by simp only [all_same_upto_with]
+  | x :: xs, x' :: xs', y :: ys, y' :: ys', hx, hy, hN => by
+    change equiv_values _ _ = true at hx hy
+    simp only [values_cons, Bool.and_eq_true] at hx hy
+    simp only [all_same_upto_with]
+    rw [hs x x' y y' (by size_omega) hx.1 hy.1, all_same_eq hs xs xs' ys ys' hx.2 hy.2 (by size_omega)]
+  | [], _ :: _, _, _, hx, _, _ => by change equiv_values _ _ = true at hx; simp at hx
+  | _ :: _, [], _, _, hx, _, _ => by change equiv_values _ _ = true at hx; simp at hx
+  | _, _, [], _ :: _, _, hy, _ => by change equiv_values _ _ = true at hy; simp at hy
+  | _, _, _ :: _, [], _, hy, _ => by change equiv_values _ _ = true at hy; simp at hy
+
+omit hR hqa in
+theorem same_member_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {a b : Value} (hab : EV a b) :
+    ∀ (xs ys : List Value), EVs xs ys → sizeOf xs + sizeOf a < N →
+      same_member_with O qa P n xs a = same_member_with O qa P n ys b
+  | [], [], _, _ => by simp only [same_member_with]
+  | [], _ :: _, h, _ => by change equiv_values _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_values _ _ = true at h; simp at h
+  | x :: xs, y :: ys, h, hN => by
+    change equiv_values _ _ = true at h
+    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [same_member_with]
+    rw [hs a b x y (by size_omega) hab h.1, same_member_eq hs hab xs ys h.2 (by size_omega)]
+
+omit hR hqa in
+theorem same_subset_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {ys ys' : List Value} (hy : EVs ys ys') :
+    ∀ (xs xs' : List Value), EVs xs xs' → sizeOf xs + sizeOf ys < N →
+      same_subset_with O qa P n xs ys = same_subset_with O qa P n xs' ys'
+  | [], [], _, _ => by simp only [same_subset_with]
+  | [], _ :: _, h, _ => by change equiv_values _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_values _ _ = true at h; simp at h
+  | x :: xs, x' :: xs', h, hN => by
+    change equiv_values _ _ = true at h
+    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [same_subset_with]
+    rw [same_member_eq hs h.1 ys ys' hy (by size_omega), same_subset_eq hs hy xs xs' h.2 (by size_omega)]
+
+omit hR hqa in
+theorem same_count_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {v v' : Value} (hv : EV v v') :
+    ∀ (ys ys' : List BagEntry), EB ys ys' → sizeOf ys + sizeOf v < N →
+      same_count_with O qa P n ys v = same_count_with O qa P n ys' v'
+  | [], [], _, _ => by simp only [same_count_with]
+  | [], _ :: _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | ⟨y, k⟩ :: ys, ⟨y', m⟩ :: ys', h, hN => by
+    change equiv_bag _ _ = true at h
+    simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, hy⟩, hr⟩ := h
+    simp only [same_count_with, hs v v' y y' (by size_omega) hv hy,
+      same_count_eq hs hv ys ys' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_element_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {x x' : Value} (hx : EV x x') :
+    ∀ (ys ys' : List BagEntry), EB ys ys' → sizeOf ys + sizeOf x < N →
+      same_element_with O qa P n ys x = same_element_with O qa P n ys' x'
+  | [], [], _, _ => by simp only [same_element_with]
+  | [], _ :: _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | ⟨y, k⟩ :: ys, ⟨y', m⟩ :: ys', h, hN => by
+    change equiv_bag _ _ = true at h
+    simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, hy⟩, hr⟩ := h
+    simp only [same_element_with, hs x x' y y' (by size_omega) hx hy,
+      same_element_eq hs hx ys ys' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_counts_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {ys ys' : List BagEntry} (hy : EB ys ys') :
+    ∀ (seen seen' xs xs' : List BagEntry), EB seen seen' → EB xs xs' →
+      sizeOf seen + sizeOf xs + sizeOf ys < N →
+      same_counts_with O qa P n seen xs ys = same_counts_with O qa P n seen' xs' ys'
+  | _, _, [], [], _, _, _ => by simp only [same_counts_with]
+  | _, _, [], _ :: _, _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | _, _, _ :: _, [], _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | seen, seen', ⟨x, k⟩ :: xs, ⟨x', m⟩ :: xs', hsn, h, hN => by
+    change equiv_bag _ _ = true at h
+    simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, hx⟩, hr⟩ := h
+    have hsn' : EB (⟨x, k⟩ :: seen) (⟨x', k⟩ :: seen') := by
+      change equiv_bag _ _ = true
+      simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨by trivial, hx⟩, hsn⟩
+    simp only [same_counts_with, same_element_eq hs hx seen seen' hsn (by size_omega),
+      same_count_eq hs hx xs xs' hr (by size_omega), same_count_eq hs hx ys ys' hy (by size_omega),
+      same_counts_eq hs hy _ _ xs xs' hsn' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_entry_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {e e' k k' v v' : Value} (he : EV e e') (hk : EV k k') (hv : EV v v') :
+    ∀ (ys ys' : List MapEntry), EM ys ys' → sizeOf ys + sizeOf e + sizeOf k + sizeOf v < N →
+      same_entry_with O qa P n ys e k v = same_entry_with O qa P n ys' e' k' v'
+  | [], [], _, hN => by simp only [same_entry_with]; exact hs v v' e e' (by size_omega) hv he
+  | [], _ :: _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_map _ _ = true at h; simp at h
+  | ⟨k2, v2⟩ :: ys, ⟨k2', v2'⟩ :: ys', h, hN => by
+    change equiv_map _ _ = true at h
+    simp only [equiv_map, Bool.and_eq_true] at h
+    obtain ⟨⟨hk2, hv2⟩, hr⟩ := h
+    simp only [same_entry_with, hs k k' k2 k2' (by size_omega) hk hk2,
+      hs v v' v2 v2' (by size_omega) hv hv2, same_entry_eq hs he hk hv ys ys' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_key_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {k k' : Value} (hk : EV k k') :
+    ∀ (ys ys' : List MapEntry), EM ys ys' → sizeOf ys + sizeOf k < N →
+      same_key_with O qa P n ys k = same_key_with O qa P n ys' k'
+  | [], [], _, _ => by simp only [same_key_with]
+  | [], _ :: _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_map _ _ = true at h; simp at h
+  | ⟨k2, v2⟩ :: ys, ⟨k2', v2'⟩ :: ys', h, hN => by
+    change equiv_map _ _ = true at h
+    simp only [equiv_map, Bool.and_eq_true] at h
+    obtain ⟨⟨hk2, _⟩, hr⟩ := h
+    simp only [same_key_with, hs k k' k2 k2' (by size_omega) hk hk2,
+      same_key_eq hs hk ys ys' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_entries_of_eq {P : Program} {n : Int} {N : Nat}
+    (hs : SameBelow (O := O) (qa := qa) P n N) {e e' : Value} (he : EV e e')
+    {ys ys' : List MapEntry} (hy : EM ys ys') :
+    ∀ (seen seen' xs xs' : List MapEntry), EM seen seen' → EM xs xs' →
+      sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e < N →
+      same_entries_of_with O qa P n seen xs ys e = same_entries_of_with O qa P n seen' xs' ys' e'
+  | _, _, [], [], _, _, _ => by simp only [same_entries_of_with]
+  | _, _, [], _ :: _, _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | _, _, _ :: _, [], _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | seen, seen', ⟨k, v⟩ :: xs, ⟨k', v'⟩ :: xs', hsn, h, hN => by
+    change equiv_map _ _ = true at h
+    simp only [equiv_map, Bool.and_eq_true] at h
+    obtain ⟨⟨hk, hv⟩, hr⟩ := h
+    have hsn' : EM (⟨k, v⟩ :: seen) (⟨k', v'⟩ :: seen') := by
+      change equiv_map _ _ = true
+      simp only [equiv_map, Bool.and_eq_true]
+      exact ⟨⟨hk, hv⟩, hsn⟩
+    simp only [same_entries_of_with, same_key_eq hs hk seen seen' hsn (by size_omega),
+      same_entry_eq hs he hk hv ys ys' hy (by size_omega),
+      same_entries_of_eq hs he hy _ _ xs xs' hsn' hr (by size_omega)]
 
 /-! ## Propositions -/
 
@@ -1494,6 +1609,127 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
             (fun n => apply_rr' hR hqa hfb (values_refl' vs) n) fun x x' y y' hx hy => by
               rw [qe_eq hqa (.ext_equal hx hy)]
 
+/-- Sameness gives equal answers on equivalent values. -/
+theorem same_upto_ev (hO : O.SoundRest) {P : Program} (n : Int) {a a' b b' : Value}
+    (ha : EV a a') (hb : EV b b') :
+    same_upto_with O qa P n a b = same_upto_with O qa P n a' b' := by
+  have hs : SameBelow (O := O) (qa := qa) P n (sizeOf a + sizeOf b) :=
+    fun u u' w w' _ hu hw => same_upto_ev hO n hu hw
+  have hve : ∀ n, O.value_eq P n a b = O.value_eq P n a' b' := fun n => value_eq_eq hR ha hb
+  conv => lhs; rw [same_upto_with.eq_def]
+  conv => rhs; rw [same_upto_with.eq_def]
+  by_cases hn : n ≤ 0
+  · simp only [hn, dite_true]
+  simp only [hn, dite_false]
+  revert hve hs
+  apply eqv_elim _ _ ha <;> intros <;> rename_i hs hve <;> (try simp only [])
+  case scalar v hsc =>
+    cases v <;> (simp [scalar] at hsc) <;>
+      (simp only [decide_eq_decide, decide_eq_true_eq, hve])
+  case tuple vs ws hvs =>
+    revert hs
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case tuple =>
+      intros; next ys ys' hys hs => exact all_same_eq hs vs ws ys ys' hvs hys (by size_omega)
+    all_goals (intros; rfl)
+  case set t u xs ys _ hxs =>
+    revert hs
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case set =>
+      intros; next zs zs' _ hzs hs =>
+        simp only
+        rw [same_subset_eq hs hzs xs ys hxs (by size_omega),
+          same_subset_eq hs hxs zs zs' hzs (by size_omega)]
+    all_goals (intros; rfl)
+  case bag t u xs ys _ hxs =>
+    revert hs
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case bag =>
+      intros; next zs zs' _ hzs hs =>
+        simp only
+        rw [same_counts_eq hs hzs [] [] xs ys (by simp [EB]) hxs (by size_omega),
+          same_counts_eq hs hxs [] [] zs zs' (by simp [EB]) hzs (by size_omega)]
+    all_goals (intros; rfl)
+  case map k t k2 t2 xs ys d e _ _ hxs hd =>
+    revert hs
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case map =>
+      intros; next zs zs' d2 e2 _ _ hzs hd2 hs =>
+        simp only
+        rw [hs d e d2 e2 (by size_omega) hd hd2,
+          same_entries_of_eq hs hd2 hzs [] [] xs ys (by simp [EM]) hxs (by size_omega),
+          same_entries_of_eq hs hd hxs [] [] zs zs' (by simp [EM]) hzs (by size_omega)]
+    all_goals (intros; rfl)
+  case prop t ta vars u tb vars2 pairs hp hc =>
+    have hpa := ev_prop hp hc
+    apply eqv_elim _ _ hb
+    case scalar => intros; next v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case prop =>
+      intros; next t' ta' vars' u' tb' vars2' pairs' hp' hc' =>
+        have hpb := ev_prop hp' hc'
+        simp only
+        rw [value_holds_ev hqa hpa, value_holds_ev hqa hpb, value_fails_ev hqa hpa,
+          value_fails_ev hqa hpb]
+    all_goals (intros; rfl)
+  case adt c tps vs ws hvs =>
+    split
+    · simp only [decide_eq_decide, decide_eq_true_eq, hve]
+    · revert hs
+      apply eqv_elim _ _ hb <;> intros <;> (try rfl)
+      case scalar v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
+      case adt d tps' ys ys' hys hs =>
+        simp only; rw [all_same_eq hs vs ws ys ys' hvs hys (by size_omega)]
+  case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
+    have hfa := ev_closure hj hc
+    have ec : erase_all (O.resolve_all (env_types (.Env cta vars)) (param_types ps1)) =
+        erase_all (O.resolve_all (env_types (.Env ctb vars2)) (param_types ps2)) :=
+      closure_params hO hj
+    apply eqv_elim _ _ hb <;> intros <;> (try rfl)
+    case scalar v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
+    case closure qs1 c1 dta dvars qs2 c2 dtb dvars2 dpairs hj' hc' =>
+      have hfb := ev_closure hj' hc'
+      simp only [decide_eq_decide]
+      refine forall_congr' fun vs => ?_
+      rw [ec]
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
+        decide_eq_false_iff_not]
+      refine or_congr Iff.rfl (or_congr ?_ ?_)
+      · exact none2_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+          (fun n => apply_rr' hR hqa hfb (values_refl' vs) n)
+      · exact ok2_exists_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+          (fun n => apply_rr' hR hqa hfb (values_refl' vs) n) fun x x' y y' hx hy => by
+            rw [same_upto_ev hO (n - 1) hx hy]
+termination_by (n.toNat, sizeOf a + sizeOf b)
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | exact Prod.Lex.right _ ‹_›
+    | exact Prod.Lex.left _ _ (by omega)
+
+theorem rhs_congruent (hO : O.SoundRest) {P : Program} {f g : Value} (hf : EV f g) :
+    O.rhsWith qa (.congruent P f) = O.rhsWith qa (.congruent P g) := by
+  apply eqv_elim _ _ hf <;> intros <;> (try rfl)
+  case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
+    have hfa := ev_closure hj hc
+    have ec : erase_all (O.resolve_all (env_types (.Env cta vars)) (param_types ps1)) =
+        erase_all (O.resolve_all (env_types (.Env ctb vars2)) (param_types ps2)) :=
+      closure_params hO hj
+    simp only [Oracle.rhsWith, decide_eq_decide]
+    refine forall_congr' fun vs => forall_congr' fun ws => ?_
+    rw [ec]
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
+      decide_eq_false_iff_not]
+    refine or_congr Iff.rfl (or_congr ?_ ?_)
+    · exact none2_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+        (fun n => apply_rr' hR hqa hfa (values_refl' ws) n)
+    · exact ok2_exists_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+        (fun n => apply_rr' hR hqa hfa (values_refl' ws) n) fun x x' y y' hx hy => by
+          simp only [same_upto_ev hR hqa hO _ hx hy]
+
 end
 
 /-! ## Equivalent questions have the same definitions -/
@@ -1511,6 +1747,7 @@ theorem rhs_qe (hO : O.SoundRest) (hR : O.Respects) {q q' : Question} {qa : Ques
   | pi_has_type hf he => exact rhs_pi_has_type hR hqa hO hf he
   | function_terminates hf he => exact rhs_function_terminates hR hqa hf he
   | pi_terminates hf he => exact rhs_pi_terminates hR hqa hf he
+  | congruent hf => exact rhs_congruent hR hqa hO hf
   | sigma_has_type hv he => exact rhs_sigma_has_type hqa hv he
   | have_types hv he => exact rhs_have_types hqa hv he
   | params_have_types hv he => exact rhs_params_have_types hqa hv he
@@ -1533,11 +1770,5 @@ theorem rhs_sq (hO : O.SoundRest) (hR : O.Respects) (q q' : Question) (qa : Ques
   | step h => exact rhs_qe hO hR hqa h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
-
-/-- Determination never answers two equivalent questions differently, where the oracle gives the
-functions of the semantics as it defines them and answers alike on equivalent values. -/
-theorem _root_.Inox.Semantics.Oracle.Det.agree_sq (hO : O.SoundRest) (hR : O.Respects)
-    {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : SQ q q') (h' : O.Det q' γ) : β = γ :=
-  Oracle.Det.agree_equiv sq_equivalence (rhs_sq hO hR) h hq h'
 
 end Inox.QEquiv

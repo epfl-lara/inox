@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+module
+
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Reading the answers of an oracle whose true answers are determined
@@ -59,6 +64,11 @@ most. -/
 theorem Oracle.TypingWF.detC_functional (hT : O.TypingWF P') {q : Question} {β γ : Bool}
     (h1 : O.DetC QEquiv.SQ q β) (h2 : O.DetC QEquiv.SQ q γ) : β = γ :=
   Oracle.DetC.classFun QEquiv.sq_equivalence hT.rhs_sq h1 (QEquiv.sq_equivalence.refl q) h2
+
+/-- What the oracle answers `true` isn't determined `false`. -/
+theorem Oracle.TypingWF.not_false (hT : O.TypingWF P') {q : Question} (h : O.answer q = true)
+    (hq : ¬q.IsExt := by simp [Question.IsExt]) : ¬O.DetC QEquiv.SQ q false :=
+  fun hf => Bool.noConfusion (hT.detC_functional (hT.true_detC q hq h) hf)
 
 open Classical in
 /-- The answers `true` wherever determination doesn't determine `false` answer equivalent

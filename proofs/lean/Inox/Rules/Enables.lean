@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Means
-import Inox.Reached.Steps
-import Inox.Rules.EnablesCheck
+module
+
+public import Inox.Rules.Means
+public import Inox.Reached.Steps
+public import Inox.Rules.EnablesCheck
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rule `Enables`, for calls
@@ -218,25 +232,6 @@ theorem mix_keeps_blockers {sts : List Step} {cands : List (SmtTerm × SmtTerm)}
       cases hma
   rw [← eval_setConst hs M v _ hmf]
 
-/-- With distinct targets, the steps that hold where their meanings do have `Step.Only`, but for
-the targets of `cycTargets` (`OnlyNC`): the facts that the paths cover hold there. -/
-theorem onlyNC_of_mix {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {M : SmtModel}
-    (hnd : (targetsOf r.fresh).Nodup)
-    (h : ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh cands (cycTargets r)) st M) :
-    OnlyNC r M := by
-  intro st hst hnc
-  cases st
-  case enables c bs =>
-    have hcy : ¬ isCyc (cycTargets r) c = true := by
-      rcases hnc with h' | h'
-      · exact absurd h' (by simp [isEnablesStep])
-      · exact fun h'' => h' (List.contains_iff_mem.mp h'')
-    intro _ hv
-    have hm := (h _ hst).mp hv
-    simp only [mixMeans, hcy, blockersOf_eq hnd hst] at hm
-    exact hm
-  all_goals exact h _ hst
-
 /-! ## The paths of the steps before a target -/
 
 /-- A model of the definitions of the steps `done` where the calls and the variables agree and the
@@ -251,9 +246,7 @@ theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done 
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M where
   alls := halls
   wf := hwf
@@ -298,9 +291,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M :=
   ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
     hdone hbase hE halls
@@ -339,9 +330,7 @@ theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingW
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
     (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
@@ -373,9 +362,7 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
     (hsub : ∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
@@ -397,9 +384,7 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf r.fresh).Nodup)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
     (hsub : ∀ st ∈ r.fresh, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
@@ -415,89 +400,6 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       hsem b List.mem_cons_self hbv
 
 /-! ## All the steps -/
-
-/-- The steps that `enablesSemAll` accepts, fresh, of constants that keep the models where the
-calls and the variables agree, can follow the clauses before them with the meanings of their
-targets (`StepsSemOk`). -/
-theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {all : List Step}
-    (hnd : (targetsOf all).Nodup)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
-    ∀ (sts : List Step) (assums : List Term) (done : List Step), StepsFresh assums sts →
-      (∀ st ∈ sts, KeepsConst (Agrees G O P D S Γ env) st.const) →
-      (∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) →
-      (∀ st ∈ done, st ∈ all) → (∀ st ∈ sts, st ∈ all) →
-      enablesSemAll r cands cyc done assums sts = true →
-      StepsSemOk (Agrees G O P D S Γ env) (mixMeans G O P D S all cands cyc) done assums sts
-  | [], _, _, _, _, _, _, _, _ => trivial
-  | st :: sts, assums, done, ⟨hf, hfs⟩, hk, hsub, hdin, hin, hchk => by
-    simp only [enablesSemAll, enablesSemAllP, Bool.and_eq_true] at hchk
-    obtain ⟨hst, hrest⟩ := hchk
-    have hsub' : ∀ st0 ∈ done ++ [st], ∀ t ∈ st0.clauses, t ∈ assums ++ st.clauses := by
-      intro st0 h0 t ht
-      rcases List.mem_append.mp h0 with h0 | h0
-      · exact List.mem_append_left _ (hsub st0 h0 t ht)
-      · rw [List.mem_singleton.mp h0] at ht
-        exact List.mem_append_right _ ht
-    have hdin' : ∀ st0 ∈ done ++ [st], st0 ∈ all := by
-      intro st0 h0
-      rcases List.mem_append.mp h0 with h0 | h0
-      · exact hdin st0 h0
-      · rw [List.mem_singleton.mp h0]
-        exact hin st List.mem_cons_self
-    refine ⟨?_, stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv hnd hbase hE halls sts _ _ hfs
-      (fun st' h => hk st' (List.mem_cons_of_mem _ h)) hsub' hdin'
-      (fun st' h => hin st' (List.mem_cons_of_mem _ h)) hrest⟩
-    have hk0 := hk st List.mem_cons_self
-    have hin0 := hin st List.mem_cons_self
-    cases st
-    case fact => exact absurd hf.1 (by simp [Step.isFact])
-    case enables c bs =>
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hst
-      obtain ⟨hne, hrest'⟩ := hst
-      by_cases hcy : isCyc cyc c = true
-      · simp only [hcy, ↓reduceIte] at hrest'
-        simp only [Bool.and_eq_true] at hrest'
-        obtain ⟨hcb, hen⟩ := hrest'
-        refine ⟨hf, hk0, hne, mix_keeps_cyc hcy hcb, fun M hA hsat hdone b hb hbv => ?_⟩
-        simp only [mixMeans, hcy, ↓reduceIte]
-        exact enables_sem_obligation hO hTW hty hS hP hEnv hen hbase hE halls hnd hdin hA hsub hsat
-          hdone b hb hbv
-      · simp only [hcy] at hrest'
-        refine ⟨hf, hk0, hne, mix_keeps_blockers hnd hin0 hcy hrest', fun M _ _ _ b hb hbv => ?_⟩
-        simp only [mixMeans, hcy, blockersOf_eq hnd hin0]
-        exact ⟨b, hb, hbv⟩
-    all_goals exact ⟨hf, hk0⟩
-
-/-- The steps of an accepted certificate whose `Enables` steps `enablesCheck` accepts can follow
-the base clauses with the meanings of their targets, in the models where the calls and the
-variables agree. -/
-theorem stepsSemOk_of_check (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hcheck : r.check = true)
-    (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
-    StepsSemOk (Agrees G O P D S Γ env)
-      (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) [] r.base r.fresh := by
-  simp only [enablesCheck, Bool.and_eq_true, decide_eq_true_eq] at hen
-  obtain ⟨hnd, hen⟩ := hen
-  simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
-    List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck
-  obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck
-  exact stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv hnd hbase hE halls r.fresh r.base []
-    (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) (keeps_of_apart hapart)
-    (by simp) (by simp) (fun st h => h) hen
 
 /-- Reinterpreting a constant keeps the models that two predicates select where it keeps those
 of each. -/
@@ -528,121 +430,6 @@ theorem StepsSemOk.and {Good K : SmtModel → Prop} {means : Term → SmtModel �
     simp only [StepsSemOk] at h ⊢
     exact ⟨SemOk.and h.1 (hk st List.mem_cons_self),
       StepsSemOk.and h.2 fun s hs => hk s (List.mem_cons_of_mem _ hs)⟩
-
-/-- An accepted certificate whose `Enables` steps `enablesCheck` accepts has no model where the
-calls and the variables agree, given that its facts hold in the models of the clauses before them
-where, too, each target holds exactly where its meaning does (`mixMeans`): there, the steps whose
-targets are not of `cycTargets` have `Step.Only` (`onlyNC_of_mix`), and the facts `cyclicFactB`
-accepts hold (`enables_fact_sem`). -/
-theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
-    (hfacts : FactsHold (fun M => (Agrees G O P D S Γ env M ∧ K M) ∧
-      ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) st M)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M ∧ K M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
-    (StepsSemOk.and (stepsSemOk_of_check hO hTW hty hS hP hEnv hcheck hapart hen hbase hE halls) hK)
-    hfacts
-
-/-! ## The facts -/
-
-theorem factsHoldExcept_mono {Good Good' : SmtModel → Prop} {c c' : Term → Bool}
-    (hG : ∀ M, Good' M → Good M) (hc : ∀ t, c t = true → c' t = true) :
-    ∀ {assums ts : List Term}, FactsHoldExcept Good c assums ts → FactsHoldExcept Good' c' assums ts
-  | _, [], _ => trivial
-  | _, _ :: _, ⟨h1, h2⟩ =>
-    ⟨h1.imp (hc _) (fun h M hM hsat => h M (hG M hM) hsat), factsHoldExcept_mono hG hc h2⟩
-
-variable (G O P D S) in
-/-- The models that the facts of `r` are about: where the calls and the variables agree and, if
-`enablesCheck` accepts `r`, each target holds exactly where its meaning does (`mixMeans`), and
-otherwise each step has `Step.Only`. -/
-def RulesGood (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) : Prop :=
-  Agrees G O P D S Γ env M ∧
-    if enablesCheck r = true then
-      ∀ st ∈ r.fresh, SemOnly (mixMeans G O P D S r.fresh (callCands r) (cycTargets r)) st M
-    else ∀ st ∈ r.fresh, st.Only M
-
-theorem coveredMix_of {r : TermSteps} {covered : Term → Bool} {t : Term}
-    (h : covered t = true) : coveredMix r covered t = true := by
-  simp [coveredMix, h]
-
-theorem all_coveredMix {r : TermSteps} {covered : Term → Bool} {ts : List Term}
-    (h : ts.all covered = true) : ts.all (coveredMix r covered) = true := by
-  simp only [List.all_eq_true] at h ⊢
-  exact fun t ht => coveredMix_of (h t ht)
-
-/-- An accepted certificate has no model where the calls and the variables agree, given that the
-facts that `covered` covers hold where, besides, the steps but those of cyclic targets have
-`Step.Only` (`OnlyNC`), and that the others but the cyclic facts that `enablesCheck` shows hold in
-the models that `RulesGood` says. -/
-theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
-    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r) (hcheck : r.check = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {covered : Term → Bool}
-    (hcov : ∀ t, covered t = true → ∀ assums, extend r.base r.fresh ⊆ assums →
-      Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ K M) assums t)
-    (hfacts : FactsHoldExcept (RulesGood G O P D S Γ env r) (coveredMix r covered)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base := by
-  intro M0 hA0 hK0
-  by_cases hen : enablesCheck r = true
-  · have hnd : (targetsOf r.fresh).Nodup := by
-      have h := hen
-      simp only [enablesCheck, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact h.1
-    refine no_agreeing_model_of_accept_mix sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart
-      hen hbase hE halls hK (factsHold_of_except_sub (ctx := extend r.base r.fresh) ?_
-        (fun _ h => h)
-        (factsHoldExcept_mono (fun M hM => ⟨hM.1.1, by simp only [hen, ↓reduceIte]; exact hM.2⟩)
-          (fun _ h => h) hfacts)) M0 ⟨hA0, hK0⟩
-    intro t ht assums hsub M hM hsat
-    simp only [coveredMix, hen, Bool.true_and, Bool.or_eq_true] at ht
-    rcases ht with ht | ht
-    · exact hcov t ht assums hsub M ⟨hM.1.1, onlyNC_of_mix hnd hM.2, hM.1.2⟩ hsat
-    · unfold cyclicFactB cyclicFactP cyclicFactQ at ht
-      split at ht
-      · next b c =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ht
-        obtain ⟨⟨⟨hbool, hcy⟩, st, hst, hc⟩, hchk⟩ := ht
-        cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
-        case enables c' bs =>
-          subst hc
-          exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1.1
-            (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat hM.2
-      · cases ht
-  · have hc : ∀ t, coveredMix r covered t = true → covered t = true := by
-      intro t h
-      simpa [coveredMix, hen] using h
-    exact no_good_model_of_accept_only sound hty (fun M => Agrees G O P D S Γ env M ∧ K M) hAccept
-      hr hcheck htrust (fun st hs => KeepsConst.and (keeps_of_apart hapart st hs) (hK st hs))
-      (factsHold_of_except_sub (ctx := extend r.base r.fresh)
-        (fun t ht assums hsub M hM hsat =>
-          hcov t ht assums hsub M ⟨hM.1.1, onlyNC_of_only hM.2, hM.1.2⟩ hsat)
-        (fun _ h => h)
-        (factsHoldExcept_mono (fun M hM => ⟨hM.1.1, by simp only [hen]; exact hM.2⟩) hc hfacts))
-      M0 ⟨hA0, hK0⟩
 
 end Enables
 

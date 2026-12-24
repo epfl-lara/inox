@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Theorem
-import Inox.Reached.Theorem
-import Inox.Reached.BodyInst2Sound
-import Inox.SetTypings.Nested
-import Inox.AdtTypings.Sound
+module
+
+public import Inox.Rules.Theorem
+public import Inox.Reached.Theorem
+public import Inox.Reached.BodyInst2Sound
+public import Inox.AdtTypings.Sound
+public import Inox.Rules.Coverage.Subst
+public import Inox.Rules.Coverage.Units
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem, generalized to typed queries, refinements, body quantifiers, and nested sets
@@ -11,12 +26,11 @@ import Inox.AdtTypings.Sound
 Generalizes `Inox/Rules/Kinds.lean` and `Inox/Rules/Theorem.lean` beyond `Rf = []` / untyped
 queries in the intended model (`Intended G O P D S Γ env r`):
 
-- `reachedIT0` and `reachedIT`: add `refined`, `refinedA`, and (`Rf = []`-guarded) `bodyInst` and
-  `bodyInst2` over `pathsI r` and `callsI r`, plus the `substituted` instance wrappers;
+- `reachedIT0` and `reachedIT`: add (`Rf = []`-guarded) `bodyInst` and `bodyInst2` over `pathsI r` and `callsI r`, plus the `substituted` instance wrappers;
 - `queryIT`: the instances of the quantifiers of the query, for any `Rf` and `typed` (with `AdtOk` on the variables of
   the query), including `substitutedE` and `foldedE` wrappers around `instQuery`, and `assumedQuery`;
-- `refClausesI` and `clausesOfIT` / `clausesIT`: add `fieldClauses r Rf typed`, `refClausesI r Ra`,
-  and `typedFn` over `(pathsI r).defs` and `refClausesI r Ra`;
+- `clausesOfIT` / `clausesIT`: add `typedFn` over `(pathsI r).defs` and the clauses `X`, which have
+  the typings of the terms of the query;
 - `coveredITX`: combines the source, axiom, reached, enables, query, and clause checks, given
   clauses `X` that hold in the intended models, such as those of the witnesses.
 
@@ -37,26 +51,23 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-/-- The clauses that the lemmas of the paths decide in the intended model, including result
-refinements (`refined`), application refinements (`refinedA`), and (when `Rf = []`) function-body
+/-- The clauses that the lemmas of the paths decide in the intended model, and (when `Rf = []`) function-body
 quantifier instances (`bodyInst`, `bodyInst2`). -/
-def reachedIT0 (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (Ra : List AppRef)
+def reachedIT0 (r : TermSteps) (Rf : List Refinement)
     (φ : SmtTerm) : Bool :=
   let p := pathsI r
   let J := callsI r
   let D := dataOf r
   let S := sigsR r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   p.unreach D S J φ || guardedEq p.eqs J φ || p.assumed D S J φ ||
-    p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     (Rf.isEmpty && p.bodyInst D S J φ) || (Rf.isEmpty && p.bodyInst2 D S J φ)
 
 /-- `reachedIT0` directly or through an instance clause with its local definitions in place
 (`substituted`). -/
-def reachedIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (Ra : List AppRef)
+def reachedIT (r : TermSteps) (Rf : List Refinement)
     (t : Term) : Bool :=
-  reachedIT0 r Rf Rr Ra (__eo_to_smt t) ||
-    ((substituted r).filter fun q => reachedIT0 r Rf Rr Ra q.2).any (fun q => decide (q.1 = t))
+  reachedIT0 r Rf (__eo_to_smt t) ||
+    ((substituted r).filter fun q => reachedIT0 r Rf q.2).any (fun q => decide (q.1 = t))
 
 /-- The conjuncts of a conjunction of terms, through its nested `and`s. -/
 def smtConjuncts : SmtTerm → List SmtTerm
@@ -78,84 +89,66 @@ def asmClauses (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     if p.assumedQuery D S Γ qs plain (.imp (.Boolean true) ψ) then smtConjuncts ψ else []
 
 /-- The clauses that the lemmas of the query decide in the intended model, generalized to arbitrary
-refinements `Rf` and `typed`: `instQuery` directly or via `substitutedE ++ foldedE`, and
-`assumedQuery`. -/
+refinements `Rf` and `typed`: `instQuery` (and, where `typed`, `orFailQuery`) directly or via
+`substitutedE ++ foldedE`, and `assumedQuery`. -/
 def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   let p := pathsI r
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let qs := queryEv r
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
-  p.instQuery D S Γ qs Qs Rf typed t ||
+  let Qs := Inox.Instantiate.quantifiers r.query
+  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
+    typed && p.orFailQuery D S Γ qs Qs
+      (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t
+  iq t ||
     ((substitutedE r ++ foldedE r).filter fun q =>
-      decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs Rf typed q.2.2).any
+      decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).any
         (fun q => decide (q.1 = t)) ||
     p.assumedQuery D S Γ qs Rf.isEmpty (__eo_to_smt t)
 
 /-- The facts that the lemmas of the sources, the paths, `Enables`, and the query cover in the
 intended model, whatever the facts before them. -/
-def baseCovIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (t : Term) : Bool :=
-  (Sources.sourceFacts r).contains t || reachedIT r Rf Rr Ra t || enablesI r t || queryIT r Rf typed t
-
-/-- The refinements `Ra` of the results of the calls that the definitions of the steps name, under
-the guards of guarded definitions of the steps, checked with `pathsI r` and `callsI r`. -/
-def refClausesI (r : TermSteps) (Ra : List AppRef) : List SmtTerm :=
-  if Ra.isEmpty then [] else
-  let p := pathsI r
-  let J := callsI r
-  let D := dataOf r
-  let S := sigsR r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let gs := (r.fresh.filterMap fun st => match st with
-    | .defineGuarded _ g _ => some (__eo_to_smt g)
-    | _ => none).eraseDups
-  (Ra.flatMap fun e => p.defs.flatMap fun d =>
-    if (match smtHead d.2 with
-        | .UConst f _ => decide (f = nm e.g)
-        | _ => false) then
-      gs.map fun g =>
-        let ss := selTermsA e.sels (e.xs.zip (smtArgs d.2))
-        let φ := trP ((ss ++ e.xs.zip (smtArgs d.2)) ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p
-        SmtTerm.imp g (match e.d with
-          | some q =>
-            SmtTerm.or (.not (trP ((ss ++ e.xs.zip (smtArgs d.2)) ++ outerTerms D Γ e.os) q)) φ
-          | none => φ)
-    else []).filter (p.refinedA D S Γ J Ra)
+def baseCovIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (t : Term) : Bool :=
+  (Sources.sourceFacts r).contains t || reachedIT r Rf t || enablesI r t || queryIT r Rf typed t
 
 /-- The clauses that hold in the intended models of the clauses of the steps: the facts that the
 lemmas cover, what the meanings of the steps say (`onlyClauses`), the refinements of the fields and
 of the results of calls, and `X`. -/
-def clausesOfIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (X : List SmtTerm := []) : List SmtTerm :=
-  let cov := baseCovIT r Rf Rr typed Ra
+def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm := []) : List SmtTerm :=
+  let cov := baseCovIT r Rf typed
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
     exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r cov ++
-    fieldClauses r Rf typed ++ refClausesI r Ra ++
     asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
 
 /-- The facts that follow from `clausesOfIT`, including `entailedBy`, `guardedSubst`, `typedFn`
-over `(pathsI r).defs` and `refClausesI r Ra`, and `plainSubst`. -/
-def clausesIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (X : List SmtTerm) (t : Term) : Bool :=
-  let C := clausesOfIT r Rf Rr typed Ra X
+over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true under a
+blocker (`Coverage.hornFact`), also with the definitions of the steps in place
+(`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`). -/
+def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm) (t : Term) : Bool :=
+  let C := clausesOfIT r Rf typed X
   Inox.entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
-      (typedFn r.fresh (pathsI r).defs r.baseLits (refClausesI r Ra) t ||
-        plainSubst r.fresh C r.baseLits t))
+      (typedFn r.fresh (pathsI r).defs r.baseLits (guardedSubst r.fresh C r.baseLits) t ||
+        (plainSubst r.fresh C r.baseLits t ||
+          (Coverage.hornFact C (__eo_to_smt t) || (Coverage.hornSubst r.fresh C t ||
+            Coverage.unitFact C (__eo_to_smt t))))))
 
-/-- The facts that the lemmas of the kinds cover in the intended model for arbitrary `Rf`, `Rr`,
-`typed`, `Ra`, and extra clauses `X`. -/
-def coveredITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (X : List SmtTerm) (t : Term) : Bool :=
+/-- The facts that the lemmas of the kinds cover in the intended model for arbitrary `Rf`, `typed`,
+and extra clauses `X`. -/
+def coveredITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm) (t : Term) : Bool :=
   ((Sources.sourceFacts r).contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
-    (reachedIT r Rf Rr Ra t ||
-      (enablesI r t || (queryIT r Rf typed t || clausesIT r Rf Rr typed Ra X t)))
+    (reachedIT r Rf t ||
+      (enablesI r t || (queryIT r Rf typed t || clausesIT r Rf typed X t)))
 
 section Sound
 set_option linter.concreteInstances false
@@ -201,10 +194,7 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
   dsimp only at hq
   split at hq
   · cases hq
-  · next hc =>
-    have hR : realFreeB (dataOf r) = true := by
-      cases h : realFreeB (dataOf r) <;> simp_all
-    simp only [List.mem_flatMap] at hq
+  · simp only [List.mem_flatMap] at hq
     obtain ⟨⟨defs, cs⟩, _, hq⟩ := hq
     dsimp only at hq
     split at hq
@@ -217,7 +207,7 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
       · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hb
         obtain ⟨d, hd, hf⟩ := List.mem_filterMap.mp hf
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
-        exact foldOf_sound hO hty hS hP hE hR hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
+        exact foldOf_sound hO hty hS hP hE hM (foldOf_of_foldLook hf) (hsat.2 d (hsub hd.2))
       · obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp hb
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
@@ -230,19 +220,15 @@ private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M) (hJ : Inv G O P D S M (callsI r))
-    {φ : SmtTerm} (h : reachedIT0 r Rf Rr Ra φ = true) :
+    {φ : SmtTerm} (h : reachedIT0 r Rf φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   simp only [reachedIT0, Bool.or_eq_true] at h
   subst hDr hSr hΓr
-  rcases h with (((((h | h) | h) | h) | h) | h) | h
+  rcases h with (((h | h) | h) | h) | h
   · exact unreach_sound hO hTW hty hS hP hEnv hC hJ h
   · exact guardedEq_sound hO hty hS hP hC hJ h
   · exact assumed_sound hO hty hS hP hC hEB hJ h
-  · exact refined_sound hO hTW hty hS hP hNA hEnv hC hJ hRr h
-  · exact refinedA_sound hO hTW hty hS hP hEnv hC hJ hRa h
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     exact bodyInst_sound hO hty hS hP (progPlain_programWithR_nil hpw h.1) hC hEB hJ h.2
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
@@ -261,12 +247,8 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    {t : Term} (h : reachedIT r Rf Rr Ra t = true) {assums : List Term}
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    {t : Term} (h : reachedIT r Rf t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
@@ -275,9 +257,9 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
   simp only [reachedIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter,
     decide_eq_true_eq] at h
   rcases h with h | ⟨q, ⟨hq, hq0⟩, rfl⟩
-  · exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hRr hNA hRa hC hJ h
+  · exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hC hJ h
   · rw [eval_of_substituted hty hsub hsat hq]
-    exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hRr hNA hRa hC hJ hq0
+    exact holds_reachedIT0 hO hTW hty hS hP hpw hEnv hDr hSr hΓr hEB hC hJ hq0
 
 set_option linter.internalConstructors false in
 /-- A conjunct of a true conjunction is true. -/
@@ -327,9 +309,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (htys : typed = true → env_types env = [])
@@ -346,9 +326,19 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
   simp only [queryIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
     decide_eq_true_eq] at h
-  rcases h with (h | ⟨q, ⟨hmem, he, hi⟩, rfl⟩) | h
+  rcases h with (H | ⟨q, ⟨hmem, he, H⟩, rfl⟩) | h
   · subst hDr hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy h
+    rcases H with h | H
+    · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy h
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        obtain ⟨he, hr⟩ := List.mem_filter.mp he
+        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+          (hEB e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
   · have hC' : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M := hDr ▸ hSr ▸ hC
     have hs : __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
       rcases List.mem_append.mp hmem with hmem | hmem
@@ -357,70 +347,65 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
         exact eval_of_foldedE_intended hO hty hS hP hEB hC' hsub hsat hmem
     rw [hs, ← he]
     subst hDr hSr hΓr
-    exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy hi
+    rcases H with hi | H
+    · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy hi
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+      · intro q hq
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
+        obtain ⟨he, hr⟩ := List.mem_filter.mp he
+        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+          (hEB e he).2.2.1⟩
+      · intro c hc
+        obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
+        exact hsat.2 t' (hsub ht')
   · subst hDr hSr hΓr
     exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
 
-private theorem refClausesI_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra) {M : SmtModel}
-    (hC : Ctx G O P D S Γ env (pathsI r) M) (hJ : Inv G O P D S M (callsI r))
-    {c : SmtTerm} (hc : c ∈ refClausesI r Ra) :
-    __smtx_model_eval M c = SmtValue.Boolean true := by
-  unfold refClausesI at hc
-  split at hc
-  · cases hc
-  · subst hDr hSr hΓr
-    exact refinedA_sound hO hTW hty hS hP hEnv hC hJ hRa (List.mem_filter.mp hc).2
-
 /-- A fact that `clausesIT` accepts holds in the intended models of the clauses of the steps
-where `clausesOfIT` and `refClausesI` hold. -/
+where `clausesOfIT` holds. -/
 theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
-    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Rf : List Refinement} {typed : Bool}
     {X : List SmtTerm} {t : Term}
-    (ht : clausesIT r Rf Rr typed Ra X t = true) {assums : List Term}
+    (ht : clausesIT r Rf typed X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums)
     (hOnly : ∀ M, Good M → Satisfies M assums →
       ∀ st ∈ r.fresh, isEnablesStep st = false → st.Only M)
     (hDefs : ∀ M, Good M → Satisfies M assums →
       ∀ d ∈ (pathsI r).defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
-    (hRefs : ∀ M, Good M → Satisfies M assums →
-      ∀ c ∈ refClausesI r Ra, __smtx_model_eval M c = SmtValue.Boolean true)
-    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf Rr typed Ra X,
+    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf typed X,
       __smtx_model_eval M c = SmtValue.Boolean true) :
     Holds Good assums t := by
   intro M hM hsat
   have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
   simp only [clausesIT, Bool.or_eq_true] at ht
-  rcases ht with ht | ht | ht | ht
+  rcases ht with ht | ht | ht | ht | ht | ht | ht
   · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
       hK ht
   · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
   · exact typedFn_sound hty hsat.1
       (fun st hst u hu => hsat.2 u (hsub (clause_mem_extend hst hu)))
-      (hOnly M hM hsat) (hDefs M hM hsat) hK (hRefs M hM hsat) ht
+      (hOnly M hM hsat) (hDefs M hM hsat) hK
+      (fun _ h => guardedSubst_sound hty hsub hsat (hC M hM hsat) hK h) ht
   · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
+  · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
+  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
 
-/-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`,
-`Rr` and `Ra` and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
+/-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`
+and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
 intended models that `K` selects. -/
 def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool} (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOkNF O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     (K : SmtModel → Prop) (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) (X : List SmtTerm)
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) :
     FactRule G O P D S Γ env r Rf where
   Good := K
   keeps := hK
-  covers := coveredITX r Rf Rr typed Ra X
+  covers := coveredITX r Rf typed X
   sound := fun C t ht assums hsub => by
     obtain ⟨PW, hTW⟩ := C.hTW
     have hnd := C.nodup
@@ -439,7 +424,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
     · exact Sources.holds_axiom hty (fun M h hw hb => hcx M h.1 hw hb) ht hsub
     · intro M hMK hsat
       exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
-        hRr hNA hRa ht hsub' M hMK.1 hsat
+        ht hsub' M hMK.1 hsat
     · intro M hMK hsat
       exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
     · intro M hMK hsat
@@ -451,11 +436,6 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
           cases st <;> first | exact h | simp_all [isEnablesStep])
         (fun M hMK hsat d hd =>
           (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)
-        (fun M hMK hsat c hc =>
-          refClausesI_sound hO hTW hty hS hP hEnv hDr hSr hΓr hRa
-            (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls)
-            (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hMK.1
-              (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls)) hc)
         fun M hMK hsat c hc => ?_
       have hM := hMK.1
       have hKM := hMK.2
@@ -464,7 +444,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
       have hext : ∀ u ∈ extend r.base r.fresh,
           __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=
         fun u hu => hsat.2 u (hsub' hu)
-      have hbc : ∀ u, baseCovIT r Rf Rr typed Ra u = true →
+      have hbc : ∀ u, baseCovIT r Rf typed u = true →
           __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true := by
         intro u hu
         simp only [baseCovIT, Bool.or_eq_true] at hu
@@ -472,12 +452,12 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
         · exact Sources.holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, hext⟩
             (List.contains_iff_mem.mp hu)
         · exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
-            hRr hNA hRa hu hsub' M hM hsat
+            hu hsub' M hM hsat
         · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc
-      rcases hc with (((((((hc | hc) | hc) | hc) | hc) | hc) | hc) | hc) | hc
+      rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hext u hu
@@ -513,14 +493,11 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
         · exact hext _ hq'
         · exact hbc _ hq'
       · subst hDr hSr hΓr
-        exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hM.1.2.1 hTy hEB hM.1.1 hc
-      · exact refClausesI_sound hO hTW hty hS hP hEnv hDr hSr hΓr hRa hC hJ hc
-      · subst hDr hSr hΓr
         exact asmClauses_sound hO hty hS hP hpw hEnv hC hqs hc
       · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc
 
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
-result refinements `Rr`, typed queries (`typed`, `AdtOkNF`), application refinements `Ra`,
+typed queries (`typed`, `AdtOkNF`),
 invariant `K`, and extra clauses `X`. -/
 theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
@@ -534,9 +511,7 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M)
@@ -544,58 +519,21 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOkNF O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (coveredITX r Rf Rr typed Ra X) (extend r.base r.fresh) r.facts) :
+      (coveredITX r Rf typed X) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rules
     ⟨sound, hO, ⟨PW, hTW⟩, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
       htrust, hapart, hin, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr, ⟨eqs, extra, fe, hpw⟩, hqs⟩
-    (ruleIT hRr hNA htys hbound hAdt hRa K hK X hX) hfacts
-
-omit [FunTyping] [FunCodes] in
-private theorem trV_nestV {fc1 fc2 : FunCodes} {D : List Data} {ρ : List (Id × Value)}
-    {y : Id} {e : Expr} : ∀ k v, Inox.SetTypings.NestV k ρ y e v →
-    @trV fc1 D v = @trV fc2 D v
-  | 0, _, ⟨_, ws, rfl, hws⟩ => by
-    have hwl : @trVl fc1 D ws = @trVl fc2 D ws := by
-      rw [@trVl_eq fc1, @trVl_eq fc2]
-      exact List.map_congr_left fun u hu => by
-        obtain ⟨⟨_, rfl⟩, -⟩ := hws u hu
-        rfl
-    simp only [trV, hwl]
-  | k + 1, _, ⟨_, ws, rfl, hws⟩ => by
-    have hwl : @trVl fc1 D ws = @trVl fc2 D ws := by
-      rw [@trVl_eq fc1, @trVl_eq fc2]
-      exact List.map_congr_left fun u hu => trV_nestV k u (hws u hu)
-    simp only [trV, hwl]
-
-/-- In an agreeing model whose nested sets `qs`, of their types in `Γ`, satisfy `SetOkN`, the
-constants of `nestZsOf qs` hold their depths (`NHold`). -/
-theorem nHold_of_qs_env {D : List Data} {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
-    {qs : List (Id × Nat × Id × Expr)} (hV : VarsOk D Γ env M)
-    (hΓ : ∀ q k y e, (q, k, y, e) ∈ qs → Γ.lookup q = some (Inox.SetTypings.setTyN k))
-    (hset : Inox.SetTypings.SetOkN env qs) :
-    Inox.SetTypings.NHold M (Inox.SetTypings.nestZsOf qs) := by
-  intro r hr
-  obtain ⟨⟨q, k, y, e⟩, hm, rfl⟩ := List.mem_map.mp hr
-  obtain ⟨v, hl, hv⟩ := hset q k y e hm
-  have hev := hV q _ (hΓ q k y e hm) _ hl
-  rw [Inox.SetTypings.trT_setTyN] at hev
-  refine ⟨[], .nil, ?_⟩
-  show Inox.SetTypings.NestOk (k + 1) [] y e
-    (__smtx_model_eval M (.UConst (nm q) (Inox.SetTypings.smtSetN k)))
-  rw [hev, @trV_nestV _ FunCodes.classes D [] y e k v hv]
-  exact (Inox.SetTypings.nestOk_of_nestV D M.usortDom k v hv).2
+    (ruleIT htys hbound hAdt K hK X hX) hfacts
 
 end Sound
 

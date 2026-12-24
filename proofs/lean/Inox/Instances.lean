@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Unfold
-import Inox.Sets
+module
+
+public import Inox.Unfold
+public import Inox.Sets
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The clauses of the instances of templates
@@ -1023,6 +1036,7 @@ theorem holds_instanceFact (hty : LogosTyping) {r : TermSteps} {t : Term}
     kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
   refine instClause_sound hty hM hsat.1 ?_ hK hc
   intro e he
+  rw [← List.filterMap_append, ← List.filter_append] at he
   obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp he
   simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
   exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
@@ -1085,15 +1099,5 @@ theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
   no_good_model_of_accept sound hty (Good r.equations) hAccept hr hcheck htrust
     (keepsConst_of_keeps hkeeps)
     (factsHold_of_except_sub (fun _ h _ hsub => holds_covered hty h hsub) (fun _ h => h) hfacts)
-
-/-- When every fact is covered, nothing is left to assume of the facts. -/
-theorem no_good_model_of_covered (sound : LogosSound) (hty : LogosTyping)
-    {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
-    (hall : r.facts.all r.covered = true) :
-    ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_instances sound hty hAccept hr hcheck htrust hkeeps (factsHoldExcept_of_all hall)
 
 end Inox

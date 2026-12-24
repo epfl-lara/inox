@@ -465,6 +465,10 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
         case BV.UGreaterEquals(t1, t2) => bvOp(false, false, t1, t2, otpe)(GreaterEquals(_, _))
 
         case BV.BV2Nat(t) => BVToInt(withSignedness(fromSMT(t), false))
+        // the integer of a signed bit-vector (SMT-LIB 2.7's `sbv_to_int`), which `bv2nat` isn't
+        case FunctionApplication(QualifiedIdentifier(SimpleIdentifier(SSymbol("sbv_to_int")), None), Seq(t))
+        if isFree("sbv_to_int") =>
+          BVToInt(withSignedness(fromSMT(t), true))
         case BV.Int2BV(size, t) =>
           val signed = otpe match {
             case Some(BVType(signed, _)) => signed

@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Model
-import Inox.Justified
+module
+
+public import Inox.Rules.Model
+public import Inox.Justified
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem, once
@@ -61,9 +75,7 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
     ∃ n v, feval G O P n env q = .Ok v
   hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e
   hEB : ∀ e ∈ funEqs r, EqBody G P D S e
-  halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-    (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-    HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true
+  halls : AllsOk G O P D S Γ env (pathsOf r).alls
   hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Justified.CxOk r M

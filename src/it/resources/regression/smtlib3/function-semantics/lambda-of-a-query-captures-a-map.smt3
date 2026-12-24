@@ -1,0 +1,6 @@
+; A lambda of the query captures a constant, a map, and a recursive function applies it.
+(set-info :status unsat)
+(define-fun-rec ap ((g (-> Int Int)) (k Int)) Int (ite (<= k 0) (@ g 1) (ap g (- k 1))))
+(declare-const c (Array Int Int))
+(assert (not (= (ap (lambda ((n Int)) (+ n (select c n))) 1) (+ 1 (select c 1)))))
+(check-sat)

@@ -1,0 +1,8 @@
+; A lambda gives a datatype with a lambda that captures its parameter.
+(set-info :status unsat)
+(declare-datatypes ((Box 0)) (((box (run (-> Int Int)) (tag Int)))))
+(define-fun ap ((g (-> Int Box)) (x Int)) Int (@ (run (@ g x)) x))
+(declare-const y Int)
+(assert (not (= (ap (lambda ((a Int)) (box (lambda ((b Int)) (+ a b)) a)) y) (+ y y))))
+(check-sat)
+(get-proof)

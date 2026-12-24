@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a sum of bit-vectors at the call.
+(set-info :status unsat)
+(define-fun f ((c (_ BitVec 8))) (-> Int Int) (lambda ((n Int)) (ite (= c #x05) n 0)))
+(declare-const u (_ BitVec 8))
+(assert (not (= (@ (f (bvadd u #x01)) 1) (ite (= u #x04) 1 0))))
+(check-sat)

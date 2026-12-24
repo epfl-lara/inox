@@ -1,0 +1,10 @@
+; Both branches of a lambda call a function that fails at zero.
+(set-option :assume-checked false)
+(set-info :status unsat)
+(define-fun pre ((a Int)) Int (assume (not (= a 0)) a))
+(define-fun ap ((g (-> Int Int)) (x Int)) Int (@ g x))
+(declare-const u Int)
+(declare-const c Int)
+(assert (> u 0))
+(assert (= (ap (lambda ((x Int)) (ite (> x c) (pre (+ x 1)) (pre x))) u) 0))
+(check-sat)

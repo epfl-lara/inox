@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.MonoAll
-import Inox.FMono
+module
+
+public import Inox.Semantics
+public import Inox.MonoAll
+public import Inox.FMono
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.
@@ -83,8 +89,8 @@ def getBody (N : Names) : Expr :=
   let v2 := Expr.Variable N.v2
   let T := Ty.TypeParameter N.T
   .IfExpr (.IsConstructor b N.node)
-    (.Let N.v1 (.FunctionInvocation N.get [T] [.ADTSelector b N.left, x])
-      (.Let N.v2 (.FunctionInvocation N.get [T] [.ADTSelector b N.right, x])
+    (.Let N.v1 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.left])
+      (.Let N.v2 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.right])
         (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 0))
           (.Plus v1 v2)
           (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 1))
@@ -97,7 +103,7 @@ def getBody (N : Names) : Expr :=
 /-- The program has the constructors of the encoder's datatype and its function `get`. -/
 def HasBags (N : Names) : Program → Prop
   | .Program fs cs _ _ _ _ =>
-    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] pts r (getBody N))) ∧
+    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.x, N.b] pts r (getBody N))) ∧
     lookup_ctor cs N.node = .Ok (.Constructor N.node N.bag
       [.Param N.op .IntegerType, .Param N.left (.ADTType N.bag [.TypeParameter N.T]),
        .Param N.right (.ADTType N.bag [.TypeParameter N.T])]) ∧
@@ -124,12 +130,12 @@ inductive Mult (O : Oracle) (P : Program) (N : Names) :
       (h1 : Mult O P N l x d1 m1) (h2 : Mult O P N r x d2 m2) :
       Mult O P N (.ADTV N.node tps [.IntV op, l, r]) x (max d1 d2 + 1) (combine op m1 m2)
 
-/-- A call of `get` on a value of the encoder's datatype and an element evaluates to the
+/-- A call of `get` on an element and a value of the encoder's datatype evaluates to the
 multiplicity of the element, with more fuel than the depth of the value. -/
 theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcall noGraph O P fuel N.get tps tenv [x, t] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
@@ -138,7 +144,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
-    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf, hN.b_x]
   | elem tps k x n same hsame =>
     intro fuel tps' tenv hf
     cases P with
@@ -178,8 +184,8 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
 theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
-        fcall noGraph O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
+      fcall noGraph O P fuel N.get tps tenv [x, t] = .Ok (.IntV m) ∨
+        fcall noGraph O P fuel N.get tps tenv [x, t] = .OutOfFuel := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv
@@ -248,8 +254,8 @@ def sameBody (N : Names) (same keys c1 c2 : Id) : Expr :=
         [.ADTSelector (.Variable keys) N.right, .Variable c1, .Variable c2]])
     (.IfExpr (.IsConstructor (.Variable keys) N.elem)
       (.Equals
-        (.FunctionInvocation N.get [T] [.Variable c1, .ADTSelector (.Variable keys) N.key])
-        (.FunctionInvocation N.get [T] [.Variable c2, .ADTSelector (.Variable keys) N.key]))
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c1])
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c2]))
       (.BooleanLiteral true))
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/
@@ -787,7 +793,7 @@ theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq 
     {xs : List BagEntry} (hxs : Canon E K xs) {t w : Value} (h : Enc O P N K E xs t) (hw : K w)
     (tps : List Ty) (tenv : List TypeBinding) :
     ∃ m, O.bag_get P fuel xs w = .Ok m ∧
-      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
+      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [w, t] = .Ok (.IntV m) := by
   obtain ⟨_, d, hd⟩ := h
   exact ⟨_, bag_get_eq hO hE hxs hw, d + 1, get_eval hO hN hP (hd w hw) _ tps tenv (by omega)⟩
 
@@ -839,6 +845,19 @@ theorem enc_single (hE : KeyEq O P K E) {v : Value} (hv : K v) (n : Int) (tps tp
   by_cases hvw : E v w = true
   · simpa [mult, combine, hvw] using this
   · simpa [mult, combine, hvw] using this
+
+/-- The empty bag is also the `Node` of the operation 0 of a `Leaf` and of the `Elem` of `v` and
+the multiplicity 0: the encoding of a bag of one element whose multiplicity isn't positive, which
+keeps the element so that it gets stuck where the element does. -/
+theorem enc_single_zero (hE : KeyEq O P K E) {v : Value} (hv : K v) (tps tps' tps'' : List Ty) :
+    Enc O P N K E []
+      (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v, .IntV 0]]) := by
+  obtain ⟨hs, d, hd⟩ := enc_single (N := N) hE hv 0 tps tps' tps''
+  refine ⟨hs, d, fun w hw => ?_⟩
+  have := hd w hw
+  by_cases hvw : E v w = true
+  · simpa [mult, hvw] using this
+  · simpa [mult, hvw] using this
 
 /-- The difference of two bags is the `Node` of the operation 1 of their encodings. -/
 theorem enc_difference (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Canon E K xs)

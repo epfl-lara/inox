@@ -139,22 +139,22 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `Define` | checked | `smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle through several definitions are facts that no check covers ([what is not proved](not-proved.md)). |
+| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle are covered by the meanings of the targets ([the intended model](rules.md#the-intended-model)), except through a value or a negation ([what is not proved](not-proved.md)). |
 | `Hypothesis` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted. |
-| `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
+| `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
 | `Root` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Typed` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Holds` | checked | none | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
-| `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Typed` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
+| `Holds` | checked | none | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
+| `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
 | `Decreases` | checked | none | A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
 | `Outside` | checked | `smtlib3/quantifiers/quantified-collection-instances.smt3` | Introduces its element, an integer, real or string that none of the sets contains, as these sorts are infinite and the sets of Logos are finite (`outside_extends`, `no_good_model_of_accept`). |
 | `Congruence` | checked | `tip/UNSAT/STLCTerms.scala-3.tip` | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
-| `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `DispatchFailure` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `SameLambda` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `LambdaEquality` | checked | `tip/UNSAT/Lambdas3.scala-0.tip` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `DispatchFailure` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `SameLambda` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `LambdaEquality` | checked | `tip/UNSAT/Lambdas3.scala-0.tip` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
 
 ## Rules of the steps of the simplification
 
@@ -164,7 +164,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 | --- | --- | --- | --- |
 | `expand` | values | `smtlib3/simplifications/ground-terms-that-evaluate.smt3` |  |
 | `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
-| `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` | Also in the bodies of the lambdas of extensional equalities, where the step keeps the results both ways and the bodies have no calls, applications, quantifiers or closures (`LamBodies.lean`). |
+| `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` | Also in the bodies of the lambdas of extensional equalities, where the step keeps the results both ways and the bodies have no calls, applications, quantifiers or closures (`LamBodies.lean`). At a proposition, also under what holds around it: the other conjuncts, the negated disjuncts, premises and conditions (`PropContext.lean`). In the body of a definition of a program with partial functions, also the lets of selections, the testers and the connectives over calls that the types of the parameters and the Boolean functions decide (`Steps/Exact.lean`). |
 | `unused` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`), and so does a universal one of a body that reads other variables only (`Steps/Drop.lean`). A universal quantifier that drops some of its parameters, of primitive or tuple types that have values, which its body doesn't read, is the quantifier over the others, and one of `true` is `true` (`Steps/DropPart.lean`). |
 | `drop-variables` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | A quantifier over parameters whose types have values (also floating-point numbers), of a body that doesn't read them, is its body (`Steps/Drop.lean`): the body is of literals, arithmetic, comparisons, connectives of Booleans, operations of sets, strings, bit-vectors, tuples and constructors, lets, calls and applications over other variables. A quantifier that drops some of its parameters only, all of primitive or tuple types, is the quantifier over the others (`Steps/DropPart.lean`). A body of any other form, lambdas and propositions included, is checked where no dropped parameter is free in it, as closures and propositions keep only the bindings of their free variables (`Drop.ftruth_off`). |
 | `prenex` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | Under a quantifier or from a bare propositional connective (`prenexBare`), the universal quantifier of an operand of a conjunction, over parameters that have values, of the last operand of a disjunction and of the right-hand side of an implication is lifted into it, keeping identical parameter names (`renStep`) or renamed apart; the step lifts them one after the other, and makes the connectives of propositions that remain connectives of Booleans where their operands are of Boolean shape (`Steps/Prenex.lean`, over the lemma `qext` of `Steps/Quant.lean`). The lifted parameters are of primitive or tuple types, the outer ones after the first have values, the other operands, of any form, don't read the new names, and the body of the lifted quantifier is of Boolean shape, in the fragment that renaming covers (no binders), or a proposition of connectives over such operands and extensional equalities of lambdas, which may capture the lifted parameters and whose own parameters may be renamed (`Steps/RenameLam.lean`). |
@@ -184,7 +184,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 
 ## Types of the semantics
 
-Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (21 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
+Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (20 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
 
 | Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |
 | --- | --- | --- | --- | --- |
@@ -199,19 +199,19 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 | `RoundingModeType` | yes | none | `.rm` | Lowered to unsigned 3-bit rounding-mode codes. |
 | `TypeParameter` | yes | none | `.wrap` | Uninterpreted sorts wrap integers in a datatype. |
 | `TupleType` | yes | `.tuple` | `.tuple` |  |
-| `SetType` | yes | `.set` | `.set`, `.mset` | `.mset` relates sets up to membership order. |
+| `SetType` | yes | `.set` | `.mset` | `.mset` relates sets by their members, whatever their order. |
 | `BagType` | yes | none | none | Covered via the datatype encoding in `BagInput/`. |
-| `MapType` | yes | `.map` | `.map`, `.mmap` | `.mmap` relates maps up to entry order. |
+| `MapType` | yes | `.map` | `.mmap` | `.mmap` relates maps by their lookups, whatever the order of their entries. |
 | `FunctionType` | yes | `.fn` | `.code`, `.fn` | `.code` for integer codes, `.fn` for closures. |
 | `ADTType` | yes | `.data` | `.data` |  |
-| `RefinementType` | yes | none | erased | Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately. |
+| `RefinementType` | yes | none | erased | Unwrapped to its base type in `kindOfTy` and `lowSetTy`; refinements are checked separately. |
 | `PropType` | no | none | none | Propositional connectives are tracked on `Expr` (`Prop*`). |
 | `PiType` | yes | none | none | Dependent function types have no lowered kind. |
-| `SigmaType` | yes | none | none | Dependent tuple types have no lowered kind. |
+| `SigmaType` | yes | none | none | Of the kind of the tuple of its components (`kA_sigma`, `ekOf_sigma`). |
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 24 / 114 `Expr` constructors are accepted in refinement predicates (90 not accepted).
+Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 31 / 114 `Expr` constructors are accepted in refinement predicates (83 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -223,6 +223,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 | `IfExpr` | yes |
 | `IntegerLiteral` | yes |
 | `BooleanLiteral` | yes |
+| `ADT` | yes |
 | `IsConstructor` | yes |
 | `ADTSelector` | yes |
 | `Equals` | yes |
@@ -238,11 +239,17 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 | `GreaterThan` | yes |
 | `LessEquals` | yes |
 | `GreaterEquals` | yes |
+| `BVToInt` | yes |
+| `Tuple` | yes |
 | `TupleSelect` | yes |
+| `FiniteSet` | yes |
+| `SetAdd` | yes |
+| `FiniteBag` | yes |
+| `FiniteMap` | yes |
 
 ## `Lower.lower` executable coverage
 
-Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 98 / 114 `Expr` constructors have an executable lowering arm (16 omitted below, falling through to `none`).
+Informational table computed from the top-level match arms of `def lowerStep` in `proofs/lean/Inox/Lowered/Lower.lean`. 104 / 114 `Expr` constructors have an executable lowering arm (10 omitted below, falling through to `none`).
 
 | Omitted `Expr` | Note |
 | --- | --- |
@@ -253,26 +260,18 @@ Informational table computed from the top-level match arms of `def lower` in `pr
 | `BagIntersection` | Handled through the datatype encoding in `BagInput/`. |
 | `BagUnion` | Handled through the datatype encoding in `BagInput/`. |
 | `BagDifference` | Handled through the datatype encoding in `BagInput/`. |
-| `PropAnd` | Lowered in `Joined/PropLink.lean`. |
-| `PropOr` | Lowered in `Joined/PropLink.lean`. |
-| `PropImplies` | Lowered in `Joined/PropLink.lean`. |
-| `PropNot` | Lowered in `Joined/PropLink.lean`. |
-| `PropEquals` | Lowered in `Joined/PropLink.lean`. |
-| `PropIf` | Lowered in `Joined/PropLink.lean`. |
 | `ExtEquals` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtElementOfSet` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtSubsetOf` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 7 theorem arms (1 in `linkedWhy`, 1 in `lamNeWhy`, 5 in `inputWhy`) and 2 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 5 theorem arms (1 in `linkedWhy`, 4 in `inputWhy`) and 5 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
-| `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L` | the input has no solution |
-| `lamNeWhy` | `r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r` | the input has no solution: its two lambdas don't differ |
+| `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
-| `inputWhy` | `Inox.LamInput.lamAppCheck R` | the input has no solution: its lambda doesn't give the value of its application |
 | `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
 | `inputWhy` | `Inox.LamInput.lamSetMemCheck R` | the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it |
 | `inputWhy` | `Inox.LamInput.lamCloCheck R` | the input has no solution: the outcomes of its functions decide their comparison against it |
@@ -283,3 +282,6 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | --- | --- | --- |
 | `some ("root", "no-failure")` | `noFailCheck` | `holds_noFailCheck` |
 | `none` | `callNoFailCheck` | `holds_callNoFailCheck` |
+| `some ("function-invocation", "typing-by-truth")` | `refFactCheck` | `holds_refFactCheck` |
+| `some ("forall", "body")` | `forallBodyCheck` | `holds_forallBodyCheck` |
+| `some ("function-invocation", "typing-by-truth")` | `allInstCheck` | `holds_allInstCheck` |

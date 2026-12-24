@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Equality
-import Inox.Rules.Theorem
-import Inox.Reached.Total
+module
+
+public import Inox.Rules.Equality
+public import Inox.Rules.Theorem
+public import Inox.Reached.Total
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Computable equality-laws checker (`eqLawsCheck`) and `trV` injectivity
@@ -41,35 +55,6 @@ open Inox.FMono
 
 section EqLawsCombinators
 
-/-- The empty list of equality identifiers trivially satisfies `EqLaws`. -/
-theorem eqLaws_nil {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} :
-    EqLaws G O P D S [] where
-  params _ _ h := by cases h
-  refl _ _ h := by cases h
-  symm _ _ h := by cases h
-  trans _ _ h := by cases h
-
-/-- Concatenation preserves `EqLaws`. -/
-theorem eqLaws_append {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {eqs1 eqs2 : List Id} (h1 : EqLaws G O P D S eqs1) (h2 : EqLaws G O P D S eqs2) :
-    EqLaws G O P D S (eqs1 ++ eqs2) where
-  params s hs h := by
-    rcases List.mem_append.mp h with hm | hm
-    · exact h1.params s hs hm
-    · exact h2.params s hs hm
-  refl s hs h T a b hT ha hb hab := by
-    rcases List.mem_append.mp h with hm | hm
-    · exact h1.refl s hs hm T a b hT ha hb hab
-    · exact h2.refl s hs hm T a b hT ha hb hab
-  symm s hs h T n a b v hT ha hb hsres := by
-    rcases List.mem_append.mp h with hm | hm
-    · exact h1.symm s hs hm T n a b v hT ha hb hsres
-    · exact h2.symm s hs hm T n a b v hT ha hb hsres
-  trans s hs h T a b b' c hT ha hb hb' hc hbb' hab hbc := by
-    rcases List.mem_append.mp h with hm | hm
-    · exact h1.trans s hs hm T a b b' c hT ha hb hb' hc hbb' hab hbc
-    · exact h2.trans s hs hm T a b b' c hT ha hb hb' hc hbb' hab hbc
-
 end EqLawsCombinators
 
 section TrVInjectivity
@@ -88,194 +73,6 @@ def foInjTys (S : List Id) : List Ty → Bool
   | [] => true
   | T :: Ts => foInjTy S T && foInjTys S Ts
 end
-
-theorem foInjTys_iff {S : List Id} :
-    ∀ {Ts : List Ty}, foInjTys S Ts = true ↔ ∀ T ∈ Ts, foInjTy S T = true
-  | [] => by simp [foInjTys]
-  | T :: Ts => by simp [foInjTys, foInjTys_iff (Ts := Ts)]
-
-/-- One ADT `s` has all fields in `foInjTy S`. -/
-def foInjData (D : List Data) (S : List Id) (s : Id) : Bool :=
-  match findData D s with
-  | some d => d.ctors.all fun c => c.2.all fun f => foInjTy S f.2
-  | none => false
-
-/-- Greatest fixed-point iteration for `foInjData`. -/
-def foInjDataOf (D : List Data) : Nat → List Id → List Id
-  | 0, S => S
-  | n + 1, S =>
-    let S' := S.filter (foInjData D S)
-    if S'.length == S.length then S else foInjDataOf D n S'
-
-/-- All first-order injective ADT names of `D`. -/
-def foInjDatas (D : List Data) : List Id :=
-  foInjDataOf D (D.length + 1) (D.map (·.name))
-
-private theorem all_of_filter_length_eq {α : Type _} (p : α → Bool) :
-    ∀ (xs : List α), (xs.filter p).length = xs.length → xs.all p = true
-  | [], _ => rfl
-  | x :: xs, h => by
-    cases hx : p x
-    · simp only [List.filter, hx, List.length_cons] at h
-      have := List.length_filter_le p xs
-      omega
-    · simp only [List.filter, hx, List.length_cons, Nat.succ_inj] at h
-      simp [hx, all_of_filter_length_eq p xs h]
-
-private theorem foInjDataOf_fixed (D : List Data) :
-    ∀ (k : Nat) (S : List Id), S.length ≤ k →
-      (foInjDataOf D k S).all (foInjData D (foInjDataOf D k S)) = true
-  | 0, [], _ => rfl
-  | 0, _ :: _, h => by simp at h
-  | k + 1, S, h => by
-    unfold foInjDataOf
-    dsimp only
-    split
-    · next heq =>
-      simp only [beq_iff_eq] at heq
-      exact all_of_filter_length_eq (foInjData D S) S heq
-    · next hne =>
-      simp only [beq_iff_eq] at hne
-      have hle := List.length_filter_le (foInjData D S) S
-      exact foInjDataOf_fixed D k (S.filter (foInjData D S)) (by omega)
-
-theorem foInjDatas_fixed (D : List Data) :
-    (foInjDatas D).all (foInjData D (foInjDatas D)) = true := by
-  unfold foInjDatas
-  exact foInjDataOf_fixed D (D.length + 1) (D.map (·.name)) (by simp)
-
-private theorem hasV_str_inv {D : List Data} {v : Value} (h : HasV D v .StringType) :
-    ∃ cs, v = .StringV cs ∧ ∀ c ∈ cs, 0 ≤ c ∧ c < 196608 := by
-  cases v <;> first | exact ⟨_, rfl, h⟩ | (simp [HasV] at h)
-
-private theorem trV_inj_fo_aux {D : List Data} (hD : DataOk D) :
-    ∀ (n : Nat) (v v' : Value) (T : Ty),
-      sizeOf v ≤ n → foInjTy (foInjDatas D) T = true →
-      HasV D v T → HasV D v' T → trV D v = trV D v' → v = v' := by
-  intro n
-  induction n using Nat.strong_induction_on with
-  | ind n ih =>
-    intro v v' T hsz hT hv hv' heq
-    cases T with
-    | IntegerType =>
-      obtain ⟨i, rfl⟩ := hasV_int hv
-      obtain ⟨j, rfl⟩ := hasV_int hv'
-      simpa [trV] using heq
-    | BooleanType =>
-      obtain ⟨b, rfl⟩ := hasV_bool hv
-      obtain ⟨b', rfl⟩ := hasV_bool hv'
-      simpa [trV] using heq
-    | RealType =>
-      obtain ⟨q, rfl⟩ := hasV_real hv
-      obtain ⟨q', rfl⟩ := hasV_real hv'
-      simp only [trV, ratOf_num_den, SmtValue.Real.injEq] at heq
-      have hqq : q = q' := by simpa [SmtEval.native_rat_to_real] using heq
-      rw [hqq]
-    | BVType s w =>
-      obtain ⟨x, rfl, _⟩ := hasV_bv hv
-      obtain ⟨y, rfl, _⟩ := hasV_bv hv'
-      simp only [trV, SmtValue.Binary.injEq] at heq
-      rw [heq.2]
-    | StringType =>
-      obtain ⟨cs, rfl, hcs⟩ := hasV_str_inv hv
-      obtain ⟨cs', rfl, hcs'⟩ := hasV_str_inv hv'
-      simp only [trV, SmtValue.Seq.injEq] at heq
-      rw [str_inj cs cs' hcs hcs' heq]
-    | ADTType s args =>
-      cases args with
-      | cons _ _ => simp [foInjTy] at hT
-      | nil =>
-        obtain ⟨c, vs, d, i, fs, rfl, hc, hdn, hvs⟩ := hasV_data hv
-        obtain ⟨c', vs', d', i', fs', rfl, hc', hdn', hvs'⟩ := hasV_data hv'
-        have hl1 : vs.length = fs.length := by simpa using hvs.length_eq
-        have hl2 : vs'.length = fs'.length := by simpa using hvs'.length_eq
-        obtain ⟨rfl, hm⟩ := (trV_adt_eq hD hc hc' hl1 hl2).mp heq
-        rw [hc] at hc'
-        cases hc'
-        simp only [foInjTy, List.contains_iff_mem] at hT
-        have hfp := List.all_eq_true.mp (foInjDatas_fixed D) s hT
-        simp only [foInjData] at hfp
-        split at hfp
-        · next d0 hd0 =>
-          obtain ⟨hd0m, hd0n⟩ := findData_spec hd0
-          have hd_eq := data_eq_of_name hD.nodup (findCtor_spec hc).1 hd0m (hdn.trans hd0n.symm)
-          subst hd_eq
-          have hcm := List.mem_of_getElem? (findCtor_spec hc).2
-          have hfs := List.all_eq_true.mp (List.all_eq_true.mp hfp _ hcm)
-          have hvs_eq : ∀ (xs ys : List Value) (Ts : List Ty),
-              (∀ x ∈ xs, sizeOf x < sizeOf (Value.ADTV c [] vs)) →
-              (∀ U ∈ Ts, foInjTy (foInjDatas D) U = true) →
-              List.Forall₂ (HasV D) xs Ts → List.Forall₂ (HasV D) ys Ts →
-              xs.map (trV D) = ys.map (trV D) → xs = ys := by
-            intro xs ys Ts hxs hTs h1 h2 hmap
-            induction h1 generalizing ys with
-            | nil => cases h2; rfl
-            | cons hx hxs' ihx =>
-              rename_i x U xs Ts
-              cases ys with
-              | nil => cases h2
-              | cons y ys' =>
-                cases h2 with
-                | cons hy hys' =>
-                  simp only [List.map_cons, List.cons.injEq] at hmap
-                  have hxy := ih (sizeOf x)
-                    (by have := hxs x (by simp); omega)
-                    x y U (Nat.le_refl _) (hTs U (by simp)) hx hy hmap.1
-                  rw [hxy, ihx ys' (fun z hz => hxs z (by simp [hz]))
-                    (fun V hV => hTs V (by simp [hV])) hys' hmap.2]
-          congr 1
-          exact hvs_eq vs vs' (fs.map Prod.snd)
-            (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp; omega)
-            (fun U hU => by obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU; exact hfs f hf)
-            hvs hvs' hm
-        · cases hfp
-    | TupleType Ts =>
-      cases v <;> try no_hasV hv
-      cases v' <;> try no_hasV hv'
-      rename_i vs vs'
-      simp only [HasV] at hv hv'
-      obtain ⟨⟨-, hd⟩, hvs⟩ := hv
-      obtain ⟨-, hvs'⟩ := hv'
-      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hd
-      have hf := hasVs_iff.mp hvs
-      have hf' := hasVs_iff.mp hvs'
-      rw [trV_tuple hD hd hf, trV_tuple hD hd hf'] at heq
-      have hm := (applyVs_inj _ _ _ _ (by simp [hf.length_eq, hf'.length_eq]) heq).2
-      simp only [foInjTy] at hT
-      have hTs := foInjTys_iff.mp hT
-      have hvs_eq : ∀ (xs ys : List Value) (Us : List Ty),
-          (∀ x ∈ xs, sizeOf x < sizeOf (Value.TupleV vs)) →
-          (∀ U ∈ Us, foInjTy (foInjDatas D) U = true) →
-          List.Forall₂ (HasV D) xs Us → List.Forall₂ (HasV D) ys Us →
-          xs.map (trV D) = ys.map (trV D) → xs = ys := by
-        intro xs ys Us hxs hUs h1 h2 hmap
-        induction h1 generalizing ys with
-        | nil => cases h2; rfl
-        | cons hx hxs' ihx =>
-          rename_i x U xs Us
-          cases ys with
-          | nil => cases h2
-          | cons y ys' =>
-            cases h2 with
-            | cons hy hys' =>
-              simp only [List.map_cons, List.cons.injEq] at hmap
-              have hxy := ih (sizeOf x)
-                (by have := hxs x (by simp); omega)
-                x y U (Nat.le_refl _) (hUs U (by simp)) hx hy hmap.1
-              rw [hxy, ihx ys' (fun z hz => hxs z (by simp [hz]))
-                (fun V hV => hUs V (by simp [hV])) hys' hmap.2]
-      congr 1
-      exact hvs_eq vs vs' Ts
-        (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp; omega)
-        hTs hf hf' hm
-    | _ => simp [foInjTy] at hT
-
-/-- `trV D` is injective on values of any first-order injective type `foInjTy (foInjDatas D) T`
-when `DataOk D`. Covers `Int`, `Bool`, `Real`, `BV`, `String`, tuples, and closure-free ADTs. -/
-theorem trV_inj_fo {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty}
-    (hT : foInjTy (foInjDatas D) T = true) (hv : HasV D v T) (hv' : HasV D v' T)
-    (heq : trV D v = trV D v') : v = v' :=
-  trV_inj_fo_aux hD (sizeOf v) v v' T (Nat.le_refl _) hT hv hv' heq
 
 end TrVInjectivity
 
@@ -467,7 +264,7 @@ def checkEqOne (D : List Data) (S : List Sig) (eqs : List Equation) (valid : Lis
        | none => false) &&
       match s.params with
       | [(x, T), (y, U)] =>
-        x != y && tyBeq T U && checkEqBody D S eqs valid fuel x y T (bodyOf e)
+        x != y && tyBeq T U && e.refs.isEmpty && checkEqBody D S eqs valid fuel x y T (bodyOf e)
       | _ => false
 termination_by fuel _ => (fuel, 1)
 end
@@ -852,7 +649,7 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
   exact ⟨w, hw, hwT, sizeOf_field rfl (List.mem_of_getElem? hw), hfe'⟩
 
 /-- Two field lists of a constructor agree on all fields whose names appear in `covered`. -/
-private def FieldsAgree (D : List Data) (fs : List (Id × Ty)) (vs ws : List Value)
+def FieldsAgree (D : List Data) (fs : List (Id × Ty)) (vs ws : List Value)
     (covered : List Id) : Prop :=
   ∀ (j : Nat) (f : Id × Ty) (w1 w2 : Value), fs[j]? = some f → f.1 ∈ covered →
     vs[j]? = some w1 → ws[j]? = some w2 → trV D w1 = trV D w2
@@ -1286,7 +1083,7 @@ end
 private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
+    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hAll : eqLawsCheck D S eqs eqIds = true) :
     ∀ (N : Nat) (fuel : Nat) (id : Id),
       checkEqOne D S eqs eqIds fuel id = true →
@@ -1331,7 +1128,8 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                 rcases p1 with ⟨x, T⟩
                 rcases p2 with ⟨y, U⟩
                 simp only [hps, Bool.and_eq_true, bne_iff_ne] at hc2
-                obtain ⟨⟨hxy, hTU⟩, hbodyCheck⟩ := hc2
+                obtain ⟨⟨⟨hxy, hTU⟩, hre⟩, hbodyCheck⟩ := hc2
+                replace hbody := hasBody_of_refs hbody (refsOf_eq_nil (by simpa using hre))
                 have hTU' : T = U := tyBeq_eq T U hTU
                 subst hTU'
                 refine ⟨T, by simp, fun a b hsz ha hb => ?_⟩
@@ -1543,7 +1341,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
 `(sigOf e).prop = false` for each equation in `eqs`. -/
 theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
+    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
     EqLaws G O P D S eqIds := by
   have hspec : ∀ s ∈ S, s.name ∈ eqIds →
@@ -1562,6 +1360,11 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
     exact hfg' a b (Nat.le_refl _) ha hb
   refine
     { params := fun s hs hm => let ⟨T, hT, _⟩ := hspec s hs hm; ⟨T, hT⟩
+      total := fun s hs hm T a b hT ha hb => by
+        obtain ⟨T', hT', hfg⟩ := hspec s hs hm
+        rw [hT] at hT'; cases hT'
+        obtain ⟨_, m, hm'⟩ := hfg a b ha hb
+        exact ⟨m, _, hm'⟩
       refl := fun s hs hm T a b hT ha hb hab => by
         obtain ⟨T', hT', hfg⟩ := hspec s hs hm
         rw [hT] at hT'; cases hT'

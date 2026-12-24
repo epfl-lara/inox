@@ -1,0 +1,12 @@
+; The datatype Box, whose field is a set of values of W, first appears in the unfolding of mk,
+; after clauses about W and Pair. cvc5 then declares Box, W and Pair in one block of its proof,
+; which the checker of certificates splits into one block each for Logos (`splitDatatypes`).
+(set-info :status unsat)
+(declare-datatype Pair ((pair (a Int) (b Int))))
+(declare-datatype W ((w (p Pair))))
+(declare-datatype Box ((box (els (Set W)))))
+(define-fun-rec mk ((v W)) Box (box (singleton v)))
+(define-fun-rec boxed ((v W)) Bool (member v (els (mk v))))
+(declare-const u W)
+(assert (and (= (a (p u)) 1) (not (boxed u))))
+(check-sat)

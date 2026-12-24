@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedBack
-import Inox.MonoWith
+module
+
+public import Inox.EncodedBack
+public import Inox.MonoWith
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The encoding and the evaluator of the oracle
@@ -1004,7 +1010,8 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
         (Env.Env (bind_types [A] [Te] (env_types env)) bs)
         (Env.Env (bind_types [A] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.simple hT.1
+          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
+            (fun s h => (hB.adtK s h).2) hT.1
           have hb := TysRel.bind hT.2.2 [A] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -1138,7 +1145,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.simple
+      · exact SimpleTy.erase_all hB.elemTy.simple
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
@@ -1602,16 +1609,16 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       · cases hv
     · cases hv
     · cases hv
-  | @forall_ Γ u ps body body' ks kb hk hkb hb _ =>
+  | @forall_ Γ u ps ps' body body' ks kb hk hkb hb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
     exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
-  | @forallUnused Γ u ps body body' kb hps hnf hkb hb _ =>
+  | @forallUnused Γ u ps body body' kb hps hne hnf hkb hb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hnf hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hne hnf hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
   | @propNot Γ u a a' ka hka ha0 iha =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
@@ -2168,7 +2175,8 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
         (Env.Env (bind_types [Ap] [Te] (env_types env)) bs)
         (Env.Env (bind_types [Ap] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.simple hT.1
+          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
+            (fun s h => (hB.adtK s h).2) hT.1
           have hb := TysRel.bind hT.2.2 [Ap] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -2277,7 +2285,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.simple
+      · exact SimpleTy.erase_all hB.elemTy.simple
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP (hr' _ hT.2.1) hv'
     obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')
@@ -2613,7 +2621,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
   | forall_ hk hkb hb ihb =>
     intro hu
     exact fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [eval_with]⟩
-  | forallUnused hps hnf hkb hb ihb =>
+  | forallUnused hps hne hnf hkb hb ihb =>
     intro hu
     exact fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [eval_with]⟩
   | propNot hka ha iha =>

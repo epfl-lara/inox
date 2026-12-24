@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Correct
-import Cpc.Api
+module
+
+public import Inox.Correct
+public import Cpc.Api
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 From the conclusion of `Inox/Correct.lean`, that the conjunction of the assumptions of a proof

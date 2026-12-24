@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
-import Inox.Scoped
-import Inox.FLocal
+module
+
+public import Inox.Simplified
+public import Inox.Scoped
+public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `drop-variables`
@@ -25,6 +31,8 @@ only.
 namespace Inox.Steps.Drop
 
 open Inox.Semantics Inox.Simplified Inox.Lowered
+
+variable {Gs : Graph}
 
 mutual
 /-- The expression reads no variable of `X`, and is made of literals, arithmetic, comparisons,
@@ -231,7 +239,7 @@ def inhabTy : Ty → Bool
   | .BagType _ => true
   | .MapType _ w => inhabTy w
   | .TupleType ts => inhabTys ts
-  | .SigmaType ps to => inhab ps && inhabTy to
+  | .SigmaType ps tb => inhab ps && inhabTy tb
   | T => (witness T).isSome
 
 def inhabTys : List Ty → Bool
@@ -325,9 +333,9 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     simp only [inhabTy] at h
     obtain ⟨vs, hvs⟩ := inhabTys_det hO ts h env
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | .SigmaType ps to, h, env => by
+  | .SigmaType ps tb, h, env => by
     simp only [inhabTy, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps to h.1 h.2 env
+    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps tb h.1 h.2 env
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
   | .IntegerType, h, env | .BooleanType, h, env | .TypeParameter _, h, env
   | .FunctionType _ _, h, env | .ADTType _ _, h, env | .RefinementType _ _ _, h, env
@@ -353,19 +361,19 @@ theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
 termination_by ts _ _ => sizeOf ts
 decreasing_by all_goals (simp_wf; omega)
 
-theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (to : Ty),
-    inhab ps = true → inhabTy to = true → ∀ env,
-    ∃ vs, O.Det (.sigma_has_type P env vs ps to) true
-  | [], to, _, hto, env => by
-    obtain ⟨v, hv⟩ := inhabTy_det hO to hto env
+theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (tb : Ty),
+    inhab ps = true → inhabTy tb = true → ∀ env,
+    ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true
+  | [], tb, _, hto, env => by
+    obtain ⟨v, hv⟩ := inhabTy_det hO tb hto env
     exact ⟨[v], Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hv]⟩
-  | .Param x T :: ps, to, hps, hto, env => by
+  | .Param x T :: ps, tb, hps, hto, env => by
     simp only [inhab, Bool.and_eq_true] at hps
     obtain ⟨v, hv⟩ := inhabTy_det hO T hps.1 env
-    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps to hps.2 hto (env_bind env x v)
+    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps tb hps.2 hto (env_bind env x v)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by ps to _ _ _ => sizeOf ps + sizeOf to
+termination_by ps tb _ _ _ => sizeOf ps + sizeOf tb
 decreasing_by
   all_goals simp_wf
   all_goals omega
@@ -428,6 +436,15 @@ theorem tr_mid {p : Id → Bool} {z : Id} {w : Value} (hz : p z = false) :
 
 /-- An expression in which `z` is not free holds or fails alike with a binding of `z` among the
 bindings of the environment. -/
+theorem feval_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
+    (B1 l : List Binding) (w : Value) (n : Int) :
+    feval G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
+      feval G O P n (.Env tys (append_env B1 l)) e := by
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
+  refine Inox.Local.Agree.of_trim ?_
+  rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
+  exact tr_mid h B1 [] l
+
 theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
     (B1 l : List Binding) (w : Value) (n : Int) :
     ftruth G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
@@ -445,25 +462,20 @@ theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List Ty
   (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _
     (agree_off h bs vars hk)
 
-/-- An expression in which no variable of `X` is free has the same result with bindings of `X`
-in front of the environment. -/
-theorem feval_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
-    (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
-    feval G O P n (.Env tys (append_env bs vars)) e = feval G O P n (.Env tys vars) e :=
-  Inox.FLocal.feval_local (agree_off h bs vars hk) n
-
 /-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
-read them, is its body. -/
+read them, is its body. Where the functions are partial, the quantifier holds where its body is
+stuck while the body doesn't, so Inox keeps it, and so does the checker (`TruthCheck.total`). -/
 def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=
   match t with
   | .Forall ps b => exprEq 1000 b t' && (avoids (param_ids ps) b || offX (param_ids ps) b) &&
     inhab ps
   | _ => false
 
-theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false)
+    {Fs : List Fact}
     {t t' : Expr} (h : dropCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth Gs O P fuel env t = .Ok r → ∃ m, ftruth Gs O P m env t' = .Ok r := by
   intro fuel env r _ ht
   unfold dropCheck at h
   split at h
@@ -473,7 +485,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     rw [← exprEq_eq _ _ _ hb]
     rw [Inox.FMono.ftruth_forall] at ht
     have key : ∀ vs m, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps
-        = true → ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
+        = true → ftinstance Gs O P m env ps vs b = ftruth Gs O P m env b := by
       intro vs m hvs
       obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
         (by rw [param_ids_length]; exact params_length hO hvs)
@@ -489,7 +501,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
       exact ⟨m, (key vs m hvs) ▸ hm⟩
     | true =>
-      have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
+      have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 ht
       obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture env (.Forall ps (.BooleanLiteral true)))
       obtain ⟨m, hm⟩ := hall vs fun _ => hvs
       exact ⟨m, (key vs m hvs) ▸ hm⟩

@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Lower
-import Inox.Lowered.Relation
+module
+
+public import Inox.Lowered.Lower
+public import Inox.Lowered.Relation
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The conjuncts of the query
@@ -37,45 +42,55 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
 names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
 def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  if S.urefs.isEmpty then
-    match primKs S.tenv ps (renameParams S.tenv ps xs) with
-    | some ks =>
-      (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
-        (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
-    | none => none
-  else none
+  match primKs S.tenv ps (renameParams S.tenv ps xs) with
+  | some ks =>
+    (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
+      (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
+  | none => none
+
+/-- The type of the query whose values are those of the type `T` of the input, lowered, with their
+kind, where `T` has no component: a type of `keptTy` is itself, a character is the bit-vector of
+its code, the unit value is the empty tuple, and a signed bit-vector is that of its bits. Every
+value of the type of the query is lowered from one of `T` (`leafTy_up`). -/
+def leafTy : Ty → Option (Ty × LK)
+  | .CharType => some (.BVType false 16, .char)
+  | .UnitType => some (.TupleType [], .unit)
+  | .BVType true w => if 0 < w then some (.BVType false w, .sbv w) else none
+  | T => if keptTy T then some (T, primK T) else none
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, as the query has them,
-with their kinds: the integers and the Booleans as themselves, an instance of a datatype as
-the sort of Logos that `M` pairs with it, and a type parameter as the datatype that `W` wraps
-its integers in. -/
-def dataParam (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) (x : Id) :
+with their kinds: the types of `leafTy` as it has them, an instance of a datatype, that `I`
+names, as the sort of Logos that `M` pairs with it, a type parameter as the datatype that `W` wraps its
+integers in, and a type of functions that `F` gives a dispatcher as the integers, which stand for
+its function values. -/
+def dataParam (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) (I : Id → List Ty → Id)
+    (x : Id) :
     Ty → Option (Param × LK)
-  | .IntegerType => some (.Param x .IntegerType, .int)
-  | .BooleanType => some (.Param x .BooleanType, .prim)
   | .ADTType s Ts =>
     (M.find? fun (a, ts, _) => tyEq 100 (.ADTType a ts) (.ADTType s Ts)).map
-      fun (_, _, s') => (.Param x (.ADTType s' []), .data s)
-  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap c)
-  | _ => none
+      fun (_, _, s') => (.Param x (.ADTType s' []), .data (I s (erase_all Ts)))
+  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap (a, c))
+  | T => ((leafTy T).map fun (T', k) => (.Param x T', k)).or
+      ((F T).map fun g => (.Param x .IntegerType, .code g))
 
 /-- `dataParam` of each parameter. -/
-def dataParams (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) :
+def dataParams (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) (I : Id → List Ty → Id) :
     List Param → List Id → Option (List Param × List LK)
   | [], [] => some ([], [])
-  | .Param _ T :: ps, x :: xs => match dataParam W M x T, dataParams W M ps xs with
+  | .Param _ T :: ps, x :: xs => match dataParam W F M I x T, dataParams W F M I ps xs with
     | some (p, k), some (ps', ks) => some (p :: ps', k :: ks)
     | _, _ => none
   | _, _ => none
 
-/-- A quantifier of the input over integers, Booleans, instances of datatypes of `M` and type
-parameters, lowered with the names `xs` for its parameters, where the type parameters have no
+/-- A quantifier of the input over types of `leafTy`, instances of datatypes of `M`, type
+parameters and the function values of types of `LSig.qfn`, lowered with the names `xs` for its
+parameters, where the type parameters have no
 instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
-    match dataParams S.wraps M ps xs with
+  if S.baseTy then
+    match dataParams S.wraps S.qfn M S.instOf ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
         (.Forall ps' ·)
@@ -120,14 +135,14 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -156,11 +171,17 @@ def lowerPropPosList (S : LSig) (lc : List Param → Expr → Option Id) (M : Li
     pure (flatPropAnd e e' ++ es')
 end
 
+/-- What one of two alternatives gives. -/
+theorem or_some_cases {α : Type} {a b : Option α} {x : α} (h : a.or b = some x) :
+    b = some x ∨ a = some x := by
+  cases a <;> simp_all
+
 /-- What the query has for an operand `e` of a constraint of the input, which holds there: for a
 quantifier, or a call of a function whose body is a quantifier, the assumption of the quantifier,
 lowered (for a call at its arguments and at the instance of its type arguments) with the names
-`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`), or as `rf`
-lowers it (for a call, `rc`, at the instance and in the environment of the call); for the
+`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`), as `rf`
+lowers it first (for a call, `rc`, at the instance and in the environment of the call), as it may
+read the body off the query; for the
 negation of a quantifier, or of a call of a function whose body is a quantifier over integers or
 Booleans at the instance of its type arguments, its body at the witnesses of its parameters
 (`lowerFails`); for a nested conjunction (`PropAnd`) or assumption (`Assume`, `PropAssume`), its
@@ -173,14 +194,14 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -189,7 +210,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -248,14 +269,14 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -264,7 +285,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -291,22 +312,5 @@ def lowerPropExList (S : LSig) (lc : List Param → Expr → Option Id) (M : Lis
     let es' ← lowerPropExList S lc M rf rc bn bl wx n Γ es
     pure (flatPropAnd e e' ++ es')
 end
-
-/-- Constraint lowering using `lowerHoldsEx` recursively across nested `.PropAnd`, `.Assume`, and
-`.PropAssume`. -/
-abbrev lowerPropEx := lowerHoldsEx
-
-/-- Full conjunct lowering using `lowerPropEx` for the first constraint. -/
-def lowerCEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
-    (rc : LSig → (Id → Option (Expr × LK)) → Expr → List Param → Expr → List Id → Option Expr)
-    (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
-    (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
-  | [] => none
-  | c :: cs => do
-    let c' ← lowerPropEx S lc M rf rc bn bl wx n Γ c
-    let as ← lowerAsms S lc n Γ (guards ++ cs)
-    pure (as.foldr .Assume c')
 
 end Inox.Lowered

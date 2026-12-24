@@ -1,0 +1,6 @@
+; A lambda captures the parameter of the lambda around it and a constant.
+(set-info :status unsat)
+(define-fun ap2 ((g (-> Int (-> Int Int))) (x Int) (y Int)) Int (@ (@ g x) y))
+(declare-const y Int)
+(assert (not (= (ap2 (lambda ((x Int)) (lambda ((z Int)) (+ (+ x z) y))) 3 2) (+ y 5))))
+(check-sat)

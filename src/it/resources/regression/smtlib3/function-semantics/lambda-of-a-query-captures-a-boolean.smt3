@@ -1,0 +1,6 @@
+; A lambda of the query captures a constant, a Boolean, and a recursive function applies it.
+(set-info :status unsat)
+(define-fun-rec ap ((g (-> Int Int)) (k Int)) Int (ite (<= k 0) (@ g 1) (ap g (- k 1))))
+(declare-const c Bool)
+(assert (not (= (ap (lambda ((n Int)) (ite c n 0)) 1) (ite c 1 0))))
+(check-sat)

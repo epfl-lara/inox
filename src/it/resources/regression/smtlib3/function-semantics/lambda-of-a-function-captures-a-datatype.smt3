@@ -1,0 +1,7 @@
+; A function returns a lambda that captures its parameter, a value of a datatype.
+(set-info :status unsat)
+(declare-datatypes ((P 0)) (((mk (px Int) (py Int)))))
+(define-fun f ((c P)) (-> Int Int) (lambda ((n Int)) (+ n (px c))))
+(declare-const u P)
+(assert (not (= (@ (f u) 1) (+ 1 (px u)))))
+(check-sat)

@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
+module
+
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of evaluation with answers
@@ -248,7 +253,6 @@ theorem apply_ok_unique (hO : O.Sound) {f : Value} {vs : List Value} {v v' : Val
   · have := (apply_mono_all hO hnm f vs).ok h; rw [h'] at this; cases this; rfl
   · have := (apply_mono_all hO hnm f vs).ok h'; rw [h] at this; cases this; rfl
 
-
 /-- Two results of an evaluation that don't run out of fuel are the same. -/
 theorem eval_det (hO : O.Sound) {e : Expr} {env : Env} {n m : Int}
     (h : eval_with O qa P g n env e ≠ .OutOfFuel) (h' : eval_with O qa P g m env e ≠ .OutOfFuel) :
@@ -260,19 +264,6 @@ theorem eval_det (hO : O.Sound) {e : Expr} {env : Env} {n m : Int}
   · rcases eval_mono_all hO hnm e env with h1 | h1
     · exact absurd h1 h'
     · exact h1
-
-theorem call_det (hO : O.Sound) {f : Id} {tps : List Ty} {tenv : List TypeBinding}
-    {vs : List Value} {n m : Int}
-    (h : call_with O qa P g n f tps tenv vs ≠ .OutOfFuel) (h' : call_with O qa P g m f tps tenv vs ≠ .OutOfFuel) :
-    call_with O qa P g n f tps tenv vs = call_with O qa P g m f tps tenv vs := by
-  rcases Int.le_total n m with hnm | hnm
-  · rcases call_mono_all hO hnm f tps tenv vs with h1 | h1
-    · exact absurd h1 h
-    · exact h1.symm
-  · rcases call_mono_all hO hnm f tps tenv vs with h1 | h1
-    · exact absurd h1 h'
-    · exact h1
-
 
 end
 

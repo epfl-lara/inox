@@ -509,7 +509,7 @@ object Sources {
     def givenMeaning(v: Atom): SExpr = {
       if (expanding(v)) untraced(s"the meaning of $v is given from itself")
       expanding += v
-      try expand(started(symbolMeanings(v))) finally expanding -= v
+      try expand(started(inlined(symbolMeanings(v)))) finally expanding -= v
     }
     def definedMeaning(v: Atom): SExpr = definitions(v) match {
       case List((_, t)) => expand(t)

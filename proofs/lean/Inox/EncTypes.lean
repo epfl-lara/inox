@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bags
+module
+
+public import Inox.Bags
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the encoder of bags makes of types
@@ -18,7 +23,7 @@ mutual
 /-- What the encoder makes of a type: a bag is a value of the datatype of the encoder. The
 predicates of refinements are kept. -/
 def encTy (N : Names) : Ty → Ty
-  | .BagType t => .ADTType N.bag [encTy N t]
+  | .BagType t => .ADTType N.wbag [encTy N t]
   | .TupleType ts => .TupleType (encTys N ts)
   | .SetType t => .SetType (encTy N t)
   | .MapType k v => .MapType (encTy N k) (encTy N v)
@@ -44,7 +49,7 @@ def noBag (N : Names) : Ty → Bool
   | .SetType t => noBag N t
   | .MapType k v => noBag N k && noBag N v
   | .FunctionType ts t => noBags N ts && noBag N t
-  | .ADTType s ts => s != N.bag && noBags N ts
+  | .ADTType s ts => s != N.wbag && noBags N ts
   | .RefinementType _ t _ => noBag N t
   | .PiType ps t => noBagPs N ps && noBag N t
   | .SigmaType ps t => noBagPs N ps && noBag N t
@@ -60,7 +65,7 @@ end
 mutual
 /-- Undoes `encTy` on the types that don't use the datatype of the encoder. -/
 def decTy (N : Names) : Ty → Ty
-  | .ADTType s [t] => if s = N.bag then .BagType (decTy N t) else .ADTType s [decTy N t]
+  | .ADTType s [t] => if s = N.wbag then .BagType (decTy N t) else .ADTType s [decTy N t]
   | .ADTType s ts => .ADTType s (decTys N ts)
   | .TupleType ts => .TupleType (decTys N ts)
   | .SetType t => .SetType (decTy N t)
@@ -127,14 +132,6 @@ theorem decPs_encPs (N : Names) : ∀ ps, noBagPs N ps = true → decParams N (e
     simp only [noBagPs, Bool.and_eq_true] at h
     simp only [encParams, decParams, dec_enc N t h.1, decPs_encPs N ps h.2]
 end
-
-theorem encTys_inj {N : Names} {ts ts' : List Ty} (h : noBags N ts = true) (h' : noBags N ts' = true)
-    (e : encTys N ts = encTys N ts') : ts = ts' := by
-  rw [← decs_encs N ts h, e, decs_encs N ts' h']
-
-theorem encParams_inj {N : Names} {ps ps' : List Param} (h : noBagPs N ps = true)
-    (h' : noBagPs N ps' = true) (e : encParams N ps = encParams N ps') : ps = ps' := by
-  rw [← decPs_encPs N ps h, e, decPs_encPs N ps' h']
 
 theorem param_ids_encParams (N : Names) : ∀ ps, param_ids (encParams N ps) = param_ids ps
   | [] => rfl

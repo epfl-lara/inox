@@ -1,0 +1,30 @@
+; Under `assume-checked`, functions are total: a map of integers to functions is told apart by the
+; results of the functions that it gives its keys (certified with `--total`)
+(set-option :function-equality extensional)
+(set-option :assume-checked true)
+(declare-const m (Array Int (-> Int Int)))
+(declare-const g (-> Int Int))
+(declare-const h (-> Int Int))
+
+; a map gives a key the function that it stores there
+(push 1)
+(assert (not (= (select (store m 0 g) 0) g)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; maps that store equal functions are equal
+(push 1)
+(assert (= g h))
+(assert (not (= (store m 0 g) (store m 0 h))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; maps that store functions that differ somewhere are different
+(push 1)
+(assert (not (= (@ g 1) (@ h 1))))
+(assert (= (store m 0 g) (store m 0 h)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

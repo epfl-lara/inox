@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Codes
+module
+
+public import Inox.Joined.Down
+public import Inox.Extensional
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -176,7 +190,7 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
     {s : Sig} {As : List Ty} {B : Ty} (happ : s.app = true)
     (hps : s.params.map Prod.snd = .FunctionType As B :: As) (hGs : G s.name = none)
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
-    (hgr : ∀ h, Hs As B h → ∃ g, G h = some g ∧ ∀ j vs v,
+    (hgr : ∀ h, Hs As B h → ∃ g, G h = some g ∧ ∀ j vs v, FragTy D B →
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → g (.IntV j :: vs) = .Ok v →
         @HasV (mkTyping Hs) D v s.ret)
     (hinv : ∀ h, Hs As B h → ∀ g, G h = some g → ∀ j vs vs',
@@ -190,8 +204,9 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
     obtain ⟨hf, hvs1⟩ := List.forall₂_cons.mp hvs
     obtain ⟨h, ps, j, rfl, hH, hnd, hlen⟩ := mkTyping_fun hf
     obtain ⟨g, hg, hty⟩ := hgr h hH
+    have hfr : FragTy D B := hf.1.2
     rw [Inox.Lowered.fapply_mkClo hg hnd j (hlen.trans hvs1.length_eq.symm) (Inox.Lowered.fapply_mkClo_fuel ha)] at ha
-    exact hty j vs v hvs1 ha
+    exact hty j vs v hfr hvs1 ha
   · rw [hps] at hvs hvs'
     obtain ⟨hf, hvs1⟩ := List.forall₂_cons.mp hvs
     obtain ⟨hf', hvs1'⟩ := List.forall₂_cons.mp hvs'

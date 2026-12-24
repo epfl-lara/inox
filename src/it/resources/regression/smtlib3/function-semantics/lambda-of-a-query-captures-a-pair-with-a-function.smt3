@@ -1,0 +1,6 @@
+; A lambda of the query captures a constant, a pair with a function in it, and a recursive function applies it.
+(set-info :status unsat)
+(define-fun-rec ap ((g (-> Int Int)) (k Int)) Int (ite (<= k 0) (@ g 1) (ap g (- k 1))))
+(declare-const c (Tuple Int (-> Int Int)))
+(assert (not (= (ap (lambda ((n Int)) (+ n (@ ((_ tuple.select 1) c) n))) 1) (+ 1 (@ ((_ tuple.select 1) c) 1)))))
+(check-sat)

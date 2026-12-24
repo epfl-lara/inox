@@ -1,4 +1,9 @@
-import Inox.QClass
+module
+
+public import Inox.QClass
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Classes of equivalent values

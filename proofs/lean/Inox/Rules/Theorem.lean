@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Kinds
-import Inox.Sources.Axiom
-import Inox.Entailed
-import Inox.Reached.Theorem
-import Inox.Rules.EqualityCheck
-import Inox.Rules.LamCheck
-import Inox.Rules.Ctx
+module
+
+public import Inox.Rules.Kinds
+public import Inox.Sources.Axiom
+public import Inox.Entailed
+public import Inox.Reached.Theorem
+public import Inox.Rules.EqualityCheck
+public import Inox.Rules.LamCheck
+public import Inox.Rules.Ctx
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem, in the intended model
@@ -65,17 +79,6 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
     | _ => none
-
-/-- The clauses of the closures of the lambdas of the query (`lamsOf`) that hold where their codes
-are the closures of their bodies (`LamCodes`): the values and the failures of the applications
-of their dispatchers to them, and the orders of their codes. -/
-def lamClausesI (r : TermSteps) : List SmtTerm :=
-  closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r) ++
-    closFailClauses r (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (lamsOf r) ++
-    ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r)
 
 section Theorem
 variable [FunTyping] [FunCodes]
@@ -149,9 +152,7 @@ theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by

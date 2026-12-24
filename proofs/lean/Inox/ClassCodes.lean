@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Data
-import Inox.Countable
+module
+
+public import Inox.Data
+public import Inox.Countable
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The integers of the classes of equivalent values
@@ -22,9 +35,6 @@ open Inox.Equivalent
 /-- The integer of the class of `v`. -/
 noncomputable def classCode (v : Value) : Int := Inox.Countable.valueCode (rep v)
 
-/-- The integer of the class of `v`, at every type. -/
-noncomputable abbrev classCodeT : Ty → Value → Int := fun _ => classCode
-
 /-- Two values have the same integer exactly when they are in the same class. -/
 theorem classCode_eq_iff {v w : Value} : classCode v = classCode w ↔ Same v w := by
   constructor
@@ -32,11 +42,6 @@ theorem classCode_eq_iff {v w : Value} : classCode v = classCode w ↔ Same v w 
     have := Inox.Countable.valueCode_inj h
     exact .trans (rep_same v) (this ▸ .symm (rep_same w))
   · intro h; simp only [classCode, rep_eq h]
-
-/-- A value that holds no other value has the integer of no other value. -/
-theorem classCode_scalar {v w : Value} (h : classCode v = classCode w) (hv : scalar v = true) :
-    w = v :=
-  (classCode_eq_iff.1 h).scalar hv
 
 end Inox.Classes
 

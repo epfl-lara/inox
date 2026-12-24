@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Classes
-import Inox.Guarded
-import Inox.Intended
+module
+
+public import Inox.Classes
+public import Inox.Guarded
+public import Inox.Intended
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent values check alike
@@ -968,6 +973,49 @@ theorem vc_lift {v w : Value}
 theorem capOk_eq {v w : Value} (h : CVE O P gt v w) : capOk O P gt v = capOk O P gt w := by
   unfold capOk; rw [h.1]; cases value_type O P gt w <;> simp [h.2]
 
+/-- An equivalent value of a scalar `x` is `x`: `x` is equal to a value as it is to an equivalent
+value. -/
+theorem eq_ev_iff {x a b : Value} (hx : scalar x = true) (h : EV a b) : x = a ↔ x = b := by
+  rcases eqv_scalar_or h with rfl | ⟨h1, h2⟩
+  · rfl
+  · constructor <;> (rintro rfl; simp_all)
+
+theorem eq_prim_scalar {x : Value} (h : eq_prim x = true) : scalar x = true := by
+  cases x <;> simp_all [eq_prim, scalar]
+
+theorem mem_value_ev {x : Value} (hx : scalar x = true) : ∀ {xs ys : List Value}, EVs xs ys →
+    mem_value x xs = mem_value x ys
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | a :: xs, b :: ys, h => by
+    simp only [EVs, equiv_values, Bool.and_eq_true] at h
+    simp only [mem_value, mem_value_ev hx h.2]
+    rw [decide_eq_decide.mpr (eq_ev_iff hx h.1)]
+
+/-- Equivalent lists have the same distinct values of `eq_prim`. -/
+theorem prims_distinct_ev : ∀ {xs ys : List Value}, EVs xs ys → prims_distinct xs = prims_distinct ys
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | a :: xs, b :: ys, h => by
+    simp only [EVs, equiv_values, Bool.and_eq_true] at h
+    simp only [prims_distinct, prims_distinct_ev h.2]
+    rcases eqv_scalar_or h.1 with rfl | ⟨h1, h2⟩
+    · by_cases hp : eq_prim a = true
+      · rw [mem_value_ev (eq_prim_scalar hp) h.2]
+      · simp [hp]
+    · have : ∀ v : Value, scalar v = false → eq_prim v = false := fun v hv => by
+        cases v <;> simp_all [eq_prim, scalar]
+      simp [this a h1, this b h2]
+
+theorem keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs) (map_keys ys)
+  | [], [], _ => by simp [EVs, map_keys]
+  | [], _ :: _, h => by simp [EM] at h
+  | e :: _, [], h => by cases e; simp [EM] at h
+  | .MapEntry a x :: xs, .MapEntry b y :: ys, h => by
+    simp only [EM, equiv_map, Bool.and_eq_true] at h
+    simp only [map_keys, EVs, equiv_values, Bool.and_eq_true]
+    exact ⟨h.1.1, keys_ev h.2⟩
+
 theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
     ∀ xs ys : List Value, sizeOf xs < n → EVs xs ys →
       value_types O P gt xs = value_types O P gt ys ∧
@@ -1084,22 +1132,27 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       have hr := vs_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
       cases t with
-      | SetType _ => simp only [value_checks, hr.2.2]
+      | SetType _ => simp only [value_checks, hr.2.2, prims_distinct_ev hvs]; rw [he]
       | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
       | _ => simp [value_checks, base_value]
     · intro t u xs ys he hvs hs
       simp only [Value.BagV.sizeOf_spec] at hs
       have hr := bag_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> simp only [value_checks] <;> (try simp only [hr]) <;> (try simp [base_value])
-      exact absurd rfl (hnr _ _ _)
+      cases t with
+      | BagType _ => simp only [value_checks, hr]; rw [he]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro k t k2 t2 xs ys d e hk ht hvs hd hs
       simp only [Value.MapV.sizeOf_spec] at hs
       have hr := map_rel IH xs ys (by omega) hvs
       have hde := IH d e (by omega) hd
       refine ⟨by simp only [value_type, hk, ht], vc_lift fun t hnr => ?_⟩
-      cases t <;> (simp only [value_checks]) <;> (try simp only [hr, hde.2]) <;> (try simp [base_value])
-      exact absurd rfl (hnr _ _ _)
+      cases t with
+      | MapType _ _ =>
+        simp only [value_checks, hr, hde.2, prims_distinct_ev (keys_ev hvs)]; rw [hk, ht]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro c tps vs ws hvs hs
       simp only [Value.ADTV.sizeOf_spec] at hs
       have hr := vs_rel IH vs ws (by omega) hvs
@@ -1131,11 +1184,6 @@ theorem ev_ve {v w : Value} (h : EV v w) : CVE O P gt v w :=
   ev_ve_k hO P gt _ v w (Nat.lt_succ_self _) h
 
 end
-
-/-- Admissibility reads only the erasure of the type. -/
-theorem admissible_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value} (h : erase t = erase u) :
-    admissible O P t v = admissible O P u v := by
-  unfold admissible; rw [h]
 
 /-- Equivalent values are admissible alike. -/
 theorem admissible_ev {O : Oracle} (hO : O.SoundRest) (P : Program) (t : Ty) {v w : Value}

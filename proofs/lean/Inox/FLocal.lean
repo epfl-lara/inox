@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Inox.Local
+module
+
+public import Inox.FMono
+public import Inox.Local
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The evaluation of the proofs reads only the free variables of an expression
@@ -82,7 +88,6 @@ theorem fconstruct_congr {n : Int} {tys : List TypeBinding} {v1 v2 : List Bindin
     (tps : List Ty) (vs : List Value) :
     fconstructA A G O P n (.Env tys v1) c tps vs = fconstructA A G O P n (.Env tys v2) c tps vs := by
   rw [fconstructA, fconstructA]; simp only [env_types]
-
 
 theorem ftruth_all_congr {n : Int} {E1 E2 : Env} :
     ∀ (es : List Expr), (∀ a ∈ es, ftruthA A G O P n E1 a = ftruthA A G O P n E2 a) →
@@ -228,7 +233,6 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
     case Forall ps b => rw [hA.1 tys v1 v2 ps b hag]
     all_goals simp (disch := loc_disch) only [hsub, htr, hall, hany]
 
-
 /-- The truth of quantifiers at each depth reads only what they capture. -/
 theorem asmD_local (d : Depth) : ALocal (asmD G O P d) := by
   refine ⟨fun tys v1 v2 ps b hag => ?_, fun tys v1 v2 p hag => ?_⟩
@@ -318,6 +322,23 @@ theorem ftinstance_capture (hA : ALocal A) (n : Int) (env : Env) (ps : List Para
     | Stuck => rfl
     | OutOfFuel => rfl
 
+/-- The instances of a quantifier in what it captures of an environment evaluate as in the
+environment. -/
+theorem finstance_capture (hA : ALocal A) (n : Int) (env : Env) (ps : List Param)
+    (vs : List Value) (b : Expr) :
+    finstanceA A G O P n (capture env (.Forall ps b)) ps vs b = finstanceA A G O P n env ps vs b := by
+  cases env with
+  | Env tys vars =>
+    have hc : capture (.Env tys vars) (.Forall ps b) =
+        .Env tys (env_vars (capture (.Env tys vars) (.Forall ps b))) := by simp [capture, env_vars]
+    rw [hc]
+    simp only [finstanceA]
+    cases hbs : bind_all (param_ids ps) vs with
+    | Ok bs =>
+      exact (flocal_all hA _).1 b (Nat.lt_succ_self _) n tys _ _ (agree_instance hbs vars tys)
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
 /-- The truth of an expression in what it captures of an environment is its truth in the
 environment. -/
 theorem ftruth_capture (hA : ALocal A) (n : Int) (env : Env) (e : Expr) :
@@ -334,9 +355,20 @@ determined to be of other types than those of its parameters. -/
 theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some true ↔
       ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstance G O P m env ps vs b = .Stuck) →
         ∃ m, ftinstance G O P m env ps vs b = .Ok true := by
   rw [Inox.FMono.asmC_true_iff hO]
-  simp only [ftinstance_capture asmC_local]
+  simp only [ftinstance_capture asmC_local, finstance_capture asmC_local]
+
+/-- `asmC_true_iff` where the functions are total: no instance is skipped. -/
+theorem asmC_true_iff_total (hO : O.Sound) (hpf : partialFns P = false) {env : Env}
+    {ps : List Param} {b : Expr} :
+    asmC G O P env ps b = some true ↔
+      ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        ∃ m, ftinstance G O P m env ps vs b = .Ok true := by
+  rw [asmC_true_iff hO]
+  exact forall_congr' fun _ => imp_congr_right fun _ =>
+    ⟨fun h => h fun h' => absurd h' (by simp [hpf]), fun h _ => h⟩
 
 /-- A quantifier fails where an instance fails, with some fuel, at values determined to be of the
 types of its parameters. -/
@@ -354,16 +386,7 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
-  (asmC_true_iff hO).2 fun vs hvs => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
-
-/-- A quantifier fails where an instance at values of the types of its parameters evaluates to
-`false`. -/
-theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
-      ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV false)) :
-    asmC G O P env ps b = some false :=
-  (asmC_false_iff hO).2 (let ⟨vs, hvs, m, hm⟩ := h; ⟨vs, hw vs, hvs, m, ftinstance_of_bool hm⟩)
+  (asmC_true_iff hO).2 fun vs hvs _ => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
 
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
@@ -371,10 +394,22 @@ theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bo
     (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstance G O P m env ps vs b = .Ok false) ∨
       (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstance G O P m env ps vs b = .Stuck) →
         ∃ m, ftinstance G O P m env ps vs b = .Ok true) := by
   cases r with
   | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩
   | true => exact .inr ⟨rfl, (asmC_true_iff hO).1 h⟩
+
+/-- `asmC_inv` where the functions are total: no instance is skipped. -/
+theorem asmC_inv_total (hO : O.Sound) (hpf : partialFns P = false) {env : Env} {ps : List Param}
+    {b : Expr} {r : Bool} (h : asmC G O P env ps b = some r) :
+    (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
+        ∃ m, ftinstance G O P m env ps vs b = .Ok false) ∨
+      (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        ∃ m, ftinstance G O P m env ps vs b = .Ok true) := by
+  cases r with
+  | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩
+  | true => exact .inr ⟨rfl, (asmC_true_iff_total hO hpf).1 h⟩
 
 /-- Two environments that keep the same bindings for an expression give it the same evaluation in
 the proofs. -/
@@ -416,12 +451,6 @@ theorem feval_propAssume_inv (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {
   · next hc => exact ⟨(asmC_as_iff hO).1 hc, h⟩
   · cases h
   · cases h
-
-/-- The evaluation goes through the assumption of a proposition that holds, with some fuel. -/
-theorem feval_propAssume_of (hO : O.Sound) {n m : Int} {env : Env} {p b : Expr}
-    (h : ftruth G O P m env p = .Ok true) :
-    feval G O P n env (.PropAssume p b) = feval G O P n env b := by
-  rw [fevalA, (asmC_as_iff hO).2 ⟨m, h⟩]
 
 end
 

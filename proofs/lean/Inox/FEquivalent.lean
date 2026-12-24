@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EquivSymm
-import Inox.FMono
-import Inox.Classes
-import Inox.QEquiv
+module
+
+public import Inox.EquivSymm
+public import Inox.FMono
+public import Inox.Classes
+public import Inox.QEquiv
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The proof evaluator gives equivalent values to matching expressions
@@ -1157,12 +1163,40 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           exact hs
         · omega
       · rw [hb] at hi; cases hi
+    -- an instance of the first that gets stuck is one of the second that does
+    have hinstS : ∀ vs m, (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
+        finstanceA (asmD Gr O P (g (capture (.Env ta v1) (.Forall ps b)) ps b vs))
+          Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Stuck →
+        (∃ bs, bind_all (param_ids qs) vs = .Ok bs) ∧
+          finstance Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Stuck := by
+      intro vs m ⟨bs, hb⟩ hi
+      have hEv := prop_ev hm
+      simp only [capture] at hEv hi ⊢
+      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+      simp only [pair_expr] at hj
+      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+      have hlen := params_length hxs
+      unfold finstanceA at hi ⊢
+      rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+      · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+        · rw [hb0] at hi
+          refine ⟨⟨bs', hb'⟩, ?_⟩
+          rw [hb']
+          dsimp only at hi ⊢
+          have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs0 bs' hb0 hb'
+            (values_refl' vs)).right
+          have := (feval_respects_k hR hG
+            (ih (.Env ta (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
+            hX _ m (Nat.le_refl _) b c _ _ _ ta tb ⟨ys, hys, hrel⟩).1
+          exact this.stuck hi
+        · omega
+      · rw [hb] at hb0; cases hb0
     rcases hcase with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
     · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
       · obtain ⟨β, hdet⟩ := hwf
         exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
       · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
-    · refine (asmC_true_iff hO).2 fun vs hpt2 => ?_
+    · refine (asmC_true_iff hO).2 fun vs hpt2 hns => ?_
       have hpt1 : O.WFC (.params_have_types P
           (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
           O.params_have_types P
@@ -1173,7 +1207,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
         rw [(hT _ _ ps qs vs hPv).2]
         exact hpt2 hw2
-      obtain ⟨m, hm'⟩ := ht vs hpt1
+      obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
+        let h2 := hinstS vs m hb hs
+        hns hp h2.1 ⟨m, h2.2⟩
       exact ⟨m, hinst vs m true hm'⟩
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/
@@ -1195,37 +1231,6 @@ structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
 
 section
 variable {Gr : Graph} {O : Oracle} {P : Program}
-
-/-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
-the first is out of fuel. -/
-theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List Value}
-    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P n f vs) (fapply Gr O P n g ws) :=
-  fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
-    hf hv
-
-/-- Closures of one class applied with `fapply` to values give results of one class, at the same
-fuel. -/
-theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :
-    (∀ n vs a, fapply Gr O P n f vs = .Ok a →
-      ∃ a', fapply Gr O P n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
-    (∀ n vs a, fapply Gr O P n g vs = .Ok a →
-      ∃ a', fapply Gr O P n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
-  induction hfg with
-  | step hab =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n hab (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n (eqv_symm hab) (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-  | symm _ ih => exact ⟨ih.2, ih.1⟩
-  | trans _ _ ih1 ih2 =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r1, h1, s1⟩ := ih1.1 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih2.1 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
-    · obtain ⟨r1, h1, s1⟩ := ih2.2 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih1.2 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
 
 end
 

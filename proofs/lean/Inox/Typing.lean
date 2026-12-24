@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.MonoAll
+module
+
+public import Inox.Semantics
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Types whose values are the same in two programs
@@ -76,10 +81,15 @@ end
 /-- The closures admitted at a type, under a well-founded typing, are those that type check
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
-    (ps : List Param) (b : Expr) (e : Env) :
+    (ps : List Param) (b : Expr) (e : Env) (hv : O.AdmitNeed P (.ClosureV ps b e)) :
     Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
-  simp [Inox.Semantics.admitted, hT.admits]
+  simp [Inox.Semantics.admitted, hT.admits _ _ hv]
 
+/-- An admitted closure is admissible, whatever the oracle admits. -/
+theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
+    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P t v = true := by
+  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h
+  exact h.1
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/
@@ -143,7 +153,6 @@ theorem erase_subst_resolve_params : ∀ ps : List Param,
       erase_subst_resolve_params ps]
 end
 end
-
 
 end Inox.Semantics
 
@@ -604,30 +613,8 @@ theorem distinct_ints (hO : O.Sound) {Q Q' : Program} {f f' : Int} :
     obtain ⟨n, rfl⟩ := h k List.mem_cons_self
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
     simp only [distinct_values]
-    rw [hc ks hks n, distinct_ints hO hks]
-
-/-- Lists of integers have distinct values or not, at any fuel. -/
-theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
-    ∀ {ks : List Value}, (∀ k ∈ ks, ∃ n, k = .IntV n) → ∃ b, distinct_values O Q f ks = .Ok b
-  | [], _ => ⟨true, by simp [distinct_values]⟩
-  | k :: ks, h => by
-    have hc : ∀ (rest : List Value), (∀ k ∈ rest, ∃ n, k = .IntV n) → ∀ n,
-        ∃ b, O.set_contains Q f rest (.IntV n) = .Ok b := by
-      intro rest hr n
-      induction rest with
-      | nil => rw [hO.set_contains]; exact ⟨_, rfl⟩
-      | cons x rest ih =>
-        obtain ⟨m, rfl⟩ := hr x List.mem_cons_self
-        obtain ⟨b, hb⟩ := ih (fun k hk => hr k (List.mem_cons_of_mem _ hk))
-        rw [hO.set_contains]
-        simp only [hO.value_eq, hb]
-        split <;> simp
-    obtain ⟨n, rfl⟩ := h k List.mem_cons_self
-    have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
-    obtain ⟨b, hb⟩ := hc ks hks n
-    obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
-    simp only [distinct_values, has_closure, Bool.false_eq_true, dite_false, hb, hb']
-    cases b <;> simp
+    rw [hc (without_functions ks) (fun k hk => hks k (mem_without_functions.mp hk).1) n,
+      distinct_ints hO hks]
 
 /-- Lists of values of `ScalarV` have distinct values alike in any program. -/
 theorem distinct_scalars (hO : O.Sound) {Q Q' : Program} {f : Int} :
@@ -645,29 +632,9 @@ theorem distinct_scalars (hO : O.Sound) {Q Q' : Program} {f : Int} :
         rw [hO.set_contains, hO.set_contains (P := Q')]
         simp only [value_eq_scalar hO (P := Q) (P' := Q') (Or.inr hk), ih]
     have hks : ∀ k ∈ ks, ScalarV k := fun k hk => h k (List.mem_cons_of_mem _ hk)
-    have hnc : has_closure k = false := by cases k <;> simp_all [ScalarV, has_closure]
+    have hnc : contains_function k = false := by cases k <;> simp_all [ScalarV, contains_function]
     simp only [distinct_values, hnc, Bool.false_eq_true, dite_false]
-    rw [hc ks, distinct_scalars hO hks]
-
-theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
-    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs .IntegerType t) →
-      O.map_has_type Q env xs .IntegerType t = true → ∀ k ∈ map_keys xs, ∃ n, k = .IntV n
-  | [], _, _ => by simp [map_keys]
-  | .MapEntry k v :: xs, hwf, h => by
-    have h0 := h
-    rw [hO.map_has_type _ _ _ _ _ hwf] at h
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨hk, hv⟩, hr⟩ := h
-    have hwr : O.WF (.map_has_type Q env xs .IntegerType t) := hO.wf_sub hwf _ (by
-      rw [show O.rhsWith O.answer _ = O.answer _ from (hO.answer hwf).symm]
-      simp [Oracle.rhsWith, Oracle.answer, flipAt, hk, hv, hr, h0])
-    intro w hw
-    simp only [map_keys, List.mem_cons] at hw
-    rcases hw with rfl | hw
-    · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hk
-      cases w <;> simp [prim_has_type] at hk
-      exact ⟨_, rfl⟩
-    · exact map_keys_int hO hwr hr w hw
+    rw [hc (without_functions ks), distinct_scalars hO hks]
 
 theorem Cond.symm {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} : ∀ {n : Nat} {B : List Id}
     {tenv tenv' : List TypeBinding}, Cond D ok R n B tenv tenv' → Cond D ok R n B tenv' tenv
@@ -701,14 +668,6 @@ theorem has_type_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Pr
     rfl
   | prim h => intro _; cases h <;> exact Oracle.Det.step fun qa _ => rfl
   | _ => intro _; exact Oracle.Det.step fun qa _ => rfl
-
-theorem has_type_prop (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program} (t : Expr)
-    (e : Env) (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding}
-    (vars : List Binding) (hT : PureTy D ok R B T) (hC : Cond D ok R n B tenv tenv') :
-    O.has_type Q (.Env tenv vars) (.PropV t e) T = false ∧
-      O.has_type Q (.Env tenv' vars) (.PropV t e) T = false :=
-  ⟨hO.det (has_type_prop_det t e n vars hT hC), hO.det (has_type_prop_det t e n vars hT hC.symm)⟩
-
 
 open Classical in
 /-- A value that is not of `Good (DCtor D)` has no type of `PureTy`. -/
@@ -910,29 +869,6 @@ def PredSame (O : Oracle) (D : Sorts) (R : Id → Expr → Prop) (Ps P : Program
   ∀ s tps ctors, D s = some (tps, ctors) → ∀ f, sortInv Ps s = some f → sortInv P s = some f →
     ∀ args t t' v, Good (DCtor D) v →
       O.invariant_holds Ps f args t v = O.invariant_holds P f args t' v
-
-/-- The predicates of `PureExpr` have a well-founded truth in any program. -/
-theorem pureExpr_wf (hO : O.Sound) (D : Sorts) (Q : Program)
-    (hI : ∀ s tps ctors, D s = some (tps, ctors) → sortInv Q s = none) : PredWF O D PureExpr Q :=
-  ⟨fun _ _ hp _ hv pre _ _ t vs => holds_pure_wf hO hp hv.np t (pre ++ vs),
-    fun s tps ctors hs f h => by rw [hI s tps ctors hs] at h; cases h⟩
-
-/-- A suspended proposition has no type whose base is of `PureTy`. -/
-theorem comp_prop_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
-    (a : Expr) (e : Env) (n : Nat) {B : List Id} {tenv tenv' : List TypeBinding}
-    (vars : List Binding) (hC : Cond D ok R n B tenv tenv') :
-    ∀ {t : Ty}, PureTy D ok R B (baseTy t) →
-      O.Det (.has_type Q (.Env tenv vars) (.PropV a e) t) false
-  | .RefinementType y t0 q, hb => by
-    apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith]
-    rw [hqa _ _ (has_type_prop_det (T := t0) a e n vars (by simpa [baseTy] using hb) hC)]
-    rfl
-  | .IntegerType, hb | .BooleanType, hb | .UnitType, hb | .CharType, hb | .RealType, hb
-  | .StringType, hb | .BVType _ _, hb | .FPType _ _, hb | .RoundingModeType, hb
-  | .TypeParameter _, hb | .TupleType _, hb | .SetType _, hb | .BagType _, hb | .MapType _ _, hb
-  | .FunctionType _ _, hb | .ADTType _ _, hb | .PropType, hb | .PiType _ _, hb
-  | .SigmaType _ _, hb => has_type_prop_det a e n vars hb hC
 
 /-- A value that is not of `Good (DCtor D)` has no type whose base is of `PureTy`. -/
 theorem comp_bad_det {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {Q : Program}
@@ -1627,25 +1563,6 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
     simp only [List.nil_append] at h
     simp only [h]
 
-/-- The predicates of `PureExpr` hold alike in any two programs. -/
-theorem pureExpr_same (hO : O.Sound) (D : Sorts) (Ps P : Program)
-    (hI : ∀ s tps ctors, D s = some (tps, ctors) → sortInv Ps s = none) :
-    PredSame O D PureExpr Ps P := by
-  refine ⟨?_, fun s tps ctors hs f h => by rw [hI s tps ctors hs] at h; cases h⟩
-  intro x p hp v hg pre _ _ tenv tenv' vars vars'
-  have hnp := hg.np
-  have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
-    (pre ++ vars) (pre ++ vars')
-  rw [Bool.eq_iff_iff, hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _),
-    hO.holds _ _ _ (holds_pure_wf hO hp hnp _ _)]
-  simp only [decide_eq_true_eq]
-  refine exists_congr fun fuel => exists_congr fun w => ?_
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  rw [e fuel]
-  refine and_congr_right fun hw => ?_
-  have := eval_pure_np hp hnp hw
-  cases w <;> simp_all [value_holds]
-
 /-! The termination that `TotalFunctions` puts in the types of functions. -/
 
 /-- Values that aren't as many as the types don't have them. -/
@@ -1727,39 +1644,111 @@ theorem function_terminates_of_body_det {P : Program} {env : Env} {ps : List Par
       exact .inr ⟨fuel, r, by simpa using h⟩
     · exact .inl (hqa _ _ (have_types_len_det vs Ts hl))
 
-theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.function_terminates P env (.ClosureV ps body cenv) Ts = true :=
-  hO.det (function_terminates_of_body_det hlen hb)
+theorem bind_all_stuck_of_length : ∀ (ids : List Id) (vs : List Value), vs.length ≠ ids.length →
+    bind_all ids vs = .Stuck
+  | [], [], h => absurd rfl h
+  | x :: ids, v :: vs, h => by
+    simp only [bind_all, bind_all_stuck_of_length ids vs (by simpa using h)]
+  | [], _ :: _, _ => by simp [bind_all]
+  | _ :: _, [], _ => by simp [bind_all]
 
-/-- Such a closure is of the termination of any dependent type of functions with as many
-parameters. -/
-theorem pi_terminates_of_body_det {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.Det (.pi_terminates P env (.ClosureV ps body cenv) qs) true := by
-  apply Oracle.Det.step; intro qa hqa
-  simp only [Oracle.rhsWith]
+theorem all_same_upto_with_length {qa : Question → Bool} {P : Program} {n : Int} :
+    ∀ (xs ys : List Value), all_same_upto_with O qa P n xs ys = true → xs.length = ys.length
+  | [], [], _ => rfl
+  | _ :: xs, _ :: ys, h => by
+    simp only [all_same_upto_with, Bool.and_eq_true] at h
+    simp [all_same_upto_with_length xs ys h.2]
+  | [], _ :: _, h => by simp [all_same_upto_with] at h
+  | _ :: _, [], h => by simp [all_same_upto_with] at h
+
+/-- A closure applies alike to lists of arguments of the same length, where its body evaluates
+alike in all environments. -/
+theorem apply_with_const {qa : Question → Bool} {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} (hb : ∀ n env env', eval_with O qa P true n env body = eval_with O qa P true n env' body)
+    {vs ws : List Value} (hl : vs.length = ws.length) (n : Int) :
+    apply_with O qa P true n (.ClosureV ps body cenv) vs =
+      apply_with O qa P true n (.ClosureV ps body cenv) ws := by
+  obtain ⟨tys, vars⟩ := cenv
+  simp only [apply_with]
   split
   · rfl
-  · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
-    intro vs
-    by_cases hl : vs.length = qs.length
-    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb qa (vs := vs) (by rw [hl, hlen])
-      exact .inr ⟨fuel, r, by simpa using h⟩
-    · exact .inl (hqa _ _ (params_have_types_len_det vs qs hl))
+  · by_cases hv : vs.length = (param_ids ps).length
+    · obtain ⟨bs, hbs⟩ := bind_all_of_length _ vs hv
+      obtain ⟨bs', hbs'⟩ := bind_all_of_length _ ws (hl ▸ hv)
+      rw [hbs, hbs']
+      exact hb _ _ _
+    · rw [bind_all_stuck_of_length _ vs hv, bind_all_stuck_of_length _ ws (hl ▸ hv)]
 
-theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
-    (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
-    O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
-  hO.det (pi_terminates_of_body_det hlen hb)
+/-- A value of an application of a closure is one of its body, in some environment. -/
+theorem apply_with_ok_body {qa : Question → Bool} {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} {vs : List Value} {n : Int} {x : Value}
+    (h : apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x) :
+    ∃ m env, eval_with O qa P true m env body = .Ok x := by
+  obtain ⟨tys, vars⟩ := cenv
+  simp only [apply_with] at h
+  split at h
+  · cases h
+  · split at h
+    · exact ⟨_, _, h⟩
+    · cases h
+    · cases h
+
+/-- A closure whose body evaluates alike in all environments, to values that are equal to
+themselves, is congruent. -/
+theorem congruent_of_const_det {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
+    (hb : ∀ (qa : Question → Bool) n env env',
+      eval_with O qa P true n env body = eval_with O qa P true n env' body)
+    (hx : ∀ (qa : Question → Bool), (∀ r γ, O.Det r γ → qa r = γ) → ∀ n env x,
+      eval_with O qa P true n env body = .Ok x → ∀ m, same_upto_with O qa P m x x = true) :
+    O.Det (.congruent P (.ClosureV ps body cenv)) true := by
+  apply Oracle.Det.step; intro qa hqa
+  simp only [Oracle.rhsWith, decide_eq_true_eq]
+  intro vs ws
+  by_cases hl : ∀ m, all_same_upto_with O qa P m vs ws = true
+  · have happ := apply_with_const (cenv := cenv) (ps := ps) (hb qa)
+      (all_same_upto_with_length (n := 0) vs ws (hl 0))
+    by_cases hex : ∃ n x, apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x
+    · obtain ⟨n, x, h⟩ := hex
+      obtain ⟨m, env, he⟩ := apply_with_ok_body h
+      have hw : apply_with O qa P true n (.ClosureV ps body cenv) ws = .Ok x := (happ n) ▸ h
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      exact .inr (.inr ⟨n, x, x, by simp [h, hw, hx qa hqa m env x he]⟩)
+    · simp only [Bool.or_eq_true, decide_eq_true_eq]
+      refine .inr (.inl fun n x => ?_)
+      have h1 : ¬ apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x := fun h => hex ⟨n, x, h⟩
+      have h2 : ¬ apply_with O qa P true n (.ClosureV ps body cenv) ws = .Ok x := fun h =>
+        hex ⟨n, x, (happ n).trans h⟩
+      simp [h1, h2]
+  · simp [hl]
+
+/-- A closure whose body is a literal or an error, which reads no assumption, is congruent. -/
+theorem congruent_of_inert_det (hO : O.Sound) {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} (hb : inert_expr body = true) :
+    O.Det (.congruent P (.ClosureV ps body cenv)) true := by
+  apply congruent_of_const_det
+  · intro qa n env env'
+    cases body <;> simp only [inert_expr, Bool.false_eq_true] at hb <;> simp [eval_with]
+  · intro qa hqa n env x h
+    cases body <;> simp only [inert_expr, Bool.false_eq_true] at hb <;>
+      simp only [eval_with, Result.Ok.injEq, reduceCtorEq] at h <;> subst h <;>
+      exact fun _ => by
+        rw [same_upto_with.eq_def]
+        split
+        · rfl
+        · simp only [decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩
 
 /-- Whether the function types of a program are partial (`PartialFunctions`), so that a function
 type has values whatever its result type. -/
 def PartialFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .PartialFunctions
+
+/-- Where functions are partial, the typings take every closure as admitted. -/
+theorem admitNeed_of_partial {O : Oracle} {P : Program} (hP : PartialFns P) (v : Value) :
+    O.AdmitNeed P v := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  simp only [PartialFns] at hP
+  subst hP
+  exact .inr (.inl rfl)
 
 theorem function_terminates_of_partial_det {P : Program} (hP : PartialFns P)
     {env : Env} {f : Value} {Ts : List Ty} : O.Det (.function_terminates P env f Ts) true := by
@@ -1770,26 +1759,5 @@ theorem function_terminates_of_partial_det {P : Program} (hP : PartialFns P)
 theorem function_terminates_of_partial (hO : O.Sound) {P : Program} (hP : PartialFns P)
     {env : Env} {f : Value} {Ts : List Ty} : O.function_terminates P env f Ts = true :=
   hO.det (function_terminates_of_partial_det hP)
-
-theorem function_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
-    {Ts : List Ty} (hw1 : O.WF (.function_terminates P env1 f Ts))
-    (hw2 : O.WF (.function_terminates P env2 f Ts))
-    (h : ∀ vs, O.have_types P env1 vs Ts = O.have_types P env2 vs Ts) :
-    O.function_terminates P env1 f Ts = O.function_terminates P env2 f Ts := by
-  rw [hO.function_terminates _ _ _ _ hw1, hO.function_terminates _ _ _ _ hw2]
-  obtain ⟨_, _, _, _, _, _ | _⟩ := P
-  · rfl
-  · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
-
-theorem pi_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
-    {ps : List Param} (hw1 : O.WF (.pi_terminates P env1 f ps))
-    (hw2 : O.WF (.pi_terminates P env2 f ps))
-    (h : ∀ vs, O.params_have_types P env1 vs ps = O.params_have_types P env2 vs ps) :
-    O.pi_terminates P env1 f ps = O.pi_terminates P env2 f ps := by
-  rw [hO.pi_terminates _ _ _ _ hw1, hO.pi_terminates _ _ _ _ hw2]
-  obtain ⟨_, _, _, _, _, _ | _⟩ := P
-  · rfl
-  · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
-
 
 end Inox.Typing

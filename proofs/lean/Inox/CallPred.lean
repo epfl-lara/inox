@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Typing
+module
+
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Predicates that call functions defined alike in two programs
@@ -73,9 +78,6 @@ def CtorsAgree (Ps P : Program) (c : Id) : Prop :=
   match Ps, P with
   | .Program _ cs _ _ _ _, .Program _ cs' _ _ _ _ => lookup_ctor cs c = lookup_ctor cs' c
 
-theorem agreeOn_bind {ps : List Id} {vs : List Value} {bs : List Binding}
-    (_ : bind_all ps vs = .Ok bs) : AgreeOn ps bs bs := fun _ _ => rfl
-
 /-- A call of a function of `F` with the same values evaluates alike in two programs that define
 it alike, given that the bodies do at the fuel below. -/
 theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps : List Id}
@@ -101,26 +103,6 @@ theorem call_same {F : Calls} {Ps P : Program} (hF : Same F Ps P) {f : Id} {ps :
     | Ok bs => exact ih (by omega) _ _ bs hb
     | Stuck => rfl
     | OutOfFuel => rfl
-
-/-- The variables that `bind_all` binds hold the values that it binds them to. -/
-theorem bind_np : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
-    bind_all ps vs = .Ok bs → (∀ u ∈ vs, ∀ t e, u ≠ .PropV t e) →
-      ∀ x u, lookup_var bs x = .Ok u → ∀ t e, u ≠ .PropV t e
-  | [], [], bs, h, _, x, u, hu => by
-    simp only [bind_all] at h; cases h; simp [lookup_var] at hu
-  | [], _ :: _, _, h, _, _, _, _ => by simp [bind_all] at h
-  | _ :: _, [], _, h, _, _, _, _ => by simp [bind_all] at h
-  | y :: ps, v :: vs, bs, h, hv, x, u, hu => by
-    simp only [bind_all] at h
-    split at h
-    · next bs' hbs =>
-      cases h
-      simp only [lookup_var] at hu
-      split at hu
-      · cases hu; exact hv v (by simp)
-      · exact bind_np hbs (fun u hu => hv u (by simp [hu])) x u hu
-    · cases h
-    · cases h
 
 set_option maxHeartbeats 4000000 in
 /-- A predicate of `CallExpr` asks no question as it evaluates, in a program that defines the
@@ -224,32 +206,6 @@ theorem eval_with_call {F : Calls} {Q : Program} (hQ : Defines F Q) (qa : Questi
     | _ =>
       intro env
       simp only [eval_with, eval, eval_bool_with, eval_bool, *]
-
-theorem and_np {Q : Program} {fuel : Int} {env : Env} :
-    ∀ {es : List Expr} {w : Value}, eval_and O Q true fuel env es = .Ok w →
-      ∀ t e, w ≠ .PropV t e
-  | [], w, hw, _, _ => by simp only [eval_and] at hw; cases hw; intro h; cases h
-  | e :: es, w, hw, t, x => by
-    rw [eval_and] at hw
-    split at hw
-    · split at hw
-      · exact and_np hw t x
-      · cases hw; intro h; cases h
-    · cases hw
-    · cases hw
-
-theorem or_np {Q : Program} {fuel : Int} {env : Env} :
-    ∀ {es : List Expr} {w : Value}, eval_or O Q true fuel env es = .Ok w →
-      ∀ t e, w ≠ .PropV t e
-  | [], w, hw, _, _ => by simp only [eval_or] at hw; cases hw; intro h; cases h
-  | e :: es, w, hw, t, x => by
-    rw [eval_or] at hw
-    split at hw
-    · split at hw
-      · cases hw; intro h; cases h
-      · exact or_np hw t x
-    · cases hw
-    · cases hw
 
 theorem good_bool {A : Id → Prop} (b : Bool) : Good A (.BoolV b) :=
   .other (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)

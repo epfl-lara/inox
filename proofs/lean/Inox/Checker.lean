@@ -1,9 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.Lowering
-import Inox.Encoders
-import Inox.Meanings
-import Inox.Opaque
+module
+
+public import Inox.Sexp
+public import Inox.Lowering
+public import Inox.Encoders
+public import Inox.Meanings
+public import Inox.Opaque
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The checker of the certificates that Inox prints for its unsat answers, as the Scala checker
@@ -184,12 +189,30 @@ structure Checked where
   /-- the defining equation `(= (@ l x1 … xn) body)` of each template whose source is the
   application of a lambda `l` -/
   lambdaSources : List Sexp := []
+  /-- the checks of the refined results of the functions of `sources`: the function, the sort of
+  its result, and for each refinement of it, innermost first, the variable of the result and the
+  predicate (`Lowering.Tables.resultChecks`) -/
+  resultChecks : List (String × Sexp × List (String × Sexp)) := []
   /-- for each rule, in the order of `applied`, the definitions `(symbol, meaning)` of the local
   symbols of its instance (`Inox/Meanings.lean`), when it is the instance of a template -/
   defined : List (List (Sexp × Sexp)) := []
+  /-- the declarations of the functions of the captures of lambdas that `defined` calls
+  (`Inox.liftDefined`), after those of the script -/
+  lambdaDecls : List Sexp := []
+  /-- for the lambdas of `lambdaSources` that are such calls, the equation of the call at the
+  captures with the lambda, and that of the application of the lambda with its body, which reads the
+  captures (`Inox.liftDefined`) -/
+  liftSources : List Sexp := []
+  /-- the lambdas of the constraints of the input (`lambdasOf`), read with the symbols of the
+  session -/
+  queryLambdas : List Sexp := []
   /-- the source `t` of each instance of a template whose source is an expression `(expression t)`,
   that an `Instance` rule of kind `expression` names, with the instance's values for its symbols -/
   expressions : List Sexp := []
+  /-- the positions in `expressions` of the statements `(=> l (assume (forall …) true))` of the
+  literals `l` of quantifiers whose truth the source expressions don't determine
+  (`undetermined`) -/
+  truths : List Nat := []
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : List Nat := []
   /-- the counterexamples of the quantifier of each rule of `counterexamples`, in the order of its
@@ -279,6 +302,9 @@ structure Rules where
   meanings : Std.HashMap Nat (List (String × Sexp)) := {}
   /-- the source expressions of the instances of `expression` kind, instantiated -/
   expressions : Array Sexp := #[]
+  /-- the positions in `expressions` of the statements of literals of quantifiers
+  (`Checked.truths`) -/
+  truths : Array Nat := #[]
   /-- the symbols that instances introduce (see `freshSymbol`), each with the instance's template -/
   byInstances : Std.HashMap String Nat := {}
   /-- the values that the instances of expressions `(= p e)` define each symbol as (see
@@ -500,11 +526,126 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
     | none => false
   | none => false
 
+/-- Whether the literal `x` of a quantifier is in the statement `e` elsewhere than where the
+quantifier is false where `e` holds, `pos` saying whether `e` holds or not: where it is only in
+such places, its counterexample says all of it, and `e` states the instance there in its place. -/
+partial def undetermined (x : String) (pos : Bool) : Sexp → Bool
+  | .atom a => a == x && pos
+  | .expr [.atom "not", a] => undetermined x (!pos) a
+  | .expr [.atom "=>", a, b] => undetermined x (!pos) a || undetermined x pos b
+  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.any (undetermined x pos)
+  | .expr [.atom "assume", c, b] =>
+    Lowering.Tables.mentionsAtom x c || undetermined x pos b
+  | .expr [.atom "ite", c, a, b] =>
+    Lowering.Tables.mentionsAtom x c || undetermined x pos a || undetermined x pos b
+  | .expr es => es.any (Lowering.Tables.mentionsAtom x)
+
+/-- What the instances of a source of kind `expression` state: the expression
+(`Lowering.Tables.statement`), and that the quantifier of each literal of a quantifier that the
+expression doesn't determine (`undetermined`) holds where the literal does. -/
+def statements (tables : Lowering.Tables) (source : Lowering.Source) : List Sexp :=
+  match tables.statement source with
+  | none => []
+  | some e => e :: source.meanings.filterMap fun (l, q) => match l, q with
+    | .atom x, .expr (.atom "forall" :: _) =>
+      if undetermined x true e then
+        tables.statement (.expression (app "=>" [l, app "assume" [q, .atom "true"]])
+          source.meanings)
+      else none
+    | _, _ => none
+
+/-- The head of the definition `(inox.lambda l ((x a) ..))` of the value of the lambda `l` of a
+template, in an instance that gives the values `a` to its parameters `x`: Logos doesn't read the
+binder of `l`, so that a call of a function of what `l` captures stands for it
+(`Inox.liftDefined`). -/
+def lambdaIn : String := "inox.lambda"
+
+/-- The lambdas of `e` that aren't in another one, to the depth `n`, each under the lets that it is
+under, without those that mention a variable of a quantifier. -/
+def lambdasOf : Nat → Sexp → List Sexp
+  | 0, _ => []
+  | _ + 1, l@(.expr (.atom "lambda" :: _)) => [l]
+  | n + 1, .expr [.atom "let", bs, b] =>
+    lambdasOf n bs ++ (lambdasOf n b).map fun l => .expr [.atom "let", bs, l]
+  | n + 1, .expr (.atom h :: .expr bs :: es) =>
+    let ls := (.expr bs :: es).flatMap (lambdasOf n)
+    if h == "forall" || h == "exists" then
+      let xs := bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
+      ls.filter fun l => !(atomsS l).any xs.contains
+    else ls
+  | n + 1, .expr es => es.flatMap (lambdasOf n)
+  | _, _ => []
+
+/-- The symbols of the term `v` of a template that stand for lambdas of the source `e` that `v` is
+the value of, with these lambdas, to the depth `n`: `e` may be a lambda itself, or have lambdas in
+the arguments of its operations and calls, such as in the components of a tuple. The call of an
+uninterpreted function is the application of its code in the template, which may assume that its
+typings hold. -/
+def namedLambdas : Nat → Sexp → Sexp → List (String × Sexp)
+  | 0, _, _ => []
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => [(v, l)]
+  | n + 1, .expr [.atom "assume", _, v], e => namedLambdas n v e
+  | n + 1, .expr (h :: vs), .expr (h' :: es) =>
+    let all (vs es : List Sexp) : List (String × Sexp) :=
+      if vs.length == es.length then (vs.zip es).flatMap fun (v, e) => namedLambdas n v e else []
+    if h == h' then all vs es else match h, vs with
+      | .expr [.atom "as", .atom "@", _], _ :: vs => all vs es
+      | _, _ => []
+  | _, _, _ => []
+
+/-- The quantifiers of `e`, to the depth `n`: the variables that each binds, and its body. -/
+def forallsOf : Nat → Sexp → List (List String × Sexp)
+  | 0, _ => []
+  | n + 1, .expr es =>
+    (match es with
+      | [.atom "forall", .expr bs, b] =>
+        [(bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none, b)]
+      | _ => []) ++ es.flatMap (forallsOf n)
+  | _, _ => []
+
+/-- The symbols of the term `v` of a template that stand for lambdas of `e`, with these lambdas, to
+the depth `n`, where `v` is `e` but for them, for assumptions, and for symbols that stand for what
+`ms` gives. -/
+def lambdasFor (ms : List (Sexp × Sexp)) : Nat → Sexp → Sexp → Option (List (String × Sexp))
+  | 0, _, _ => none
+  | n + 1, .expr [.atom "assume", _, v], e | n + 1, v, .expr [.atom "assume", _, e] =>
+    lambdasFor ms n v e
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => some [(v, l)]
+  | n + 1, .atom v, e => if e == .atom v then some [] else (ms.lookup (.atom v)).bind (lambdasFor ms n · e)
+  | n + 1, .expr vs, .expr es =>
+    if vs.length != es.length then none
+    else ((vs.zip es).mapM fun (v, e) => lambdasFor ms n v e).map List.flatten
+  | _, _, _ => none
+
+/-- The symbols of the template of the source `t`, with the meanings `ms` and the parameters
+`params`, that stand for the lambdas of the body of one of the quantifiers `qs`, which `t` is
+at the last parameters, with the lambdas and these parameters by the variables of the quantifier
+(`lambdaIn`). -/
+def quantifiedLambdas (qs : List (List String × Sexp)) (params : List Sexp) (t : Sexp)
+    (ms : List (Sexp × Sexp)) : List (String × Sexp) :=
+  (qs.findSome? fun (xs, b) =>
+    let as := params.drop (params.length - xs.length)
+    let b := substitute (Std.HashMap.ofList (xs.zip as)) [] b
+    if as.length != xs.length then none else
+    match (lambdasFor ms 1000 t b).or (match t with
+      | .expr [.atom "=>", _, t] => lambdasFor ms 1000 t b
+      | _ => none) with
+    | some (v :: vs) => some ((v :: vs).map fun (v, l) => (v, l, xs.zip as))
+    | _ => none).getD [] |>.map fun (v, l, xs) =>
+      (v, .expr [.atom lambdaIn, substitute (Std.HashMap.ofList (xs.filterMap fun
+        | (x, .atom a) => some (a, .atom x)
+        | _ => none)) [] l, .expr (xs.map fun (x, a) => .expr [.atom x, a])])
+
+/-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
+body of that lambda, as the source of its template has it, at the arguments of the call, where the
+symbol that this is the meaning of is in the place of the lambda. -/
+def nestedIn : String := "inox.nested"
+
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
-    (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
-    (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool × Bool)))
-    (defValues : Array (Option Sexp)) (facts : Facts)
+    (templateTags : Array (List ClauseTag)) (sources : Array (List Sexp))
+    (givens : Array (List (String × Sexp) × Option Sexp)) (lambdas : Array (List (String × Sexp)))
+    (fresh : Array (Option (Sexp × Bool × Bool))) (defValues : Array (Option Sexp)) (facts : Facts)
     (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
@@ -607,18 +748,38 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       let globals := ((givens[ti]?.getD ([], none)).1.filter fun (v, m) =>
         (m == .atom "true" || (typingSymbol m).isSome) && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
-      let defs := (ms ++ globals).map fun (v, m) =>
-        (testers (substitute values terms (.atom v)), testers (typingSymbolCalls (substitute values terms m)))
+      -- the lambdas that the body of the source creates, which the template names
+      let inTemplate (l : Sexp) : Sexp := .expr [.atom lambdaIn, testers l,
+        .expr ((pairs.take params.length).map fun (x, a) => .expr [x, testers a])]
+      let named := ((lambdas[ti]?.getD []).filter fun (v, _) =>
+          v != nestedIn && !ms.any (·.1 == v)).map fun (v, l) =>
+        (testers (substitute values terms (.atom v)), match l with
+          | .expr [.atom h, l, .expr xs] => if h == lambdaIn then
+              .expr [.atom lambdaIn, testers l, .expr (xs.map fun
+                | .expr [x, a] => .expr [x, testers (substitute values terms a)]
+                | x => x)]
+            else inTemplate (.expr [.atom h, l, .expr xs])
+          | l => inTemplate l)
+      -- those that the body of a lambda creates, which the template doesn't name
+      let nested := match (givens[ti]?.getD ([], none)).2, (lambdas[ti]?.getD []).lookup nestedIn with
+        | some call, some b => (locals.filter fun v => (symbols b).contains v && !ms.any (·.1 == v)).map fun v =>
+          (testers (substitute values terms (.atom v)), Sexp.expr [.atom nestedIn,
+            testers (substitute values terms call), testers (substitute values terms b)])
+        | _, _ => []
+      let defs := (ms ++ globals).map (fun (v, m) =>
+        (testers (substitute values terms (.atom v)), testers (typingSymbolCalls (substitute values terms m)))) ++ named ++ nested
       -- the source expression of the instance, which the query asserts
-      let expressions := match sources[ti]?.join with
-        | some t => if kind == "Instance" && arguments.has "expression" then
-            state.expressions.push (testers (substitute values terms t)) else state.expressions
-        | none => state.expressions
+      let stated := if kind == "Instance" && arguments.has "expression" then
+        (sources[ti]?.getD []).map (testers ∘ substitute values terms) else []
+      let expressions := state.expressions ++ stated.toArray
+      -- the statements after the expression are those of the literals of its quantifiers
+      let truths := state.truths ++
+        (((List.range stated.length).drop 1).map (state.expressions.size + ·)).toArray
       -- the start of the instance, its blocker, and the call that its source is, instantiated
       let starts := match kind, (givens[ti]?.getD ([], none)).2, arguments.byName.lookup "blocker" with
         | "Unfold", some call, some [b] => state.starts.push (testers b, testers (substitute values terms call))
         | _, _, _ => state.starts
-      pure { state with instances := state.instances + 1, applied := applied, expressions, starts,
+      pure { state with instances := state.instances + 1, applied := applied, expressions, truths, starts,
                         counterexamples, skolems := skolemsAll,
                         tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs, made := state.made.push made,
@@ -645,7 +806,7 @@ numbers, made declared symbols in everything that Logos reads (`Inox/Opaque.lean
 declarations of these symbols in its proof, and the steps of `arrays-select-const` trusted ones,
 whose conclusions it assumes after its other assumptions. -/
 def Checked.abstracted (c : Checked) : Checked :=
-  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed) then c else
+  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed || c.templateScript.any Opaque.needed) then c else
   let run : Opaque.M Checked := do
     let cpc ← c.cpc.mapM Opaque.absCommand
     let script ← c.script.mapM Opaque.absCommand
@@ -664,11 +825,20 @@ def Checked.abstracted (c : Checked) : Checked :=
     let trusted ← c.trusted.mapM t
     let unconstrained ← c.unconstrained.mapM t
     let made ← c.made.mapM (·.mapM t)
+    let resultChecks ← c.resultChecks.mapM fun (f, sort, cs) => do
+      let a ← t (.atom f)
+      let d ← Opaque.absCommand (.expr [.atom "declare-fun", .atom "_", .expr [], sort])
+      let cs' ← cs.mapM fun (y, p) => do
+        let z ← t (.atom y)
+        pure ((match z with | .atom z => z | _ => y), ← t p)
+      pure ((match a with | .atom g => g | _ => f),
+        (match d with | .expr [_, _, _, S] => S | _ => sort), cs')
     pure { c with
       cpc := cpc, script := script, templateScript := templateScript,
       applied := applied, query := query, complete := complete, sources := sources,
       lambdaSources := lambdaSources, defined := defined, expressions := expressions,
-      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made }
+      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made,
+      resultChecks := resultChecks }
   let (a, st) := run.run {}
   -- the steps that became trusted ones conclude what they trust, which the proof assumes after
   -- its other assumptions, before its first step
@@ -707,6 +877,57 @@ def withoutUnconstrained : Sexp → Sexp × Option (List Sexp)
     | _ => (.expr items, none)
   | c => (c, none)
 
+/-- The declaration `(declare-datatypes (S₁ … Sₙ) (D₁ … Dₙ))` as declarations of its groups of
+mutually recursive datatypes, each after those of the datatypes that it refers to, and, in a
+group, in the order of the declaration. Datatypes that refer to each other must be declared
+together, but cvc5 also prints datatypes together where they only refer one to the other, and
+Logos resolves a reference to a datatype of the same declaration only where it is the sort of a
+field, not where it is inside of another sort, such as the `UPair` of a field of sort
+`(Set UPair)`: such a field would have another sort than the values of `UPair`. Declared apart,
+`UPair` is a sort of its own before the declaration of the datatype with the field. The
+declarations declare the same datatypes, and a datatype that refers to itself, or to a datatype
+that refers to it, stays with it in its group. Any other command is left as it is. -/
+def splitDatatypes (command : Sexp) : List Sexp :=
+  match command with
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    let n := sorts.length
+    let names := sorts.map fun s => match s with
+      | .expr [.atom a, _] => a
+      | _ => ""
+    if n != decls.length || n < 2 || names.contains "" then [command] else Id.run do
+      let ds := decls.toArray
+      let ns := names.toArray
+      -- `refers[i][j]`: the declaration of the `i`-th datatype mentions the `j`-th one; a name
+      -- of the declaration that is not the sort, such as that of a type parameter, only puts
+      -- more datatypes in a group
+      let mut reach : Array (Array Bool) := (Array.range n).map fun i =>
+        let atoms := atomsS ds[i]!
+        (Array.range n).map fun j => i == j || atoms.contains ns[j]!
+      -- its transitive closure
+      for k in [0:n] do
+        for i in [0:n] do
+          if reach[i]![k]! then
+            for j in [0:n] do
+              if reach[k]![j]! then reach := reach.modify i (·.set! j true)
+      let group (i : Nat) : List Nat :=
+        (List.range n).filter fun j => reach[i]![j]! && reach[j]![i]!
+      -- the groups, each once the datatypes that it refers to are declared
+      let mut declared : Array Bool := Array.replicate n false
+      let mut out : Array Sexp := #[]
+      for _ in [0:n] do
+        let next := (List.range n).find? fun i =>
+          !declared[i]! && (List.range n).all fun j => !reach[i]![j]! || declared[j]! || reach[j]![i]!
+        match next with
+        | none => break
+        | some i =>
+          let g := group i
+          for j in g do declared := declared.set! j true
+          out := out.push (.expr [.atom "declare-datatypes", .expr (g.map (sorts[·]!)),
+            .expr (g.map (decls[·]!))])
+      -- every datatype is in a group, as `reach` is transitive
+      if declared.all id then out.toList else [command]
+  | _ => [command]
+
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
   let (certificate, unconstrained) := withoutUnconstrained certificate
@@ -724,16 +945,19 @@ def check (certificate : Sexp) : Check Checked := do
       .expr (.atom "simplifications" :: simplifications),
       .expr (.atom "input" :: input),
       -- the lowering witness of the input, which only the link of the input reads (`Joined.lean`)
-      .expr (.atom "lowering" :: _),
+      .expr (.atom "lowering" :: lowering),
       .expr (.atom "cpc" :: cpc)] =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     let some unconstrained := unconstrained | fail "the certificate doesn't list the symbols that the unrolling left open"
+    -- the datatypes of the proof in their groups of mutually recursive ones (`splitDatatypes`)
+    let cpc := cpc.flatMap splitDatatypes
     -- the constraints of the input are encoded as the certificate states
     let _ ← Encoders.check input sourceDefinitions sourceSymbols simplifications
     let clauses := assertsOf script
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+      lowering
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them
@@ -753,9 +977,27 @@ def check (certificate : Sexp) : Check Checked := do
           if !names.contains name then bySort := bySort.insert k (name :: names)
       let fns : Std.HashSet String :=
         bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
+      -- and those of the datatypes with invariants that quantifiers which the templates assume
+      -- are over (`statedTypes`)
+      let stated (rest : List Sexp) : List Sexp := match rest with
+        | .expr (.atom "expression" :: e :: opts) :: _ =>
+          let defs := opts.flatMap fun o => match o with
+            | .expr (.atom "where" :: ps) => ps.filterMap fun p => match p with
+              | .expr [.atom x, d] => some (x, d)
+              | _ => none
+            | _ => []
+          statedTypes defs 20 true e
+        | _ => rest.flatMap binderTypes
+      let decls := tables.datatypes
+      let invs := tables.invariants
+      let withInvariants := (templateLines.flatMap fun line => match line with
+        | .expr (_ :: .expr (.atom "params" :: params) :: rest) =>
+          (stated rest).filter fun T =>
+            invariantData decls invs 100 T && !(atomsS T).any fun a => params.contains (.atom a)
+        | _ => []).eraseDups
+      let fns := fns.insertMany (withInvariants.map typingFnName)
       -- and those of the fields of their constructors, which their typings check
-      let decls := datatypeDecls sourceDefinitions
-      let mut todo := closedTypes.filter fun T => fns.contains (typingFnName T)
+      let mut todo := withInvariants ++ closedTypes.filter fun T => fns.contains (typingFnName T)
       let mut fns := fns
       let mut types : List Sexp := []
       for _ in [0:100] do
@@ -765,7 +1007,7 @@ def check (certificate : Sexp) : Check Checked := do
           todo := rest
           if !(types.any (typingFnName · == typingFnName T)) then
             types := T :: types
-            if let some (_, nested) := typingBody decls T (.atom "x") then
+            if let some (_, nested) := typingBody decls invs T (.atom "x") then
               for U in nested do
                 fns := fns.insert (typingFnName U)
                 todo := todo ++ [U]
@@ -778,7 +1020,7 @@ def check (certificate : Sexp) : Check Checked := do
     for T in typingTypes do
       let name := typingFnName T
       let x := "typingarg." ++ (name.drop 7).toString
-      match typingBody (datatypeDecls sourceDefinitions) T (.atom x), tables.lowerSort T with
+      match typingBody tables.datatypes tables.invariants T (.atom x), tables.lowerSort T with
       | some (body, _), .ok S =>
         match tables.lower (Std.HashSet.ofList [x]) body with
         | .ok body =>
@@ -786,12 +1028,35 @@ def check (certificate : Sexp) : Check Checked := do
           sources := sources.push (testers (.expr [.atom "=", app name [.atom x], body]))
         | .error why => fail s!"the typing of {text T} can't be lowered: {why}"
       | _, _ => fail s!"the typing of {text T} has no body"
+    -- the lambdas of the constraints, with the names of the symbols of the session
+    let inputNames : Std.HashMap String Sexp := Std.HashMap.ofList (lowering.flatMap fun
+      | .expr (.atom "names" :: ps) => ps.filterMap fun
+        | .expr [.atom x, y] => some (x, y)
+        | _ => none
+      | _ => [])
+    let queryLambdas := input.flatMap fun
+      | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] =>
+        (lambdasOf 1000 e).filterMap fun l =>
+          match tables.lower {} (substitute inputNames [] l) with
+          | .ok l =>
+            let l := tables.strip l
+            if tables.hasMarker l then none else some (testers l)
+          | .error _ => none
+      | _ => []
+    -- the quantifiers of the source expressions, whose instances have templates of their own
+    let quantified := templateLines.flatMap fun
+      | .expr (_ :: _ :: s :: _) => match Lowering.Source.ofSexp s with
+        | some (.expression t ms) => (t :: ms.map (·.2)).flatMap (forallsOf 1000)
+        | _ => []
+      | _ => []
     let mut templates : Array Template := #[]
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
     let mut lambdaSources : Array Sexp := #[]
-    let mut expressions : Array (Option Sexp) := #[]
+    let mut resultChecks : Array (String × Sexp × List (String × Sexp)) := #[]
+    let mut expressions : Array (List Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
+    let mut lambdas : Array (List (String × Sexp)) := #[]
     let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
     let mut defValues : Array (Option Sexp) := #[]
     for line in templateLines do
@@ -808,12 +1073,48 @@ def check (certificate : Sexp) : Check Checked := do
         let definition := match source with
           | .definition call (_ :: _) _ => (tables.defined call [] >>= tables.lower {}).toOption
           | _ => none
+        -- the checks of the refined result of the function (`Inox.Bridge.wrapRefs`)
+        let checks := match source with
+          | .function call _ _ | .definition call _ _ =>
+            match tables.resultChecks call (fun k => s!"inox.result.{resultChecks.size}.{k}") with
+            | .ok (sort, cs@(_ :: _)) =>
+              if tables.hasMarker sort || cs.any (tables.hasMarker ·.2) then none
+              else some (sort, cs)
+            | _ => none
+          | _ => none
         -- the application of a lambda, which its dispatch function states
         let applies := match source with
           | .function (.expr (.expr [.atom "as", .atom "@", _] :: _)) _ _ => true
           | _ => false
+        -- the lambdas of the body of the function that the template names, which the functions of
+        -- their captures define in an instance (`Inox.liftLambdas`)
+        let named := match source with
+          | .definition _ names _ =>
+            let ls := names.flatMap fun (v, e) => namedLambdas 1000 v e
+            ls.foldl (init := []) fun acc (v, l) => if acc.any (·.1 == v) then acc else
+              match tables.lower {} l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then acc else acc ++ [(v, l)]
+              | _ => acc
+          -- those of the body of a quantifier, at the values of its variables
+          | .expression t ms => (quantifiedLambdas quantified params t ms).filterMap fun
+            | (v, .expr [h, l, .expr xs]) => match tables.lower (Std.HashSet.ofList (xs.filterMap fun
+              | .expr (.atom x :: _) => some x
+              | _ => none)) l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
+              | _ => none
+            | _ => none
+          | _ => []
         match tables.lowerSource source with
         | .ok source =>
+          -- the body of a lambda, whose lambdas it doesn't name (`nestedIn`)
+          let nested := match source with
+            | .function _ body _ => if applies then [(nestedIn, tables.strip body)] else []
+            | _ => []
+          lambdas := lambdas.push (named ++ nested)
           lowered := lowered.push source
           -- the meanings that the source gives of the template's symbols (`Inox/Meanings.lean`)
           -- but that of the application of an equality symbol, the body of the equality function,
@@ -856,19 +1157,32 @@ def check (certificate : Sexp) : Check Checked := do
           -- the body of its definition instead, when that lowers without markers: the program
           -- has one body for each function, that of the input, where the names, such as the
           -- literal of a quantifier, are symbols of the template that a function of no
-          -- parameters would not mean. So is an expression, which the instances of `expression`
+          -- parameters would not mean. Where it doesn't, such as that of a function that calls
+          -- uninterpreted ones, the body of the template is kept, with its lambdas in the place of
+          -- the symbols that name them. An expression is kept too, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
+            -- the body of the template has symbols in the place of its lambdas
+            let own := substitute (Std.HashMap.ofList named) [] (tables.strip body)
             let body := match definition.map tables.strip with
-              | some d => if tables.hasMarker d then tables.strip body else d
-              | none => tables.strip body
+              | some d => if tables.hasMarker d then own else d
+              | none => own
             if !tables.hasMarker call && !tables.hasMarker body then
               if applies then
                 lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
-              else sources := sources.push (testers (.expr [.atom "=", call, body]))
-            expressions := expressions.push none
-          | _ => expressions := expressions.push (tables.statement source)
+              else
+                sources := sources.push (testers (.expr [.atom "=", call, body]))
+                let head := match call with
+                  | .expr (.atom f :: _) => some f
+                  | .atom f => some f
+                  | _ => none
+                match checks, head with
+                | some (sort, cs), some f =>
+                  resultChecks := resultChecks.push (f, sort, cs.map fun (y, p) => (y, testers p))
+                | _, _ => pure ()
+            expressions := expressions.push []
+          | _ => expressions := expressions.push (statements tables source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
         fresh := fresh.push (← freshSymbol (isTypingMarker tables) i params source)
         defValues := defValues.push (definitionValue params source)
@@ -879,11 +1193,58 @@ def check (certificate : Sexp) : Check Checked := do
         templateTags := templateTags.push ts
       | other => fail s!"{text other} is not template {templates.size}"
 
+    -- the defining equations of the functions of the session that no template defines and whose
+    -- bodies have lambdas, from their definitions in the input: the functions that lift these
+    -- lambdas are named by the equations (`Inox.liftSources`), while a function without them has
+    -- the body that its definition is lowered to. So have those that templates define at some
+    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold.
+    -- A function whose result is refined, or whose body can't be lowered, has none
+    let params : Std.HashSet String := Std.HashSet.ofList (templates.toList.flatMap fun (ps, _) =>
+      ps.filterMap fun
+        | .atom x => if Lowering.isLiteral x then none else some x
+        | _ => none)
+    let heads := (sources.toList ++ lambdaSources.toList).filterMap fun
+      | .expr [_, .expr (.atom f :: xs), _] => some (f, (xs.map text).eraseDups.length == xs.length &&
+          xs.all fun | .atom x => params.contains x || x.startsWith "typingarg." | _ => false)
+      | .expr [_, .atom f, _] => some (f, true)
+      | _ => none
+    let stated := heads.filterMap fun (f, whole) => if whole then some f else none
+    for e in tables.session.toList do
+      if e.kind == "function" && !stated.contains e.name then
+        let sorts := match e.sort with
+          | some (.expr ss) => ss
+          | _ => []
+        let found := tables.definitions.toList.filter fun (f, d) =>
+          (tables.source f "function").any (·.descriptions == e.descriptions) &&
+            d.params.length == sorts.length &&
+            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty)
+        let params := (script.findSome? fun
+          | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
+          | _ => none).map fun ss => ss.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
+        match found, params with
+        | [(f, _)], some params =>
+          let xs := params.map fun p => Sexp.atom p.1
+          let call := Lowering.Tables.applied (if sorts.isEmpty then .atom f
+            else .expr [.atom "as", .atom f, .expr sorts]) xs
+          let body := do
+            let (_, cs) ← tables.resultChecks call toString
+            if !cs.isEmpty then Lowering.refuse "the result is refined"
+            tables.lower (Std.HashSet.ofList (params.map Prod.fst)) (← tables.defined call [])
+          if let .ok body := body then
+            let body := tables.strip body
+            if !tables.hasMarker body then
+              typingParams := typingParams ++ (params.map fun (x, s) =>
+                app "declare-fun" [.atom x, .expr [], s]).toArray
+              sources := sources.push
+                (testers (.expr [.atom "=", Lowering.Tables.applied (.atom e.name) xs, body]))
+        | _, _ => pure ()
+
     let defining := (fresh.zip defValues).map fun (f, v) => f.isSome || v.isSome
     let facts ← Facts.make clauses defining tables.session ruleLines
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates templateTags expressions given fresh defValues facts state line
+      state ← checkRule clauses templates templateTags expressions given lambdas fresh defValues
+        facts state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")
@@ -971,9 +1332,18 @@ def check (certificate : Sexp) : Check Checked := do
       "UnitTuple", "BitVec", "FloatingPoint", "RoundingMode", "_", "->"]
     let sortOk (S : Sexp) : Bool := (atomsS S).all fun a =>
       sorts.contains a || builtin.contains a || a.all Char.isDigit
-    let called : List String := ((sources.toList ++ state.expressions.toList ++
-      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])).flatMap atomsS).filter
-        (·.startsWith "typing.") |>.eraseDups
+    let terms : List Sexp := sources.toList ++ state.expressions.toList ++
+      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])
+    let called : List String := (terms.flatMap atomsS).filter (·.startsWith "typing.") |>.eraseDups
+    -- the constants of the values of errors (`errorName`), each of its sort
+    let errors : List String := ((terms ++ lambdaSources.toList ++
+      resultChecks.toList.flatMap (·.2.2.map (·.2))).flatMap atomsS).filter
+        (·.startsWith "inox.error.") |>.eraseDups
+    let errorDecls ← errors.mapM fun name => do
+      let some txt := Lowering.errorSort name | fail s!"{name} is not the name of the value of an error"
+      let .ok S := Sexp.Parser.sexp.run txt | fail s!"{name} is not the name of the value of an error"
+      if !sortOk S then fail s!"the sort {text S} of the value of an error is not declared"
+      pure (app "declare-fun" [.atom name, .expr [], S])
     let mut typingDecls : Array Sexp := #[]
     let mut undeclared : List String := []
     for name in called do
@@ -989,17 +1359,26 @@ def check (certificate : Sexp) : Check Checked := do
       defined := defined.map (·.map fun (v, m) => (v, callsTrue undeclared m))
       sources := sources.map (callsTrue undeclared)
       lambdaSources := lambdaSources.map (callsTrue undeclared)
+      resultChecks := resultChecks.map fun (f, S, cs) =>
+        (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
     let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
+    -- the datatypes that the lowered sources leave as they write them, as the session has no
+    -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
+    let absent := tables.absentDecls sourceDefinitions
+      (Std.HashSet.ofList (lowered.toList.flatMap (·.atoms)))
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList, applied := state.applied.toList,
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent,
+      applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
-      lambdaSources := lambdaSources.toList, defined := defined.toList,
-      expressions := queryExpressions, counterexamples := state.counterexamples.toList,
+      lambdaSources := lambdaSources.toList, queryLambdas, resultChecks := resultChecks.toList,
+      defined := defined.toList,
+      expressions := queryExpressions, truths := state.truths.toList,
+      counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
       tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>

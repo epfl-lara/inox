@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
-import Inox.MonoAll
-import Inox.Local
+module
+
+public import Inox.FEval
+public import Inox.MonoAll
+public import Inox.Local
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of `feval`
@@ -381,10 +387,6 @@ theorem feval_mono_all (hO : O.Sound) (hnm : n ≤ m) (e : Expr) (env : Env) :
     Le (fevalA A G O P n env e) (fevalA A G O P m env e) :=
   feval_mono_allA hO (Asm.Le.refl A) hnm e env
 
-theorem fpred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
-    0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A G O P (m - 1) env e) :=
-  fpred_mono_allA hO (Asm.Le.refl A) hnm
-
 theorem fcall_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
     Le (fcallA A G O P n f tps tenv vs) (fcallA A G O P m f tps tenv vs) :=
   fcall_mono_allA hO (Asm.Le.refl A) hnm f tps tenv vs
@@ -422,22 +424,6 @@ theorem finstance_mono {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (h
     · exact feval_mono_allA hO hA hnm _ _
     · exact Le.refl _
     · exact Le.refl _
-
-theorem finstance_le {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) :
-    finstanceA A' G O P n env ps vs b = .Ok v :=
-  (finstance_mono hO hA (Int.le_refl n) env ps vs b).ok h
-
-theorem finstance_det {A : Asm} (hO : O.Sound) {n m : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v v' : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) (h' : finstanceA A G O P m env ps vs b = .Ok v') :
-    v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h
-    rw [h'] at this; cases this; rfl
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h'
-    rw [h] at this; cases this; rfl
 
 theorem ftruth_mono_allA {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (hnm : n ≤ m)
     (e : Expr) (env : Env) : Le (ftruthA A G O P n env e) (ftruthA A' G O P m env e) :=
@@ -563,12 +549,48 @@ theorem asmD_node_as (hO : O.Sound) {g : Env → List Param → Expr → List Va
     cases ftruth_detA hO h hm'
   · rw [ite_eq_left ⟨m, h⟩]
 
+/-- A proposition that holds or fails has a value. -/
+theorem ftruth_feval {A : Asm} {n : Int} {env : Env} {e : Expr} {r : Bool}
+    (h : ftruthA A G O P n env e = .Ok r) : ∃ v, fevalA A G O P n env e = .Ok v := by
+  by_cases hf : propForm e = false
+  · rw [ftruthA_leaf _ _ _ _ _ _ hf] at h
+    cases hv : fevalA A G O P n env e with
+    | Ok v => exact ⟨v, rfl⟩
+    | Stuck => rw [hv] at h; cases h
+    | OutOfFuel => rw [hv] at h; cases h
+  · cases e <;> simp [propForm] at hf <;> exact ⟨_, by rw [fevalA]⟩
+
+/-- An instance of a quantifier that holds or fails has a value. -/
+theorem ftinstance_finstance {A : Asm} {n : Int} {env : Env} {ps : List Param} {vs : List Value}
+    {b : Expr} {r : Bool} (h : ftinstanceA A G O P n env ps vs b = .Ok r) :
+    ∃ v, finstanceA A G O P n env ps vs b = .Ok v := by
+  unfold ftinstanceA at h
+  unfold finstanceA
+  cases env with
+  | Env tys vars =>
+    dsimp only at h ⊢
+    split at h
+    · exact ftruth_feval h
+    · cases h
+    · cases h
+
+/-- An instance of a quantifier that holds or fails doesn't get stuck, with any fuel. -/
+theorem ftinstance_not_stuck {A : Asm} (hO : O.Sound) {n : Int} {env : Env} {ps : List Param}
+    {vs : List Value} {b : Expr} {r : Bool} (h : ftinstanceA A G O P n env ps vs b = .Ok r) :
+    ¬ ∃ m, finstanceA A G O P m env ps vs b = .Stuck := by
+  rintro ⟨m, hm⟩
+  obtain ⟨v, hv⟩ := ftinstance_finstance h
+  have h1 := (finstance_mono (G := G) hO (Asm.Le.refl A) (Int.le_max_left n m) env ps vs b).ok hv
+  have h2 := (finstance_mono (G := G) hO (Asm.Le.refl A) (Int.le_max_right n m) env ps vs b).stuck hm
+  rw [h1] at h2; cases h2
+
 /-- What the truth at a depth says of a quantifier. -/
 theorem asmD_node_inv {g : Env → List Param → Expr → List Value → Depth} {env : Env}
     {ps : List Param} {b : Expr} {r : Bool} (h : asmD G O P (.node g) env ps b = some r) :
     (r = false ∧ ∃ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧ O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
         ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok false) ∨
       (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Stuck) →
         ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) := by
   rw [asmD] at h
   dsimp only at h
@@ -590,13 +612,14 @@ theorem asmD_node_false {g : Env → List Param → Expr → List Value → Dept
 theorem asmD_node_true (hO : O.Sound) {g : Env → List Param → Expr → List Value → Depth}
     {env : Env} {ps : List Param} {b : Expr}
     (h : ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Stuck) →
       ∃ m, ftinstanceA (asmD G O P (g (capture env (.Forall ps b)) ps b vs)) G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) :
     asmD G O P (.node g) env ps b = some true := by
   rw [asmD]
   dsimp only
   rw [ite_eq_right, ite_eq_left h]
   rintro ⟨vs, _, hvs, m, hm⟩
-  obtain ⟨m', hm'⟩ := h vs fun _ => hvs
+  obtain ⟨m', hm'⟩ := h vs (fun _ => hvs) fun _ _ => ftinstance_not_stuck hO hm
   cases ftinstance_det hO hm hm'
 
 /-- The truth at a depth whose instances are at depths with more truth has more truth. -/
@@ -606,8 +629,9 @@ theorem asmD_node_le (hO : O.Sound) {g g' : Env → List Param → Expr → List
   refine ⟨fun env ps b r hr => ?_, fun env p r hr => ?_⟩
   · obtain ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩ := asmD_node_inv hr
     · exact asmD_node_false ⟨vs, hwv, hvs, m, ftinstance_le hO (h _ _ _ _) hm⟩
-    · exact asmD_node_true hO fun vs hvs => by
-        obtain ⟨m, hm⟩ := ht vs hvs
+    · exact asmD_node_true hO fun vs hvs hns => by
+        obtain ⟨m, hm⟩ := ht vs hvs fun hp hb ⟨m, hm⟩ => hns hp hb
+          ⟨m, (finstance_mono hO (h _ _ _ _) (Int.le_refl m) _ ps vs b).stuck hm⟩
         exact ⟨m, ftinstance_le hO (h _ _ _ _) hm⟩
   · obtain ⟨m, hm⟩ := asmD_node_as_inv hr
     exact asmD_node_as hO (ftruth_le hO (h _ _ _ _) hm)
@@ -648,17 +672,6 @@ theorem asmD_as_det (hO : O.Sound) {d d' : Depth} {env : Env} {p : Expr}
   have h2 := (asmD_join_right hO d d').2 _ _ _ h'
   rw [h1] at h2
   cases h2; rfl
-
-/-- The truth of a quantifier at a depth depends on the depths of its instances only. -/
-theorem asmD_node_congr (hO : O.Sound) {g g' : Env → List Param → Expr → List Value → Depth}
-    {env : Env} {ps : List Param} {b : Expr}
-    (h : ∀ vs, g (capture env (.Forall ps b)) ps b vs = g' (capture env (.Forall ps b)) ps b vs) {r : Bool}
-    (hr : asmD G O P (.node g) env ps b = some r) : asmD G O P (.node g') env ps b = some r := by
-  obtain ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩ := asmD_node_inv hr
-  · exact asmD_node_false ⟨vs, hwv, hvs, m, by rw [← h]; exact hm⟩
-  · exact asmD_node_true hO fun vs hvs => by
-      obtain ⟨m, hm⟩ := ht vs hvs
-      exact ⟨m, by rw [← h]; exact hm⟩
 
 /-- Capturing the environment of an expression twice captures it once. -/
 theorem capture_idem (env : Env) (e : Expr) : capture (capture env e) e = capture env e :=
@@ -702,8 +715,9 @@ theorem asmD_node_le_at (hO : O.Sound) {g g' : Env → List Param → Expr → L
     (hr : asmD G O P (.node g) env ps b = some r) : asmD G O P (.node g') env ps b = some r := by
   obtain ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩ := asmD_node_inv hr
   · exact asmD_node_false ⟨vs, hwv, hvs, m, ftinstance_le hO (h vs) hm⟩
-  · exact asmD_node_true hO fun vs hvs => by
-      obtain ⟨m, hm⟩ := ht vs hvs
+  · exact asmD_node_true hO fun vs hvs hns => by
+      obtain ⟨m, hm⟩ := ht vs hvs fun hp hb ⟨m, hm⟩ => hns hp hb
+        ⟨m, (finstance_mono hO (h vs) (Int.le_refl m) _ ps vs b).stuck hm⟩
       exact ⟨m, ftinstance_le hO (h vs) hm⟩
 
 /-- The truth of quantifiers is above their truth at each depth. -/
@@ -763,33 +777,26 @@ theorem asmC_as_of_capture (hO : O.Sound) {env : Env} {p : Expr} {m : Int} {r : 
     (hm : ftruth G O P m (capture env p) p = .Ok r) : (asmC G O P).as env p = some r :=
   (asmD_le_asmC hO (.node fun _ _ _ _ => dstar G O P)).2 _ _ _ (asmD_node_as hO hm)
 
-/-- A value with the truth of quantifiers at a depth is a value with their truth. -/
-theorem feval_of_depth (hO : O.Sound) {d : Depth} {n : Int} {env : Env} {e : Expr} {v : Value}
-    (h : fevalA (asmD G O P d) G O P n env e = .Ok v) : feval G O P n env e = .Ok v :=
-  fevalA_le hO (asmD_le_asmC hO d) h
-
-/-- The values with the truth of quantifiers are values with their truth at a depth. -/
-theorem feval_depth (G : Graph) (O : Oracle) (P : Program) :
-    ∃ d, ∀ n env e, feval G O P n env e = fevalA (asmD G O P d) G O P n env e :=
-  ⟨dstar G O P, fun _ _ _ => rfl⟩
-
 /-- A quantifier is true when each of its instances at values that aren't determined to be of
 other types than those of its parameters is, with some fuel. -/
 theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     asmC G O P env ps b = some true ↔
       ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) → O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Stuck) →
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok true := by
   constructor
   · intro h
     rw [asmC, dstar] at h
     obtain ⟨e, -⟩ | ⟨-, ht⟩ := asmD_node_inv h
     · cases e
-    · exact fun vs hvs => by
-        obtain ⟨m, hm⟩ := ht vs hvs
+    · exact fun vs hvs hns => by
+        obtain ⟨m, hm⟩ := ht vs hvs fun hp hb ⟨m, hm⟩ => hns hp hb
+          ⟨m, (finstance_mono hO (asmD_le_asmC hO _) (Int.le_refl m) _ ps vs b).stuck hm⟩
         exact ⟨m, ftinstance_le hO (asmD_le_asmC hO _) hm⟩
   · intro ht
     exact (asmD_le_asmC hO (.node fun _ _ _ _ => dstar G O P)).1 _ _ _ _
-      (asmD_node_true hO ht)
+      (asmD_node_true hO fun vs hvs hns => ht vs hvs fun hp hb ⟨m, hm⟩ => hns hp hb
+        ⟨m, (finstance_mono hO (asmD_le_asmC hO _) (Int.le_refl m) _ ps vs b).stuck hm⟩)
 
 /-- A quantifier is false when one of its instances at values determined to be of the types of
 its parameters is, with some fuel. -/
@@ -825,16 +832,7 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
-  (asmC_true_iff hO).2 fun vs hvs => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
-
-/-- A quantifier fails where an instance at values of the types of its parameters evaluates to
-`false`. -/
-theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
-      ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV false)) :
-    asmC G O P env ps b = some false :=
-  (asmC_false_iff hO).2 (let ⟨vs, hvs, m, hm⟩ := h; ⟨vs, hw vs, hvs, m, ftinstance_of_bool hm⟩)
+  (asmC_true_iff hO).2 fun vs hvs _ => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
 
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
@@ -844,6 +842,7 @@ theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bo
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok false) ∨
       (r = true ∧ ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
           O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (partialFns P = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) → ¬ ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Stuck) →
         ∃ m, ftinstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok true) := by
   cases r with
   | false => exact .inl ⟨rfl, (asmC_false_iff hO).1 h⟩

@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
+module
+
+public import Inox.Sexp
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The terms that Logos doesn't read, as declared symbols

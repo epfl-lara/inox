@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Equivalent
-import Inox.PairTrans
+module
+
+public import Inox.Equivalent
+public import Inox.PairTrans
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalence of values is symmetric

@@ -1,0 +1,5 @@
+; A lambda under a quantifier captures its variable, a pair.
+(set-info :status unsat)
+(define-fun-rec ap ((g (-> Int Int)) (k Int)) Int (ite (<= k 0) (@ g 1) (ap g (- k 1))))
+(assert (not (forall ((h (Tuple Int Int))) (= (ap (lambda ((n Int)) (+ ((_ tuple.select 0) h) n)) 1) (+ 1 ((_ tuple.select 0) h))))))
+(check-sat)

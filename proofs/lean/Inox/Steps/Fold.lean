@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
+module
+
+public import Inox.Simplified
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `fold`
@@ -30,6 +36,7 @@ def primEq : Value → Value → Option Bool
 def litVal (e : Expr) : Option Value :=
   match e with
   | .CharLiteral c => some (.CharV c)
+  | .FractionLiteral n d => okOf (real n d)
   | e => geval 100 e
 
 /-- `fold` of an equality of literals: its value. -/
@@ -57,15 +64,18 @@ theorem primEq_value_eq {O : Oracle} (hO : O.Sound) (P : Program) (fuel : Int) {
   rw [hO.value_eq, ← hr]
   cases a <;> cases b <;> simp only [primEq, reduceCtorEq] at h <;> rfl
 
-theorem litVal_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env}
-    {e : Expr} {v : Value} (h : litVal e = some v) : feval noGraph O P fuel env e = .Ok v := by
+theorem litVal_eval {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env}
+    {e : Expr} {v : Value} (h : litVal e = some v) : fevalA As noGraph O P fuel env e = .Ok v := by
   unfold litVal at h
   split at h
   · cases h; simp only [fevalA]
+  · next n d =>
+    simp only [fevalA]
+    cases hr : real n d <;> simp_all [okOf]
   · exact geval_eval hO 100 _ h
 
-theorem foldEq_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
-    (h : foldEq Fs t t' = true) : Refines O P Fs t t' := by
+theorem foldEq_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : foldEq Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v _ hv
   unfold foldEq at h
   split at h
@@ -80,7 +90,7 @@ theorem foldEq_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
     · cases h
   · cases h
 
-private def okRes {α : Type} : Result α → Option α
+def okRes {α : Type} : Result α → Option α
   | .Ok x => some x
   | _ => none
 
@@ -231,8 +241,8 @@ def foldOr (n : Nat) : List Expr → Option Bool
 end
 
 mutual
-theorem foldEval_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
-    ∀ n e {v : Value}, foldEval n e = some v → feval noGraph O P fuel env e = .Ok v
+theorem foldEval_eval {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
+    ∀ n e {v : Value}, foldEval n e = some v → fevalA As noGraph O P fuel env e = .Ok v
   | 0, _, _, h => by simp [foldEval] at h
   | n + 1, e, v, h => by
     unfold foldEval at h
@@ -395,9 +405,9 @@ theorem foldEval_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {en
           exact foldEval_eval hO n a h
     · exact geval_eval hO 100 _ h
 
-theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
+theorem foldAnd_eval {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldAnd n es = some b →
-      feval_andA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b)
+      feval_andA As noGraph O P fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldAnd] at h; subst h; simp [feval_andA]
   | n, e :: es, b, h => by
     unfold foldAnd at h
@@ -406,15 +416,15 @@ theorem foldAnd_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env
     | some ve =>
       cases ve <;> simp [he] at h
       next be =>
-      have hev := foldEval_eval hO (P := P) (fuel := fuel) (env := env) n e he
+      have hev := foldEval_eval (As := As) hO (P := P) (fuel := fuel) (env := env) n e he
       cases be
       · simp at h; subst h; simp [feval_andA, feval_boolA, hev]
       · simp only [feval_andA, feval_boolA, hev, ↓reduceDIte]
         exact foldAnd_eval hO n es h
 
-theorem foldOr_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
+theorem foldOr_eval {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n es {b : Bool}, foldOr n es = some b →
-      feval_orA (asmC noGraph O P) noGraph O P fuel env es = .Ok (.BoolV b)
+      feval_orA As noGraph O P fuel env es = .Ok (.BoolV b)
   | _, [], _, h => by simp [foldOr] at h; subst h; simp [feval_orA]
   | n, e :: es, b, h => by
     unfold foldOr at h
@@ -423,7 +433,7 @@ theorem foldOr_eval {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {env 
     | some ve =>
       cases ve <;> simp [he] at h
       next be =>
-      have hev := foldEval_eval hO (P := P) (fuel := fuel) (env := env) n e he
+      have hev := foldEval_eval (As := As) hO (P := P) (fuel := fuel) (env := env) n e he
       cases be
       · simp only [feval_orA, feval_boolA, hev, Bool.false_eq_true, ↓reduceDIte]
         exact foldOr_eval hO n es h
@@ -438,8 +448,8 @@ def foldConst (_ : List Fact) (t t' : Expr) : Bool :=
   | some v, some w => foldLitEq v w
   | _, _ => false
 
-theorem foldConst_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
-    {t t' : Expr} (h : foldConst Fs t t' = true) : Refines O P Fs t t' := by
+theorem foldConst_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+    {t t' : Expr} (h : foldConst Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v _ hv
   unfold foldConst at h
   cases ht : foldEval 100 t with

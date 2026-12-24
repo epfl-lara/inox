@@ -1,0 +1,8 @@
+; A lambda applies the function of the pair that it takes.
+(set-info :status unsat)
+(define-fun ap ((g (-> (Tuple Int (-> Int Int)) Int)) (x Int) (h (-> Int Int))) Int (@ g (tuple x h)))
+(declare-const y Int)
+(declare-const h (-> Int Int))
+(assert (not (= (ap (lambda ((a (Tuple Int (-> Int Int)))) (@ ((_ tuple.select 1) a) ((_ tuple.select 0) a))) y h) (@ h y))))
+(check-sat)
+(get-proof)

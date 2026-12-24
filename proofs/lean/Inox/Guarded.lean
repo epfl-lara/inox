@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+module
+
+public import Inox.Semantics
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What guarded evaluation reads of the answers
@@ -18,6 +23,13 @@ def AgreeGuard (qa qa' : Question → Bool) : Prop :=
   (∀ P env p, qa (.assumption_holds P env p) = qa' (.assumption_holds P env p)) ∧
     (∀ P env p, qa (.assumption_fails P env p) = qa' (.assumption_fails P env p))
 
+/-- Answers that agree on what guarded evaluation in `P` consults. -/
+def AgreeGuardAt (P : Program) (qa qa' : Question → Bool) : Prop :=
+  (∀ env p, qa (.assumption_holds P env p) = qa' (.assumption_holds P env p)) ∧
+    (∀ env p, qa (.assumption_fails P env p) = qa' (.assumption_fails P env p))
+
+theorem AgreeGuard.at {qa qa' : Question → Bool} (h : AgreeGuard qa qa') (P : Program) :
+    AgreeGuardAt P qa qa' := ⟨h.1 P, h.2 P⟩
 
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n : Int}
@@ -107,7 +119,7 @@ theorem eval_map_entries_with_congr : ∀ (es : List ExprPair),
     simp only [eval_map_entries_with_congr es (fun a b hab => H a b (List.mem_cons_of_mem _ hab))]
 
 /-- One step of the induction on the fuel. -/
-theorem eval_with_congr_step (hg : g = true → AgreeGuard qa qa')
+theorem eval_with_congr_step (hg : g = true → AgreeGuardAt P qa qa')
     (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e) :
     ∀ e env, eval_with O qa P g n env e = eval_with O qa' P g n env e := by
   suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O qa P g n env e = eval_with O qa' P g n env e from
@@ -166,17 +178,23 @@ end
 
 
 theorem eval_with_congr_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hg : g = true → AgreeGuard qa qa') : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
+    (hg : g = true → AgreeGuardAt P qa qa') : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
     ∀ env e, eval_with O qa P g n env e = eval_with O qa' P g n env e
   | 0, _, hk => fun env e => eval_with_congr_step hg (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk => fun env e => eval_with_congr_step hg (fun _ =>
     eval_with_congr_k hg k (n - 1) (by omega)) e env
 
+/-- Answers that agree on what evaluation in `P` consults give the same evaluation in `P`. -/
+theorem eval_with_congr_at {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hg : g = true → AgreeGuardAt P qa qa') (n : Int) (env : Env) (e : Expr) :
+    eval_with O qa P g n env e = eval_with O qa' P g n env e :=
+  eval_with_congr_k hg _ n (Nat.le_refl _) env e
+
 /-- Answers that agree on `holds` and `fails` give the same evaluation. -/
 theorem eval_with_congr {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
     (hg : g = true → AgreeGuard qa qa') (n : Int) (env : Env) (e : Expr) :
     eval_with O qa P g n env e = eval_with O qa' P g n env e :=
-  eval_with_congr_k hg _ n (Nat.le_refl _) env e
+  eval_with_congr_at (fun h => (hg h).at P) n env e
 
 theorem call_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
     (hg : g = true → AgreeGuard qa qa') (n : Int) (f : Id) (tps : List Ty)
@@ -188,11 +206,6 @@ theorem apply_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program
     (hg : g = true → AgreeGuard qa qa') (n : Int) (f : Value) (vs : List Value) :
     apply_with O qa P g n f vs = apply_with O qa' P g n f vs :=
   apply_with_congr (fun _ => eval_with_congr hg _) f vs
-
-/-- Unguarded evaluation reads no answer. -/
-theorem eval_with_unguarded {O : Oracle} (qa qa' : Question → Bool) (P : Program) (n : Int)
-    (env : Env) (e : Expr) : eval_with O qa P false n env e = eval_with O qa' P false n env e :=
-  eval_with_congr (O := O) (P := P) (g := false) (fun h => Bool.noConfusion h) n env e
 
 /-! ## More `true` answers keep every value -/
 

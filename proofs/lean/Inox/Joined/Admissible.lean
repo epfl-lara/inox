@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.ChainLower
+module
+
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.TypedClosures
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Admissible values are type-checked values
@@ -15,8 +28,9 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-theorem base_value_eq (t : Ty) (v : Value) : base_value t v = baseV t v := by
-  cases t <;> cases v <;> simp [base_value, baseV] <;> rfl
+theorem base_value_eq (t : Ty) (v : Value) :
+    (base_value t v && value_in_range v) = baseV t v := by
+  cases t <;> cases v <;> simp [base_value, baseV, value_in_range] <;> rfl
 
 theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
     ids_fit_exactly xs ts = true → xs.length = ts.length
@@ -41,16 +55,21 @@ theorem instances_ok_mem {P : Program} {gt : List Instance} : ∀ {insts : List 
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
 theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
     GTOk P (instL gt) := by
-  intro q hq nm tparams ids pts r body hl
+  intro q hq
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
   obtain ⟨g, tps, ts, u⟩ := i
   have hc := instances_ok_mem h _ hi
   cases P with
   | Program fs cs ss is eqs x =>
-    simp only [progFuns] at hl
-    simp only [instances_ok, Bool.and_true, hl, Bool.and_eq_true] at hc
-    obtain ⟨⟨hlen, -⟩, hty⟩ := hc
-    refine ⟨ids_fit_exactly_iff _ _ hlen, ?_⟩
+    simp only [instances_ok, Bool.and_true] at hc
+    split at hc
+    rotate_left; · cases hc
+    rename_i nm tparams ids pts r body hl
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
+    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_⟩, ?_⟩
+    · rw [subst_types_map, ctxL_zip] at hts; exact hts
+    · rw [subst_type_eq, ctxL_zip] at hu; exact hu
     rw [is_type_eq (erase_erase u)] at hty
     have := isTy_inv hty
     rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip, ctxL_zip] at this
@@ -124,6 +143,47 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
       · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
       · simp only [hxy, dite_false] at ha
         exact captured_vals hc hk x T a hx ha
+
+/-- The context that the semantics gives the captured values has the types of the free variables that
+the environment binds. -/
+theorem captured_typed {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
+    {vars : List Binding} {ctx : List Param} (hc : captured_ctx O P gt e [] vars = some ctx) :
+    CtxBound (ctxL ctx) vars e := by
+  suffices key : ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
+      captured_ctx O P gt e seen vars = some ctx → ∀ x, occurs_free x e = true →
+      mem_id x seen = false → ((ibVarTy (ctxL ctx) x).isSome = true ↔ ∃ a, lookup_var vars x = .Ok a) from
+    fun x hx => key hc x hx (by simp [mem_id])
+  intro seen vars
+  induction vars generalizing seen with
+  | nil =>
+    intro ctx hc x _ _
+    simp only [captured_ctx, Option.some.injEq] at hc
+    subst hc
+    simp [ctxL, ibVarTy, lookup_var]
+  | cons b rest ih =>
+    obtain ⟨y, w⟩ := b
+    intro ctx hc x hx hs
+    simp only [captured_ctx] at hc
+    by_cases hxy : x = y
+    · subst hxy
+      rw [dite_eq_left ⟨hx, by simp [hs]⟩] at hc
+      split at hc
+      · split at hc
+        · cases hc; simp [ctxL_cons, ibVarTy, lookup_var]
+        · cases hc
+      · cases hc
+    · have hs' : mem_id x (y :: seen) = false := by simp [mem_id, hs, hxy]
+      simp only [lookup_var, hxy, dite_false]
+      split at hc
+      · split at hc
+        · split at hc
+          · rename_i ctx' hctx
+            cases hc
+            simp only [ctxL_cons, ibVarTy, hxy, ite_false]
+            exact ih hctx x hx hs'
+          · cases hc
+        · cases hc
+      · exact ih hc x hx hs'
 
 theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
     ∀ {ts : List Ty} {xs : List Value},
@@ -249,7 +309,8 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
           simp only [Bool.and_eq_true] at h
           obtain ⟨hcv, hk⟩ := h
           rw [ctx_vars_eq] at hcv
-          refine .prop (ctxL ctx) (fun z hz => List.all_eq_true.mp hcv z hz) (fun y T a hy ha => ?_)
+          refine .prop (ctxL ctx) (fun z hz => List.all_eq_true.mp hcv z hz) (captured_typed hctx)
+            (fun y T a hy ha => ?_)
           have := IHv a (by have := lookup_var_size ha; simp; omega) _
             (captured_vals hctx hk y T a hy ha)
           rwa [erase_erase] at this
@@ -259,17 +320,21 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true] at h
         simp only [erase]
         exact .set (tcve_of_checks (fun a ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.2)
+          (storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1, h.1.2⟩)
       | BagType u =>
         dsimp only at h
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         simp only [erase]
         exact .bag (tcvb_of_checks (fun a k ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h) h.2)
+          (by rw [erase_erase]; exact h.1)
       | MapType k w =>
         dsimp only at h
         split at h
@@ -279,8 +344,10 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         simp only [erase]
         exact .map (tcvm_of_checks (fun a c ha t => ⟨fun h => IHv a
           (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1)
-          (IHv d (by simp) w h.2)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.2.1)
+          (IHv d (by simp) w h.2.2)
+          ⟨storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1.1, h.1.2⟩,
+            by simpa [erase_erase] using h.1.1.2⟩
       | RefinementType y u p =>
         dsimp only at h
         simp only [erase]
@@ -303,7 +370,8 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
               rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _), ctxL_append, ctxL_zip,
                 subst_types_map] at hu'
               have hc := TCV.clo (O := O) (P := .Program fs cs ss is eqs x) (tys := tys) (vs := vars)
-                (instL gt) hGT (ctxL (env_subst O tys)) (ctxL ctx) hu' (fun y T a hy ha => by
+                (instL gt) hGT (ctxL (env_subst O tys)) (ctxL ctx) hu' (captured_typed hctx)
+                (fun y T a hy ha => by
                   have := IHv a (by have := lookup_var_size ha; simp; omega) _
                     (captured_vals hctx hk y T a hy ha)
                   rwa [erase_erase] at this) (tyAgree_env_subst hO tys)
@@ -317,7 +385,9 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         · cases h
       | _ =>
         dsimp only at h
-        exact .base (by simp_all [base_value_eq, baseV, erase])
+        exact .base (by
+          rw [← base_value_eq]
+          cases v <;> simp_all [erase, base_value])
 
 open Classical in
 /-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances

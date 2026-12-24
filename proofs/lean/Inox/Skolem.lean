@@ -4,6 +4,9 @@ module
 public import Cpc.Proofs.RuleSupport.InstantiateSupport
 import all Cpc.Proofs.RuleSupport.InstantiateSupport
 public import Inox.Instantiate
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
 
 /-!
 # Counterexamples of universal quantifiers

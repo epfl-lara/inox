@@ -1,5 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnEq
+module
+
+public import Inox.FnEq
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Solutions of the query where it compares functions by their values
@@ -38,12 +53,6 @@ def SolutionQ (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
       ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
         hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q
 
-/-- A solution is one in the reading `QH`. -/
-theorem solutionQ_of {Γ : List (Id × Ty)} {qs : List Expr} {vs : List Value}
-    (h : Solution G O P D Γ qs vs) : SolutionQ G O P D S Γ qs vs := by
-  obtain ⟨hv, bs, hbs, hq⟩ := h
-  exact ⟨hv, bs, hbs, fun q hq' => let ⟨n, hn⟩ := hq q hq'; ⟨n, .inl hn⟩⟩
-
 /-- An expression of a solution holds in the reading `QH`. -/
 theorem SolutionQ.qh {Γ : List (Id × Ty)} {bs : List Binding} {q : Expr} {n : Int}
     (hb : ftruth G O P n (Env.Env [] bs) q = .Ok true →
@@ -70,17 +79,23 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | assume _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assume ‹_› hq) _ _ h)
-  | assumeQ hf hq _ =>
+  | assumeQ hf hq ih =>
     refine ⟨fun hh => ?_, fun hf' => ?_⟩
     · cases hh with
+      | assumeP _ h => exact ih.1 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
     · cases hf' with
+      | assumeP _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
-  | ite hc ha hb _ _ =>
+  | ite hc ha hb iha ihb =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
     · cases hh with
+      | iteT hc' h => exact .iteT hc' (iha.1 h)
+      | iteF hc' h => exact .iteF hc' (ihb.1 h)
       | bool h => exact .bool (eval_of_q (.ite hc ha hb) _ _ h)
     · cases hf with
+      | iteT hc' h => exact .iteT hc' (iha.2 h)
+      | iteF hc' h => exact .iteF hc' (ihb.2 h)
       | bool h => exact .bool (eval_of_q (.ite hc ha hb) _ _ h)
   | @and es es' hl hz ih =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
@@ -116,6 +131,15 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | not h => exact .not (ih.1 h)
       | bool h => exact .bool (eval_of_q (.not ha) _ _ h)
+  | implies ha hb iha ihb =>
+    refine ⟨fun hh => ?_, fun hf => ?_⟩
+    · cases hh with
+      | impL h => exact .impL (iha.2 h)
+      | impR h => exact .impR (ihb.1 h)
+      | bool h => exact .bool (eval_of_q (.implies ha hb) _ _ h)
+    · cases hf with
+      | imp h h' => exact .imp (iha.1 h) (ihb.2 h')
+      | bool h => exact .bool (eval_of_q (.implies ha hb) _ _ h)
 
 /-- The assumptions of an expression that holds in the reading `QH` are true. -/
 theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} :
@@ -126,10 +150,19 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     cases h with
     | bool h => exact cond_eval hO q h p hp
     | assume hp0 h =>
-      simp only [condsE, List.mem_cons] at hp
-      rcases hp with rfl | hp
+      simp only [condsE, List.cons_append, List.mem_cons, List.mem_append] at hp
+      rcases hp with rfl | hp | hp
       · exact pHolds_of_eval hp0
+      · exact heldIn_eval hp0 p hp
       · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+    | @assumeP a b hp0 h =>
+      cases a with
+      | Forall ps c =>
+        simp only [condsE, List.mem_cons] at hp
+        rcases hp with rfl | hp
+        · exact cond_eval hO _ hp0 _ (by simp [condsE])
+        · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+      | _ => simp [condsE] at hp
     | and h =>
       rename_i es
       simp only [condsE, List.mem_flatMap] at hp
@@ -141,6 +174,11 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     | or _ _ => simp [condsE] at hp
     | impL _ => simp [condsE] at hp
     | impR _ => simp [condsE] at hp
+    | iteT _ _ => simp [condsE] at hp
+    | iteF _ _ => simp [condsE] at hp
+    | eqT _ _ _ => simp [condsE] at hp
+    | eqF _ _ _ => simp [condsE] at hp
+    | fails _ _ _ _ => simp [condsE] at hp
 
 theorem qh_conds (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} {q : Expr}
     (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, PHolds G O P n env p :=
@@ -161,13 +199,28 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       have := List.sizeOf_lt_of_mem he
       exact atomsQ_eval_lt k e (by omega) (and_true_mem h e he) a hae
     case Assume p b =>
-      simp only [atomsQ] at ha
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
       rw [fevalA] at h
       ok_split h
+      next hp =>
       split at h
-      · exact atomsQ_eval_lt k b (by omega) h a ha
+      · next hb =>
+        rcases ha with rfl | ha
+        · subst hb
+          exact eval_bool_ok hp
+        · exact atomsQ_eval_lt k b (by omega) h a ha
       · cases h
+    case PropAssume p b =>
+      simp only [atomsQ, List.mem_cons] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
+      rcases ha with rfl | ha
+      · rw [fevalA] at h ⊢
+        split at h
+        · simp only [fevalA]
+        · cases h
+        · cases h
+      · exact atomsQ_eval_lt k b (by omega) (Inox.FMono.feval_propAssume_body h) a ha
     case Not y =>
       simp only [atomsQ] at ha
       split at ha
@@ -179,6 +232,16 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       split at ha
       · simp at ha
       · rw [List.mem_singleton.mp ha]
+        exact h
+    case FunctionInvocation f tps args =>
+      cases tps
+      · simp only [atomsQ] at ha
+        split at ha
+        · simp at ha
+        · rw [List.mem_singleton.mp ha]
+          exact h
+      · simp only [atomsQ, List.mem_singleton] at ha
+        rw [ha]
         exact h
     all_goals first
       | (simp [atomsQ] at ha; done)
@@ -208,6 +271,12 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
         | or _ => simp [leafQ] at hl
         | imp _ _ => simp [leafQ] at hl
         | assume _ _ => simp [leafQ] at hl
+        | assumeP _ _ => simp [leafQ] at hl
+        | iteT _ _ => simp [leafQ] at hl
+        | iteF _ _ => simp [leafQ] at hl
+        | neTF hT _ _ => simp [leafQ, hT, boolTyE] at hl
+        | neFT hT _ _ => simp [leafQ, hT, boolTyE] at hl
+        | called hs hf _ _ => simp [leafQ, failS, hs, hf] at hl
         | bool hb =>
           rw [fevalA, Semantics.feval_boolA, hb]
           rfl
@@ -215,6 +284,11 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | or _ _ => simp [atomsQ] at ha
     | impL _ => simp [atomsQ] at ha
     | impR _ => simp [atomsQ] at ha
+    | iteT _ _ => simp [atomsQ] at ha
+    | iteF _ _ => simp [atomsQ] at ha
+    | eqT hT _ _ => simp [atomsQ, hT, boolTyE] at ha
+    | eqF hT _ _ => simp [atomsQ, hT, boolTyE] at ha
+    | fails hs hf _ _ => simp [atomsQ, failS, hs, hf] at ha
     | and h =>
       rename_i es
       simp only [atomsQ, List.mem_flatMap] at ha
@@ -222,60 +296,24 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       obtain ⟨⟨e, he⟩, _, hae⟩ := ha
       have := List.sizeOf_lt_of_mem he
       exact atomsQ_qh_lt k e (by omega) (h e he) a hae
-    | @assume p b _ h =>
-      simp only [atomsQ] at ha
+    | @assume p b hp h =>
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
-      exact atomsQ_qh_lt k b (by omega) h a ha
+      rcases ha with rfl | ha
+      · exact hp
+      · exact atomsQ_qh_lt k b (by omega) h a ha
+    | @assumeP p b hp h =>
+      simp only [atomsQ, List.mem_cons] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
+      rcases ha with rfl | ha
+      · exact hp
+      · exact atomsQ_qh_lt k b (by omega) h a ha
     | bool h => exact atomsQ_eval_lt _ _ (Nat.lt_succ_self _) h a ha
 
 theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
     (h : QH G O P D S n Γ env e) :
     ∀ a ∈ atomsQ D S Γ e, feval G O P n env a = .Ok (.BoolV true) :=
   atomsQ_qh_lt _ e (Nat.lt_succ_self _) h
-
-/-- The base clauses are true in the models that agree with the calls and with a solution of the
-query in the reading `QH`. -/
-theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
-    {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
-    (hE : EnvTy D Γ (Env.Env [] bs))
-    (hsol : ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
-        hasFnEq D S Γ q = true ∧ QH G O P D S n Γ (Env.Env [] bs) q) {M : SmtModel}
-    (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ (Env.Env [] bs) M) :
-    ∀ t ∈ base, __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by
-  intro t ht
-  obtain ⟨q, hq, h⟩ := hB t ht
-  obtain ⟨n, hn⟩ := hsol q hq
-  replace hn : QH G O P D S n Γ (Env.Env [] bs) q := by
-    rcases hn with hn | ⟨_, hn⟩
-    · exact .bool hn
-    · exact hn
-  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
-  · rw [htr, tr_of_q hqq]
-    exact qh_sound hO hty hS hPD (hct n) hE hw (hc n) hV ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
-  · rw [htr]
-    exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (eval_of_pHolds hpt (qh_conds hO hn p hp))
-
-/-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
-theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
-    (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
-    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
-    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}
-    (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) :
-    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
-  refine ⟨hw, fun t ht => ?_⟩
-  obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
-  have hE : EnvTy D Γ (Env.Env [] bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  rw [htr]
-  exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hE hw
-    (callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl n)
-    (varsOk_star hΓ M0 cd hbs []) hn hq
 
 end PropQuery
 

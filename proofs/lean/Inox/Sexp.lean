@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Logos.Sexp
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import Logos.Sexp
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 The s-expressions of a certificate, whose clauses are compared as text. An atom keeps its text.
@@ -119,7 +124,7 @@ where
 
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
-variable (`free`), which the solutions are typed by (`Inox.TypedSolutions`). -/
+variable (`free`), which the solutions are typed by. -/
 def domainMode : Sexp → Bool
   | .atom m => m.startsWith "\"" && m.endsWith "-domain\""
   | _ => false
@@ -278,29 +283,189 @@ partial def substAtoms (σ : List (String × Sexp)) : Sexp → Sexp
   | .atom a => (σ.lookup a).getD (.atom a)
   | .expr es => .expr (es.map (substAtoms σ))
 
-/-- The body of the typing function of the datatype type `T` with refined type arguments at the
+/-- The invariants of the datatypes that the declarations `defs` state: the datatype, its type
+parameters, the variable of the invariant and its body. -/
+def datatypeInvariants (defs : List Sexp) : List (String × List String × String × Sexp) :=
+  let nameOf : Sexp → Option String
+    | .expr (.atom S :: _) | .atom S => some S
+    | _ => none
+  defs.filterMap fun
+    | .expr [.atom "datatype-invariant", .expr [.atom "par", .expr ps, .atom x, T, body]] =>
+      (nameOf T).map (·, ps.filterMap (fun p => match p with | .atom a => some a | _ => none), x, body)
+    | .expr [.atom "datatype-invariant", .atom x, T, body] => (nameOf T).map (·, [], x, body)
+    | _ => none
+
+/-- The datatype of a type of datatype and its type arguments, `(S T1 … Tn)` or `S`. -/
+def dataTypeOf : Sexp → Option (String × List Sexp)
+  | .expr (.atom S :: args) => some (S, args)
+  | .atom S => some (S, [])
+  | _ => none
+
+/-- The constructor that `e` tests its argument of, if it is such a test. -/
+def testerOf : Sexp → Option String
+  | .expr [.expr [.atom "_", .atom "is", .atom c], _] => some c
+  | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], _], _] => some c
+  | _ => none
+
+/-- The invariant `e`, of the datatype value `x`, with the calls of the functions of `defs`, each with
+its parameters and its body, inlined, `n` deep. It is none unless `e` is then made of literals, the
+operators of arithmetic, comparisons and logic, and selections of `fields` and tests of the constructor of `x`:
+such an invariant is an expression of the fields of the value. -/
+def invariantForm (defs : String → Option (List String × Sexp)) (fields : List String) (n : Nat)
+    (x : String) (e : Sexp) : Option Sexp :=
+  -- the values of the parameters of the function whose body is read
+  let rec go (n : Nat) (σ : List (String × Sexp)) : Nat → Sexp → Option Sexp
+    | 0, _ => none
+    | _ + 1, .atom a => (σ.lookup a).orElse fun _ =>
+      if a == "true" || a == "false" || a.all Char.isDigit then some (.atom a) else none
+    | k + 1, .expr (.atom op :: args) => do
+      let args' ← args.mapM (go n σ k)
+      if ["and", "or", "not", "=>", "ite", "=", "<", ">", "<=", ">=", "+", "-", "*"].contains op then
+        pure (.expr (.atom op :: args'))
+      else match n, defs op, args' with
+        | n + 1, some (ps, body), args' =>
+          if ps.length == args'.length then go n (ps.zip args') 1000 body else none
+        | _, _, [.atom y] => if y == x && fields.contains op then some (.expr [.atom op, .atom y]) else none
+        | _, _, _ => none
+    -- a selection, a test of the constructor, with their keys if any
+    | k + 1, .expr [h, a] => match h, go n σ k a with
+      | .expr [.atom "as", .atom f, _], some (.atom y) =>
+        if y == x && fields.contains f then some (.expr [h, .atom y]) else none
+      | _, some (.atom y) =>
+        let e := Sexp.expr [h, .atom y]
+        if y == x && (testerOf e).isSome then some e else none
+      | _, _ => none
+    | _, _ => none
+  termination_by k => (n, k)
+  match go n [(x, .atom x)] 1000 e with
+  | some (.atom y) => if y == x then none else some (.atom y)
+  | r => r
+
+/-- The invariant `e` (`invariantForm`) at a value of the constructor `c`: the tests of the constructor
+have their truth, and the operands that it decides are left out. -/
+partial def invariantAt (c : String) (e : Sexp) : Sexp :=
+  let tt : Sexp := .atom "true"
+  let ff : Sexp := .atom "false"
+  let truth (b : Bool) := if b then tt else ff
+  -- the operands of a conjunction, or of a disjunction, whose unit is `u`
+  let rec junction (u z : Sexp) : List Sexp → List Sexp
+    | [] => []
+    | e :: es =>
+      let e := invariantAt c e
+      if e == z then [z] else if e == u then junction u z es else e :: junction u z es
+  let make (op : String) (u : Sexp) : List Sexp → Sexp
+    | [] => u
+    | [e] => e
+    | es => .expr (.atom op :: es)
+  match testerOf e with
+  | some d => truth (d == c)
+  | none => match e with
+    | .expr (.atom "and" :: es) => make "and" tt (junction tt ff es)
+    | .expr (.atom "or" :: es) => make "or" ff (junction ff tt es)
+    | .expr [.atom "not", a] =>
+      let a := invariantAt c a
+      if a == tt then ff else if a == ff then tt else .expr [.atom "not", a]
+    | .expr [.atom "=>", a, b] =>
+      let a := invariantAt c a
+      if a == ff then tt else if a == tt then invariantAt c b else .expr [.atom "=>", a, invariantAt c b]
+    | .expr [.atom "ite", g, a, b] =>
+      let g := invariantAt c g
+      if g == tt then invariantAt c a else if g == ff then invariantAt c b
+      else .expr [.atom "ite", g, invariantAt c a, invariantAt c b]
+    | .expr (h :: es) => .expr (h :: es.map (invariantAt c))
+    | e => e
+
+/-- The type `T` and the types of the fields of the datatypes of `decls` in them, `n` deep: those that
+`T` is, or that the fields of its values are of, at their type arguments. -/
+def reachedTypes (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : List Sexp :=
+  let fields (T : Sexp) : List Sexp := match dataTypeOf T with
+    | some (S, args) => match decls.find? (·.1 == S) with
+      | some (_, tps, ctors) => ctors.flatMap fun (_, fs) =>
+        fs.map fun (_, U) => substAtoms (tps.zip args) U
+      | none => []
+    | none => []
+  let add (acc Ts : List Sexp) : List Sexp :=
+    Ts.foldl (fun acc T => if acc.contains T then acc else T :: acc) acc
+  (List.range n).foldl (fun acc _ => add acc (acc.flatMap fields)) [T]
+
+/-- Whether the values of the type `T` of a datatype of `decls` have to satisfy an invariant of
+`invs`, that of its datatype or of the datatype of a field, `n` deep. -/
+def invariantData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (invs : List (String × List String × String × Sexp)) (n : Nat) (T : Sexp) : Bool :=
+  !invs.isEmpty && (reachedTypes decls n T).any fun T => match dataTypeOf T with
+    | some (S, _) => invs.any (·.1 == S)
+    | none => false
+
+/-- Whether the values of the type `T` of a datatype of `decls` hold function values with contracts:
+the type of a field, `n` deep, mentions functions and refinements. -/
+def contractData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : Bool :=
+  (reachedTypes decls n T).any fun U =>
+    let as := atomsS U
+    as.contains "->" && as.contains ":restrict"
+
+/-- The types of the variables of the quantifiers in `e`. -/
+partial def binderTypes : Sexp → List Sexp
+  | .expr es => (match es with
+      | [.atom q, .expr bs, _] => if q == "forall" || q == "exists" then bs.filterMap fun b => match b with
+          | .expr [.atom _, T] => some T
+          | _ => none
+        else []
+      | _ => []) ++ es.flatMap binderTypes
+  | _ => []
+
+/-- The types of the variables of the quantifiers that `e` states where it holds, or where it doesn't
+if `pos` is false: of the universal ones there, and of the existential ones of its negation. The
+symbols that `defs` defines stand for their definitions, `n` deep, and those of the other operands
+of Booleans, such as those of equalities, are stated both ways. The counterexample of a quantifier
+that is negated is a value of its type, so nothing has to say which values are. -/
+partial def statedTypes (defs : List (String × Sexp)) (n : Nat) (pos : Bool) : Sexp → List Sexp
+  | .atom a => match n, defs.lookup a with
+    | n + 1, some d => statedTypes defs n pos d
+    | _, _ => []
+  | .expr [.atom "not", e] => statedTypes defs n (!pos) e
+  | .expr [.atom "=>", a, b] => statedTypes defs n (!pos) a ++ statedTypes defs n pos b
+  | .expr [.atom "ite", c, a, b] => both c ++ statedTypes defs n pos a ++ statedTypes defs n pos b
+  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.flatMap (statedTypes defs n pos)
+  | .expr [.atom "forall", .expr bs, e] => (if pos then types bs else []) ++ statedTypes defs n pos e
+  | .expr [.atom "exists", .expr bs, e] => (if pos then [] else types bs) ++ statedTypes defs n pos e
+  | .expr es => es.flatMap both
+where
+  both (e : Sexp) : List Sexp := statedTypes defs n true e ++ statedTypes defs n false e
+  types (bs : List Sexp) : List Sexp := bs.filterMap fun b => match b with
+    | .expr [.atom _, T] => some T
+    | _ => none
+
+/-- The body of the typing function of the datatype type `T`, with refined type arguments or with
+values that have to satisfy invariants of `invs` (`invariantData`), at the
 variable `x`, in the syntax of the sources, as Inox unfolds its typing: for each constructor of
-its datatype of fields to check, in order, whether `x` is of it, and then the predicates of its
+its datatype with something to check, in order, whether `x` is of it, and then the predicates of its
 fields at their selections from `x`, those of their refinements (`refinedParts`) and the calls of
-the typing functions of the fields of datatype types with refined type arguments; `true` for the
+the typing functions of the fields of datatype types with refined type arguments or invariants, and
+the invariant of the datatype at `x`; `true` for the
 other constructors. The datatype types of these fields follow. -/
 def typingBody (decls : List (String × List String × List (String × List (String × Sexp))))
+    (invs : List (String × List String × String × Sexp))
     (T x : Sexp) : Option (Sexp × List Sexp) := do
-  let (S, args) ← match T with
-    | .expr (.atom S :: args) => some (S, args)
-    | _ => none
+  let (S, args) ← dataTypeOf T
   let (_, tps, ctors) ← decls.find? (·.1 == S)
   if tps.length != args.length then none
   let erased := erasedDeep T
   let σ := tps.zip args
+  let inv := (invs.filter (·.1 == S)).map fun (_, ps, y, body) =>
+    substAtom y x (substAtoms (ps.zip (args.map erasedDeep)) body)
   let branches ← ctors.mapM fun (c, fs) => do
     let guards ← fs.mapM fun (f, fT) => do
       let U := substAtoms σ fT
       let sel := Sexp.expr [.expr [.atom "as", .atom f, erased], x]
       match refinedParts sel none U with
       | some ps => pure (ps, [])
-      | none => if refinedData U then pure ([app (typingFnName U) [sel]], [U]) else pure ([], [])
-    let ps := guards.flatMap (·.1)
+      | none =>
+        if refinedData U || invariantData decls invs 100 U then
+          pure ([app (typingFnName U) [sel]], [U])
+        else pure ([], [])
+    let ps := guards.flatMap (·.1) ++ (inv.map (invariantAt c)).filter (· != .atom "true")
     let nested := guards.flatMap (·.2)
     let tester := Sexp.expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], erased], x]
     pure (tester, ps, nested)
@@ -372,13 +537,21 @@ def junction (op : String) (unit zero : Sexp) (es : List Sexp) : Sexp :=
     | [one] => one
     | _ => app op es
 
-/-- `e` with its conjunctions and disjunctions built as the solver builds them (`junction`), from
+/-- `e` with its conjunctions and disjunctions built as the solver builds them (`junction`), and its
+sums and products without the parentheses of sums in sums and products in products, from
 the inside out: an instance of a template, whose parameters may have the values `true` or `false`,
-is the template's clauses with the values, which the solver prints with its constructors. They
-only drop operands that are units, or keep a zero alone, so the clause means what it did. -/
+or sums, is the template's clauses with the values, which the solver prints with its constructors. They
+only drop operands that are units, or keep a zero alone, or associate, so the clause means what it did. -/
 partial def simplified : Sexp → Sexp
   | .expr (.atom "and" :: es) => junction "and" tt ff (es.map simplified)
   | .expr (.atom "or" :: es) => junction "or" ff tt (es.map simplified)
+  | .expr (.atom op :: es) =>
+    let es := es.map simplified
+    if ["+", "*", "bvadd", "bvmul"].contains op then
+      .expr (.atom op :: es.flatMap fun
+        | .expr (.atom op' :: es') => if op' == op then es' else [.expr (.atom op' :: es')]
+        | e => [e])
+    else .expr (.atom op :: es)
   | .expr items => .expr (items.map simplified)
   | atom => atom
 

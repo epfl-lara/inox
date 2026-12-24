@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Enables
+module
+
+public import Inox.Rules.Enables
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Steps that introduce Booleans together
@@ -542,7 +556,7 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
       exact htru
 termination_by sizeOf t
 
-private noncomputable def evalTruth (M : SmtModel) (t : SmtTerm) : Bool :=
+noncomputable def evalTruth (M : SmtModel) (t : SmtTerm) : Bool :=
   match __smtx_model_eval M t with
   | .Boolean true => true
   | _ => false
@@ -562,7 +576,7 @@ private theorem evalTruth_eq_false_iff (hty : LogosTyping) {M : SmtModel} (hwf :
 
 /-- The value that a step of a block gives its constant, where `v` are the values of those of the
 block. -/
-private noncomputable def blockStepEval (sem : Term → Bool) (M : SmtModel)
+noncomputable def blockStepEval (sem : Term → Bool) (M : SmtModel)
     (means : Term → SmtModel → Prop) [DecidablePred (fun c => means c M)]
     (cs : List native_String) (st : Step) (v : Fin cs.length → Bool) : Bool :=
   let M' := assignModel cs v M

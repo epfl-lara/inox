@@ -1,0 +1,9 @@
+; A function returns a lambda that captures its map and its set.
+(set-info :status unsat)
+(define-fun f ((c (Array Int Int)) (s (Set Int))) (-> Int Int) (lambda ((n Int)) (ite (member n s) (select c n) 0)))
+(declare-const u (Array Int Int))
+(declare-const s (Set Int))
+(assert (member 1 s))
+(assert (not (= (@ (f u s) 1) (select u 1))))
+(check-sat)
+(get-proof)

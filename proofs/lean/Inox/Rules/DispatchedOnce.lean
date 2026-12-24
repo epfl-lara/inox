@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamExtract
+module
+
+public import Inox.Rules.LamExtract
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The recognizers of `Dispatched`, `SameLambda` and `Witness`, with the steps read once
@@ -45,6 +58,20 @@ def baseC (r : TermSteps) : List SmtTerm := r.base.map __eo_to_smt
 
 /-- The steps of `r.fresh`, as the recognizers read them. -/
 def freshC (r : TermSteps) : List CStep := r.fresh.map cstep
+
+/-- `inEqOf`, from the clauses as SMT terms. -/
+def inEqC (B : List SmtTerm) (K : List (SmtTerm × Bool)) (a : SmtTerm) : Bool :=
+  (K.any fun p => match p with
+    | (.eq x y, true) => decide (x = a) || decide (y = a)
+    | _ => false) ||
+  B.any fun t => match t with
+    | .eq x y => decide (x = a) || decide (y = a)
+    | _ => false
+
+theorem inEqC_eq (r : TermSteps) (K : List (SmtTerm × Bool)) (a : SmtTerm) :
+    inEqC (baseC r) K a = inEqOf r K a := by
+  simp only [inEqC, inEqOf, baseC, List.any_map, Function.comp_def]
+  rfl
 
 mutual
 def dTrueC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem : SmtTerm) :
@@ -111,6 +138,8 @@ def dFalseC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (pr
             dFalseC B F K prem n (rhs)
         | _ => false)
 
+/-- As `sameTermVia`, but for the types of the sides of a step, which are only asked for where the step
+is about one of the terms. -/
 def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
     (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
   | 0, _, _ => false
@@ -125,31 +154,32 @@ def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem
         | .define c rhs =>
           let c' := c
           let rhs' := rhs
+          (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := c
           let rhs' := rhs
-          nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
+          nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := c
           let rhs' := rhs
-          nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
+          nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameC B F K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameC B F K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameC B F K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameC B F K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains rhs') && sameC B F K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqC B K a) && !sb.contains c') && sameC B F K prem sa (b :: sb) n a c'))
         | _ => false)
 
 end
@@ -204,6 +234,18 @@ def witConcC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (p
     (disjuncts concl).any fun d2 =>
       (conjuncts d2).all fun c2 => boolFromTermC B F Kd prem fuel c2
 
+/-- A disjunction of conjunctions that start with `p1` to `p4` needs one of these. -/
+private theorem any_first (p1 p2 p3 p4 q1 q2 y1 y2 y3 y4 z1 z2 z3 z4 : Bool) :
+    ((p1 || p2 || p3 || p4) && q1 && q2 &&
+        ((p1 && y1 && z1) || (p2 && y2 && z2) || (p3 && y3 && z3) || (p4 && y4 && z4))) =
+      (q1 && q2 &&
+        ((p1 && y1 && z1) || (p2 && y2 && z2) || (p3 && y3 && z3) || (p4 && y4 && z4))) := by
+  cases p1 <;> cases p2 <;> cases p3 <;> cases p4 <;> simp
+
+private theorem first_swap (p q1 q2 t x : Bool) :
+    (p && q1 && q2 && t && x) = (q1 && q2 && p && t && x) := by
+  cases p <;> simp
+
 theorem dC_eq (r : TermSteps) (prem : SmtTerm) : ∀ n,
     (∀ K u, dTrueC (baseC r) (freshC r) K prem n u = dispatchedTrueIn r K prem n u) ∧
     (∀ K u, dFalseC (baseC r) (freshC r) K prem n u = dispatchedFalseIn r K prem n u) ∧
@@ -224,11 +266,14 @@ theorem dC_eq (r : TermSteps) (prem : SmtTerm) : ∀ n,
       congr
       funext st
       cases st <;> simp [cstep]
-    · simp only [sameC, sameTermVia, ihT, ihS]
+    · simp only [sameC, sameTermVia, ihT, ihS, inEqC_eq]
       simp only [baseC, freshC, List.any_map, Function.comp_def]
       congr
       funext st
-      cases st <;> simp [cstep]
+      cases st <;> simp only [cstep]
+      · exact any_first ..
+      · exact first_swap ..
+      · exact first_swap ..
 
 theorem dTrueC_eq (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm) (n : Nat)
     (u : SmtTerm) : dTrueC (baseC r) (freshC r) K prem n u = dispatchedTrueIn r K prem n u :=

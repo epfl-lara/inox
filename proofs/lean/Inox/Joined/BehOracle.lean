@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehHowe
-import Inox.Joined.SoundBnd
+module
+
+public import Inox.Joined.BehHowe
+public import Inox.Joined.SoundBnd
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A sound oracle compares related values alike
@@ -304,43 +309,6 @@ theorem ve_all : ∀ k : Nat, ∀ x y : Value, sizeOf x < k → sizeOf y < k →
 theorem ve (a b : Value) : VE O P n a b :=
   ve_all hS hpred (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
 
-/-- A sound oracle answers alike at fuel `n` on related values, given that unguarded evaluation one
-step lower keeps Howe's closure. -/
-theorem hrespN_of_sound (hB : HRespB O P) : HRespN O P n where
-  toHRespB := hB
-  value_eq a a' b b' ha hb := ve hS hpred a b a' b' ha hb
-  set_contains _xs _ys _v _w hl hv :=
-    er2_set_contains hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
-      (fun _ _ => trivial)
-  subset _xs _xs' _ys _ys' hx hy :=
-    er2_subset hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hy (fun _ _ => trivial) hx
-      (fun _ _ => trivial)
-  bag_get _xs _ys _v _w hl hv :=
-    er2_bag_get hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
-      (fun _ _ _ => trivial)
-  map_get _xs _ys _k _k' _d _d' hm hk hd :=
-    er2_mono (fun _ _ h => h.1) (er2_map_get hS (Q := fun _ => True)
-      (fun x y _ _ => ve hS hpred x y) hk trivial hd hm (fun _ _ _ => trivial))
-
 end
-
-/-- A sound oracle answers alike on related values at every fuel, where its assumptions do. -/
-theorem hresp_of_sound (hS : O.SoundRest) (hB : HRespB O P) : HResp O P :=
-  fun _ hpred => hrespN_of_sound hS hpred hB
-
-
-/-- Bisimilarity is a congruence for evaluation under a sound oracle whose assumptions have the same
-truth in related environments. -/
-theorem bisim_eval_of_sound (hO : O.Sound) (hB : HRespB O P) (gd : Bool) (n : Int)
-    (tys : List TypeBinding) {vs ws : List Binding} (h : BindRel (Bisim O P) vs ws) (e : Expr) :
-    ER2 (Bisim O P) (eval O P gd n (.Env tys vs) e) (fun m => eval O P gd m (.Env tys ws) e) :=
-  bisim_eval hO (hresp_of_sound hO.toSoundRest hB) gd n tys h e
-
-/-- Bisimilarity is a congruence for application under a sound oracle whose assumptions have the
-same truth in related environments. -/
-theorem bisim_apply_of_sound (hO : O.Sound) (hB : HRespB O P) (gd : Bool) (n : Int) {f g : Value}
-    {xs ys : List Value} (hf : Bisim O P f g) (hl : LRel (Bisim O P) xs ys) :
-    ER2 (Bisim O P) (apply O P gd n f xs) (fun m => apply O P gd m g ys) :=
-  bisim_apply hO (hresp_of_sound hO.toSoundRest hB) gd n hf hl
 
 end Inox.Joined

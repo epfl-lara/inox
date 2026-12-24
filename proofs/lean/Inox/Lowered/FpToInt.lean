@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.FpRange
+module
+
+public import Inox.Lowered.FpRange
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The conversion of a floating-point number to a bit-vector saturates as Inox prints it

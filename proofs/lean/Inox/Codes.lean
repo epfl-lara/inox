@@ -1,6 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Model
-import Inox.Mathlib.RealCard
+module
+
+public import Inox.Model
+public import Inox.Mathlib.RealCard
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # An injection of codes exists

@@ -1,0 +1,6 @@
+; A function returns a lambda that captures its parameter, a pair.
+(set-info :status unsat)
+(define-fun f ((c (Tuple Int Int))) (-> Int Int) (lambda ((n Int)) (+ n ((_ tuple.select 0) c))))
+(declare-const u (Tuple Int Int))
+(assert (not (= (@ (f u) 1) (+ 1 ((_ tuple.select 0) u)))))
+(check-sat)

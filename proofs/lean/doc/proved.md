@@ -394,13 +394,7 @@ preconditions, postconditions, ADT invariants, refinements), `assertion`
 `binder`, `completeness`, and the other rules by kind; how many definitions of
 local symbols are steps; the base: how many of its clauses are the query's, how
 many of the source expressions and completeness assumptions are base clauses. `--remaining` also prints the remaining facts
-and the definitions left out. On the 31 regression certificates that Logos
-reads, 1,825 facts remain once the 46 completeness assumptions are in the base,
-and 1,360 are covered (24 unfoldings, 1,311 clauses of instances, of which the
-180 decreases clauses, 25 directly: 12 `Reflexivity`, 13 `Congruence`); 30 of
-the 32 source expressions are base clauses, and 771 of the 805 definitions are
-steps (5 fewer than without the source expressions and completeness assumptions
-in the base, which mention their symbols).
+and the definitions left out.
 
 The soundness of Logos is a hypothesis of the theorems, `LogosSound`, which is
 the statement of Logos's own theorem. They then only need the definitions of

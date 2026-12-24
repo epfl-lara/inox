@@ -1,6 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
-import Inox.Joined.WitDefs
+module
+
+public import Inox.Joined.Applications
+public import Inox.Joined.DiffCheck
+public import Inox.Joined.DeepTypes
+public import Inox.Joined.DeepGuard
+public import Inox.Joined.Retype
+public import Inox.Joined.NamedLams
+public import Inox.Joined.PartsInput
+public import Inox.Joined.FnFields
+public import Inox.Joined.HasTypeTcv
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The input has no solution
@@ -12,7 +32,7 @@ constraints after the steps of their simplifications (`Inox/Simplified.lean`), a
 (`Inox/Lowered.lean`) to the functions and the expressions of the query that Logos reads, up to
 the names of their symbols, which the check matches (`linkCheck`). Then no values of the
 variables of the input make all its constraints evaluate to `true` in its program
-(`no_input_solution`).
+(`no_input_solution_rules`).
 
 The input is read where it is first-order, and its variables are integers, booleans, reals,
 signed bit-vectors or values of datatypes, of their types (`InputSolution`), where the type

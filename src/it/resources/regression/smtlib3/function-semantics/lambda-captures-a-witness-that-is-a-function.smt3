@@ -1,0 +1,5 @@
+; A lambda under a quantifier captures its variable, a function.
+(set-info :status unsat)
+(define-fun-rec ap ((g (-> Int Int)) (k Int)) Int (ite (<= k 0) (@ g 1) (ap g (- k 1))))
+(assert (not (forall ((h (-> Int Int))) (= (ap (lambda ((n Int)) (+ (@ h n) n)) 1) (+ 1 (@ h 1))))))
+(check-sat)
