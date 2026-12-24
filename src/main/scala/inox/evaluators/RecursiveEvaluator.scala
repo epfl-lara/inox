@@ -175,7 +175,7 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   /** Whether values of `tpe` hold maps whose keys can cover their type, somewhere. */
   private def reachesFiniteMap(tpe: Type): Boolean = {
-    val seen = scala.collection.mutable.Set.empty[ADTType]
+    val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
     def rec(tpe: Type): Boolean = tpe match {
       case (_: FunctionType) | (_: PiType) => false
       case RefinementType(vd, _) => rec(vd.tpe)
