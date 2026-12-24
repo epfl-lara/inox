@@ -886,7 +886,8 @@ trait TemplateGenerator { self: Templates =>
       storeMeaning(id, and(guardVar, cond))
     }
 
-    // Defines the blocker `blocker` as `value`, the conditions of its path, which is its meaning
+    // Defines the blocker `blocker` as `value`, the conditions of its path, which is its meaning.
+    // They hold no calls nor applications, which would belong to the start (see `define`)
     def defineBlocker(value: Expr, blocker: Variable): Unit = {
       iff(value, blocker)
       storeMeaning(blocker, value)
@@ -1577,7 +1578,7 @@ trait TemplateGenerator { self: Templates =>
       case _ =>
         val guard: Variable = Variable.fresh(name, BooleanType(), true)
         storeCond(pathVar, guard)
-        defineBlocker(and(pathVar, cond), guard)
+        define(pathVar, guard, cond)
         guard
     }
 
@@ -1612,7 +1613,7 @@ trait TemplateGenerator { self: Templates =>
     def elementGuard(pathVar: Variable, member: Expr)(body: Variable => Check): Check = {
       val w = Variable.fresh("w", BooleanType(), true)
       storeCond(pathVar, w)
-      defineBlocker(and(pathVar, member), w)
+      define(pathVar, w, member)
       val check = body(w)
       Check(implies(w, check.result), implies(member, check.source))
     }
@@ -1813,7 +1814,7 @@ trait TemplateGenerator { self: Templates =>
                   rec(newBool, fieldType, ADTSelector(value, vd.id), fieldState.copy(recurseAdt = recurseAdt))
                 }*)
 
-                defineBlocker(and(pathVar, isCons(value, tcons.id)), newBool)
+                define(pathVar, newBool, isCons(value, tcons.id))
                 storeGuarded(newBool, Equals(newExpr, recProps.result))
                 Some(tcons.id -> recProps)
               } else {
