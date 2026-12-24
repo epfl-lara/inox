@@ -6,7 +6,8 @@ package evaluators
 import org.scalatest.funsuite.AnyFunSuite
 
 class EvaluatorSuite extends AnyFunSuite {
-  import inox.trees._
+  import inox.trees.{*, given}
+  import inox.trees.dsl.mkSort
 
   val ctx = TestContext.empty
   val program = InoxProgram(NoSymbols)
@@ -518,6 +519,33 @@ class EvaluatorSuite extends AnyFunSuite {
       Seq(BVLiteral(false, 0, 128) -> Int32Literal(1)), Int32Literal(default), BVType(false, 128), Int32Type())
     eval(e, Equals(wide(0), wide(2))) === BooleanLiteral(false)
     eval(e, Equals(wide(0), wide(0))) === BooleanLiteral(true)
+  }
+
+  test("Equality of maps whose keys are of a sort that reaches itself at other type arguments") {
+    val (sID, pID, wID) = (FreshIdentifier("S"), FreshIdentifier("P"), FreshIdentifier("W"))
+    val (nilS, consS, nilP, consP, wrap) = (FreshIdentifier("NilS"), FreshIdentifier("ConsS"),
+      FreshIdentifier("NilP"), FreshIdentifier("ConsP"), FreshIdentifier("Wrap"))
+    def field(tpe: Type) = ValDef.fresh("x", tpe)
+
+    // S[T] has a field S[Int], and P[T] a field P[Set[T]]; W[T] holds a map with keys T
+    val sorts = Seq(
+      mkSort(sID)("T") { _ => Seq((nilS, Seq()), (consS, Seq(field(ADTType(sID, Seq(Int32Type())))))) },
+      mkSort(pID)("T") { case Seq(t) =>
+        Seq((nilP, Seq()), (consP, Seq(field(ADTType(pID, Seq(SetType(t)))))))
+      },
+      mkSort(wID)("T") { case Seq(t) => Seq((wrap, Seq(field(MapType(t, Int32Type()))))) })
+    val e = RecursiveEvaluator(InoxProgram(NoSymbols.withSorts(sorts)), ctx)
+
+    for (id <- Seq(sID, pID)) {
+      val key = ADTType(id, Seq(BooleanType()))
+      def m(default: Int) = FiniteMap(Seq(), Int32Literal(default), key, Int32Type())
+      eval(e, Equals(m(0), m(1))) === BooleanLiteral(false)
+      eval(e, Equals(m(0), m(0))) === BooleanLiteral(true)
+    }
+
+    def wrapped(default: Int, entries: (Boolean, Int)*) = ADT(wrap, Seq(BooleanType()), Seq(FiniteMap(
+      entries.map((k, v) => BooleanLiteral(k) -> Int32Literal(v)), Int32Literal(default), BooleanType(), Int32Type())))
+    eval(e, Equals(wrapped(0, true -> 1, false -> 1), wrapped(2, true -> 1, false -> 1))) === BooleanLiteral(true)
   }
 
   test("Set Operations") {

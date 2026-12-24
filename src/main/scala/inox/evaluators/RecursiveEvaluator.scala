@@ -167,7 +167,7 @@ abstract class RecursiveEvaluator(override val program: Program,
       case MapType(from, to) => for (f <- keyCount(from, limit); t <- keyCount(to, limit)) yield power(t, f)
       case adt: ADTType =>
         val sort = adt.getSort
-        if (sort.definition.isInductive || sort.definition.isQuotient) None
+        if (sort.definition.isQuotient || reachesItself(adt.id)) None
         else sort.constructors.foldLeft(Option(BigInt(0))) { (acc, cons) =>
           for (a <- acc; n <- product(cons.fields.map(_.getType))) yield capped(a + n)
         }
@@ -175,17 +175,33 @@ abstract class RecursiveEvaluator(override val program: Program,
     }
   }
 
-  /** Whether values of `tpe` hold maps whose keys can cover their type, somewhere. */
+  /** Whether the sort `id` is among the sorts of its fields, or among those of their fields, and
+    * so on, at any type arguments. Unlike [[ast.Definitions.ADTSort.isInductive]], which only looks
+    * for the sort at its own type parameters, this also holds of `S[T]` with a field `S[Int]`. */
+  private def reachesItself(id: Identifier): Boolean = {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def rec(sort: Identifier): Boolean =
+      symbols.getSort(sort).constructors.exists(_.fields.exists(vd => typeOps.exists {
+        case ADTType(other, _) => other == id || seen.add(other) && rec(other)
+        case _ => false
+      } (vd.getType)))
+    rec(id)
+  }
+
+  /** Whether values of `tpe` may hold maps whose keys can cover their type, somewhere. The sorts
+    * are visited once each, with their type parameters standing for any type: the types of their
+    * fields at all type arguments may be infinitely many. */
   private def reachesFiniteMap(tpe: Type): Boolean = {
-    val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def mayBeCovered(key: Type): Boolean =
+      keyCount(key, 1).isDefined || typeOps.exists(_.isInstanceOf[TypeParameter])(key)
     def rec(tpe: Type): Boolean = tpe match {
       case (_: FunctionType) | (_: PiType) => false
       case RefinementType(vd, _) => rec(vd.tpe)
       case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
-      case MapType(from, to) => keyCount(from, 1).isDefined || rec(from) || rec(to)
-      case adt: ADTType => lookupSort(adt.id, adt.tps).exists { sort =>
-        seen.add(adt) && sort.constructors.exists(_.fields.exists(vd => rec(vd.tpe)))
-      }
+      case MapType(from, to) => mayBeCovered(from) || rec(from) || rec(to)
+      case ADTType(id, tps) => tps.exists(rec) || seen.add(id) &&
+        symbols.getSort(id).constructors.exists(_.fields.exists(vd => rec(vd.getType)))
       case NAryType(tps, _) => tps.exists(rec)
     }
     rec(tpe)
