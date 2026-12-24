@@ -80,3 +80,45 @@
 (assert (= (f y) 0))
 (check-sat)
 (pop 1)
+
+; an assumed quantifier that doesn't hold makes the call fail, so the instances at its calls
+; don't count
+(push 1)
+(set-info :status sat)
+(define-fun-rec h2 ((n Int)) Int (assume (forall ((z Int)) (> z (+ z 1))) n))
+(assert (= (f 0) 0))
+(assert (forall ((z Int)) (> (h2 (f z)) 0)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(define-fun-rec h3 ((n Int)) Int (assume (forall ((z Int)) (> (f z) n)) n))
+(assert (= (f 0) 0))
+(assert (forall ((z Int)) (> (h3 (f z)) 0)))
+(check-sat)
+(pop 1)
+
+; an assumed quantifier that holds doesn't make the call fail
+(push 1)
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(define-fun-rec h4 ((n Int)) Int (assume (forall ((z Int)) (= z z)) n))
+(assert (forall ((z Int)) (> (h4 z) 0)))
+(check-sat)
+(pop 1)
+
+; the same, for an assumption in the body of a quantifier
+(push 1)
+(set-info :status sat)
+(assert (= (f 0) 0))
+(assert (forall ((x Int)) (assume (forall ((z Int)) (> (f z) x)) (> (f x) x))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (= (f 0) 0))
+(assert (forall ((x Int)) (assume (forall ((z Int)) (= z z)) (> (f x) x))))
+(check-sat)
+(pop 1)
