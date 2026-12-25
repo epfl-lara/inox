@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `lift-assumptions`
 
@@ -240,7 +241,7 @@ theorem lifts_true {n : Int} {E : Env} : ∀ (seen qs : List Expr),
 
 end
 
-theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : liftAsm Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -491,7 +492,7 @@ theorem common_truth_fuel (hO : O.Sound) {E : Env} : ∀ (pqs : List (Bool × Ex
     · obtain ⟨hxt, hxb⟩ := hK x hx
       exact ⟨truth_mono hO (by omega) hxt, fun h0 => bool_mono hO (by omega) (hxb h0)⟩
 
-theorem forall_lift_core (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW)
+theorem forall_lift_core (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered)
     {ps : List Param} {pqs : List (Bool × Expr)} {b : Expr}
     {tys : List TypeBinding} {vars : List Binding} {r : Bool}
     (hav : pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true)
@@ -677,8 +678,7 @@ def liftAsmBare (_ : List Fact) (t t' : Expr) : Bool :=
     | _ => false
   | _, _ => false)
 
-theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
-    (hTW : O.TypingWF PW) {Fs : List Fact} {t t' : Expr} (h : liftAsmBare Fs t t' = true) :
+theorem liftAsmBare_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact} {t t' : Expr} (h : liftAsmBare Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht
@@ -965,8 +965,7 @@ theorem propOuterPrefixes_false {p : Expr} {ps0 : List (Bool × Expr)}
   · simp only [List.mem_singleton] at hps0; subst hps0
     intro x hx; simp at hx; subst hx; rfl
 
-theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
-    (hTW : O.TypingWF PW) {ps0 : List (Bool × Expr)} {ps : List Param} {B : Expr}
+theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {ps0 : List (Bool × Expr)} {ps : List Param} {B : Expr}
     {onlyBool : Bool} {cs_all : List Expr} {f' : Expr} {m0 : Int}
     {tys : List TypeBinding} {vars : List Binding} {r : Bool}
     (hchk : propOuterCheck ps0 ps B onlyBool cs_all f' = true)
@@ -1008,8 +1007,7 @@ theorem propOuterCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : pa
         exact ⟨truth_mono hO (show K ≤ max K m0 by omega) hxt,
           fun h0 => bool_mono hO (show K ≤ max K m0 by omega) (hxb h0)⟩
 
-theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program}
-    (hTW : O.TypingWF PW) {Fs : List Fact} {t t' : Expr} (h : liftPropAsm Fs t t' = true) :
+theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact} {t t' : Expr} (h : liftPropAsm Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht

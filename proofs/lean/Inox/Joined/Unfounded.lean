@@ -6,11 +6,12 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A typing question that isn't well-founded, whatever the program
 
 No program has every typing question well-founded, at any environment, value and type
-(`not_all_typing_wf`), which is why `Oracle.TypingWF P` asks it only of the questions the oracle
+(`not_all_typing_wf`), which is why `Oracle.Answered` asks it only of the questions the oracle
 answers `true`: a refinement can apply a
 closure of its environment that gives a proposition which reads as itself. With `R` the closure
 `fun y => ¬ y(y)`, the predicate `y(y)` evaluates, where `y` is `R`, to the proposition `¬ y(y)`

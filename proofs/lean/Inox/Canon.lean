@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # What a term captures depends only on the values of its free variables
 

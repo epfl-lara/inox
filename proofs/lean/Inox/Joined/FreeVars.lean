@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The free variables of an expression
 

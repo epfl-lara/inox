@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The comparisons of collections, of an equivalence of their elements
 

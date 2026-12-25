@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The values of the variables for the truth of quantifiers
 

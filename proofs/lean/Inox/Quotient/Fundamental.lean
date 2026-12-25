@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Evaluation can't tell related values apart
 
@@ -64,8 +65,8 @@ structure Rules.Ok : Prop where
       Ts.length = params.length ∧ J D O P tys (params.zip Ts) body U
   /-- The interpretations of the uninterpreted functions are checked: those that read the
   representation of a quotient only pass it to functions with a law. -/
-  interp : ∀ {f θ Ts U g ts params body}, D.Int f θ Ts U →
-    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params body) →
+  interp : ∀ {f θ Ts U g ts params pts r body}, D.Int f θ Ts U →
+    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params pts r body) →
       Ts.length = params.length ∧ J D O P [] (params.zip Ts) body U ∧ Te [] []
   /-- A quantifier is over the same values in related environments, and these are of the types
   that the check gives to its parameters, or of the classes of such values where equivalent code
@@ -83,6 +84,8 @@ structure Rules.Ok : Prop where
         O.ext_equal P a b = O.ext_equal P a' b'
   /-- The templates satisfy their laws. -/
   exp : ∀ {t Ts U}, D.Exp t Ts U → ExpLaw D O P Rep Te t Ts U
+  /-- The templates select no representation of a quotient. -/
+  expSel : ∀ {t Ts U}, D.Exp t Ts U → ∀ s, t.HasSel s → ¬ IsRep P s
 
 /-- The calls of `f`, of a type that `E` gives it, have related results at related type arguments
 and on related arguments. -/
@@ -118,9 +121,24 @@ structure Calls (G G' : Graph) : Prop where
       R D O P Rep Te (.raw s (tag O tys tps)) (.ADTV c (tag O tys tps) xs)
         (.ADTV c (tag O tys tps) ys) → fconstruct G O P n (.Env tys vars) c tps xs = .Ok v →
           InvHolds O P c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) ys
+  /-- The function values that are related to themselves whatever their code, and those that a graph
+  answers, have related results on related arguments. -/
+  app : ¬ D.Opaque → ∀ {Ts U f f' vs vs' n v},
+    (D.Fn Ts U f ∧ f' = f) ∨ G.app f ≠ none ∨ G'.app f' ≠ none →
+    R D O P Rep Te (.fn Ts U) f f' → RL D O P Rep Te Ts vs vs' → fapply G O P n f vs = .Ok v →
+      ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
+  /-- The graphs read the representations of related values of a quotient as related ones. -/
+  sel : ∀ {sel s g θ a b x}, RepSel P s sel g → R D O P Rep Te (.sh (.adt s θ)) a b →
+    G.select P sel a = .Ok x → ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y
+  /-- They answer no selection of a field that is no representation of a quotient. -/
+  nonrep : ∀ {sel}, ¬ IsRep P sel → G.sel sel = none ∧ G'.sel sel = none
+  /-- They read the fields of the values of the other sorts as the selections do. -/
+  plain : ∀ {sel c tps vs}, sort_equality P c = none →
+    G.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel ∧
+      G'.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel
 
 /-- The quantifiers and the assumptions that are checked have the truth that `A` gives them in
 related environments. -/
@@ -225,7 +243,7 @@ theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f :
   simp only [env_types] at hv
   split at hv <;> try cases hv
   next i hi =>
-  obtain ⟨g, ts, params, body⟩ := i
+  obtain ⟨g, ts, params, pts, r0, body⟩ := i
   dsimp only at hv
   split at hv <;> try cases hv
   next bs hbs =>
@@ -242,14 +260,21 @@ theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f :
   simp only [show ¬ m ≤ 0 by omega, dite_false, env_types, ← hg, hi, hbs']
   exact hN (m - 1) (by omega)
 
-include ih in
+include hO hC hA ih in
 theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v : Value}
     (hn : ¬ D.Opaque)
     (hf : R D O P Rep Te (.fn Ts U) f f') (hv : RL D O P Rep Te Ts vs vs')
     (h : fapplyA A G O P n f vs = .Ok v) :
     ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w := by
-  obtain ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩ := r_clo_inv hn hf
-  rw [fapplyA] at h
+  have h' := (fapply_mono_allA hO hA (Int.le_refl n) _ _).ok h
+  by_cases ha : G.app f ≠ none ∨ G'.app f' ≠ none
+  · exact hC.app hn (.inr ha) hf hv h'
+  simp only [not_or, ne_eq, not_not] at ha
+  obtain ⟨g1, g2⟩ := ha
+  rcases r_clo_inv hn hf with hD | ⟨ps, b, tys, tys', us, us', Γ, rfl, rfl, hl, hj, ht, he⟩
+  · exact hC.app hn (.inl hD) hf hv h'
+  rw [fapplyA, g1] at h
+  dsimp only at h
   split at h
   · cases h
   · next hn =>
@@ -259,7 +284,7 @@ theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v
     obtain ⟨w, ⟨N, hN⟩, hw⟩ := (ih (by omega) hj ht he).1 v h
     refine ⟨w, ⟨max 1 (N + 1), fun m hm => ?_⟩, hw⟩
     dsimp only
-    rw [fapplyA]
+    rw [fapplyA, g2]
     simp only [show ¬ m ≤ 0 by omega, dite_false, hbs']
     exact hN (m - 1) (by omega)
 
@@ -380,14 +405,16 @@ theorem exp_ok (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : Li
     (fun x y b h1 => eqV_of ⟨n, fun m hm => (value_eq_mono_all hO hm x y).ok h1⟩)
     (fun hc h1 => by
       cases fconstruct_eq h1
-      exact ⟨rfl, hC.con hc (fconstruct_ok hO hA h1)⟩) hi (β := []) rfl hv
+      exact ⟨rfl, hC.con hc (fconstruct_ok hO hA h1)⟩) hi
+    (fun s hs => (hC.nonrep (hD.expSel hE s hs)).1) (β := []) rfl hv
   obtain ⟨w, hw, r⟩ := hD.exp hE h h' v (fun i x hx => (hh i x).1 hx) hv
   exact ⟨w, inst_down (S := semAll O P) (h := h') (fun i v hx => (hh i v).2 hx)
     (fun x y v hx => by
       simp only [semAll, eqV] at hx
       split at hx <;> cases hx
       next hb => exact ⟨_, rfl, veq_eqB hb⟩)
-    (fun hc h1 => hC.build hc h1) (hi.tag (funext fun _ => hD.tag ht)) (β := []) rfl hw, r⟩
+    (fun hc h1 => hC.build hc h1) (hi.tag (funext fun _ => hD.tag ht))
+    (fun s hs => (hC.nonrep (hD.expSel hE s hs)).2) (β := []) rfl hw, r⟩
 
 /-! ## The truth of expressions -/
 
@@ -617,7 +644,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, r_adt_raw r⟩
   | isCtor _ ihe => exact lf rfl (val_isCtor (ihe he).1 hO)
-  | field _ h ihe => exact lf rfl (val_field (ihe he).1 h)
+  | field _ h ihe => exact lf rfl (val_field hC.plain (ihe he).1 h)
   | adtS _ hc ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
@@ -654,7 +681,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, r_rep.2 (hD.rept hr r)⟩
-  | sel _ hs ihe => exact lf rfl (val_sel hO (ihe he).1 hs)
+  | sel _ hs ihe => exact lf rfl (val_sel (hC.sel hs) (ihe he).1)
   | read hf _ hs ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
@@ -685,7 +712,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     next xs hxs =>
     obtain ⟨f', h1, r1⟩ := (ihf he).1 f hf
     obtain ⟨ys, h2, r2⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
-    obtain ⟨w, h3, r⟩ := apply_ok ih hn r1 r2 hv
+    obtain ⟨w, h3, r⟩ := apply_ok hO hC hA ih hn r1 r2 hv
     exact ⟨w, h1.step3 h2 h3 fun m e1 e2 e3 => by
       rw [fevalA, e1]; dsimp only; rw [e2]; exact e3, r⟩
   | call hs hl _ ihe =>
@@ -713,9 +740,9 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
   | bagInter _ _ iha ihb => exact lf rfl (val_bagInter hO hL (iha he).1 (ihb he).1)
   | bagUnion _ _ iha ihb => exact lf rfl (val_bagUnion hO hL (iha he).1 (ihb he).1)
   | bagDiff _ _ iha ihb => exact lf rfl (val_bagDiff hO hL (iha he).1 (ihb he).1)
-  | mapLit _ _ _ ihk ihv ihd =>
+  | mapLit _ _ _ hk ihk ihv ihd =>
     exact lf rfl (val_mapLit hO hL (fun k v m => (ihk k v m he).1) (fun k v m => (ihv k v m he).1)
-      (ihd he).1)
+      (ihd he).1 hk (by show (tag O tys' [_]).all _ = true; rw [← hD.tag ht]; exact hk))
   | mapGet _ _ iha ihb => exact lf rfl (val_mapGet hO hL (iha he).1 (ihb he).1)
   | mapPut _ _ _ iha ihb ihc => exact lf rfl (val_mapPut hO hL (iha he).1 (ihb he).1 (ihc he).1)
   | mapMerge _ _ _ iha ihb ihc =>

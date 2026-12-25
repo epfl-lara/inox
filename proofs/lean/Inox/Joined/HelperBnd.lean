@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! # Helpers of the evaluator as chains of `bnd` (generated from `Semantics.lean`) -/
 
 namespace Inox.Joined
@@ -256,7 +257,7 @@ theorem bag_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEnt
   | (List.cons (BagEntry.BagEntry x n) rest) =>
     (bnd (O.value_eq P fuel x v) (fun same =>
       (if _h : same = true then
-        (Result.Ok rest)
+        (bag_remove O P fuel rest v)
       else
         (bnd (bag_remove O P fuel rest v) (fun ys =>
           (Result.Ok (List.cons (BagEntry.BagEntry x n) ys)))))))) := by
@@ -301,7 +302,7 @@ theorem map_remove_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEnt
   | (List.cons (MapEntry.MapEntry x v) rest) =>
     (bnd (O.value_eq P fuel x k) (fun same =>
       (if _h : same = true then
-        (Result.Ok rest)
+        (map_remove O P fuel rest k)
       else
         (bnd (map_remove O P fuel rest k) (fun ys =>
           (Result.Ok (List.cons (MapEntry.MapEntry x v) ys)))))))) := by

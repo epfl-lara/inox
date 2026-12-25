@@ -42,7 +42,7 @@ def DataOk (S : LSig) (Cd : Vals) (cx : Id → Option Id) (env : Env) : Prop :=
   ∀ x i, cx x = some i → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has S.kinds Cd (.data i) v
 
 /-- The value of an expression is of its instance. -/
-theorem dataAt_has (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : Env}
+theorem dataAt_has [S.Selects G] (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : Env}
     (hcx : DataOk S Cd cx env) : ∀ {a : Expr} {i : Id} {v : Value}, dataAt S cx a = some i →
       fevalA A G O Ps n env a = .Ok v → Has S.kinds Cd (.data i) v
   | .Variable x, i, v, h, hv => by
@@ -60,6 +60,9 @@ theorem dataAt_has (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : 
   | .ADTSelector a f, j, v, h, hv => by
     rw [dataAt] at h
     split at h
+    · cases h
+    next hq =>
+    split at h
     · next i hi =>
       split at h
       · next j' hj =>
@@ -73,7 +76,7 @@ theorem dataAt_has (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : 
           cases Ps with
           | Program fns cs ss is eqs ft =>
           obtain ⟨s, hl⟩ := hin
-          simp only [hl] at hv
+          simp only [hl, LSig.Selects.none f (by simpa using hq)] at hv
           exact select_has hfk hks hj hv
         · cases hv
         · cases hv
@@ -105,7 +108,7 @@ theorem testOf_val {n : Int} {env : Env} {Φ : List (Expr × Bool)} (hΦ : Facts
   · cases h
 
 /-- A condition that is decided has the value. -/
-theorem decided_val (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : Env}
+theorem decided_val [S.Selects G] (hC : DataSig Ps S) {cx : Id → Option Id} {n : Int} {env : Env}
     (hcx : DataOk S Cd cx env) {Φ : List (Expr × Bool)} (hΦ : FactsHoldA A G O Ps n env Φ)
     {c : Expr} {b : Bool} (h : decided S cx Φ c = some b) :
     fevalA A G O Ps n env c = .Ok (.BoolV b) := by
@@ -173,7 +176,7 @@ theorem facts_bind (hA : Inox.FLocal.ALocal A) {n : Int} {env : Env} {Φ : List 
 
 mutual
 /-- An expression evaluates as the one with the branches that are decided (`known`). -/
-theorem known_eval (hC : DataSig Ps S) (hA : Inox.FLocal.ALocal A) {n : Int} :
+theorem known_eval [S.Selects G] (hC : DataSig Ps S) (hA : Inox.FLocal.ALocal A) {n : Int} :
     ∀ (e : Expr) (cx : Id → Option Id) (Φ : List (Expr × Bool)) (env : Env), DataOk S Cd cx env →
       FactsHoldA A G O Ps n env Φ →
       fevalA A G O Ps n env (known S cx Φ e) = fevalA A G O Ps n env e := by
@@ -248,7 +251,7 @@ theorem known_eval (hC : DataSig Ps S) (hA : Inox.FLocal.ALocal A) {n : Int} :
 termination_by e => sizeOf e
 
 /-- `known_eval` of the operands of a conjunction and of a disjunction. -/
-theorem knownL_eval (hC : DataSig Ps S) (hA : Inox.FLocal.ALocal A) {n : Int} :
+theorem knownL_eval [S.Selects G] (hC : DataSig Ps S) (hA : Inox.FLocal.ALocal A) {n : Int} :
     ∀ (es : List Expr) (cx : Id → Option Id) (Φ : List (Expr × Bool)) (env : Env),
       DataOk S Cd cx env → FactsHoldA A G O Ps n env Φ →
       feval_andA A G O Ps n env (knownL S true cx Φ es) = feval_andA A G O Ps n env es ∧
@@ -296,7 +299,7 @@ theorem dataCtx_ok {C : Codes} {CT : DCodes} {B : Int} {Γ : Id → Option (Expr
   · cases hx
 
 /-- An expression evaluates as the one without the branches that its conditions leave out. -/
-theorem known_same (hC : Ctors Ps P S) (hA : Inox.FLocal.ALocal A) {C : Codes} {CT : DCodes} {B : Int}
+theorem known_same [S.Selects G] (hC : Ctors Ps P S) (hA : Inox.FLocal.ALocal A) {C : Codes} {CT : DCodes} {B : Int}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {K : CMap} {Gq : Graph} {Θ : List (Id × Ty)}
     (h : EnvOk Gq O P K C S.kinds Cd B Γ env env' CT) (n : Int) (e : Expr) :
     fevalA A G O Ps n env (known (S.at Θ) (dataCtx Γ) [] e) = fevalA A G O Ps n env e :=

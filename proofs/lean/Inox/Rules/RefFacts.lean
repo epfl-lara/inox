@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.FactRules
 public import Inox.Rules.RefCall
 public import Inox.Rules.ForallImp
@@ -17,6 +18,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Facts of the checks of the results of calls
@@ -48,9 +50,10 @@ set_option linter.unusedSectionVars false
 /-- The functions with the checks of their results: those of the equations, and others. -/
 abbrev ResultChecks := List (Sig × List (Id × Expr))
 
-/-- The checks of the results of the functions of the equations. -/
+/-- The checks of the results of the functions of the equations whose calls are unfolded (not marked
+`answered`). -/
 def eqChecks (r : TermSteps) : ResultChecks :=
-  (funEqs r).map fun e => (sigOf e, refsOf e)
+  ((funEqs r).filter fun e => !e.answered).map fun e => (sigOf e, refsOf e)
 
 /-- The terms of the checks `cs` of the result of the call `c` of a function of `S`: each check
 that is a proposition of the fragment (`pinfer`) at the arguments of the call and at the call
@@ -100,7 +103,15 @@ def cxCallClauses (r : TermSteps) (checks : List (SmtTerm × SmtTerm)) : List Sm
 /-- The subterms of the terms `ts` that mention no variable: the terms a quantifier may be
 instantiated at. -/
 def groundsSmt (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).eraseDups
+  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).uniqT
+
+/-- `groundsSmt`, which goes through each subterm once. -/
+def groundsSmtOnce (ts : List SmtTerm) : List SmtTerm :=
+  (subtermsAll ts).filter fun u => noVarB u && plainHead u
+
+@[csimp] theorem groundsSmt_eq_once : @groundsSmt = @groundsSmtOnce := by
+  funext ts
+  exact Inox.Fresh.eraseDups_filter _ _
 
 /-- The quantifier `Q` that the check `u` of the call `c` makes it, `(= c Q)`, or that it makes
 hold where it does, `(=> c Q)`. -/
@@ -138,6 +149,27 @@ def withDefs (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
     let more := r.fresh.flatMap fun st =>
       if subs.contains (__eo_to_smt st.const) then st.clauses.map __eo_to_smt else []
     if more.all ts.contains then ts else withDefs r n (ts ++ more.filter (!ts.contains ·))
+
+/-- `withDefs`, with the subterms in a table. -/
+def withDefsOnce (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
+  | 0, ts => ts
+  | n + 1, ts =>
+    let subs := Inox.Fresh.subtermTab ts
+    let more := r.fresh.flatMap fun st =>
+      if subs[__eo_to_smt st.const]?.isSome then st.clauses.map __eo_to_smt else []
+    if more.all ts.contains then ts else withDefsOnce r n (ts ++ more.filter (!ts.contains ·))
+
+@[csimp] theorem withDefs_eq_once : @withDefs = @withDefsOnce := by
+  funext r n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext ts
+    have h : ∀ c, (Inox.Fresh.subtermTab ts)[c]?.isSome = (ts.flatMap subtermsSmt).contains c := by
+      intro c
+      rw [Inox.Fresh.subtermTab_get, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+      simp [subtermsSmt, List.mem_flatMap]
+    simp only [withDefs, withDefsOnce, h, ih]
 
 /-- The calls whose checks may tell of `t`: those of `t` and of the definitions of its symbols. -/
 def refCands (r : TermSteps) (t : SmtTerm) : List SmtTerm := callsInTerms (withDefs r 4 [t])
@@ -190,7 +222,7 @@ variable [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S :
 def ChecksOk (G : Graph) (P : Program) (S : List Sig) (cs : ResultChecks) : Prop :=
   ∀ s ws, (s, ws) ∈ cs → s ∈ S ∧ ∃ body, HasBodyW G P s ws body
 
-theorem eval_callChecks (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem eval_callChecks [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hDc : dataCheck D = true)
     {cs : ResultChecks} (hcs : ChecksOk G P S cs) {M : SmtModel} (hwf : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) {c : SmtTerm} (hcalled : Called G O P D S M c) :
@@ -263,7 +295,7 @@ theorem exists_bool_not_exists (M : SmtModel) (x : native_String) (T : SmtType) 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: a call
 that the query reaches gives a value, so its checks hold, and the counterexample of a quantifier
 that implies the quantifier of a check makes the call true where its instance holds. -/
-theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refClausesK [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)
@@ -391,7 +423,7 @@ theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: those
 under a premise because, where it holds, its literals do (`kSound_under`). -/
-theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refFactClauses [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)

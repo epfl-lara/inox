@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The intended model of a solution
 
@@ -104,14 +105,14 @@ theorem termsBefore_clauses {c : Term} {bs : List Term} {assums : List Term}
 
 /-- A block of steps that `blocksOkB` accepts extends a model of the clauses before it that `Good`
 selects, with the meanings of the targets of the steps before it and of its own. -/
-theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem extend_sat_blocks [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps} {cands : List (SmtTerm × SmtTerm)}
     {cyc : List SmtTerm} {all : List Step} (hnd : (targetsOf all).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     {Good : SmtModel → Prop} (hgoodA : ∀ M, Good M → Agrees G O P D S Γ env M) :
     ∀ (blocks : List (List Step)) (names : Std.HashSet native_String) (done : List Step)
       (assums : List Term), NamesCover names assums →
@@ -119,7 +120,7 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
       (∀ st ∈ done, SemKept (mixMeans G O P D S all cands cyc) st assums) →
       (∀ st ∈ done, st ∈ all) → (∀ st ∈ blocks.flatten, st ∈ all) →
       (∀ st ∈ blocks.flatten, KeepsConst Good st.const) →
-      blocksOkB (pathsOf r) cands cyc names done assums blocks = true →
+      blocksOkB (condSrcOf r) (pathsOf r) cands cyc names done assums blocks = true →
       ∀ M, Good M → Satisfies M assums →
         (∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) →
         ∃ M', Good M' ∧ Satisfies M' (assums ++ blocks.flatten.flatMap Step.clauses) ∧
@@ -138,8 +139,8 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
       · exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨st, h, ht⟩)
     have hstep : ∃ M', Good M' ∧ Satisfies M' (assums ++ b.flatMap Step.clauses) ∧
         (∀ st ∈ done ++ b, SemOnly (mixMeans G O P D S all cands cyc) st M') ∧
-        ∀ st ∈ b, (enablesOkB (pathsOf r) cands cyc done assums st = true ∨
-          enablesOkB (pathsOf r) cands cyc (done ++ b) assums st = true) := by
+        ∀ st ∈ b, (enablesOkB (condSrcOf r) (pathsOf r) cands cyc done assums st = true ∨
+          enablesOkB (condSrcOf r) (pathsOf r) cands cyc (done ++ b) assums st = true) := by
       rcases hb with hb | hb
       · split at hb
         case h_2 => cases hb
@@ -164,7 +165,7 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
             · obtain ⟨hcb, hreach⟩ := hsem.resolve_left (by simp [hcy])
               refine ⟨hfresh, hks, hne, mix_keeps_cyc hcy hcb, fun M hM hs hd b hb hbv => ?_⟩
               simp only [mixMeans, hcy, ↓reduceIte]
-              exact enables_sem_obligation hO hTW hty hS hP hEnv hreach hbase hE halls hnd hdin
+              exact enables_sem_obligation hO hTW hty hS hP hEnv hreach hbase hE halls hcs hnd hdin
                 (hgoodA M hM) hsub hs hd b hb hbv
           all_goals exact ⟨hfresh, hks⟩
         obtain ⟨M', hg', hs', _, ho, hold⟩ := extends_sem hty hok hgood hsat
@@ -205,7 +206,7 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
             intro M' ⟨hM, hd⟩ hs hpre c bks h hcy b0 hb0 hbv
             simp only [mixMeans, hcy, ↓reduceIte]
             refine enables_sem_obligation_of hO hTW hty hS hP hEnv (hen' c bks h hcy).2 hbase hE
-              halls hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
+              halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
             · rcases List.mem_append.mp h' with h' | h'
               · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
               · exact (hpre _ h').1 _ (by simp [Step.clauses])
@@ -235,7 +236,7 @@ theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
           · exact mix_keeps_blockers hnd hst (by simp [hcy]) (termsBefore_clauses (hsub' _ h))
           · exact (mix_keeps_cyc hcy (h1.2 hcy)).mono fun a ha => List.mem_append_left _ ha
         all_goals trivial
-    obtain ⟨M2, hg2, hs2, ho2⟩ := extend_sat_blocks hO hTW hty hS hP hEnv hnd hbase hE halls hgoodA
+    obtain ⟨M2, hg2, hs2, ho2⟩ := extend_sat_blocks hO hTW hty hS hP hEnv hnd hbase hE halls hcs hgoodA
       bs _ (done ++ b) (assums ++ b.flatMap Step.clauses) (namesCover_append hcov _) hsub' hkept'
       (fun st h => (List.mem_append.mp h).elim (hdin st) (hinb st))
       (fun st h => hin st (by simp only [List.flatten_cons, List.mem_append]; exact .inr h))
@@ -260,8 +261,8 @@ are the closures of their bodies.
 
 The steps `r` may be read from the certificate in any way (`hassums`), as long as every assumption
 of its proof is one of their clauses (`closedCheck`). -/
-theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sound)
+    (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
@@ -269,8 +270,8 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : 
     (hin : intendedCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hfacts : FactsHold (fun M => Intended G O P D S Γ env r M ∧ K M) (extend r.base r.fresh)
       r.facts) :
@@ -279,7 +280,7 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : 
   simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
   obtain ⟨hnd, hen⟩ := hin
   obtain ⟨M1, ⟨hA1, hK1⟩, hs1, ho1⟩ := extend_sat_blocks hO hTW hty hS hP hEnv (all := r.fresh) hnd
-    hbase hE halls (Good := fun M => Agrees G O P D S Γ env M ∧ K M) (fun _ h => h.1)
+    hbase hE halls hcs (Good := fun M => Agrees G O P D S Γ env M ∧ K M) (fun _ h => h.1)
     (blocksOf r.fresh) _ [] r.base (namesCover_base r.base) (by simp) (by simp) (by simp)
     (fun st h => by rwa [flatten_blocksOf] at h)
     (fun st h => by

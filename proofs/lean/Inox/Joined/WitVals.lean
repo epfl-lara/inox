@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What the constraints that hold say of their function values
 
@@ -56,16 +57,17 @@ def appsE : Expr → List (Id × List Bool)
     | none => []
   | _ => []
 
-/-- The pairs of variables of function values that differ where `e` holds: those of the
+/-- The pairs of expressions of function values that differ where `e` holds: those of the
 conjuncts `¬(f = g)`. -/
-def neqT : Expr → List (Id × Id)
+def neqT : Expr → List (Expr × Expr)
   | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => neqT e
-  | .PropNot (.ExtEquals (.Variable f) (.Variable g)) => [(f, g)]
+  | .PropNot (.ExtEquals f g) => [(f, g)]
   | _ => []
 
 /-- The input says that the function values of `f` and `g` differ. -/
-def neqIn (R : InputRead) (f g : Id) : Bool :=
-  R.query.any fun q => (neqT q).any fun p => p == (f, g) || p == (g, f)
+def neqIn (R : InputRead) (f g : Expr) : Bool :=
+  R.query.any fun q => (neqT q).any fun p =>
+    exprBeq p.1 f && exprBeq p.2 g || exprBeq p.1 g && exprBeq p.2 f
 
 section Input
 
@@ -200,6 +202,20 @@ theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} 
     · exact qf_apps ha p hp
     · exact qf_apps hb p hp
   | _, .bool h, p, hp => appsE_ok _ _ h p hp
+  | _, .refl ha, p, hp => by
+    exfalso
+    simp only [appsE, List.mem_append, or_self] at hp
+    revert hp ha
+    cases ‹Expr› with
+    | Equals _ _ => simp [selfEqOk]
+    | Application f es =>
+      cases f <;> simp only [appsE, List.not_mem_nil, false_imp_iff, imp_true_iff]
+      split
+      · next cs hcs =>
+        rw [boolLits_eq hcs]
+        simp [selfEqOk]
+      · simp
+    | _ => simp [appsE]
   | _, .not _, p, hp | _, .and _, p, hp | _, .or _ _, p, hp | _, .impL _, p, hp
   | _, .impR _, p, hp | _, .assume _ _, p, hp | _, .assumeP _ _, p, hp
   | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
@@ -266,7 +282,7 @@ theorem query_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : In
 the expression holds. -/
 theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     ftruthA A G O P n env e = .Ok true → ∀ p ∈ neqT e, ∃ f g,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ lookup_var (env_vars env) p.2 = .Ok g ∧
+      fevalA A G O P n env p.1 = .Ok f ∧ fevalA A G O P n env p.2 = .Ok g ∧
       O.ext_equal P f g = false := by
   induction e using neqT.induct with
   | case1 es ih =>
@@ -285,7 +301,6 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
       simp only [Result.Ok.injEq, Bool.not_eq_true'] at h
       subst h
       rw [ftruthA] at hb
-      simp only [fevalA] at hb
       split at hb
       · next x hx =>
         split at hb

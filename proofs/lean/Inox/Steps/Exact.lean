@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps that keep the result both ways
 
@@ -19,8 +20,8 @@ body gets stuck (`Lowered.BodyTo`). The checks here accept steps that keep every
   is known (`kindOf`), from the testers around the step (`litsOf`), so that a let of the selection
   is its body where the variable is the selection (`letInline`);
 - a tester on a value of a datatype is decided by the testers around it (`tester`);
-- the connectives have the same results where their operands do, among which calls and variables
-  whose values are Booleans (`boolEquiv`);
+- the connectives have the same results where their operands do, among which calls, applications of
+  function values and variables whose values are Booleans (`boolEquiv`);
 - nested assumptions are one of the conjunction of what they assume (`assumeAnd`);
 - an assumption of `true` is its body, and a conditional on a literal is its branch
   (`trueAssume`, `litIte`).
@@ -68,25 +69,56 @@ def fieldKind (f : Id) : List Param → List LK → Option LK
   | .Param g _ :: fs, k :: ks => if g = f then some k else fieldKind f fs ks
   | _, _ => none
 
-/-- The kind of the value that `e` has where the facts hold, where they say that it has one,
-`n` deep. -/
-def kindOf (cs : List Constructor) (Fs : List Fact) :
-    Nat → Expr → Option (KindTab × LK)
+/-- The kind of the values of `e`, `n` deep, where the variables of `xs` have the kinds that these give
+them, by the kinds `K` of the fields of the constructors and of the results of the function values, and
+whether `e` surely has a value where the facts hold. -/
+def kindG (cs : List Constructor) (K : KindTab) (xs : List (Id × LK)) (Fs : List Fact) :
+    Nat → Expr → Option (Bool × LK)
   | 0, _ => none
-  | n + 1, .Variable x => Fs.findSome? fun
-    | .kinded K y k => if y = x then some (K, k) else none
-    | .binds y v => if y = x then kindOf cs Fs n v else none
-    | _ => none
+  | _ + 1, .IntegerLiteral _ => some (true, .int)
+  | _ + 1, .BooleanLiteral _ => some (true, .bool)
+  | n + 1, .Variable x => ((xs.find? (·.1 == x)).map fun p => (true, p.2)).or (Fs.findSome? fun
+    | .binds y v => if y = x then (kindG cs K xs Fs n v).map fun p => (true, p.2) else none
+    | _ => none)
   | n + 1, .ADTSelector a f =>
-    match kindOf cs Fs n a with
-    | some (K, .data s) =>
+    (match kindG cs K xs Fs n a with
+    | some (t, .data s) =>
       match candidates cs K Fs a s with
       | [c] => match lookup_ctor cs c, K.at c s with
-        | .Ok (.Constructor _ _ fs), some ks => (fieldKind f fs ks).map (K, ·)
+        | .Ok (.Constructor _ _ fs), some ks => (fieldKind f fs ks).map (t, ·)
         | _, _ => none
       | _ => none
+    | _ => none).or
+      -- the field of a construction is what it is made of
+      (match a with
+      | .ADT _ _ es => es.findSome? fun e =>
+        if selectCheck cs (.ADTSelector a f) e then (kindG cs K xs Fs n e).map fun p : Bool × LK => (false, p.2) else none
+      | _ => none)
+  | n + 1, .Application f es =>
+    match kindG cs K xs Fs n f with
+    | some (_, .code g) => match K.apps g, es.mapM (fun e => (kindG cs K xs Fs n e).map (·.2)) with
+      | some (ks, k), some ks' => if LK.eqBs ks ks' then some (false, k) else none
+      | _, _ => none
     | _ => none
   | _ + 1, _ => none
+
+/-- The first of the facts that gives kinds. -/
+def kinded (Fs : List Fact) : Option (KindTab × List (Id × LK)) :=
+  Fs.findSome? fun
+    | .kinded K xs => some (K, xs)
+    | _ => none
+
+/-- The kind of the values of `e`, `n` deep, by the facts, and whether it surely has one. -/
+def kindAt (cs : List Constructor) (Fs : List Fact) (n : Nat) (e : Expr) :
+    Option (KindTab × Bool × LK) :=
+  (kinded Fs).bind fun (K, xs) => (kindG cs K xs Fs n e).map (K, ·)
+
+/-- The kind of the value that `e` has where the facts hold, where they say that it has one,
+`n` deep. -/
+def kindOf (cs : List Constructor) (Fs : List Fact) (n : Nat) (e : Expr) : Option (KindTab × LK) :=
+  match kindAt cs Fs n e with
+  | some (K, true, k) => some (K, k)
+  | _ => none
 
 section
 variable {As : Asm} {O : Oracle} {P : Program}
@@ -253,89 +285,255 @@ theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : V
       · next hg => cases h; exact ⟨_, by simp [hg], hv⟩
       · next hg => simp only [hg, dite_false]; exact fieldKind_select h hr
 
-theorem kindOf_eval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
-    {Fs : List Fact} {fuel : Int} {env : Env}
-    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) :
-    ∀ (n : Nat) (e : Expr) {K : KindTab} {k : LK},
-      kindOf cs Fs n e = some (K, k) →
-        ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v ∧
-          (∃ Cd, Has K.kinds Cd k v) ∧ ∀ c s tps ks, K.kinds c tps = some (s, ks) →
-            K.targs s = tps ∧ ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs)
-  | 0, _, _, _, h => by simp [kindOf] at h
-  | n + 1, e, K, k, h => by
-    unfold kindOf at h
+theorem has_list {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {fuel : Int} {env : Env}
+    {f : Expr → Option LK} : ∀ {es : List Expr} {ks : List LK} {vs : List Value},
+      (∀ e ∈ es, ∀ k v, f e = some k → fevalA As noGraph O P fuel env e = .Ok v → Has K Cd k v) →
+      es.mapM f = some ks → feval_listA As noGraph O P fuel env es = .Ok vs →
+        Has K Cd (.tuple ks) (.TupleV vs)
+  | [], _, _, _, h, hv => by
+    simp only [feval_listA, Result.Ok.injEq] at hv
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
+    subst h hv; exact .tupleNil
+  | e :: es, _, _, ih, h, hv => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨T, hT, Ts, hTs, rfl⟩ := h
+    simp only [feval_listA] at hv
+    split at hv
+    · next w hw =>
+      split at hv
+      · next ws hws =>
+        cases hv
+        exact .tupleCons (ih e List.mem_cons_self _ _ hT hw)
+          (has_list (fun a ha => ih a (List.mem_cons_of_mem _ ha)) hTs hws)
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+
+section
+variable {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+  {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
+
+theorem kindG_ok {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env)
+    {K : KindTab} {xs : List (Id × LK)} {Cd : Vals}
+    (hxs : ∀ p ∈ xs, ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧ Has K.kinds Cd p.2 w)
+    (hR : Results K Cd noGraph O (.Program fns cs ss is eqm ft) As)
+    (hc : ∀ c s tps ks, K.kinds c tps = some (s, ks) →
+      K.targs s = tps ∧ ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs)) :
+    ∀ (n : Nat) (e : Expr) {t : Bool} {k : LK}, kindG cs K xs Fs n e = some (t, k) →
+      (∀ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v → Has K.kinds Cd k v) ∧
+      (t = true → ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v)
+  | 0, _, _, _, h => by simp [kindG] at h
+  | n + 1, e, t, k, h => by
+    unfold kindG at h
     split at h
     · cases ‹_ = 0›
+    · cases h
+      simp only [fevalA, Result.Ok.injEq]
+      exact ⟨fun v hv => hv ▸ .int _, fun _ => ⟨_, rfl⟩⟩
+    · cases h
+      simp only [fevalA, Result.Ok.injEq]
+      exact ⟨fun v hv => hv ▸ .bool _, fun _ => ⟨_, rfl⟩⟩
     · next m x heq =>
       cases heq
-      obtain ⟨f, hf, hs⟩ := List.exists_of_findSome?_eq_some h
-      clear h
-      rename _ => h
-      have hh := hF f hf
-      split at h
-      · next K' y k' =>
-        split at h
-        · next hy =>
-          cases h; subst hy
-          obtain ⟨w, hw, hk, hc⟩ := hh
-          exact ⟨w, by cases env; simpa [fevalA, env_vars] using hw, hk, hc⟩
-        · cases h
-      · next y v =>
-        split at h
-        · next hy =>
-          subst hy
-          obtain ⟨w, hw, hv⟩ := hh
-          obtain ⟨u, hu, hk⟩ := kindOf_eval hF n v h
-          cases hu.symm.trans hv
-          exact ⟨_, by cases env; simpa [fevalA, env_vars] using hw, hk⟩
-        · cases h
-      · cases h
+      have hx : ∀ {w}, lookup_var (env_vars env) x = .Ok w →
+          fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env (.Variable x) = .Ok w := fun h => by
+        cases env; simpa [fevalA, env_vars] using h
+      rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+      · obtain ⟨p, hp, he⟩ := Option.map_eq_some_iff.mp h
+        cases he
+        obtain ⟨w, hw, hk⟩ := hxs p (List.mem_of_find?_eq_some hp)
+        have hpx : p.1 = x := by simpa using List.find?_some hp
+        rw [hpx] at hw
+        exact ⟨fun v hv => by cases (hx hw).symm.trans hv; exact hk, fun _ => ⟨w, hx hw⟩⟩
+      · obtain ⟨f, hf, hs⟩ := List.exists_of_findSome?_eq_some h
+        have hh := hF f hf
+        split at hs
+        · next y v =>
+          split at hs
+          · next hy =>
+            subst hy
+            obtain ⟨⟨t', k'⟩, hk, he⟩ := Option.map_eq_some_iff.mp hs
+            cases he
+            obtain ⟨w, hw, hv⟩ := hh
+            exact ⟨fun u hu => by
+              cases (hx hw).symm.trans hu
+              exact (kindG_ok hF hxs hR hc n v hk).1 _ hv, fun _ => ⟨w, hx hw⟩⟩
+          · cases hs
+        · cases hs
     · next m a f heq =>
       cases heq
-      split at h
-      · next K' s hka =>
-        obtain ⟨u, hu, ⟨Cd, hk⟩, hc⟩ := kindOf_eval hF n a hka
-        cases hk with
-        | @data _ d vtps ks vs hd hvs =>
-          obtain ⟨ht, s', fs, hl⟩ := hc _ _ _ _ hd
-          have hd := KindTab.at_of hd ht
-          have hm := candidates_mem (cs := cs) hF hu hd hl
+      rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+      rotate_left
+      · split at h
+        · next c tps es =>
+          obtain ⟨e, -, h⟩ := List.exists_of_findSome?_eq_some h
           split at h
-          · next c heq =>
-            rw [heq] at hm
-            cases List.mem_singleton.mp hm
-            simp only [hl, hd] at h
-            obtain ⟨k', hfk, he⟩ := Option.map_eq_some_iff.mp h
+          · next hs =>
+            obtain ⟨⟨t1, k1⟩, hk, he⟩ := Option.map_eq_some_iff.mp h
             cases he
-            obtain ⟨v, h1, h2⟩ := fieldKind_select hfk hvs
-            exact ⟨v, by simp only [fevalA, hu, hl, h1], ⟨Cd, h2⟩, hc⟩
+            exact ⟨fun v hv => (kindG_ok hF hxs hR hc n e hk).1 v
+              (selectCheck_refines (Fs := Fs) ⟨_, _, _, _, _, rfl⟩ hs _ _ v hF hv), fun h => by cases h⟩
           · cases h
+        · cases h
+      split at h
+      · next t' s hka =>
+        obtain ⟨h1, h2⟩ := kindG_ok hF hxs hR hc n a hka
+        have key : ∀ u, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env a = .Ok u →
+            t' = t ∧ ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env (.ADTSelector a f) = .Ok v ∧
+              Has K.kinds Cd k v := by
+          intro u hu
+          cases h1 u hu with
+          | @data _ d vtps ks vs hd hvs =>
+            obtain ⟨ht, s', fs, hl⟩ := hc _ _ _ _ hd
+            have hd := KindTab.at_of hd ht
+            have hm := candidates_mem (cs := cs) hF hu hd hl
+            split at h
+            · next c heq =>
+              rw [heq] at hm
+              cases List.mem_singleton.mp hm
+              simp only [hl, hd] at h
+              obtain ⟨k', hfk, he⟩ := Option.map_eq_some_iff.mp h
+              cases he
+              obtain ⟨v, h1, h2⟩ := fieldKind_select hfk hvs
+              exact ⟨rfl, v, by simp only [fevalA, hu, hl, h1], h2⟩
+            · cases h
+        have ht : t' = t := by
+          split at h
+          · split at h
+            · obtain ⟨_, -, he⟩ := Option.map_eq_some_iff.mp h; cases he; rfl
+            · cases h
+          · cases h
+        refine ⟨fun v hv => ?_, fun htt => ?_⟩
+        · have hv0 := hv
+          simp only [fevalA] at hv
+          split at hv
+          · next u hu =>
+            obtain ⟨-, w, hw, hk⟩ := key u hu
+            cases hw.symm.trans hv0; exact hk
+          · cases hv
+          · cases hv
+        · obtain ⟨u, hu⟩ := h2 (ht.trans htt)
+          obtain ⟨-, w, hw, -⟩ := key u hu
+          exact ⟨w, hw⟩
+      · cases h
+    · next m f es heq =>
+      cases heq
+      split at h
+      · next t' g hkf =>
+        split at h
+        · next ks k' ks' hap hks =>
+          split at h
+          · next he =>
+            cases h
+            refine ⟨fun v hv => ?_, fun h => by cases h⟩
+            simp only [fevalA] at hv
+            split at hv
+            · next u hu =>
+              split at hv
+              · next vs hvs =>
+                have hcg := (kindG_ok hF hxs hR hc n f hkf).1 u hu
+                have hl := has_list (K := K.kinds) (Cd := Cd) (fun e _ k v he hv => by
+                  obtain ⟨⟨t1, k1⟩, hk, he⟩ := Option.map_eq_some_iff.mp he
+                  cases he
+                  exact (kindG_ok hF hxs hR hc n e hk).1 v hv) hks hvs
+                rw [← LK.eqBs_eq _ _ he] at hl
+                cases hcg with | code hcg => exact hR.kind g ks k u hap hcg vs hl _ _ hv
+              · cases hv
+              · cases hv
+            · cases hv
+            · cases hv
+          · cases h
+        · cases h
       · cases h
     · cases h
+
+theorem kindAt_ok {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env)
+    {n : Nat} {e : Expr} {K : KindTab} {t : Bool} {k : LK} (h : kindAt cs Fs n e = some (K, t, k)) :
+    ∃ Cd : Vals, Results K Cd noGraph O (.Program fns cs ss is eqm ft) As ∧
+      (∀ c s tps ks, K.kinds c tps = some (s, ks) →
+        K.targs s = tps ∧ ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs)) ∧
+      (∀ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v → Has K.kinds Cd k v) ∧
+      (t = true → ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v) := by
+  obtain ⟨⟨K', xs⟩, hk, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨p, hp, he⟩ := Option.map_eq_some_iff.mp h
+  cases he
+  obtain ⟨f, hf, hs⟩ := List.exists_of_findSome?_eq_some hk
+  have hh := hF f hf
+  split at hs
+  · cases hs
+    obtain ⟨Cd, hxs, hR, hc⟩ := hh
+    exact ⟨Cd, hR, hc, kindG_ok hF hxs hR hc n e hp⟩
+  · cases hs
+
+theorem kindOf_eval {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env)
+    (n : Nat) (e : Expr) {K : KindTab} {k : LK} (h : kindOf cs Fs n e = some (K, k)) :
+    ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v ∧
+      (∃ Cd : Vals, Has K.kinds Cd k v ∧
+        Results K Cd noGraph O (.Program fns cs ss is eqm ft) As) ∧ ∀ c s tps ks, K.kinds c tps = some (s, ks) →
+        K.targs s = tps ∧ ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs) := by
+  unfold kindOf at h
+  split at h
+  · next hk =>
+    cases h
+    obtain ⟨Cd, hR, hc, h1, h2⟩ := kindAt_ok hF hk
+    obtain ⟨v, hv⟩ := h2 rfl
+    exact ⟨v, hv, ⟨Cd, h1 v hv, hR⟩, hc⟩
+  · cases h
+
+end
 
 end
 
 /-! ## Expressions of Boolean values -/
 
+/-- The type at which a function value takes the argument `e`, by what the facts say of its value: that
+of an integer, of a Boolean, or of a variable of a fact `arg`. -/
+def argTy (cs : List Constructor) (Fs : List Fact) (e : Expr) : Option Ty :=
+  match e with
+  | .IntegerLiteral _ => some .IntegerType
+  | .BooleanLiteral _ => some .BooleanType
+  | _ => match kindAt cs Fs 1000 e with
+    | some (_, _, .int) => some .IntegerType
+    | some (_, _, .bool) => some .BooleanType
+    | _ => match e with
+      | .Variable x => Fs.findSome? fun
+        | .arg y T => if y = x then some T else none
+        | _ => none
+      | _ => none
+
+/-- Whether the applications of `f` to `es` have values of the type `U`: `f` has a function value from
+the types of the arguments to `U`, by its kind. -/
+def appTy (cs : List Constructor) (Fs : List Fact) (U : Ty) (f : Expr) (es : List Expr) : Bool :=
+  match kindAt cs Fs 1000 f with
+  | some (K, _, .code g) => (es.mapM (argTy cs Fs)).any fun Ts => K.resFns (.FunctionType Ts U) == some g
+  | _ => false
+
+/-- Whether the values of `e` are Booleans by their kind. -/
+def boolKind (cs : List Constructor) (Fs : List Fact) (e : Expr) : Bool :=
+  match kindAt cs Fs 1000 e with
+  | some (_, _, .bool) => true
+  | _ => false
+
 /-- Whether the values of `e` are Booleans, `n` deep, where the facts hold: those of a call of a
-function of `Fact.boolFn`, of a variable of the type or the kind of Booleans or of a let of a
+function of `Fact.boolFn`, of an application of a function value of Boolean results, of a variable of the type or the kind of Booleans or of a let of a
 Boolean, and of the connectives and the comparisons. -/
 def boolVal (cs : List Constructor) (Fs : List Fact) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, e => boolShaped (n + 1) e ||
+  | n + 1, e => boolShaped (n + 1) e || boolKind cs Fs e ||
     match e with
     | .Variable x => Fs.any fun
-      | .kinded _ y .bool => y == x
       | .typed y T => y == x && Inox.Steps.Logic.isBoolTy T
       | .binds y v => y == x && boolVal cs Fs n v
       | _ => false
     | .FunctionInvocation f _ _ => Fs.any fun
       | .boolFn g => g == f
       | _ => false
-    | .ADTSelector _ _ => match kindOf cs Fs 1000 e with
-      | some (_, .bool) => true
-      | _ => false
+    | .Application f es => appTy cs Fs .BooleanType f es
     | .IfExpr _ a b => boolVal cs Fs n a && boolVal cs Fs n b
     | .Assume _ a | .PropAssume _ a => boolVal cs Fs n a
     | _ => false
@@ -388,6 +586,94 @@ section
 variable {As : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
 
+theorem argTy_ok {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) {T : Ty} {e : Expr}
+    {v : Value} (h : argTy cs Fs e = some T)
+    (hv : fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v) :
+    ArgV O (.Program fns cs ss is eqm ft) T v := by
+  unfold argTy at h
+  split at h
+  · cases h; simp only [fevalA, Result.Ok.injEq] at hv; exact hv ▸ .int _
+  · cases h; simp only [fevalA, Result.Ok.injEq] at hv; exact hv ▸ .bool _
+  · split at h
+    · next hk =>
+      cases h
+      obtain ⟨_, -, -, hk, -⟩ := kindAt_ok hF hk
+      cases hk _ hv; exact .int _
+    · next hk =>
+      cases h
+      obtain ⟨_, -, -, hk, -⟩ := kindAt_ok hF hk
+      cases hk _ hv; exact .bool _
+    · split at h
+      · next x =>
+        obtain ⟨f, hf, h⟩ := List.exists_of_findSome?_eq_some h
+        have hh := hF f hf
+        split at h
+        · next y T' =>
+          split at h
+          · next hy =>
+            cases h; subst hy
+            obtain ⟨w, hw, ho⟩ := hh
+            have hx : lookup_var (env_vars env) y = .Ok v := by
+              cases env; simpa [fevalA, env_vars] using hv
+            cases hw.symm.trans hx
+            exact ho
+          · cases h
+        · cases h
+      · cases h
+
+theorem argTys_ok {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) :
+    ∀ {es : List Expr} {Ts : List Ty} {vs : List Value}, es.mapM (argTy cs Fs) = some Ts →
+      feval_listA As noGraph O (.Program fns cs ss is eqm ft) fuel env es = .Ok vs →
+        Ts.length = vs.length ∧ ∀ p ∈ Ts.zip vs, ArgV O (.Program fns cs ss is eqm ft) p.1 p.2
+  | [], _, _, h, hv => by
+    simp only [feval_listA, Result.Ok.injEq] at hv
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
+    subst h hv; simp
+  | e :: es, _, _, h, hv => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨T, hT, Ts, hTs, rfl⟩ := h
+    simp only [feval_listA] at hv
+    split at hv
+    · next w hw =>
+      split at hv
+      · next ws hws =>
+        cases hv
+        obtain ⟨hl, ih⟩ := argTys_ok hF hTs hws
+        refine ⟨by simp [hl], fun p hp => ?_⟩
+        rcases List.mem_cons.mp (by simpa only [List.zip_cons_cons] using hp) with rfl | hp
+        · exact argTy_ok hF hT hw
+        · exact ih p hp
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+
+theorem appTy_ok {Fs : List Fact} {fuel : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) {f : Expr}
+    {U : Ty} {es : List Expr} {v : Value} (h : appTy cs Fs U f es = true)
+    (hv : fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env (.Application f es) = .Ok v) :
+    OfTy cs ss U v := by
+  simp only [fevalA] at hv
+  split at hv
+  · next u hu =>
+    split at hv
+    · next vs hvs =>
+      unfold appTy at h
+      split at h
+      · next K _ g hk =>
+        obtain ⟨Ts, hTs, hg⟩ := Option.any_eq_true _ _ |>.mp h
+        obtain ⟨Cd, hp, -, hk, -⟩ := kindAt_ok hF hk
+        obtain ⟨h1, h2⟩ := argTys_ok hF hTs hvs
+        cases hk _ hu with | code hc => exact hp.type _ _ _ _ (beq_iff_eq.mp hg) hc vs h1 h2 _ _ hv
+      · cases h
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
 theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) :
     ∀ (n : Nat) (e : Expr) {v : Value}, boolVal cs Fs n e = true →
@@ -396,7 +682,14 @@ theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
   | n + 1, e, v, h, hv => by
     unfold boolVal at h
     rcases Bool.or_eq_true_iff.mp h with h' | h'
-    · exact boolShaped_bool fuel env _ _ h' hv
+    · rcases Bool.or_eq_true_iff.mp h' with h' | h'
+      · exact boolShaped_bool fuel env _ _ h' hv
+      · unfold boolKind at h'
+        split at h'
+        · next hk =>
+          obtain ⟨_, -, -, hk, -⟩ := kindAt_ok hF hk
+          cases hk _ hv; exact ⟨_, rfl⟩
+        · cases h'
     clear h
     rename _ => h
     split at h
@@ -408,11 +701,6 @@ theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
       have hx : lookup_var (env_vars env) x = .Ok v := by
         cases env; simpa [fevalA, env_vars] using hv
       split at h
-      · next K y =>
-        obtain ⟨w, hw, ⟨_, hk⟩, -⟩ := hh
-        cases beq_iff_eq.mp h
-        cases hw.symm.trans hx
-        cases hk; exact ⟨_, rfl⟩
       · next y T =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, h⟩ := h
@@ -437,12 +725,7 @@ theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
         · cases hv
         · cases hv
       · cases h
-    · split at h
-      · next K hk =>
-        obtain ⟨w, hw, ⟨_, hk⟩, -⟩ := kindOf_eval hF _ _ hk
-        cases hw.symm.trans hv
-        cases hk; exact ⟨_, rfl⟩
-      · cases h
+    · next f es => exact Inox.Steps.Logic.ofTy_bool rfl (appTy_ok hF h hv)
     · next c a b =>
       simp only [Bool.and_eq_true] at h
       simp only [fevalA] at hv
@@ -575,7 +858,7 @@ theorem exactCheck_equiv {Fs : List Fact} {t t' : Expr} (h : exactCheck cs Fs t 
     · next a c b =>
       split at h
       · next K s hk =>
-        obtain ⟨w, hw, ⟨Cd, hk⟩, hc⟩ := kindOf_eval hF _ _ hk
+        obtain ⟨w, hw, ⟨Cd, hk, -⟩, hc⟩ := kindOf_eval hF _ _ hk
         cases hk with
         | @data _ d vtps ks vs hd hvs =>
           obtain ⟨ht, s', fs, hl⟩ := hc _ _ _ _ hd

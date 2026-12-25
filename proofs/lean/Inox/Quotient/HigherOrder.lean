@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Evaluation that doesn't hang on what is assumed
 
@@ -22,6 +23,25 @@ have some.
 namespace Inox.Quotient
 open Inox.Semantics Inox.Joined
 open Inox.Equivalent (RR scalar)
+
+/-- A key type of `infKey` erases to the same type with its type parameters resolved. -/
+theorem erase_resolveT_infKey {tenv : List TypeBinding} : ∀ {t : Ty}, infKey t = true →
+    erase (Intended.resolveT tenv t) = erase t
+  | .RefinementType x u p, h => by
+    rw [Intended.resolveT]; simp only [infKey, erase] at h ⊢
+    exact erase_resolveT_infKey (t := u) h
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by unfold Intended.resolveT; rfl
+  | .BooleanType, h | .UnitType, h | .RoundingModeType, h | .BVType _ _, h | .CharType, h
+  | .FPType _ _, h | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [infKey, erase] at h
+
+/-- A key type of `keyT` erases to the same type with its type parameters resolved. -/
+theorem erase_resolveT_keyT {tenv : List TypeBinding} {t : Ty} (h : keyT t = true) :
+    erase (Intended.resolveT tenv t) = erase t := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact erase_resolveT_infKey h
+  · exact erase_resolveT_finTy h
 
 mutual
 /-- Expressions that call functions of `S`, and don't call uninterpreted functions. With `g`, they
@@ -59,7 +79,7 @@ def hoE (g : Bool) (S : Id → Bool) : Expr → Bool
   | .FPFMA a b c d => hoE g S a && hoE g S b && hoE g S c && hoE g S d
   | .FiniteSet a _ => hoEs g S a
   | .FiniteBag a _ => hoPs g S a
-  | .FiniteMap a b _ _ => hoPs g S a && hoE g S b
+  | .FiniteMap a b k _ => hoPs g S a && hoE g S b && keyT k
 def hoEs (g : Bool) (S : Id → Bool) : List Expr → Bool
   | [] => true
   | e :: es => hoE g S e && hoEs g S es
@@ -661,13 +681,15 @@ theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O 
         | exact rr_bnd (rr_bag_add_all hO hO' hC h' h) fun _ _ h => .bag h
     case FiniteMap es d k u =>
       simp only [EvA, eval_bnd_FiniteMap]
-      exact rr_bnd (eva_maps hO hO' hC (pair es (by omega) hf.1) .nil) fun _ _ h =>
-        rr_bnd (he d (by omega) hf.2) fun _ _ h' => .map h h'
+      exact rr_bnd (eva_maps hO hO' hC (pair es (by omega) hf.1.1) .nil) fun _ _ h =>
+        rr_bnd (he d (by omega) hf.1.2) fun _ _ h' => .map h h' (by
+          rw [Intended.soundRest_resolve_eq hO, Intended.soundRest_resolve_eq hO',
+            erase_resolveT_keyT hf.2, erase_resolveT_keyT hf.2])
     case MapApply a b =>
       simp only [EvA, eval_bnd_MapApply]
       refine rr_bnd (he a (by omega) hf.1) fun x _ h => rr_bnd (he b (by omega) hf.2) fun _ _ h' => ?_
       cases h with
-      | map h hd => exact rr_map_get hO hO' hC h' hd h
+      | map h hd _ => exact rr_map_get hO hO' hC h' hd h
       | scalar h => cases x <;> first | exact trivial | cases h
       | _ => exact trivial
     case MapUpdated a b c =>
@@ -675,7 +697,7 @@ theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O 
       refine rr_bnd (he a (by omega) hf.1.1) fun x _ h => rr_bnd (he b (by omega) hf.1.2)
         fun _ _ h1 => rr_bnd (he c (by omega) hf.2) fun _ _ h2 => ?_
       cases h with
-      | map h hd => exact rr_bnd (rr_map_put hO hO' hC h1 h2 h) fun _ _ h => .map h hd
+      | map h hd hk => exact rr_bnd (rr_map_put hO hO' hC h1 h2 h) fun _ _ h => .map h hd hk
       | scalar h => cases x <;> first | exact trivial | cases h
       | _ => exact trivial
     case MapMerge a b c =>
@@ -684,11 +706,11 @@ theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O 
         fun x _ h1 => rr_bnd (he c (by omega) hf.2) fun y _ h2 => ?_
       obtain ⟨_, _, _, _, rfl, rfl, hs⟩ := hs
       cases h1 with
-      | map h hd =>
+      | map h hd _ =>
         cases h2 with
-        | map h' hd' =>
+        | map h' hd' hk =>
           exact rr_bnd (rr_map_without hO hO' hC hs h') fun _ _ h1 =>
-            rr_bnd (rr_map_take hO hO' hC h hd hs h1) fun _ _ h => .map h hd'
+            rr_bnd (rr_map_take hO hO' hC h hd hs h1) fun _ _ h => .map h hd' hk
         | scalar h => cases y <;> first | exact trivial | cases h
         | _ => exact trivial
       | scalar h => cases x <;> first | exact trivial | cases h
@@ -746,9 +768,9 @@ theorem vr_mono_size {H H' : Expr → Prop} (hH : ∀ b, H b → H' b) : ∀ (s 
       refine .bag (rbs_mono (fun x k m => ih ?_) h)
       have := List.sizeOf_lt_of_mem m
       simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega
-    | map h h' =>
+    | map h h' hk =>
       simp only [Value.MapV.sizeOf_spec] at hs
-      refine .map (rms_mono (fun x v m => ?_) h) (ih (by omega) _ h')
+      refine .map (rms_mono (fun x v m => ?_) h) (ih (by omega) _ h') hk
       have := List.sizeOf_lt_of_mem m
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       exact ⟨ih (by omega), ih (by omega)⟩
@@ -785,6 +807,7 @@ theorem hoE_mono_size : ∀ (s : Nat), (∀ e : Expr, sizeOf e < s → hoE true 
     · cases e <;> simp only [hoE, Bool.and_eq_true, Bool.not_true, Bool.false_eq_true,
           false_and] at he <;> simp at hs <;> simp only [hoE, Bool.and_eq_true] <;>
         simp (disch := first | omega | simp only [he]) only [h1, h2, h3, hS, and_self]
+      exact ⟨trivial, he.2⟩
     · cases es with
       | nil => rfl
       | cons e es =>

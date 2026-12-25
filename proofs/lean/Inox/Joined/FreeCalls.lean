@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.ValTab
 public import Inox.Joined.TotalCalls
 import all Inox.Semantics
 import all Cpc.Logos
@@ -29,7 +30,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (guardOf guardOf_sound valC valC_ok at_params)
+open Inox.Rules (guardOf guardOf_sound valC valC_ok at_params RespOk CallTab callTab valCT valCT_eq)
 
 /-- The functions of the query that no equation defines and whose calls have the values of their
 bodies: those that the graph of the link model doesn't answer, with bodies of their result types. -/
@@ -49,23 +50,75 @@ def freeOf (fs : List (Sig × Expr)) (D : List Data) (c : SmtTerm) : Option (Sig
 /-- The guard under which the call `c` of a function of `fs` has a value, given that the calls of `J`
 have some where their guards hold and what `V` tells of the arguments, with its body at these. -/
 def freeCall (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
-    (J : List (SmtTerm × SmtTerm)) (c : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (c : SmtTerm) : Option (SmtTerm × SmtTerm) :=
   (freeOf fs D c).bind fun (s, b) =>
     (valArgs V.vals (s.params.map Prod.snd) (smtArgs c)).bind fun A =>
       let w := substSmt (bindParams (ptys D s.params) (smtArgs c))
-      let G := A ++ valC D S J s.params w b
+      let G := A ++ valC D S J Rs s.params w b
       if G.contains (.Boolean true) then none else some (guardOf G, w (tr D S s.params b))
 
 /-- The calls among `C` of the functions of `fs` that have values, with their guards. -/
 def freeCalls (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
-    (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
-  C.filterMap fun c => (freeCall fs D S V J c).map fun q => (q.1, c)
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
+  C.filterMap fun c => (freeCall fs D S V J Rs c).map fun q => (q.1, c)
 
 /-- The equations of the calls of `freeCalls` with the bodies of their functions, under their guards. -/
 def freeClauses (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
-    (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) : List SmtTerm :=
-  C.filterMap fun c => (freeCall fs D S V J c).bind fun q =>
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List SmtTerm :=
+  C.filterMap fun c => (freeCall fs D S V J Rs c).bind fun q =>
     if __smtx_typeof q.1 = .Bool then some (.imp q.1 (.eq c q.2)) else none
+
+/-- `freeCall`, from the table of the calls. -/
+def freeCallT (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (T : CallTab) (Rs : List Id) (c : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  (freeOf fs D c).bind fun (s, b) =>
+    (valArgs V.vals (s.params.map Prod.snd) (smtArgs c)).bind fun A =>
+      let w := substSmt (bindParams (ptys D s.params) (smtArgs c))
+      let G := A ++ valCT D S T Rs s.params w b
+      if G.contains (.Boolean true) then none else some (guardOf G, w (tr D S s.params b))
+
+theorem freeCallT_eq (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) : freeCallT fs D S V (callTab J) = freeCall fs D S V J := by
+  funext Rs c
+  simp only [freeCallT, freeCall, valCT_eq]
+
+/-- `freeCalls`, which reads the calls of `J` once for all calls. -/
+def freeCallsOnce (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
+  if fs.isEmpty || C.isEmpty then [] else
+    let T := callTab J
+    C.filterMap fun c => (freeCallT fs D S V T Rs c).map fun q => (q.1, c)
+
+theorem freeCall_nil (D : List Data) (S : List Sig) (V : ValSig) (J : List (SmtTerm × SmtTerm))
+    (Rs : List Id) (c : SmtTerm) : freeCall [] D S V J Rs c = none := rfl
+
+@[csimp] theorem freeCalls_eq_once : @freeCalls = @freeCallsOnce := by
+  funext fs D S V J Rs C
+  unfold freeCalls freeCallsOnce
+  split
+  · next h =>
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> rw [List.isEmpty_iff.mp h]
+    · simp [freeCall_nil]
+    · rfl
+  · simp only [freeCallT_eq]
+
+/-- `freeClauses`, which reads the calls of `J` once for all calls. -/
+def freeClausesOnce (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List SmtTerm :=
+  if fs.isEmpty || C.isEmpty then [] else
+    let T := callTab J
+    C.filterMap fun c => (freeCallT fs D S V T Rs c).bind fun q =>
+      if __smtx_typeof q.1 = .Bool then some (.imp q.1 (.eq c q.2)) else none
+
+@[csimp] theorem freeClauses_eq_once : @freeClauses = @freeClausesOnce := by
+  funext fs D S V J Rs C
+  unfold freeClauses freeClausesOnce
+  split
+  · next h =>
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> rw [List.isEmpty_iff.mp h]
+    · simp [freeCall_nil]
+    · rfl
+  · simp only [freeCallT_eq]
 
 /-- The calls of the bodies of the functions of `fs` that the terms `C` call. -/
 def freeSrc (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (c : SmtTerm) : List SmtTerm :=
@@ -105,13 +158,14 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
 
 /-- A call that `freeCall` gives a guard has the value of its body where the guard holds. -/
-theorem freeCall_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem freeCall_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O P (dataOf r) (sigsR r) M J) {c : SmtTerm} {q : SmtTerm × SmtTerm}
-    (h : freeCall (freeFns R r L) (dataOf r) (sigsR r) V J c = some q)
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    {Rs : List Id} (hR : RespOk G O P (dataOf r) (sigsR r) Rs) {c : SmtTerm} {q : SmtTerm × SmtTerm}
+    (h : freeCall (freeFns R r L) (dataOf r) (sigsR r) V J Rs c = some q)
     (hg : __smtx_model_eval M q.1 = .Boolean true) :
     Called G O P (dataOf r) (sigsR r) M c ∧ __smtx_model_eval M c = __smtx_model_eval M q.2 := by
   obtain ⟨⟨s, b⟩, hf, h⟩ := Option.bind_eq_some_iff.mp h
@@ -143,7 +197,7 @@ theorem freeCall_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (by simpa using hvs.length_eq.symm)
   obtain ⟨N, hAt⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC (hS.fresh _ hs) hpar hvs hus
     hbs
-  rcases valC_ok hO hty hS hP hw hJ hbty hAt with ⟨x, hx, h⟩ | ⟨n, v, hv⟩
+  rcases valC_ok hO hty hS hP hw hJ hR hbty hAt with ⟨x, hx, h⟩ | ⟨n, v, hv⟩
   · exact absurd h (guardOf_sound hg x (List.mem_append_right _ hx))
   have hcall : fcall G O P (max n 0 + 1) s.name [] [] vs = .Ok v := by
     rw [fcall_bodyW hbody (by omega), hbs]
@@ -153,26 +207,28 @@ theorem freeCall_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   exact (hC _).1 s hs hprop _ _ _ hvs hcall
 
 /-- The calls of `freeCalls` have values where their guards hold. -/
-theorem inv_freeCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem inv_freeCalls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
-    Inv G O P (dataOf r) (sigsR r) M (freeCalls (freeFns R r L) (dataOf r) (sigsR r) V J C) := by
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    {Rs : List Id} (hR : RespOk G O P (dataOf r) (sigsR r) Rs) (C : List SmtTerm) :
+    Inv G O P (dataOf r) (sigsR r) M (freeCalls (freeFns R r L) (dataOf r) (sigsR r) V J Rs C) := by
   intro q hq hg
   obtain ⟨c, -, hq⟩ := List.mem_filterMap.mp hq
   obtain ⟨q', h, rfl⟩ := Option.map_eq_some_iff.mp hq
-  exact (freeCall_ok hO hty hF hS hP hB hw hC hvals hJ h hg).1
+  exact (freeCall_ok hO hty hF hS hP hB hw hC hvals hJ hR h hg).1
 
 /-- The equations of `freeClauses` hold. -/
-theorem freeClauses_hold (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem freeClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
-    ∀ c ∈ freeClauses (freeFns R r L) (dataOf r) (sigsR r) V J C,
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    {Rs : List Id} (hR : RespOk G O P (dataOf r) (sigsR r) Rs) (C : List SmtTerm) :
+    ∀ c ∈ freeClauses (freeFns R r L) (dataOf r) (sigsR r) V J Rs C,
       __smtx_model_eval M c = .Boolean true := by
   intro c' hc
   obtain ⟨c, -, hc⟩ := List.mem_filterMap.mp hc
@@ -193,7 +249,7 @@ theorem freeClauses_hold (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf
     rw [hb]
     cases b <;> rfl
   | true =>
-    simp only [__smtx_model_eval, hg, (freeCall_ok hO hty hF hS hP hB hw hC hvals hJ h hg).2]
+    simp only [__smtx_model_eval, hg, (freeCall_ok hO hty hF hS hP hB hw hC hvals hJ hR h hg).2]
     rw [Inox.Fresh.eval_eq_self]
     rfl
 

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The equality rules, under the laws of the equalities
 

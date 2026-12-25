@@ -38,17 +38,111 @@ query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
 def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   altsClauses c (buildStep c (build c 12)) ks
 
+/-- Types that are the same up to the names of the variables they bind have the same values where the
+variables that they mention have the same. -/
+theorem has_type_tyAlphaV [FunTyping] {O : Oracle} {P PW : Program} (hTW : O.TypingWF PW) {T U : Ty}
+    (h : tyAlphaV T U = true) {bs bs' : List Binding}
+    (hag : ∀ z ∈ fvT U, lookup_var bs z = lookup_var bs' z) (v : Value) :
+    O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] bs') v U := by
+  unfold tyAlphaV at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · cases Inox.Lowered.tyEq_eq _ _ _ h
+    exact has_type_agree hTW hag
+  split at h
+  swap
+  · cases h
+  next qs hpq =>
+  have hd : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x U = true := fun x y hm => by
+    simpa using List.all_eq_true.mp h _ hm
+  exact hTW.respecting _ _ (.inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], _, bs', [], rfl, rfl, qs,
+    (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq,
+    Inox.Local.rel_agree (fun x y hm => (hd x y hm).1)
+      (pe := fun z => occurs_free_type z U = true) (fun x y hm => (hd x y hm).2)
+      fun z hz => hag z (fvT_sound U hz)⟩)))
+
+/-- The calls of the typing symbol `g` of the type `T` and of the kind `k`, a function of `S`, on the terms of
+those variables of `vs` that are of `T`, up to the names of the variables that it binds, and of a kind that
+`ok` allows for it. -/
+def varCalls (D : List Data) (S : List Sig) (ok : Ty → LK → Bool) (vs : List CVar) (g : Id) (k : LK) (T : Ty) :
+    List SmtTerm :=
+  vs.filterMap fun c => match S.find? (fun s => s.name == g) with
+    | some s => match s.params.map Prod.snd with
+      | [B] =>
+        if !s.prop && tyBeq B c.A && symLe c.k k && tyAlphaV c.T T && ok T c.k then
+          some (.Apply (.UConst (nm s.name) (s.toDef D).ty) c.t)
+        else none
+      | _ => none
+    | none => none
+
+/-- `varCalls` holds where the graph types the symbol at the values of the variables. -/
+theorem varCalls_ok [FunTyping] {D : List Data} {O : Oracle} {Ps P PW : Program} (hTW : O.TypingWF PW) {K : CMap}
+    {C : Codes} {CT : DCodes} {M : SmtModel} {E E' : List Binding} {vs : List CVar} {G : Graph} {S : List Sig}
+    (h : VarsHold D O Ps K C CT M E vs) {CF : Ty → Codes} {ok : Ty → LK → Bool}
+    (hCF : CodesAtTy O Ps K C CT CF ok) {g : Id} {k : LK} {T : Ty} {gg : List Value → Result Value}
+    (hG : G g = some gg) (hgg : ∀ w, TypingAtC O Ps K (CF T) CT (.Env [] E') k T w → gg [w] = .Ok (.BoolV true))
+    (hE : ∀ v, O.has_type Ps (.Env [] E) v T = O.has_type Ps (.Env [] E') v T)
+    (hcalls : CallsOk G O P D S 1 M) :
+    ∀ t ∈ varCalls D S ok vs g k T, __smtx_model_eval M t = .Boolean true := by
+  intro t ht
+  obtain ⟨c, hm, ht⟩ := List.mem_filterMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next s hs =>
+  split at ht
+  swap
+  · cases ht
+  next B hB =>
+  split at ht
+  swap
+  · cases ht
+  next hc =>
+  cases ht
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hT⟩, hok⟩ := hc
+  obtain rfl := tyBeq_eq _ _ hBA
+  obtain ⟨v, w, -, he, hA, ⟨ht, -⟩, hvc⟩ := h c hm
+  rw [has_type_tyAlphaV hTW hT (bs' := E) (fun _ _ => rfl), hE] at ht
+  have hname : s.name = g := by simpa using List.find?_some hs
+  have hcall : fcall G O P 1 s.name [] [] [w] = .Ok (.BoolV true) := by
+    rw [fcall_graph (hname ▸ hG) (by decide)]
+    obtain ⟨k', hl, hv⟩ := symLe_sound hk (hCF.vk hok ht hvc)
+    exact hgg w ⟨k', hl, v, ht, hv⟩
+  have happ := hcalls.1 s (List.mem_of_find?_eq_some hs) hprop [] [w] _ (by rw [hB]; exact .cons hA .nil) hcall
+  rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef D).ty) c.t)
+      = spine (.UConst (nm s.name) (s.toDef D).ty) [c.t] from rfl,
+    eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil, he]
+  simp only [List.map_cons, List.map_nil] at happ
+  rw [happ]
+  rfl
+
+/-- The clauses that conclude that the variables of the input are of the types of the typing symbols of types
+that mention other variables of the input (`Link.tysD`), where these are their own types (`varCalls`). -/
+def varSyms (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r))
+  (L.tysD.map (·.1)).eraseDups.flatMap fun g =>
+    if (L.tys.find? (·.1 == g)).isNone then
+      match L.tysD.find? (·.1 == g) with
+      | some (_, k, T, δ) =>
+        if (fvT T).all fun x => (R.vars.map Prod.fst).contains x && δ.all (·.1 != x) then
+          varCalls (dataOf r) (sigsR r) (L.fnKindOk R) vs g k T
+        else []
+      | none => []
+    else []
+
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the query,
 of those that mention no variable (`typsX`) and of those that mention variables of the input
-(`depTys`). -/
+(`depTys`), and those of the types of the variables (`varSyms`). -/
 def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
-  typsX c ks ++ (depTys R r L).flatMap fun (g, k, T, ctx) =>
-    symClauses c (buildStep c (build c 12)) ks g k T ctx
+  typsX c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
+    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ varSyms R r L)
 
 /-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
-theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] (hTW : O.TypingWF R.program)
+theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+    {R : InputRead} {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] [PerLink O R L]
+    (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -83,6 +177,25 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
   rcases List.mem_append.mp ht with ht | ht
   · exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY hG
       (fun _ h => fnCodes_none h) (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks t ht
+  rcases List.mem_append.mp ht with ht | ht
+  swap
+  -- the types of the variables, which the graph reads at the values of the variables that they mention
+  · obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
+    split at ht
+    swap
+    · cases ht
+    next h0 =>
+    split at ht
+    swap
+    · cases ht
+    next g0 k T δ hf =>
+    split at ht
+    swap
+    · cases ht
+    next hT =>
+    obtain ⟨E0, E, hE0, hGg, hE⟩ := depGraph_ok hTW hM.2.1 hV (by simpa using h0) hf hT
+    exact varCalls_ok hTW hE0 (codesAtTy_link hO hTW) hGg
+      (fun _ ⟨k', hl, v, ht, hv⟩ => typingGB_of ⟨k', hl, v, ht, vk_all hv⟩) hE (hM.1 1) t ht
   -- the types that mention variables of the input, which the graph reads at their values
   obtain ⟨⟨g, k, T, ctx⟩, hm, ht⟩ := List.mem_flatMap.mp ht
   obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hm

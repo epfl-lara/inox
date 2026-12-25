@@ -39,6 +39,17 @@ local macro "match_inv " h:ident : tactic => `(tactic| (
   all_goals (try casesm* ∃ _, _, _ ∧ _)
   all_goals subst_vars))
 
+/-- Types that match are as many. -/
+theorem pair_types_len {ta tb : List TypeBinding} {rho : List IdPair} : ∀ {ts us : List Ty}
+    {ps : List IdPair}, pair_types ta tb rho ts us = some ps → ts.length = us.length
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, h => by simp [pair_types] at h
+  | _ :: _, [], _, h => by simp [pair_types] at h
+  | _ :: ts, _ :: us, _, h => by
+    simp only [pair_types] at h
+    obtain ⟨_, _, -, h2, -⟩ := join_some h
+    simp only [List.length_cons, pair_types_len h2]
+
 theorem noAsmL_of {ta tb : List TypeBinding} {rho ps : List IdPair} : ∀ {es fs : List Expr},
     (∀ e ∈ es, ∀ f qs, pair_expr ta tb rho e f = some qs → noAsm S e = noAsm S f) →
     pair_exprs ta tb rho es fs = some ps → noAsmL S es = noAsmL S fs
@@ -80,6 +91,8 @@ local elab "noasm_rw" : tactic => withMainContext do
     else if lhs.isAppOfArity ``Inox.Semantics.pair_exprs 5 then
       try evalTactic (← `(tactic| rw [noAsmL_of (fun e he f _ h => ih e f (by
         have := List.sizeOf_lt_of_mem he; simp at hs; omega) h) $fv])) catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.pair_types 5 then
+      try evalTactic (← `(tactic| rw [pair_types_len $fv])) catch _ => pure ()
     else if lhs.isAppOfArity ``Inox.Semantics.pair_entries 5 then
       try evalTactic (← `(tactic| rw [noAsmE_of (fun a b he c d _ _ h h' =>
         have := List.sizeOf_lt_of_mem he

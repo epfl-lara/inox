@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Expressions that can't tell the members of a class apart
 
@@ -65,8 +66,9 @@ answered (`Con`), the types of the uninterpreted functions at resolved type argu
 of the parameters of quantifiers (`Bnd`), the types whose extensional
 equality can be asked (`Ext`), those of the variables that closures and propositions capture
 (`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
-(`Exp`). Where `Opaque` holds, nothing is accepted that applies a function value, and these are only
-related to themselves, whatever code they hold. -/
+(`Exp`). Function values of which `Fn` holds, at the types of their arguments and of their results,
+are related to themselves, whatever code they hold. Where `Opaque` holds, so are all, and nothing is
+accepted that applies one. -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -81,6 +83,7 @@ structure Rules where
   Cap : ST → Prop
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
+  Fn : List ST → ST → Value → Prop := fun _ _ _ => False
 
 /-- The interpretations of the uninterpreted functions of a program. -/
 def interps : Program → List Interpretation
@@ -224,7 +227,7 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | bagDiff {Γ a b S} : J tys Γ a (.sh (.bag S)) → J tys Γ b (.sh (.bag S)) →
       J tys Γ (.BagDifference a b) (.sh (.bag S))
   | mapLit {Γ es d t u K V} : (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ k (.sh K)) →
-      (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ v V) → J tys Γ d V →
+      (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ v V) → J tys Γ d V → (tag O tys [t]).all (keyOkS K) = true →
       J tys Γ (.FiniteMap es d t u) (.map K V)
   | mapGet {Γ a b K V} : J tys Γ a (.map K V) → J tys Γ b (.sh K) → J tys Γ (.MapApply a b) V
   | mapPut {Γ a b c K V} : J tys Γ a (.map K V) → J tys Γ b (.sh K) → J tys Γ c V →
@@ -275,9 +278,10 @@ inductive R : ST → Value → Value → Prop where
       (∀ k v, MapEntry.MapEntry k v ∈ xs → Good O P D.F Rep K k) →
       (∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep K k) →
       (∀ k v, MapEntry.MapEntry k v ∈ xs → R V v (l v)) →
-      (∀ k v, MapEntry.MapEntry k v ∈ ys → R V (r v) v) → R V d d' →
+      (∀ k v, MapEntry.MapEntry k v ∈ ys → R V (r v) v) →
+      (¬ Cov (eqB O P) (keyN K) xs ys → R V d d') → R V d (l d) → R V (r d') d' →
       (∀ k, HasS O P D.F Rep K k → R V (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)) →
-      R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
+      KeysOk K t → KeysOk K t' → R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
   | clo {ps b tys tys' vs vs' Ts U} (Γ : List (Id × ST)) (τ : Nat → ST) :
       Ts.length = ps.length → J D O P tys ((param_ids ps).zip Ts ++ Γ) b U → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →
@@ -288,7 +292,7 @@ inductive R : ST → Value → Value → Prop where
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs'))
-  | opq {Ts U v} : D.Opaque → R (.fn Ts U) v v
+  | opq {Ts U v} : D.Opaque ∨ D.Fn Ts U v → R (.fn Ts U) v v
   | prop {e tys tys' vs vs'} (Γ : List (Id × ST)) (τ : Nat → ST) :
       J D O P tys Γ e .prop → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →

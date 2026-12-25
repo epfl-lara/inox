@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.Read
-public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.EqCov
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -31,9 +31,9 @@ open Inox.Semantics
 /-- The values that Inox gives the type `T` of the input are of type-checked closures, those in sets,
 bags and maps included (`tcv_of_has_type`). -/
 def InputRead.clTy (R : InputRead) (T : Ty) : Bool :=
-  hasTyFieldsB R.program && HasTyOk R.sorts T
+  hasTyFieldsB R.program && HasTyOk R.sorts T && eqCovB R.program (erase T)
 
 theorem clTy_erase {R : InputRead} (T : Ty) : R.clTy (erase T) = R.clTy T := by
-  simp only [InputRead.clTy, hasTyOk_erase]
+  simp only [InputRead.clTy, hasTyOk_erase, erase_erase]
 
 end Inox.Joined

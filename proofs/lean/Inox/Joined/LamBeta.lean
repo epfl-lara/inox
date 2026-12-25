@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Operations as applications of lambdas
 
@@ -314,7 +315,7 @@ theorem beta_up (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int} {
   refine ⟨N + 1, ?_⟩
   rw [fevalA]
   simp only [fevalA, vals_list.mpr (vals_mono hO (show N ≤ N + 1 by omega) havs)]
-  rw [fapply_capture asmC_local, fapplyA, dite_eq_right (by omega)]
+  rw [fapply_capture asmC_local, fapplyA_closure, dite_eq_right (by omega)]
   simp only [hbs, Int.add_sub_cancel]
   rw [← withArgs_eval h1 h3 hvs hvs', hw]
 
@@ -329,7 +330,7 @@ theorem beta_down (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int}
   split at hw
   · next avs havs =>
     have havs := vals_list.mp havs
-    rw [fapply_capture asmC_local, fapplyA] at hw
+    rw [fapply_capture asmC_local, fapplyA_closure] at hw
     split at hw
     · cases hw
     · next hn =>
@@ -509,9 +510,11 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
 
 /-- `asApplied` where the operation is `c` in the query, whose variables `ps` are the parameters: the
 other operands are those of `t`, and `tyOf` gives the types of the parameters from those of the query
-and the operands. -/
+and the operands. An application of a lambda is none of the query. -/
 def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
-  let es ← opArgs t
+  let es ← match t with
+    | .Application (.Lambda _ _) _ => none
+    | t => opArgs t
   let es' ← match t, c with
     | .Division _ _, .Division a b | .Remainder _ _, .Remainder a b | .Modulo _ _, .Modulo a b =>
       some [a, b]

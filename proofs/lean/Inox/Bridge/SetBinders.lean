@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Quantifiers over sets and maps
 
@@ -215,7 +216,7 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
 
 /-- The value of Inox of a type of `QBindTy` that the program gives it, in datatypes whose fields may
 be refined, is a value of the type for the bridge. -/
-theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem QBindTy.hasV_C (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} :
     ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value}, O.has_type P env u T = true → HasV D u T
   | _, .base hb, hT, _, h => hasV_of_has_type_w_baseC hO hTW hD hPD hT hb h
@@ -349,7 +350,7 @@ theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
 
 /-- The value of Inox of the type of the parameter of a quantifier that the program gives it, in
 datatypes whose fields may be refined, is a value of the type for the bridge. -/
-theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem hasV_of_has_typeC (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T :=
   hB.data.hasV_C hO hTW hD hPD hB.ty h

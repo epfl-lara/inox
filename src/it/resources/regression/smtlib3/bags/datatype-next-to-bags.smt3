@@ -1,0 +1,7 @@
+; bags of integers next to a datatype
+(declare-datatypes ((Color 0)) (((Red) (Green))))
+(declare-const c Color)
+(declare-const x Int)
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity (ite ((_ is Red) c) x x) (bag.singleton x 2)) 2)))
+(check-sat)

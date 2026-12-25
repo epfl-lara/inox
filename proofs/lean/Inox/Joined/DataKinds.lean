@@ -169,7 +169,7 @@ def dkind (S : LSig) (X : Id → Option Shapes) :
     let prim := (pkind (fun z => (kd z).map toValK) e).map ofValK
     match e with
     | .Variable x => kd x
-    | .ADTSelector a f => match dkind S X n kd cx a with
+    | .ADTSelector a f => if S.quotf f then none else match dkind S X n kd cx a with
       | some (.data i) => match shapesOf X cx a (.data i) with
         | some cs => if cs.all (·.2.contains f) then S.fieldKinds i f else none
         | none => none
@@ -415,7 +415,7 @@ theorem list_vals (R : Expr → Value → Prop) : ∀ (es : List Expr),
 
 /-- An expression of a kind (`dkind`) has a value of its kind, at each fuel from some on, where its
 variables have values of their kinds and constructors. -/
-theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
+theorem dkind_eval [S.Selects Gs] (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
       ∃ fs, CtorIn c fs Ps ∧ FieldKinds (S.fieldKinds s) fs ks)
     (hX : ShapesAll S Ps X)
@@ -487,6 +487,9 @@ theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → 
     case ADTSelector a f =>
       simp only at h
       split at h
+      · cases h
+      next hq =>
+      split at h
       · next i ha =>
         split at h
         · next cs hcs =>
@@ -504,7 +507,7 @@ theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → 
             cases Ps with
             | Program _ ctors _ _ _ _ =>
             obtain ⟨s, hl⟩ := hfs
-            simp only [fevalA, hw f' hf, hl, hv]
+            simp only [fevalA, hw f' hf, hl, hv, LSig.Selects.none f (by simpa using hq)]
           · cases h
         · cases h
       · cases h

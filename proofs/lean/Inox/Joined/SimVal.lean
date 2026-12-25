@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Runs that follow each other, and values before and after a step
 
@@ -209,6 +210,54 @@ theorem sim_same_entries (HT : SimEq O P S T n s) {xs xs' ys ys' : List MapEntry
     subst hf
     exact .ok rfl
 
+theorem sim_distinct_keys : ∀ {es es' : List MapEntry} {acc acc' : List Value},
+    (∀ x v, MapEntry.MapEntry x v ∈ es → sizeOf x < s) → (∀ x ∈ acc, sizeOf x < s) →
+    RM R T es es' → RL R acc acc' →
+    Sim S Eq (distinct_keys O P n acc es) (fun m => distinct_keys O P m acc' es')
+  | _, _, _, _, _, _, .nil, _ => by simp only [distinct_keys]; exact .const (fun _ => rfl) _
+  | .MapEntry k w :: _, .MapEntry k' _ :: _, acc, acc', hse, hsa, .cons hk _ te, ha => by
+    have ih := sim_distinct_keys (fun z j hz => hse z j (.tail _ hz)) hsa te ha
+    have ih' := sim_distinct_keys (fun z j hz => hse z j (.tail _ hz))
+      (List.forall_mem_cons.mpr ⟨hse k w (.head _), hsa⟩) te (.cons hk ha)
+    rw [distinct_keys]
+    refine Sim.late 0 (fun m _ => by rw [distinct_keys]) ?_
+    follow sim_set_contains hO HV (hse k w (.head _)) hk hsa ha with a b N hab hr hg
+    subst hab
+    split
+    · exact ih
+    · follow ih' with c c' N' hc hr' hg'
+      subst hc
+      exact .ok rfl
+
+/-- Whether the keys of two maps cover their type follows from related keys. -/
+theorem sim_keys_cover (t : Ty) {xs xs' ys ys' : List MapEntry}
+    (hsx : ∀ x v, MapEntry.MapEntry x v ∈ xs → sizeOf x < s)
+    (hsy : ∀ x v, MapEntry.MapEntry x v ∈ ys → sizeOf x < s) (hx : RM R T xs xs') (hy : RM R T ys ys') :
+    Sim S Eq (keys_cover O P n t xs ys) (fun m => keys_cover O P m t xs' ys') := by
+  have happ : RM R T (append_entries xs ys) (append_entries xs' ys') := by
+    clear hsx
+    induction hx with
+    | nil => exact hy
+    | cons h h' _ ih => exact .cons h h' ih
+  have hsz : ∀ {xs : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ xs → sizeOf x < s) →
+      ∀ x v, MapEntry.MapEntry x v ∈ append_entries xs ys → sizeOf x < s := by
+    intro xs hsx
+    induction xs with
+    | nil => exact hsy
+    | cons e _ ih =>
+      intro x v h
+      rcases List.mem_cons.mp h with h | h
+      · exact hsx x v (h ▸ .head _)
+      · exact ih (fun z j hz => hsx z j (.tail _ hz)) x v h
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [keys_cover]
+  split
+  · exact .ok rfl
+  · follow sim_distinct_keys hO HV (hsz hsx) (acc := []) (fun _ h => by cases h) happ .nil with a b N hab hr hg
+    subst hab
+    exact .const (fun _ => rfl) _
+
 end
 
 section
@@ -278,7 +327,7 @@ theorem sim_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs xs' : List BagEntr
       (Nat.lt_succ_of_le (Nat.le_add_left _ _)) hx hv with a b N hab hr hg
     subst hab
     split
-    · exact .ok tx
+    · exact ih
     · follow ih with zs zs' N hz hr hg
       exact .ok (.cons hx hz)
 
@@ -327,7 +376,7 @@ theorem sim_map_remove {v v' : Value} (hv : R v v') : ∀ {xs xs' : List MapEntr
       (Nat.lt_succ_of_le (Nat.le_add_left _ _)) hx hv with a b N hab hr hg
     subst hab
     split
-    · exact .ok tx
+    · exact ih
     · follow ih with zs zs' N hz hr hg
       exact .ok (.cons hx hw hz)
 
@@ -396,15 +445,15 @@ end
 /-- The term `e'` may replace `e` where the variables have values of the types `Γ` and the facts of
 the path `Fs` hold, and without types in `σ` none are bound: `e` type checks, `e'` has the values of `e`, and, given `S`, it gets stuck where
 `e` does. -/
-def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr) : Prop :=
   (∃ T, tcE (pCs P) (pSs P) GT σ Γ e = some T) ∧
-  ∀ tys vs, TyAgree σ tys → (σ = [] → tys = []) → Bnd Γ vs → CtxV O P Γ vs → PathH O P Fs (.Env tys vs) →
+  ∀ tys vs, TyAgree σ tys → (σ = [] → tys = []) → Bnd Γ vs → CtxW O P Γ vs → PathH O P Fs (.Env tys vs) →
     (∀ m v, eval O P true m (.Env tys vs) e = .Ok v → ∃ k, eval O P true k (.Env tys vs) e' = .Ok v) ∧
     (S → ∀ m, eval O P true m (.Env tys vs) e = .Stuck → ∃ k, eval O P true k (.Env tys vs) e' = .Stuck)
 
 /-- `e'` is `e` after a step (`PartStep`) at a position of it. -/
-inductive XR (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+inductive XR (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ : List (Id × Ty)) : List (Id × Ty) → List Fact → Expr → Expr → Prop where
   | root {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (h : PartStep O P S GT σ Γ Fs e e') :
       XR O P S GT σ Γ Fs e e'
@@ -459,10 +508,10 @@ inductive VR (O : Oracle) (P : Program) (S : Prop) : Value → Value → Prop wh
       (hd : VR O P S d d') : VR O P S (.MapV k t xs d) (.MapV k t ys d')
   | prop (e e' : Expr) (E E' : Env) : VR O P S (.PropV e E) (.PropV e' E')
   | clo {ps : List Param} {b b' : Expr} {tys : List TypeBinding} {vs vs' : List Binding}
-      {E E' : Env} (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ Γ : List (Id × Ty))
+      {E E' : Env} (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ Γ : List (Id × Ty))
       (Fs : List Fact) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b' = some U)
-      (hval : CtxV O P Γ vs') (hag : TyAgree σ tys)
+      (hval : CtxW O P Γ vs') (hag : TyAgree σ tys)
       (hdom : ∀ x, (∃ a, lookup_var vs x = .Ok a) ↔ ∃ a, lookup_var vs' x = .Ok a)
       (hrel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a')
       (hB : CtxBound Γ vs' (.Lambda ps b'))

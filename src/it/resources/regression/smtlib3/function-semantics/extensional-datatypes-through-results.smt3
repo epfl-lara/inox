@@ -1,0 +1,31 @@
+; Datatypes that come back to themselves through the results of the functions that they hold: equal values
+; have equal parts, however far they are unrolled
+(set-option :function-equality extensional)
+(declare-datatypes ((Lazy 0) (Pair 0)) (((lazy (now Int) (next (-> Int Pair)))) ((pair (left Lazy) (right (-> Bool Lazy))))))
+(declare-const a Lazy)
+(declare-const b Lazy)
+(declare-const p Pair)
+(declare-const f (-> Int Pair))
+
+(push 1)
+(assert (= a b))
+(assert (not (= (now a) (now b))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (= a (lazy 1 f)))
+(assert (= (@ (next a) 3) p))
+(assert (not (= (now (left (@ f 3))) (now (left p)))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (= (next a) f))
+(assert (= (@ (right (@ f 0)) true) b))
+(assert (= (now (@ (right (@ (next a) 0)) true)) (+ (now b) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

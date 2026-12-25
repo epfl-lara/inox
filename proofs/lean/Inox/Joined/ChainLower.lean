@@ -40,42 +40,45 @@ theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
   cases h1; cases h2; exact h
 
 theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
-    SelfTs O P Ts xs := fun W hW => by
-  refine ⟨?_, fun on => ?_⟩
-  · obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW).1
+    SelfTs O P Ts xs := by
+  refine ⟨?_, fun on W hW => ?_⟩
+  · obtain ⟨_, h1, h⟩ := tcv_tuple h.1
     cases h1; exact h
-  · obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 ((h W hW).2 on)
+  · obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h.2 on W hW)
     cases e1; cases e2; exact h
 
 theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TCVL O P Ts xs → PerL S Ts xs xs
-  | _, _, _, .nil => by simp only [PerL]
-  | _, _, hT, .cons h t => by
+    (∀ T ∈ Ts, FoKeysB P T) → TCVL O P Ts xs → PerL S Ts xs xs
+  | _, _, _, _, .nil => by simp only [PerL]
+  | _, _, hT, hk, .cons h t => by
     simp only [PerL]
-    exact ⟨perT_self_fo (hT _ (.head _)) h, perL_self_fo (fun T h => hT T (.tail _ h)) t⟩
+    exact ⟨perT_self_fo (hT _ (.head _)) (hk _ (.head _)) h,
+      perL_self_fo (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) t⟩
 
 theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
-    SelfTs O P (erase_all Fs) xs := fun W hW => by
-  obtain ⟨_, _, Fs', h1, hF', ht⟩ := tcv_adt (h W hW).1
+    SelfTs O P (erase_all Fs) xs := by
+  obtain ⟨_, _, Fs', h1, hF', ht⟩ := tcv_adt h.1
   cases h1; rw [hF] at hF'; cases hF'
-  refine ⟨ht, fun on => ?_⟩
-  have h := (h W hW).2 on
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  refine ⟨ht, fun on W hW => ?_⟩
+  have h := h.2 on W hW
+  rcases (em (foI P (.ADTType s tps))).symm with hf | hf
   · obtain ⟨-, _, _, _, _, e, -, hF'', hl⟩ := (perT_adt hf).1 h
     simp only [Value.ADTV.injEq, true_and] at e
     obtain ⟨rfl, rfl⟩ := e
     rw [hF] at hF''
     cases hF''
     exact perL_left hl
-  · exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) ht
+  · have hp := perTy_fields (perT_perTy h) hf.1 hF
+    obtain rfl := world_on on hW
+    exact perL_self_foI (foTys_all.1 (ctorTys_foTys hF hf.1)) (FoKeys.ctorTys hF hf.2) hp ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
   selfsW_consE h
 
 /-- `TCV` at a type is `TCV` at the type that its refinements refine. -/
-theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefTy T) v
+theorem tcv_to_unref {A : Ask} : ∀ {T : Ty} {v : Value}, TCVA A P T v → TCVA A P (unrefTy T) v
   | .RefinementType _ T _, v, h => by
     simp only [unrefTy]
     cases h with
@@ -96,17 +99,28 @@ theorem foTy_unrefTy {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E
   | .MapType .., h | .FunctionType .., h | .PropType, h | .PiType .., h
   | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
 
+/-- The key check of a type is that of the type that its refinements refine. -/
+theorem unref_foKeysB {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
+    foKeys cs ss (unrefTy T) = foKeys cs ss T
+  | .RefinementType _ T _ => by simp only [unrefTy]; rw [unref_foKeysB T]; simp [foKeys, keyCTy]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType .. | .FPType .. | .RoundingModeType | .TypeParameter _
+  | .TupleType _ | .SetType _ | .BagType _ | .MapType .. | .FunctionType ..
+  | .PropType | .PiType .. | .SigmaType .. | .ADTType .. => rfl
+
 /-- A value of a class at a type is one at the type that its refinements refine. -/
 theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefTy T) v :=
-  fun W hW => ⟨tcv_to_unref (h W hW).1, fun on => by
+  ⟨tcv_to_unref h.1, fun on W hW => by
     by_cases hr : ∃ x U p, T = .RefinementType x U p
     · obtain ⟨x, U, p, rfl⟩ := hr
       have hp := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-        (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 ((h W hW).2 on)).1
-      exact perT_self_fo (foTy_unrefTy hp) (tcv_to_unref (h W hW).1)
+        (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 (h.2 on W hW)).2.1
+      obtain rfl := world_on on hW
+      exact perT_self_fo (foTy_unrefTy (perFo_fo hp))
+        (by rw [FoKeysB, unref_foKeysB]; exact perFo_keysB hp) (tcv_to_unref h.1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
-      rw [this]; exact (h W hW).2 on⟩
+      rw [this]; exact h.2 on W hW⟩
 
 theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
@@ -230,11 +244,11 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
           lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys := by
       intro Ts
       induction Ts with
-      | nil => intro xs ys _ _ _ hx hy _; cases (hx O world_self).1; cases (hy O world_self).1; rfl
+      | nil => intro xs ys _ _ _ hx hy _; cases hx.1; cases hy.1; rfl
       | cons U Us ihs =>
         intro xs ys hsz hU hq hx hy he
-        cases (hx O world_self).1 with | cons _ _ =>
-        cases (hy O world_self).1 with | cons _ _ =>
+        cases hx.1 with | cons _ _ =>
+        cases hy.1 with | cons _ _ =>
         obtain ⟨h1, t1⟩ := selfTs_cons hx
         obtain ⟨h2, t2⟩ := selfTs_cons hy
         have he' : equiv_values _ _ = true := he

@@ -3,6 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
+public import Inox.TypeOf
 public import Cpc.SmtTranslate
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -13,6 +14,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Typings of counterexamples, closed through their unrolling
@@ -36,17 +38,48 @@ counterexample (`Joined.typCheck`), and the facts hold of the steps that the cla
 define, whatever the base clauses are, where the checks cover them.
 -/
 
-namespace Inox.TypingFold
+namespace Inox
 
-open Eo
+open Inox.FastTerms Eo
 
 /-- The term `t` with `u` in the place of each `c` of the pairs `(c, u)` of `σ`. -/
-def subst (σ : List (Term × Term)) (t : Term) : Term :=
+def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
   match σ.lookup t with
   | some u => u
   | none => match t with
-    | .Apply f a => .Apply (subst σ f) (subst σ a)
+    | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
     | t => t
+
+/-- For terms, what `replaceAll σ` makes of them. -/
+abbrev ReplTab (σ : List (Term × Term)) :=
+  @Std.HashMap Term ((t : Term) × { u : Term // u = replaceAll σ t }) eoBEq eoHashable
+
+/-- `replaceAll`, with what it makes of the subterms in the table `T`. -/
+def replaceT (σ : List (Term × Term)) (T : ReplTab σ) :
+    (t : Term) → { u : Term // u = replaceAll σ t } × ReplTab σ
+  | .Apply f a =>
+    let new (_ : Unit) : { u : Term // u = replaceAll σ (.Apply f a) } × ReplTab σ :=
+      match h : σ.lookup (.Apply f a) with
+      | some u => (⟨u, by rw [replaceAll, h]⟩, T)
+      | none =>
+        let (f', T) := replaceT σ T f
+        let (a', T) := replaceT σ T a
+        let q : { u : Term // u = replaceAll σ (.Apply f a) } :=
+          ⟨.Apply f'.1 a'.1, by rw [replaceAll, h, f'.2, a'.2]⟩
+        (q, T.insert (.Apply f a) ⟨_, q⟩)
+    match T[Term.Apply f a]? with
+    | some ⟨u, q⟩ => if h : @BEq.beq _ eoBEq u (.Apply f a) then ((eoBEq_iff _ _).mp h ▸ q, T) else new ()
+    | none => new ()
+  | t => (⟨replaceAll σ t, rfl⟩, T)
+
+/-- `replaceAll`, which reads each subterm once: definitions in place share them. -/
+def replaceAllT (σ : List (Term × Term)) (t : Term) : Term := (replaceT σ ∅ t).1.1
+
+@[csimp] theorem replaceAll_eq_T : @replaceAll = @replaceAllT := by
+  funext σ t
+  exact ((replaceT σ ∅ t).1.2).symm
+
+namespace TypingFold
 
 /-- `t` without the conjuncts `true` and the premises `true` that the substitution of the targets
 and of the open literals leaves. -/
@@ -81,7 +114,7 @@ def typingSubst (defs facts ens opens : List Term) : List (Term × Term) :=
 
 /-- `t` with the definitions `σ` (`typingSubst`) in place, `n` times, and simplified. -/
 def closeTyping (σ : List (Term × Term)) (n : Nat) (t : Term) : Term :=
-  simp ((List.range n).foldl (fun t _ => subst σ t) t)
+  simp ((List.range n).foldl (fun t _ => replaceAll σ t) t)
 
 /-- The clauses of the `Enables` rules among the clauses `terms` of the rules `applied`. -/
 def enablesClauses (applied : List (String × Nat)) (terms : List Term) : List Term :=
@@ -89,4 +122,6 @@ def enablesClauses (applied : List (String × Nat)) (terms : List Term) : List T
     let (out, ts) := acc
     (if k == "Enables" then out ++ ts.take n else out, ts.drop n)) ([], terms)).1
 
-end Inox.TypingFold
+end TypingFold
+
+end Inox

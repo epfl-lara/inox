@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Equivalent code has the same types
 
@@ -84,6 +85,9 @@ structure Rules.Stable (D : Rules) (P : Program) : Prop where
   /-- No template satisfies a law. Two variables that match the same one hold equivalent values, but
   have types on their own, and a template may need that they hold the same representation. -/
   exp : ∀ {t Ts U}, ¬ D.Exp t Ts U
+  /-- The function values that are related to themselves whatever their code are so as their
+  class. -/
+  fn : ∀ {Ts U v w}, D.Fn Ts U v → equiv_value v w = true → D.Fn Ts U w
 
 section
 variable {ta tb : List TypeBinding} {rho : List IdPair}
@@ -428,10 +432,14 @@ theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J 
     intro f rho ps Γ' hp hc; match_inv hp
     obtain ⟨h1, h2⟩ := jk_pair ‹pair_entries _ _ _ _ _ = some _› (parts hc) ihk ihv
     exact .bagLit h1 h2
-  | mapLit _ _ _ ihk ihv ihd =>
+  | mapLit _ _ _ hk ihk ihv ihd =>
     intro f rho ps Γ' hp hc; match_inv hp
     obtain ⟨h1, h2⟩ := jk_pair ‹pair_entries _ _ _ _ _ = some _› (parts hc) ihk ihv
-    exact .mapLit h1 h2 (ihd ‹pair_expr _ _ _ _ _ = some _› (parts hc))
+    refine .mapLit h1 h2 (ihd ‹pair_expr _ _ _ _ _ = some _› (parts hc)) ?_
+    rw [tag_single hO] at hk ⊢
+    simp only [List.all_cons, List.all_nil, Bool.and_true] at hk ⊢
+    rw [← QEquiv.resolve_pair hO ‹pair_type _ _ _ _ _ = some _›]
+    exact hk
   | all T hx hT _ ih =>
     intro f rho ps Γ' hp hc
     have h0 := hp
@@ -631,16 +639,16 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     have hl := (values_at h).1.symm.trans h3
     exact .raw h0 h1 h2 hl hl (fields h h4 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
-  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
-    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+  | map l r h1 _ _ _ _ _ _ _ i1 _ ih3 _ _ ih5l _ ih6 =>
+    obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
     have g : ∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep _ k ∧ R D O P Rep Te _ v v :=
       fun k v m => by
         obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v m
         have := h1 k' v' m
         exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev this.2 e1⟩, ih3 k' v' m e2⟩
     exact .map id id (fun k v m => (g k v m).1) (fun k v m => (g k v m).1)
-      (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (ih5 hd)
-      fun k hk => ih6 k hk (mapGetB_ev hR hd h)
+      (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (fun _ => ih5l hd) (ih5l hd) (ih5l hd)
+      (fun k hk => ih6 k hk (mapGetB_ev hR hd h)) ((keysOk_congr ek).1 i1) ((keysOk_congr ek).1 i1)
   | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
     obtain ⟨qs, c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨p1, p2, e1, e2, rfl⟩ := join_iff.1 hp
@@ -649,7 +657,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
       (j_pair hO.toSoundRest hS hj e2 (CtxP.binds hq hl ((ctxP_paired Γ _).mono fun q m =>
         List.mem_append_right _ m)))
       (hr _) .refl (env hk hc fun x T v w a b c => @ih x T v w a b c)
-  | opq h => exact .opq h
+  | opq h => exact .opq (h.imp id fun h => hS.fn h hw)
   | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
     obtain ⟨c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
     exact r_prop (j_pair hO.toSoundRest hS hj hp (ctxP_paired Γ _))

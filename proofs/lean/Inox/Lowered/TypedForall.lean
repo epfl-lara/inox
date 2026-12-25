@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Quantifiers over typed variables of any type
 

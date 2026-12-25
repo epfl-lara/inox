@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The universal quantifiers that the query assumes under conditions
 
@@ -148,7 +149,7 @@ theorem qTy_or {es : List Expr} (h : ∃ e', QTy D S Γ (.Or es) e') :
     exact ⟨e', h _ hz⟩
 
 /-- One of the terms of the conditions is true, or the quantifier holds. -/
-theorem CondAll.Ok.guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem CondAll.Ok.guards [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ n, CallTy G O P D S n) (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {c : CondAll}
     (h : c.Ok G O P D S Γ env) :
@@ -333,7 +334,7 @@ theorem eval_pushAll_noVar (σ : List (native_String × SmtType × SmtValue)) {u
 /-- The instance of a universal quantifier that holds, at terms `us` of the sorts of its parameters
 whose values are those of values `vs` that the program gives the types of the parameters, is
 true, where the body doesn't get stuck at `vs`. -/
-theorem eval_allsInst_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem eval_allsInst_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
@@ -380,7 +381,7 @@ theorem eval_allsInst_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     triples_eq_bindValues, eval_pushAll_noVar _ (noVarB_tr hb)]
 
 /-- `eval_allsInst_of` for a body that can't get stuck. -/
-theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_allsInst [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
@@ -402,7 +403,7 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 at terms `us` of the sorts of its parameters whose values are those of values that the program gives
 the types of the parameters, is true, or the term `ft` of the failure of the body (`failT`) is true
 at `us`. -/
-theorem eval_allsInst_or_fails (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_allsInst_or_fails [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)

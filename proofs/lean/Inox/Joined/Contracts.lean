@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The contracts of the functions of the input
 
@@ -33,7 +34,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
 /-- An expression that holds in the semantics is an assumption that holds. -/
-theorem assumption_of_holds {O : Oracle} {P : Program} (hTW : O.TypingWF P) {Q : Program} {env : Env}
+theorem assumption_of_holds {O : Oracle} (hTW : O.Answered) {Q : Program} {env : Env}
     {q : Expr} (h : O.holds Q env q = true) : O.assumption_holds Q (capture env q) q = true :=
   hTW.answer_of_step (q := .assumption_holds Q (capture env q) q) fun qa hqa => by
     have h1 := (hTW.true_detC (.holds Q env q) (by simp [Question.IsExt]) h).rhs hqa
@@ -115,7 +116,7 @@ theorem eval_of_postBody {n : Int} {env : Env} {b : Expr} {U : Ty} {v : Value}
     cases U <;> first | exact h | exact absurd rfl (hU _ _ _)
 
 /-- A body whose value is of the type `U` has this value with the checks of the refinements of `U`. -/
-theorem eval_postBody (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {b : Expr}
+theorem eval_postBody (hO : O.Sound) (hTW : O.Answered) {env : Env} {b : Expr}
     {n : Int} {v : Value} (hb : eval O P true n env b = .Ok v) {U : Ty}
     (hU : BoolPosts O P env v U) (h : O.has_type P env v U = true) : ∃ m, eval O P true m env (postBody U b) = .Ok v := by
   induction U, b using postBody.induct with

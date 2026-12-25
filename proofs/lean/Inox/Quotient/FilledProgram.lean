@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A sort whose invariant asks for a non-empty set, and isn't answered
 
@@ -181,7 +182,7 @@ theorem built {X : Asm} {n : Int} {bs : List Binding} {x w : Value}
   have ht : tag O [] [I] = [I] := by rw [tag, resolveAll_nil hO.toSoundRest]; rfl
   have := constructed_unfolded hT hO checks checks_inv.1 checks_inv.2 (laws hO hT)
     (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h) (declared hO hT)
-    (disciplined hO hT) (choice_least hO (laws hO hT)) hX (ts := [SI]) hv (s := "Filled") rfl
+    (disciplined hO hT) (.none _ _ rfl) (fun _ => rfl) (choice_least hO (laws hO hT)) hX (ts := [SI]) hv (s := "Filled") rfl
     (by simp only [env_types, ht]; decide) (by simp only [env_types, ht]; decide +kernel)
     (by simp only [env_types, ht]; exact resolveAll_nil hO.toSoundRest _) rfl
     (by simp only [env_types, ht, ← fieldTysB_eq]; rfl) rfl

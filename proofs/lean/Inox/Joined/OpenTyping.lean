@@ -50,7 +50,7 @@ theorem sq_qtag {q q' : Question} (h : QEquiv.SQ q q') : qtag q = qtag q' := by
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 /-- The answers that hold wherever determination doesn't say otherwise agree with determination. -/
-theorem openAns_consistent {PW : Program} (hTW : O.TypingWF PW) : O.ConsistentC (openAns O) := by
+theorem openAns_consistent (hTW : O.Answered) : O.ConsistentC (openAns O) := by
   refine cast (congrArg O.ConsistentC (funext fun r => ?_)) hTW.consistentC_notFalse
   unfold openAns; congr
 
@@ -65,7 +65,7 @@ other questions. -/
 noncomputable def openAt (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=
   if q.IsAsm then qa q else openAns O q
 
-theorem openAt_consistent {PW : Program} (hTW : O.TypingWF PW) {qa : Question → Bool}
+theorem openAt_consistent (hTW : O.Answered) {qa : Question → Bool}
     (hqa : O.ConsistentC qa) : O.ConsistentC (openAt O qa) := by
   have ho := openAns_consistent hTW
   refine ⟨fun q q' h => ?_, fun r γ h => ?_⟩
@@ -90,7 +90,7 @@ theorem openAt_open {qa qa' : Question → Bool} {r q : Question} (hr : qtag r =
   simpa [openAt, hn] using ho
 
 section
-variable {PW : Program} (hTW : O.TypingWF PW) {env : Env} {f : Value} {As : List Ty} {U : Ty}
+variable (hTW : O.Answered) {env : Env} {f : Value} {As : List Ty} {U : Ty}
   {ps : List Param} {qa : Question → Bool} (hqa : O.ConsistentC qa) {n : Int} {vs : List Value}
   {r : Value}
 include hTW hqa
@@ -212,7 +212,7 @@ end
 /-! ## Typings that aren't determined to be false -/
 
 section Open
-variable {P : Program} (hTW : O.TypingWF P)
+variable (hTW : O.Answered)
 include hTW
 
 /-- A question is open where its definition holds with some answers that agree with
@@ -317,7 +317,7 @@ theorem rhs_pi (hO : O.Sound) {P : Program} (qa : Question → Bool) {E : List B
   | _ => simp [Oracle.rhsWith]
 
 section OpenErase
-variable {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- Open typings at an erased type don't depend on the environment. -/

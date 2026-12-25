@@ -84,8 +84,8 @@ theorem ResultsTyped.mono {O : Oracle} {P : Program} {S S' : Env → Ty → Valu
 /-- `v` is the interpretation of an uninterpreted function of the type `T`, at the type arguments of the
 interpretation. -/
 def InputRead.InterpOf (R : InputRead) (T : Ty) (v : Value) : Prop :=
-  ∃ f tparams T0 tps ps b, (f, tparams, T0) ∈ R.unintTys ∧
-    Interpretation.Interpretation f tps ps b ∈ R.interps ∧ tparams.length = tps.length ∧
+  ∃ f tparams T0 tps ps pts r b, (f, tparams, T0) ∈ R.unintTys ∧
+    Interpretation.Interpretation f tps ps pts r b ∈ R.interps ∧ tparams.length = tps.length ∧
     T = tyAt (tparams.zip tps) T0 ∧ v = interpClosure T ps b
 
 /-- The function values that the input `R` applies, at their types: the interpretations of its
@@ -172,22 +172,26 @@ type parameters have interpretations, and the contracts of the functions of the 
 (`ContractsHold`). -/
 def InputRead.InterpsOfTypes (O : Oracle) (R : InputRead) : Prop :=
   R.ContractsHold O ∧
-  (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
+  (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps pts r b, Interpretation.Interpretation f [] ps pts r b ∈ R.interps) ∧
   ∀ T v, R.InterpOf T v → FunTyped O R T v ∧ O.has_type R.program (.Env [] []) v T = true
 
 /-- Arguments of the types of the parameters of a function value, whatever the refinements, are
 arguments of it. -/
-theorem argsOfClo_of {O : Oracle} (hO : O.SoundRest) {R : InputRead} {T : Ty} {v : Value}
-    (h : FunPlain O R T v) {xs : List Value} (hx : List.Forall₂ (ArgOf O R) xs (paramTys T)) :
+theorem argsOfClo_of {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
+    (h : FunTyped O R T v) {xs : List Value} (hx : List.Forall₂ (ArgOf O R) xs (paramTys T)) :
     ArgsOfClo O R.program v xs := by
   have hx := args_tcv hx
-  obtain ⟨ps, b, e, rfl⟩ := funPlain_closure h
-  obtain ⟨hT, h⟩ := h
-  cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · exact ⟨ps, b, e, rfl, by rw [tcv_params hO (by simpa only [erase] using h)]; exact hx⟩
-  · refine ⟨ps, b, e, rfl, ?_⟩
-    rw [tcv_params hO (by simpa only [erase] using h), erase_params_types]
+  have h := h.2
+  split at h
+  · obtain ⟨⟨ps, b, e, rfl, he⟩, -⟩ := h
+    refine ⟨ps, b, e, rfl, ?_⟩
+    rw [he, env_types, Inox.Bridge.resolve_all_empty hO]
     exact hx
+  · obtain ⟨⟨ps, b, e, rfl, he⟩, -⟩ := h
+    refine ⟨ps, b, e, rfl, ?_⟩
+    rw [he, env_types, Inox.Bridge.resolve_params_empty hO, erase_params_types]
+    exact hx
+  · exact h.elim
 
 /-- Under `CallsTyped`, the interpretations of the uninterpreted functions have results of the types of
 the functions at all arguments. -/
@@ -195,7 +199,7 @@ theorem resultsRefined_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} 
     (h : R.CallsTyped O n bs) (htot : R.total = true) {T : Ty} {v : Value} (hv : R.InterpOf T v)
     (ht : FunTyped O R T v) : ResultsRefined O R T v := by
   intro xs hxs m r ha
-  have hargs := argsOfClo_of hO.toSoundRest (funTyped_funPlain hO ht) hxs
+  have hargs := argsOfClo_of hO ht hxs
   have hr := fun {E' U} (hT : resultTy (.Env [] []) T xs = some (E', U)) =>
     h htot _ _ _ (.base (.code hv)) _ _ _ _ _ hT hargs ha
   cases T <;> simp only [ResultAt]
@@ -207,9 +211,9 @@ theorem resultsRefined_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} 
 (`InterpsTyped`). -/
 theorem interpsTyped_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} {bs : List Binding}
     (hi : R.InterpsOfTypes O) (h : R.CallsTyped O n bs) : R.InterpsTyped O := by
-  refine ⟨hi.1, hi.2.1, fun f tparams T hf tps ps b hb hl => ?_⟩
+  refine ⟨hi.1, hi.2.1, fun f tparams T hf tps ps pts r b hb hl => ?_⟩
   have hv : R.InterpOf (tyAt (tparams.zip tps) T) (interpClosure (tyAt (tparams.zip tps) T) ps b) :=
-    ⟨f, tparams, T, tps, ps, b, hf, hb, hl, rfl, rfl⟩
+    ⟨f, tparams, T, tps, ps, pts, r, b, hf, hb, hl, rfl, rfl⟩
   obtain ⟨h1, h2⟩ := hi.2.2 _ _ hv
   exact ⟨h1, h2, fun htot => resultsRefined_of hO h htot hv h1⟩
 
@@ -237,7 +241,7 @@ theorem callsTyped_zero {O : Oracle} {R : InputRead} (hu : R.unintTys = []) (bs 
   induction h with
   | base h =>
     cases h with
-    | code h => obtain ⟨_, _, _, _, _, _, h, -⟩ := h; simp [hu] at h
+    | code h => obtain ⟨_, _, _, _, _, _, _, _, h, -⟩ := h; simp [hu] at h
     | var h => simp at h
   | agree _ _ ih | part _ _ ih | result _ _ _ _ ih => exact ih
 

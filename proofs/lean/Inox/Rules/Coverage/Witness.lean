@@ -87,7 +87,7 @@ theorem clausesIT_of_chain {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {t
     simp only [Inox.Extend.mkImp, hornSubst, hne, Bool.not_false, hφ, decide_true, hs.2,
       Bool.true_and]
     exact hh
-  simp [Inox.Rules.clausesIT, hsub]
+  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hsub])
 
 /-- `clausesIT` covers a fact `(=> g φ)` when `X` has a clause `(=> k ψ)`, where `ψ` is `φ` with the
 definitions in place, and a chain of steps makes `k` true under `g`. -/

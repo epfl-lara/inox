@@ -7,6 +7,7 @@ public import Inox.Joined.LinkCodes
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamTyping
 public import Inox.Joined.TypedEval
+public import Inox.Joined.Mk
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -19,13 +20,14 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The results of function values are lowered to one value of Logos
 
 A value of the input may be lowered to several values: a code of a function value that a query
 quantifies over, for instance, is any integer that stands for it. The results of the lambdas of a
 query are of kinds whose values are lowered to one value of Logos (`detRes`): the codes of function
-values, primitive values, values of datatypes of fields of such kinds (`detP`), values that the
+values, the closures that apply these codes, primitive values, values of datatypes of fields of such kinds (`detP`), values that the
 semantics compares, of types whose equality is that of Logos, and tuples of these.
 -/
 
@@ -119,7 +121,7 @@ theorem vk_detP {S : LSig} {C : Codes} (hrp : C.Plain) {CT : DCodes} {Cd : Vals}
     | mk hj1 hb1 =>
     cases hb with
     | mk hj2 hb2 => rw [hq _ hd _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2]
-  | any | wrap | mset | mmap | fn | tupd => exact ⟨by simp [detP], by simp⟩
+  | any | wrap | mset | mmap | fn | tupd | truth => exact ⟨by simp [detP], by simp⟩
   | int | prim | bool | bv | real | str =>
     refine ⟨fun a b _ ha hb => ?_, by simp⟩
     simp only [VK] at ha hb
@@ -138,10 +140,11 @@ mutual
 /-- The results of the kind `k`, of the type `U` of the input, are lowered to one value of Logos of
 the type `T`: they are of a kind of `detP`, or of one whose equality the lowering keeps, of a type of
 `fo`, of values that the semantics compares, where the equality of `T` is that of Logos, or they are
-tuples of such values. -/
+closures that apply the function values of a function of `q`, or tuples of such values. -/
 def detRes (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) (k : LK) (U T : Ty) : Bool :=
   detP q S k || eqLK E F k && fo U && eqTyCheck D T || match k, U, T with
     | .tuple ks, .TupleType Us, .TupleType Ts => detRess D E F q S fo ks Us Ts
+    | .fn h _, _, .FunctionType _ _ => q h
     | _, _, _ => false
 /-- `detRes` position by position. -/
 def detRess (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) : List LK → List Ty → List Ty → Bool
@@ -150,30 +153,39 @@ def detRess (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) : List LK
   | _, _, _ => false
 end
 
+/-- The parameters of the closures `mkClo` of a type of function values. -/
+theorem fnParams_of (hFP : FnParamsTy) {h : Id} {ps : List Param} {j : Int} {As : List Ty} {B : Ty}
+    (hv : HasV D (mkClo h ps j) (.FunctionType As B)) : ps = Inox.Lowered.fnParams As.length := by
+  simp only [mkClo, HasV] at hv
+  obtain ⟨h', j', he⟩ := hFP _ _ _ hv.2
+  simp only [mkClo, Value.ClosureV.injEq] at he
+  exact he.1
+
 mutual
 /-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
 the kind `k` and of the type `U` is lowered to are the same value of Logos. For the function values,
-each integer that the dispatcher takes for one has to be its code (`hq`). This fails where the query
+each integer that the dispatcher takes for one has to be its code (`hq`), and the closures have the
+parameters `fnParams` (`hFP`). This fails where the query
 quantifies over function values of the type: with `g` an integer that codes nothing, which stands for
 the default function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of
 the default one. -/
-theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+theorem vk_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
     {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (k : LK) (U T : Ty) {r a b : Value},
-      detRes D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) k U T = true →
+      detRes D S.eqSorts S.clSorts q E (fun U => foTy (pSs PI) (foSorts (pCs PI) (pSs PI)) U && foKeys (pCs PI) (pSs PI) U) k U T = true →
       TR (· = O) PI U r r → Has S.kinds Cd k r → VK S.cmap C k r a CT → VK S.cmap C k r b CT →
       HasV D a T → HasV D b T → trV D a = trV D b
   | k, U, T, r, a, b, h, hr, hH, ha, hb, haT, hbT => by
     unfold detRes at h
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with (h | ⟨⟨hk, hfo⟩, hTe⟩) | h
+    rcases h with (h | ⟨⟨hk, hfo, hfk⟩, hTe⟩) | h
     · exact (vk_detP hrp hT hE hq hH).1 a b h ha hb
     · have hv := tr_valTy_r hr
-      have h2 := hsim.eqk k hk hH hH ha hb (value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv)
+      have h2 := hsim.eqk k hk hH hH ha hb (value_eq_canonD (n := 0) hO.toSoundRest hfo (FoKeys.of_foKeys hfk) hv hv)
       rw [value_eq_hasV hD hO P hPD (eqTy_of_check hD hTe) haT hbT] at h2
       simpa using h2
     · split at h
@@ -185,18 +197,28 @@ theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Soun
         cases h1
         obtain ⟨bs, rfl, hb⟩ := vk_tuple_inv hb
         simp only [HasV] at haT hbT
-        exact trV_tuple_congr (vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
+        exact trV_tuple_congr (vks_det hFP hrp hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
           haT.2 hbT.2)
+      · next h0 n As B =>
+        simp only [VK] at ha hb
+        obtain ⟨j1, ps1, hc1, rfl, -, hl1⟩ := ha
+        obtain ⟨j2, ps2, hc2, rfl, -, hl2⟩ := hb
+        cases hc1 with
+        | mk hj1 hb1 =>
+        cases hc2 with
+        | mk hj2 hb2 =>
+        rw [hq _ h _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2,
+          fnParams_of hFP haT, fnParams_of hFP hbT]
       · cases h
 /-- `vk_det` position by position. -/
-theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+theorem vks_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
     {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (ks : List LK) (Us Ts : List Ty) {rs as bs : List Value},
-      detRess D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) ks Us Ts = true →
+      detRess D S.eqSorts S.clSorts q E (fun U => foTy (pSs PI) (foSorts (pCs PI) (pSs PI)) U && foKeys (pCs PI) (pSs PI) U) ks Us Ts = true →
       TRL (· = O) PI Us rs rs → Has S.kinds Cd (.tuple ks) (.TupleV rs) → VKs S.cmap C ks rs as CT →
       VKs S.cmap C ks rs bs CT → HasVs D as Ts → HasVs D bs Ts → as.map (trV D) = bs.map (trV D)
   | [], Us, Ts, rs, as, bs, _, _, _, ha, hb, _, _ => by
@@ -218,8 +240,8 @@ theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sou
     simp only [VKs] at ha hb
     simp only [HasVs] at haT hbT
     simp only [List.map_cons, List.cons.injEq]
-    exact ⟨vk_det hrp hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
-      vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
+    exact ⟨vk_det hFP hrp hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
+      vks_det hFP hrp hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
 end
 
 end

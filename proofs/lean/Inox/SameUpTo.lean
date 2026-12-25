@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Expressions that are the same up to pairs of subterms
 
@@ -79,11 +80,11 @@ def pairsE : Nat → Expr → Expr → Option (List (Expr × Expr))
     | _, _ => some [(e, f)]
 
 section
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {fuel : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
   {tys : List TypeBinding} {v1 v2 : List Binding}
 
 /-- The pairs `L` have the same results in the two environments. -/
-def Agree (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int)
+def Agree (G : Graph) (O : Oracle) (P : Program) (fuel : Int)
     (E1 E2 : Env) (L : List (Expr × Expr)) : Prop :=
   ∀ p ∈ L, feval G O P fuel E1 p.1 = feval G O P fuel E2 p.2
 

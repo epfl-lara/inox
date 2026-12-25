@@ -7,6 +7,9 @@ public import Inox.Reached.BodyInst2Sound
 public import Inox.AdtTypings.Sound
 public import Inox.Rules.Coverage.Subst
 public import Inox.Rules.Coverage.Units
+public import Inox.Rules.Coverage.Split
+public import Inox.Rules.Coverage.Refute
+public import Inox.Rules.Coverage.QueryFailures
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -19,6 +22,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The rules theorem, generalized to typed queries, refinements, body quantifiers, and nested sets
@@ -100,7 +104,7 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
     typed && p.orFailQuery D S Γ qs Qs
-      (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+      (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   iq t ||
     ((substitutedE r ++ foldedE r).filter fun q =>
@@ -128,11 +132,15 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     substClauses r cov ++
     asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
 
-/-- The facts that follow from `clausesOfIT`, including `entailedBy`, `guardedSubst`, `typedFn`
-over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true under a
-blocker (`Coverage.hornFact`), also with the definitions of the steps in place
-(`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`). -/
-def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+/-- The facts that follow from `clausesOfIT` directly, including `entailedBy`, `guardedSubst`,
+`typedFn` over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true
+under a blocker (`Coverage.hornFact`), also with the definitions of the steps in place
+(`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`),
+also by cases on the disjunctions of a failure (`Coverage.splitFact`), and by the parts of a
+negated disjunction or implication once the definitions whose guards hold under the blocker are in
+place (`Coverage.reachedSubst`), such as the root of the template of a query that negates a
+quantifier, whose instance at the counterexample may fail. -/
+def clausesBaseIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (X : List SmtTerm) (t : Term) : Bool :=
   let C := clausesOfIT r Rf typed X
   Inox.entailedBy [] C r.baseLits (__eo_to_smt t) ||
@@ -140,7 +148,20 @@ def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
       (typedFn r.fresh (pathsI r).defs r.baseLits (guardedSubst r.fresh C r.baseLits) t ||
         (plainSubst r.fresh C r.baseLits t ||
           (Coverage.hornFact C (__eo_to_smt t) || (Coverage.hornSubst r.fresh C t ||
-            Coverage.unitFact C (__eo_to_smt t))))))
+            (Coverage.unitFact C (__eo_to_smt t) || (Coverage.splitFact C (__eo_to_smt t) ||
+              Coverage.reachedSubst r.fresh (fun φ => Inox.entailedBy [] C r.baseLits φ) 8 t)))))))
+
+/-- The facts that `clausesBaseIT` covers, and the guarded equations and conjunctions of Booleans
+`(=> g (= a b))` and `(=> g (and a b))` whose parts `(=> g a)` and `(=> g b)` it covers, two levels
+down (`Coverage.splitB`). -/
+def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm) (t : Term) : Bool :=
+  Coverage.splitB (clausesBaseIT r Rf typed X) 2 t
+
+theorem clausesIT_of_base {r : TermSteps} {Rf : List Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term} (h : clausesBaseIT r Rf typed X t = true) :
+    clausesIT r Rf typed X t = true := by
+  simp [clausesIT, Coverage.splitB, h]
 
 /-- The facts that the lemmas of the kinds cover in the intended model for arbitrary `Rf`, `typed`,
 and extra clauses `X`. -/
@@ -183,9 +204,9 @@ private theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
   hTy_of_adtOkNF htys hbound (Inox.AdtTypings.adtOkNF_of_adtOk hAdt)
 
-private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     {q : Term × SmtTerm × Term} (hq : q ∈ foldedE r) :
@@ -212,14 +233,14 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
-private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_reachedIT0 [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M) (hJ : Inv G O P D S M (callsI r))
     {φ : SmtTerm} (h : reachedIT0 r Rf φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -235,7 +256,7 @@ private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     exact bodyInst2_sound hO hty hS hP (progPlain_programWithR_nil hpw h.1) hC hEB hJ h.2
 
 /-- A fact that `reachedIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_reachedIT [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -245,8 +266,8 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : reachedIT r Rf t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -277,7 +298,7 @@ theorem smtConjuncts_true {M : SmtModel} (ψ : SmtTerm) {φ : SmtTerm} (hm : φ 
 termination_by sizeOf ψ
 
 /-- The clauses of `asmClauses` hold in the models where the query has values. -/
-theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem asmClauses_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
@@ -297,7 +318,7 @@ theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · cases hc
 
 /-- A fact that `queryIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -307,8 +328,8 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
@@ -334,7 +355,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
@@ -353,13 +374,47 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
         exact hsat.2 t' (hsub ht')
   · subst hDr hSr hΓr
     exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
+
+/-- A fact that `clausesBaseIT` accepts holds in the intended models of the clauses of the steps
+where `clausesOfIT` holds. -/
+theorem holds_clausesBaseIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
+    {Rf : List Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term}
+    (ht : clausesBaseIT r Rf typed X t = true) {assums : List Term}
+    (hsub : extend r.base r.fresh ⊆ assums)
+    (hOnly : ∀ M, Good M → Satisfies M assums →
+      ∀ st ∈ r.fresh, isEnablesStep st = false → st.Only M)
+    (hDefs : ∀ M, Good M → Satisfies M assums →
+      ∀ d ∈ (pathsI r).defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
+    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf typed X,
+      __smtx_model_eval M c = SmtValue.Boolean true) :
+    Holds Good assums t := by
+  intro M hM hsat
+  have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
+  simp only [clausesBaseIT, Bool.or_eq_true] at ht
+  rcases ht with ht | ht | ht | ht | ht | ht | ht | ht | ht
+  · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
+      hK ht
+  · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
+  · exact typedFn_sound hty hsat.1
+      (fun st hst u hu => hsat.2 u (hsub (clause_mem_extend hst hu)))
+      (hOnly M hM hsat) (hDefs M hM hsat) hK
+      (fun _ h => guardedSubst_sound hty hsub hsat (hC M hM hsat) hK h) ht
+  · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
+  · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
+  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.splitFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.reachedSubst_sound hty hsub hsat
+      (fun ψ h => Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1
+        (hC M hM hsat) hK h) ht
 
 /-- A fact that `clausesIT` accepts holds in the intended models of the clauses of the steps
 where `clausesOfIT` holds. -/
@@ -374,27 +429,13 @@ theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
       ∀ d ∈ (pathsI r).defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
     (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf typed X,
       __smtx_model_eval M c = SmtValue.Boolean true) :
-    Holds Good assums t := by
-  intro M hM hsat
-  have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
-  simp only [clausesIT, Bool.or_eq_true] at ht
-  rcases ht with ht | ht | ht | ht | ht | ht | ht
-  · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
-      hK ht
-  · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
-  · exact typedFn_sound hty hsat.1
-      (fun st hst u hu => hsat.2 u (hsub (clause_mem_extend hst hu)))
-      (hOnly M hM hsat) (hDefs M hM hsat) hK
-      (fun _ h => guardedSubst_sound hty hsub hsat (hC M hM hsat) hK h) ht
-  · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
-  · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
-  · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
-  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
+    Holds Good assums t :=
+  Coverage.splitB_sound hty (fun _ h => holds_clausesBaseIT hty h hsub hOnly hDefs hC) 2 t ht
 
 /-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`
 and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
 intended models that `K` selects. -/
-def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
+def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {typed : Bool} (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
@@ -407,7 +448,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
   keeps := hK
   covers := coveredITX r Rf typed X
   sound := fun C t ht assums hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
+    have hTW := C.hTW
     have hnd := C.nodup
     obtain ⟨_, hO, _, hty, hS, hP, hEnv, _, _, _, _, _, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr,
       ⟨eqs, extra, fe, hpw⟩, hqs⟩ := C
@@ -426,7 +467,8 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
       exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
         ht hsub' M hMK.1 hsat
     · intro M hMK hsat
-      exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
+      exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls
+            ⟨hDr, hSr, hΓr, hqs, hEB⟩ ht hsub' M hMK.1 hsat
     · intro M hMK hsat
       exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
         htys hbound hAdt ht hsub' M hMK.1 hsat
@@ -453,7 +495,8 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
             (List.contains_iff_mem.mp hu)
         · exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
             hu hsub' M hM hsat
-        · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
+        · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls
+            ⟨hDr, hSr, hΓr, hqs, hEB⟩ hu hsub' M hM hsat
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc
@@ -499,8 +542,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
 typed queries (`typed`, `AdtOkNF`),
 invariant `K`, and extra clauses `X`. -/
-theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
@@ -509,8 +551,8 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
@@ -531,7 +573,7 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
       (coveredITX r Rf typed X) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rules
-    ⟨sound, hO, ⟨PW, hTW⟩, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
+    ⟨sound, hO, hTW, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
       htrust, hapart, hin, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr, ⟨eqs, extra, fe, hpw⟩, hqs⟩
     (ruleIT htys hbound hAdt K hK X hX) hfacts
 

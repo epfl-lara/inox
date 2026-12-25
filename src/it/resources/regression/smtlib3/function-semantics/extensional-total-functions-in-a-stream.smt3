@@ -1,6 +1,8 @@
 ; Under `assume-checked`, functions are total: a stream comes back to itself through the result of the
-; function that it holds, and is told apart by its head and the results of that function (certified
-; with `--total`)
+; function that it holds, and is told apart by its head and the results of that function. The Lean
+; checker accepts the second proof, where equal streams have equal parts, but not the first, where a
+; difference of two streams is used: in its semantics, whether two endless streams are equal isn't
+; determined by their heads
 (set-option :function-equality extensional)
 (set-option :assume-checked true)
 (declare-datatype U ((u)))

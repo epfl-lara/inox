@@ -31,7 +31,7 @@ theorem mem_erase_all_of : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈
   | _ :: _, _, .tail _ h => by simp only [erase_all]; exact .tail _ (mem_erase_all_of h)
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF P)
+variable [hC : AdmitsCaptured (.admitted O P) O P] (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 /-- A value whose typing isn't determined to be false is of type-checked closures. -/
@@ -40,7 +40,7 @@ theorem tcv_of_open {T : Ty} {E : List Binding} {v : Value}
     (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCV O P (erase T) v := by
   have h := open_type hTW h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
+  have := tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
   rwa [QEquiv.resolveT_nil] at this
 
 /-- `tcv_of_open` for the values of several types. -/
@@ -49,7 +49,7 @@ theorem tcvl_of_open {Ts : List Ty} {E : List Binding} {vs : List Value}
     (h : openAns O (.have_types P (.Env [] E) vs Ts) = true) : TCVL O P (erase_all Ts) vs := by
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-    tcv_of_typed hO hTW x [] T E (by
+    tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW x [] T E (by
       rw [QEquiv.resolveT_nil]; exact tcvTys_all.mp hT _ (mem_erase_all_of hm)) (open_type hTW hs)) h
   rwa [QEquiv.resolveA_nil] at this
 

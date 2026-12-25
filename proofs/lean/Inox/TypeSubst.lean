@@ -631,7 +631,7 @@ variable {O : Oracle} {P : Program}
 /-- Values have a type in an environment that binds its type parameters exactly when they have the
 type with these replaced by the (closed) types they are bound to, in the empty type environment,
 with the same variables. -/
-theorem has_type_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+theorem has_type_dsubst (hT : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
     (hE : ERc σ tenv) (w : List Binding) (v : Value) (T : Ty) :
     O.answer (.has_type P (.Env tenv w) v T) = O.answer (.has_type P (.Env [] w) v (dsubst σ T)) := by
   obtain ⟨ps, hps, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self tenv) Equivalent.Diag.nil T
@@ -642,7 +642,7 @@ theorem has_type_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List
   · exact Equivalent.Rel.same hd fun x => Equivalent.lookup_refl w x fun v _ => Equivalent.eqv_refl v
 
 /-- Where the type reads no variable, the variables of the two environments may differ. -/
-theorem has_type_dsubst_closed (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+theorem has_type_dsubst_closed (hT : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
     (hE : ERc σ tenv) (w1 w2 : List Binding) (v : Value) (T : Ty)
     (hc : pair_type tenv tenv [] T T = some []) :
     O.answer (.has_type P (.Env tenv w1) v T) = O.answer (.has_type P (.Env [] w2) v (dsubst σ T)) := by
@@ -657,7 +657,7 @@ theorem has_type_dsubst_closed (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv
 
 /-- The type parameters `tparams` bound to closed types `Us`: a typing at `T` is one at `T` with
 these replaced. -/
-theorem has_type_bind_types (hT : O.TypingWF P) (tparams : List Id) (Us : List Ty)
+theorem has_type_bind_types (hT : O.Answered) (tparams : List Id) (Us : List Ty)
     (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some []) (w : List Binding) (v : Value) (T : Ty) :
     O.answer (.has_type P (.Env (bind_types tparams Us []) w) v T) =
       O.answer (.has_type P (.Env [] w) v
@@ -667,7 +667,7 @@ theorem has_type_bind_types (hT : O.TypingWF P) (tparams : List Id) (Us : List T
 /-- The fields of a value of a datatype that Inox gives the datatype are of the types of the
 fields of its constructor, in the environment binding the type parameters of its sort to the
 type arguments, each in the variables binding the fields before it. -/
-theorem adt_fields (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem adt_fields (hT : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eq ft) {env : Env} {c : Id} {tps : List Ty}
     {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}
@@ -685,7 +685,7 @@ theorem adt_fields (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructo
 
 /-- Values of parameters that Inox gives their types in a type environment are of the deeply
 substituted types without it, each in some variables. -/
-theorem params_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+theorem params_dsubst (hT : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
     (hE : ERc σ tenv) : ∀ (fs : List Param) (vs : List Value) (w : List Binding),
     O.answer (.params_have_types P (.Env tenv w) vs fs) = true →
     List.Forall₂ (fun p v => match p with
@@ -704,7 +704,7 @@ theorem params_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List T
 /-- The fields of a value of a datatype of closed type arguments that Inox gives the datatype
 without type environment are of the types of the fields of its constructor, where the type
 parameters of its sort are deeply substituted by the type arguments. -/
-theorem adt_fields_dsubst (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem adt_fields_dsubst (hT : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eq ft) {E : List Binding} {c : Id} {tps : List Ty}
     {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}

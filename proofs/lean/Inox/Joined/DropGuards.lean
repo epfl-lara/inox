@@ -2,11 +2,14 @@
 module
 
 public import Inox.FLocal
+public import Inox.SameUpTo
+public import Inox.Subst
 public import Inox.Lowered.Lower
 import all Inox.FEval
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Expressions without the assumptions that hold
@@ -15,7 +18,9 @@ import all Inox.Semantics
 conditions, or all of whose conjuncts, are among `gs`, at the positions where `e` is evaluated in its own environment: outside
 bindings, lambdas and quantifiers. Where the conditions `gs` are true, both have the same value
 (`dropG_eval`). `asmConds n e` are the conditions of the assumptions at these positions, and
-`impConds n e` the premises of the implications.
+`impConds n e` the premises of the implications. `dropQ gs n e` is `e` without the assumptions of the
+calls `gs` of functions at variables in the bodies of the quantifiers that it assumes, which hold there
+as the quantifiers don't bind these variables (`dropQ_eval`).
 -/
 
 namespace Inox.Joined
@@ -255,6 +260,141 @@ theorem dropG_eval {gs : List Expr} (hg : ∀ g ∈ gs, fevalA A G O P n env g =
       · rw [show Expr.Implies (dropG gs k (dropConj gs a)) (dropG gs k b) =
           mapParts (dropG gs k) (.Implies (dropConj gs a) b) from rfl, mapParts_eval ih]
         simp only [fevalA, dropConj_bool hg]
+    · next k' _ hk =>
+      cases (Nat.succ.inj ‹k + 1 = _›)
+      exact mapParts_eval ih _
+
+end
+
+/-! ## The assumptions in the bodies of quantifiers -/
+
+/-- The calls of `gs` of a function at a variable that isn't one of `xs`. -/
+def callsApart (xs : List Id) (gs : List Expr) : List Expr :=
+  gs.filter fun
+    | .FunctionInvocation _ [] [.Variable y] => !xs.contains y
+    | _ => false
+
+/-- `e` where the quantifiers that it assumes, `n` deep, are without the assumptions of the calls `gs` at
+variables that they don't bind (`dropG`). -/
+def dropQ (gs : List Expr) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, .PropAssume (.Forall ps b) c =>
+    let b' := dropG (callsApart (param_ids ps) gs) 100 b
+    .PropAssume (.Forall ps (if Inox.FMono.propForm b || Inox.FMono.propForm b' then b else b'))
+      (dropQ gs n c)
+  | n + 1, e => mapParts (dropQ gs n) e
+
+/-- The conjuncts of the conditions of the assumptions in the bodies of the quantifiers that `e` assumes,
+`n` deep. -/
+def quantConds : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, .PropAssume (.Forall _ b) c => asmConds 100 b ++ quantConds n c
+  | n + 1, e => (guardPartsOf e).flatMap (quantConds n)
+
+section
+variable {G : Graph} {O : Oracle} {P : Program}
+
+/-- The expression `g` is the call of a function at a variable that is true in `env` with the fuel `N`
+and more. -/
+def CallHolds (G : Graph) (O : Oracle) (P : Program) (N : Int) (env : Env) (g : Expr) : Prop :=
+  ∃ f y v, g = .FunctionInvocation f [] [.Variable y] ∧ lookup_var (env_vars env) y = .Ok v ∧
+    ∀ m, N ≤ m → fcall G O P m f [] (env_types env) [v] = .Ok (.BoolV true)
+
+theorem CallHolds.eval {N : Int} {env : Env} {g : Expr} (h : CallHolds G O P N env g) {m : Int}
+    (hm : N ≤ m) : feval G O P m env g = .Ok (.BoolV true) := by
+  obtain ⟨f, y, v, rfl, hl, hc⟩ := h
+  simp only [fevalA, feval_listA, hl, hc m hm]
+
+/-- The call of a function at a variable that is true with enough fuel is of `CallHolds`. -/
+theorem callHolds_of_eval {N : Int} {env : Env} {f y : Id}
+    (h : ∀ m, N ≤ m → feval G O P m env (.FunctionInvocation f [] [.Variable y]) = .Ok (.BoolV true)) :
+    CallHolds G O P N env (.FunctionInvocation f [] [.Variable y]) := by
+  cases hl : lookup_var (env_vars env) y with
+  | Ok v =>
+    refine ⟨f, y, v, rfl, hl, fun m hm => ?_⟩
+    have := h m hm
+    simpa only [fevalA, feval_listA, hl] using this
+  | Stuck => have := h N (Int.le_refl _); simp [fevalA, feval_listA, hl] at this
+  | OutOfFuel => have := h N (Int.le_refl _); simp [fevalA, feval_listA, hl] at this
+
+/-- Such a call holds where other variables are bound. -/
+theorem CallHolds.bind {N : Int} {tys : List TypeBinding} {vars bs : List Binding} {xs : List Id}
+    {us : List Value} (hb : bind_all xs us = .Ok bs) {gs : List Expr}
+    (h : ∀ g ∈ gs, CallHolds G O P N (.Env tys vars) g) :
+    ∀ g ∈ callsApart xs gs, CallHolds G O P N (.Env tys (append_env bs vars)) g := by
+  intro g hg
+  obtain ⟨hg, hx⟩ := List.mem_filter.mp hg
+  obtain ⟨f, y, v, rfl, hl, hc⟩ := h g hg
+  refine ⟨f, y, v, rfl, ?_, hc⟩
+  rw [← hl]
+  exact Inox.SameUpTo.lookup_append_bind xs us bs vars hb y (by simpa using hx)
+
+/-- The quantifiers of the bodies `b` and `b'` are the same where these have the same values with the
+fuel `N` and more wherever the parameters are bound. -/
+theorem asmC_eventually (hO : O.Sound) {N : Int} {tys : List TypeBinding} {vars : List Binding}
+    {ps : List Param} {b b' : Expr} (hb : Inox.FMono.propForm b = false)
+    (hb' : Inox.FMono.propForm b' = false)
+    (h : ∀ us bs, bind_all (param_ids ps) us = .Ok bs → ∀ m, N ≤ m →
+      feval G O P m (.Env tys (append_env bs vars)) b =
+        feval G O P m (.Env tys (append_env bs vars)) b') :
+    asmC G O P (.Env tys vars) ps b = asmC G O P (.Env tys vars) ps b' := by
+  have hi : ∀ us m, N ≤ m → finstance G O P m (.Env tys vars) ps us b =
+      finstance G O P m (.Env tys vars) ps us b' := by
+    intro us m hm
+    unfold finstanceA
+    dsimp only
+    split
+    · exact h us _ ‹_› m hm
+    · rfl
+    · rfl
+  have ht : ∀ us m, N ≤ m → ftinstance G O P m (.Env tys vars) ps us b =
+      ftinstance G O P m (.Env tys vars) ps us b' := by
+    intro us m hm
+    unfold ftinstanceA
+    dsimp only
+    split
+    · exact Inox.Subst.ftruth_leaf_eq hb hb' (h us _ ‹_› m hm)
+    · rfl
+    · rfl
+  have hmono : ∀ c us m r, ftinstance G O P m (.Env tys vars) ps us c = .Ok r →
+      ftinstance G O P (max m N) (.Env tys vars) ps us c = .Ok r := fun c us m r hr =>
+    (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (Int.le_max_left m N) _ _ _ _).ok hr
+  have hmonoS : ∀ c us m, finstance G O P m (.Env tys vars) ps us c = .Stuck →
+      finstance G O P (max m N) (.Env tys vars) ps us c = .Stuck := fun c us m hr =>
+    (Inox.FMono.finstance_mono hO (Asm.Le.refl _) (Int.le_max_left m N) _ _ _ _).stuck hr
+  refine Inox.Subst.asmC_congr hO (fun us r => ⟨fun ⟨m, hm⟩ => ⟨max m N, ?_⟩,
+    fun ⟨m, hm⟩ => ⟨max m N, ?_⟩⟩) fun us => ⟨fun ⟨m, hm⟩ => ⟨max m N, ?_⟩, fun ⟨m, hm⟩ => ⟨max m N, ?_⟩⟩
+  · rw [← ht us _ (Int.le_max_right _ _)]; exact hmono _ _ _ _ hm
+  · rw [ht us _ (Int.le_max_right _ _)]; exact hmono _ _ _ _ hm
+  · rw [← hi us _ (Int.le_max_right _ _)]; exact hmonoS _ _ _ hm
+  · rw [hi us _ (Int.le_max_right _ _)]; exact hmonoS _ _ _ hm
+
+/-- Without the assumptions of calls that hold in the bodies of the quantifiers that it assumes, an
+expression has the same value. -/
+theorem dropQ_eval (hO : O.Sound) {N : Int} {env : Env} {gs : List Expr}
+    (hg : ∀ g ∈ gs, CallHolds G O P N env g) :
+    ∀ k e m, feval G O P m env (dropQ gs k e) = feval G O P m env e
+  | 0, _, _ => rfl
+  | k + 1, e, m => by
+    have ih := fun e => dropQ_eval hO hg k e m
+    unfold dropQ
+    split
+    · cases ‹_ = 0›
+    · next k' ps b c hk =>
+      cases hk
+      have hq : (asmC G O P).as env (.Forall ps (if Inox.FMono.propForm b ||
+          Inox.FMono.propForm (dropG (callsApart (param_ids ps) gs) 100 b) then b
+          else dropG (callsApart (param_ids ps) gs) 100 b)) = (asmC G O P).as env (.Forall ps b) := by
+        split
+        · rfl
+        next hp =>
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hp
+        obtain ⟨tys, vars⟩ := env
+        refine Inox.Subst.asmC_as_congr hO fun r => ?_
+        simp only [Inox.FMono.ftruth_forall]
+        rw [asmC_eventually hO (N := N) hp.2 hp.1 fun us bs hb m hm =>
+          dropG_eval (fun g hg' => (CallHolds.bind hb hg g hg').eval hm) 100 b]
+      simp only [fevalA, hq, ih]
     · next k' _ hk =>
       cases (Nat.succ.inj ‹k + 1 = _›)
       exact mapParts_eval ih _

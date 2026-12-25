@@ -56,6 +56,24 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
+theorem codeShape_inBs [ByResults] (Γt : List (Id × Ty)) (T : Ty) :
+    codeShape R (L.withInBs bs) Γt T = codeShape R L Γt T := by
+  have h : codeLeaf R (L.withInBs bs) Γt T = codeLeaf R L Γt T := by
+    funext e
+    unfold codeLeaf
+    rfl
+  funext e
+  unfold codeShape
+  rw [h]
+  rfl
+
+theorem sideLowE_inBs [ByResults] (h : Id) (k : LK) :
+    sideLowE R r (L.withInBs bs) h k = sideLowE R r L h k := by
+  funext e e'
+  unfold sideLowE
+  simp only [codeShape_inBs]
+  rfl
+
 theorem falseQ_inBs [ByResults] (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
     (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
@@ -134,15 +152,15 @@ theorem freeTrue_inBs (Γs : List (Id × Ty)) :
 
 theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
-  funext q; simp only [droppedOk, heldConds, typedAsm_inBs, freeTrue_inBs]
+  funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_inBs, freeTrue_inBs]
 
 theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
 
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 
 theorem lowerConsWBy_inBs
-    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
-    lowerConsWBy rfm R (L.withInBs bs) = lowerConsWBy rfm R L := by
+    (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rft rfm R (L.withInBs bs) = lowerConsWBy rft rfm R L := by
   funext M gs cs q'
   unfold lowerConsWBy
   simp only [sig_inBs, ctx_inBs]
@@ -170,9 +188,38 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem fkR_inBs [ByResults] (S : LSig) (all : Bool) (D : List Data) (Sq : List Sig)
+theorem sortPairs_inBs : (L.withInBs bs).sortPairs = L.sortPairs := rfl
+
+theorem ω_inBs : (L.withInBs bs).ω = L.ω := rfl
+
+theorem ωg_inBs : (L.withInBs bs).ωg = L.ωg := rfl
+
+theorem tys_inBs : (L.withInBs bs).tys = L.tys := rfl
+
+theorem wits_inBs : (L.withInBs bs).wits R = L.wits R := rfl
+
+theorem gkeys_inBs : (L.withInBs bs).gkeys R = L.gkeys R := rfl
+
+theorem freshP_inBs (V : List (Id × Ty)) : freshP (L.withInBs bs) V = freshP L V := rfl
+
+theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
+
+theorem fkR_inBs [ByResults] (S : LSig) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) :
-    fkR S R (L.withInBs bs) all D Sq Γt = fkR S R L all D Sq Γt := rfl
+    fkR S R (L.withInBs bs) all neg D Sq Γt = fkR S R L all neg D Sq Γt := rfl
+
+theorem keptPairs_inBs (P : Program) (M : List (Id × List Ty × Id)) :
+    keptPairs R (L.withInBs bs) P M = keptPairs R L P M := rfl
+
+theorem quantP_inBs [ByResults] : quantP R r (L.withInBs bs) = quantP R r L := by
+  have h : quantBody R r (L.withInBs bs) = quantBody R r L := by
+    funext tps Γ e b'
+    unfold quantBody
+    simp only [sig_inBs, freshP_inBs, lamSub_inBs, fkR_inBs]
+  funext e e'
+  unfold quantP
+  simp only [h, sig_inBs, ctx_inBs, linkProgram_inBs, qdOf_inBs, lowM_inBs, guardElem_inBs,
+    freeElem_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs, tys_inBs]
 
 theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := by
   funext A c q q'
@@ -186,8 +233,6 @@ theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
-theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
-
 theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
     lowerQuant R r (L.withInBs bs) M = lowerQuant R r L M := by
   funext e q'
@@ -195,13 +240,24 @@ theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
   simp only [lowerConsWBy_inBs, guardElem_inBs, freeElem_inBs, lamSub_inBs]
   rfl
 
+theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
+  unfold Link.pqLow0 Link.pqU Link.pqUfs Link.predPairs
+  simp only [sig_inBs]
+  rfl
+
+theorem callLow_inBs : callLow R r (L.withInBs bs) = callLow R r L := by
+  funext Γ b e e'
+  unfold callLow Link.predsOk
+  rw [pqLow0_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantProp_inBs, sig_inBs,
-    ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
-  rfl
+  simp only [keptPairs_inBs, falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, quantProp_inBs,
+    sig_inBs, ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs,
+    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs]
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
   funext q q'
@@ -213,13 +269,35 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
   unfold plowOk
   simp only [plowTo_inBs]
 
+theorem typingP_inBs (Γ : Id → Option (Expr × LK)) :
+    ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
+      typingP R (L.withInBs bs) Γ n es T κ a = typingP R L Γ n es T κ a
+  | 0, _, _, _, _ => rfl
+  | n + 1, es, T, κ, a => by
+    have ih : typingP R (L.withInBs bs) Γ n = typingP R L Γ n := by
+      funext es T κ a; exact typingP_inBs Γ n es T κ a
+    unfold typingP invLeafP
+    simp only [ih, unfTypingOk_inBs, pqLow0_inBs]
+    rfl
+
+theorem guardQ_inBs : (L.withInBs bs).guardQ R = L.guardQ R := by
+  funext γ p'
+  unfold Link.guardQ
+  simp only [typingP_inBs]
+
+theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
+  funext q'
+  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predPairs
+  simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
   simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs,
-    qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
-  rfl
+    qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs,
+    wits_inBs]
 
 theorem branchesOk_inBs (F A M Q p i σ iv) (cs : List Constructor) :
     ∀ e, branchesOk F A M (L.withInBs bs) Q p i σ iv cs e = branchesOk F A M L Q p i σ iv cs e := by
@@ -244,28 +322,15 @@ theorem injTy_inBs : (L.withInBs bs).injTy R r = L.injTy R r := by
 
 theorem ansTy_inBs : (L.withInBs bs).ansTy R r = L.ansTy R r := rfl
 
-theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
+theorem diffWitOk_inBs [ByResults] : diffWitOk R r (L.withInBs bs) = diffWitOk R r L := by
+  funext t a b ws
+  unfold diffWitOk
+  simp only [sig_inBs, ctx_inBs, sideLowE_inBs, injTy_inBs, ansTy_inBs]
+  rfl
+
+theorem witFOk_inBs [ByResults] : witFOk R r (L.withInBs bs) = witFOk R r L := by
   funext w
-  unfold witFOk
-  simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs]
-  rfl
-
-theorem codeLow_inBs : codeLow R r (L.withInBs bs) = codeLow R r L := by
-  funext h e y
-  unfold codeLow
-  simp only [sig_inBs, ctx_inBs]
-  rfl
-
-theorem witCOk_inBs : witCOk R r (L.withInBs bs) = witCOk R r L := by
-  funext w
-  unfold witCOk
-  simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs, codeLow_inBs]
-  rfl
-
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [witFOk_inBs, witCOk_inBs]
-  rfl
+  simp only [witFOk, diffWitOk_inBs]
 
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
@@ -358,11 +423,12 @@ theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
 set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
-  unfold linkCheckAt linkCheckWith qArms
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
-    unintsCheck_inBs, tdFnOk_inBs]
+    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs, wits_inBs, qdOf_inBs,
+    lowM_inBs, lamSub_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

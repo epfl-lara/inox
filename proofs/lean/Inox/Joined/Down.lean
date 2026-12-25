@@ -122,7 +122,7 @@ theorem refCtors_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
   simpa [hK, hf] using h2
 
 /-- A value of a type that resolves to a refinement satisfies its predicate. -/
-theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {y : Id} {U : Ty}
+theorem has_type_refined {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {y : Id} {U : Ty}
     {p : Expr} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E v T = true → O.resolve (env_types E) T = .RefinementType y U p →
         ∃ E2, O.WFC (.holds P (env_bind E2 y v) p) ∧ O.holds P (env_bind E2 y v) p = true
@@ -216,7 +216,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
     | _ => simp at hr
 
 /-- A value that Inox gives a type of function values is a closure. -/
-theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem fn_of_has_type {O : Oracle} (hO : O.Sound) (hTW : O.Answered) :
     ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E v T = true → isArrow (O.resolve (env_types E) T) = true →
         ∃ ps b e, v = .ClosureV ps b e
@@ -245,7 +245,7 @@ theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
          exact ⟨_, _, _, rfl⟩)
 
 /-- A value of the input of a type that `fieldTyOk` lowers is of `SelfLow`. -/
-theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {M : List (Ty × Id)} {T' : Ty} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value),
       sizeOf (env_types E) + sizeOf T < m → O.has_type P E v T = true →
       fieldTyOk M (O.resolve (env_types E) T) T' = true → SelfLow v
@@ -666,7 +666,7 @@ def VhIH (cd : Value → Int) (O : Oracle) (Pin : Program) (K : CMap) (C : Codes
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
     VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
 
-theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
+theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.Answered)
     {F : List FunDef} {n : Nat}
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (ih : VhIHL cd O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
@@ -919,7 +919,7 @@ theorem forall_zip_holds {α : Type} {p : α → α → Prop} {f : α → α →
 
 /-- The expressions of `typings` hold of values of the variables of the input of their types,
 with enough fuel. -/
-theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
+theorem typings_hold [Gs.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
     (hIH : InvsOn Gs O R.program)
     {vs : List Value}
     {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
@@ -977,35 +977,36 @@ theorem fuel_all {Q : Int → Expr → Prop} :
     · exact hN m (le_trans (le_max_left _ _) hm)
     · exact hN' e' he' m (le_trans (le_max_right _ _) hm)
 
-theorem more_nil (ω : List (Id × Id)) (ps : List Param) : more ω ps [] = [] := by
-  unfold more
-  split <;> simp_all
-
-theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
-    List.Sublist ((more ω ps vs).map Prod.fst) ((moreKeys ω ps).map Prod.fst) := by
+theorem more_nil (cg : Wits) (ω : List (Id × Id)) (ps : List Param) : more cg ω ps [] = [] := by
   unfold more
   split
-  · next x T v =>
+  · simp [named]
+  · rfl
+
+theorem more_sub (cg : Wits) (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
+    List.Sublist ((more cg ω ps vs).map Prod.fst) ((moreKeys cg ω ps).map Prod.fst) := by
+  unfold more
+  split
+  · next x T =>
     simp only [moreKeys]
-    cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
+    induction (lookAll x ω).tail with
+    | nil => simp
+    | cons y t ih =>
+      simp only [List.flatMap_cons, List.map_append]
+      exact (named_sub cg _ _ _).append ih
   · simp
 
-theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
-    {ps : List Param} {vs : List Value} {E : Env} (h : O.params_have_types Q E vs ps = true) :
-    ∀ p ∈ more ω ps vs, ∃ T, (p.1, T) ∈ moreKeys ω ps ∧ WitV p.2 T := by
+theorem more_ty {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {ty0 : Prop} {ps : List Param} {vs : List Value} {E : Env}
+    (hE : cg = {} ∨ env_types E = []) (h0 : ty0 → env_types E = [])
+    (h : O.params_have_types Q E vs ps = true) :
+    ∀ p ∈ more cg ω ps vs, ∃ T, (p.1, T) ∈ moreKeys cg ω ps ∧ AWitV O Q cg.ek p.2 T ty0 := by
   intro p hp
   unfold more at hp
   split at hp
-  · next x T v =>
-    obtain ⟨v', hv', ht⟩ := one_param hO hTW h
-    cases hv'
-    cases hk : moreKind (baseTy T) with
-    | none => simp [hk] at hp
-    | some kd =>
-      simp only [hk, List.mem_map] at hp
-      obtain ⟨y, hy, rfl⟩ := hp
-      exact ⟨witTy (baseTy T), by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩,
-        moreKind_witV hO hTW hk ht⟩
+  · obtain ⟨y, hy, hp⟩ := List.mem_flatMap.mp hp
+    obtain ⟨T, hT, hw⟩ := named_ty hO hTW cg _ hE h0 h p hp
+    exact ⟨T, List.mem_flatMap.mpr ⟨y, hy, hT⟩, hw⟩
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1013,7 +1014,7 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (
   fun_induction wits Gs O P cg ω env e
   next env ps body ih =>
     simp only [witKeys, List.map_append]
-    exact (named_sub cg ω ps _).append ((more_sub ω ps _).append ih)
+    exact (named_sub cg ω ps _).append ((more_sub cg ω ps _).append ih)
   next env e ih => simpa only [witKeys] using ih
   next env _ r ih => simpa only [witKeys] using ih
   next env ps ih =>
@@ -1021,17 +1022,17 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (
     simp only [List.flatMap_subtype, List.unattach_attach]
     induction ps with
     | nil => simp
-    | cons q ps ihl =>
+    | cons q ps ihs =>
       simp only [List.flatMap_cons, List.map_append]
-      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
+      exact (ih q List.mem_cons_self).append (ihs fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next env ps ih =>
     simp only [witKeys]
     simp only [List.flatMap_subtype, List.unattach_attach]
     induction ps with
     | nil => simp
-    | cons q ps ihl =>
+    | cons q ps ihs =>
       simp only [List.flatMap_cons, List.map_append]
-      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
+      exact (ih q List.mem_cons_self).append (ihs fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next => simp
 
 open Classical in
@@ -1063,8 +1064,10 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
       · rw [h, named_nil] at hp
         cases hp
     · rcases witness_cases O P env ps body with h | h
-      · obtain ⟨T, hT, hw⟩ := more_ty hO hTW ω h p hp
-        exact ⟨T, .inr (.inl hT), .inl hw⟩
+      · obtain ⟨T, hT, hw⟩ := more_ty hO hTW cg ω
+          (hE.imp id fun hE => by cases env; simpa [capture, env_types] using hE)
+          (fun ht => by have := h0 ht; cases env; simpa [capture, env_types] using this) h p hp
+        exact ⟨T, .inr (.inl hT), hw⟩
       · rw [h, more_nil] at hp
         cases hp
     · obtain ⟨T, hT, hw⟩ := ih (fun ht => by rw [extEnv_types]; exact h0 ht) (by rwa [extEnv_types]) p hp
@@ -1110,18 +1113,23 @@ theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss :
 
 theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
-    (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = []) :
+    (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = [])
+    (hP : ∀ f tps es, e = .FunctionInvocation f tps es → tps ≠ [] → ∀ y s Us,
+      (y, .ADTType s Us) ∈ witKeysC fns cg ω e → closedTys Us = true → cg.ek (.ADTType s Us) = none) :
     ∀ p ∈ witsC Gs O (.Program fns cs ss is eqs ft) cg ω env e,
       ∃ T, (p.1, T) ∈ witKeysC fns cg ω e ∧
         AWitV O (.Program fns cs ss is eqs ft) cg.ek p.2 T (∀ f tps es, e = .FunctionInvocation f tps es → tps = []) := by
   cases e
   case FunctionInvocation f tps es =>
+    have hP := hP _ _ _ rfl
+    simp only [witKeysC] at hP
     simp only [witsC, witKeysC]
-    cases lookup_fun fns f with
+    cases hd : lookup_fun fns f with
     | Ok d =>
+      rw [hd] at hP
       cases d with
       | FunDef _ tparams ps _ _ body =>
-        simp only []
+        simp only [] at hP ⊢
         cases bind_all ps (argVals Gs O (.Program fns cs ss is eqs ft) env es) with
         | Ok bs =>
           by_cases ht : tps = []
@@ -1133,7 +1141,16 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
               obtain ⟨T, hT, hw⟩ := wits_ty hO hTW {} ω _ _
                 (ty0 := ∀ f' tps' es', Expr.FunctionInvocation f tps es = .FunctionInvocation f' tps' es' →
                   tps' = []) (fun h => absurd (h _ _ _ rfl) ht) (.inl rfl) p hp
-              exact ⟨T, hT, hw.imp id (.imp id (.imp id (.imp id fun h => by cases h.1)))⟩
+              refine ⟨T, hT, ?_⟩
+              rcases hw with h | ⟨s, Us, E, rfl, h1, h2, h3⟩ | h | h | ⟨h, -⟩
+              · exact .inl h
+              · refine .inr (.inl ⟨s, Us, E, rfl, h1, h2, fun h => h.elim (h3 ∘ .inl) fun he => ?_⟩)
+                rcases h1 with hcl | ⟨-, hE⟩
+                · rw [hP ht _ _ _ (by simpa only [ht, ite_false] using hT) hcl] at he; cases he
+                · exact hE
+              · exact .inr (.inr (.inl h))
+              · exact .inr (.inr (.inr (.inl h)))
+              · cases h
         | _ => simp
     | _ => simp
   all_goals exact wits_ty hO hTW cg ω env _ (fun _ => hE) (.inr hE)
@@ -1190,37 +1207,34 @@ theorem named_app {cg : Wits} {ω ωg : List (Id × Id)} {p : Id × Value} : ∀
   | _ :: _, [], h => by simp [named] at h
 
 theorem more_app {cg : Wits} {ω ωg : List (Id × Id)} {p : Id × Value} (ps : List Param) (vs : List Value)
-    (h : p ∈ more (ω ++ ωg) ps vs) :
-    p ∈ more ω ps vs ∨ p ∈ named cg ωg ps vs ∨ p ∈ more ωg ps vs := by
+    (h : p ∈ more cg (ω ++ ωg) ps vs) :
+    p ∈ more cg ω ps vs ∨ p ∈ named cg ωg ps vs ∨ p ∈ more cg ωg ps vs := by
   unfold more at h
   split at h
-  · next x T v =>
-    cases hk : moreKind (baseTy T) with
-    | none => rw [hk] at h; simp at h
-    | some k =>
-      rw [hk] at h
-      simp only [lookAll_app, List.mem_map] at h
-      obtain ⟨y, hy, rfl⟩ := h
-      have hkT := moreKind_of hk
-      cases hA : lookAll x ω with
-      | nil =>
-        rw [hA, List.nil_append] at hy
-        exact .inr (.inr (by simp only [more, hk, List.mem_map]; exact ⟨y, hy, rfl⟩))
-      | cons a A =>
-        rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
-        rcases hy with hy | hy
-        · exact .inl (by simp only [more, hk, hA, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩)
-        · cases hB : lookAll x ωg with
-          | nil => rw [hB] at hy; cases hy
-          | cons b B =>
-            rw [hB] at hy
-            rcases List.mem_cons.mp hy with rfl | hy
-            · refine .inr (.inl ?_)
-              have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [named, witVar, hl, hkT]
-            · exact .inr (.inr (by
-                simp only [more, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
-  · simp at h
+  · next x T =>
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp h
+    rw [lookAll_app] at hy
+    cases hA : lookAll x ω with
+    | nil =>
+      rw [hA, List.nil_append] at hy
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨y, hy, h⟩))
+    | cons a A =>
+      rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
+      rcases hy with hy | hy
+      · exact .inl (List.mem_flatMap.mpr ⟨y, by rw [hA]; exact hy, h⟩)
+      · cases hB : lookAll x ωg with
+        | nil => rw [hB] at hy; cases hy
+        | cons b B =>
+          rw [hB] at hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · refine .inr (.inl ?_)
+            have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
+            have hw : witVar cg ωg x T = witVar cg [(x, y)] x T := by simp [witVar, hl, List.lookup]
+            cases vs with
+            | nil => simp [named] at h
+            | cons v vs => simpa only [named, hw] using h
+          · exact .inr (.inr (List.mem_flatMap.mpr ⟨y, by rw [hB]; exact hy, h⟩))
+  · cases h
 
 theorem wits_app (O : Oracle) (P : Program) (cg : Wits) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
     ∀ p ∈ wits Gs O P cg (ω ++ ωg) env e, p ∈ wits Gs O P cg ω env e ∨ p ∈ wits Gs O P cg ωg env e := by
@@ -1270,38 +1284,32 @@ theorem witsC_app (O : Oracle) (P : Program) (cg : Wits) (ω ωg : List (Id × I
 
 /-- `more_app` of the keys. -/
 theorem moreKeys_app {cg : Wits} {ω ωg : List (Id × Id)} {k : Id × Ty} (ps : List Param)
-    (h : k ∈ moreKeys (ω ++ ωg) ps) :
-    k ∈ moreKeys ω ps ∨ k ∈ keysOf cg ωg ps ∨ k ∈ moreKeys ωg ps := by
+    (h : k ∈ moreKeys cg (ω ++ ωg) ps) :
+    k ∈ moreKeys cg ω ps ∨ k ∈ keysOf cg ωg ps ∨ k ∈ moreKeys cg ωg ps := by
   unfold moreKeys at h
   split at h
   · next x T =>
-    cases hk : moreKind (baseTy T) with
-    | none => rw [hk] at h; simp at h
-    | some kd =>
-      rw [hk] at h
-      simp only [lookAll_app, List.mem_map] at h
-      obtain ⟨y, hy, rfl⟩ := h
-      have hkT := moreKind_of hk
-      cases hA : lookAll x ω with
-      | nil =>
-        rw [hA, List.nil_append] at hy
-        exact .inr (.inr (by simp only [moreKeys, hk, List.mem_map]; exact ⟨y, hy, rfl⟩))
-      | cons a A =>
-        rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
-        rcases hy with hy | hy
-        · exact .inl (by
-            simp only [moreKeys, hk, hA, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩)
-        · cases hB : lookAll x ωg with
-          | nil => rw [hB] at hy; cases hy
-          | cons b B =>
-            rw [hB] at hy
-            rcases List.mem_cons.mp hy with rfl | hy
-            · refine .inr (.inl ?_)
-              have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [keysOf, witVar, hl, hkT, witKeyTy]
-            · exact .inr (.inr (by
-                simp only [moreKeys, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
-  · simp at h
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp h
+    rw [lookAll_app] at hy
+    cases hA : lookAll x ω with
+    | nil =>
+      rw [hA, List.nil_append] at hy
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨y, hy, h⟩))
+    | cons a A =>
+      rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
+      rcases hy with hy | hy
+      · exact .inl (List.mem_flatMap.mpr ⟨y, by rw [hA]; exact hy, h⟩)
+      · cases hB : lookAll x ωg with
+        | nil => rw [hB] at hy; cases hy
+        | cons b B =>
+          rw [hB] at hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · refine .inr (.inl ?_)
+            have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
+            have hw : witVar cg ωg x T = witVar cg [(x, y)] x T := by simp [witVar, hl, List.lookup]
+            simpa only [keysOf, hw] using h
+          · exact .inr (.inr (List.mem_flatMap.mpr ⟨y, by rw [hB]; exact hy, h⟩))
+  · cases h
 
 theorem keysOf_app {cg : Wits} {ω ωg : List (Id × Id)} {k : Id × Ty} : ∀ (ps : List Param),
     k ∈ keysOf cg (ω ++ ωg) ps → k ∈ keysOf cg ω ps ∨ k ∈ keysOf cg ωg ps
@@ -1438,6 +1446,48 @@ theorem named_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF 
         exact ⟨T, E, by simp [keysOf, hw], hp.1⟩
     · obtain ⟨T', E', hk, ht⟩ := named_typed hO hTW cg ω (E := .Binding x u :: E) hp.2 h
       exact ⟨T', E', by simp only [keysOf, List.mem_append]; exact .inr hk, ht⟩
+
+/-- `named_of_keys` of the variables of `more`. -/
+theorem more_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {ps : List Param} {vs : List Value} {E : Env}
+    (hp : O.params_have_types Q E vs ps = true) (h : y ∈ (moreKeys cg ω ps).map Prod.fst) :
+    ∃ v, (y, v) ∈ more cg ω ps vs := by
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp h
+  unfold moreKeys at hk
+  split at hk
+  · obtain ⟨z, hz, hk⟩ := List.mem_flatMap.mp hk
+    obtain ⟨v, hv⟩ := named_of_keys hO hTW cg _ hp (List.mem_map.mpr ⟨k, hk, rfl⟩)
+    exact ⟨v, List.mem_flatMap.mpr ⟨z, hz, hv⟩⟩
+  · cases hk
+
+/-- `named_typed` of the variables of `more`. -/
+theorem more_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {v : Value} {ps : List Param} {vs : List Value} {E : List Binding}
+    (hp : O.params_have_types Q (.Env [] E) vs ps = true) (h : (y, v) ∈ more cg ω ps vs) :
+    ∃ T E', (y, witKeyTy (baseTy T)) ∈ moreKeys cg ω ps ∧ O.has_type Q (.Env [] E') v T = true := by
+  unfold more at h
+  split at h
+  · obtain ⟨z, hz, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨T, E', hk, ht⟩ := named_typed hO hTW cg _ hp h
+    exact ⟨T, E', List.mem_flatMap.mpr ⟨z, hz, hk⟩, ht⟩
+  · cases h
+
+/-- The variables of the query that witness the parameters `ps` are of the values of these. -/
+theorem witness_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {ps : List Param} {vs : List Value} {E : List Binding}
+    (hp : O.params_have_types Q (.Env [] E) vs ps = true)
+    (h : y ∈ (keysOf cg ω ps ++ moreKeys cg ω ps).map Prod.fst) :
+    ∃ v, (y, v) ∈ named cg ω ps vs ++ more cg ω ps vs ∧
+      ∃ T E', (y, witKeyTy (baseTy T)) ∈ keysOf cg ω ps ++ moreKeys cg ω ps ∧
+        O.has_type Q (.Env [] E') v T = true := by
+  rw [List.map_append, List.mem_append] at h
+  rcases h with h | h
+  · obtain ⟨v, hv⟩ := named_of_keys hO hTW cg ω hp h
+    obtain ⟨T, E', hk, ht⟩ := named_typed hO hTW cg ω hp hv
+    exact ⟨v, List.mem_append_left _ hv, T, E', List.mem_append_left _ hk, ht⟩
+  · obtain ⟨v, hv⟩ := more_of_keys hO hTW cg ω hp h
+    obtain ⟨T, E', hk, ht⟩ := more_typed hO hTW cg ω hp hv
+    exact ⟨v, List.mem_append_right _ hv, T, E', List.mem_append_right _ hk, ht⟩
 
 theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
     (hn : (l.map Prod.fst).Nodup) (h : p ∈ l) : l.lookup p.1 = some p.2 := by
@@ -1799,7 +1849,7 @@ theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, hv⟩ := inhabited_typed hO hTW hP n T h.1
+      obtain ⟨v, hv⟩ := inhabited_typed hO hTW hTW.admitsConsts hP n T h.1
       obtain ⟨vs, hf, h2⟩ := ihp h.2
       exact ⟨v :: vs, .cons hv hf, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (hv.2 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩
@@ -1889,9 +1939,10 @@ theorem lookup_bind_eq {env : Env} {x : Id} {v : Value} :
   simp [env_bind, env_vars, lookup_var]
 
 /-- Where `q` holds, what `letsCheck` lowers it to holds. -/
-theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem lets_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2022,15 +2073,16 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           rw [h3] at hq
           cases hq
           obtain ⟨m', hm'⟩ := Inox.Closures.vt_ftruth hO h4 hvt
-          exact true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hTr hTI hU htps
-            1000 Γx envx a q' m' h1 h2 h hm' (fun h => by cases h)
+          exact true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hTr hTI hU (fun _ _ _ _ _ _ _ h _ => by cases h) htps
+            1000 Γx envx a q' m' noNx noStuckAt_none h1 h2 h hm' (fun h => by cases h)
       · cases h
 
 set_option maxHeartbeats 1600000 in
-theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2062,7 +2114,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -2074,6 +2126,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {cg : Wits} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
+    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O Ps env)
     (hCg : WitsOk O Ps cg S.kinds Cd)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hW : ∀ e ∈ X, ∀ p ∈ witsC Gs O Ps cg ω env e,
@@ -2081,8 +2134,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hKW : ∀ e ∈ X, KeysIn CT cg (witKeysP Ps cg ω e))
     {qd : Id → Bool} (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s [])))
     {τok : TypGuards} (hTk : TypGuardsOk G O P Ps S C Cd CT B env' τok)
-    {bx : Expr → Bool} (hBx : BoolsOk bx Gs O Ps)
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O Ps env) :
+    {bx : Expr → Bool} (hBx : BoolsOk bx Gs O Ps) :
     ∀ (n : Nat) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
       (∀ e ∈ T, ∃ m, ftruth Gs O Ps m env e = .Ok true) →
       holdsCheck S bx nx Pc qd τok M Γ T cg ω X n q q' = true →
@@ -2168,7 +2220,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun a' ha' => by
           obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
           obtain ⟨m, hm0, hm⟩ := conjs_holds hO hTW 1000 q hq a ha
-          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
             n a a' m hm0 hT hh hm)
       refine ⟨Bq, fun f hf => ?_⟩
       simp only [fevalA]
@@ -2177,10 +2229,10 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     · obtain ⟨-, h⟩ := Bool.and_eq_true_iff.mp h
       obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
       obtain ⟨m, hm0, hm⟩ := conjs_holds hO hTW 1000 q hq a ha
-      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm
     · obtain ⟨q1, hq1, hh⟩ : ∃ q1, pullQ bx q = some q1 ∧ _ := by simpa only [Option.any_eq_true] using h
-      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
         n q1 q' fuel h0 hT hh (pullQ_holds hO hTW hBx hq1 hq)
     · have hev : feval Gs O Ps fuel env (.PropAssume q (.BooleanLiteral true)) =
           .Ok (.BoolV true) := by
@@ -2194,9 +2246,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       exact ⟨max fuel B', hm⟩
     · obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
       obtain ⟨m, hm0, hm⟩ := closedQ_holds hO hTW
-        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2)
+        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2.1)
         (fun ht => hC.totalP ht) hty hNx ha hq
-      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+      exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm
     · split at h
       · exact ⟨0, fun f _ => by rw [fevalA]⟩
@@ -2204,7 +2256,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=
-          holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx n q p fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx n q p fuel h0 hT
               h hq
         refine ⟨B1, fun f hf => ?_⟩
         have := h1 f hf
@@ -2222,7 +2274,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               exact ⟨max m 0, by omega,
                 (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
             · exact conjs_holds hO hTW 1000 q hq e he
-          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
             n e c m hm0 hT hep hTe
         obtain ⟨B1, hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' p = .Ok (.BoolV true) := by
           rw [Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hp
@@ -2238,7 +2290,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             rw [eval_and_true]
             exact hBq f hf
         obtain ⟨B2, h2⟩ :=
-          holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx n q b' fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx n q b' fuel h0 hT
               hb hq
         refine ⟨max B1 B2, fun f hf => ?_⟩
         have := h2 f (by omega)
@@ -2251,8 +2303,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨Bq, hBq⟩ := bound_all
           (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
             obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
-              (fun a b hab => holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-                  hW hKW hQW hTk hBx hNx n a b
+              (fun a b hab => holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+                  hW hKW hQW hTk hBx n a b
                   fuel h0 hT hab)
               e' he'
             exact hh (Inox.FMono.ftruth_of_bool (hq e he)))
@@ -2263,8 +2315,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · next a a' =>
         have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_or_bool' hv
         rcases or_cons_true hq with hq1 | ⟨-, hn⟩
-        · obtain ⟨B1, h1⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-              hW hKW hQW hTk hBx hNx n a a' fuel h0 hT h (Inox.FMono.ftruth_of_bool hq1)
+        · obtain ⟨B1, h1⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+              hW hKW hQW hTk hBx n a a' fuel h0 hT h (Inox.FMono.ftruth_of_bool hq1)
           exact ⟨B1, fun f hf => or_cons_of_true (h1 f hf)⟩
         · simp [fevalA, feval_orA] at hn
       · next a qs a' qs' _ =>
@@ -2281,18 +2333,18 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE hty fuel (Int.self_le_toNat fuel) _ hqa
           rw [any_prim rv rfl] at hm
-          obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-              hW hKW hQW hTk hBx hNx n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
+          obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+              hW hKW hQW hTk hBx n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
           exact ⟨max (max fuel B1) B2, fun f hf =>
             or_cons_of_false (hm f (by omega)) (h2 f (by omega))⟩
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨h1, h2⟩ := not_implies_true
           (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
-        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
             n _ _ fuel
             h0 hT h.1 (Inox.FMono.ftruth_of_bool h1)
-        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx hNx
+        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
             n _ _ fuel
             h0 hT h.2 (Inox.FMono.ftruth_of_bool h2)
         refine ⟨max B1 B2, fun f hf => ?_⟩
@@ -2314,8 +2366,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · simp only [Bool.false_eq_true, dite_false] at hq
             obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
             have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
-            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-                hW hKW hQW hTk hBx hNx n _ _
+            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+                hW hKW hQW hTk hBx n _ _
               (max m 0) (le_max_right m 0) hT hb hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok false := by
@@ -2327,8 +2379,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · simp only [dite_true] at hq
             obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
             have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm'
-            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-                hW hKW hQW hTk hBx hNx n _ _
+            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+                hW hKW hQW hTk hBx n _ _
               (max m 0) (le_max_right m 0) hT ha hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok true := by
@@ -2343,6 +2395,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         simp only [Bool.and_eq_true] at h
         obtain ⟨hk, ht⟩ := h
         obtain ⟨sk, -, ht⟩ := List.any_eq_true.mp ht
+        obtain ⟨hsl, ht⟩ := Bool.and_eq_true_iff.mp ht
         refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
         have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
@@ -2351,11 +2404,11 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
           have hE' := envOk_shadow hE hbs
           have htps := tps_spec (nm := S.instOf) hO hTP vars' hws hbs
-          obtain ⟨N, hN⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hTr hTI hU
+          obtain ⟨N, hN⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hTr hTI hU (fun _ _ _ _ _ _ _ h _ => by cases h)
             (env' := .Env tys' (append_env bs vars'))
-            (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel
-            hty hE' ht hq fun _ hpf ⟨m, hm⟩ =>
-              hns (hC.partialP hpf) ⟨bs, hbs⟩ ⟨m, by simpa only [finstanceA, hbs] using hm⟩
+            (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel nx hNx
+            hty hE' ht hq fun hsk hpf => ⟨by simpa [hsk] using hsl, fun ⟨m, hm⟩ =>
+              hns (hC.partialP hpf) ⟨bs, hbs⟩ ⟨m, by simpa only [finstanceA, hbs] using hm⟩⟩
           refine ⟨N, ?_⟩
           simp only [ftinstanceA, hbs]
           exact Inox.FMono.ftruth_of_bool (hN N (Int.le_refl _))
@@ -2404,8 +2457,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             exact hq
           obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hbq hvt
           have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
-          obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-              hW hKW hQW hTk hBx hNx n _ _
+          obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+              hW hKW hQW hTk hBx n _ _
             (max m 0) (le_max_right m 0) hT hb hm'
           have hv : ∃ B1 : Int, ∃ v', ∀ f, B1 ≤ f →
               feval G O P f env' a1 = .Ok v' ∧ IsPrim v' = true := by
@@ -2442,8 +2495,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨Bq, hBq⟩ := bound_all
             (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
               obtain ⟨e, he, hh⟩ := forall_zip_holds h.1.2 h.2
-                (fun a b hab => holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-                    hW hKW hQW hTk hBx hNx n (.Forall ps a) b
+                (fun a b hab => holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+                    hW hKW hQW hTk hBx n (.Forall ps a) b
                     fuel h0 hT hab)
                 e' he'
               exact hh (forall_and_holds_mem hO hpf he hq))
@@ -2456,8 +2509,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨Bq, hBq⟩ := bound_all
             (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
               obtain ⟨e, he, hh⟩ := h e' he'
-              exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE
-                hW hKW hQW hTk hBx hNx n e e' fuel h0 hT hh (hs e he))
+              exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE
+                hW hKW hQW hTk hBx n e e' fuel h0 hT hh (hs e he))
           refine ⟨Bq, fun f hf => ?_⟩
           simp only [fevalA]
           rw [eval_and_true]

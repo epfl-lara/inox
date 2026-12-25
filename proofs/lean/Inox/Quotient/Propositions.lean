@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Propositions that hold alike for all oracles
 
@@ -245,7 +246,7 @@ theorem NoFn.vr {H : Expr → Prop} {v : Value} (h : NoFn v) : VR H v v := by
   | tup _ ih => exact .tup (rvs_self ih)
   | set _ ih => exact .set (rvs_self ih)
   | bag _ ih => exact .bag (rbs_self ih)
-  | map _ _ _ i1 i2 i3 => exact .map (rms_self i1 i2) i3
+  | map _ _ _ i1 i2 i3 => exact .map (rms_self i1 i2) i3 rfl
   | adt _ ih => exact .adt (rvs_self ih)
 
 theorem NoFnEnv.vr {H : Expr → Prop} {vs : List Binding} (h : NoFnEnv vs) : REnv (VR H) vs vs :=

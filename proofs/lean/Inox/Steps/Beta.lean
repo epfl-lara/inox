@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `beta`
 
@@ -43,7 +44,7 @@ theorem betaLet_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound)
     | Env tys vars =>
     cases ha : fevalA As noGraph O P fuel (Env.Env tys vars) a with
     | Ok va =>
-      simp only [fevalA, feval_listA, ha, capture, fapplyA] at hv
+      simp only [fevalA, feval_listA, ha, capture, fapplyA_closure] at hv
       by_cases hf : fuel ≤ 0
       · simp [hf] at hv
       · simp only [hf, dite_false, param_ids, bind_all, append_env] at hv

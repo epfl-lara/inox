@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # An accepted certificate: the query has no solution, on a first-order fragment
 
@@ -68,9 +69,9 @@ def Total (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) 
 
 /-- When every call gives a value, the intended model satisfies the defining equations of the
 program for all the values of their parameters. -/
-theorem good_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem good_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (htot : Total G O P D S) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M0 N : SmtModel} (cd : Codes)
+    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e) {M0 N : SmtModel} (cd : Codes)
     (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom) :
     Good eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   fun e he vs hvs =>
@@ -126,7 +127,7 @@ theorem varsOk_star {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) (M0 : SmtMod
 /-- The intended model of a solution satisfies the clauses that are translations of the
 expressions of the query: those that evaluate to `true`, with some fuel, under the values `vs` of
 the free variables. -/
-theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem satisfies_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
     (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
@@ -165,7 +166,7 @@ def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data) (Γ : List (
       ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true
 
 /-- An expression of the query of `QTy` holds or fails as it evaluates to `true` or `false`. -/
-theorem feval_of_truth_q (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem feval_of_truth_q [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {q q' : Expr} (hq : QTy D S Γ q q') {env : Env}
     (hE : EnvTy D Γ env) {n : Int} {b : Bool} (h : ftruth G O P n env q = .Ok b) :
     feval G O P n env q = .Ok (.BoolV b) :=
@@ -180,13 +181,13 @@ values (`htot`), then no values of the free variables make every expression of t
 to `true`, given that the facts that the check doesn't cover hold in the models of the defining
 equations (`hfacts`). The model of a solution is over a well-formed model, which exists by the
 theorem of Logos, with an injection of codes, which exists too (`Codes.nonempty`). -/
-theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem no_solution [G.Reads] (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (htot : Total G O P D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G O P D S s e)
     {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {qs : List Expr} (hbase : BaseFor D S Γ qs r.base)
     (hqs : ∀ q ∈ qs, ∃ q', QTy D S Γ q q')
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :

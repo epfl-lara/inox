@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! # The oracle's functions on values, as chains of `bnd` (generated from `Semantics.lean`) -/
 
 namespace Inox.Joined
@@ -105,7 +106,7 @@ theorem value_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (a : Value) 
             (Result.Ok false))))
       | _ =>
         Result.Stuck)
-    | (Value.MapV _ _ xs d) =>
+    | (Value.MapV kt _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
         (bnd (O.value_eq P fuel d e) (fun same =>
@@ -116,7 +117,15 @@ theorem value_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (a : Value) 
               else
                 (Result.Ok false))))
           else
-            (Result.Ok false))))
+            (bnd (keys_cover O P fuel kt xs ys) (fun all =>
+              (if _h : all = true then
+                (bnd (O.same_entries P fuel xs xs d ys e) (fun l =>
+                  (if _h : l = true then
+                    (O.same_entries P fuel ys xs d ys e)
+                  else
+                    (Result.Ok false))))
+              else
+                (Result.Ok false)))))))
       | _ =>
         Result.Stuck)
     | (Value.ADTV c tps xs) =>

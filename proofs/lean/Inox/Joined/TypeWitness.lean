@@ -51,7 +51,7 @@ theorem bind_all_of_paramsTyped {P : Program} : ∀ {env : Env} {vs : List Value
     exact ⟨.Binding x v :: bs, by simp only [param_ids, bind_all, hb]⟩
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- A function value of the erasure of `As → B` that is determined not to be of `As → B` has

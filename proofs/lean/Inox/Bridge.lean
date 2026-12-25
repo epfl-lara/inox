@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # From the generated semantics to the intended model, on a first-order fragment
 

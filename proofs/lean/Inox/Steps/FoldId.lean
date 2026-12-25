@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `fold`: identities of bit vectors and reals
 

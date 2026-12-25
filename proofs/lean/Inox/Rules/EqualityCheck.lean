@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Soundness of the equality rule checks in the intended model
 
@@ -191,7 +192,7 @@ private theorem kSound_under_prem (hty : LogosTyping) {Γ : List (Id × Ty)} {en
     (kSound_append (kSound_closeK hctx.close (p.defs.length + p.ones.length) (lits_sound q true hq))
       hctx.known)
 
-private theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem called_of_callReached [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel}
@@ -218,7 +219,7 @@ private theorem called_swap {M : SmtModel} {eqs : List Id} (hlaws : EqLaws G O P
   exact ⟨s, hs, [u1, u2], [y, x], rfl, by simp [h1, h2],
     by rw [hT]; exact .cons hy (.cons hx .nil), m, v, hm⟩
 
-private theorem holds_symmetryBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_symmetryBP [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
@@ -259,7 +260,7 @@ private theorem holds_symmetryBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
               (called_of_callReached hO hTW hty hS hP hEnv hctx hJ hq (hrhs ▸ h21))).symm
         simp [__smtx_model_eval, hsymm, eval_eq_refl]
 
-private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_transitivityBP [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
@@ -313,7 +314,7 @@ private theorem holds_transitivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typi
           · exact called_swap hlaws hname (called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem h2)
         exact transitivity_eval hS hcalls hlaws hname hcalled12 hcalled23 hv12 hv23
 
-private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_reflexivityBP [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
@@ -358,15 +359,15 @@ private theorem holds_reflexivityBP (hO : O.Sound) {PW : Program} (hTW : O.Typin
       exact reflexivity_eval hcalls hlaws hs hseq hT hxT hyT hx hy hu
 
 /-- A `Symmetry` fact that `symmetryB` accepts holds in the intended models under `EqLaws`. -/
-theorem holds_symmetryB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_symmetryB [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {t : Term} (h : symmetryB r eqs t = true) {assums : List Term}
@@ -377,15 +378,15 @@ theorem holds_symmetryB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- A `Transitivity` fact that `transitivityB` accepts holds in the intended models under `EqLaws`. -/
-theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_transitivityB [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {t : Term} (h : transitivityB r eqs t = true) {assums : List Term}
@@ -396,15 +397,15 @@ theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- A `Reflexivity` fact that `reflexivityB` accepts holds in the intended models under `EqLaws`. -/
-theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_reflexivityB [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {t : Term} (h : reflexivityB r eqs t = true) {assums : List Term}
@@ -415,15 +416,15 @@ theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- An equality fact that `equalityI` accepts holds in the intended models under `EqLaws`. -/
-theorem holds_equalityI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_equalityI [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {eqs : List Id} (hlaws : EqLaws G O P D S eqs)
     {t : Term} (h : equalityI r eqs t = true) {assums : List Term}

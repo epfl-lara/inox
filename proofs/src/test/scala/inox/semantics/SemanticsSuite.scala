@@ -324,6 +324,57 @@ class SemanticsSuite extends AnyFunSuite {
     ), 200)
   }
 
+  test("Bags and sorts with an equality hold types with an equality: sets, maps and bags of these, not functions") {
+    given Symbols = NoSymbols
+    val P = S.Program(S.Nil(), S.Nil(), S.Nil(), S.Nil(), S.NoFunctionEquality(), S.TotalFunctions())
+    def checks(e: Expr) = Sem.type_of(P, S.Nil(), S.Nil(), S.Nil(), expr(e).get) != S.None()
+    val I = IntegerType()
+    def lit(n: Int) = IntegerLiteral(n)
+    val set = FiniteSet(Seq(lit(1), lit(2)), I)
+    val map = FiniteMap(Seq(lit(1) -> lit(2)), lit(0), I, I)
+    val bag = FiniteBag(Seq(lit(1) -> lit(2)), I)
+    // a function that captures a value of the element type and builds a bag
+    def builds(t: Type, e: Expr) = {
+      val y = Variable.fresh("y", t)
+      val x = ValDef.fresh("x", t)
+      Let(y.toVal, e, Lambda(Seq(x), FiniteBag(Seq(x.toVariable -> lit(1), y -> lit(2)), t)))
+    }
+    assert(checks(builds(SetType(I), set)))
+    assert(checks(builds(MapType(I, I), map)))
+    assert(checks(builds(BagType(I), bag)))
+    assert(checks(BagAdd(FiniteBag(Seq(), SetType(I)), set)))
+    assert(checks(MultiplicityInBag(map, FiniteBag(Seq(), MapType(I, I)))))
+    assert(checks(BagUnion(FiniteBag(Seq(), BagType(I)), FiniteBag(Seq(bag -> lit(1)), BagType(I)))))
+    assert(!checks(FiniteBag(Seq(), FunctionType(Seq(I), I))))
+
+    // the fields of a sort with a custom equality are of the same types: a tree of sets, under a
+    // sort with an equality, and a bag of a type parameter
+    val List(tree, leaf, node, wrap, wrapC, weq, gen, genC, a) =
+      List("Tree", "Leaf", "Node", "Wrap", "WrapC", "weq", "Gen", "GenC", "A").map(FreshIdentifier(_))
+    def fs(ps: (String, S.Type)*) = list(ps.map((n, t) => S.Param(FreshIdentifier(n), t)))
+    val sI = S.SetType(S.IntegerType())
+    val Q = S.Program(S.Nil(),
+      list(Seq(S.Constructor(leaf, tree, S.Nil()),
+        S.Constructor(node, tree, fs("l" -> S.ADTType(tree, list(Seq(S.TypeParameter(a)))), "x" -> S.TypeParameter(a))),
+        S.Constructor(wrapC, wrap, fs("t" -> S.ADTType(tree, list(Seq(sI))))),
+        S.Constructor(genC, gen, fs("b" -> S.BagType(S.TypeParameter(a)))))),
+      list(Seq(S.Sort(tree, list(Seq(a)), S.None(), S.None()), S.Sort(wrap, S.Nil(), S.None(), S.Some(weq)),
+        S.Sort(gen, list(Seq(a)), S.None(), S.Some(weq)))),
+      S.Nil(), S.NoFunctionEquality(), S.TotalFunctions())
+    // the instances of the custom equality, which compare two fields (`equality-ok`)
+    val treeSI = S.ADTType(tree, list(Seq(sI)))
+    val gt = list(Seq(
+      S.Instance(weq, S.Nil(), list(Seq(treeSI, treeSI)), S.BooleanType()),
+      S.Instance(weq, list(Seq(sI)), list(Seq(S.BagType(sI), S.BagType(sI))), S.BooleanType())))
+    def checksIn(e: S.Expr) = Sem.type_of(Q, gt, S.Nil(), S.Nil(), e) != S.None()
+    // without an instance of its equality, a constructor of such a sort doesn't type check
+    assert(Sem.type_of(Q, S.Nil(), S.Nil(), S.Nil(), S.ADT(wrapC, S.Nil(), list(Seq(S.ADT(leaf, list(Seq(sI)), S.Nil()))))) == S.None())
+    assert(checksIn(S.ADT(wrapC, S.Nil(), list(Seq(S.ADT(leaf, list(Seq(sI)), S.Nil()))))))
+    assert(checksIn(S.ADT(genC, list(Seq(sI)), list(Seq(expr(FiniteBag(Seq(set -> lit(1)), SetType(I))).get)))))
+    assert(!checksIn(S.ADT(genC, list(Seq(S.FunctionType(S.Nil(), S.IntegerType()))),
+      list(Seq(S.FiniteBag(S.Nil(), S.FunctionType(S.Nil(), S.IntegerType())))))))
+  }
+
   test("Quantifiers: a proposition, which holds when its body holds on every value") {
     given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Propositional)
     val sp = program(Map())

@@ -34,8 +34,8 @@ private def Γ : List (Id × Ty) := [("f", II), ("g", II), ("b1", .ADTType "Box"
   ("m", .MapType .IntegerType II), ("bg", .BagType II), ("mf", .MapType II .IntegerType),
   ("sf", .SetType II), ("bf", .BagType II), ("x", .TypeParameter "A"), ("y", .TypeParameter "A")]
 private def isExt (e : Expr) : Bool := match e with | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. => true | _ => false
-private def ext (e : Expr) : Bool := isExt (propify true S [] 1000 Γ e)
-private def gap (ext : Bool) (cmp : List Id) (e : Expr) : Bool := !(gaps S cmp false 1000 Γ (propify ext S [] 1000 Γ e)).isEmpty
+private def ext (e : Expr) : Bool := isExt (propify true [] S [] 1000 Γ e)
+private def gap (ext : Bool) (cmp : List Id) (e : Expr) : Bool := !(gaps S (fun _ => false) cmp false 1000 Γ (propify ext [] S [] 1000 Γ e)).isEmpty
 private def i0 := Expr.IntegerLiteral 0
 private def i1 := Expr.IntegerLiteral 1
 -- 1 (= f g): extensional, and refused without extensional equality
@@ -72,7 +72,7 @@ example : gap true [] (.Equals (v "x") (v "y")) = false ∧
   gap true ["eqA"] (.FunctionInvocation "eqA" [II] [v "f", v "g"]) = true ∧
   gap true ["eqA"] (.FunctionInvocation "eqA" [.IntegerType] [i0, i1]) = false := by decide +kernel
 -- the function eqA[A](x y : A) = (x = y) compares values of its type parameter
-example : cmpFuns S [("eqA", ["A"], [("x", .TypeParameter "A"), ("y", .TypeParameter "A")], .Equals (v "x") (v "y"))] 3 [] = ["eqA"] := by decide +kernel
+example : cmpFuns S (fun _ => false) [("eqA", ["A"], [("x", .TypeParameter "A"), ("y", .TypeParameter "A")], .Equals (v "x") (v "y"))] 3 [] = ["eqA"] := by decide +kernel
 -- 13 unknown operand types: refused
 example : gap true [] (.Equals (v "u") (v "w")) = true := by decide +kernel
 -- integers: kept

@@ -396,8 +396,8 @@ theorem subset_true {O : Oracle} {P : Program} {ys : List Value} :
 /-! ## Propositions other than quantifiers -/
 
 section
-variable {O : Oracle} {P : Program} {qa : Question → Bool} {PW : Program}
-  (hO : O.Sound) (hT : O.TypingWF PW) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
+variable {O : Oracle} {P : Program} {qa : Question → Bool}
+  (hO : O.Sound) (hT : O.Answered) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hT hG
 
 omit hO hG in
@@ -744,7 +744,7 @@ def Mot (O : Oracle) (q : Question) (β : Bool) : Prop :=
     (β = true → ∀ P, OnP P q' → Good O q')
 
 section
-variable {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
 include hO hR hT
 
 theorem mot_step (q : Question) (β : Bool) (hst : O.stepC SQ (Mot O) q β) : Mot O q β := by
@@ -872,8 +872,8 @@ def HoldsComplete (O : Oracle) (P : Program) : Prop :=
   ∀ env e, O.DetC SQ (.holds P env e) true → ∃ n, ftruth noGraph O P n env e = .Ok true
 
 /-- The evaluator of the proofs is complete, for programs of total and of partial functions. -/
-theorem holdsComplete {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) (P : Program) : HoldsComplete O P :=
+theorem holdsComplete {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    (hT : O.Answered) (P : Program) : HoldsComplete O P :=
   fun _ _ hd => ftruth_of_detC_holds hO hR hT hd
 
 end Inox.Complete

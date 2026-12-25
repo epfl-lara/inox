@@ -7,6 +7,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 The check of the input of a certificate: that each of its constraints is encoded as the
 certificate states, by the encoders that it names. It is the port of

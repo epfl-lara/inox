@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The typing of lowered values, for every type
 
@@ -22,7 +23,7 @@ type and its predicate, which holds of `v`; a tuple or a dependent tuple is its 
 its type and kind; a set, a map or a bag is its elements, keys and values; a value of a datatype is
 its fields, of the types of its constructor at the type arguments, and its invariant; a type
 parameter is the type that it stands for; a function or a dependent function is the typing of its
-applications. Its premises are those of `Oracle.TypingWF`, as the checkers that read the input
+applications. Its premises are those of `Oracle.Answered`, as the checkers that read the input
 take them.
 
 The unfolding of the semantics (`has_type_ref`, `has_type_tuple`, ...) holds both ways, the
@@ -34,7 +35,10 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+/-- An oracle that admits every closure in a program is one of `Answered`. -/
+instance {O : Oracle} {P : Program} : CoeOut (O.TypingWF P) O.Answered := ⟨(·.toAnswered)⟩
+
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 
 /-! ## The unfolding of typing in the semantics -/
 
@@ -53,6 +57,9 @@ def SigmaTyped (O : Oracle) (P : Program) : Env → List Value → List Param �
   | env, v :: vs, .Param x t :: ps, tb =>
     O.has_type P env v t = true ∧ SigmaTyped O P (env_bind env x v) vs ps tb
   | _, _, _, _ => False
+
+/-- `twf` with the determined answers of an oracle that answers as determined. -/
+macro_rules | `(tactic| twf) => `(tactic| (apply Oracle.Answered.wf (by assumption); assumption))
 
 section Semantic
 include hO hTW
@@ -485,7 +492,7 @@ def LK.TupOf : LK → Value → List Value → Prop
   | .code _, v', vs' | .wrap _, v', vs' | .bool, v', vs' | .mset _ _, v', vs'
   | .bv _ _, v', vs' | .char, v', vs' | .real, v', vs' | .unit, v', vs'
   | .sbv _, v', vs' | .fn _ _, v', vs' | .fp _ _, v', vs' | .rm, v', vs' | .str, v', vs'
-  | .mmap _ _ _ _, v', vs' => v' = .TupleV vs'
+  | .mmap _ _ _ _, v', vs' | .truth, v', vs' => v' = .TupleV vs'
 
 theorem anyRs_vks {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {vs vs' : List Value}, AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' →
@@ -510,6 +517,7 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
   | data _ => cases vk_data.mp h
   | code _ => cases (h : Own.CodeR _ _ _)
@@ -548,6 +556,7 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
   | code _ => cases (h : Own.CodeR _ _ _)
   | int | prim | bool | bv _ _ | real | str => simp [VK, IsPrim] at h
@@ -591,7 +600,7 @@ theorem vk_map {K : CMap} {C : Codes} {A B : Option Ty} {a b : LK} {kt vt : Ty}
   obtain ⟨u, r, h⟩ := h
   cases r with
   | leaf hl => simp [isLeaf] at hl
-  | map r rd => exact ⟨_, _, _, _, rfl, _, _, .map r rd, by simpa only [Own.VK] using h⟩
+  | map r rd => exact ⟨_, _, _, _, rfl, _, _, .map r rd, by simp only [Own.VK] at h; exact h.2⟩
 
 /-- Where no representatives are chosen, these are the lookups of the map itself. -/
 theorem MapRel.look {K : CMap} {C : Codes} (hr : C.Plain) {a b : LK} {kt vt : Ty}

@@ -106,7 +106,7 @@ theorem failSpec_propAssume (hO : O.Sound) {app : Id → List SmtTerm → Option
 /-! ## The agreement of propositions -/
 
 /-- A Boolean of the fragment that has a value, in the models of `PropPrems`, agrees with its term. -/
-theorem propAgree_leaf (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem propAgree_leaf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
     (h : HasTy D S Γ e .BooleanType)
     (hval : ∀ env M, PropPrems G O P D S Γ env M → Val G O P env e) :
@@ -416,7 +416,7 @@ theorem eval_failFalseB (M : SmtModel) : ∀ {f : SmtTerm}, failFalseB f = true 
 
 /-- A Boolean of the fragment whose failure term, with the terms `call` of the failures of the
 calls, is false in the models of `PropPrems` agrees with its term. -/
-theorem propAgree_leaf_fail (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem propAgree_leaf_fail [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {call : Id → List SmtTerm → Option SmtTerm}
     (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e : Expr}
     (h : HasTy D S Γ e .BooleanType) {f : SmtTerm}
@@ -472,7 +472,7 @@ theorem propListB_mem {free : Bool} {call : Id → List SmtTerm → Option SmtTe
     · exact propListB_mem h.2 e' he'
 
 /-- The leaves of `propB`. -/
-theorem propAgree_leafB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
+theorem propAgree_leafB [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
     (hP : ProgTy G O D S P) {call : Id → List SmtTerm → Option SmtTerm}
     (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e : Expr}
     (h : (decide (infer D S Γ e = some .bool) &&
@@ -489,7 +489,7 @@ theorem propAgree_leafB (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF 
   · cases hf
 
 /-- `propB_agree`, of the propositions of size below `n`. -/
-theorem propB_agree_lt (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
+theorem propB_agree_lt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
     (hF : FoData D) (hP : ProgTy G O D S P) {free : Bool} (hpl : free = false → ProgPlain D P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) :
     ∀ (n : Nat) {Γ : List (Id × Ty)} {p : Expr}, sizeOf p < n → propB D S free call Γ p = true →
@@ -541,7 +541,7 @@ theorem propB_agree_lt (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (
 
 /-- The propositions of `propB` agree with their terms, in a program whose fields are not refined
 (`ProgPlain`) unless `free` is set, where `call` gives the failures of the calls (`CallSpec`). -/
-theorem propB_agree (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
+theorem propB_agree [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
     (hF : FoData D) (hP : ProgTy G O D S P) {free : Bool} (hpl : free = false → ProgPlain D P)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {Γ : List (Id × Ty)} {p : Expr} (h : propB D S free call Γ p = true) : PropAgree G O P D S Γ p :=

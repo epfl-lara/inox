@@ -66,7 +66,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The term of `failBodyP` is false exactly where the expression has a value, in the models where
 the calls and the variables agree (`failT_spec`). -/
-theorem failBodyP_spec (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
+theorem failBodyP_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
     (hF : FoData D) (hP : ProgTy G O D S P) {call : Id → List SmtTerm → Option SmtTerm}
     (hcall : CallSpec G O P D S call) :
     ∀ (n : Nat) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}, sizeOf e < n → HasTy D S Γ e T →
@@ -137,7 +137,7 @@ theorem eval_subst_params (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
       M _ h.1
 
 /-- The terms of `failKWP` are those of the failures of the calls, where those of `base` are. -/
-theorem failKWP_spec (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
+theorem failKWP_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hTW : O.TypingWF P) (hS : SigOk D S)
     (hF : FoData D) (hP : ProgTy G O D S P) {base : Id → List SmtTerm → Option SmtTerm}
     (hbase : CallSpec G O P D S base) {B : List (Sig × Expr)}
     (hB : ∀ p ∈ B, p.1 ∈ S ∧ HasBody G P p.1 p.2 ∧ HasTy D S p.1.params p.2 p.1.ret) :
@@ -212,7 +212,7 @@ theorem eval_pushAll_avoid (σ : List (native_String × SmtType × SmtValue)) {u
 
 /-- `eval_allsInst_or_fails` for the failures `failBodyP` of the bodies, whose terms may have
 quantifiers that don't read the bound variables of the parameters. -/
-theorem eval_allsInst_or_failsP (hO : O.Sound) (hTW : O.TypingWF P)
+theorem eval_allsInst_or_failsP [G.Reads] (hO : O.Sound) (hTW : O.TypingWF P)
     (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)}
     {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)

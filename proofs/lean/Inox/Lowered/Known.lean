@@ -29,7 +29,7 @@ values of the instances of `cx`. -/
 def dataAt (S : LSig) (cx : Id → Option Id) : Expr → Option Id
   | .Variable x => cx x
   | .Assume _ a => dataAt S cx a
-  | .ADTSelector a f => match dataAt S cx a with
+  | .ADTSelector a f => if S.quotf f then none else match dataAt S cx a with
     | some i => match S.fieldKinds i f with
       | some (.data j) => some j
       | _ => none

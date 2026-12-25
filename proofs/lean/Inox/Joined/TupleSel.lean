@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 /-!
@@ -212,7 +213,7 @@ def argOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 section
 variable {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
-  (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+  (hTW : O.Answered)
 include hO hTW
 
 

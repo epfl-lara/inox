@@ -5,6 +5,7 @@ public import Inox.Joined.ContractDefs
 public import Inox.Joined.ExtTypes
 public import Inox.Joined.TypedTy
 public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.RankTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -16,6 +17,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Checks of the types of arguments that hold function values
@@ -46,7 +48,7 @@ def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Lis
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
   (total opn : Bool)
 
 mutual
@@ -57,7 +59,7 @@ def deepOk : Ty → Bool
   | .RefinementType x B p => deepOk B && predCheck cs ss GT [(x, B)] p
   | .TupleType Ts => deepOks Ts
   | .SetType A => deepOk A
-  | .MapType A B => isErased A && foTy ss (foSorts cs ss) A && deepOk B
+  | .MapType A B => isErased A && (foTy ss (foSorts cs ss) A && foKeys cs ss A) && deepOk B
   | T => ctOk cs ss GT total opn T
 /-- `deepOk` of each type. -/
 def deepOks : List Ty → Bool
@@ -67,10 +69,12 @@ end
 end
 
 mutual
-/-- The values of the type hold a function value each. -/
+/-- The values of the type hold a function value each: a map holds its default value. The semantics
+doesn't compare such values as elements of a set. -/
 def fnEl : Ty → Bool
   | .FunctionType _ _ => true
   | .TupleType Ts => fnEls Ts
+  | .MapType _ V => fnEl V
   | _ => false
 /-- `fnEl` of one of the types. -/
 def fnEls : List Ty → Bool

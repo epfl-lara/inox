@@ -13,6 +13,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The calls of propositions, as their bodies
 

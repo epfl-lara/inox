@@ -322,15 +322,15 @@ theorem lookup_fun_mem_na : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id
     · exact (lookup_fun_mem_na h).imp_right (List.mem_cons_of_mem _)
 
 theorem lookup_interpretation_mem_na : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {a : Id} {us : List Ty} {ps : List Id} {b : Expr},
-    lookup_interpretation is f tps = .Ok (.Interpretation a us ps b) →
-      a = f ∧ Interpretation.Interpretation a us ps b ∈ is
-  | [], _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
-  | .Interpretation _ _ _ _ :: rest, f, tps, _, _, _, _, h => by
+    {a : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr},
+    lookup_interpretation is f tps = .Ok (.Interpretation a us ps pts rt b) →
+      a = f ∧ us = tps ∧ Interpretation.Interpretation a us ps pts rt b ∈ is
+  | [], _, _, _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
+  | .Interpretation _ _ _ _ _ _ :: rest, f, tps, _, _, _, _, _, _, h => by
     simp only [lookup_interpretation] at h
     split at h
-    · rename_i hfa; cases h; exact ⟨hfa.1.symm, List.mem_cons_self⟩
-    · exact (lookup_interpretation_mem_na h).imp_right (List.mem_cons_of_mem _)
+    · rename_i hfa; cases h; exact ⟨hfa.1.symm, hfa.2.symm, List.mem_cons_self⟩
+    · exact (lookup_interpretation_mem_na h).imp_right (And.imp_right (List.mem_cons_of_mem _))
 
 theorem lookup_ctor_mem_na : ∀ {cs : List Constructor} {c d s : Id} {fl : List Param},
     lookup_ctor cs c = .Ok (.Constructor d s fl) → d = c ∧ Constructor.Constructor d s fl ∈ cs
@@ -352,12 +352,21 @@ theorem fun_noAsm {fs : List FunDef} {cs ss is eqs ft}
   exact this
 
 theorem interp_noAsm {fs : List FunDef} {cs ss is eqs ft}
-    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S.it f = true) {tps : List Ty}
-    {a : Id} {us : List Ty} {ps : List Id} {b : Expr}
-    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps b)) : noAsm S b = true := by
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} {tps : List Ty}
+    (hS : S.it (f, tps.length) = true)
+    {a : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}
+    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps pts rt b)) : noAsm S b = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
-  obtain ⟨rfl, hm⟩ := lookup_interpretation_mem_na h
+  obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_mem_na h
   simpa [hS] using hP.1.2 _ hm
+
+/-- The type arguments of a call, as evaluation instantiates them, are as many as it has. -/
+theorem rt_len {O : Oracle} (hO : O.SoundRest) {tys : List TypeBinding} :
+    ∀ tps : List Ty, (erase_all (O.resolve_all tys tps)).length = tps.length
+  | [] => by rw [hO.resolve_all]; rfl
+  | T :: tps => by
+    rw [hO.resolve_all]
+    simp only [erase_all, List.length_cons, rt_len hO tps]
 
 /-- The invariant of the sort of a constructor of a name of `S` is of a name of `S`. -/
 theorem inv_safe {fs : List FunDef} {cs ss is eqs ft}
@@ -667,11 +676,11 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
             dsimp only at hv
             split at hv
             · rename_i i hi
-              obtain ⟨_, _, params, body⟩ := i
+              obtain ⟨_, _, params, _, _, body⟩ := i
               dsimp only at hv
               split at hv
               · rename_i bs hbs
-                exact hpred (by omega) body _ (interp_noAsm hP hSf hi)
+                exact hpred (by omega) body _ (interp_noAsm hP (by rwa [rt_len hO]) hi)
                   (nae_of_noAsmBs (bind_all_noAsmBs hbs (na_list (IHL args (by omega) ‹_›) hxs)))
                   v hv
               all_goals cases hv
@@ -1154,11 +1163,11 @@ theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = t
         dsimp only
         split
         · rename_i i hi
-          obtain ⟨_, _, params, body⟩ := i
+          obtain ⟨_, _, params, _, _, body⟩ := i
           dsimp only
           split
           · rename_i bs hbs
-            exact hpred (by omega) body (.Env [] bs) (interp_noAsm hP hSf hi)
+            exact hpred (by omega) body (.Env [] bs) (interp_noAsm hP (by rwa [rt_len hO.toSoundRest]) hi)
               (nae_of_noAsmBs (bind_all_noAsmBs hbs hx))
           · exact Le.refl _
           · exact Le.refl _

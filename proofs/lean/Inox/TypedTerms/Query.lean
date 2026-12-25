@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typed terms of a query
 
@@ -75,7 +76,7 @@ section Sound
 variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel} {E : List Binding}
 
-theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBinding}
+theorem has_type_agree (hTW : O.Answered) {tys : List TypeBinding}
     {v1 v2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ z ∈ fvT T, lookup_var v1 z = lookup_var v2 z) :
     O.has_type Ps (.Env tys v1) v T = O.has_type Ps (.Env tys v2) v T := by
@@ -92,7 +93,7 @@ theorem tele_sub : ∀ (vs : List CVar) {c : CVar}, c ∈ tele vs → c ∈ vs
     · exact .tail _ (tele_sub cs h)
 
 /-- The kept variables make a context, whose variables have the values of `E`. -/
-theorem tele_ok {PW : Program} (hTW : O.TypingWF PW) : ∀ {vs : List CVar},
+theorem tele_ok (hTW : O.Answered) : ∀ {vs : List CVar},
     VarsHold D O Ps K C CT M E vs → ∃ bs, CtxOk D O Ps K C CT M [] (tele vs) bs ∧
       ∀ z ∈ cnames (tele vs), lookup_var bs z = lookup_var E z
   | [], _ => ⟨[], trivial, fun _ h => by cases h⟩
@@ -116,7 +117,7 @@ theorem tele_ok {PW : Program} (hTW : O.TypingWF PW) : ∀ {vs : List CVar},
           · exact hz
     · exact ⟨bs, hc, hl⟩
 
-theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
+theorem ctxOver_ok (hTW : O.Answered) {vs : List CVar}
     (h : VarsHold D O Ps K C CT M E vs) {xs : List Id} {ctx : List CVar}
     (hc : ctxOver vs xs = some ctx) : ∃ bs, CtxOk D O Ps K C CT M [] ctx bs ∧
       ∀ z ∈ xs, lookup_var bs z = lookup_var E z := by
@@ -252,7 +253,7 @@ theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {en
   obtain ⟨hB, v, w, u, hx, hu, he, hA, hT⟩ := h c hc'
   exact ⟨v, w, hx, (hvars _ _ hB _ hu).trans he, hA, hT⟩
 
-theorem declRefs_holdAt {Ps PW : Program} (hTW : O.TypingWF PW) {E : List Binding} {ws vs : List CVar}
+theorem declRefs_holdAt {Ps : Program} (hTW : O.Answered) {E : List Binding} {ws vs : List CVar}
     (h : VarsHold D O Ps K C CT M E (ws ++ vs)) {Q : Env → Ty → Value → Prop}
     (hQ : ∀ c ∈ ws, ∀ v bs, lookup_var E c.x = .Ok v →
       (∀ z ∈ fvT c.T, lookup_var bs z = lookup_var E z) → Q (.Env [] bs) c.T v) :

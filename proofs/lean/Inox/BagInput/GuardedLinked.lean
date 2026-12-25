@@ -1,0 +1,138 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+-- SPDX-License-Identifier: Apache-2.0
+public import Inox.BagInput.Linked
+public import Inox.BagInput.GuardedInput
+public import Inox.Joined.FnLink
+public import Inox.Joined.OfTyAll
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# The theorem of the checker for any typed interpretations
+
+`no_solution_of_admCheck` asks the interpretations of the functions that `guardCheck` accepts to check the
+refinements of their results (`GuardsOk`). Here, for any typed interpretations `is`, it is applied to
+`guardInterps C R0 Re is`, which check them:
+
+* under partial functions, `guardCheck` accepts no function, and `GuardsOk` holds of any interpretations;
+* under total functions, `GuardTransfer` gives an oracle under which the guarded interpretations are typed and
+  solutions of the input with `is` are solutions with the guarded ones.
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
+
+/-- An interpretation of a type of functions has as many parameters as the type. -/
+theorem interp_length_of_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hit : InputRead.InterpsTyped O R)
+    {f : Id} {T : Ty} (hT : unintTyOf R f = some T) (hA : isArrow T = true) {qs : List Id} {pts : List Ty} {r : Ty}
+    {c : Expr} (hl : lookup_interpretation R.interps f [] = .Ok (.Interpretation f [] qs pts r c)) :
+    qs.length = (paramTysOf T).length := by
+  have ht := hit.2.2 f [] T (unintTyOf_mem hT) [] qs pts r c (lookup_interpretation_mem hl).1 rfl
+  simp only [List.zip_nil_right, Inox.Joined.tyAt_nil] at ht
+  have hf := ht.1
+  rw [interpClosure_arrow hA] at hf
+  have hlq : (param_types (interpParams qs (erase_all (paramTysOf T)))).length = qs.length := by
+    rw [← length_param_ids_types, param_ids_interpParams]
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at hA
+  · obtain ⟨⟨ps, b, e, he, hr⟩, -⟩ := hf.2
+    cases he
+    have := congrArg List.length hr
+    simp only [env_types, resolve_all_nil hO, Joined.erase_all_length] at this
+    rw [hlq] at this
+    simpa [paramTysOf] using this
+  · rename_i ps U
+    obtain ⟨⟨ps', b, e, he, hr⟩, -⟩ := hf.2
+    cases he
+    have := congrArg List.length hr
+    have hel : ∀ l : List Param, (erase_params l).length = l.length := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons q l ih => cases q; simp only [erase_params, List.length_cons, ih]
+    simp only [env_types, resolve_all_nil hO, resolve_params_nil hO, Joined.erase_all_length, hel] at this
+    rw [hlq] at this
+    rw [this]
+    simp only [paramTysOf]
+    have key : ∀ l : List Param, l.length = (param_types l).length := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons q l ih => cases q; simp [param_types, ih]
+    exact key ps
+
+/-- Where the input has typed interpretations, those that `guardInterps` makes of them check the refinements that
+`GuardsOk` asks for. -/
+theorem guardsOk_guardInterps {O : Oracle} (hO : O.Sound) {C : Coverage} {R0 Re : InputRead} {is : List Interpretation}
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) :
+    GuardsOk C { R0 with interps := guardInterps C R0 Re is } Re := by
+  refine guardInterps_ok fun f T' qs pts r c hg hT' hl => ?_
+  obtain ⟨-, -, -, T, T1', y, B, B', p, p', ks, k, hT, hT1', -, -, -, hA, -, hxs, hlen, -⟩ := guardCheck_spec hg
+  rw [hT'] at hT1'; cases hT1'
+  rw [hxs, hlen]
+  exact interp_length_of_typed hO hit (R := { R0 with interps := is }) hT hA hl
+
+/-- Under partial functions, `guardCheck` accepts no function, so any interpretations check the refinements that
+`GuardsOk` asks for. -/
+theorem guardsOk_partial {C : Coverage} {R0 Re : InputRead} (ht : Re.total = false) : GuardsOk C R0 Re :=
+  fun _ hg => absurd ((guardCheck_spec hg).1.symm.trans ht) (by decide)
+
+/-- No uninterpreted function of the encoded input `Re` is one whose interpretations are to check the refinements of
+their results (`guardCheck`): then `GuardsOk` holds of any interpretations (`guardsOk_unguarded`). The inputs that this
+refuses need `GuardTransfer`. -/
+def unguarded (C : Coverage) (R0 Re : InputRead) : Bool :=
+  !Re.total || Re.unintTys.all fun e => !guardCheck C R0 Re e.1
+
+theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R0 Re = true)
+    (is : List Interpretation) : GuardsOk C { R0 with interps := is } Re := by
+  simp only [unguarded, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h with h | h
+  · exact guardsOk_partial h
+  · intro f hg T' y B' p' hT
+    have := List.all_eq_true.1 h _ (unintTyOf_mem hT)
+    exact absurd ((guardCheck_interps_l C R0 Re is f ▸ hg : guardCheck C R0 Re f = true).symm.trans (by simpa using this)) (by decide)
+
+/-- What the theorem of the checker asks of the guarded interpretations of `is` under total functions: an oracle with
+the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
+pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
+the guarded interpretations. -/
+def GuardTransfer (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop :=
+  ∃ O' : Oracle, O'.Sound ∧ O'.Respects ∧ O'.ExtCoherent ∧ O'.Answered ∧ (∀ Q, O'.AdmitsAll Q) ∧
+    (∀ P, LamsListed O' P (genSig P)) ∧
+    InterpsDeclared { R0 with interps := guardInterps C R0 Re is } ∧
+    InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
+    InputRead.SigsFit { R0 with interps := guardInterps C R0 Re is } ∧
+    InputRead.InterpsTyped O' { R0 with interps := guardInterps C R0 Re is } ∧
+    ∀ vs, InputSolution O { R0 with interps := is } vs →
+      InputSolution O' { R0 with interps := guardInterps C R0 Re is } vs
+
+/-- **The input of a certificate that `varsOf` and `admCheck` accept has no solution, whatever its interpretations are
+where they are typed, of the declared types and pure, where the encoded input has none** for typed interpretations of
+its uninterpreted functions, under the oracles that admit every function that evaluation makes. Under total
+functions, this is at the guarded interpretations of `GuardTransfer`. -/
+theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
+    {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
+    (hid : InterpsDeclared { R0 with interps := is })
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hfit : InputRead.SigsFit { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hX : Re.total = true → GuardTransfer O C R0 Re is)
+    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
+      KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
+      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := js } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
+        ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
+    ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  cases ht : Re.total
+  · exact no_solution_of_admCheck hO hR hE hTA hTW hLL h hK is hid hIP hfit hit (guardsOk_partial ht) (hno is)
+  · obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX ht
+    intro vs hv
+    exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
+      (hno _) vs (hs vs hv)
+
+end Inox.BagInput

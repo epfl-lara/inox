@@ -51,13 +51,30 @@ def fnKind : LK → Bool
   | .code _ => true
   | _ => false
 
-/-- The kind of function values that `a` is lowered to as `a'`: that of the variable `a`, or of
-the closures of the lambda `a` that the query names by the constant `a'`, or of the codes of
-its closures, or the one at which `lower` lowers another expression. -/
-def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
-  | .Variable x, _ => (Γ x).map Prod.snd
-  | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
-  | e, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd
+/-- The kind that `e` is lowered to as `e'`, `n` deep: that of the variable `e`, or of the closures of the
+lambda `e` that the query names by the constant `e'`, or of the codes of its closures, or the one at
+which `lower` lowers another expression. An expression that holds lambdas is none that `lower` lowers, as only the query
+names them: its kind is that of its datatype, or of the expressions in it. -/
+def shapeKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Option LK
+  | 0, _, _ => none
+  | n + 1, e, e' => match e, e' with
+    | .Variable x, _ => (Γ x).map Prod.snd
+    | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
+    | _, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd <|> match e, e' with
+      | .ADT c tps _, _ =>
+        (S.absAt c tps).map (fun p => .data p.2.1) <|> (S.kindsAt c tps).map fun p => .data p.1
+      | .Tuple es, .Tuple es' =>
+        if es.length = es'.length then ((es.zip es').mapM fun p => shapeKind S Γ n p.1 p.2).map .tuple
+        else none
+      | .FiniteSet (a :: _) _, .FiniteSet (a' :: _) _ => (shapeKind S Γ n a a').map (.mset none)
+      | .FiniteMap _ _ K V, _ => (S.kindAt K).bind fun k => (S.kindAt V).map fun w =>
+        .mmap (S.storedTy K) (S.storedTy V) k w
+      | .MapUpdated m _ _, .MapUpdated m' _ _ => shapeKind S Γ n m m'
+      | .IfExpr _ a b, .IfExpr _ a' b' => shapeKind S Γ n a a' <|> shapeKind S Γ n b b'
+      | _, _ => none
+
+/-- The kind that `a` is lowered to as `a'` (`shapeKind`), as an operand of an extensional equality. -/
+def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a a' : Expr) : Option LK := shapeKind S Γ 100 a a'
 
 /-- Kinds of function values whose integers can be compared: closures of distinct functions, or
 codes of the same dispatcher. -/
@@ -103,6 +120,17 @@ def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr →
   match fnKindOf S Γ a a', fnKindOf S Γ b b' with
   | some k, some k' =>
     Fk a a' k && Fk b b' k' && extCompat k k'
+  | _, _ => false
+
+/-- Whether an extensional equality, or a negation of one, is lowered to an expression that has a
+Boolean value where the equality is decided, whether it holds or not: its sides are lowered to
+integers. The integer for a function value that is no code of one may tell equal function values
+apart. -/
+def eqReads (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) : Expr → Expr → Bool
+  | .PropNot p, .Not p' => eqReads S Γ Fk p p'
+  | .ExtEquals a b, .Equals a' b' => match fnKindOf S Γ a a', fnKindOf S Γ b b' with
+    | some (.code g), some (.code g') => Fk a a' (.code g) && Fk b b' (.code g')
+    | _, _ => false
   | _, _ => false
 
 /-- Whether the extensional membership of `a` in `s` is lowered to that of `a'` in `s'`: at the kind
@@ -176,7 +204,7 @@ def wrapLow {C : Type} (bq : Expr → Bool) (H : Expr → Expr → Bool) (Gd : E
   (match e' with
     | .Assume g' b' => evalShape pos b' && (Gd g' && rec' γ e b' ||
         match e with
-        | .Assume q b => H q g' && rec' γ b b'
+        | .Assume q b | .PropAssume q b => H q g' && rec' γ b b'
         | _ => false)
     | .Implies g' b' => evalShape pos b' && gdT Gd g' && rec' γ e b'
     | .PropAssume g' b' => evalShape pos b' &&
@@ -200,56 +228,103 @@ def wrapLow {C : Type} (bq : Expr → Bool) (H : Expr → Expr → Bool) (Gd : E
     | _ => false
   | _ => false
 
+/-- The proposition `e`, or its negation. -/
+def negIf (neg : Bool) (e : Expr) : Expr := if neg then .PropNot e else e
+
+/-- The operands of the disjunction (`k`), or of the conjunction, that the proposition `e` is, or
+its negation (`neg`), with those of its operands that are one as well: a disjunction, an
+implication, or the negation of a conjunction. The operands under a negation are negated. -/
+def propParts : Nat → Bool → Bool → Expr → List Expr
+  | 0, _, neg, e => [negIf neg e]
+  | n + 1, k, neg, e =>
+    match e with
+    | .PropOr ps => if k != neg then ps.flatMap (propParts n k neg) else [negIf neg e]
+    | .PropAnd ps => if k == neg then ps.flatMap (propParts n k neg) else [negIf neg e]
+    | .PropImplies l r =>
+      if k != neg then propParts n k (!neg) l ++ propParts n k neg r
+      else [negIf neg e]
+    | .PropNot a => propParts n k (!neg) a
+    | _ => [negIf neg e]
+
+/-- The operands of the disjunction (`k`), or of the conjunction, that the expression `e` of the
+query is, with those of its operands that are one as well. -/
+def queryParts : Nat → Bool → Expr → List Expr
+  | 0, _, e => [e]
+  | n + 1, k, e =>
+    match e with
+    | .Or es => if k then es.flatMap (queryParts n k) else [e]
+    | .And es => if k then [e] else es.flatMap (queryParts n k)
+    | .Implies (.BooleanLiteral true) b => if k then queryParts n k b else [e]
+    | _ => [e]
+
+/-- Whether the operands `ps` and `qs` of `e` and `e'` are worth comparing: there are as many, and
+they are not the operands that `e` and `e'` have themselves. -/
+def partsDiffer (e e' : Expr) (ps qs : List Expr) : Bool :=
+  2 ≤ qs.length && ps.length == qs.length && !(match e, e' with
+    | .PropOr as, .Or bs | .PropAnd as, .And bs => as.length == ps.length && bs.length == qs.length
+    | _, _ => false)
+
 mutual
 /-- Whether the proposition `p` is lowered to `p'`, which holds where `p` holds. -/
 def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → Expr → Expr → Bool
   | 0, _, _, _ => false
-  | _n + 1, γ, .ExtEquals a b, .Equals a' b' => extLow S (X.Γ γ) (FkP γ) a b a' b'
-  -- a negation, or what `H` says of it where it isn't lowered as a proposition (the negation of a
-  -- quantifier that a variable of the query witnesses)
-  | n + 1, γ, .PropNot p, .Not p' => plowN S X H HF Bl Gd FkP FkN n γ p p' || H γ (.PropNot p) (.Not p') ||
-    -- the negation of an expression whose values are Booleans (`Bl`), as its Boolean negation
-    Bl p && H γ (.Not p) (.Not p')
-  | n + 1, γ, .PropAnd ps, .And ps' => plowPs S X H HF Bl Gd FkP FkN n γ ps ps'
-  | n + 1, γ, .PropImplies l r, .Implies l' r' =>
-    plowN S X H HF Bl Gd FkP FkN n γ l l' && plowP S X H HF Bl Gd FkP FkN n γ r r' ||
-      match l', r' with
-      | .BooleanLiteral true, .Or ps' =>
-        plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
-          plowNs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
-          ps'.all (fun e => evalShape true e && evalShape false e)
-      | _, _ => false
-  -- an implication that holds, as the disjunction of the negation of its premise and of its
-  -- conclusion
-  | n + 1, γ, .PropImplies l r, .Or ps' =>
-    plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
-      plowNs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
-      ps'.all (fun e => evalShape true e && evalShape false e) || H γ (.PropImplies l r) (.Or ps')
-  -- the negation of an implication, as the conjunction of its premise and of the negation of its
-  -- conclusion, a proposition or an equality
-  | n + 1, γ, .PropNot (.PropImplies l r), .And [l', r'] =>
-    plowP S X H HF Bl Gd FkP FkN n γ l l' &&
-      (plowP S X H HF Bl Gd FkP FkN n γ (.PropNot r) r' || (r matches .Equals _ _) && H γ (.Not r) r')
-  -- a disjunction that holds: an operand holds, after operands that don't
-  | n + 1, γ, .PropOr ps, .Or ps' =>
-    plowPs S X H HF Bl Gd FkP FkN n γ ps ps' && plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast &&
-      ps'.all (fun e => evalShape true e && evalShape false e) || H γ (.PropOr ps) (.Or ps')
-  | n + 1, γ, .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') =>
-    plowPs S X H HF Bl Gd FkP FkN n γ ps ps' && plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast &&
-      ps'.all (fun e => evalShape true e && evalShape false e) ||
-      H γ (.PropOr ps) (.Implies (.BooleanLiteral true) (.Or ps'))
-  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
-  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
-  -- `true`, which holds whatever the proposition: the query weakens it, such as a quantifier
-  -- that the solver drops
-  | n + 1, γ, e, e' => (e' matches .BooleanLiteral true) || H γ e e' ||
-    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
-    -- the negation of an expression whose values are Booleans (`Bl`), as what its Boolean
-    -- negation is lowered to
-    match e with
-    | .PropNot p => Bl p && H γ (.Not p) e'
-    | _ => false
+  | n + 1, γ, p, p' =>
+    (match p, p' with
+    | .ExtEquals a b, .Equals a' b' => extLow S (X.Γ γ) (FkP γ) a b a' b'
+    -- a negation, or what `H` says of it where it isn't lowered as a proposition (the negation of a
+    -- quantifier that a variable of the query witnesses)
+    | .PropNot p, .Not p' => plowN S X H HF Bl Gd FkP FkN n γ p p' || H γ (.PropNot p) (.Not p') ||
+      -- the negation of an expression whose values are Booleans (`Bl`), as its Boolean negation
+      Bl p && H γ (.Not p) (.Not p')
+    | .PropAnd ps, .And ps' => plowPs S X H HF Bl Gd FkP FkN n γ ps ps'
+    | .PropImplies l r, .Implies l' r' =>
+      plowN S X H HF Bl Gd FkP FkN n γ l l' && plowP S X H HF Bl Gd FkP FkN n γ r r' ||
+        match l', r' with
+        | .BooleanLiteral true, .Or ps' =>
+          plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
+            plowBs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
+            ps'.all (fun e => evalShape true e && evalShape false e)
+        | _, _ => false
+    -- an implication that holds, as the disjunction of the negation of its premise and of its
+    -- conclusion
+    | .PropImplies l r, .Or ps' =>
+      plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
+        plowBs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
+        ps'.all (fun e => evalShape true e && evalShape false e) || H γ (.PropImplies l r) (.Or ps')
+    -- the negation of an implication, as the conjunction of its premise and of the negation of its
+    -- conclusion, a proposition or an equality
+    | .PropNot (.PropImplies l r), .And [l', r'] =>
+      plowP S X H HF Bl Gd FkP FkN n γ l l' &&
+        (plowP S X H HF Bl Gd FkP FkN n γ (.PropNot r) r' || (r matches .Equals _ _) && H γ (.Not r) r')
+    -- a disjunction that holds: an operand holds, after operands that have values
+    | .PropOr ps, .Or ps' =>
+      plowPs S X H HF Bl Gd FkP FkN n γ ps ps' && plowBs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast &&
+        ps'.all (fun e => evalShape true e && evalShape false e) || H γ (.PropOr ps) (.Or ps')
+    | .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') =>
+      plowPs S X H HF Bl Gd FkP FkN n γ ps ps' && plowBs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast &&
+        ps'.all (fun e => evalShape true e && evalShape false e) ||
+        H γ (.PropOr ps) (.Implies (.BooleanLiteral true) (.Or ps'))
+    | .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
+    | .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
+    -- `true`, which holds whatever the proposition: the query weakens it, such as a quantifier
+    -- that the solver drops
+    | e, e' => (e' matches .BooleanLiteral true) || H γ e e' ||
+      wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
+      -- the negation of an expression whose values are Booleans (`Bl`), as what its Boolean
+      -- negation is lowered to
+      match e with
+      | .PropNot p => Bl p && H γ (.Not p) e'
+      | _ => false) ||
+    -- a disjunction or a conjunction that holds, whose operands are nested another way
+    (let ps := propParts 1000 true false p
+     let qs := queryParts 1000 true p'
+     partsDiffer p p' ps qs && plowPs S X H HF Bl Gd FkP FkN n γ ps qs &&
+       plowBs S X H HF Bl Gd FkP FkN n γ ps.dropLast qs.dropLast &&
+       qs.all fun e => evalShape true e && evalShape false e) ||
+    (let ps := propParts 1000 false false p
+     let qs := queryParts 1000 false p'
+     partsDiffer p p' ps qs && plowPs S X H HF Bl Gd FkP FkN n γ ps qs)
 /-- `plowP` of each proposition. -/
 def plowPs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
@@ -260,33 +335,60 @@ def plowPs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bo
 def plowN {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → Expr → Expr → Bool
   | 0, _, _, _ => false
-  | _n + 1, γ, .ExtEquals a b, .Equals a' b' => extLowN S (X.Γ γ) (FkN γ) a b a' b'
-  | n + 1, γ, .PropNot p, .Not p' => plowP S X H HF Bl Gd FkP FkN n γ p p'
-  -- a conjunction that doesn't hold: an operand doesn't, after operands that do, where its value
-  -- is read
-  | n + 1, γ, .PropAnd ps, .And ps' => plowNs S X H HF Bl Gd FkP FkN n γ ps ps' &&
-    (!evalShape false (.And ps') || plowPs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast)
-  -- an implication that doesn't hold, as a disjunction of the negation of its premise and of its
-  -- conclusion, neither of which holds
-  | n + 1, γ, .PropImplies l r, .Implies (.BooleanLiteral true) (.Or [l', r']) =>
-    plowN S X H HF Bl Gd FkP FkN n γ (.PropNot l) l' && plowN S X H HF Bl Gd FkP FkN n γ r r'
-  | n + 1, γ, .PropImplies l r, .Or [l', r'] =>
-    evalShape false l' && evalShape false r' &&
+  | n + 1, γ, p, p' =>
+    (match p, p' with
+    | .ExtEquals a b, .Equals a' b' => extLowN S (X.Γ γ) (FkN γ) a b a' b'
+    | .PropNot p, .Not p' => plowP S X H HF Bl Gd FkP FkN n γ p p'
+    -- a conjunction that doesn't hold: an operand doesn't, after operands that have values, where its
+    -- value is read
+    | .PropAnd ps, .And ps' => plowNs S X H HF Bl Gd FkP FkN n γ ps ps' &&
+      (!evalShape false (.And ps') || plowCs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast)
+    -- an implication that doesn't hold, as a disjunction of the negation of its premise and of its
+    -- conclusion, neither of which holds
+    | .PropImplies l r, .Implies (.BooleanLiteral true) (.Or [l', r']) =>
       plowN S X H HF Bl Gd FkP FkN n γ (.PropNot l) l' && plowN S X H HF Bl Gd FkP FkN n γ r r'
-  -- a disjunction that doesn't hold, none of whose operands holds
-  | n + 1, γ, .PropOr ps, .Or ps' => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
-  | n + 1, γ, .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
-  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkN γ) a s a' s'
-  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2'
-  | n + 1, γ, e, e' => HF γ e e' ||
-    wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e' ||
-    match e with
-    | .PropNot p => Bl p && HF γ (.Not p) e'
-    | _ => false
+    | .PropImplies l r, .Or [l', r'] =>
+      evalShape false l' && evalShape false r' &&
+        plowN S X H HF Bl Gd FkP FkN n γ (.PropNot l) l' && plowN S X H HF Bl Gd FkP FkN n γ r r'
+    -- a disjunction that doesn't hold, none of whose operands holds
+    | .PropOr ps, .Or ps' => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
+    | .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
+    | .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkN γ) a s a' s'
+    | .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2'
+    | e, e' => HF γ e e' ||
+      wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e' ||
+      match e with
+      | .PropNot p => Bl p && HF γ (.Not p) e'
+      | _ => false) ||
+    -- a disjunction or a conjunction that doesn't hold, whose operands are nested another way
+    (let ps := propParts 1000 true false p
+     let qs := queryParts 1000 true p'
+     partsDiffer p p' ps qs && plowNs S X H HF Bl Gd FkP FkN n γ ps qs) ||
+    (let ps := propParts 1000 false false p
+     let qs := queryParts 1000 false p'
+     partsDiffer p p' ps qs && plowNs S X H HF Bl Gd FkP FkN n γ ps qs &&
+       (!evalShape false p' || plowCs S X H HF Bl Gd FkP FkN n γ ps.dropLast qs.dropLast &&
+         qs.all fun e => evalShape true e && evalShape false e))
 /-- `plowN` of each proposition. -/
 def plowNs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
   | n, γ, p :: ps, p' :: ps' => plowN S X H HF Bl Gd FkP FkN n γ p p' && plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
+  | _, _, [], [] => true
+  | _, _, _, _ => false
+/-- Each proposition is lowered to an expression that has a value where the proposition doesn't
+hold: one that doesn't hold (`plowN`), or an equality that is read either way (`eqReads`). -/
+def plowBs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
+    (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
+  | n, γ, p :: ps, p' :: ps' => (plowN S X H HF Bl Gd FkP FkN n γ p p' || eqReads S (X.Γ γ) (FkN γ) p p') &&
+    plowBs S X H HF Bl Gd FkP FkN n γ ps ps'
+  | _, _, [], [] => true
+  | _, _, _, _ => false
+/-- Each proposition is lowered to an expression that has a value where the proposition holds: one
+that holds (`plowP`), or an equality that is read either way (`eqReads`). -/
+def plowCs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
+    (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
+  | n, γ, p :: ps, p' :: ps' => (plowP S X H HF Bl Gd FkP FkN n γ p p' || eqReads S (X.Γ γ) (FkN γ) p p') &&
+    plowCs S X H HF Bl Gd FkP FkN n γ ps ps'
   | _, _, [], [] => true
   | _, _, _, _ => false
 end
@@ -297,6 +399,10 @@ end
 theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Expr → Expr → Bool} {Bl Gd : Expr → Bool}
     {FkP FkN : C → Expr → Expr → LK → Bool} {n : Nat}
     {p p' : Expr} (h : plowP S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true) :
+    (∃ N, plowPs S X H HF Bl Gd FkP FkN n γ (propParts N true false p) (queryParts N true p') = true ∧
+      plowBs S X H HF Bl Gd FkP FkN n γ (propParts N true false p).dropLast (queryParts N true p').dropLast = true ∧
+      ∀ e ∈ queryParts N true p', evalShape true e = true ∧ evalShape false e = true) ∨
+    (∃ N, plowPs S X H HF Bl Gd FkP FkN n γ (propParts N false false p) (queryParts N false p') = true) ∨
     (∃ a b a' b', p = .ExtEquals a b ∧ p' = .Equals a' b' ∧ extLow S (X.Γ γ) (FkP γ) a b a' b' = true) ∨
     (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowN S X H HF Bl Gd FkP FkN n γ a a' = true) ∨
     (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true) ∨
@@ -309,7 +415,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     (∃ a, p = .PropNot a ∧ Bl a = true ∧ H γ (.Not a) p' = true) ∨
     (∃ ps ps', (p = .PropOr ps ∨ ∃ l r, p = .PropImplies l r ∧ ps = [.PropNot l, r]) ∧ (p' = .Or ps' ∨ p' = .Implies (.BooleanLiteral true) (.Or ps')) ∧
       plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true ∧
-      plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true ∧
+      plowBs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true ∧
       ∀ e ∈ ps', evalShape true e = true ∧ evalShape false e = true) ∨
     (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkP γ) a s a' s' = true) ∨
     (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2' = true) ∨
@@ -317,9 +423,16 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       true p p' = true := by
   unfold plowP at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · simp only [Bool.and_eq_true] at h
+    exact .inr (.inl ⟨1000, h.2⟩)
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact .inl ⟨1000, h.1.1.2, h.1.2, h.2⟩
+  refine .inr (.inr ?_)
   split at h
-  all_goals (try (obtain rfl : _ = _ := Nat.succ.inj ‹n + 1 = Nat.succ _›))
-  · cases h
   · exact .inl ⟨_, _, _, _, rfl, rfl, h⟩
   · next a a' =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -375,11 +488,16 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
 theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Expr → Expr → Bool} {Bl Gd : Expr → Bool}
     {FkP FkN : C → Expr → Expr → LK → Bool} {n : Nat}
     {p p' : Expr} (h : plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true) :
+    (∃ N, plowNs S X H HF Bl Gd FkP FkN n γ (propParts N true false p) (queryParts N true p') = true) ∨
+    (∃ N, plowNs S X H HF Bl Gd FkP FkN n γ (propParts N false false p) (queryParts N false p') = true ∧
+      (evalShape false p' = true →
+        plowCs S X H HF Bl Gd FkP FkN n γ (propParts N false false p).dropLast (queryParts N false p').dropLast = true ∧
+        ∀ e ∈ queryParts N false p', evalShape true e = true ∧ evalShape false e = true)) ∨
     (∃ a b a' b', p = .ExtEquals a b ∧ p' = .Equals a' b' ∧ extLowN S (X.Γ γ) (FkN γ) a b a' b' = true) ∨
     (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowP S X H HF Bl Gd FkP FkN n γ a a' = true) ∨
     (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true ∧
       (evalShape false (.And ps') = true →
-        plowPs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true)) ∨
+        plowCs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true)) ∨
     (∃ l r l' r', p = .PropImplies l r ∧ p' = .Implies (.BooleanLiteral true) (.Or [l', r']) ∧
       plowN S X H HF Bl Gd FkP FkN n γ (.PropNot l) l' = true ∧ plowN S X H HF Bl Gd FkP FkN n γ r r' = true) ∨
     (∃ l r l' r', p = .PropImplies l r ∧ p' = .Or [l', r'] ∧ evalShape false l' = true ∧
@@ -394,9 +512,17 @@ theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       false p p' = true := by
   unfold plowN at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h
+    exact .inr (.inl ⟨1000, h.1.2, fun hs => h.2.resolve_left (by simp [hs])⟩)
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · simp only [Bool.and_eq_true] at h
+    exact .inl ⟨1000, h.2⟩
+  refine .inr (.inr ?_)
   split at h
-  case h_11 =>
-    obtain rfl : _ = _ := Nat.succ.inj ‹n + 1 = Nat.succ _›
+  case h_10 =>
     simp only [Bool.or_eq_true] at h
     rcases h with (h | h) | h
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))
@@ -472,6 +598,157 @@ theorem ftruth_not_equals {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : 
   | Stuck => rw [he] at h; simp [Inox.FMono.leafT] at h
   | OutOfFuel => rw [he] at h; simp [Inox.FMono.leafT] at h
 
+/-- The value of the conjunction or disjunction (`k`) of `ps`. -/
+noncomputable def partsTruth (A : Asm) (G : Graph) (O : Oracle) (P : Program) (f : Int) (env : Env) (k : Bool)
+    (ps : List Expr) : Result Bool :=
+  if k then ftruth_anyA A G O P f env ps else ftruth_allA A G O P f env ps
+
+theorem partsTruth_append {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {k : Bool} {bs : List Expr} : ∀ {as : List Expr} {c : Bool},
+      partsTruth A G O P f env k as = .Ok c →
+      partsTruth A G O P f env k (as ++ bs) =
+        if c = k then .Ok k else partsTruth A G O P f env k bs
+  | [], c, h => by
+    cases k <;> simp only [partsTruth, ftruth_anyA, ftruth_allA, Bool.false_eq_true, ite_true, ite_false,
+      Result.Ok.injEq] at h <;> subst h <;> simp
+  | a :: as, c, h => by
+    have ih := @partsTruth_append A G O P f env k bs as c
+    cases k <;> simp only [partsTruth, List.cons_append, Bool.false_eq_true, ite_true, ite_false] at h ih ⊢
+    · rw [ftruth_allA] at h ⊢
+      split at h
+      · next b hb =>
+        cases b
+        · simp only [Bool.false_eq_true, dite_false, Result.Ok.injEq] at h
+          subst h; simp
+        · simp only [dite_true] at h
+          simp only [dite_true]
+          exact ih h
+      · cases h
+      · cases h
+    · rw [ftruth_anyA] at h ⊢
+      split at h
+      · next b hb =>
+        cases b
+        · simp only [Bool.false_eq_true, dite_false] at h
+          simp only [Bool.false_eq_true, dite_false]
+          exact ih h
+        · simp only [dite_true, Result.Ok.injEq] at h
+          subst h; simp
+      · cases h
+      · cases h
+
+theorem partsTruth_one {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {k neg : Bool} {e : Expr} {b : Bool} (h : ftruthA A G O P f env e = .Ok b) :
+    partsTruth A G O P f env k [negIf neg e] = .Ok (b != neg) := by
+  have h' : ftruthA A G O P f env (negIf neg e) = .Ok (b != neg) := by
+    cases neg
+    · simpa [negIf] using h
+    · simp only [negIf, ite_true]; rw [ftruthA, h]; simp
+  cases k <;> simp only [partsTruth, Bool.false_eq_true, ite_true, ite_false]
+  · rw [ftruth_allA, h', ftruth_allA]; cases (b != neg) <;> simp
+  · rw [ftruth_anyA, h', ftruth_anyA]; cases (b != neg) <;> simp
+
+/-- The operands of a proposition, negated or not, have its truth. -/
+theorem propParts_truth {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ (n : Nat) {k neg : Bool} {e : Expr} {b : Bool}, ftruthA A G O P f env e = .Ok b →
+      partsTruth A G O P f env k (propParts n k neg e) = .Ok (b != neg)
+  | 0, _, _, _, _, h => by rw [propParts]; exact partsTruth_one h
+  | n + 1, k, neg, e, b, h => by
+    have hL : ∀ (ps : List Expr) (b : Bool), partsTruth A G O P f env (k != neg) ps = .Ok b →
+        partsTruth A G O P f env k (ps.flatMap (propParts n k neg)) = .Ok (b != neg) := by
+      intro ps
+      induction ps with
+      | nil =>
+        intro b h
+        cases k <;> cases neg <;> simp_all [partsTruth, ftruth_anyA, ftruth_allA]
+      | cons p ps ihl =>
+        intro b h
+        have h1 : ∃ c, ftruthA A G O P f env p = .Ok c ∧
+            if c = (k != neg) then b = c else partsTruth A G O P f env (k != neg) ps = .Ok b := by
+          cases hkn : (k != neg) <;> rw [hkn] at h <;>
+            simp only [partsTruth, Bool.false_eq_true, ite_true, ite_false] at h ⊢ <;>
+            [rw [ftruth_allA] at h; rw [ftruth_anyA] at h] <;> split at h
+          case h_1 c hc | h_1 c hc => cases c <;> simp_all
+          all_goals cases h
+        obtain ⟨c, hc, h2⟩ := h1
+        rw [List.flatMap_cons, partsTruth_append (propParts_truth n (k := k) (neg := neg) hc)]
+        split at h2
+        · next hck => subst h2; subst hck; cases k <;> cases neg <;> simp
+        · next hck =>
+          rw [ite_eq_right (by revert hck; cases c <;> cases k <;> cases neg <;> simp)]
+          exact ihl b h2
+    unfold propParts
+    split
+    · next ps =>
+      split
+      · next hkn => exact hL ps b (by rw [hkn]; rw [ftruthA] at h; simpa [partsTruth] using h)
+      · exact partsTruth_one h
+    · next ps =>
+      split
+      · next hkn =>
+        refine hL ps b ?_
+        have : (k != neg) = false := by revert hkn; cases k <;> cases neg <;> simp
+        rw [this]; rw [ftruthA] at h; simpa [partsTruth] using h
+      · exact partsTruth_one h
+    · next l r =>
+      split
+      · next hkn =>
+        rw [ftruthA] at h
+        split at h
+        · next c hc =>
+          rw [partsTruth_append (propParts_truth n (k := k) (neg := !neg) hc)]
+          cases c
+          · simp only [Bool.false_eq_true, dite_false, Result.Ok.injEq] at h
+            subst h; revert hkn; cases k <;> cases neg <;> simp
+          · simp only [dite_true] at h
+            rw [ite_eq_right (by revert hkn; cases k <;> cases neg <;> simp)]
+            exact propParts_truth n h
+        · cases h
+        · cases h
+      · exact partsTruth_one h
+    · next a =>
+      rw [ftruthA] at h
+      split at h
+      · next c hc =>
+        rw [propParts_truth n (k := k) (neg := !neg) hc]
+        simp only [Result.Ok.injEq] at h
+        subst h; cases c <;> cases neg <;> rfl
+      · cases h
+      · cases h
+    · exact partsTruth_one h
+
+/-- The operands of an expression of the query compare no function values where it doesn't. -/
+theorem queryParts_fnEq {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} :
+    ∀ (n : Nat) {k : Bool} {e : Expr}, hasFnEq D Sq Γq e = false →
+      ∀ q ∈ queryParts n k e, hasFnEq D Sq Γq q = false
+  | 0, _, _, h, q, hq => by simp only [queryParts, List.mem_singleton] at hq; exact hq ▸ h
+  | n + 1, k, e, h, q, hq => by
+    unfold queryParts at hq
+    split at hq <;> (try split at hq)
+    all_goals first
+      | (obtain rfl := List.mem_singleton.mp hq; exact h)
+      | (obtain ⟨a, ha, hq⟩ := List.mem_flatMap.mp hq
+         exact queryParts_fnEq n (hasFnEq_or (by simpa [hasFnEq] using h) a ha) q hq)
+      | exact queryParts_fnEq n (by simpa [hasFnEq] using h) q hq
+
+/-- The operands of a disjunction whose value follows where it is false, or of a conjunction whose
+value follows where it is true, are of that shape. -/
+theorem queryParts_shape : ∀ (n : Nat) {k : Bool} {e : Expr}, evalShape (!k) e = true →
+      ∀ q ∈ queryParts n k e, evalShape (!k) q = true
+  | 0, _, _, h, q, hq => by simp only [queryParts, List.mem_singleton] at hq; exact hq ▸ h
+  | n + 1, k, e, h, q, hq => by
+    unfold queryParts at hq
+    cases k
+    all_goals
+      split at hq <;> (try simp only [Bool.false_eq_true, ite_true, ite_false] at hq)
+    all_goals first
+      | (obtain rfl := List.mem_singleton.mp hq; exact h)
+      | (obtain ⟨a, ha, hq⟩ := List.mem_flatMap.mp hq
+         exact queryParts_shape n (k := true) (evalShape_or h a ha) q hq)
+      | (obtain ⟨a, ha, hq⟩ := List.mem_flatMap.mp hq
+         exact queryParts_shape n (k := false) (evalShape_and h a ha) q hq)
+      | exact queryParts_shape n (k := true) (evalShape_impliesN h) q hq
+
 theorem feval_and_all {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr}, (∀ e ∈ es, feval G O P fuel env e = .Ok (.BoolV true)) →
       feval_and G O P fuel env es = .Ok (.BoolV true)
@@ -528,6 +805,170 @@ theorem feval_implies_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
   simp only [feval_boolA, h]
   rw [fevalA]
   simp
+
+theorem feval_or_append {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {bs : List Expr} :
+    ∀ {as : List Expr} {c : Bool}, feval_or G O P m env (as ++ bs) = .Ok (.BoolV c) →
+      feval_or G O P m env as = .Ok (.BoolV true) ∧ c = true ∨
+        feval_or G O P m env as = .Ok (.BoolV false) ∧ feval_or G O P m env bs = .Ok (.BoolV c)
+  | [], c, h => .inr ⟨by rw [feval_orA], h⟩
+  | a :: as, c, h => by
+    rw [List.cons_append, feval_orA] at h
+    rw [feval_orA]
+    split at h
+    · next b hb =>
+      cases b
+      · simp only [Bool.false_eq_true, dite_false] at h ⊢
+        exact feval_or_append h
+      · simp only [dite_true, Result.Ok.injEq, Value.BoolV.injEq] at h
+        exact .inl ⟨by simp, h.symm⟩
+    · cases h
+    · cases h
+
+theorem feval_and_append {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {bs : List Expr} :
+    ∀ {as : List Expr} {c : Bool}, feval_and G O P m env (as ++ bs) = .Ok (.BoolV c) →
+      feval_and G O P m env as = .Ok (.BoolV false) ∧ c = false ∨
+        feval_and G O P m env as = .Ok (.BoolV true) ∧ feval_and G O P m env bs = .Ok (.BoolV c)
+  | [], c, h => .inr ⟨by rw [feval_andA], h⟩
+  | a :: as, c, h => by
+    rw [List.cons_append, feval_andA] at h
+    rw [feval_andA]
+    split at h
+    · next b hb =>
+      cases b
+      · simp only [Bool.false_eq_true, dite_false, Result.Ok.injEq, Value.BoolV.injEq] at h
+        exact .inl ⟨by simp, h.symm⟩
+      · simp only [dite_true] at h ⊢
+        exact feval_and_append h
+    · cases h
+    · cases h
+
+theorem feval_or_one {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {e : Expr} {c : Bool}
+    (h : feval_or G O P m env [e] = .Ok (.BoolV c)) : feval G O P m env e = .Ok (.BoolV c) := by
+  rw [feval_orA] at h
+  split at h
+  · next b hb =>
+    rw [feval_orA] at h
+    rw [feval_boolA] at hb
+    split at hb
+    · next v hv =>
+      cases v <;> cases hb
+      rw [hv]; cases b <;> simpa using h
+    · cases hb
+    · cases hb
+  · cases h
+  · cases h
+
+/-- The only conjunct of a conjunction that has a Boolean value has it. -/
+theorem feval_and_one {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+    {e : Expr} {b : Bool} (h : feval_andA As G O Q fuel env [e] = .Ok (.BoolV b)) :
+    fevalA As G O Q fuel env e = .Ok (.BoolV b) := by
+  simp only [feval_andA, feval_boolA] at h
+  cases hv : fevalA As G O Q fuel env e with
+  | Ok v =>
+    rw [hv] at h
+    cases v <;> simp only [reduceCtorEq] at h
+    split at h <;> simp_all
+  | _ => rw [hv] at h; simp at h
+
+/-- An expression of the query has the value of the disjunction of its operands. -/
+theorem queryParts_or {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
+    ∀ (n : Nat) {e : Expr} {c : Bool}, feval_or G O P m env (queryParts n true e) = .Ok (.BoolV c) →
+      feval G O P m env e = .Ok (.BoolV c)
+  | 0, _, _, h => feval_or_one h
+  | n + 1, e, c, h => by
+    have hL : ∀ (es : List Expr) (c : Bool),
+        feval_or G O P m env (es.flatMap (queryParts n true)) = .Ok (.BoolV c) →
+          feval_or G O P m env es = .Ok (.BoolV c) := by
+      intro es
+      induction es with
+      | nil => exact fun _ h => h
+      | cons a es ih =>
+        intro c h
+        rw [List.flatMap_cons] at h
+        rw [feval_orA]
+        rcases feval_or_append h with ⟨h1, rfl⟩ | ⟨h1, h2⟩
+        · simp only [feval_boolA, queryParts_or n h1, dite_true]
+        · simp only [feval_boolA, queryParts_or n h1, Bool.false_eq_true, dite_false]
+          exact ih c h2
+    unfold queryParts at h
+    split at h <;> try simp only [ite_true] at h
+    · rw [fevalA]; exact hL _ c h
+    · exact feval_or_one h
+    · exact feval_implies_true (queryParts_or n h)
+    · exact feval_or_one h
+
+/-- An expression of the query has the value of the conjunction of its operands. -/
+theorem queryParts_and {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
+    ∀ (n : Nat) {e : Expr} {c : Bool}, feval_and G O P m env (queryParts n false e) = .Ok (.BoolV c) →
+      feval G O P m env e = .Ok (.BoolV c)
+  | 0, _, _, h => feval_and_one h
+  | n + 1, e, c, h => by
+    have hL : ∀ (es : List Expr) (c : Bool),
+        feval_and G O P m env (es.flatMap (queryParts n false)) = .Ok (.BoolV c) →
+          feval_and G O P m env es = .Ok (.BoolV c) := by
+      intro es
+      induction es with
+      | nil => exact fun _ h => h
+      | cons a es ih =>
+        intro c h
+        rw [List.flatMap_cons] at h
+        rw [feval_andA]
+        rcases feval_and_append h with ⟨h1, rfl⟩ | ⟨h1, h2⟩
+        · simp only [feval_boolA, queryParts_and n h1, Bool.false_eq_true, dite_false]
+        · simp only [feval_boolA, queryParts_and n h1, dite_true]
+          exact ih c h2
+    unfold queryParts at h
+    split at h <;> try simp only [Bool.false_eq_true, ite_false] at h
+    · exact feval_and_one h
+    · rw [fevalA]; exact hL _ c h
+    · exact feval_and_one h
+    · exact feval_and_one h
+
+theorem QH_orParts {m : Int} : ∀ (n : Nat) {e q : Expr}, q ∈ queryParts n true e →
+    QH G O Pq D Sq m Γq env' q → QH G O Pq D Sq m Γq env' e
+  | 0, _, _, hq, h => by simp only [queryParts, List.mem_singleton] at hq; exact hq ▸ h
+  | n + 1, _, _, hq, h => by
+    unfold queryParts at hq
+    split at hq <;> try simp only [ite_true] at hq
+    · obtain ⟨a, ha, hq⟩ := List.mem_flatMap.mp hq
+      exact .or ha (QH_orParts n hq h)
+    · exact List.mem_singleton.mp hq ▸ h
+    · exact .impR (QH_orParts n hq h)
+    · exact List.mem_singleton.mp hq ▸ h
+
+theorem QF_orParts {m : Int} : ∀ (n : Nat) {e : Expr},
+    (∀ q ∈ queryParts n true e, QF G O Pq D Sq m Γq env' q) → QF G O Pq D Sq m Γq env' e
+  | 0, _, h => h _ (by simp [queryParts])
+  | n + 1, _, h => by
+    unfold queryParts at h
+    split at h <;> try simp only [ite_true] at h
+    · exact .or fun a ha => QF_orParts n fun q hq => h q (List.mem_flatMap.mpr ⟨a, ha, hq⟩)
+    · exact h _ (List.mem_singleton.mpr rfl)
+    · exact .imp (.bool (by rw [fevalA])) (QF_orParts n h)
+    · exact h _ (List.mem_singleton.mpr rfl)
+
+theorem QH_andParts {m : Int} : ∀ (n : Nat) {e : Expr},
+    (∀ q ∈ queryParts n false e, QH G O Pq D Sq m Γq env' q) → QH G O Pq D Sq m Γq env' e
+  | 0, _, h => h _ (by simp [queryParts])
+  | n + 1, _, h => by
+    unfold queryParts at h
+    split at h <;> try simp only [Bool.false_eq_true, ite_false] at h
+    · exact h _ (List.mem_singleton.mpr rfl)
+    · exact .and fun a ha => QH_andParts n fun q hq => h q (List.mem_flatMap.mpr ⟨a, ha, hq⟩)
+    · exact h _ (List.mem_singleton.mpr rfl)
+    · exact h _ (List.mem_singleton.mpr rfl)
+
+theorem QF_andParts {m : Int} : ∀ (n : Nat) {e q : Expr}, q ∈ queryParts n false e →
+    QF G O Pq D Sq m Γq env' q → QF G O Pq D Sq m Γq env' e
+  | 0, _, _, hq, h => by simp only [queryParts, List.mem_singleton] at hq; exact hq ▸ h
+  | n + 1, _, _, hq, h => by
+    unfold queryParts at hq
+    split at hq <;> try simp only [Bool.false_eq_true, ite_false] at hq
+    · exact List.mem_singleton.mp hq ▸ h
+    · obtain ⟨a, ha, hq⟩ := List.mem_flatMap.mp hq
+      exact .and ha (QF_andParts n hq h)
+    · exact List.mem_singleton.mp hq ▸ h
+    · exact List.mem_singleton.mp hq ▸ h
 
 /-- An implication whose premise holds evaluates as its conclusion. -/
 theorem feval_implies_ok {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -662,6 +1103,32 @@ def NF (m : Int) (p' : Expr) : Prop :=
   QF G O Pq D Sq m Γq env' p' ∧ (hasFnEq D Sq Γq p' = false → evalShape false p' = true →
     feval G O Pq m env' p' = .Ok (.BoolV false))
 
+/-- The oracle answers the extensional equality of `v` and `w` with `b`, which it determines or that
+is well-founded: what `ftruth` gives of an extensional equality that it decides. -/
+def ExtAns (O : Oracle) (P : Program) (v w : Value) (b : Bool) : Prop :=
+  O.ext_equal P v w = b ∧
+    (O.Det (.ext_equal P v w) (O.ext_equal P v w) ∨ O.WFC (.ext_equal P v w))
+
+/-- An extensional equality that `ftruth` decides: its operands evaluate, and it holds as the
+oracle's answer of their values, which it determines or that is well-founded. -/
+theorem ftruth_extEqualsA {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {a b : Expr} {r : Bool}
+    (h : ftruthA A Gs O P f env (.ExtEquals a b) = .Ok r) :
+    ∃ x y, fevalA A Gs O P f env a = .Ok x ∧ fevalA A Gs O P f env b = .Ok y ∧
+      ExtAns O P x y r := by
+  rw [ftruthA] at h
+  split at h
+  · next x hx =>
+    split at h
+    · next y hy =>
+      split at h
+      · next hd => cases h; exact ⟨x, y, hx, hy, rfl, hd⟩
+      · cases h
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
 /-- An extensional equality that `ftruth` decides: its operands evaluate, and it holds as the
 oracle's answer of their values. -/
 theorem ftruth_extEquals {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
@@ -729,13 +1196,13 @@ theorem feval_setA_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
     feval_setA A G O P fuel env e = .Ok (.SetV base xs) := by
   rw [feval_setA, h]
 
-theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+theorem extMemLow_eval {A : Asm} {f : Int} {r : Bool} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hMem : ∀ k a a' v v' A xs s' m, Fk a a' k = true → Rel k v v' →
       Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
-        O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
-    {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ Fk a s a' s' = true)
+        (ext_member O P xs v = r → O.set_contains Pq m xs' v' = .Ok r))
+    {a s a' s' : Expr} (hq : extMemLow S Γ Fk a s a' s' = true)
     (hh : ftruthA A Gs O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.ElementOfSet a' s') = .Ok (.BoolV r) := by
   obtain ⟨k, hk, hs⟩ : ∃ k, Fk a a' k = true ∧ Fk s s' (.mset none k) = true := by
@@ -749,16 +1216,16 @@ theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
   rw [fevalA, h1 m (le_trans (le_max_left _ _) hm),
     feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
   dsimp only [set_elems]
-  rw [hc, hex]
+  rw [hc hex]
 
-theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+theorem extSubLow_eval {A : Asm} {f : Int} {r : Bool} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hSub : ∀ k a a' A xs s' B ys t' m, Fk a a' (.mset none k) = true →
       Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
       ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
-        O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
-    {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
+        (ext_subset O P xs ys = r → O.subset Pq m xs' ys' = .Ok r))
+    {s1 s2 s1' s2' : Expr} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
     (hh : ftruthA A Gs O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.SubsetOf s1' s2') = .Ok (.BoolV r) := by
   obtain ⟨k, hk1, hk2⟩ : ∃ k, Fk s1 s1' (.mset none k) = true ∧ Fk s2 s2' (.mset none k) = true := by
@@ -772,7 +1239,7 @@ theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
   rw [fevalA, feval_setA_of_ok (h1 m (le_trans (le_max_left _ _) hm)),
     feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
   dsimp only [set_elems]
-  rw [hc, hsub]
+  rw [hc hsub]
 
 /-! ### The forms of `wrapLow` -/
 
@@ -995,6 +1462,14 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (hbq : ∀ e, bq e = true → tyE
           obtain ⟨Ng, hNg⟩ := hB q g' hq (ftruth_of_boolA hqt)
           obtain ⟨Nb, hNb⟩ := ihR b b' hr hb
           exact hasm Ng hNg Nb hNb
+        · next q b =>
+          -- an assumed proposition whose truth the condition of the query entails
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨hq, hr⟩ := h
+          obtain ⟨hqt, hb⟩ := ftruth_propAssume hO hAL hh
+          obtain ⟨Ng, hNg⟩ := hBA q g' hq hqt
+          obtain ⟨Nb, hNb⟩ := ihR b b' hr hb
+          exact hasm Ng hNg Nb hNb
         · cases h
     · next g' b' =>
       simp only [Bool.and_eq_true] at h
@@ -1091,10 +1566,12 @@ end WrapSound
 
 variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   {H HF : C → Expr → Expr → Bool} {FkP FkN : C → Expr → Expr → LK → Bool}
+  -- how values are related to those of the query, where an equality holds, and where it doesn't
+  {RelE : Bool → LK → Value → Value → Prop}
   -- the lowering of function values relates their values
-  (hL : ∀ γ env, Inv γ env → ∀ e e' k, (FkP γ e e' k = true ∨ FkN γ e e' k = true) →
+  (hL : ∀ γ env, Inv γ env → ∀ neg e e' k, (if neg then FkN γ e e' k else FkP γ e e' k) = true →
     ∀ v, fevalA A Gs O P f env e = .Ok v →
-      ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
+      ∃ v', RelE neg k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
   -- Boolean expressions that hold are lowered to expressions that are true
   (hB : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true →
     ftruthA A Gs O P f env e = .Ok true →
@@ -1104,29 +1581,32 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   -- function values of one kind that are extensionally equal are lowered to an equality that
   -- holds
-  (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true → Rel k v v' →
-    Rel k w w' → O.ext_equal P v w = true → feval G O Pq m env' a' = .Ok v' →
+  (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true →
+    RelE false k v v' → RelE false k w w' → ExtAns O P v w true → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → PH O G Pq D Sq Γq env' m (.Equals a' b'))
   -- function values that are not are lowered to one that doesn't
   (hEqN : ∀ γ k k' v w v' w' a b a' b' m, FkN γ a a' k = true → FkN γ b b' k' = true →
     extCompat k k' = true →
-    Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
+    RelE true k v v' → RelE true k' w w' → ExtAns O P v w false →
+    feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
+  -- function values read as codes are lowered to integers
+  (hCode : ∀ g v v', RelE true (.code g) v v' → ∃ j, v' = .IntV j)
   -- the expressions of `Bl` evaluate to Booleans
   (hBl : ∀ env, ∀ e, Bl e = true → ∀ v, fevalA A Gs O P f env e = .Ok v → ∃ c, v = .BoolV c)
   -- what doesn't hold otherwise is lowered to what doesn't hold
   (hHF : ∀ γ env, Inv γ env → ∀ e e', HF γ e e' = true → ftruthA A Gs O P f env e = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m e')
   (hO : O.Sound)
-  -- extensional memberships and inclusions of what is lowered are those of the query
-  (hMem : ∀ γ k a a' v v' A xs s' m, (FkP γ a a' k = true ∨ FkN γ a a' k = true) → Rel k v v' →
-    Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
-      O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
-  (hSub : ∀ γ k a a' A xs s' B ys t' m,
-    (FkP γ a a' (.mset none k) = true ∨ FkN γ a a' (.mset none k) = true) →
-    Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
+  -- extensional memberships and inclusions of what is lowered that hold, or don't, are those of the query
+  (hMem : ∀ neg γ k a a' v v' A xs s' m, (if neg then FkN γ a a' k else FkP γ a a' k) = true →
+    RelE neg k v v' → RelE neg (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
+      (ext_member O P xs v = !neg → O.set_contains Pq m xs' v' = .Ok (!neg)))
+  (hSub : ∀ neg γ k a a' A xs s' B ys t' m,
+    (if neg then FkN γ a a' (.mset none k) else FkP γ a a' (.mset none k)) = true →
+    RelE neg (.mset none k) (.SetV A xs) s' → RelE neg (.mset none k) (.SetV B ys) t' →
     ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
-      O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
+      (ext_subset O P xs ys = !neg → O.subset Pq m xs' ys' = .Ok (!neg)))
   -- propositions under assumptions and bindings are read in what they capture
   (hAL : Inox.FLocal.ALocal A)
   -- the conditions of assumptions of the query that `Gd` accepts are true
@@ -1136,7 +1616,42 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
     fevalA A Gs O P f env v = .Ok w → Inv γ' (env_bind env x w))
   -- the expressions of `bq` are of the type of the Booleans
   (hX : ∀ e, X.bq e = true → tyE D Sq Γq e = .BooleanType)
-include hL hB hBA hEqP hEqN hBl hHF hO hMem hSub hAL hGd hExt hX
+include hL hB hBA hEqP hEqN hCode hBl hHF hO hMem hSub hAL hGd hExt hX
+
+omit hB hBA hEqP hEqN hBl hHF hMem hSub hAL hGd hExt hX in
+/-- What `eqReads` accepts evaluates to a Boolean where the proposition is decided. -/
+theorem eqReads_eval {γ : C} {env : Env} (hI : Inv γ env) : ∀ {p p' : Expr} {b : Bool},
+    eqReads S (X.Γ γ) (FkN γ) p p' = true → ftruthA A Gs O P f env p = .Ok b →
+      ∃ N, ∀ m, N ≤ m → ∃ c, feval G O Pq m env' p' = .Ok (.BoolV c)
+  | p, p', b, h, hh => by
+    unfold eqReads at h
+    split at h
+    · next p p' =>
+      rw [ftruthA] at hh
+      split at hh
+      · next c hc =>
+        obtain ⟨N, hN⟩ := eqReads_eval hI h hc
+        refine ⟨N, fun m hm => ?_⟩
+        obtain ⟨c, hc⟩ := hN m hm
+        exact ⟨!c, by simp only [fevalA, feval_boolA, hc]⟩
+      · cases hh
+      · cases hh
+    · next a b a' b' =>
+      split at h
+      · next g g' _ _ =>
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨x, y, hx, hy, -⟩ := ftruth_extEquals hh
+        obtain ⟨x', hx', N1, h1⟩ := hL γ env hI true a a' _ (by simpa using h.1) x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL γ env hI true b b' _ (by simpa using h.2) y hy
+        obtain ⟨i, rfl⟩ := hCode _ _ _ hx'
+        obtain ⟨j, rfl⟩ := hCode _ _ _ hy'
+        refine ⟨max N1 N2, fun m hm => ?_⟩
+        simp only [fevalA, h1 m (le_trans (le_max_left _ _) hm),
+          h2 m (le_trans (le_max_right _ _) hm), hO.value_eq]
+        exact ⟨_, rfl⟩
+      · cases h
+    · cases h
+  termination_by p => sizeOf p
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the
 expression of the query that `plowP` lowers it to holds in the reading `QH`, and where it says
@@ -1172,6 +1687,8 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     have ihN' : ∀ δ E, Inv δ E → ∀ p p', plowN S X H HF Bl Gd FkP FkN n δ p p' = true →
         ftruthA A Gs O P f E p = .Ok false → ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' :=
       fun δ E hI => (ih δ E hI).2.1
+    have hRd := fun {p p' : Expr} {b : Bool} => eqReads_eval (S := S) (X := X) (FkN := FkN) (G := G)
+      (Pq := Pq) (env' := env') hL hCode hO hInv (p := p) (p' := p') (b := b)
     have hL := hL γ env hInv
     have hB' := hB γ env hInv
     have hBl := hBl env
@@ -1180,7 +1697,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     have hEqN := hEqN γ
     -- a disjunction that holds has an operand that holds, after operands that don't
     have hOr : ∀ ps ps', plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
-        plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
+        plowBs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
         ftruth_anyA A Gs O P f env ps = .Ok true →
         ∃ N, ∀ m, N ≤ m → (∃ e ∈ ps', PH O G Pq D Sq Γq env' m e) ∧
           ((∀ e ∈ ps', hasFnEq D Sq Γq e = false ∧ evalShape true e = true ∧
@@ -1205,15 +1722,25 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
                 cases ps' with
                 | nil => simp [plowPs] at hP0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons_cons, plowNs, Bool.and_eq_true] at hN0
-                  obtain ⟨N1, h1⟩ := ihN p p' hN0.1 hb
+                  simp only [List.dropLast_cons_cons, plowBs, Bool.and_eq_true, Bool.or_eq_true] at hN0
+                  have h1 : ∃ N1, ∀ m, N1 ≤ m → hasFnEq D Sq Γq p' = false → evalShape false p' = true →
+                      ∃ c, feval G O Pq m env' p' = .Ok (.BoolV c) := by
+                    rcases hN0.1 with hp | hp
+                    · obtain ⟨N1, h1⟩ := ihN p p' hp hb
+                      exact ⟨N1, fun m hm hf hs => ⟨_, (h1 m hm).2 hf hs⟩⟩
+                    · obtain ⟨N1, h1⟩ := hRd hp hb
+                      exact ⟨N1, fun m hm _ _ => h1 m hm⟩
+                  obtain ⟨N1, h1⟩ := h1
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hP0.2 hN0.2 hh
                   refine ⟨max N1 N2, fun m hm => ⟨?_, fun hs => ?_⟩⟩
                   · obtain ⟨e, he, h3⟩ := (h2 m (le_trans (le_max_right _ _) hm)).1
                     exact ⟨e, List.mem_cons_of_mem _ he, h3⟩
-                  · have h4 := (h1 m (le_trans (le_max_left _ _) hm)).2
+                  · obtain ⟨c, h4⟩ := h1 m (le_trans (le_max_left _ _) hm)
                       (hs p' List.mem_cons_self).1 (hs p' List.mem_cons_self).2.2
                     rw [feval_orA]
+                    cases c with
+                    | true => simp only [feval_boolA, h4, dite_true]
+                    | false =>
                     simp only [feval_boolA, h4, Bool.false_eq_true, dite_false]
                     exact (h2 m (le_trans (le_max_right _ _) hm)).2
                       fun e he => hs e (List.mem_cons_of_mem _ he)
@@ -1226,7 +1753,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           · cases hh
     -- a conjunction that doesn't hold has an operand that doesn't, after operands that do
     have hAnd : ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
-        plowPs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
+        plowCs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
         ftruth_allA A Gs O P f env ps = .Ok false →
         ∃ N, ∀ m, N ≤ m →
           ((∀ e ∈ ps', hasFnEq D Sq Γq e = false ∧ evalShape false e = true ∧
@@ -1256,13 +1783,23 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
                 cases ps' with
                 | nil => simp [plowNs] at hN0
                 | cons q' qs' =>
-                  simp only [List.dropLast_cons_cons, plowPs, Bool.and_eq_true] at hP0
-                  obtain ⟨N1, h1⟩ := ihP p p' hP0.1 hb
+                  simp only [List.dropLast_cons_cons, plowCs, Bool.and_eq_true, Bool.or_eq_true] at hP0
+                  have h1 : ∃ N1, ∀ m, N1 ≤ m → hasFnEq D Sq Γq p' = false → evalShape true p' = true →
+                      ∃ c, feval G O Pq m env' p' = .Ok (.BoolV c) := by
+                    rcases hP0.1 with hp | hp
+                    · obtain ⟨N1, h1⟩ := ihP p p' hp hb
+                      exact ⟨N1, fun m hm hf hs => ⟨_, (h1 m hm).2 hf hs⟩⟩
+                    · obtain ⟨N1, h1⟩ := hRd hp hb
+                      exact ⟨N1, fun m hm _ _ => h1 m hm⟩
+                  obtain ⟨N1, h1⟩ := h1
                   obtain ⟨N2, h2⟩ := ihl (q' :: qs') hN0.2 hP0.2 hh
                   refine ⟨max N1 N2, fun m hm hs => ?_⟩
-                  have h4 := (h1 m (le_trans (le_max_left _ _) hm)).2
+                  obtain ⟨c, h4⟩ := h1 m (le_trans (le_max_left _ _) hm)
                     (hs p' List.mem_cons_self).1 (hs p' List.mem_cons_self).2.2
                   rw [feval_andA]
+                  cases c with
+                  | false => simp only [feval_boolA, h4, Bool.false_eq_true, dite_false]
+                  | true =>
                   simp only [feval_boolA, h4, dite_true]
                   exact h2 m (le_trans (le_max_right _ _) hm)
                     fun e he => hs e (List.mem_cons_of_mem _ he)
@@ -1329,17 +1866,32 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         ftruthA A Gs O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
-      rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
+      rcases plowP_succ h with ⟨k, hP0, hN0, hsh⟩ | ⟨k, hP0⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, rfl, hbl, hq⟩ |
         ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
         ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | rfl | hq | hq
+      · -- a disjunction that holds, whose operands are nested another way
+        have hh : ftruth_anyA A Gs O P f env (propParts k true false p) = .Ok true := by
+          simpa [partsTruth] using propParts_truth k (k := true) (neg := false) hh
+        obtain ⟨N, hN⟩ := hOr _ _ hP0 hN0 hh
+        refine ⟨N, fun m hm => ?_⟩
+        obtain ⟨e, he, h3⟩ := (hN m hm).1
+        exact ⟨QH_orParts k he h3.1, fun hf _ => queryParts_or k ((hN m hm).2 fun e he =>
+          ⟨queryParts_fnEq k hf e he, (hsh e he).1, (hsh e he).2⟩)⟩
+      · -- a conjunction that holds, whose operands are nested another way
+        have hh : ftruth_allA A Gs O P f env (propParts k false false p) = .Ok true := by
+          simpa [partsTruth] using propParts_truth k (k := false) (neg := false) hh
+        obtain ⟨N, hN⟩ := ihPs _ _ hP0 hh
+        exact ⟨N, fun m hm => ⟨QH_andParts k fun e he => (hN m hm e he).1, fun h1 h2 =>
+          queryParts_and k (feval_and_all fun e he =>
+            (hN m hm e he).2 (queryParts_fnEq k h1 e he) (queryParts_shape k (k := false) h2 e he))⟩⟩
       · -- an extensional equality that holds
         obtain ⟨k, -, hq⟩ := List.any_eq_true.mp hq
         obtain ⟨hf, hf'⟩ := Bool.and_eq_true_iff.mp hq
-        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-        obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inl hf) x hx
-        obtain ⟨y', hy', N2, h2⟩ := hL b b' k (.inl hf') y hy
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEqualsA hh
+        obtain ⟨x', hx', N1, h1⟩ := hL false a a' k hf x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL false b b' k hf' y hy
         exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
           (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation
@@ -1445,12 +1997,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · refine ⟨N, fun m hm => ⟨.impR (hor m hm).1, fun hf _ => ?_⟩⟩
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf) (by simp [evalShape]))
       · -- an extensional membership that holds
-        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inl h))
-          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL false e e' k h)
+          (fun k a a' v v' A xs s' m h => hMem false γ k a a' v v' A xs s' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that holds
-        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inl h))
-          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL false e e' k h)
+          (fun k a a' A xs s' B ys t' m h => hSub false γ k a a' A xs s' B ys t' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- `true`
         have ht : ∀ m, feval G O Pq m env' (.BooleanLiteral true) = .Ok (.BoolV true) := fun m => by
@@ -1465,10 +2017,50 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         ftruthA A Gs O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
-      rcases plowN_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
+      have hall : ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
+          (∀ p ∈ ps, ftruthA A Gs O P f env p = .Ok false) →
+          ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
+        intro ps
+        induction ps with
+        | nil => intro ps' h _; cases ps' <;> simp [plowNs] at h ⊢
+        | cons p ps ihl =>
+          intro ps' h hf
+          cases ps' with
+          | nil => simp [plowNs] at h
+          | cons p' ps' =>
+            simp only [plowNs, Bool.and_eq_true] at h
+            obtain ⟨N1, h1⟩ := ihN p p' h.1 (hf p List.mem_cons_self)
+            obtain ⟨N2, h2⟩ := ihl ps' h.2 fun q hq => hf q (List.mem_cons_of_mem _ hq)
+            refine ⟨max N1 N2, fun m hm e he => ?_⟩
+            rcases List.mem_cons.mp he with rfl | he
+            · exact h1 m (le_trans (le_max_left _ _) hm)
+            · exact h2 m (le_trans (le_max_right _ _) hm) e he
+      rcases plowN_succ h with ⟨k, hq⟩ | ⟨k, hq, hq'⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hsl, hsr, hl, hr⟩ | ⟨ps, ps', rfl, hp', hq⟩ |
         ⟨a, s, a', s', rfl, rfl, hq⟩ | ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | ⟨a, rfl, hbl, hq⟩ | hq
+      · -- a disjunction that doesn't hold, whose operands are nested another way
+        have hh : ftruth_anyA A Gs O P f env (propParts k true false p) = .Ok false := by
+          simpa [partsTruth] using propParts_truth k (k := true) (neg := false) hh
+        obtain ⟨N, hN⟩ := hall _ _ hq (ftruth_or_false hh)
+        exact ⟨N, fun m hm => ⟨QF_orParts k fun e he => (hN m hm e he).1, fun hf hs =>
+          queryParts_or k (feval_or_false fun e he =>
+            (hN m hm e he).2 (queryParts_fnEq k hf e he) (queryParts_shape k (k := true) hs e he))⟩⟩
+      · -- a conjunction that doesn't hold, whose operands are nested another way
+        have hh : ftruth_allA A Gs O P f env (propParts k false false p) = .Ok false := by
+          simpa [partsTruth] using propParts_truth k (k := false) (neg := false) hh
+        obtain ⟨N, hN⟩ := ihNs _ _ hq hh
+        by_cases hs : evalShape false p' = true
+        · obtain ⟨hC, hsh⟩ := hq' hs
+          obtain ⟨N', hN'⟩ := hAnd _ _ hq hC hh
+          refine ⟨max N N', fun m hm => ?_⟩
+          obtain ⟨e, he, h3⟩ := hN m (le_trans (le_max_left _ _) hm)
+          exact ⟨QF_andParts k he h3.1, fun hf _ => queryParts_and k
+            (hN' m (le_trans (le_max_right _ _) hm) fun e he =>
+              ⟨queryParts_fnEq k hf e he, (hsh e he).2, (hsh e he).1⟩)⟩
+        · exact ⟨N, fun m hm => by
+            obtain ⟨e, he, h3⟩ := hN m hm
+            exact ⟨QF_andParts k he h3.1, fun _ h2 => absurd h2 hs⟩⟩
       rotate_left 3
       · -- an implication that doesn't hold, lowered from `true` to a disjunction
         obtain ⟨hl0, hr0⟩ := ftruth_implies_false hh
@@ -1500,24 +2092,6 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
             ((h2 m (le_trans (le_max_right _ _) hm)).2 (hf' r' (by simp)) hsr)
       · -- a disjunction that doesn't hold: none of its operands holds
         rw [ftruthA] at hh
-        have hall : ∀ ps ps', plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
-            (∀ p ∈ ps, ftruthA A Gs O P f env p = .Ok false) →
-            ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
-          intro ps
-          induction ps with
-          | nil => intro ps' h _; cases ps' <;> simp [plowNs] at h ⊢
-          | cons p ps ihl =>
-            intro ps' h hf
-            cases ps' with
-            | nil => simp [plowNs] at h
-            | cons p' ps' =>
-              simp only [plowNs, Bool.and_eq_true] at h
-              obtain ⟨N1, h1⟩ := ihN p p' h.1 (hf p List.mem_cons_self)
-              obtain ⟨N2, h2⟩ := ihl ps' h.2 fun q hq => hf q (List.mem_cons_of_mem _ hq)
-              refine ⟨max N1 N2, fun m hm e he => ?_⟩
-              rcases List.mem_cons.mp he with rfl | he
-              · exact h1 m (le_trans (le_max_left _ _) hm)
-              · exact h2 m (le_trans (le_max_right _ _) hm) e he
         obtain ⟨N, hN⟩ := hall ps ps' hq (ftruth_or_false hh)
         have hor : ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m (.Or ps') := fun m hm =>
           ⟨.or fun e he => (hN m hm e he).1, fun hf hs => by
@@ -1530,12 +2104,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
             (evalShape_impliesN hs))
       · -- an extensional membership that doesn't hold
-        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inr h))
-          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL true e e' k h)
+          (fun k a a' v v' A xs s' m h => hMem true γ k a a' v v' A xs s' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that doesn't hold
-        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inr h))
-          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL true e e' k h)
+          (fun k a a' A xs s' B ys t' m h => hSub true γ k a a' A xs s' B ys t' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- what the base check lowers
         exact hHF _ _ hq hh
@@ -1564,9 +2138,9 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
               simp only [Bool.and_eq_true] at hq
               exact ⟨k, k', hq.1.1, hq.1.2, hq.2⟩
             · cases hq
-        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-        obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inr hf) x hx
-        obtain ⟨y', hy', N2, h2⟩ := hL b b' k' (.inr hf') y hy
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEqualsA hh
+        obtain ⟨x', hx', N1, h1⟩ := hL true a a' k hf x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL true b b' k' hf' y hy
         exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
           (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation

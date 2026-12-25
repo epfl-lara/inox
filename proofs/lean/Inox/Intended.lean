@@ -3,9 +3,11 @@ module
 
 public import Inox.Equivalent
 public import Inox.Founded
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # The oracle of the semantics
@@ -435,6 +437,41 @@ def sameEntries (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
 
+def distinctKeys (acc : List Value) : List MapEntry → Result Int
+  | List.nil => (Result.Ok (0 : Int))
+  | (List.cons (MapEntry.MapEntry k _) rest) =>
+    (match (contains eq acc k) with
+    | Result.Ok in_ =>
+      (if _h : in_ = true then
+        (distinctKeys acc rest)
+      else
+        (match (distinctKeys (List.cons k acc) rest) with
+        | Result.Ok m =>
+          (Result.Ok (m + (1 : Int)))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+
+/-- Whether the keys of two maps are all the values of a finite type, as the semantics's
+`keys-cover` says, where `eq` compares the keys. -/
+def keysCover (P : Program) (t : Ty) (xs ys : List MapEntry) : Result Bool :=
+  (match P with
+  | (Program.Program _ cs ss _ _ _) =>
+    (match (bounded_count ss cs (1 : Int) (erase t)) with
+    | Option.none =>
+      (Result.Ok false)
+    | (Option.some _) =>
+      (match (distinctKeys eq List.nil (append_entries xs ys)) with
+      | Result.Ok n =>
+        (match (bounded_count ss cs (n + (1 : Int)) (erase t)) with
+        | (Option.some c) =>
+          (Result.Ok (decide (c ≤ n)))
+        | Option.none =>
+          (Result.Ok false))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
+
 /-- The equality of values, as the semantics defines it, where `eq` gives the equality of the
 values that these hold and `ce` calls the custom equality of a sort. -/
 def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b : Value) : Result Bool :=
@@ -533,7 +570,7 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
         Result.Stuck)
-    | (Value.MapV _ _ xs d) =>
+    | (Value.MapV kt _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
         (match (eq d e) with
@@ -548,7 +585,21 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
             | Result.Stuck => Result.Stuck
             | Result.OutOfFuel => Result.OutOfFuel)
           else
-            (Result.Ok false))
+            (match (keysCover eq P kt xs ys) with
+            | Result.Ok all =>
+              (if _h : all = true then
+                (match (sameEntries eq xs xs d ys e) with
+                | Result.Ok l =>
+                  (if _h : l = true then
+                    (sameEntries eq ys xs d ys e)
+                  else
+                    (Result.Ok false))
+                | Result.Stuck => Result.Stuck
+                | Result.OutOfFuel => Result.OutOfFuel)
+              else
+                (Result.Ok false))
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel))
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
@@ -692,13 +743,41 @@ theorem sameEntries_congr (xs ys : List MapEntry) (d e : Value) (hx : sizeOf xs 
     · rfl
     · rfl
 
+theorem contains_congr' (v : Value) (hv : sizeOf v < M) : ∀ (xs : List Value),
+    (∀ x ∈ xs, sizeOf x < M) → contains eq xs v = contains eq' xs v
+  | [], _ => by simp only [contains]
+  | x :: xs, hx => by
+    simp only [contains, h x v (hx x List.mem_cons_self) hv,
+      contains_congr' v hv xs fun y hy => hx y (List.mem_cons_of_mem _ hy)]
+
+theorem distinctKeys_congr : ∀ (es : List MapEntry) (acc : List Value),
+    (∀ x ∈ acc, sizeOf x < M) → (∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M) →
+      distinctKeys eq acc es = distinctKeys eq' acc es
+  | [], _, _, _ => by simp only [distinctKeys]
+  | .MapEntry k w :: es, acc, ha, he => by
+    have hk : sizeOf k < M := he k w List.mem_cons_self
+    have he' : ∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M :=
+      fun k w hm => he k w (List.mem_cons_of_mem _ hm)
+    simp only [distinctKeys, contains_congr' h k hk acc ha, distinctKeys_congr es acc ha he',
+      distinctKeys_congr es (k :: acc) (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hk) (ha x)) he']
+
+omit h in
+theorem append_keys_lt {xs ys : List MapEntry} (hx : sizeOf xs < M) (hy : sizeOf ys < M) :
+    ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < M := fun _ _ hm =>
+  append_key_lt hx hy hm
+
+theorem keysCover_congr (P : Program) (t : Ty) (xs ys : List MapEntry) (hx : sizeOf xs < M)
+    (hy : sizeOf ys < M) : keysCover eq P t xs ys = keysCover eq' P t xs ys := by
+  simp only [keysCover, distinctKeys_congr h (append_entries xs ys) [] (by simp)
+    (append_keys_lt hx hy)]
+
 /-- A step of the equality compares only values smaller than the compared values. -/
 theorem step_congr (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b : Value)
     (ha : sizeOf a ≤ M) (hb : sizeOf b ≤ M) : step eq P ce a b = step eq' P ce a b := by
   cases a <;> cases b <;> (try simp only [Value.TupleV.sizeOf_spec, Value.SetV.sizeOf_spec,
     Value.BagV.sizeOf_spec, Value.MapV.sizeOf_spec, Value.ADTV.sizeOf_spec] at ha hb) <;>
     simp (disch := omega) only [step, valuesEq_congr h, subsetOf_congr h, subBag_congr h,
-      sameEntries_congr h, h]
+      sameEntries_congr h, keysCover_congr h, h]
 
 end
 
@@ -807,6 +886,7 @@ def mkOracle (C : Program → Int → Id → List Ty → List Value → Result V
   resolve_params := resolveP
   resolve_all := resolveA
   admits := fun _ _ _ => true
+  lambdas := fun _ => []
   has_type := fun _ _ _ _ => false
   holds := fun _ _ _ => false
   assumption_holds := fun _ _ _ => false
@@ -892,6 +972,24 @@ theorem base_call (P : Program) (j : Int) (f : Id) (tps : List Ty) (tenv : List 
 
 end Intended
 
+namespace Intended
+
+/-- The keys of the semantics are counted as an oracle's membership says. -/
+theorem distinct_keys_eq {O : Oracle} {P : Program} {fuel : Int} {eq : Value → Value → Result Bool}
+    (h : ∀ xs v, O.set_contains P fuel xs v = contains eq xs v) :
+    ∀ es acc, distinct_keys O P fuel acc es = distinctKeys eq acc es
+  | [], _ => by simp only [distinct_keys, distinctKeys]
+  | .MapEntry k v :: es, acc => by
+    simp only [distinct_keys, distinctKeys, h, distinct_keys_eq h es]; rfl
+
+/-- Whether the keys cover their type, as the semantics says, is as an oracle's membership says. -/
+theorem keys_cover_eq {O : Oracle} {P : Program} {fuel : Int} {eq : Value → Value → Result Bool}
+    (h : ∀ xs v, O.set_contains P fuel xs v = contains eq xs v) (t : Ty) (xs ys : List MapEntry) :
+    keys_cover O P fuel t xs ys = keysCover eq P t xs ys := by
+  simp only [keys_cover, keysCover, distinct_keys_eq h]; rfl
+
+end Intended
+
 open Intended
 
 set_option maxHeartbeats 1000000 in
@@ -902,7 +1000,8 @@ theorem Oracle.base_soundRest : Oracle.base.SoundRest where
     show veq P (baseCall P fuel) a b = _
     rw [veq_eq]
     unfold Intended.step
-    simp only [base_call]
+    simp only [base_call, keys_cover_eq (O := Oracle.base) (P := P) (fuel := fuel)
+      (eq := veq P (baseCall P fuel)) (fun _ _ => rfl)]
     rfl
   values_eq P fuel xs ys := valuesEq.eq_def _ _ _
   set_contains P fuel xs v := contains.eq_def _ _ _
@@ -1042,6 +1141,49 @@ theorem sameEntries_resp {xs xs2 ys ys2 : List MapEntry} {d d2 e e2 : Value} (hx
     · rw [h1.oof hr1]
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [EM] at h
 
+omit H in
+theorem append_entries_resp : ∀ {xs xs2 ys ys2 : List MapEntry}, EM xs xs2 → EM ys ys2 →
+    EM (append_entries xs ys) (append_entries xs2 ys2)
+  | [], [], _, _, _, hy => by simpa [append_entries] using hy
+  | .MapEntry x v :: xr, .MapEntry x2 v2 :: xr2, _, _, hx, hy => by
+    simp only [EM, map_cons, Bool.and_eq_true] at hx
+    simp only [append_entries, EM, map_cons, Bool.and_eq_true]
+    exact ⟨hx.1, append_entries_resp hx.2 hy⟩
+  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp [EM] at h
+
+theorem contains_resp' {v v2 : Value} (hv : EV v v2) (sv : sizeOf v < M) :
+    ∀ (xs xs2 : List Value), EVs xs xs2 → (∀ x ∈ xs, sizeOf x < M) →
+      contains eq xs v = contains eq xs2 v2
+  | [], [], _, _ => rfl
+  | x :: xr, x2 :: xr2, hx, sx => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hx
+    simp only [contains, H x v x2 v2 (sx x List.mem_cons_self) sv hx.1 hv,
+      contains_resp' hv sv xr xr2 hx.2 fun y hy => sx y (List.mem_cons_of_mem _ hy)]
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [EVs] at h
+
+theorem distinctKeys_resp : ∀ (es es2 : List MapEntry) (acc acc2 : List Value), EM es es2 →
+    EVs acc acc2 → (∀ x ∈ acc, sizeOf x < M) → (∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M) →
+      distinctKeys eq acc es = distinctKeys eq acc2 es2
+  | [], [], _, _, _, _, _, _ => rfl
+  | .MapEntry y v :: yr, .MapEntry y2 v2 :: yr2, acc, acc2, hy, ha, sa, sy => by
+    simp only [EM, map_cons, Bool.and_eq_true] at hy
+    have hk : sizeOf y < M := sy y v List.mem_cons_self
+    have sy' : ∀ k w, MapEntry.MapEntry k w ∈ yr → sizeOf k < M :=
+      fun k w hm => sy k w (List.mem_cons_of_mem _ hm)
+    have ha' : EVs (y :: acc) (y2 :: acc2) := by
+      simp only [EVs, values_cons, Bool.and_eq_true]; exact ⟨hy.1.1, ha⟩
+    simp only [distinctKeys, contains_resp' H hy.1.1 hk acc acc2 ha sa,
+      distinctKeys_resp yr yr2 acc acc2 hy.2 ha sa sy',
+      distinctKeys_resp yr yr2 (y :: acc) (y2 :: acc2) hy.2 ha'
+        (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hk) (sa x)) sy']
+  | [], _ :: _, _, _, h, _, _, _ | _ :: _, [], _, _, h, _, _, _ => by simp [EM] at h
+
+theorem keysCover_resp (P : Program) {t t2 : Ty} (ht : erase t = erase t2)
+    {xs xs2 ys ys2 : List MapEntry} (hx : EM xs xs2) (hy : EM ys ys2) (sx : sizeOf xs < M)
+    (sy : sizeOf ys < M) : keysCover eq P t xs ys = keysCover eq P t2 xs2 ys2 := by
+  simp only [keysCover, ht, distinctKeys_resp H _ _ [] [] (append_entries_resp hx hy)
+    (by simp [EVs]) (by simp) (append_keys_lt sx sy)]
+
 /-- A step of the equality answers alike on equivalent values, where the equality of the values
 they hold does, and so do the custom equalities. -/
 theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result Value)
@@ -1100,7 +1242,8 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
         sameEntries_resp H hxs hys hd he (by omega) (by omega) (by omega) (by omega) _ _ hxs
           (by omega),
         sameEntries_resp H hxs hys hd he (by omega) (by omega) (by omega) (by omega) _ _ hys
-          (by omega)]
+          (by omega),
+        keysCover_resp H P (by assumption) hxs hys (by omega) (by omega)]
     case scalar => intro w hw _ _; cases w <;> simp [scalar] at hw <;> simp only [step]
     all_goals (intros; simp only [step])
   case adt =>
@@ -1617,10 +1760,11 @@ theorem soundRest_value_eq : ∀ (N : Nat) (j : Int), j.toNat = N → ∀ P,
     funext a b
     show O.value_eq P j a b = veq P (baseCall P j) a b
     refine veq_unique P _ (fun a b => ?_) _ a b (Nat.lt_succ_self _)
-    obtain ⟨hve, -, hsb, -, hsbg, -, hse⟩ := soundRest_lists hO P j
+    obtain ⟨hve, hsc, hsb, -, hsbg, -, hse⟩ := soundRest_lists hO P j
     rw [hO.value_eq]
     unfold Intended.step
-    simp only [hve, hsb, hsbg, hse, hc]
+    simp only [hve, hsb, hsbg, hse, hc,
+      keys_cover_eq (O := O) (P := P) (fuel := j) (eq := O.value_eq P j) (fun xs v => by rw [hsc])]
     rfl
 
 end
@@ -1632,7 +1776,8 @@ open Intended
 /-- An oracle that gives the functions that aren't questions as the semantics defines them, and
 admits the closures that the oracle of the semantics admits, is the oracle of the semantics with
 answers to the questions. -/
-theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits) :
+theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits = Oracle.base.admits)
+    (hlam : O.lambdas = Oracle.base.lambdas) :
     O = Oracle.base.withAnswers O.answer := by
   have hv := fun P j => soundRest_value_eq hO _ j rfl P
   have hl := soundRest_lists hO
@@ -1651,6 +1796,6 @@ theorem Oracle.SoundRest.eq_base {O : Oracle} (hO : O.SoundRest) (ha : O.admits 
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.1.trans (congrArg mapGet (hv P j)),
     funext fun P => funext fun j => (hl P j).2.2.2.2.2.2.trans (congrArg sameEntries (hv P j)),
     hr, hrp, hra, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ha, hlam⟩
 
 end Inox.Semantics

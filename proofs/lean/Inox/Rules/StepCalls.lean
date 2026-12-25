@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Kinds
 import all Inox.Semantics
 import all Cpc.Logos
@@ -13,6 +14,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The calls in the definitions of the script
@@ -32,7 +34,7 @@ guard of its clause. -/
 def clauseCalls (r : TermSteps) (keep : SmtTerm → Bool) : List (SmtTerm × SmtTerm) :=
   (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap fun
     | .imp g t => ((appTerms t).filter keep).map (g, ·)
-    | t => ((appTerms t).filter keep).map (.Boolean true, ·)).eraseDups
+    | t => ((appTerms t).filter keep).map (.Boolean true, ·)).uniqP
 
 /-- The calls of `clauseCalls` that evaluation goes through where their guards hold, given that those
 of `J` give values where theirs do. -/
@@ -46,7 +48,7 @@ section Sound
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The guards of `stepCalls` imply that their calls give values, where those of `J` do. -/
-theorem inv_stepCalls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_stepCalls [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) (keep : SmtTerm → Bool) :

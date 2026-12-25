@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A first-order closure in a larger program
 
@@ -282,6 +283,36 @@ theorem same_entries_ext (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value
     · rfl
     · rfl
 
+theorem distinct_keys_ext (hO : O.Sound) :
+    ∀ {es : List MapEntry} {acc : List Value},
+      (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+        VE O P P' x k) →
+      distinct_keys O P fuel acc es = distinct_keys O P' fuel acc es
+  | [], _, _ => by simp only [distinct_keys]
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    rw [set_contains_ext hO fun x hx => h k w List.mem_cons_self x (.inl hx),
+      distinct_keys_ext hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx),
+      distinct_keys_ext hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx)]
+
+/-- Two programs that count the values of types alike find alike that the keys of two maps cover
+their type, where they compare the keys alike. -/
+theorem keys_cover_ext (hO : O.Sound) {fs cs ss is fe ft fs' cs' ss' is' fe' ft'}
+    (hc : ∀ c t, bounded_count ss cs c t = bounded_count ss' cs' c t)
+    {t : Ty} {xs ys : List MapEntry}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys →
+      VE O (.Program fs cs ss is fe ft) (.Program fs' cs' ss' is' fe' ft') x k) :
+    keys_cover O (.Program fs cs ss is fe ft) fuel t xs ys =
+      keys_cover O (.Program fs' cs' ss' is' fe' ft') fuel t xs ys := by
+  simp only [keys_cover, hc]
+  rw [distinct_keys_ext hO fun k w hk x hx => by
+    rcases hx with hx | ⟨w', hw⟩
+    · cases hx
+    · exact h k w hk x w' hw]
+
 theorem lt_of_mem_entry {x : Value} {n : Int} {xs : List BagEntry}
     (h : BagEntry.BagEntry x n ∈ xs) : sizeOf x < sizeOf xs := by
   have := List.sizeOf_lt_of_mem h
@@ -298,13 +329,14 @@ theorem lt_of_mem_key {x v : Value} {xs : List MapEntry}
 values in the same way. -/
 theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
     (hs : ∀ c, sort_equality (.Program fs cs ss is .NoFunctionEquality ft) c = none)
-    (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality ft) c = none) :
+    (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality ft) c = none)
+    (hc : ∀ c t, bounded_count ss cs c t = bounded_count ss' cs' c t) :
     ∀ (M : Nat) (a b : Value), max (sizeOf a) (sizeOf b) < M →
       VE O (.Program fs cs ss is .NoFunctionEquality ft)
         (.Program fs' cs' ss' is' .NoFunctionEquality ft) a b
   | 0, _, _, h => by omega
   | M + 1, a, b, h => by
-    have ih := value_eq_ext hO hs hs' M
+    have ih := value_eq_ext hO hs hs' hc M
     intro fuel
     rw [hO.value_eq, hO.value_eq]
     cases a with
@@ -348,31 +380,21 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
         · have := (lt_of_mem_key hy).2; omega
         · have := (lt_of_mem_key hx).2; omega
         · have := (lt_of_mem_key hx).2; have := (lt_of_mem_key hy).2; omega
-      rw [← hv d (.inl rfl) e (.inl rfl)]
-      split
-      · rename_i same _
-        split
-        · rw [same_entries_ext (ks0 := xs) hO
-            (fun k u hk x v hx => ih x k (by
-              have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hx).1; omega))
-            (fun k u hk y v hy => ih y k (by
-              have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hy).1; omega))
-            hv fun _ _ h => h]
-          split
-          · rename_i l _
-            split
-            · exact same_entries_ext (ks0 := ys) hO
-                (fun k u hk x v hx => ih x k (by
-                  have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hx).1; omega))
-                (fun k u hk y v hy => ih y k (by
-                  have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hy).1; omega))
-                hv fun _ _ h => h
-            · rfl
-          · rfl
-          · rfl
-        · rfl
-      · rfl
-      · rfl
+      rw [← hv d (.inl rfl) e (.inl rfl),
+        keys_cover_ext hO hc fun y w hy x v hx => ih x y (by
+          have := append_key_lt' hy; have := append_key_lt' hx; omega),
+        same_entries_ext (ks0 := xs) (ks := xs) hO
+          (fun k u hk x v hx => ih x k (by
+            have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hx).1; omega))
+          (fun k u hk y v hy => ih y k (by
+            have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hy).1; omega))
+          hv fun _ _ h => h,
+        same_entries_ext (ks0 := ys) (ks := ys) hO
+          (fun k u hk x v hx => ih x k (by
+            have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hx).1; omega))
+          (fun k u hk y v hy => ih y k (by
+            have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hy).1; omega))
+          hv fun _ _ h => h]
     | ADTV c tps xs =>
       cases b <;> try rfl
       rename_i d _ ys
@@ -559,8 +581,10 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   sorts : ∀ s, Sim (lookup_sort ss s) (lookup_sort ss' s)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
+  /-- They count the values of types alike, so they compare maps alike. -/
+  counts : ∀ c t, bounded_count ss cs c t = bounded_count ss' cs' c t
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
-  interps : ∀ f tps g us ps b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps b) →
+  interps : ∀ f tps g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
     fo b = true
 
 section
@@ -616,7 +640,7 @@ theorem sim_construct (hX : Ext fs cs ss is fs' cs' ss')
 
 theorem veq (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (a b : Value) :
     O.value_eq (prog fs' cs' ss' is) fuel a b = O.value_eq (prog fs cs ss is) fuel a b :=
-  (value_eq_ext hO hX.noEq hX.noEq' _ a b (Nat.lt_succ_self _) fuel).symm
+  (value_eq_ext hO hX.noEq hX.noEq' hX.counts _ a b (Nat.lt_succ_self _) fuel).symm
 
 set_option hygiene false in
 /-- One step of the proof of `eval_ext_step`. -/
@@ -638,7 +662,7 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
       (foL_mem (by assumption) ha) _ _ _ hv
   | exact hcall _ _ _ _
   | exact sim_construct hX hcall _ _ _ _ _ _
-  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
+  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
   | exact hv _
   | rw [veq hO hX]
   | split

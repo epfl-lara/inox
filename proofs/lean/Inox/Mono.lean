@@ -3,9 +3,11 @@ module
 
 public import Inox.ContainsFunction
 public import Inox.Semantics
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Fuel monotonicity of the generated evaluator, on a first-order fragment
@@ -292,6 +294,46 @@ theorem le_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Va
 theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈ xs) :
     sizeOf x < sizeOf xs := List.sizeOf_lt_of_mem h
 
+theorem le_distinct_keys (hO : O.SoundRest) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeLe O P n m x k) →
+    Le (distinct_keys O P n acc es) (distinct_keys O P m acc es)
+  | [], _, _ => by simp only [distinct_keys]; exact Le.refl _
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    le_step (le_set_contains hO fun x hx => h k w List.mem_cons_self x (.inl hx))
+    split
+    · exact le_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)
+    · le_step (le_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx))
+      exact Le.refl _
+
+theorem mem_map_keys : ∀ {xs : List MapEntry} {x : Value}, x ∈ map_keys xs →
+    ∃ v, MapEntry.MapEntry x v ∈ xs
+  | [], _, h => by simp [map_keys] at h
+  | .MapEntry k v :: rest, x, h => by
+    simp only [map_keys, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨v, List.mem_cons_self⟩
+    · obtain ⟨w, hw⟩ := mem_map_keys h
+      exact ⟨w, List.mem_cons_of_mem _ hw⟩
+
+/-- Whether the keys of two maps cover their type is monotone in the fuel where the comparisons
+of their keys are. -/
+theorem le_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeLe O P n m x k) :
+    Le (keys_cover O P n t xs ys) (keys_cover O P m t xs ys) := by
+  simp only [keys_cover]
+  split
+  · exact Le.refl _
+  · le_step (le_distinct_keys hO fun k w hk x hx => by
+      rcases hx with hx | ⟨w', hw⟩
+      · cases hx
+      · exact h k w hk x w' hw)
+    exact Le.refl _
+
 /-- The equality of values is monotone in the fuel where calls are. -/
 theorem le_value_eq (hO : O.SoundRest)
     (hcall : ∀ c f, sort_equality P c = some f →
@@ -376,7 +418,26 @@ theorem le_value_eq (hO : O.SoundRest)
           split
           · exact le_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) fun _ _ h => h
           · exact Le.refl _
-        · exact Le.refl _
+        · le_step (le_keys_cover hO fun y w hy x v hx =>
+            ih x y (append_key_lt (N := N) (by omega) (by omega) hx)
+              (append_key_lt (N := N) (by omega) (by omega) hy))
+          split
+          · have hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeLe O P n m a b :=
+              fun a b ha hb => ih a b (by have := hval ha; omega) (by have := hval hb; omega)
+            have hk : ∀ {ks0 zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks0 → sizeOf k < N) →
+                (∀ x v, MapEntry.MapEntry x v ∈ zs → sizeOf x < N) →
+                ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ zs →
+                VeLe O P n m x k :=
+              fun hks hzs k w hk x v hxv => ih x k (hzs x v hxv) (hks k w hk)
+            have hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < N :=
+              fun k w h => by have := hkey h; omega
+            have hys : ∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < N :=
+              fun k w h => by have := hkey h; omega
+            le_step (le_same_entries hO (hk hxs hxs) (hk hxs hys) hv (ks := xs) fun _ _ h => h)
+            split
+            · exact le_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) fun _ _ h => h
+            · exact Le.refl _
+          · exact Le.refl _
       | _ => exact Le.refl _
     | ADTV c tps xs =>
       cases b with
@@ -471,7 +532,7 @@ theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
     rw [map_remove, map_remove]
     le_step (hve x k)
     split
-    · exact Le.refl _
+    · exact le_map_remove (xs := rest)
     · le_step (le_map_remove (xs := rest)); exact Le.refl _
 
 omit hO in
@@ -496,7 +557,7 @@ theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
     rw [bag_remove, bag_remove]
     le_step (hve x v)
     split
-    · exact Le.refl _
+    · exact le_bag_remove (xs := rest)
     · le_step (le_bag_remove (xs := rest)); exact Le.refl _
 
 omit hO in

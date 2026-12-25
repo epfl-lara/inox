@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A check that decides the types of `J`
 
@@ -218,7 +219,7 @@ theorem freeInT_ok {ok : Id → Bool} {x : Id} : ∀ {t : Ty}, freeInT ok t = tr
     rcases hx with hx | ⟨hn, hx⟩
     · exact freeInT_ok h.1 hx
     · simpa [hn] using freeIn_ok h.2 hx
-  case PiType | SigmaType =>
+  case «PiType» | SigmaType =>
     rcases hx with hx | ⟨hn, hx⟩
     · exact freeInP_ok h.1 hx
     · simpa [hn] using freeInT_ok h.2 hx
@@ -487,10 +488,10 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
   | .IntegerLiteral _ => some (.sh (.base .int))
   | .BooleanLiteral _ => some (.sh (.base .bool))
   | .UnitLiteral => some (.sh (.base .unit))
-  | .CharLiteral _ => some (.sh (.base .char))
+  | .CharLiteral c => if 0 ≤ c ∧ c < 65536 then some (.sh (.base .char)) else none
   | .FractionLiteral _ _ => some (.sh (.base .real))
   | .StringLiteral _ => some (.sh (.base .str))
-  | .BVLiteral s w _ => some (.sh (.base (.bv s w)))
+  | .BVLiteral s w x => if 0 ≤ x ∧ x < pow2 w then some (.sh (.base (.bv s w))) else none
   | .FPLiteral e s _ => some (.sh (.base (.fp e s)))
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some (.sh (.base .rm))
@@ -621,7 +622,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
     bothT bagOf (fun S => .sh (.bag S)) (infer Γ false a) (infer Γ false b)
   | .FiniteMap es d t _ =>
     match K.ty t, infer Γ false d with
-    | .sh S, some V => if allP Γ (.sh S) V es then some (mkMap S V) else none
+    | .sh S, some V => if allP Γ (.sh S) V es && (K.tg [t]).all (keyOkS S) then some (mkMap S V) else none
     | _, _ => none
   | .MapApply a b =>
     match mapOf (infer Γ false a) with
@@ -929,8 +930,11 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
     ∀ e : Expr, K.exp Γ e = none → infer K Γ w e = some T → J D O P tys Γ e T
   | .Variable x, hx, h => .var (by simpa only [infer, hx] using h) .refl
   | .Error, hx, h => by simp [infer, hx] at h
-  | .IntegerLiteral _, hx, h | .BooleanLiteral _, hx, h | .UnitLiteral, hx, h | .CharLiteral _, hx, h
-  | .FractionLiteral _ _, hx, h | .StringLiteral _, hx, h | .BVLiteral _ _ _, hx, h | .FPLiteral _ _ _, hx, h
+  | .CharLiteral _, hx, h | .BVLiteral _ _ _, hx, h => by
+    simp only [infer, hx] at h; split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
+    subst h; exact .lit (by simp only [litKind, ite_eq_left ‹_›])
+  | .IntegerLiteral _, hx, h | .BooleanLiteral _, hx, h | .UnitLiteral, hx, h
+  | .FractionLiteral _ _, hx, h | .StringLiteral _, hx, h | .FPLiteral _ _ _, hx, h
   | .RoundNearestTiesToEven, hx, h | .RoundNearestTiesToAway, hx, h | .RoundTowardPositive, hx, h
   | .RoundTowardNegative, hx, h | .RoundTowardZero, hx, h => by
     simp only [infer, hx, Option.some.injEq] at h; subst h; exact .lit rfl
@@ -1256,8 +1260,9 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
     next hd =>
     split at h <;> cases h
     next hs =>
-    exact mkMap_sound (.mapLit (fun k v m => (allP_sound hK Γ es hs k v m).1)
-      (fun k v m => (allP_sound hK Γ es hs k v m).2) (infer_sound hK Γ false d hd))
+    simp only [Bool.and_eq_true] at hs
+    exact mkMap_sound (.mapLit (fun k v m => (allP_sound hK Γ es hs.1 k v m).1)
+      (fun k v m => (allP_sound hK Γ es hs.1 k v m).2) (infer_sound hK Γ false d hd) (by rw [hK.tg]; exact hs.2))
   | .MapApply a b, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h

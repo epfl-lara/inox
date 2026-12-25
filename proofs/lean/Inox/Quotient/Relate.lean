@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The relation of values that can't be told apart
 
@@ -300,14 +301,15 @@ theorem r_prop {e : Expr} {tys tys' : List TypeBinding} {vs vs' : List Binding}
   .prop Γ τ hj ht he.1.keys (fun i x y v w a b c => (h i x y v w a b c).1)
     (fun i x y v w a b c => (h i x y v w a b c).2) he.2
 
-theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (hn : ¬ D.Opaque) (h : Rl (.fn Ts U) f g) :
+theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (hn : ¬ D.Opaque)
+    (h : Rl (.fn Ts U) f g) : (D.Fn Ts U f ∧ g = f) ∨
     ∃ ps b tys tys' vs vs' Γ, f = .ClosureV ps b (.Env tys vs) ∧
       g = .ClosureV ps b (.Env tys' vs') ∧ Ts.length = ps.length ∧
       J D O P tys ((param_ids ps).zip Ts ++ Γ) b U ∧ Te tys tys' ∧ Env≈ Γ vs vs' := by
   cases h with
   | clo Γ τ hl hj ht hk _ _ hv =>
-    exact ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
-  | opq h => exact absurd h hn
+    exact .inr ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
+  | opq h => exact .inl ⟨h.resolve_left hn, rfl⟩
 
 theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
     f = .PropV e (.Env tys vs) ∧ g = .PropV e (.Env tys' vs') ∧ J D O P tys Γ e .prop ∧
@@ -318,27 +320,38 @@ theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
 
 /-! ## Maps -/
 
-theorem r_map {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} :
+theorem r_map {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (ht : KeysOk K t) (ht' : KeysOk K t') :
     Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d') ↔ MapR O P D.F Rep K (Rl V) xs d ys d' := by
   constructor
   · intro h
     cases h with
-    | map l r h1 h2 h3 h4 h5 h6 =>
-      exact ⟨fun k v m => ⟨h1 k v m, _, h3 k v m⟩, fun k v m => ⟨h2 k v m, _, h4 k v m⟩, h5, h6⟩
+    | map l r h1 h2 h3 h4 h5 h5l h5r h6 =>
+      exact ⟨fun k v m => ⟨h1 k v m, _, h3 k v m⟩, fun k v m => ⟨h2 k v m, _, h4 k v m⟩,
+        (Classical.em _).elim .inr fun h => .inl (h5 h), ⟨_, h5l⟩, ⟨_, h5r⟩, h6⟩
   · intro h
     refine .map (fun v => Classical.epsilon fun w => Rl V v w)
       (fun w => Classical.epsilon fun v => Rl V v w) (fun k v m => (h.left k v m).1)
-      (fun k v m => (h.right k v m).1) (fun k v m => ?_) (fun k v m => ?_) h.dflt h.get
+      (fun k v m => (h.right k v m).1) (fun k v m => ?_) (fun k v m => ?_) h.dflt.resolve_right
+      (Classical.epsilon_spec h.dl) (Classical.epsilon_spec h.dr) h.get ht ht'
     · exact Classical.epsilon_spec (h.left k v m).2
     · exact Classical.epsilon_spec (h.right k v m).2
 
+theorem r_map_left {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (h : Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')) : MapR O P D.F Rep K (Rl V) xs d ys d' := by
+  cases h with
+  | map l r h1 h2 h3 h4 h5 h5l h5r h6 =>
+    exact ⟨fun k v m => ⟨h1 k v m, _, h3 k v m⟩, fun k v m => ⟨h2 k v m, _, h4 k v m⟩,
+      (Classical.em _).elim .inr fun h => .inl (h5 h), ⟨_, h5l⟩, ⟨_, h5r⟩, h6⟩
+
 theorem r_map_inv {K : Shape} {V : ST} {a b : Value} (h : Rl (.map K V) a b) :
     ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
-      MapR O P D.F Rep K (Rl V) xs d ys d' := by
+      MapR O P D.F Rep K (Rl V) xs d ys d' ∧ KeysOk K t ∧ KeysOk K t' := by
   cases h with
-  | map l r h1 h2 h3 h4 h5 h6 =>
-    exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, r_map.1 (.map (t := .UnitType) (u := .UnitType)
-      (t' := .UnitType) (u' := .UnitType) l r h1 h2 h3 h4 h5 h6)⟩
+  | map l r h1 h2 h3 h4 h5 h5l h5r h6 h7 h8 =>
+    exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, (r_map (u := .UnitType) (u' := .UnitType) h7 h8).1
+      (.map l r h1 h2 h3 h4 h5 h5l h5r h6 h7 h8),
+      h7, h8⟩
 
 theorem r_sh {S : Shape} {a b : Value} : Rl (.sh S) a b ↔ Alike O P D.F Rep S a b :=
   ⟨fun h => by cases h with | sh h => exact h, .sh⟩
@@ -404,9 +417,9 @@ theorem r_left (hO : O.Sound) (hL : Laws O P Rep)
     rw [e2] at e3; cases e3
     have hi := (List.getElem?_eq_some_iff.1 e2).1
     exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
-  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
-    exact .map id id h1 h1 (fun k v m => ih3 k v m) (fun k v m => ih3 k v m) ih5
-      fun k hk => ih6 k hk
+  | map l r h1 _ _ _ _ _ _ _ i7 _ ih3 _ _ ih5l _ ih6 =>
+    exact .map id id h1 h1 (fun k v m => ih3 k v m) (fun k v m => ih3 k v m) (fun _ => ih5l)
+      ih5l ih5l (fun k hk => ih6 k hk) i7 i7
   | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
     refine r_clo hl hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
       (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
@@ -564,14 +577,14 @@ theorem r_map_sh {K W : Shape} {a b : Value} :
     funext x y; exact propext r_sh
   constructor
   · intro h
-    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, h'⟩ := r_map_inv h
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, h', i1, i2⟩ := r_map_inv h
     rw [e] at h'
-    exact .sh ((alike_map hO hL).2 h')
+    exact .sh ((alike_map hO hL i1 i2).2 h')
   · intro h
     have h := r_sh.1 h
-    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩ := alike_map_inv h
-    rw [r_map, e]
-    exact (alike_map hO hL).1 h
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, i1, i2⟩ := alike_map_inv h
+    rw [r_map i1 i2, e]
+    exact (alike_map hO hL i1 i2).1 h
 
 omit hL in
 /-- Two representations that the equivalence holds of are of equal values of the quotient. -/

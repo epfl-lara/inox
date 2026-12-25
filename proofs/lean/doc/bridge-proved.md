@@ -13,7 +13,8 @@ facts of the script are checked, [input.md](input.md) the link with the input, a
 script and of the input and of the link, and `Inox.Certify.certify_sound`
 ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
 `readInput` reads has no solution, under the hypotheses of [not-proved.md](not-proved.md).
-`certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
+`certify_sound_intended` says it for the oracle of the semantics that admits the closures of the lambdas that a
+program comes to, `Oracle.listing`, and
 `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
 `certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
 `DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as
@@ -25,15 +26,25 @@ functions that take functions ask for where they are total (`certifyTotal_sound`
 `certify` tries these arms, and accepts where one applies:
 
 - the input has no solution by itself, without the proof: one of its constraints simplifies to
-  false, or the bodies of its lambdas or the outcomes of its functions decide a comparison against
-  it (`inputWhy`);
+  false, or the values of its functions decide one against it (`inputWhy`);
 - the query of the certificate is linked with the input and the rules hold (`linkedWhy`), also with
   variables that name the lambdas of the constraints (`namedWhy`);
-- an input with bags is encoded without them, and the encoding takes the arm above (`bagsWhy`).
+- an input with bags is encoded without them, and the encoding takes the arm above (`bagsWhy`);
+- an input with quotients (sorts with an equality of their own) takes the arm below (`quotientWhy`).
 
 `linkedWhy` computes the link (`Link.choose`), checks it, and checks the rules (`rulesCheck`,
 [rules.md](rules.md)). The steps of the certificate are hints: `choicesOf` gives the readings that
 the rules try.
+
+The arm of inputs with quotients is `quotientWhy` (`no_input_solution_quotients`, in
+[`Inox/Certify/QuotCheck.lean`](../Inox/Certify/QuotCheck.lean)). The solver gives each value of a
+quotient a representation, so the query has a function that gives the class of one, and the link
+relates the constructions of the input to its calls ([Quotients](lowering.md#quotients)). Its
+hypothesis, `QuotientAssumption` ([`Inox/Quotient/Contract.lean`](../Inox/Quotient/Contract.lean)),
+says that the equivalences are equivalences and that the functions and the constraints can't tell
+the members of a class apart. It is about the input with the reads of representations by functions that
+do only that (`InputRead.readForm`). Inputs without quotients satisfy `QuotientsAssumed` as it is
+(`quotientsAssumed_of_none`).
 
 ## Running it
 

@@ -8,13 +8,16 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! Invariants that are Boolean.
 
 An invariant of a datatype holds of a value where its call evaluates to `true` or to a
-proposition that holds. The checks of the certificate are Boolean: they assume that the
-invariants of the values of the input evaluate to `true`. That holds of the invariants that never
-evaluate to a proposition, which `invsBool` checks syntactically: what each invariant returns,
-and what each function it returns the result of returns, is a Boolean operation. -/
+proposition that holds. The checks of the certificate that read the calls of the invariants of the
+values of the input are Boolean: they assume that these evaluate to `true`. That holds of the invariants
+that never evaluate to a proposition, which `boolInv` checks syntactically: what the invariant returns,
+and what each function it returns the result of returns, is a Boolean operation. `boolSorts` are the
+sorts of a program with these invariants only. An invariant that is a proposition, such as a
+quantifier, is read as part of the typing of the values of its sort. -/
 
 namespace Inox.Joined
 
@@ -57,25 +60,60 @@ def growN (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => growN fs n (growB fs B)
 
-/-- The invariants of the sorts `ss` give Booleans, with the functions whose calls give their
-results. -/
-def invsBool (fs : List FunDef) (ss : List ADTSort) : Bool :=
-  let B := growN fs (fs.length + 1) (invNames ss)
-  boolFunsOk fs B && (invNames ss).all B.contains
-
 /-- The expression `e` gives a Boolean, with the functions whose calls give its result. -/
 def boolExpr (fs : List FunDef) (e : Expr) : Bool :=
   let B := growN fs (fs.length + 1) (resCalls e)
   boolRes B e && boolFunsOk fs B
 
+/-- The invariant `f` gives Booleans, with the functions whose calls give its results. -/
+def boolInv (fs : List FunDef) (f : Id) : Bool := boolExpr fs (.FunctionInvocation f [] [])
+
+/-- The sorts `ss` without the invariants that may give a proposition. -/
+def boolSorts (fs : List FunDef) (ss : List ADTSort) : List ADTSort :=
+  ss.map fun | .Sort s tps inv eq => .Sort s tps (inv.filter (boolInv fs)) eq
+
+theorem lookup_boolSorts {fs : List FunDef} {s s0 : Id} {tps : List Id} {inv eq : Option Id} :
+    ∀ {ss : List ADTSort}, lookup_sort (boolSorts fs ss) s = .Ok (.Sort s0 tps inv eq) →
+      ∃ inv', lookup_sort ss s = .Ok (.Sort s0 tps inv' eq) ∧ inv = inv'.filter (boolInv fs)
+  | [], h => by simp [boolSorts, lookup_sort] at h
+  | .Sort t tps' i e :: ss, h => by
+    simp only [boolSorts, List.map_cons, lookup_sort] at h ⊢
+    split at h
+    · next ht => cases h; exact ⟨i, by rw [dite_eq_left ht], rfl⟩
+    · next ht =>
+      obtain ⟨inv', h', he⟩ := lookup_boolSorts (ss := ss) h
+      exact ⟨inv', by rw [dite_eq_right ht]; exact h', he⟩
+
+/-- An invariant of a sort of `boolSorts` is that of the sort, and gives Booleans. -/
+theorem lookup_boolSorts_inv {fs : List FunDef} {ss : List ADTSort} {s s0 f : Id} {tps : List Id}
+    {eq : Option Id} (h : lookup_sort (boolSorts fs ss) s = .Ok (.Sort s0 tps (some f) eq)) :
+    lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) ∧ boolInv fs f = true := by
+  obtain ⟨inv', h', he⟩ := lookup_boolSorts h
+  obtain ⟨hi, hf⟩ := Option.filter_eq_some_iff.mp he.symm
+  exact ⟨by rw [h', hi], hf⟩
+
+theorem lookup_boolSorts_of {fs : List FunDef} {s s0 : Id} {tps : List Id} {inv eq : Option Id} :
+    ∀ {ss : List ADTSort}, lookup_sort ss s = .Ok (.Sort s0 tps inv eq) →
+      lookup_sort (boolSorts fs ss) s = .Ok (.Sort s0 tps (inv.filter (boolInv fs)) eq)
+  | [], h => by simp [lookup_sort] at h
+  | .Sort t tps' i e :: ss, h => by
+    simp only [boolSorts, List.map_cons, lookup_sort] at h ⊢
+    split at h
+    · next ht => cases h; rw [dite_eq_left ht]
+    · next ht => rw [dite_eq_right ht]; exact lookup_boolSorts_of (ss := ss) h
+
+/-- `boolSorts` of the functions and the sorts of a program. -/
+def progBoolSorts : Program → List ADTSort
+  | .Program fs _ ss _ _ _ => boolSorts fs ss
+
 /-- Every call of `f` that gives a value gives a Boolean. -/
 def BoolFn (O : Oracle) (P : Program) (f : Id) : Prop :=
   ∀ fuel tps tenv vs r, call O P true fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
 
-/-- The invariants of the sorts of the program give Booleans. -/
+/-- The invariants of `boolSorts` of the program give Booleans. -/
 def InvsBool (O : Oracle) : Program → Prop
-  | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
-      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
+  | P@(.Program fs _ ss _ _ _) => ∀ s s0 tps f eq,
+      lookup_sort (boolSorts fs ss) s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
 
 /-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
 that they have in the semantics (`invsHeld`). -/
@@ -232,13 +270,13 @@ theorem lookup_sort_inv {ss : List ADTSort} {s s0 f : Id} {tps : List Id} {eq : 
       obtain ⟨a, ha, hfa⟩ := this
       exact ⟨a, List.mem_cons_of_mem _ ha, hfa⟩
 
-/-- `invsBool` makes the invariants of the program give Booleans. -/
-theorem invsBool_sound (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft}
-    (h : invsBool fs ss = true) : InvsBool O (.Program fs cs ss is eqs ft) := by
-  simp only [invsBool, Bool.and_eq_true] at h
+/-- The invariants of `boolSorts` give Booleans. -/
+theorem invsBool_sound (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} :
+    InvsBool O (.Program fs cs ss is eqs ft) := by
   intro s s0 tps f eq hs fuel tps' tenv vs r hc
-  exact call_boolRes hO h.1 fuel.toNat fuel (Nat.le_refl _) f
-    (List.contains_iff_mem.mpr (growB_iter_mem _ (lookup_sort_inv hs))) _ _ _ _ hc
+  have h := (lookup_boolSorts_inv hs).2
+  simp only [boolInv, boolExpr, boolRes, Bool.and_eq_true] at h
+  exact call_boolRes hO h.2 fuel.toNat fuel (Nat.le_refl _) f h.1 _ _ _ _ hc
 
 /-- A predicate on a value that is not a proposition evaluates to a value that is not one
 either. -/

@@ -25,10 +25,11 @@ The functions of the program may have assumptions: only those that the closures 
 
 namespace Inox.Semantics
 
-/-- Sets of safe names: of functions, of interpretations and of constructors, which are apart. -/
+/-- Sets of safe names: of functions, of interpretations, each with the number of its type arguments, and of
+constructors, which are apart. -/
 structure Safe where
   fn : Id → Bool
-  it : Id → Bool
+  it : Id × Nat → Bool
   ct : Id → Bool
 
 /-- `S'` has the names of `S`. -/
@@ -46,7 +47,7 @@ def noAsm (S : Safe) : Expr → Bool
   | .Application x0 x1 => noAsm S x0 && noAsmL S x1
   | .Lambda _ x1 => noAsm S x1
   | .Forall _ _ => true
-  | .UninterpretedCall f _ x2 => S.it f && noAsmL S x2
+  | .UninterpretedCall f tps x2 => S.it (f, tps.length) && noAsmL S x2
   | .Error => true
   | .FunctionInvocation f _ x2 => S.fn f && noAsmL S x2
   | .IfExpr x0 x1 x2 => noAsm S x0 && noAsm S x1 && noAsm S x2
@@ -229,7 +230,7 @@ def safeOk (S : Safe) : Program → Bool
     fs.all (fun | .FunDef f _ _ _ _ _ => !S.fn f || match lookup_fun fs f with
       | .Ok (.FunDef _ _ _ _ _ b) => noAsm S b
       | _ => true) &&
-      is.all (fun | .Interpretation f _ _ b => !S.it f || noAsm S b) &&
+      is.all (fun | .Interpretation f tps _ _ _ b => !S.it (f, tps.length) || noAsm S b) &&
       cs.all (fun | .Constructor c _ _ => !S.ct c || match lookup_ctor cs c with
         | .Ok (.Constructor _ s _) => invOk S ss s
         | _ => true)
@@ -242,7 +243,7 @@ abbrev SafeIn (S : Safe) (P : Program) : Prop := safeOk S P = true
 /-- Lists of safe names. -/
 structure SafeL where
   fn : List Id
-  it : List Id
+  it : List (Id × Nat)
   ct : List Id
 
 /-- The names of the lists. -/
@@ -251,7 +252,7 @@ def SafeL.toSafe (L : SafeL) : Safe := ⟨(L.fn.contains ·), (L.it.contains ·)
 /-- The names of the functions, of the interpretations and of the constructors of the program. -/
 def progNames : Program → SafeL
   | .Program fs cs _ is _ _ =>
-    ⟨fs.map (fun | .FunDef f _ _ _ _ _ => f), is.map (fun | .Interpretation f _ _ _ => f),
+    ⟨fs.map (fun | .FunDef f _ _ _ _ _ => f), is.map (fun | .Interpretation f tps _ _ _ _ => (f, tps.length)),
       cs.map (fun | .Constructor c _ _ => c)⟩
 
 /-- The names of `L` whose functions and interpretations have bodies of `noAsm` given `L`, and
@@ -262,7 +263,7 @@ def safeStep (P : Program) (L : SafeL) : SafeL :=
     ⟨L.fn.filter fun g => match lookup_fun fs g with
         | .Ok (.FunDef _ _ _ _ _ b) => noAsm L.toSafe b
         | _ => true,
-      L.it.filter fun g => is.all (fun | .Interpretation f _ _ b => f != g || noAsm L.toSafe b),
+      L.it.filter fun g => is.all (fun | .Interpretation f tps _ _ _ b => (f, tps.length) != g || noAsm L.toSafe b),
       L.ct.filter fun g => match lookup_ctor cs g with
         | .Ok (.Constructor _ s _) => invOk L.toSafe ss s
         | _ => true⟩
@@ -464,9 +465,9 @@ theorem safeIn_safeAll : ∀ P : Program, SafeIn (safeAll P) P
         split at this
         · exact noAsm_mono (le_safeAll hS) this
         · rfl
-    · obtain ⟨f, _, _, b⟩ := i
+    · obtain ⟨f, tps, _, _, _, b⟩ := i
       simp only [Bool.or_eq_true, Bool.not_eq_true']
-      cases hf : (safeAll (.Program fs cs ss is eqs ft)).it f
+      cases hf : (safeAll (.Program fs cs ss is eqs ft)).it (f, tps.length)
       · exact .inl rfl
       · obtain ⟨S, hS, hSf⟩ := by simpa [safeAll] using hf
         have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.1.2)) _ hi

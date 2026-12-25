@@ -126,7 +126,7 @@ theorem noAsmV_of_parts {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : Lis
     (hTW : O.TypingWF (.Program fs cs ss is eqs ft)) {S : Safe}
     (hA : ∀ t ps b e, admitted O (.Program fs cs ss is eqs ft) t (.ClosureV ps b e) = true →
       noAsmV S (.ClosureV ps b e) = true)
-    {ok : Ty → Prop} (hok : PartTypes cs ss ok) (v : Value) (tenv : List TypeBinding) (T : Ty) (vars : List Binding)
+    {ok : Ty → Prop} (hok : PartTypes (.Program fs cs ss is eqs ft) ok) (v : Value) (tenv : List TypeBinding) (T : Ty) (vars : List Binding)
     (hT : ok (erase (Intended.resolveT tenv T)))
     (h : O.rhsWith (openAns O) (.has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) v T) = true) :
     noAsmV S v = true := by
@@ -276,7 +276,7 @@ theorem admitNeed_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Ty
   · exact hN.elim .inl fun h => .inr (.inl h)
   refine .inr (.inr ?_)
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  refine noAsmV_of_parts hO hTW (fun t ps b e ha => ?_) (tcvTy_parts cs ss) v tenv T vars hT h
+  refine noAsmV_of_parts hO hTW (fun t ps b e ha => ?_) (tcvTy_parts _) v tenv T vars hT h
   exact ((admitNeed_of_admitted hTW ha).resolve_left fun h' => hN (.inl h')).resolve_left
     fun h' => hN (.inr h')
 

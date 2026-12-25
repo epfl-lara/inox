@@ -43,7 +43,7 @@ theorem clausesIT_dispatched {r : TermSteps} {Rf : List Inox.Bridge.Refinement} 
   have hu := unitFact_enables h hr hb
   have he : __eo_to_smt (Inox.Extend.mkImp (.Apply (.UOp .not) rest) (.Apply (.UOp .not) b)) =
       .imp (.not (__eo_to_smt rest)) (.not (__eo_to_smt b)) := rfl
-  simp [Inox.Rules.clausesIT, he, hu]
+  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, he, hu])
 
 /-- `clausesIT` covers `(=> (not rest) (not b))` where an `Enables` step of `rest` has the blocker
 `b`. -/

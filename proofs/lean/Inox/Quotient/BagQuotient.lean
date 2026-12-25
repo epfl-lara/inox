@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The bags of the encoder satisfy what the check asks of a quotient
 

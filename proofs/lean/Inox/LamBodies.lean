@@ -93,7 +93,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
-set_option maxHeartbeats 800000 in
+set_option maxHeartbeats 1000000 in
 theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
@@ -459,7 +459,7 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
   exact h
 
 /-- A step of `stepL` keeps whether the proposition holds or fails, with each fuel. -/
-theorem stepL_truth (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
@@ -582,7 +582,7 @@ theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   cases (by simpa [Inox.ClosedEval.Rep] using this : w = v)
   exact Inox.ClosedEval.litE_eval hl fuel _
 
-theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)

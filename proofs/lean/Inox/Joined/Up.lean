@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
@@ -375,12 +376,46 @@ def wrapCtorsOk (P : Program) (c s' : Id) : Bool :=
   (Inox.Simplified.ctorsOf P).all fun
     | .Constructor c1 s1 fs => s1 != s' || (c1 == c && fs matches [.Param _ .IntegerType])
 
+/-- Each datatype that wraps the integers of a type parameter has a constructor that wraps the
+integers in `P`, so that `P` counts no number of its values (`noCount_wrapKeys`). -/
+def wrapKeysCheck (L : Link) (P : Program) : Bool :=
+  L.τs.all fun (_, s) => (Inox.Simplified.ctorsOf P).any fun
+    | .Constructor _ s1 fs => s1 == s && fs matches [.Param _ .IntegerType]
+
+theorem noCount_wrapKeys {L : Link} {P : Program} (h : wrapKeysCheck L P = true) {s : Id}
+    (hs : L.τs.any (·.2 == s) = true) (tps : List Ty) : NoCount P (.ADTType s tps) := by
+  obtain ⟨⟨a, s0⟩, hm, he⟩ := List.any_eq_true.mp hs
+  simp only [beq_iff_eq] at he; subst he
+  have h1 := List.all_eq_true.mp h _ hm
+  obtain ⟨⟨c, s1, fs⟩, hc, hf⟩ := List.any_eq_true.mp h1
+  cases P with
+  | Program fns cs ss is fe ft =>
+  simp only [Inox.Simplified.ctorsOf] at hc
+  simp only [Bool.and_eq_true, beq_iff_eq] at hf
+  obtain ⟨rfl, hf⟩ := hf
+  split at hf
+  · exact noCount_wrap hc
+  · cases hf
+
 /-- The datatypes of the wrappers of the type parameters of the input have only these wrappers
 as constructors. -/
-def wrapLinkCheck (L : Link) (P : Program) : Bool :=
+def wrapCtorsCheck (L : Link) (P : Program) : Bool :=
   L.τ.all fun (a, c) => match L.τs.lookup a with
     | some s' => wrapCtorsOk P c s'
     | none => true
+
+/-- The datatypes of the wrappers of the type parameters of the input have only these wrappers
+as constructors (`wrapCtorsCheck`), and have them (`wrapKeysCheck`). -/
+def wrapLinkCheck (L : Link) (P : Program) : Bool :=
+  wrapCtorsCheck L P && wrapKeysCheck L P
+
+theorem wrapLinkCheck.ctors {L : Link} {P : Program} (h : wrapLinkCheck L P = true) :
+    wrapCtorsCheck L P = true := by
+  simp only [wrapLinkCheck, Bool.and_eq_true] at h; exact h.1
+
+theorem wrapLinkCheck.keys {L : Link} {P : Program} (h : wrapLinkCheck L P = true) :
+    wrapKeysCheck L P = true := by
+  simp only [wrapLinkCheck, Bool.and_eq_true] at h; exact h.2
 
 /-- The sort `s` of the input, at the type arguments `Ts`, of `argTys`, is lowered to the sort `s'` of
 the program `P` of Logos: it has as many type parameters, `s'` has none, and each constructor of `s'`

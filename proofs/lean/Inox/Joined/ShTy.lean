@@ -20,6 +20,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Types whose values the semantics types by their shapes
 
@@ -46,6 +47,10 @@ def keyTy : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .TypeParameter _ => true
   | .BVType _ w => decide (0 < w)
   | _ => false
+
+/-- The values of a type of `keyTy` hold no maps. -/
+theorem keyTy_foKeys {P : Program} {T : Ty} (h : keyTy T = true) : FoKeys P T := by
+  cases T <;> simp only [keyTy, Bool.false_eq_true] at h <;> exact FoKeys.prim trivial
 
 /-- `keyTy`, where the type is no type parameter, or type parameters are free (`fr`), those of no
 sort, which no type replaces. -/
@@ -293,7 +298,7 @@ theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF
     have hc : contains_function x = false := fo_no_closure hF hx
     have hs : O.set_contains P n xs x = .Ok (decide (x ∈ xs)) := by
       rw [set_contains_c hO.toSoundRest fun y hy =>
-        value_eq_canonD hO.toSoundRest hF (h y (.tail _ hy)) hx]
+        value_eq_canonD hO.toSoundRest hF (keyTy_foKeys hT) (h y (.tail _ hy)) hx]
       congr 1
       rw [decide_eq_decide]
       constructor
@@ -391,7 +396,7 @@ theorem params_sh {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option Ty}
     simp only [param_types, List.mem_cons, forall_eq_or_imp] at h
     simp only [Inox.Lowered.ParamsTyped, param_types, List.map_cons, List.forall₂_cons, env_bind]
     rw [params_sh hTW hE h.2]
-    have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (sh_pair tenv h.1)
+    have := Inox.TypeSubst.has_type_dsubst_closed (P := PW) hTW.toAnswered hE w [] v F (sh_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type PW (.Env tenv w) v F = _ from this]; rfl
 
 theorem valTys_values_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty} {xs : List Value},
@@ -591,5 +596,98 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
          have hp := prim_has_type_eq (by simpa only [Sh, shTy] using hT) v
          simp only [hp]
          cases v <;> simp [valTy])
+
+/-- The values of the shape of a type of `shTy` are those of type-checked closures of it. -/
+theorem tcv_of_sh (hO : O.Sound) : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Sh P T →
+    valTy (pCs P) (pSs P) T v = true → TCV O P T v := by
+  intro s
+  induction s with
+  | zero => intro T v h; omega
+  | succ s ih =>
+    have hl : ∀ (Ts : List Ty) (xs : List Value), (∀ x ∈ xs, sizeOf x < s) → (∀ T ∈ Ts, Sh P T) →
+        valTys (pCs P) (pSs P) Ts xs = true → TCVL O P Ts xs := by
+      intro Ts
+      induction Ts with
+      | nil => intro xs _ _ h; cases xs <;> simp only [valTys, Bool.false_eq_true] at h; exact .nil
+      | cons U Us ihs =>
+        intro xs hs hF h
+        cases xs <;> simp only [valTys, Bool.false_eq_true, Bool.and_eq_true] at h
+        exact .cons (ih U _ (hs _ List.mem_cons_self) (hF _ (.head _)) h.1)
+          (ihs _ (fun z hz => hs z (List.mem_cons_of_mem _ hz)) (fun T hT => hF T (.tail _ hT)) h.2)
+    have key : ∀ {U : Ty}, keyTy U = true → Sh P U := fun {U} hU => by
+      cases U <;> simp_all [keyTy, Sh, shTy, shPrim]
+    have dist : ∀ {U : Ty} {xs : List Value}, keyTy U = true →
+        (∀ x ∈ xs, valTy (pCs P) (pSs P) U x = true) → prims_distinct xs = true →
+        ∃ n, distinct_values O P n xs = .Ok true := fun hU h hd =>
+      ⟨0, (distinct_key hO hU (sh_fo (key hU)) h).2 ((prims_nodup_iff fun x hx => (keyTy_val hU (h x hx)).2).1 hd)⟩
+    intro T v hs hT h
+    cases T
+    case TupleType Ts =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+      simp only [Sh, shTy, shTys_iff] at hT
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      exact .tuple (hl Ts _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h)
+    case ADTType sn tps =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      split at h
+      · rename_i Fs hFs
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        have hF := hFs
+        unfold ctorTys at hF
+        split at hF
+        rotate_left
+        · cases hF
+        next hk _ =>
+        split at hF
+        rotate_left
+        · cases hF
+        next hss =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hss
+        obtain ⟨rfl, -⟩ := hss
+        obtain ⟨_, _, hsr, -, Fs', hFs', -, hsh⟩ := sh_ctor hT hk
+        cases hFs.symm.trans hFs'
+        exact .adt hFs (hl _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hsh h.2)
+          (fun he => by simp [sortEq, hsr] at he) h.1
+      · simp at h
+    case SetType U =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+      simp only [Sh, shTy] at hT
+      simp only [Value.SetV.sizeOf_spec] at hs
+      simp only [Bool.and_eq_true] at h
+      have hv := valAll_iff.mp h.1
+      exact .set (hA := ⟨dist (keyTyF_key hT) hv (storedOk_iff.mp h.2).2⟩) (tcve_iff.2 fun x hx =>
+        ih U x (by have := List.sizeOf_lt_of_mem hx; omega) (key (keyTyF_key hT)) (hv x hx)) h.2
+    case MapType K V =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+      simp only [Sh, shTy, Bool.and_eq_true] at hT
+      simp only [Value.MapV.sizeOf_spec] at hs
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hv := valMap_iff.mp h.1.1.1
+      have hk := dist (keyTyF_key hT.1) (fun x hx => by
+        rw [map_keys_eq] at hx
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+        exact (hv e he).1) (storedOk_iff.mp h.1.2).2
+      refine .map (hA := ⟨hk⟩) (tcvm_iff.2 ?_) (ih V _ (by omega) hT.2 h.1.1.2) ⟨h.1.2, h.2⟩
+      · intro a b hm
+        have := List.sizeOf_lt_of_mem hm
+        simp only [MapEntry.MapEntry.sizeOf_spec] at this
+        exact ⟨ih K a (by omega) (key (keyTyF_key hT.1)) (hv _ hm).1, ih V b (by omega) hT.2 (hv _ hm).2⟩
+    all_goals first
+      | (simp [Sh, shTy, shPrim] at hT; done)
+      | exact .base (by simpa only [valTy] using h)
+
+/-- `tcv_of_sh`, position by position, of values of type-checked closures of any kind. -/
+theorem tcvl_sh (hO : O.Sound) {A : Ask} : ∀ {Ts : List Ty} {xs : List Value},
+    (∀ T ∈ Ts, Sh P T) → TCVLA A P Ts xs → TCVL O P Ts xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) (hT _ (.head _)) (tcv_valTy h))
+      (tcvl_sh hO (fun T hm => hT T (.tail _ hm)) t)
+
+/-- The semantics gives a type of `shTy` exactly the values of type-checked closures. -/
+theorem has_type_sh_tcv (hO : O.Sound) (hTW : O.TypingWF P) {T : Ty} (hT : Sh P T)
+    (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ TCV O P T v :=
+  (has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) hT).trans
+    ⟨tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) hT, tcv_valTy⟩
 
 end Inox.Joined

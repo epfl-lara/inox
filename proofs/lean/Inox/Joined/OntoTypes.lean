@@ -14,12 +14,14 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The types of which every value of the query is one of the input
 
 Each value of the type that a type of `ontoTy` is lowered to is what a value of the type is lowered to
-(`kA_up` in `ElemOnto`). The types of `rightTy` only need this of the parts that are related by more
-than their own values, the maps and the datatypes (`kA_right`).
+(`kA_onto` in `ElemOnto`). Of the types of `rightTy`, each value of the normal form of what a value is
+lowered to is what this value is lowered to (`kA_right`), which needs the former only of the keys of maps,
+as normal forms say nothing of an entry with the value of the default.
 -/
 
 namespace Inox.Joined
@@ -39,7 +41,7 @@ def ontoTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty �
   | .RefinementType _ T _ => ontoTy τs dk fn ky T
   | .TupleType Ts => ontoTys τs dk fn ky Ts
   | .SetType A => ontoTy τs dk fn ky A
-  | .MapType A B => ky A && ontoTy τs dk fn ky A && ontoTy τs dk fn ky B
+  | .MapType A B => ky A && countless (erase A) && ontoTy τs dk fn ky A && ontoTy τs dk fn ky B
   | .SigmaType ps U => ontoPs τs dk fn ky ps && ontoTy τs dk fn ky U
   | _ => true
 /-- `ontoTy` of each type. -/
@@ -64,28 +66,29 @@ theorem ontoTy_sigma {τs : List (Id × Id)} {dk : Id → List Ty → Bool} {fn 
 
 mutual
 /-- The maps, the datatypes and the type parameters of the type are of `up`, also in tuples and in
-sets. -/
-def rightTy (up : Ty → Bool) : Ty → Bool
-  | .RefinementType _ T _ => rightTy up T
-  | .TupleType Ts => rightTys up Ts
-  | .SetType A => rightTy up A
-  | .MapType A B => up (.MapType A B)
-  | .ADTType s Us => up (.ADTType s Us)
+sets, or are maps of keys of `up` and `ky` to values of such types, or datatypes of `dr`, whose fields
+are of such types. -/
+def rightTy (up ky : Ty → Bool) (dr : Id → List Ty → Bool) : Ty → Bool
+  | .RefinementType _ T _ => rightTy up ky dr T
+  | .TupleType Ts => rightTys up ky dr Ts
+  | .SetType A => rightTy up ky dr A
+  | .MapType A B => up (.MapType A B) || ky A && up A && rightTy up ky dr B
+  | .ADTType s Us => up (.ADTType s Us) || dr s Us
   | .TypeParameter a => up (.TypeParameter a)
-  | .SigmaType ps U => rightPs up ps && rightTy up U
+  | .SigmaType ps U => rightPs up ky dr ps && rightTy up ky dr U
   | _ => true
 /-- `rightTy` of each type. -/
-def rightTys (up : Ty → Bool) : List Ty → Bool
+def rightTys (up ky : Ty → Bool) (dr : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => rightTy up T && rightTys up Ts
+  | T :: Ts => rightTy up ky dr T && rightTys up ky dr Ts
 /-- `rightTy` of the type of each parameter. -/
-def rightPs (up : Ty → Bool) : List Param → Bool
+def rightPs (up ky : Ty → Bool) (dr : Id → List Ty → Bool) : List Param → Bool
   | [] => true
-  | .Param _ T :: ps => rightTy up T && rightPs up ps
+  | .Param _ T :: ps => rightTy up ky dr T && rightPs up ky dr ps
 end
 
-theorem rightTy_sigma {up : Ty → Bool} (ps : List Param) (U : Ty) : rightTy up (.SigmaType ps U) =
-    rightTy up (.TupleType (param_types ps ++ [U])) := by
+theorem rightTy_sigma {up ky : Ty → Bool} {dr : Id → List Ty → Bool} (ps : List Param) (U : Ty) :
+    rightTy up ky dr (.SigmaType ps U) = rightTy up ky dr (.TupleType (param_types ps ++ [U])) := by
   simp only [rightTy]
   induction ps with
   | nil => simp only [rightPs, param_types, List.nil_append, rightTys, Bool.true_and, Bool.and_true]

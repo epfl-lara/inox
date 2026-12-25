@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Quantifiers where the fields of datatypes are refined
 
@@ -53,7 +54,7 @@ def bindsPlain (ns : List Id) (D : List Data) (ps : List Param) : Bool :=
   fieldDataN ns D && (paramPairs ps).all fun p => fieldTyN ns p.2
 
 section Sound
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {D : List Data}
   {S : List Sig} {P : Program} {ns : List Id}
 
 include hO hTW in
@@ -180,7 +181,7 @@ include hO hTW in
 /-- `pev`, in a program whose fields may be refined, for the propositions whose quantifiers range
 over types that reach no refined field. -/
 theorem pev_plain (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {plain : Bool}
-    (hpl : plain = true → ProgPlain D P) (hpn : PlainOn ns D P) (hct : ∀ m, CallTy G O P D S m)
+    (hpl : plain = true → ProgPlain D P) (hpn : PlainOn ns D P) (hct : ∀ m, CallTy G O P D S m) [G.Reads]
     {Γ : List (Id × Ty)} {e : Expr} {pc : Bool} (h : PTy D S pc Γ e)
     (hk : quantsB (bindsOk plain ns D) e = true) :
     ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →

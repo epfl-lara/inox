@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-! # The values of literal terms
 
 The query says of a term such as `1` that it is typed only through the conditions of its type:

@@ -117,7 +117,8 @@ theorem clausesIT_typed {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {type
     Inox.Rules.clausesIT r Rf typed X
       (Inox.Extend.mkImp b (Inox.Extend.mkEq c (.Boolean true))) = true := by
   have hh := hornFact_complete (h.derives (Rf := Rf) (typed := typed) (X := X)) hbool.1 hbool.2
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
   have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
   rw [htrue, hh]
   simp

@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The applications of function values have values under total functions
 
@@ -156,7 +157,7 @@ theorem call_of_app [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Typi
 
 /-- `call_of_app` for the term of the query that applies the function value, by a function of the
 query or by a dispatcher: it has a value. -/
-theorem called_of_app [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem called_of_app [G.Unfolds] [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {M : SmtModel} {s : Sig} (hs : s ∈ sigsR r) (hpr : s.app = true ∨ s.prop = false)
     {z : SmtTerm} {us : List SmtTerm} {A0 : Ty} {As : List Ty}
     (hps : s.params.map Prod.snd = A0 :: As) {k0 : LK} {g : Id}
@@ -255,7 +256,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- The calls of `totalApps` have values where their guards hold. -/
-theorem inv_totalApps [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalApps [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

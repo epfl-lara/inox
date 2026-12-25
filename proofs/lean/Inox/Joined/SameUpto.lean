@@ -101,22 +101,24 @@ variable {n : Int}
 
 /-- Values that are the same where their normal forms are, position by position. -/
 theorem sames_fo {s : Nat} (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       (sameR O P n a b ↔ canonD a = canonD b)) :
     ∀ {Ts : List Ty} {xs ys : List Value}, foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
+      (∀ T ∈ Ts, FoKeys P T) →
       valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
       (∀ x ∈ xs, sizeOf x < s) → (∀ y ∈ ys, sizeOf y < s) →
       (List.Forall₂ (sameR O P n) xs ys ↔ canonDs xs = canonDs ys)
-  | [], [], [], _, _, _, _, _ => by simp
-  | T :: Ts, x :: xs, y :: ys, hT, hx, hy, hsx, hsy => by
+  | [], [], [], _, _, _, _, _, _ => by simp
+  | T :: Ts, x :: xs, y :: ys, hT, hK, hx, hy, hsx, hsy => by
     simp only [foTys, valTys, Bool.and_eq_true] at hT hx hy
     simp only [List.forall₂_cons, canonDs, List.cons.injEq]
     exact and_congr (IH T x y (max_lt (hsx x List.mem_cons_self) (hsy y List.mem_cons_self))
-      hT.1 hx.1 hy.1) (sames_fo IH hT.2 hx.2 hy.2
+      hT.1 (hK T List.mem_cons_self) hx.1 hy.1)
+      (sames_fo IH hT.2 (fun U hU => hK U (List.mem_cons_of_mem _ hU)) hx.2 hy.2
         (fun z hz => hsx z (List.mem_cons_of_mem _ hz)) (fun z hz => hsy z (List.mem_cons_of_mem _ hz)))
-  | [], _ :: _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, hy, _, _ => by simp [valTys] at *
-  | _ :: _, [], _, _, hx, _, _, _ | _ :: _, _, [], _, _, hy, _, _ => by simp [valTys] at *
+  | [], _ :: _, _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, _, hy, _, _ => by simp [valTys] at *
+  | _ :: _, [], _, _, _, hx, _, _, _ | _ :: _, _, [], _, _, _, hy, _, _ => by simp [valTys] at *
 
 theorem same_key_iff {k : Value} : ∀ {seen : List MapEntry},
     same_key O P n seen k = true ↔ ∃ z ∈ seen, sameR O P n k (entryKey z)
@@ -203,10 +205,73 @@ theorem same_entries_fo {xs ys : List MapEntry} {e δ : Value}
         lookupC (canonDE ys) (canonD (entryKey x)) (canonD e) := by
   rw [same_entries_fo' (δ := δ) (by simpa using hs) hk hv he]; simp
 
-theorem same_map (hn : 0 < n) {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value} :
+theorem same_entry_lookup {k v e : Value} : ∀ {ys : List MapEntry},
+    (∀ y ∈ ys, (sameR O P n k (entryKey y) ↔ canonD k = canonD (entryKey y))) →
+    (same_entry O P n ys e k v = true ↔ sameR O P n v (lookupK (eqKey k) ys e))
+  | [], _ => by rw [same_entry.eq_def]; simp [lookupK, clsE, sameR]
+  | .MapEntry k2 v2 :: ys, h => by
+    have hk := h _ List.mem_cons_self
+    simp only [entryKey, sameR] at hk
+    rw [same_entry.eq_def, lookupK_cons]; dsimp only
+    have ek : entryKey (.MapEntry k2 v2) = k2 := rfl
+    by_cases hc : canonD k = canonD k2
+    · rw [dite_eq_left (hk.2 hc), ite_eq_left (eqKey_eq_iff.mpr (ek ▸ hc.symm))]; rfl
+    · rw [dite_eq_right (mt hk.1 hc), ite_eq_right fun he => hc (ek ▸ eqKey_eq_iff.mp he).symm]
+      exact same_entry_lookup fun y hy => h y (List.mem_cons_of_mem _ hy)
+
+/-- The entries that no entry before them hides have values that are the same as what lookups of
+their keys find in `ys`, where the keys are the same where their normal forms are. -/
+theorem same_entries_lookup {ys : List MapEntry} {e δ : Value} : ∀ {xs seen : List MapEntry},
+    (∀ z ∈ seen ++ xs, ∀ x ∈ xs,
+      (sameR O P n (entryKey x) (entryKey z) ↔ canonD (entryKey x) = canonD (entryKey z))) →
+    (∀ x ∈ xs, ∀ y ∈ ys,
+      (sameR O P n (entryKey x) (entryKey y) ↔ canonD (entryKey x) = canonD (entryKey y))) →
+    (same_entries_of O P n seen xs ys e = true ↔ ∀ x ∈ xs,
+      (∀ z ∈ seen, eqKey (entryKey z) ≠ eqKey (entryKey x)) →
+      sameR O P n (lookupK (eqKey (entryKey x)) xs δ) (lookupK (eqKey (entryKey x)) ys e))
+  | [], seen, _, _ => by rw [same_entries_of.eq_def]; simp
+  | .MapEntry k v :: xs, seen, hs, hk => by
+    have ih := same_entries_lookup (ys := ys) (e := e) (δ := δ) (xs := xs)
+      (seen := .MapEntry k v :: seen)
+      (fun z hz x hx => hs z (by
+        simp only [List.cons_append, List.mem_cons, List.mem_append] at hz ⊢; tauto) x
+        (List.mem_cons_of_mem _ hx))
+      (fun x hx => hk x (List.mem_cons_of_mem _ hx))
+    have h1 : same_key O P n seen k = true ↔ ∃ z ∈ seen, eqKey k = eqKey (entryKey z) := by
+      rw [same_key_iff]
+      exact exists_congr fun z => and_congr_right fun hz =>
+        (hs z (List.mem_append_left _ hz) _ List.mem_cons_self).trans eqKey_eq_iff.symm
+    have h2 := same_entry_lookup (v := v) (e := e) (k := k) fun y hy => hk _ List.mem_cons_self y hy
+    rw [same_entries_of.eq_def]; dsimp only
+    rw [Bool.and_eq_true, Bool.or_eq_true, ih, h1, h2]
+    have ek : entryKey (.MapEntry k v) = k := rfl
+    have ev : entryVal (.MapEntry k v) = v := rfl
+    simp only [List.forall_mem_cons, ek, ev, lookupK_cons, ite_true]
+    refine ⟨fun ⟨ha, hb⟩ => ⟨fun hn => ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz h.symm,
+      fun x hx hn => ?_⟩, fun ⟨ha, hb⟩ => ⟨?_, fun x hx hn => ?_⟩⟩
+    · by_cases hc : eqKey k = eqKey (entryKey x)
+      · rw [ite_eq_left hc, ← hc]
+        exact ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz (h.symm.trans hc)
+      · rw [ite_eq_right hc]; exact hb x hx ⟨hc, hn⟩
+    · by_cases h : ∃ z ∈ seen, eqKey k = eqKey (entryKey z)
+      · exact .inl h
+      · exact .inr (ha fun z hz hc => h ⟨z, hz, hc.symm⟩)
+    · have := hb x hx hn.2
+      rwa [ite_eq_right hn.1] at this
+
+theorem same_map (hn : 0 < n) {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : keysInf P k = true) :
     sameR O P n (.MapV k t xs d) (.MapV k' t' ys e) ↔ sameR O P n d e ∧
       same_entries_of O P n [] xs ys e = true ∧ same_entries_of O P n [] ys xs d = true := by
-  rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, sameR]
+  rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, sameR, keys_cover_keysInf hk]
+
+/-- Maps whose defaults and entries are the same are the same, whatever their keys. -/
+theorem same_map_of (hn : 0 < n) {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (h : sameR O P n d e ∧ same_entries_of O P n [] xs ys e = true ∧
+      same_entries_of O P n [] ys xs d = true) :
+    sameR O P n (.MapV k t xs d) (.MapV k' t' ys e) := by
+  simp only [sameR] at h
+  rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, h]
 
 
 /-- The value `v` of the key `k` is the same as what a lookup of the class of `k` finds, where the
@@ -269,37 +334,37 @@ theorem same_entries_cls {ys : List MapEntry} {e : Value} : ∀ {xs seen : List 
 
 theorem same_step (hO : O.SoundRest) (hn : 0 < n) {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       (sameR O P n a b ↔ canonD a = canonD b)) :
     ∀ T a b, max (sizeOf a) (sizeOf b) < s + 1 →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       (sameR O P n a b ↔ canonD a = canonD b)
-  | .RefinementType _ U _, a, b, hs, hT, ha, hb => by
+  | .RefinementType _ U _, a, b, hs, hT, hK, ha, hb => by
     simp only [foTy] at hT
     rw [valTy_refine] at ha hb
-    exact same_step hO hn IH U a b hs hT ha hb
-  | .IntegerType, a, b, _, hT, ha, hb | .BooleanType, a, b, _, hT, ha, hb
-  | .UnitType, a, b, _, hT, ha, hb | .CharType, a, b, _, hT, ha, hb
-  | .RealType, a, b, _, hT, ha, hb | .StringType, a, b, _, hT, ha, hb
-  | .BVType _ _, a, b, _, hT, ha, hb | .FPType _ _, a, b, _, hT, ha, hb
-  | .RoundingModeType, a, b, _, hT, ha, hb | .TypeParameter _, a, b, _, hT, ha, hb => by
-    have h := fun m => value_eq_canonD (n := m) hO hT ha hb
+    exact same_step hO hn IH U a b hs hT (FoKeys.refine hK) ha hb
+  | .IntegerType, a, b, _, hT, hK, ha, hb | .BooleanType, a, b, _, hT, hK, ha, hb
+  | .UnitType, a, b, _, hT, hK, ha, hb | .CharType, a, b, _, hT, hK, ha, hb
+  | .RealType, a, b, _, hT, hK, ha, hb | .StringType, a, b, _, hT, hK, ha, hb
+  | .BVType _ _, a, b, _, hT, hK, ha, hb | .FPType _ _, a, b, _, hT, hK, ha, hb
+  | .RoundingModeType, a, b, _, hT, hK, ha, hb | .TypeParameter _, a, b, _, hT, hK, ha, hb => by
+    have h := fun m => value_eq_canonD (n := m) hO hT hK ha hb
     refine (same_value_eq hn (by simp only [valTy] at ha; exact ha)).trans ?_
     simp [h]
-  | .TupleType Ts, a, b, hs, hT, ha, hb => by
+  | .TupleType Ts, a, b, hs, hT, hK, ha, hb => by
     cases a <;> simp [valTy, baseV] at ha
     rename_i xs
     cases b <;> simp [valTy, baseV] at hb
     rename_i ys
     simp only [foTy] at hT
     simp only [Value.TupleV.sizeOf_spec, max_lt_iff] at hs
-    rw [same_tuple hn, sames_fo IH hT ha hb
+    rw [same_tuple hn, sames_fo IH hT (FoKeys.tuple hK) ha hb
       (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
       (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega)]
     simp [canonD]
-  | .ADTType sn tps, a, b, hs, hT, ha, hb => by
+  | .ADTType sn tps, a, b, hs, hT, hK, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     rename_i c t xs
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
@@ -314,14 +379,14 @@ theorem same_step (hO : O.SoundRest) (hn : 0 < n) {s : Nat}
         · subst hcd
           rw [hF] at hF'; cases hF'
           simp only [Bool.and_eq_true] at ha hb
-          rw [sames_fo IH (ctorTys_foTys hF hT) ha.2 hb.2
+          rw [sames_fo IH (ctorTys_foTys hF hT) (FoKeys.ctorTys hF hK) ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega)]
           simp [canonD]
         · simp [canonD, hcd]
       · simp at hb
     · simp at ha
-  | .SetType U, a, b, hs, hT, ha, hb => by
+  | .SetType U, a, b, hs, hT, hK, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i t xs
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
@@ -334,17 +399,18 @@ theorem same_step (hO : O.SoundRest) (hn : 0 < n) {s : Nat}
     have hc : ∀ x ∈ xs, ∀ y ∈ ys, (sameR O P n x y ↔ canonD y = canonD x) ∧
         (sameR O P n y x ↔ canonD x = canonD y) := fun x hx y hy => by
       have h1 := List.sizeOf_lt_of_mem hx; have h2 := List.sizeOf_lt_of_mem hy
-      exact ⟨(IH U x y (by omega) hT (ha x hx) (hb y hy)).trans eq_comm,
-        (IH U y x (by omega) hT (hb y hy) (ha x hx)).trans eq_comm⟩
+      exact ⟨(IH U x y (by omega) hT (FoKeys.set hK) (ha x hx) (hb y hy)).trans eq_comm,
+        (IH U y x (by omega) hT (FoKeys.set hK) (hb y hy) (ha x hx)).trans eq_comm⟩
     rw [same_set hn, canonD_set_eq]
     exact and_congr
       (forall₂_congr fun x hx => exists_congr fun y => and_congr_right fun hy => (hc x hx y hy).1)
       (forall₂_congr fun y hy => exists_congr fun x => and_congr_right fun hx => (hc x hx y hy).2)
-  | .MapType K V, a, b, hs, hT, ha, hb => by
+  | .MapType K V, a, b, hs, hT, hK, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
     rename_i k' t' ys e
+    have hki := FoKeys.keysInf hK ha.1.2
     replace ha := ha.1.1
     replace hb := hb.1.1
     simp only [foTy, Bool.and_eq_true] at hT
@@ -362,39 +428,40 @@ theorem same_step (hO : O.SoundRest) (hn : 0 < n) {s : Nat}
       obtain ⟨z1, z2⟩ := z
       simp only [entryKey, entryVal, MapEntry.MapEntry.sizeOf_spec] at hz' ⊢
       exact ⟨⟨by omega, hz'.2.1⟩, by omega, hz'.2.2⟩
-    have hK : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys,
+    have hKs : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys,
         (sameR O P n (entryKey x) (entryKey y) ↔ canonD (entryKey x) = canonD (entryKey y)) :=
-      fun x hx y hy => IH K _ _ (max_lt (sz x hx).1.1 (sz y hy).1.1) hT.1 (sz x hx).1.2 (sz y hy).1.2
+      fun x hx y hy => IH K _ _ (max_lt (sz x hx).1.1 (sz y hy).1.1) hT.1 (FoKeys.mapK hK) (sz x hx).1.2 (sz y hy).1.2
     have hV : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys,
         (sameR O P n (entryVal x) (entryVal y) ↔ canonD (entryVal x) = canonD (entryVal y)) :=
-      fun x hx y hy => IH V _ _ (max_lt (sz x hx).2.1 (sz y hy).2.1) hT.2 (sz x hx).2.2 (sz y hy).2.2
+      fun x hx y hy => IH V _ _ (max_lt (sz x hx).2.1 (sz y hy).2.1) hT.2 (FoKeys.mapV hK) (sz x hx).2.2 (sz y hy).2.2
     have hd : sizeOf d < s := by omega
     have he : sizeOf e < s := by omega
     have hVd : ∀ x ∈ xs ++ ys, (sameR O P n (entryVal x) d ↔ canonD (entryVal x) = canonD d) :=
-      fun x hx => IH V _ _ (max_lt (sz x hx).2.1 hd) hT.2 (sz x hx).2.2 ha.2
+      fun x hx => IH V _ _ (max_lt (sz x hx).2.1 hd) hT.2 (FoKeys.mapV hK) (sz x hx).2.2 ha.2
     have hVe : ∀ x ∈ xs ++ ys, (sameR O P n (entryVal x) e ↔ canonD (entryVal x) = canonD e) :=
-      fun x hx => IH V _ _ (max_lt (sz x hx).2.1 he) hT.2 (sz x hx).2.2 hb.2
+      fun x hx => IH V _ _ (max_lt (sz x hx).2.1 he) hT.2 (FoKeys.mapV hK) (sz x hx).2.2 hb.2
     have inl : ∀ x ∈ xs, x ∈ xs ++ ys := fun x hx => List.mem_append_left _ hx
     have inr : ∀ y ∈ ys, y ∈ xs ++ ys := fun y hy => List.mem_append_right _ hy
-    rw [same_map hn, canonD_map_eq, IH V d e (max_lt hd he) hT.2 ha.2 hb.2,
-      same_entries_fo (fun x hx y hy => hK y (inl y hy) x (inl x hx))
-        (fun x hx y hy => hK x (inl x hx) y (inr y hy)) (fun x hx y hy => hV x (inl x hx) y (inr y hy))
+    rw [same_map hn hki, canonD_map_eq, IH V d e (max_lt hd he) hT.2 (FoKeys.mapV hK) ha.2 hb.2,
+      same_entries_fo (fun x hx y hy => hKs y (inl y hy) x (inl x hx))
+        (fun x hx y hy => hKs x (inl x hx) y (inr y hy)) (fun x hx y hy => hV x (inl x hx) y (inr y hy))
         (fun x hx => hVe x (inl x hx)) (δ := canonD d),
-      same_entries_fo (fun x hx y hy => hK y (inr y hy) x (inr x hx))
-        (fun x hx y hy => hK x (inr x hx) y (inl y hy)) (fun x hx y hy => hV x (inr x hx) y (inl y hy))
+      same_entries_fo (fun x hx y hy => hKs y (inr y hy) x (inr x hx))
+        (fun x hx y hy => hKs x (inr x hx) y (inl y hy)) (fun x hx y hy => hV x (inr x hx) y (inl y hy))
         (fun x hx => hVd x (inr x hx)) (δ := canonD e)]
-  | .BagType _, _, _, _, hT, _, _ | .FunctionType _ _, _, _, _, hT, _, _
-  | .PropType, _, _, _, hT, _, _ | .PiType _ _, _, _, _, hT, _, _
-  | .SigmaType _ _, _, _, _, hT, _, _ => by simp [foTy] at hT
+  | .BagType _, _, _, _, hT, _, _, _ | .FunctionType _ _, _, _, _, hT, _, _, _
+  | .PropType, _, _, _, hT, _, _, _ | .PiType _ _, _, _, _, hT, _, _, _
+  | .SigmaType _ _, _, _, _, hT, _, _, _ => by simp [foTy] at hT
 
 /-- At a first-order type, the values that are the same are those of the same normal form. -/
 theorem same_fo (hO : O.SoundRest) (hn : 0 < n) {T : Ty} {a b : Value} (hT : FoTy P T)
+    (hTk : FoKeys P T)
     (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true) :
     sameR O P n a b ↔ canonD a = canonD b := by
   suffices h : ∀ s T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-      (sameR O P n a b ↔ canonD a = canonD b) from h _ T a b (Nat.lt_succ_self _) hT ha hb
+      (sameR O P n a b ↔ canonD a = canonD b) from h _ T a b (Nat.lt_succ_self _) hT hTk ha hb
   intro s
   induction s with
   | zero => intro T a b h; omega
@@ -402,16 +469,16 @@ theorem same_fo (hO : O.SoundRest) (hn : 0 < n) {T : Ty} {a b : Value} (hT : FoT
 
 /-- Maps of first-order keys are the same when their defaults are, and the lookups of the classes of
 their keys. -/
-theorem same_map_cls (hO : O.SoundRest) (hn : 0 < n) {K : Ty} (hK : FoTy P K) {k t k' t' : Ty}
-    {xs ys : List MapEntry} {d e : Value}
+theorem same_map_cls (hO : O.SoundRest) (hn : 0 < n) {K : Ty} (hK : FoTy P K) (hKk : FoKeys P K)
+    {k t k' t' : Ty} (hki : keysInf P k = true) {xs ys : List MapEntry} {d e : Value}
     (hk : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) K (entryKey x) = true) :
     sameR O P n (.MapV k t xs d) (.MapV k' t' ys e) ↔ sameR O P n d e ∧
       (∀ x ∈ xs, sameR O P n (lookupK (eqKey (entryKey x)) xs d) (lookupK (eqKey (entryKey x)) ys e)) ∧
       ∀ y ∈ ys, sameR O P n (lookupK (eqKey (entryKey y)) ys e) (lookupK (eqKey (entryKey y)) xs d) := by
   have key : ∀ a ∈ xs ++ ys, ∀ b ∈ xs ++ ys,
       (sameR O P n (entryKey a) (entryKey b) ↔ eqKey (entryKey a) = eqKey (entryKey b)) :=
-    fun a ha b hb => (same_fo hO hn hK (hk a ha) (hk b hb)).trans eqKey_eq_iff.symm
-  rw [same_map hn,
+    fun a ha b hb => (same_fo hO hn hK hKk (hk a ha) (hk b hb)).trans eqKey_eq_iff.symm
+  rw [same_map hn hki,
     same_entries_cls (d := d) (fun x hx z hz => key x (List.mem_append_left _ hx) z
       (List.mem_append_left _ (by simpa using hz)))
       (fun x hx y hy => key x (List.mem_append_left _ hx) y (List.mem_append_right _ hy)),
@@ -432,8 +499,25 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     cases hc : sort_equality P c with
     | none => rfl
     | some f => rw [sortEq_of_ctorTys hF hc] at hs; cases hs)
-  fo hn hT ha hb := same_fo hO hn hT ha hb
-  map hn hK hk := same_map_cls hO hn hK hk
+  set hn := same_set hn
+  eq {_ s _ c _ _ _ _} hn hs hF := by
+    obtain ⟨f, hf⟩ := sort_equality_of_sortEq hF hs
+    rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, hf]
+  fo hn hT hTk ha hb := same_fo hO hn hT hTk ha hb
+  map {n _ _ _ _ _ xs ys _ _} hn hK hKk hki hx hy := by
+    have key : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, (sameR O P n (entryKey x) (entryKey y) ↔
+        canonD (entryKey x) = canonD (entryKey y)) := by
+      have hv : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) _ (entryKey x) = true := fun x hm =>
+        (List.mem_append.mp hm).elim (hx x) (hy x)
+      exact fun x hx y hy => same_fo hO hn hK hKk (hv x hx) (hv y hy)
+    have inl : ∀ x ∈ xs, x ∈ xs ++ ys := fun x hx => List.mem_append_left _ hx
+    have inr : ∀ y ∈ ys, y ∈ xs ++ ys := fun y hy => List.mem_append_right _ hy
+    rw [same_map hn hki, same_entries_lookup (fun z hz x hx => key x (inl x hx) z (inl z hz))
+        (fun x hx y hy => key x (inl x hx) y (inr y hy)),
+      same_entries_lookup (fun z hz x hx => key x (inr x hx) z (inr z hz))
+        (fun x hx y hy => key x (inr x hx) y (inl y hy))]
+    simp only [List.not_mem_nil, false_imp_iff, implies_true, true_imp_iff]
+    exact .rfl
 
 /-- More fuel keeps the results of calls, whatever answers the oracle is given. -/
 theorem applyMono_withAnswers (hO : O.Sound) (qa : Question → Bool) :
@@ -458,7 +542,7 @@ def TakesSame (O : Oracle) (P : Program) (ps : List Param) (b : Expr) (e : Env) 
 
 /-- A closure is congruent where it takes arguments that are the same to results that are, whatever
 the answers to the questions that agree with determination. -/
-theorem congruent_of_takesSame {P' : Program} (hTW : O.TypingWF P') {ps : List Param} {b : Expr}
+theorem congruent_of_takesSame (hTW : O.Answered) {ps : List Param} {b : Expr}
     {e : Env} (h : ∀ qa, O.ConsistentC qa → TakesSame (O.withAnswers qa) P ps b e) :
     O.congruent P (.ClosureV ps b e) = true := by
   refine hTW.detC (.congruent P (.ClosureV ps b e)) _ (hTW.step fun qa hqa => ?_)
@@ -518,7 +602,7 @@ theorem sameR_map_nil {n : Int} {k t : Ty} {d : Value} (h : sameR O P n d d) :
     sameR O P n (.MapV k t [] d) (.MapV k t [] d) := by
   by_cases hn : n ≤ 0
   · exact same_zero hn _ _
-  · exact (same_map (by omega)).2 ⟨h, by rw [same_entries_of.eq_def], by rw [same_entries_of.eq_def]⟩
+  · exact same_map_of (by omega) ⟨h, by rw [same_entries_of.eq_def], by rw [same_entries_of.eq_def]⟩
 
 theorem sameR_adt {n : Int} {c : Id} {t t' : List Ty} {xs ys : List Value}
     (hc : sort_equality P c = none) (h : List.Forall₂ (sameR O P n) xs ys) :

@@ -10,6 +10,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The kinds of typed values
 
@@ -103,8 +104,8 @@ def relK (atomR : LK → Bool) : Nat → LK → LK → Bool
     | .mset _ e' => match k with
       | .mset _ e => relK atomR n e e'
       | _ => false
-    | .mmap _ _ a' b' => match k with
-      | .mmap _ _ a b => Sub a a' && Sub b b'
+    | .mmap A' _ a' b' => match k with
+      | .mmap A _ a b => (optTyEq A A' || A'.isNone) && Sub a a' && Sub b b'
       | _ => false
     | k' => Sub k .any && k'.primLike
 
@@ -122,7 +123,9 @@ def bestK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool
     | .BooleanType => if Sub k .any then .bool else k
     | .RealType => if Sub k .any then .real else k
     | .StringType => if Sub k .any then .str else k
-    | .BVType s w => if Sub k .any then (if 0 < w then .bv s w else .prim) else k
+    | .BVType s w => if Sub k .any then
+        (if 0 < w then (match k with | .sbv _ => .sbv w | _ => .bv s w) else .prim)
+      else k
     | .CharType | .UnitType | .RoundingModeType | .FPType _ _ => if Sub k .any then .prim else k
     | .TupleType Ts => .tuple (List.zipWith (bestK atomH atomR atomC n tenv) Ts (k.comps Ts.length))
     | .SigmaType ps U => .tuple (List.zipWith (bestK atomH atomR atomC n tenv)
@@ -148,16 +151,18 @@ def varK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
 
 /-- What the checks of the kinds of datatypes and of function values say: `atomH` of the values of
 their types, and `atomR` that the lowerings of values of the kind at the kind of any value are
-their lowerings at it. -/
+their lowerings at it; and `Cd.coll` holds of the elements of sets and the keys of maps that the
+semantics finds distinct, as it does those of the values of types. -/
 structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (N : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (CT : DCodes)
     (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool) : Prop where
   has : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
     O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v
   rel : ∀ k, atomR k = true → ∀ v w, Has N Cd k v → VK K C .any v w CT → VK K C k v w CT
+  coll : Cd.DistColl O Ps
 
 section Sound
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {Ps : Program}
   {K : CMap} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
   {Cd : Vals} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
@@ -212,7 +217,7 @@ theorem entry_lt {a b : Value} {xs : List MapEntry} (h : MapEntry.MapEntry a b �
 include hO hTW in
 /-- The values of a type are of the kinds that `hasK` accepts for it, where those of the types of
 datatypes and functions, of sizes below `m`, are of those that `atomH` accepts. -/
-theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v, sizeOf v < m →
+theorem hasK_sound {m : Nat} (hc : Cd.DistColl O Ps) (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v, sizeOf v < m →
       O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v) :
     ∀ (n : Nat) {tenv : List TypeBinding} {T : Ty} {k : LK}, hasK atomH n tenv T k = true →
       ∀ {bs : List Binding} {v : Value}, sizeOf v < m →
@@ -224,7 +229,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
     have ih : ∀ {tenv : List TypeBinding} {T : Ty} {k : LK}, hasK atomH n tenv T k = true →
       ∀ {bs : List Binding} {v : Value}, sizeOf v < m →
         O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v :=
-      hasK_sound hA n
+      hasK_sound hc hA n
     have hres : ∀ {b U : Ty}, erase b = erase (O.resolve tenv U) →
         ∀ {A : Option Ty}, storedIn tenv A U = true → StoredAt A b := by
       intro b U hb A he B hA
@@ -315,7 +320,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
       split at h
       · simp only [Bool.and_eq_true] at h
         exact .mset (fun x hx => ih h.1 (hlt x hx) (hxs x hx)) (hres hb h.2)
-          (prims_distinct_of_values hO.toSoundRest hd)
+          (prims_distinct_of_values hO.toSoundRest hd) (hc _ ⟨fuel, hd⟩)
       · cases h
     · obtain ⟨a, b, xs, d, rfl, ha, hb, hd, hxs, fuel, hds⟩ := (has_type_map hO hTW).mp hv
       have hld : sizeOf d < m := by simp only [Value.MapV.sizeOf_spec] at hm; omega
@@ -329,7 +334,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         exact .mmap (fun a b hm => ih h1 (hlt a b hm).1 (hxs a b hm).1)
           (fun a b hm => ih h2 (hlt a b hm).2 (hxs a b hm).2) (ih h2 hld hd) (hres ha h3)
-          (hres hb h4) (prims_distinct_of_values hO.toSoundRest hds)
+          (hres hb h4) (prims_distinct_of_values hO.toSoundRest hds) (hc _ ⟨fuel, hds⟩)
       · cases h
     · exact hA _ _ _ h _ _ hm hv
 
@@ -418,7 +423,8 @@ theorem relK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR) :
         | leaf h => simp [isLeaf] at h
         | map h1 h2 =>
           exact ⟨_, .map h1 h2,
-            lookRel_mono (fun _ _ => Own.vk_sub h.1) (fun _ _ => Own.vk_sub h.2) hw⟩
+            ⟨CMap.keyTag_sub (by simpa using h.1.1) hw.1,
+              lookRel_mono (fun _ _ => Own.vk_sub h.1.2) (fun _ _ => Own.vk_sub h.2) hw.2⟩⟩
       · cases h
     · simp only [Bool.and_eq_true] at h
       rw [any_prim (vk_sub h.1 hw) (has_primLike h.2 hv)]
@@ -437,7 +443,7 @@ theorem varK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR)
   · next hc =>
     cases h
     simp only [Bool.and_eq_true] at hc
-    have hh := hasK_sound hO hTW (m := sizeOf v + 1)
+    have hh := hasK_sound hO hTW (m := sizeOf v + 1) hA.coll
       (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) n hc.1 (Nat.lt_succ_self _) hv
     exact ⟨hh, relK_sound hA _ hc.2 hh hw⟩
   · split at h

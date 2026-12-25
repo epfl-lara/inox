@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Quantifiers over more parameters
 
@@ -170,7 +171,7 @@ theorem pht_cons (hO : O.Sound) {env : Env} {v : Value} {vs : List Value} {x : I
       (O.has_type P env v T && O.params_have_types P (env_bind env x v) vs ps) := by
   rw [hO.params_have_types _ _ _ _ hw]
 
-theorem pht_consC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {v : Value}
+theorem pht_consC (hO : O.Sound) (hTW : O.Answered) {env : Env} {v : Value}
     {vs : List Value} {x : Id} {T : Ty} {ps : List Param}
     (hw : O.WFC (.params_have_types P env (v :: vs) (.Param x T :: ps))) :
     O.params_have_types P env (v :: vs) (.Param x T :: ps) =
@@ -262,7 +263,7 @@ theorem lookup_bindSeq : ∀ {ps : List Param} {us : List Value} {bs V : List Bi
     · cases hb
 
 section
-variable {O : Oracle} {P : Program} {PW : Program}
+variable {O : Oracle} {P : Program}
 
 /-- Values that the typing of the parameters doesn't rule out: it doesn't determine `false`. -/
 def Open (O : Oracle) (P : Program) (E : Env) (vs : List Value) (ps : List Param) : Prop :=
@@ -295,7 +296,7 @@ theorem sq_pht_capture {tys : List TypeBinding} {vars : List Binding} {vs : List
     Inox.Local.agree_capture _ tys vars z (by simp [occurs_free, hz])
 
 /-- Values that the typing of parameters doesn't rule out: it isn't determined `false`. -/
-theorem openVals_iff (hTW : O.TypingWF PW) {tys : List TypeBinding} {vars : List Binding}
+theorem openVals_iff (hTW : O.Answered) {tys : List TypeBinding} {vars : List Binding}
     {vs : List Value} {ps : List Param} :
     (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
       O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ↔
@@ -314,25 +315,25 @@ theorem openVals_iff (hTW : O.TypingWF PW) {tys : List TypeBinding} {vars : List
     | false => exact absurd (hβ.inv hTW.rhs_sq sq_pht_capture) h
 
 /-- `openVals_iff` in any environment. -/
-theorem open_iff (hTW : O.TypingWF PW) {E : Env} {vs : List Value} {ps : List Param} :
+theorem open_iff (hTW : O.Answered) {E : Env} {vs : List Value} {ps : List Param} :
     (O.WFC (.params_have_types P (capture E (.Forall ps (.BooleanLiteral true))) vs ps) →
       O.params_have_types P (capture E (.Forall ps (.BooleanLiteral true))) vs ps = true) ↔
       Open O P E vs ps := by
   cases E
   exact openVals_iff hTW
 
-theorem open_length (hTW : O.TypingWF PW) {E : Env} {vs : List Value} {ps : List Param}
+theorem open_length (hTW : O.Answered) {E : Env} {vs : List Value} {ps : List Param}
     (h : Open O P E vs ps) : vs.length = ps.length :=
   hTW.length_of_open ((open_iff hTW).2 h)
 
 /-- Typing questions that are equivalent are open alike. -/
-theorem open_sq (hTW : O.TypingWF PW) {E E' : Env} {vs vs' : List Value} {ps ps' : List Param}
+theorem open_sq (hTW : O.Answered) {E E' : Env} {vs vs' : List Value} {ps ps' : List Param}
     (hq : QEquiv.SQ (.params_have_types P E vs ps) (.params_have_types P E' vs' ps'))
     (h : Open O P E vs ps) : Open O P E' vs' ps' :=
   fun hf => h (hf.inv hTW.rhs_sq (QEquiv.sq_equivalence.symm hq))
 
 /-- Typing questions that are equivalent are answered alike. -/
-theorem answer_sq (hTW : O.TypingWF PW) {E E' : Env} {vs vs' : List Value} {ps ps' : List Param}
+theorem answer_sq (hTW : O.Answered) {E E' : Env} {vs vs' : List Value} {ps ps' : List Param}
     (hq : QEquiv.SQ (.params_have_types P E vs ps) (.params_have_types P E' vs' ps')) :
     O.params_have_types P E vs ps = O.params_have_types P E' vs' ps' := by
   have := hTW.respecting _ _ hq
@@ -340,7 +341,7 @@ theorem answer_sq (hTW : O.TypingWF PW) {E E' : Env} {vs vs' : List Value} {ps p
 
 /-- A value of the type of a parameter in what a quantifier over them captures is the type of it
 in the environment. -/
-theorem pht_capture (hO : O.Sound) (hTW : O.TypingWF PW) {E : Env} {vs : List Value}
+theorem pht_capture (hO : O.Sound) (hTW : O.Answered) {E : Env} {vs : List Value}
     {ps : List Param} :
     O.params_have_types P (capture E (.Forall ps (.BooleanLiteral true))) vs ps =
       O.params_have_types P E vs ps := by
@@ -351,7 +352,7 @@ theorem pht_capture (hO : O.Sound) (hTW : O.TypingWF PW) {E : Env} {vs : List Va
   · exact (Inox.Local.pht_capture_iff hO hTW).2 h
 
 /-- The typing of values of parameters is the typing of the first value and of the others. -/
-theorem pht_cons_true_iff (hO : O.Sound) (hTW : O.TypingWF PW) {E : Env} {v : Value}
+theorem pht_cons_true_iff (hO : O.Sound) (hTW : O.Answered) {E : Env} {v : Value}
     {vs : List Value} {x : Id} {T : Ty} {ps : List Param} :
     O.params_have_types P E (v :: vs) (.Param x T :: ps) = true ↔
       O.has_type P E v T = true ∧ O.params_have_types P (env_bind E x v) vs ps = true := by
@@ -366,7 +367,7 @@ theorem pht_cons_true_iff (hO : O.Sound) (hTW : O.TypingWF PW) {E : Env} {v : Va
 
 /-- The typing of values of parameters is determined `false` where that of the first value or
 of the others is. -/
-theorem pht_cons_false_iff (hTW : O.TypingWF PW) {E : Env} {v : Value} {vs : List Value} {x : Id}
+theorem pht_cons_false_iff (hTW : O.Answered) {E : Env} {v : Value} {vs : List Value} {x : Id}
     {T : Ty} {ps : List Param} :
     O.DetC QEquiv.SQ (.params_have_types P E (v :: vs) (.Param x T :: ps)) false ↔
       O.DetC QEquiv.SQ (.has_type P E v T) false ∨
@@ -377,7 +378,7 @@ theorem pht_cons_false_iff (hTW : O.TypingWF PW) {E : Env} {v : Value} {vs : Lis
   · exact hTW.params_cons_false_tail h
 
 /-- The typing of values of parameters is determined `false` where that of the first ones is. -/
-theorem pht_false_left (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param} :
+theorem pht_false_left (hO : O.Sound) (hTW : O.Answered) {ws : List Value} {qs : List Param} :
     ∀ {ps : List Param} {us : List Value} {env : Env}, us.length = ps.length →
       O.DetC QEquiv.SQ (.params_have_types P env us ps) false →
       O.DetC QEquiv.SQ (.params_have_types P env (us ++ ws) (ps ++ qs)) false
@@ -395,7 +396,7 @@ theorem pht_false_left (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {q
 
 /-- The typing of values of parameters is determined `false` where that of the last ones is, where
 the first ones are bound. -/
-theorem pht_false_mid (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_false_mid (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {V : List Binding}, us.length = ps.length →
       O.DetC QEquiv.SQ (.params_have_types P (.Env tys (bindSeq V ps us)) ws qs) false →
@@ -409,7 +410,7 @@ theorem pht_false_mid (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
 
 /-- Where the typing of values of parameters is determined `false`, that of the first ones is, or
 that of the last ones where the first ones are bound. -/
-theorem pht_false_split (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_false_split (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {V : List Binding}, us.length = ps.length →
       O.DetC QEquiv.SQ (.params_have_types P (.Env tys V) (us ++ ws) (ps ++ qs)) false →
@@ -427,7 +428,7 @@ theorem pht_false_split (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param
 
 /-- Values of parameters are of them where the first ones are, and the last ones are where the
 first ones are bound. -/
-theorem pht_true_mid (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_true_mid (hO : O.Sound) (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {V : List Binding},
       O.params_have_types P (.Env tys V) us ps = true →
@@ -442,7 +443,7 @@ theorem pht_true_mid (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs 
 
 /-- Where values are of parameters, the first ones are, and the last ones are where the first ones
 are bound. -/
-theorem pht_true_split (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_true_split (hO : O.Sound) (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {V : List Binding}, us.length = ps.length →
       O.params_have_types P (.Env tys V) (us ++ ws) (ps ++ qs) = true →
@@ -458,7 +459,7 @@ theorem pht_true_split (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {q
 
 /-- Renaming parameters whose types read neither their names nor the new ones doesn't change
 their typing. -/
-theorem pht_rnG (hO : O.Sound) (hTW : O.TypingWF PW) : ∀ (ps : List Param) (ys : List Id),
+theorem pht_rnG (hO : O.Sound) (hTW : O.Answered) : ∀ (ps : List Param) (ys : List Id),
     avoidsTys (param_ids ps ++ ys) ps = true → ys.length = ps.length →
     ∀ (tys : List TypeBinding) (V : List Binding) (vs : List Value),
       (O.params_have_types P (.Env tys V) vs (rn ps ys) = O.params_have_types P (.Env tys V) vs ps) ∧
@@ -669,7 +670,7 @@ def tav (X : List Id) (e : Expr) : Bool :=
     | .Forall ps b => X.all (fun z => !occurs_free_params z ps) && avoids X b
     | _ => false
 
-theorem tav_transfer (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
+theorem tav_transfer (hO : O.Sound) (hTW : O.Answered) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr} (he : tav X e = true)
     {m : Int} {c : Bool} (ht : ftruth Gs O P m (.Env tys vs) e = .Ok c) :
     ftruth Gs O P m (.Env tys vs') e = .Ok c := by
@@ -742,7 +743,7 @@ theorem envInv (R : Expr) : EnvInv Gs O P R := fun m tys _ _ _ hl ht => by
 holds of: those that bind the parameters of the first quantifier. The types of `zs` read the values
 of `ps` as an instance binds them where the names of `ps` are distinct or the types of `zs` don't
 read them (`sep`). -/
-theorem qextQ (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps zs : List Param}
+theorem qextQ (hO : O.Sound) (hTW : O.Answered) {ps zs : List Param}
     {S R : Expr} {Q : Env → Prop}
     (hsep : sep ps zs = true)
     (hd : ∀ y ∈ param_ids ps, y ∉ param_ids zs)
@@ -832,7 +833,7 @@ theorem qextQ (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps zs : List 
     exact ⟨m', hinst us ws B m' true hB hlw hm'⟩
 
 /-- `qextQ` in all environments. -/
-theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {ps zs : List Param}
+theorem qext (hO : O.Sound) (hTW : O.Answered) {ps zs : List Param}
     {S R : Expr} (hsep : sep ps zs = true)
     (hd : ∀ y ∈ param_ids ps, y ∉ param_ids zs)
     (hR : EnvInv Gs O P R)
@@ -936,7 +937,7 @@ theorem renames_len {zs : List Param} {ys : List Id} {b b' : Expr} (h : renames 
 
 /-- The environment of an instance of the renamed parameters, where the expressions that don't
 read their names hold or fail as without them. -/
-theorem inst_env (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
+theorem inst_env (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
     (E : Env) {ws : List Value} (hl : ws.length = zs.length) :
     ∃ E'', (∀ n e, ftinstance Gs O P n E (rn zs ys) ws e = ftruth Gs O P n E'' e) ∧
       (∀ a n c, tav ys a = true → ftruth Gs O P n E a = .Ok c →

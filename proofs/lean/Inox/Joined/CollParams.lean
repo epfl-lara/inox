@@ -20,6 +20,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typing of sets and maps, from their lowerings
 
@@ -244,8 +245,8 @@ variable {O : Oracle}
 
 /-- A predicate that type checks (`tcE`) and holds of a value holds of the values that the typed
 relation relates it to. -/
-theorem holds_tr (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
     {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
     (hE : TEnv (· = O) P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
     (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}
@@ -336,12 +337,12 @@ theorem has_type_free {T : Ty} (hT : freeArg R.ctors R.sorts T = true) {v : Valu
 
 /-- A value of a type of `collTy`, without its refinements, is of the type where a value of its
 normal form is. -/
-theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
+theorem coll_typed (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hR : RichIn ds R.ctors R.sorts Tk E fo)
-    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
-    (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
-    collTy R.funs R.ctors R.sorts T = true → ∀ {u v : Value}, OfTy R.ctors R.sorts T u →
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T)) (hfk : ∀ T, fo T = true → FoKeysB R.program (erase T))
+    [EqsTyped R.program A] (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
+    collTy R.stepGt R.ctors R.sorts T = true → ∀ {u v : Value}, OfTy R.ctors R.sorts T u →
       OfTy R.ctors R.sorts T v → canonD u = canonD v →
       O.has_type R.program (.Env [] vars) u T = true → O.has_type R.program (.Env [] vars) v T = true
   | .RefinementType x B p, hA, hT, u, v, hu, hv, hc, h => by
@@ -351,12 +352,13 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     | refine hu => cases hv with
       | refine hv =>
       rw [has_type_ref hO hTW] at h ⊢
-      refine ⟨coll_typed hR hfo hS hA hT.1 hu hv hc h.1, ?_⟩
+      refine ⟨coll_typed hG hR hfo hfk hS hA hT.1 hu hv hc h.1, ?_⟩
       have hp := hT.2
       split at hp
       · next hp' =>
-        exact holds_tr hO hTW (gtOf_ok R.program p) tyAgree_nil (tenv_nil _ _) hp'
-          (argL_tr (O := O) (P := R.program) hR hS hfo B hA hu hv hc) h.2
+        obtain ⟨GT', hGT, hag⟩ := hG p
+        exact holds_tr hO hTW hGT tyAgree_nil (tenv_nil _ _) (tcE_mono hag _ _ _ hp')
+          (argL_tr (O := O) (P := R.program) hR hS hfo hfk B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT
@@ -371,7 +373,7 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       exact e ▸ hxs x hxm
   | .MapType K V, _, hT, u, v, hu, hv, hc, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨hK, ha⟩ := primKeyTy_spec hT.1
+    obtain ⟨hK, ha⟩ := primKeyTy_spec hT.1.1
     cases hu with
     | map hk hw hd hek hew hn => cases hv with
       | map hk' hw' hd' hek' hew' hn' =>
@@ -422,7 +424,7 @@ theorem primEl_typed_ofTy (hO : O.Sound) {E : Ty} (hE : primElTy E = true) {v : 
     induction E using primElTy.induct <;> simp_all [primElTy, erase, tcvTyC]) h
 
 /-- The sets and maps that Inox types are of their type for `OfTy`. -/
-theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true → ∀ {v : Value},
+theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.stepGt R.ctors R.sorts T = true → ∀ {v : Value},
     O.has_type R.program (.Env [] vars) v T = true → OfTy R.ctors R.sorts T v
   | .RefinementType x B p, hT, v, h => by
     simp only [collTy, Bool.and_eq_true] at hT
@@ -435,7 +437,7 @@ theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true �
       fun hp => nodup_of_distinct_values hO hd hp
   | .MapType K V, hT, v, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    have hK := (primKeyTy_spec hT.1).1
+    have hK := (primKeyTy_spec hT.1.1).1
     obtain ⟨a, b, xs, d, rfl, ha, hb, hdt, hx, f, hd⟩ := (has_type_map hO hTW).mp h
     rw [env_types, resolve_empty hO] at ha hb
     exact .map (fun k w hm => primEl_typed_ofTy hTW hO hK (hx k w hm).1)
@@ -451,10 +453,11 @@ end Typing
 
 /-- The sets and maps of a type of `collTy` that are lowered to one SMT value have one normal
 form. -/
-theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : List Constructor}
+theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+    {cs : List Constructor}
     {ss : List ADTSort} {τ : List (Id × Id)} {ds : Insts} {K : CMap}
     {C : Codes} {CT CT' : DCodes} :
-    ∀ {T : Ty}, collTy fs cs ss T = true → ∀ {u v u' v' : Value}, OfTy cs ss T u → OfTy cs ss T v →
+    ∀ {T : Ty}, collTy gt cs ss T = true → ∀ {u v u' v' : Value}, OfTy cs ss T u → OfTy cs ss T v →
       VK K C (valK τ ds T) u u' CT → VK K C (valK τ ds T) v v' CT' → trV D u' = trV D v' →
       canonD u = canonD v
   | .RefinementType x B p, hT, u, v, u', v', hu, hv, h1, h2, h => by
@@ -489,13 +492,13 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
         (set_trV_mem hD hE hy' hx' h.symm x ((low h2 x).mp hm)), rfl⟩⟩
   | .MapType A B, hT, u, v, u', v', hu, hv, h1, h2, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec hT.1).1
+    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec hT.1.1).1
     obtain ⟨q, hq, -⟩ := primEl_ek (τ := τ) (ds := ds) hT.2
-    simp only [valK, ekOf, hp, hq, Option.getD_some] at h1 h2
+    simp only [valK, ekOf, hp, hq, hT.1.2, Option.getD_some] at h1 h2
     cases hu with
     | map hk hw hd => cases hv with
       | map hk' hw' hd' =>
-      exact map_trV_canonD hD hT.1 hT.2 hpt (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
+      exact map_trV_canonD hD hT.1.1 hT.2 hpt (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
         (fun a b hm => ⟨hk' a b hm, hw' a b hm⟩) hd hd' h1 h2 h
   | .IntegerType, h, _, _, _, _, _, _, _, _, _ | .BooleanType, h, _, _, _, _, _, _, _, _, _
   | .UnitType, h, _, _, _, _, _, _, _, _, _ | .CharType, h, _, _, _, _, _, _, _, _, _
@@ -510,20 +513,20 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
 /-- The typing symbol of a type of `collTy`, at the lowering of a value of the type without its
 refinements, says that the value is of the type. -/
 theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
+    (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} (hds : DsIn ds A) {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hR : RichIn ds R.ctors R.sorts Tk E fo) (hSE : ∀ i, S.contains i = true → E i = true)
-    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
-    (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T)) (hfk : ∀ T, fo T = true → FoKeysB R.program (erase T))
+    [EqsTyped R.program A] (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
     {K : CMap} {C : Codes}
     {CT : DCodes} {T : Ty} (hA : argL S A τ ds fo T = true)
-    (hT : collTy R.funs R.ctors R.sorts T = true) {vars : List Binding} {v v' : Value}
+    (hT : collTy R.stepGt R.ctors R.sorts T = true) {vars : List Binding} {v v' : Value}
     (hv : OfTy R.ctors R.sorts T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O R.program K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true := by
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hA) h
   obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hA)) hl
   have ho := coll_typed_ofTy hO hTW hT hu
-  exact coll_typed hO hTW hR hfo hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
+  exact coll_typed hO hTW hG hR hfo hfk hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
 
 end Inox.Joined

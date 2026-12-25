@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What the checks of the rules about lambdas read
 
@@ -1360,7 +1361,7 @@ theorem kSound_under_prem (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     (kSound_append (kSound_closeK hctx.close (p.defs.length + p.ones.length) (lits_sound q true hq))
       hctx.known)
 
-theorem called_of_callReached (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem called_of_callReached [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel}

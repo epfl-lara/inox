@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `drop-variables`
 
@@ -51,7 +52,8 @@ def avoids (X : List Id) : Expr → Bool
   | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .Let _ a b =>
     avoids X a && avoids X b
   | .IfExpr c a b => avoids X c && avoids X a && avoids X b
-  | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .ADT _ _ es => avoidsL X es
+  | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es
+  | .ADT _ _ es => avoidsL X es
   | .Application f args => avoids X f && avoidsL X args
   | _ => false
 /-- `avoids` of each expression. -/
@@ -183,7 +185,7 @@ theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
     simp only [fevalA]
     exact orA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
       a rfl vs vs' h (avoidsL_mem hp ha)
-  | Tuple es | FunctionInvocation _ _ es =>
+  | Tuple es | FunctionInvocation _ _ es | UninterpretedCall _ _ es =>
     intro hp
     simp only [avoids] at hp
     simp only [fevalA, env_types,

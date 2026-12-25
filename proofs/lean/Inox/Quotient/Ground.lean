@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The typing of data doesn't hang on the function values that the oracle admits
 
@@ -358,7 +359,7 @@ theorem closed_type_of {v : Value} (sub : ∀ w : Value, sizeOf w < sizeOf v →
     simp only [resolveT, erase]
     refine hT.step fun _ _ => ?_
     simp only [Oracle.rhsWith]; exact h
-  | FunctionType | PiType => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
+  | FunctionType | «PiType» => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
   | TypeParameter x =>
     dsimp only at h
     split at h
@@ -500,7 +501,7 @@ theorem closed_field_of {v : Value} (hA : ∀ (env : Env) (T : Ty), O.has_type P
   cases t with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType | FPType
   | RoundingModeType | PropType => exact hT.step fun _ _ => by simp only [Oracle.rhsWith]; exact h
-  | FunctionType | PiType => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
+  | FunctionType | «PiType» => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
   | SigmaType => simp only [FieldOk] at ht
   | TypeParameter x =>
     cases hl : lookup_type T x with
@@ -667,7 +668,7 @@ theorem detB_cmp : ∀ {t : Ty}, simpleT t = true → cmpT E true t = true →
     simp only [simpleT, cmpT] at h h'; simpa only [detB] using detB_cmp h h'
   | .MapType t u, h, h' => by
     simp only [simpleT, cmpT, Bool.and_eq_true] at h h'
-    simp [detB, detB_cmp h.1 h'.1, detB_cmp h.2 h'.2]
+    simp [detB, detB_cmp h.1 h'.1.1, detB_cmp h.2 h'.1.2]
   | .ADTType s ts, h, h' => by
     simp only [simpleT, cmpT] at h h'; simpa [detB, dataSort, h] using h'
   | .FunctionType _ _, _, h | .PiType _ _, _, h | .PropType, _, h => by simp [cmpT] at h

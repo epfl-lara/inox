@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! The kinds whose equality the lowering keeps: values of these kinds compare as their lowerings do,
 so an equality of two of them is lowered to the equality of their lowerings. -/
 
@@ -50,6 +51,16 @@ theorem eq_kept (hO : O.Sound) (hQ : KeepsEq O Ps P T Cd K C CT E F) :
     cases b <;> cases b' <;> try exact hb.2.elim
     rw [hO.value_eq] at h ⊢
     exact eqs_kept hO hQ hk ha.1 hb.1 ha.2 hb.2 h
+  | .tupd c ks, hk, fuel, a, a', b, b', r, ha, hb, h => by
+    cases a <;> cases a' <;> try exact ha.2.elim
+    cases b <;> cases b' <;> try exact hb.2.elim
+    obtain ⟨h1, rfl, h2⟩ := ha
+    obtain ⟨h3, rfl, h4⟩ := hb
+    cases h1 with | tupd h1 =>
+    cases h3 with | tupd h3 =>
+    rw [hO.value_eq] at h ⊢
+    simp only [hQ.noEq, dite_true] at h ⊢
+    exact eqs_kept hO hQ hk h1 h3 h2 h4 h
   | .int, hk, _, _, _, _, _, _, ha, hb, h | .bool, hk, _, _, _, _, _, _, ha, hb, h
   | .real, hk, _, _, _, _, _, _, ha, hb, h | .bv _ _, hk, _, _, _, _, _, _, ha, hb, h
   | .str, hk, _, _, _, _, _, _, ha, hb, h | .char, hk, _, _, _, _, _, _, ha, hb, h
@@ -60,7 +71,7 @@ theorem eq_kept (hO : O.Sound) (hQ : KeepsEq O Ps P T Cd K C CT E F) :
   | .mmap _ _ _ _, hk, _, _, _, _, _, _, ha, hb, h =>
     eq_kept_cl hQ (by exact hk) ha hb h
   | .any, hk, _, _, _, _, _, _, _, _, _
-  | .fn _ _, hk, _, _, _, _, _, _, _, _, _ | .tupd _ _, hk, _, _, _, _, _, _, _, _, _ => by
+  | .fn _ _, hk, _, _, _, _, _, _, _, _, _ => by
     simp [eqLK] at hk
 /-- `eq_kept` of each component of two tuples. -/
 theorem eqs_kept (hO : O.Sound) (hQ : KeepsEq O Ps P T Cd K C CT E F) :
@@ -95,7 +106,7 @@ end
 mutual
 theorem eqLKt_eqLK (hF : ∀ s, E s = true → F s = true) :
     ∀ {k : LK}, eqLKt E k = true → eqLK E F k = true
-  | .tuple _, h => eqLKts_eqLKs hF (by exact h)
+  | .tuple _, h | .tupd _ _, h => eqLKts_eqLKs hF (by exact h)
   | .mset _ _, h => elK_clK hF (by exact h)
   | .mmap _ _ _ _, h => by
     simp only [eqLKt, Bool.and_eq_true] at h
@@ -104,7 +115,7 @@ theorem eqLKt_eqLK (hF : ∀ s, E s = true → F s = true) :
   | .data _, h => hF _ h
   | .prim, _ | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .any, h | .code _, h | .fn _ _, h | .tupd _ _, h => by simp [eqLKt] at h
+  | .any, h | .code _, h | .fn _ _, h => by simp [eqLKt] at h
 theorem eqLKts_eqLKs (hF : ∀ s, E s = true → F s = true) :
     ∀ {ks : List LK}, eqLKts E ks = true → eqLKs E F ks = true
   | [], _ => rfl
@@ -129,6 +140,16 @@ theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
     cases b <;> cases b' <;> try exact hb.2.elim
     rw [hO.value_eq] at h ⊢
     exact eqs_kept_stuck hO hEF hQ hk ha.1 hb.1 ha.2 hb.2 h
+  | .tupd c ks, hk, fuel, a, a', b, b', ha, hb, h => by
+    cases a <;> cases a' <;> try exact ha.2.elim
+    cases b <;> cases b' <;> try exact hb.2.elim
+    obtain ⟨h1, rfl, h2⟩ := ha
+    obtain ⟨h3, rfl, h4⟩ := hb
+    cases h1 with | tupd h1 =>
+    cases h3 with | tupd h3 =>
+    rw [hO.value_eq] at h ⊢
+    simp only [hQ.noEq, dite_true] at h ⊢
+    exact eqs_kept_stuck hO hEF hQ hk h1 h3 h2 h4 h
   | .int, hk, fuel, _, _, _, _, ha, hb, h | .bool, hk, fuel, _, _, _, _, ha, hb, h
   | .real, hk, fuel, _, _, _, _, ha, hb, h | .bv _ _, hk, fuel, _, _, _, _, ha, hb, h
   | .str, hk, fuel, _, _, _, _, ha, hb, h | .char, hk, fuel, _, _, _, _, ha, hb, h
@@ -139,7 +160,7 @@ theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
   | .mmap _ _ _ _, hk, fuel, _, _, _, _, ha, hb, h => by
     exact absurd h (hQ.ns (by exact hk) ha.1 hb.1)
   | .any, hk, _, _, _, _, _, _, _, _ | .code _, hk, _, _, _, _, _, _, _, _
-  | .fn _ _, hk, _, _, _, _, _, _, _, _ | .tupd _ _, hk, _, _, _, _, _, _, _, _ => by
+  | .fn _ _, hk, _, _, _, _, _, _, _, _ => by
     simp [eqLKt] at hk
 /-- `eq_kept_stuck` of each component of two tuples. -/
 theorem eqs_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)

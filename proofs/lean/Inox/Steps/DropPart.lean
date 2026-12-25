@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps that drop some parameters of a quantifier
 
@@ -88,7 +89,7 @@ variable {O : Oracle} {P : Program}
 
 /-- The quantifier without a parameter that its body doesn't read, of a type with values, and that
 the types of the parameters after it don't read. -/
-theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
+theorem drop1_sound (hO : O.Sound) (hTW : O.Answered) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
     (hz : occurs_free_params z post = false) (hin : inhab [.Param z U] = true)
     (hav : (avoids [z] b || offX [z] b) = true) {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth Gs O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
@@ -200,13 +201,14 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
       rcases pht_false_split hTW hl1 hf with hf | hf
       · exact hus (pht_false_left hO hTW hl1 hf)
       · rcases (pht_cons_false_iff hTW).1 hf with hf | hf
-        · exact hTW.not_false (q := .has_type _ _ _ _) hws.1 (by simp [Question.IsExt]) hf
+        · exact Bool.noConfusion (hTW.detC_functional
+            (hTW.true_detC (.has_type _ _ _ _) (by simp [Question.IsExt]) hws.1) hf)
         · exact hus (pht_false_mid hTW hl1 (hf.inv hTW.rhs_sq (hsqz _ w _)))
     obtain ⟨m, hm⟩ := hall _ ((openVals_iff hTW).2 hsrc)
       fun hp _ ⟨k, hk⟩ => hns hp (hinstF _ w _ k hl1 hl2).2 ⟨k, (hinstF _ w _ k hl1 hl2).1 ▸ hk⟩
     exact ⟨m, hinst _ _ _ m true hl1 hl2 hm⟩
 
-theorem dropNames_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
+theorem dropNames_sound (hO : O.Sound) (hTW : O.Answered) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
     dropNames b zs ps = some qs → ∀ (fuel : Int) (env : Env) (r : Bool),
       ftruth Gs O P fuel env (.Forall ps b) = .Ok r →
         ∃ m, ftruth Gs O P m env (.Forall qs b) = .Ok r
@@ -231,7 +233,7 @@ theorem dropNames_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {b :
 
 end
 
-theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : dropSome Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth Gs O P fuel env t = .Ok r → ∃ m, ftruth Gs O P m env t' = .Ok r := by

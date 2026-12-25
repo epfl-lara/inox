@@ -1,10 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.RefCall
-public import Inox.Joined.Applications
-public import Inox.Rules.Kinds
-public import Inox.Bridge.NoStuck
+public import Inox.Joined.LinkModel
+public import Inox.Joined.SameFns
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.Reached.Total
@@ -81,48 +79,45 @@ def failC (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm →
   | some f => if noBinder f && noVarB f then [w f] else [.Boolean true]
   | none => [.Boolean true]
 
-/-- The type of the elements of the sets of the type `T`. -/
-def elTy : Ty → Ty
-  | .SetType A => A
-  | T => T
-
 /-- The conditions under which an expression of variables of the types `Γ` may have no value, given
-that the calls of `J` have some where their guards hold, as terms of the query through `w`. -/
-def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ : List (Id × Ty))
-    (w : SmtTerm → SmtTerm) : Expr → List SmtTerm
+that the calls of `J` have some where their guards hold, as terms of the query through `w`. A call of `J`
+has some at values of the same SMT values: the function has one at those of the expression if it is one of
+`Rs` (`RespOk`), or if its parameters are of types whose values differ where their SMT values do. -/
+def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
+    (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm) : Expr → List SmtTerm
   | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _
   | .FractionLiteral _ _ => []
-  | .Equals a b => valC D S J Γ w a ++ valC D S J Γ w b ++
+  | .Equals a b => valC D S J Rs Γ w a ++ valC D S J Rs Γ w b ++
       if eqTyCheck D (tyE D S Γ a) then [] else [.Boolean true]
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b => valC D S J Γ w a ++ valC D S J Γ w b
+  | .GreaterEquals a b => valC D S J Rs Γ w a ++ valC D S J Rs Γ w b
   | .SetAdd a b | .SetUnion a b | .SetIntersection a b | .SetDifference a b | .SubsetOf a b =>
-      valC D S J Γ w a ++ valC D S J Γ w b ++
-        if eqTyCheck D (elTy (tyE D S Γ a)) then [] else [.Boolean true]
-  | .ElementOfSet a b => valC D S J Γ w a ++ valC D S J Γ w b ++
+      valC D S J Rs Γ w a ++ valC D S J Rs Γ w b ++
+        if eqTyCheck D (elemTy (tyE D S Γ a)) then [] else [.Boolean true]
+  | .ElementOfSet a b => valC D S J Rs Γ w a ++ valC D S J Rs Γ w b ++
       if eqTyCheck D (tyE D S Γ a) then [] else [.Boolean true]
-  | .FiniteSet es _ => es.flatMap (valC D S J Γ w)
-  | .Not a | .UMinus a | .IsConstructor a _ | .TupleSelect a _ => valC D S J Γ w a
-  | .ADTSelector a s => valC D S J Γ w a ++
+  | .FiniteSet es _ => es.flatMap (valC D S J Rs Γ w)
+  | .Not a | .UMinus a | .IsConstructor a _ | .TupleSelect a _ => valC D S J Rs Γ w a
+  | .ADTSelector a s => valC D S J Rs Γ w a ++
       match (findSel D s).bind fun q => q.1.ctors[q.2.1]? with
       | some (c, _) => if (findSel D s).any fun q => decide (q.1.ctors.length = 1) then []
         else [.not (w (tr D S Γ (.IsConstructor a c)))]
       | none => [.Boolean true]
-  | .Implies a b => valC D S J Γ w a ++ underC (w (tr D S Γ a)) (valC D S J Γ w b)
-  | .IfExpr c a b => valC D S J Γ w c ++ (underC (w (tr D S Γ c)) (valC D S J Γ w a) ++
-      underC (.not (w (tr D S Γ c))) (valC D S J Γ w b))
-  | .And es => chainC true (es.map fun e => (w (tr D S Γ e), valC D S J Γ w e))
-  | .Or es => chainC false (es.map fun e => (w (tr D S Γ e), valC D S J Γ w e))
-  | .Assume p b => valC D S J Γ w p ++ .not (w (tr D S Γ p)) :: valC D S J Γ w b
-  | .Tuple es | .ADT _ _ es => es.flatMap (valC D S J Γ w)
-  | .FunctionInvocation f _ es => es.flatMap (valC D S J Γ w) ++
+  | .Implies a b => valC D S J Rs Γ w a ++ underC (w (tr D S Γ a)) (valC D S J Rs Γ w b)
+  | .IfExpr c a b => valC D S J Rs Γ w c ++ (underC (w (tr D S Γ c)) (valC D S J Rs Γ w a) ++
+      underC (.not (w (tr D S Γ c))) (valC D S J Rs Γ w b))
+  | .And es => chainC true (es.map fun e => (w (tr D S Γ e), valC D S J Rs Γ w e))
+  | .Or es => chainC false (es.map fun e => (w (tr D S Γ e), valC D S J Rs Γ w e))
+  | .Assume p b => valC D S J Rs Γ w p ++ .not (w (tr D S Γ p)) :: valC D S J Rs Γ w b
+  | .Tuple es | .ADT _ _ es => es.flatMap (valC D S J Rs Γ w)
+  | .FunctionInvocation f _ es => es.flatMap (valC D S J Rs Γ w) ++
       match findSig S f with
-      | some s => if !s.app && (plainDatas D).all (plainData D (plainDatas D)) &&
-            (s.params.all fun p => plainQField (plainDatas D) p.2) then
+      | some s => if !s.app && (Rs.contains s.name || (plainDatas D).all (plainData D (plainDatas D)) &&
+            s.params.all fun p => plainQField (plainDatas D) p.2) then
           callC J (spine (.UConst (nm s.name) (s.toDef D).ty) (es.map fun e => w (tr D S Γ e)))
         else [.Boolean true]
       | none => [.Boolean true]
-  | .Application f es => valC D S J Γ w f ++ (es.flatMap (valC D S J Γ w) ++
+  | .Application f es => valC D S J Rs Γ w f ++ (es.flatMap (valC D S J Rs Γ w) ++
       match tyE D S Γ f with
       | .FunctionType As B => match findApp S As B with
         | some s => callC J (spine (.UConst (nm s.name) (s.toDef D).ty)
@@ -131,45 +126,26 @@ def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ : Li
       | _ => [.Boolean true])
   | e => failC D S Γ w e
 
-/-- A function of the query with the body that it has in the program of the link: its signature, the
-checks of the refinements of its result (`wrapRefs`), and the body under them. -/
-structure FnDef where
-  sig : Sig
-  refs : List (Id × Expr)
-  body : Expr
-
-/-- The function that the equation `e` defines. -/
-def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e⟩
-
-/-- The program `P` gives the function `e` its body, which is of the type of its result. -/
-def DefOk (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
-  e.sig ∈ S ∧ HasBodyW G P e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
-    e.sig.prop = false
-
-theorem defOk_eqDef {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
-    (h : EqBody G P D S e) : DefOk G P D S (eqDef e) :=
-  ⟨h.1, h.2.1, h.2.2.1, h.prop⟩
-
 /-- The conditions under which the call of the function `e` at the terms `us` may have no value:
 those of its body, and those under which a check of the refinements of its result may have none or
 fail. -/
-def defCondsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : FnDef)
+def defCondsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (e : FnDef)
     (us : List SmtTerm) : List SmtTerm :=
   let s := e.sig
   let w := substSmt (bindParams (ptys D s.params) us)
   let b := w (tr D S s.params e.body)
-  valC D S J s.params w e.body ++ e.refs.flatMap fun (y, p) =>
+  valC D S J Rs s.params w e.body ++ e.refs.flatMap fun (y, p) =>
     let Γ := resultFirst s y
     if !propForm p && S.all (fun s' => y != s'.name) && paramsB (ptys D Γ) (b :: us) &&
         decide (infer D S Γ p = some .bool) then
       let w' := substSmt (bindParams (ptys D Γ) (b :: us))
-      valC D S J Γ w' p ++ [.not (w' (tr D S Γ p))]
+      valC D S J Rs Γ w' p ++ [.not (w' (tr D S Γ p))]
     else [.Boolean true]
 
 /-- `defCondsOf` of the function of the equation `e`. -/
-def defConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : Equation)
+def defConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (e : Equation)
     (us : List SmtTerm) : List SmtTerm :=
-  defCondsOf D S J (eqDef e) us
+  defCondsOf D S J Rs (eqDef e) us
 
 /-! ## Their meanings -/
 
@@ -292,25 +268,6 @@ theorem callC_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
           (fun x hx => (hgs x (List.mem_cons_of_mem _ hx)).1) (.inl (not_of_false hbg))
           fun x hx => (hgs x (List.mem_cons_of_mem _ hx)).2⟩
 
-omit [FunTyping] in
-theorem list_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} : ∀ {es : List Expr}
-    {vs : List Value}, feval_list G O P n env es = .Ok vs → feval_list G O P m env es = .Ok vs
-  | [], _, h => by rw [feval_listA] at h ⊢; exact h
-  | e :: es, vs, h => by
-    rw [feval_listA] at h ⊢
-    split at h
-    · next v hv =>
-      split at h
-      · next ws hws =>
-        rw [ev_mono hO hnm hv]
-        simp only
-        rw [list_mono hO hnm hws]
-        exact h
-      · cases h
-      · cases h
-    · cases h
-    · cases h
-
 /-- The variables of `Γ` have values of their types in `env`, which are those of the model `N`, and
 the terms of the query have through `w` in `M` the values that they have in `N`. -/
 structure At (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (M : SmtModel)
@@ -326,7 +283,7 @@ structure At (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
   tys : env_types env = []
 
 /-- The value of an expression is of its type, and that of its term. -/
-theorem At.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem At.val [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} {T : Ty} (h : HasTy D S Γ e T) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) :
@@ -335,7 +292,7 @@ theorem At.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy 
   exact ⟨h1, (hA.through e T h).trans (h2 N hA.wf (hA.calls n) hA.vars)⟩
 
 /-- `At.val`, of a Boolean. -/
-theorem At.bool (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem At.bool [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int}
     {v : Value} (hv : feval G O P n env e = .Ok v) :
@@ -346,7 +303,7 @@ theorem At.bool (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
 
 /-- Expressions that each have a value unless some conditions hold have values unless one of these
 holds. -/
-theorem vals_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem vals_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr} {Ts : List Ty}, es.length = Ts.length →
@@ -369,11 +326,11 @@ theorem vals_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
       simp only [List.map_cons, hvt] at hm ⊢; rw [hm]⟩
     rw [feval_listA, ev_mono hO (le_max_left n m) hv]
     simp only
-    rw [list_mono hO (le_max_right n m) hvs]
+    rw [evals_mono hO (le_max_right n m) hvs]
 
 /-- The chain of the operands of a conjunction, or of a disjunction, has a value unless one of the
 conditions of `chainC` holds. -/
-theorem and_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem and_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -397,7 +354,7 @@ theorem and_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy 
       simp only [feval_boolA, ev_mono hO (le_max_left n m) hv, dite_true]
       exact andA_eval.andA_mono hO (le_max_right n m) hu
 
-theorem or_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem or_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -477,7 +434,7 @@ macro "val_set " ha:ident hb:ident iha:ident ihb:ident hA:ident hO:ident hty:ide
        exact .inr ⟨max n m, _, by rw [fevalA]; simp only [feval_setA, hx, hy, set_elems, hz]; rfl⟩)))
 
 /-- An expression has a value unless the condition of `failC` holds. -/
-theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem failC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     Hit M (failC D S Γ w e) ∨ ∃ n v, feval G O P n env e = .Ok v := by
@@ -498,13 +455,13 @@ theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgT
   | false => exact .inr (hv.mp rfl)
   | true => exact .inl ⟨_, List.mem_singleton_self _, (hA.subst f hc.1 hc.2).trans hb⟩
 
-set_option maxHeartbeats 800000 in
+set_option maxHeartbeats 1000000 in
 /-- An expression has a value unless one of the conditions of `valC` holds. -/
-theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem valC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     ∀ {w : SmtTerm → SmtTerm} {N : SmtModel} {env : Env}, At G O P D S M Γ w N env →
-      Hit M (valC D S J Γ w e) ∨ ∃ n v, feval G O P n env e = .Ok v := by
+      Hit M (valC D S J Rs Γ w e) ∨ ∃ n v, feval G O P n env e = .Ok v := by
   induction h with
   | var hx _ =>
     intro w N env hA
@@ -588,10 +545,10 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
       rw [fevalA]
       simp only [feval_boolA, ev_mono hO (le_max_left n m) hx, ev_mono hO (le_max_right n m) hy,
         dite_true]
-  | ite hc ha hb ihc iha ihb =>
+  | ite hc ha hb ihk iha ihb =>
     intro w N env hA
     simp only [valC]
-    rcases ihc hA with h | ⟨n, x, hx⟩
+    rcases ihk hA with h | ⟨n, x, hx⟩
     · exact .inl h.left
     obtain ⟨b, rfl, hbt⟩ := hA.bool hO hty hS hP hc hx
     cases b with
@@ -661,7 +618,6 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     swap
     · exact .inl hit_true.right
     next hc =>
-    simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true (l := s.params)] at hc
     rcases callC_ok hty hw hJ (spine (.UConst (nm s.name) (s.toDef D).ty)
       (args.map fun e => w (tr D S Γ e))) with h | ⟨s', hs', us, vs', he, hus, hF', m, v, hres⟩
     · exact .inl h.right
@@ -670,33 +626,36 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hhead hargs
     have hss := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
     subst hss hargs
-    have hvv : vs' = vs := by
-      have hmm : vs'.map (trV D) = vs.map (trV D) := hus.symm.trans hm
-      have hTs : ∀ T ∈ s.params.map Prod.snd, plainQField (plainDatas D) T = true := by
-        intro T hT
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT
-        exact hc.2 p hp
-      have hpd := hc.1.2
-      revert hF hF' hmm hTs
-      generalize s.params.map Prod.snd = Ts
-      clear * - hS hpd
-      intro hF hF' hmm hTs
-      induction hF' generalizing vs with
-      | nil => cases hF; rfl
-      | cons h1 _ ih =>
-        cases hF with
-        | cons h2 hF =>
-          simp only [List.map_cons, List.cons.injEq] at hmm
-          rw [trV_inj_plain hS.data hpd _ _ _ (hTs _ List.mem_cons_self) h1 h2 hmm.1,
-            ih _ hF hmm.2 fun T hT => hTs T (List.mem_cons_of_mem _ hT)]
-    subst hvv
-    rcases sres_cases hP hs hres with ⟨-, -, hcall⟩ | ⟨ha, -⟩
-    swap
-    · rw [ha.1] at hc; cases hc.1.1
+    have hmm : vs'.map (trV D) = vs.map (trV D) := hus.symm.trans hm
+    obtain ⟨m, v, hres⟩ : ∃ m v, SRes G O P m s vs v := by
+      rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hc).2 with hr | hc
+      · exact hR s hs (List.contains_iff_mem.mp hr) m vs' vs v hF' hF hmm hres
+      simp only [Bool.and_eq_true, List.all_eq_true (l := s.params)] at hc
+      have hvv : vs' = vs := by
+        have hTs : ∀ T ∈ s.params.map Prod.snd, plainQField (plainDatas D) T = true := by
+          intro T hT
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT
+          exact hc.2 p hp
+        have hpd := hc.1
+        revert hF hF' hmm hTs
+        generalize s.params.map Prod.snd = Ts
+        clear * - hS hpd
+        intro hF hF' hmm hTs
+        induction hF' generalizing vs with
+        | nil => cases hF; rfl
+        | cons h1 _ ih =>
+          cases hF with
+          | cons h2 hF =>
+            simp only [List.map_cons, List.cons.injEq] at hmm
+            rw [trV_inj_plain hS.data hpd _ _ _ (hTs _ List.mem_cons_self) h1 h2 hmm.1,
+              ih _ hF hmm.2 fun T hT => hTs T (List.mem_cons_of_mem _ hT)]
+      exact ⟨m, v, hvv ▸ hres⟩
     refine .inr ⟨max n m, v, ?_⟩
-    rw [fevalA, list_mono hO (le_max_left n m) hvs]
+    rw [fevalA, evals_mono hO (le_max_left n m) hvs]
     simp only [hA.tys]
-    exact (fcall_mono_all hO (le_max_right n m) _ _ _ _).ok hcall
+    rcases hres with ⟨-, hcall⟩ | ⟨happ, -⟩
+    · exact (fcall_mono_all hO (le_max_right n m) _ _ _ _).ok hcall
+    · rw [happ] at hc; cases hc
   | @app Γ f args As B s hf hfT hl hT ihf ih =>
     intro w N env hA
     obtain ⟨hs, happ, hps, -⟩ := findApp_spec hf
@@ -722,7 +681,7 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     refine .inr ⟨max n0 (max n m'), v', ?_⟩
     rw [fevalA, ev_mono hO (le_max_left _ _) hx]
     simp only
-    rw [list_mono hO ((le_max_left n m').trans (le_max_right _ _)) hvs]
+    rw [evals_mono hO ((le_max_left n m').trans (le_max_right _ _)) hvs]
     exact (fapply_mono_all hO ((le_max_right n m').trans (le_max_right _ _)) _ _).ok hv'
   | tupSel ha h1 hT iha =>
     intro w N env hA
@@ -766,7 +725,7 @@ theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c d i fs hc
-    simp only [hlc]
+    simp only [hlc, Graph.Reads.sel (G := G)]
     rw [select_field_params hps]
     exact hv
   | setUnion ha hb _ iha ihb =>
@@ -845,43 +804,29 @@ theorem at_params (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw : mode
     obtain ⟨u, hu, -⟩ := bind_lookup Γ vs bs hbs hvs x T hx
     exact ⟨u, hu⟩
 
-omit [FunTyping] in
-/-- A body whose value the checks of its result hold of has this value with the checks. -/
-theorem wrapRefs_val (hO : O.Sound) {env : Env} {v : Value} :
-    ∀ (ws : List (Id × Expr)) {b : Expr} {n : Int}, feval G O P n env b = .Ok v →
-      (∀ q ∈ ws, propForm q.2 = false ∧
-        ∃ m, feval G O P m (env_bind env q.1 v) q.2 = .Ok (.BoolV true)) →
-      ∃ m, feval G O P m env (wrapRefs ws b) = .Ok v
-  | [], _, n, h, _ => ⟨n, h⟩
-  | (y, p) :: ws, b, n, h, hq => by
-    obtain ⟨hp, m, hm⟩ := hq _ List.mem_cons_self
-    refine wrapRefs_val hO ws (n := max n m) ?_ fun q hq' => hq q (List.mem_cons_of_mem _ hq')
-    rw [fevalA, ev_mono hO (le_max_left n m) h]
-    simp only [refCheck, hp, Bool.false_eq_true, ite_false]
-    rw [fevalA]
-    simp only [feval_boolA, ev_mono hO (le_max_right n m) hm, dite_true]
-    rw [fevalA, lookup_env_bind, ite_eq_left rfl]
-
-/-- The call of a function at terms that hold values of the types of its parameters has a value unless
-one of the conditions of `defCondsOf` holds. -/
-theorem called_of_defCondsOf (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+/-- The call of a function whose calls are unfolded (its equation isn't marked `answered`), at terms
+that hold values of the types of its parameters, has a value unless one of the conditions of
+`defCondsOf` holds. -/
+theorem called_of_defCondsOf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : FnDef} (he : DefOk G P D S e)
-    {us : List SmtTerm} (hpar : paramsB (ptys D e.sig.params) us = true) {vs : List Value}
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {e : FnDef} (he : DefOk G O P D S e)
+    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB (ptys D e.sig.params) us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (e.sig.params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
-    Hit M (defCondsOf D S J e us) ∨ Called G O P D S M
+    Hit M (defCondsOf D S J Rs e us) ∨ Called G O P D S M
       (spine (.UConst (nm e.sig.name) (e.sig.toDef D).ty) us) := by
-  obtain ⟨hes, hbody, hbty, hprop⟩ := he
+  have hbody := he.hasBodyW ha
+  obtain ⟨hes, -, hbty, hprop⟩ := he
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := e.sig.params.map Prod.fst) (vs := vs)
     (by simpa using hvs.length_eq.symm)
   obtain ⟨N, hA⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC (hS.fresh _ hes) hpar hvs hus
     hbs
-  rcases valC_ok hO hty hS hP hw hJ hbty hA with h | ⟨n, v, hv⟩
+  rcases valC_ok hO hty hS hP hw hJ hR hbty hA with h | ⟨n, v, hv⟩
   · exact .inl h.left
   obtain ⟨hvT, hvt⟩ := hA.val hO hty hS hP hbty hv
   classical
-  by_cases hh : Hit M (defCondsOf D S J e us)
+  by_cases hh : Hit M (defCondsOf D S J Rs e us)
   · exact .inl hh
   refine .inr ?_
   have hrefs : ∀ q ∈ e.refs, propForm q.2 = false ∧
@@ -892,7 +837,7 @@ theorem called_of_defCondsOf (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) 
           paramsB (ptys D (resultFirst e.sig y)) (substSmt (bindParams (ptys D e.sig.params) us)
             (tr D S e.sig.params e.body) :: us) &&
           decide (infer D S (resultFirst e.sig y) p = some .bool) then
-        valC D S J (resultFirst e.sig y) (substSmt (bindParams (ptys D (resultFirst e.sig y))
+        valC D S J Rs (resultFirst e.sig y) (substSmt (bindParams (ptys D (resultFirst e.sig y))
           (substSmt (bindParams (ptys D e.sig.params) us)
             (tr D S e.sig.params e.body) :: us))) p ++
           [.not (substSmt (bindParams (ptys D (resultFirst e.sig y))
@@ -918,7 +863,7 @@ theorem called_of_defCondsOf (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) 
         · exact hy s' hs'
         · exact hS.fresh _ hes q hq s' hs') hpar' (vs := v :: vs) (.cons hvT hvs)
       (by simp only [List.map_cons, hvt, hus]) hbs'
-    rcases valC_ok hO hty hS hP hw hJ hpT hA' with h | ⟨m, u, hu⟩
+    rcases valC_ok hO hty hS hP hw hJ hR hpT hA' with h | ⟨m, u, hu⟩
     · exact absurd h.left hn
     obtain ⟨b, rfl, hb⟩ := hA'.bool hO hty hS hP hpT hu
     cases b with
@@ -929,16 +874,17 @@ theorem called_of_defCondsOf (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) 
   rw [fcall_bodyW hbody (by omega), hbs]
   exact ev_mono hO (by omega) hm
 
-/-- `called_of_defCondsOf` for the function of an equation. -/
-theorem called_of_defConds (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+/-- `called_of_defCondsOf` for the function of an equation that isn't marked `answered`. -/
+theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G P D S e)
-    {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {e : Equation} (he : EqBody G O P D S e)
+    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
-    Hit M (defConds D S J e us) ∨ Called G O P D S M
+    Hit M (defConds D S J Rs e us) ∨ Called G O P D S M
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) :=
-  called_of_defCondsOf hO hty hF hS hP hw hC hJ (defOk_eqDef he) (he.2.2.2.1 ▸ hpar) hvs hus
+  called_of_defCondsOf hO hty hF hS hP hw hC hJ hR (defOk_eqDef he) ha (he.2.2.2.1 ▸ hpar) hvs hus
 
 end Sound
 

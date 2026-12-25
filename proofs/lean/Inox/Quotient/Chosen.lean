@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values of quotients, lowered as the chosen members of their classes
 
@@ -305,7 +306,7 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
           obtain ⟨p1, p2⟩ := p; cases e1; cases e2; exact l
       subst hq
       exact ⟨_, .bag (b' := b) hr⟩
-    | @map A B kt vt xs d hk hv hd =>
+    | @map A B kt vt xs d hk hv hd ik =>
       obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
         (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
           Lows Ps K (LowQ Ps K (least O Ps F Rep) RS J) x x' ∧
@@ -333,7 +334,7 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
           obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
           obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
       subst hq
-      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd'⟩
+      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' fun _ h => h⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by
@@ -385,12 +386,13 @@ theorem equiv_of_sameV {Rep' : Id → List Ty → Value → Prop} (hO : O.Sound)
     (hQ : QuotientLaws Rep' O Ps)
     (hT : ∀ c f tps x y, sort_equality Ps c = some f → Rep' f tps x →
       Rep' f tps y → TypedArgs O Ps f tps [] [x, y]) {c f : Id} {tps : List Ty}
-    {x y : Value} (hc : sort_equality Ps c = some f) (hx : Rep' f tps x)
+    {x y : Value} (hc : sort_equality Ps c = some f) (hx : BoolRep O Ps Rep' f tps x)
     (hy : Rep' f tps y) (h : SameV O Ps x y) :
     ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨n, hn⟩ := hQ.laws.refl _ _ _ _ hc hx
-  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two (hT _ _ _ _ _ hc hx hx)) (hT _ _ _ _ _ hc hx hx)
-    (hT _ _ _ _ _ hc hx hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
+  have hxx := hT _ _ _ _ _ hc hx.1 hx.1
+  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two hxx) hxx
+    (hT _ _ _ _ _ hc hx.1 hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
   cases sameV_bool hO hw
   exact ⟨m, hm⟩
 

@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Counterexamples whose quantifiers the base clauses make true or whose instances they make false
 

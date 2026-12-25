@@ -2,7 +2,10 @@
 module
 
 public import Inox.Certify.Lambdas
+public import Inox.Joined.EvalAdmitted
 public import Inox.Joined.SimpSame
+public import Inox.Rules.FailOk
+public import Inox.TypedTerms.PairTypes
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -42,8 +45,8 @@ variable [ByResults]
 
 /-- A lambda of the input that the query names: whether its value is a closure that applies its code
 (`clo`), its parameters and body, the function that its applications call, the kinds of the variables
-that it captures, these variables, with those of the query and their terms, and whether the variables
-are of the query itself (`qry`). -/
+that it captures, these variables, with those of the query and their terms, and which of them are
+variables of the query itself (`qry`). -/
 structure LamSrc where
   clo : Bool
   ps : List Param
@@ -51,7 +54,7 @@ structure LamSrc where
   h : Id
   kd : Id → LK
   caps : List LiftCap
-  qry : Bool
+  qry : Id → Bool
 
 /-- What names a lambda of the input in the query: a variable of the query, or the call of a function
 that lifts a lambda of the body of a function, at the terms of `caps`, whose constants `defs` defines. -/
@@ -66,12 +69,12 @@ def lamSrc? (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) : 
       if (lamCaps L c).all fun p => (Γ.lookup p.2).isSome then
         some ⟨clo, ps, b, h, (L.sig R).lamKind c, (lamCaps L c).map fun p =>
           let T := (Γ.lookup p.2).getD .IntegerType
-          ⟨p.1, p.2, T, .UConst (nm p.2) (trT D T)⟩, true⟩
+          ⟨p.1, p.2, T, .UConst (nm p.2) (trT D T)⟩, fun _ => true⟩
       else none
     | none => none
   | .call s caps _ => match (L.sig R).lams s.name with
     | some (ps, b, .code h) => if ((L.sig R).lamDefs s.name).isEmpty then
-        some ⟨false, ps, b, h, (L.sig R).lamKind s.name, caps, false⟩
+        some ⟨false, ps, b, h, (L.sig R).lamKind s.name, caps, fun _ => false⟩
       else none
     | _ => none
 
@@ -118,46 +121,126 @@ def srcOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (n : LamRef) : Bool :=
   srcOkB R { L0 with ur := [] } (dataOf r) (sigsR r) Γ n &&
     srcOkB R (L0.withRefs R r) (dataOf r) (sigsR r) Γ n
 
+/-- The clause that the start `q.1` of an instance of the call `q.2` makes known, of the defining
+equation `e` of the function of the call: where the start holds, the call gives a value, so the
+failure term of the body of the function at the arguments of the call (`failO`, with the terms `call`
+for the calls of the body) is false. -/
+def callNoFail (call : Id → List SmtTerm → SmtTerm) (D : List Data) (S : List Sig)
+    (q : SmtTerm × SmtTerm) (e : Equation) :
+    Option SmtTerm :=
+  let s := sigOf e
+  let us := smtArgs q.2
+  let φ := failO D S call s.params (Inox.Bridge.bodyOf e)
+  if (!s.app && decide (spine (.UConst (nm s.name) (s.toDef D).ty) us = q.2) && noBinder φ &&
+      paramsB (ptys D s.params) us) = true then
+    let φ' := substSmt (bindParams (ptys D s.params) us) φ
+    if __smtx_typeof φ' = .Bool then some (.imp q.1 (.not φ')) else none
+  else none
+
+/-- The clauses of `callNoFail` of the starts of the instances of calls that are targets of
+`Enables` steps, whose meaning in the intended model is that the calls give values, with `false` for the
+calls of the bodies. -/
+def callNoFailClauses (r : TermSteps) : List SmtTerm :=
+  (Inox.Rules.callsI r).flatMap fun q =>
+    if __smtx_typeof q.1 = .Bool then
+      (funEqs r).filterMap (callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q)
+    else []
+
+/-- The calls of functions that lift lambdas (`lift`) in what the starts of calls say of the bodies of their
+functions (`callNoFailClauses`): the query can define one constant for several of these calls that are
+equal. -/
+def bodyLams (r : TermSteps) (lift : Id → Bool) : List SmtTerm :=
+  let fs := (sigsR r).filterMap fun s =>
+    if lift s.name && !s.params.isEmpty then some (nm s.name, s.params.length) else none
+  if fs.isEmpty then [] else (subtermsOf (callNoFailClauses r)).filter fun t => match smtHead t with
+    | .UConst f _ => fs.any fun p => p.1 == f && p.2 == (smtArgs t).length
+    | _ => false
+
+/-- The lambda of the input that the term `t` names: a call of a function that lifts one, whose captures
+steps of the certificate, `ds`, define, where `tups` are the constructors of tuples. -/
+def callName (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (ds : List (SmtTerm × SmtTerm))
+    (tups : List native_String) (t : SmtTerm) : Option (LamName LamRef) :=
+  match smtHead t with
+  | .UConst f _ => (S.find? fun s => decide (nm s.name = f)).bind fun s =>
+    if ((L.sig R).lams s.name).isSome && decide ((smtArgs t).length = s.params.length) then
+      let caps := ((lamCaps L s.name).zip (s.params.zip (smtArgs t))).map
+        fun (p, q, u) => (⟨p.1, q.1, q.2, u⟩ : LiftCap)
+      let defs := ((smtArgs t).flatMap (defsIn tups ds 1000)).dedup
+      some ⟨defs.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true),
+        spine (.UConst (nm s.name) (s.toDef D).ty) (caps.map LiftCap.tm), .call s caps defs⟩
+    else none
+  | _ => none
+
+/-- The definitions of the steps of `r`. -/
+def freshDefs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  r.fresh.filterMap fun
+    | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
+    | _ => none
+
+/-- The constructors of the tuples of `D`. -/
+def tupCtors (D : List Data) : List native_String := (D.filter (·.tuple)).map fun d => nm d.name
+
 /-- The names of the lambdas of the input in the query: the variables that the link matches with lambdas,
-and the calls that steps of the certificate define constants as. -/
+the calls that steps of the certificate define constants as, those of the bodies of the functions of calls
+that start (`bodyLams`), and the functions of no parameters that lift closed lambdas, which
+the bodies of other lambdas call. -/
 def lamNames (R : InputRead) (r : TermSteps) (L : Link) : List (LamName LamRef) :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let ds := r.fresh.filterMap fun
-    | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
-    | _ => none
-  let tups := (D.filter (·.tuple)).map fun d => nm d.name
+  let ds := freshDefs r
+  let tups := tupCtors D
   (((L.lc ++ L.lm).map Prod.fst).eraseDups.filterMap fun c => (Γ.lookup c).map fun C =>
     ⟨.Boolean true, .UConst (nm c) (trT D C), .var c⟩) ++
-  ds.filterMap fun d => match smtHead d.2 with
-    | .UConst f _ => (S.find? fun s => decide (nm s.name = f)).bind fun s =>
-      if ((L.sig R).lams s.name).isSome then
-        let caps := ((lamCaps L s.name).zip (s.params.zip (smtArgs d.2))).map
-          fun (p, q, u) => (⟨p.1, q.1, q.2, u⟩ : LiftCap)
-        let defs := ((smtArgs d.2).flatMap (defsIn tups ds 1000)).dedup
-        some ⟨defs.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true),
-          spine (.UConst (nm s.name) (s.toDef D).ty) (caps.map LiftCap.tm), .call s caps defs⟩
-      else none
-    | _ => none
+  ((S.filter fun s => s.params.isEmpty && ((L.sig R).lams s.name).isSome).map fun s =>
+    ⟨.Boolean true, .UConst (nm s.name) (s.toDef D).ty, .call s [] []⟩) ++
+  let bs := (bodyLams r fun f => ((L.sig R).lams f).isSome).filter fun t => !ds.any fun d => decide (d.2 = t)
+  (ds ++ bs.map fun t => (t, t)).filterMap fun d => callName R L D S ds tups d.2
 
-theorem lamNames_mem {R : InputRead} {r : TermSteps} {L : Link} {n : LamName LamRef}
-    (h : n ∈ lamNames R r L) :
+/-- The lambdas that calls in the clauses `C` lift, as in the instances of a quantifier that the query
+assumes, other than those of `lamNames`. -/
+def lamNamesIn (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm) : List (LamName LamRef) :=
+  let D := dataOf r
+  let cs := (lamNames R r L).map (·.code)
+  ((C.flatMap appTerms).uniqT.filter (!cs.contains ·)).filterMap
+    (callName R L D (sigsR r) (freshDefs r) (tupCtors D))
+
+/-- The lambdas of `lamNames` and those of `lamNamesIn`. -/
+def lamNamesOf (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm) : List (LamName LamRef) :=
+  lamNames R r L ++ lamNamesIn R r L C
+
+theorem callName_eq {R : InputRead} {L : Link} {D : List Data} {S : List Sig}
+    {ds : List (SmtTerm × SmtTerm)} {tups : List native_String} {t : SmtTerm} {n : LamName LamRef}
+    (h : callName R L D S ds tups t = some n) :
+    ∃ s caps defs, n = ⟨defs.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true),
+      spine (.UConst (nm s.name) (s.toDef D).ty) (caps.map LiftCap.tm), .call s caps defs⟩ := by
+  unfold callName at h
+  split at h
+  swap
+  · cases h
+  obtain ⟨s, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h <;> cases h
+  exact ⟨s, _, _, rfl⟩
+
+theorem lamNames_mem {R : InputRead} {r : TermSteps} {L : Link} {C : List SmtTerm} {n : LamName LamRef}
+    (h : n ∈ lamNamesOf R r L C) :
     (∃ c C, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c = some C ∧
       n = ⟨.Boolean true, .UConst (nm c) (trT (dataOf r) C), .var c⟩) ∨
     ∃ s caps defs, n = ⟨defs.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true),
       spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (caps.map LiftCap.tm), .call s caps defs⟩ := by
   rcases List.mem_append.mp h with h | h
-  · obtain ⟨c, -, h⟩ := List.mem_filterMap.mp h
-    obtain ⟨C, hC, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact .inl ⟨c, C, hC, rfl⟩
+  swap
+  · obtain ⟨t, -, h⟩ := List.mem_filterMap.mp h
+    exact .inr (callName_eq h)
+  rcases List.mem_append.mp h with h | h
+  · rcases List.mem_append.mp h with h | h
+    · obtain ⟨c, -, h⟩ := List.mem_filterMap.mp h
+      obtain ⟨C, hC, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact .inl ⟨c, C, hC, rfl⟩
+    · obtain ⟨s, -, rfl⟩ := List.mem_map.mp h
+      exact .inr ⟨s, [], [], rfl⟩
   · obtain ⟨d, -, h⟩ := List.mem_filterMap.mp h
-    split at h
-    swap
-    · cases h
-    obtain ⟨s, -, h⟩ := Option.bind_eq_some_iff.mp h
-    split at h <;> cases h
-    exact .inr ⟨s, _, _, rfl⟩
+    exact .inr (callName_eq h)
 
 /-- The types of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
 those of the parameters, and those that the kinds of the captured variables tell. -/
@@ -179,12 +262,14 @@ def LamSrc.okB (s : LamSrc) : Bool :=
   decide (param_ids s.ps).Nodup && decide (s.caps.map LiftCap.src).Nodup &&
     s.caps.all fun p => occurs_free p.src (.Lambda s.ps s.b)
 
-/-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match. -/
-def pairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
+/-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match: no type
+parameter is bound, so that each is the same as itself alone. -/
+def lamPairsOf (e f : Expr) : Option (List IdPair) :=
+  (Inox.TypedTerms.pairEx (exprDepth e + 1) [] [] [] e f).join
 
-theorem pairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
-    (h : pairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
-  (pairFuel_eq (exprDepth e + 1)).2 [] e f _ (Option.join_eq_some_iff.mp h)
+theorem lamPairsOf_eq {e f : Expr} {xs : List IdPair} (h : lamPairsOf e f = some xs) :
+    pair_expr [] [] [] e f = some xs :=
+  Inox.TypedTerms.pairEx_eq (Option.join_eq_some_iff.mp h)
 
 /-- The terms of the captured variables `x` of `s1` and `y` of `s2`, if they are of one kind and one
 type, of values that the equality of Logos tells apart, or are one variable of the query. -/
@@ -192,7 +277,7 @@ def capPair (D : List Data) (s1 s2 : LamSrc) : IdPair → Option (SmtTerm × Smt
   | .IdPair x y => match s1.caps.find? (·.src == x), s2.caps.find? (·.src == y) with
     | some p1, some p2 =>
       if (s1.kd x).eqB (s2.kd y) && tyBeq p1.ty p2.ty &&
-          (eqTyCheck D p1.ty || s1.qry && s2.qry && p1.id == p2.id) then some (p1.tm, p2.tm)
+          (eqTyCheck D p1.ty || s1.qry p1.src && s2.qry p2.src && p1.id == p2.id) then some (p1.tm, p2.tm)
       else none
     | _, _ => none
 
@@ -200,83 +285,28 @@ def capPair (D : List Data) (s1 s2 : LamSrc) : IdPair → Option (SmtTerm × Smt
 def pairsFn (xs : List IdPair) : Bool :=
   xs.all fun | .IdPair x y => xs.all fun | .IdPair x' y' => y != y' || x == x'
 
+/-- The bodies that the steps of the input make of that of `s`, whose arguments are of the types `Ts`. -/
+def LamSrc.bodies (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) : List Expr :=
+  sameBodies R (s.tys R L Ts) (s.facts R L Ts) s.ps s.b
+
 /-- The lists of pairs of terms whose equalities make the lambdas `s1` and `s2` equal, one for each two
-of the bodies that the steps of the input make of theirs that match. -/
-def srcPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
+of the bodies `B s1` and `B s2` that match; where the results are of a type that `resOkB` refuses, of the
+bodies of the lambdas themselves, whose closures are then equivalent. -/
+def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty → List Expr) (s1 s2 : LamSrc) :
     List (List (SmtTerm × SmtTerm)) :=
   match L.appTy R s1.h with
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
-        !L.jfTy (erase (L.dTy R s1.h)) &&
-        foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
-        s1.okB && s2.okB then
-      let c2s := sameBodies R (s2.facts R L Ts) s2.ps s2.b
-      (sameBodies R (s1.facts R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
-        match pairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
+        !L.jfTy (erase (L.dTy R s1.h)) && s1.okB && s2.okB then
+      let fo := resOkB R Ts U
+      let c2s := if fo then B s2 Ts else [s2.b]
+      (if fo then B s1 Ts else [s1.b]).flatMap fun c1 => c2s.filterMap fun c2 =>
+        match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
         | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
             some (xs.filterMap (capPair D s1 s2)) else none
         | none => none
     else []
   | _ => []
-
-/-- `srcPairs` of the lambdas that `n1` and `n2` name. -/
-def lamPairs (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (n1 n2 : LamRef) :
-    List (List (SmtTerm × SmtTerm)) :=
-  match lamSrc? R L D Γ n1, lamSrc? R L D Γ n2 with
-  | some s1, some s2 => srcPairs R L D s1 s2
-  | _, _ => []
-
-theorem sameBodies_interps (R : InputRead) (is : List Interpretation)
-    (Fs : List Inox.Simplified.Fact) (ps : List Param) (b : Expr) :
-    sameBodies { R with interps := is } Fs ps b = sameBodies R Fs ps b := by
-  have h : eqStep { R with interps := is } Fs = eqStep R Fs := rfl
-  simp only [sameBodies, simpBodies, lamBodySteps_interps, h]
-
-theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data)
-    (Γ : List (Id × Ty)) :
-    lamPairs { R with interps := is } L D Γ = lamPairs R L D Γ := by
-  have h1 : lamSrc? { R with interps := is } L D Γ = lamSrc? R L D Γ := by
-    funext n
-    cases n <;> rfl
-  have h2 : srcPairs { R with interps := is } L D = srcPairs R L D := by
-    have h : ∀ s : LamSrc, s.facts { R with interps := is } L = s.facts R L := fun s => by
-      funext Ts
-      simp only [LamSrc.facts, kindClass_congr (R := R) (R' := { R with interps := is }) (L := L)
-        (L' := L) rfl rfl rfl]
-      rfl
-    funext s1 s2
-    simp only [srcPairs, sameBodies_interps, h]
-    rfl
-  funext n1 n2
-  simp only [lamPairs, h1, h2]
-
-theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
-    (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
-    (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
-    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
-    (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
-    (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
-  have hs : lamSrc? R L' D = lamSrc? R L D := by
-    funext Γ n
-    cases n <;> simp only [lamSrc?, hk, hl, hd, h8, h9]
-  have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
-    funext Ts
-    simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
-  funext Γ n1 n2
-  simp only [lamPairs, srcPairs, hs, hf, h5, h6, h7]
-
-/-- The lists of pairs of terms whose equalities make the lambdas that `n1` and `n2` name equal, where
-the link accepts these (`srcOk2`). -/
-def refPairs (R : InputRead) (r : TermSteps) (L : Link) (n1 n2 : LamRef) :
-    List (List (SmtTerm × SmtTerm)) :=
-  if srcOk2 R r L n1 && srcOk2 R r L n2 then
-    lamPairs R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n1 n2 else []
-
-theorem refPairs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    refPairs { R with interps := is } r L = refPairs R r L := by
-  funext n1 n2
-  simp only [refPairs, srcOk2, srcOkB_interps, withRefs_interps, lamPairs_interps]
-  rfl
 
 section
 variable [inst : Inox.Bridge.FunTyping]
@@ -299,7 +329,7 @@ def LamSrc.At (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List Dat
     (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
         (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p) ∧
       HasV D (v p) p.ty ∧ __smtx_model_eval M p.tm = trV D (v p) ∧
-      (s.qry = true → lookup_var bs p.id = .Ok (v p))) ∧
+      (s.qry p.src = true → lookup_var bs p.id = .Ok (v p))) ∧
     __smtx_model_eval M u =
       trV D ((if s.clo then mkClo s.h (Inox.Lowered.fnParams s.ps.length) else .IntV) j) ∧
     ∀ w' v' : LiftCap → Value,
@@ -309,6 +339,43 @@ def LamSrc.At (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List Dat
       ∃ B, codesAt (linkCT O (linkCd O R.program) R L) s.h
           (codesT O R.program (linkCd O R.program)) j = some B ∧
         B (s.closure w') ∧ CodeTy O R L s.h (s.closure w')
+
+/-- `LamSrc.At`, of the code of the class of the closures: the closures of `s` in any values of the input that
+are lowered to those of the captured variables have the code that `u` names at the type of `s`. -/
+def LamSrc.Coded (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List Data) (bs : List Binding)
+    (M : SmtModel) (u : SmtTerm) : Prop :=
+  ∃ (w v : LiftCap → Value) (j : Int),
+    (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+        (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p) ∧
+      HasV D (v p) p.ty ∧ __smtx_model_eval M p.tm = trV D (v p) ∧
+      (s.qry p.src = true → lookup_var bs p.id = .Ok (v p))) ∧
+    __smtx_model_eval M u =
+      trV D ((if s.clo then mkClo s.h (Inox.Lowered.fnParams s.ps.length) else .IntV) j) ∧
+    ∀ w' v' : LiftCap → Value,
+      (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+          (linkCT O (linkCd O R.program) R L) s.kd p.src (w' p) (v' p) ∧
+        (v' p = v p ∨ EqTy D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p))) →
+      SelfT O R.program (erase (L.dTy R s.h)) (s.closure w') ∧
+        chainCodeT O R.program (erase (L.dTy R s.h)) (s.closure w') = j
+
+/-- The class of a function value of the code `j` of the dispatcher `h`. -/
+theorem code_of_codesAt {R : InputRead} {L : Link} {O : Oracle} {h : Id} {j : Int} {B : Value → Prop} {c : Value}
+    (hj : codesAt (linkCT O (linkCd O R.program) R L) h (codesT O R.program (linkCd O R.program)) j = some B)
+    (hb : B c) (hc : CodeTy O R L h c) (hq : L.jfTy (erase (L.dTy R h)) = false) :
+    SelfT O R.program (erase (L.dTy R h)) c ∧ chainCodeT O R.program (erase (L.dTy R h)) c = j := by
+  refine ⟨(codeTy_val hc).selfT, ?_⟩
+  rcases standsFor_codesAt hj hb with ⟨T', hT', hcd⟩ | ⟨h, -⟩
+  · rw [← hcd, linkCd, hT']
+  · rw [hq] at h
+    cases h
+
+theorem LamSrc.At.coded {s : LamSrc} {R : InputRead} {L : Link} {O : Oracle} {D : List Data}
+    {bs : List Binding} {M : SmtModel} {u : SmtTerm} (h : s.At R L O D bs M u)
+    (hq : L.jfTy (erase (L.dTy R s.h)) = false) : s.Coded R L O D bs M u := by
+  obtain ⟨w, v, j, hv, he, hB⟩ := h
+  refine ⟨w, v, j, hv, he, fun w' v' hw => ?_⟩
+  obtain ⟨B, hj, hb, hc⟩ := hB w' v' hw
+  exact code_of_codesAt hj hb hc hq
 
 theorem LamSrc.lookup_vars {s : LamSrc} (hs : s.okB = true) (w : LiftCap → Value) :
     ∀ p ∈ s.caps, lookup_var (s.vars w) p.src = .Ok (w p) := by
@@ -328,11 +395,6 @@ theorem LamSrc.lookup_captured {s : LamSrc} (hs : s.okB = true) (w : LiftCap →
   rw [Inox.Canon.lookup_sort_trim (hf.2 p hp)]
   exact LamSrc.lookup_vars hs w p hp
 
-theorem tcvl_forall₂ {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
-    TCVL O P (erase_all Ts) xs → List.Forall₂ (fun v T => TCV O P (erase T) v) xs Ts
-  | [], _, h => by cases h; exact .nil
-  | _ :: _, _, h => by cases h with | cons h hs => exact .cons h (tcvl_forall₂ hs)
-
 /-- The variables of the body of `s` have values of their types. -/
 theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
@@ -341,41 +403,18 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     CtxH O R.program (s.tys R L Ts) (.Env []
       (append_env bx (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))))) := by
   refine ⟨_, rfl, fun x T hx => ?_⟩
-  have hx1 := tcvl_forall₂ hxs
-  have key : ∀ {is : List Id} {Ts : List Ty} {xs : List Value} {bx : List Binding},
-      List.Forall₂ (fun v T => TCV O R.program (erase T) v) xs Ts → bind_all is xs = .Ok bx →
-      ∀ vars, (∃ T v, ibVarTy (is.zip Ts) x = some T ∧ lookup_var (append_env bx vars) x = .Ok v ∧
-        TCV O R.program (erase T) v) ∨ ibVarTy (is.zip Ts) x = none ∧ x ∉ is := by
-    intro is
-    induction is with
-    | nil => intros; exact .inr ⟨rfl, by simp⟩
-    | cons i is ih =>
-      intro Ts xs bx hf hb vars
-      cases hf with
-      | nil => simp [bind_all] at hb
-      | @cons v T xs Ts h hf =>
-        simp only [bind_all] at hb
-        split at hb <;> cases hb
-        next bs hbs =>
-        by_cases hxi : x = i
-        · subst hxi
-          exact .inl ⟨T, v, by simp [ibVarTy], by simp [append_env, lookup_var], h⟩
-        · rcases ih hf hbs vars with ⟨T', v', h1, h2, h3⟩ | ⟨h1, h2⟩
-          · refine .inl ⟨T', v', by simp [ibVarTy, hxi, h1], ?_, h3⟩
-            simp [append_env, lookup_var, hxi, h2]
-          · exact .inr ⟨by simp [ibVarTy, hxi, h1], by simp [hxi, h2]⟩
   rw [LamSrc.tys, ibVarTy_append] at hx
-  rcases key hx1 hb (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))) with
+  rcases bind_tys (tcvl_forall₂ hxs) hb (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))) with
     ⟨T', v, h1, h2, h3⟩ | ⟨h1, h2⟩
   · rw [h1] at hx
     cases hx
-    exact ⟨v, h2, h3⟩
+    exact ⟨v, h2, h3.weak⟩
   · rw [h1, Option.none_or] at hx
     have hT := ibVarTy_pair hx
     obtain ⟨c', hc', he'⟩ := List.mem_filterMap.mp hT
     obtain ⟨V', hV', he'⟩ := Option.map_eq_some_iff.mp he'
     cases he'
-    refine ⟨w c', ?_, (tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV'⟩
+    refine ⟨w c', ?_, ((tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV').weak⟩
     rw [lookup_bind_not _ hb h2]
     exact LamSrc.lookup_captured hs w c' hc'
 
@@ -415,7 +454,8 @@ theorem find_src {l : List LiftCap} (hn : (l.map LiftCap.src).Nodup) {p : LiftCa
     exact congrArg _ (List.inj_on_of_nodup_map hn (List.mem_of_find?_eq_some h) hp (by simpa using h1))
 
 theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
-    {ts : List (SmtTerm × SmtTerm)} (h : ts ∈ srcPairs R L D s1 s2) : s1.okB = true ∧ s2.okB = true := by
+    {ts : List (SmtTerm × SmtTerm)} {B : LamSrc → List Ty → List Expr}
+    (h : ts ∈ srcPairs R L D B s1 s2) : s1.okB = true ∧ s2.okB = true := by
   unfold srcPairs at h
   split at h
   swap
@@ -428,10 +468,12 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
-    (h1 : s1.At R L O D bs M u1) (h2 : s2.At R L O D bs M u2)
-    {ts : List (SmtTerm × SmtTerm)} (hts : ts ∈ srcPairs R L D s1 s2)
+    (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
+    {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)
+    {ts : List (SmtTerm × SmtTerm)} (hts : ts ∈ srcPairs R L D B s1 s2)
     (ht : ∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
       __smtx_model_eval M t.1 = __smtx_model_eval M t.2) :
     __smtx_model_eval M u1 = __smtx_model_eval M u2 := by
@@ -445,7 +487,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   · cases hts
   next hc =>
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨hclo, hh⟩, hlen⟩, hqf⟩, hU⟩, ok1⟩, ok2⟩ := hc
+  obtain ⟨⟨⟨⟨⟨hclo, hh⟩, hlen⟩, hqf⟩, ok1⟩, ok2⟩ := hc
   obtain ⟨c1, hc1, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨c2, hc2, hts⟩ := List.mem_filterMap.mp hts
   split at hts
@@ -516,35 +558,36 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     · exact ⟨w2 p2, v2 p2, ⟨(hv2 p2 m2).1, .inl rfl⟩, fun x h => absurd ⟨x, h⟩ hx⟩
   have : Nonempty Value := ⟨.UnitV⟩
   choose! w' v' hwv hwx using hw
-  obtain ⟨B1, hj1, hb1, hc1'⟩ := hB1 w1 v1 fun p hp => ⟨(hv1 p hp).1, .inl rfl⟩
-  obtain ⟨B2, hj2, hb2, hc2'⟩ := hB2 w' v' hwv
+  obtain ⟨hs1, hj1⟩ := hB1 w1 v1 fun p hp => ⟨(hv1 p hp).1, .inl rfl⟩
+  obtain ⟨hs2, hj2⟩ := hB2 w' v' hwv
   have hdT : erase (L.dTy R s1.h) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s1.closure w1)
       (s2.closure w') := by
-    refine csame_of_bodies hO hTW hU hc1 hc2 (hdT ▸ (codeTy_val hc1').selfT)
-      (hdT ▸ (hh ▸ codeTy_val hc2').selfT)
-      (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
-      (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
-      (clo_ev_pairs (pairsOf_eq hxs) fun x y hm => ?_)
+    have hev := clo_ev_pairs (vs := env_vars (capture (.Env [] (s1.vars w1)) (.Lambda s1.ps s1.b)))
+      (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (lamPairsOf_eq hxs) fun x y hm => ?_
+    · cases hU : resOkB R Ts U with
+      | true =>
+        rw [hU, ite_eq_left rfl] at hc1 hc2
+        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+          (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
+          (fun ys hys bx hbx => LamSrc.ctxH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
+          (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
+          (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx) hev
+      | false =>
+        simp only [hU, Bool.false_eq_true, ite_false, List.mem_singleton] at hc1 hc2
+        subst hc1 hc2
+        exact .step ⟨hdT ▸ hs1, hdT ▸ hh ▸ hs2, .inr hev⟩
     obtain ⟨p1, m1, p2, m2, rfl, rfl, -⟩ := pair x y hm
     obtain ⟨p1', m1', hs, he⟩ := hwx p2 m2 _ hm
     have l1 := LamSrc.lookup_captured ok1 w1 p1' m1'
     have l2 := LamSrc.lookup_captured ok2 w' p2 m2
-    simp only [capture, env_vars] at l1 l2
     rw [← hs, l1, l2, he]
     exact Inox.Equivalent.eqv_refl _
-  have code : ∀ {j : Int} {B : Value → Prop} {f : Value}, codesAt (linkCT O (linkCd O R.program) R L) s1.h
-      (codesT O R.program (linkCd O R.program)) j = some B → B f →
-      chainCodeT O R.program (.FunctionType (erase_all Ts) (erase U)) f = j := by
-    intro j B f hj hb
-    rcases standsFor_codesAt hj hb with ⟨T', hT', hcd⟩ | ⟨h, -⟩
-    · rw [← hcd, linkCd, hT', hdT]
-    · rw [hqf] at h
-      cases h
   have hj : j1 = j2 := by
-    rw [← hh] at hj2
-    rw [← code hj1 hb1, ← code hj2 hb2, chainCodeT_eq hcs]
+    rw [← hh, hdT] at hj2
+    rw [hdT] at hj1
+    rw [← hj1, ← hj2, chainCodeT_eq hcs]
   rw [he1, he2, hclo, hh, hlen, hj]
 
 /-- The code of a lambda of the query is that of its closures (`LamSrc.At`). -/
@@ -620,10 +663,91 @@ theorem queryLam_at {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
     · exact congrArg canonD h
     · exact (trV_canonD_eq hDo hE h1 (hnat p hm)).mp h2
 
+/-- The value of the call that names a lambda of the body of a function is the code of the function value
+of the lambda (`letsFn`) in any values of the input that are lowered to those that the call passes, where the
+definitions of the constants of what it captures hold. -/
+theorem liftedLam_val {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =
+      .Ok bs)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs) M) {sg : Sig} {caps : List LiftCap} {defs : List (SmtTerm × SmtTerm)}
+    (h : srcOkB R L (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.call sg caps defs) = true)
+    {ps : List Param} {b : Expr} {hd : Id} (hlk : (L.sig R).lams sg.name = some (ps, b, .code hd))
+    (hg : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) :
+    ∃ (w v : LiftCap → Value) (j : Int),
+      (∀ p ∈ caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+          (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind sg.name) p.src (w p) (v p) ∧
+        HasV (dataOf r) (v p) p.ty ∧ __smtx_model_eval M p.tm = trV (dataOf r) (v p)) ∧
+      __smtx_model_eval M (spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm)) =
+        .Numeral j ∧
+      ∀ w' v' : LiftCap → Value,
+        (∀ p ∈ caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+            (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind sg.name) p.src (w' p) (v' p) ∧
+          (v' p = v p ∨ EqTy (dataOf r) p.ty ∧ HasV (dataOf r) (v' p) p.ty ∧
+            trV (dataOf r) (v' p) = trV (dataOf r) (v p))) →
+        ∃ B, codesAt (linkCT O (linkCd O R.program) R L) hd
+            (codesT O R.program (linkCd O R.program)) j = some B ∧
+          B (letsFn O R.program ((L.sig R).lamDefs sg.name) ps b
+            (Inox.Classes.zipBind (caps.map LiftCap.src) (caps.map w'))) ∧
+          CodeTy O R L hd (letsFn O R.program ((L.sig R).lamDefs sg.name) ps b
+            (Inox.Classes.zipBind (caps.map LiftCap.src) (caps.map w'))) := by
+  simp only [srcOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.any_eq_true] at h
+  obtain ⟨⟨⟨⟨hD, hla⟩, hns⟩, hcaps⟩, s0, hs0, ⟨⟨hsn, hsd⟩, hsp⟩, hst⟩ := h
+  have hst := tysBeq_eq _ _ hst
+  have : Nonempty Value := ⟨.UnitV⟩
+  have hval : ∀ p ∈ caps, ∃ v w, HasV (dataOf r) v p.ty ∧
+      __smtx_model_eval M p.tm = trV (dataOf r) v ∧
+      Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind sg.name p.src) w ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind sg.name p.src) w v
+        (linkCT O (linkCd O R.program) R L) := fun p hp =>
+    capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hg (hcaps p hp)
+  choose! f wf hfv hfe hwf hwfk using hval
+  -- the code in any values of the captured variables
+  have key : ∀ w' v' : LiftCap → Value, (∀ p ∈ caps, HasV (dataOf r) (v' p) p.ty) →
+      (∀ p ∈ caps, __smtx_model_eval M p.tm = trV (dataOf r) (v' p)) →
+      (∀ p ∈ caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+        (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind sg.name) p.src (w' p) (v' p)) →
+      ∃ j B, __smtx_model_eval M (spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm)) = .Numeral j ∧
+        codesAt (linkCT O (linkCd O R.program) R L) hd (codesT O R.program (linkCd O R.program)) j = some B ∧
+        B (letsFn O R.program ((L.sig R).lamDefs sg.name) ps b
+          (Inox.Classes.zipBind (caps.map LiftCap.src) (caps.map w'))) ∧
+        CodeTy O R L hd (letsFn O R.program ((L.sig R).lamDefs sg.name) ps b
+          (Inox.Classes.zipBind (caps.map LiftCap.src) (caps.map w'))) := by
+    intro w' v' h1 h2 h3
+    obtain ⟨-, -, hhas, v', hvk, -, hcode, -⟩ := liftCall_spec hO hL hty hS hP hcalls hs0
+      (by simpa using hsp) (hsn ▸ hlk) (hsn ▸ hla) hst hns h1 h2
+      (hsn ▸ fun p hp => (h3 p hp).1) (hsn ▸ fun p hp => (h3 p hp).2)
+    rw [hsn] at hhas hvk hcode
+    have hcd : CodeTy O R L hd (letsFn O R.program ((L.sig R).lamDefs sg.name) ps b
+        (Inox.Classes.zipBind (caps.map LiftCap.src) (caps.map w'))) := by
+      cases hhas; assumption
+    obtain ⟨_, _, _, hclo⟩ := Inox.Joined.clo_of_code hcd
+    obtain ⟨_, _, _, j, B, hcv, rfl, hj, hBj⟩ := vk_code_clo hvk
+    rw [← hcv] at hBj
+    refine ⟨j, B, ?_, hj, hBj, hcd⟩
+    rw [hsd] at hcode
+    exact hcode
+  obtain ⟨j, -, hj, -⟩ := key wf f hfv hfe fun p hp => ⟨hwf p hp, hwfk p hp⟩
+  refine ⟨wf, f, j, fun p hp => ⟨⟨hwf p hp, hwfk p hp⟩, hfv p hp, hfe p hp⟩, hj, fun w' v' hw' => ?_⟩
+  obtain ⟨j', B, hj', hB⟩ := key w' v'
+    (fun p hp => (hw' p hp).2.elim (fun h => h ▸ hfv p hp) fun h => h.2.1)
+    (fun p hp => (hfe p hp).trans ((hw' p hp).2.elim (fun h => by rw [h]) fun h => h.2.2.symm))
+    fun p hp => (hw' p hp).1
+  rw [hj] at hj'
+  cases hj'
+  exact ⟨B, hB⟩
+
 /-- The value of the call that names a lambda of the body of a function is the code of its closures
 (`LamSrc.At`), where the definitions of the constants of what it captures hold. -/
 theorem liftedLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =
@@ -640,60 +764,20 @@ theorem liftedLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
     (hg : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) :
     s.At R L O (dataOf r) bs M
       (spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm)) := by
-  simp only [srcOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.any_eq_true] at h
-  obtain ⟨⟨⟨⟨hD, hla⟩, hns⟩, hcaps⟩, s0, hs0, ⟨⟨hsn, hsd⟩, hsp⟩, hst⟩ := h
-  have hst := tysBeq_eq _ _ hst
   simp only [lamSrc?] at hs
   split at hs
   swap
   · cases hs
-  next ps b h hlk =>
+  next ps b hd hlk =>
   split at hs
   swap
   · cases hs
   next hds =>
   have hds : (L.sig R).lamDefs sg.name = [] := by simpa using hds
   cases hs
-  have : Nonempty Value := ⟨.UnitV⟩
-  have hval : ∀ p ∈ caps, ∃ v w, HasV (dataOf r) v p.ty ∧
-      __smtx_model_eval M p.tm = trV (dataOf r) v ∧
-      Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind sg.name p.src) w ∧
-      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind sg.name p.src) w v
-        (linkCT O (linkCd O R.program) R L) := fun p hp =>
-    capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hg (hcaps p hp)
-  choose! f wf hfv hfe hwf hwfk using hval
-  -- the code in any values of the captured variables
-  have key : ∀ w' v' : LiftCap → Value, (∀ p ∈ caps, HasV (dataOf r) (v' p) p.ty) →
-      (∀ p ∈ caps, __smtx_model_eval M p.tm = trV (dataOf r) (v' p)) →
-      (∀ p ∈ caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
-        (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind sg.name) p.src (w' p) (v' p)) →
-      ∃ j B, __smtx_model_eval M (spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm)) = .Numeral j ∧
-        codesAt (linkCT O (linkCd O R.program) R L) h (codesT O R.program (linkCd O R.program)) j = some B ∧
-        B (.ClosureV ps b (capture (.Env [] (Inox.Classes.zipBind (caps.map LiftCap.src)
-          (caps.map w'))) (.Lambda ps b))) ∧
-        CodeTy O R L h (.ClosureV ps b (capture (.Env [] (Inox.Classes.zipBind (caps.map LiftCap.src)
-          (caps.map w'))) (.Lambda ps b))) := by
-    intro w' v' h1 h2 h3
-    obtain ⟨-, -, hhas, v', hvk, -, hcode, -⟩ := liftCall_spec hO hL hty hS hP hcalls hs0
-      (by simpa using hsp) (hsn ▸ hlk) (hsn ▸ hla) hst hns h1 h2
-      (hsn ▸ fun p hp => (h3 p hp).1) (hsn ▸ fun p hp => (h3 p hp).2)
-    rw [hsn] at hhas hvk hcode
-    rw [hds, letsFn_nil hO] at hhas hvk
-    obtain ⟨_, _, _, j, B, hcv, rfl, hj, hBj⟩ := vk_code_clo hvk
-    rw [← hcv] at hBj
-    refine ⟨j, B, ?_, hj, hBj, by cases hhas; assumption⟩
-    rw [hsd] at hcode
-    exact hcode
-  obtain ⟨j, -, hj, -⟩ := key wf f hfv hfe fun p hp => ⟨hwf p hp, hwfk p hp⟩
-  refine ⟨wf, f, j, fun p hp => ⟨⟨hwf p hp, hwfk p hp⟩, hfv p hp, hfe p hp, fun h => by cases h⟩, hj,
-    fun w' v' hw' => ?_⟩
-  obtain ⟨j', B, hj', hB⟩ := key w' v'
-    (fun p hp => (hw' p hp).2.elim (fun h => h ▸ hfv p hp) fun h => h.2.1)
-    (fun p hp => (hfe p hp).trans ((hw' p hp).2.elim (fun h => by rw [h]) fun h => h.2.2.symm))
-    fun p hp => (hw' p hp).1
-  rw [hj] at hj'
-  cases hj'
-  exact ⟨B, hB⟩
+  obtain ⟨w, v, j, hv, hj, hB⟩ := liftedLam_val hO hL hty hS hP hbs hEnv hw hcalls hV h hlk hg
+  simp only [hds, letsFn_nil hO] at hB
+  exact ⟨w, v, j, fun p hp => ⟨(hv p hp).1, (hv p hp).2.1, (hv p hp).2.2, fun h => by cases h⟩, hj, hB⟩
 
 end
 

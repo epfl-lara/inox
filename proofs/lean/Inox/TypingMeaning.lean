@@ -6,6 +6,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The meanings of the typings, as Inox unfolds them
 

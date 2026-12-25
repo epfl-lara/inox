@@ -13,6 +13,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Terms up to the grouping of sums, products, conjunctions and disjunctions
 

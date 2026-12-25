@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Fuel monotonicity of `feval`
 
@@ -225,6 +226,10 @@ theorem le_apply_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A' G O P (m - 1) env e))
     (f : Value) (vs : List Value) : Le (fapplyA A G O P n f vs) (fapplyA A' G O P m f vs) := by
   unfold fapplyA
+  split
+  · by_cases h0 : n ≤ 0
+    · rw [ite_eq_left h0]; exact Or.inl rfl
+    · rw [ite_eq_right h0, ite_eq_right (by omega)]; exact Le.refl _
   split
   · by_cases h0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
@@ -917,6 +922,36 @@ theorem feval_propAssume_body {A : Asm} {n : Int} {env : Env} {p b : Expr} {v : 
 end Truth
 
 /-- The graph of no function. -/
-abbrev _root_.Inox.Semantics.noGraph : Graph := fun _ => none
+abbrev _root_.Inox.Semantics.noGraph : Graph := { call := fun _ => none }
+
+instance : noGraph.Unfolds := ⟨fun _ => rfl⟩
+
+instance : noGraph.Reads := ⟨fun _ => rfl⟩
+
+/-- The application of a closure evaluates its body, where the graph answers no application. -/
+theorem _root_.Inox.Semantics.fapplyA_closure {A : Asm} {G : Graph} [hG : G.Unfolds] {O : Oracle}
+    {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} {vs : List Value} :
+    fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs =
+      if _h : n ≤ 0 then .OutOfFuel else
+        match bind_all (param_ids ps) vs with
+        | .Ok bs => fevalA A G O P (n - 1) (.Env tys (append_env bs vars)) b
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel := by
+  unfold fapplyA
+  split
+  · next h => rw [hG.app] at h; cases h
+  · rfl
+
+/-- The application of a value that is no closure is stuck, where the graph answers none. -/
+theorem _root_.Inox.Semantics.fapplyA_other {A : Asm} {G : Graph} [hG : G.Unfolds] {O : Oracle}
+    {P : Program} {n : Int} {f : Value} {vs : List Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) :
+    fapplyA A G O P n f vs = .Stuck := by
+  unfold fapplyA
+  split
+  · next h => rw [hG.app] at h; cases h
+  · split
+    · exact absurd rfl (hf _ _ _)
+    · rfl
 
 end Inox.FMono

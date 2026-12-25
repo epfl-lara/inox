@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Structural equality of types and expressions
 
@@ -1131,5 +1132,34 @@ theorem tysBeq_eq : ∀ (as bs : List Ty), tysBeq as bs = true → as = bs
     simp only [tysBeq, Bool.and_eq_true] at h
     rw [tyBeq_eq a b h.1, tysBeq_eq as bs h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [tysBeq] at h
+
+namespace Input
+
+/-- The equality of types of `PureTy` (`tyBeq`). -/
+def tyEq (a b : Ty) : Bool := tyBeq a b
+/-- The equality of lists of types (`tysBeq`). -/
+def tysEq (as bs : List Ty) : Bool := tysBeq as bs
+
+theorem tyEq_eq {a b : Ty} (h : tyEq a b = true) : a = b := tyBeq_eq a b h
+theorem tysEq_eq {a b : List Ty} (h : tysEq a b = true) : a = b := tysBeq_eq a b h
+
+/-- The equality of the predicates of `PureExpr` (`exprBeq`). -/
+def exprEq (a b : Expr) : Bool := exprBeq a b
+
+theorem exprEq_eq {a b : Expr} (h : exprEq a b = true) : a = b := exprBeq_eq a b h
+
+theorem mem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
+    l.lookup c = some v → (c, v) ∈ l
+  | [], _, _, h => by simp at h
+  | (d, w) :: l, c, v, h => by
+    by_cases hcd : c = d
+    · subst hcd
+      simp [List.lookup] at h
+      simp [h]
+    · have hb : (c == d) = false := by simpa using hcd
+      simp only [List.lookup, hb] at h
+      exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+end Input
 
 end Inox

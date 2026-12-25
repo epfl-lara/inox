@@ -14,8 +14,11 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
   import inox.trees._
 
   private val natId = FreshIdentifier("Nat")
+  private val fracId = FreshIdentifier("Frac")
   private val vdPos = ValDef.fresh("k", IntegerType())
   private val tpT = TypeParameter.fresh("T")
+  private val higherOrderFnType =
+    FunctionType(Seq(FunctionType(Seq(IntegerType()), IntegerType())), FunctionType(Seq(IntegerType()), IntegerType()))
 
   // All 20 `Ty` constructors of `proofs/semantics/Inox/Semantics.lean` (no `GenericValue`).
   private val featureTypes: Seq[(String, Type)] = Seq(
@@ -56,7 +59,9 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     ("bags", "bags-basic", Seq("BagType", "IntegerType")),
     ("maps", "maps-basic", Seq("MapType", "SetType", "IntegerType")),
     ("functions", "functions-and-pi", Seq("FunctionType", "PiType", "RefinementType")),
-    ("quantifiers", "quantifiers-and-propositions", Seq("PropType", "IntegerType", "BooleanType"))
+    ("functions", "higher-order-functions", Seq("FunctionType", "IntegerType", "BooleanType")),
+    ("quantifiers", "quantifiers-and-propositions", Seq("PropType", "IntegerType", "BooleanType")),
+    ("quotients", "quotient-sorts", Seq("ADTType", "RefinementType", "IntegerType", "BooleanType"))
   )
 
   private val functionEqualities: Seq[String] = Seq("none", "intensional", "extensional")
@@ -128,6 +133,42 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
         assert(text.contains(s"(function-equality $eqMode)\n(function-types $ftLabel)"),
           s"$theory/$caseName/$eqMode/$ftLabel: $text")
         assert(SExpr.parse(text).isRight, s"$theory/$caseName/$eqMode/$ftLabel did not parse")
+      }
+    }
+  }
+
+  test("Quotient sorts and higher-order function values emit valid certificates without GenericValue") {
+    val fracTy = ADTType(fracId, Seq())
+    for (totalFunctions <- functionTypesModes) {
+      val ftLabel = if (totalFunctions) "total" else "partial"
+      val sym = Sym(s"quot_$ftLabel", Ref.QuotientClass(fracTy))
+      val refutation = Certificates.Refutation(
+        Seq("c0"),
+        Seq(Assumed("a0", false)),
+        Seq(Certificates.TemplateClauses(Seq("p0"), Seq("c0"), Source.Expression("s0"))),
+        Seq(AppliedRule("Root", Seq(Argument("start", Seq("c0"))), None, Seq("c0")))
+      )
+      val proof = ScriptProof(
+        Seq(asserting(sym), asserting(Atom("a0"))),
+        Seq(SList(Seq(Atom("assume"), Atom("@p1"), sym)))
+      )
+      val cert = Certificates.certificate(proof, refutation, printer, functionEquality = "none", totalFunctions = totalFunctions) match {
+        case Right(c) => c
+        case Left(why) => fail(s"quotient certificate emission failed ($ftLabel): $why")
+      }
+      val text = cert.toString
+      assert(text.contains("quotient-class"), s"quotient/$ftLabel: $text")
+      assert(text.contains(s"(function-types $ftLabel)"), s"quotient/$ftLabel: $text")
+      assert(!text.contains("GenericValue"), s"quotient/$ftLabel unexpectedly mentions GenericValue")
+      assert(SExpr.parse(text).isRight, s"quotient/$ftLabel did not parse: $text")
+
+      val hoVar = Variable.fresh("compose", higherOrderFnType)
+      for (eqMode <- functionEqualities) {
+        val hoCert = emitCertificate(s"hof_${ftLabel}_$eqMode", hoVar, eqMode, totalFunctions)
+        val hoText = hoCert.toString
+        assert(hoText.contains(s"(function-equality $eqMode)\n(function-types $ftLabel)"), s"hof/$eqMode/$ftLabel: $hoText")
+        assert(!hoText.contains("GenericValue"), s"hof/$eqMode/$ftLabel unexpectedly mentions GenericValue")
+        assert(SExpr.parse(hoText).isRight, s"hof/$eqMode/$ftLabel did not parse: $hoText")
       }
     }
   }

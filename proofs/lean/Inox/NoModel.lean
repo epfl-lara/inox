@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 From the conclusion of `Inox/Correct.lean`, that the conjunction of the assumptions of a proof
 has no model, to a statement about the assumptions themselves: no well-formed model makes all of

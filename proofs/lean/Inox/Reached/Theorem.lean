@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -40,8 +41,9 @@ and the refinements `R`. -/
 theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (hF : FoData D)
     {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
-    (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
-    EqBody G (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) e := by
+    (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} {O : Oracle}
+    (hG : AnswerOk G O (programWithR D R eqs extra fe) D e) :
+    EqBody G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) e := by
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem he), ?_⟩
   have hpf := sigOf_prop_of_check h
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -49,7 +51,8 @@ theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
+  refine ⟨hG.bodyOk fun hG =>
+    ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
     hp, ht, hpf⟩
   rw [kind_spec hk]
   exact infer_sound hD hF _ _ _ k (hi.trans hk)
@@ -80,6 +83,54 @@ theorem flatTy_ne_fun {A : Ty} (hA : flatTy A = true) :
   intro As B h
   subst h
   simp [flatTy] at hA
+
+/-- The base clauses are true in a model that agrees with a solution, in the reading `QH`. -/
+theorem base_true_of_solutionQR {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+    {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true)
+    (hplain : plainCheck r = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations,
+      AnswerOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) e)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV (dataOf r)) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
+    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
+      n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+      hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+      QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q)
+    {M : SmtModel} (hwf : model_wf M)
+    (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+      (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (Env.Env [] bs) M) :
+    ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, -⟩ := hsrc
+  have hF := foData_of_check hD'
+  have hD := dataOk_of_check hD'
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' (fun e he => (hG e he).ty) hU (freeSigs_prop r)
+  have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
+    intro x T hx w hw'
+    obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
+    rw [lookup_var_det hw' hu]; exact huT
+  simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
+  intro t ht
+  obtain ⟨q, hq, -, h⟩ := baseFor_of_check hD hF (hplain.2 t ht)
+  obtain ⟨n, hn⟩ := hsol q hq
+  have hqh : QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
+    rcases hn with hn | ⟨_, hn⟩
+    · exact .bool hn
+    · exact hn
+  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+  · rw [htr, tr_of_q hqq]
+    exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hwf (hA.1 n) hA.2
+      ((qh_of_q hqq).1 hqh) (hasTy_of_q hqq)
+  · rw [htr]
+    exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hwf (hA.1 n) hA.2 hpt
+      (eval_of_pHolds hpt (qh_conds hO hqh p hp))
 
 /-- What `LamCore` asks of the equation `e` that the certificate decides: all of it but the value
 of the code of the lambda, where it is a variable of the query, and the type of its closure. -/
@@ -169,8 +220,7 @@ Each takes the soundness of the logic and of the oracle, and an accepted certifi
 `r` pass their checks (the section variables below). The variants differ in what more they take
 of the program and of the solution. -/
 
-variable {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program}
-  (hTW : O.TypingWF PW) (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
+variable {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
   {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
   {fns : FnHints}
 include sound hO hTW hty hAccept

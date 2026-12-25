@@ -459,6 +459,108 @@ def hornFact (C : List SmtTerm) : SmtTerm → Bool
         | _ => false)
   | _ => false
 
+/-! ## The compiled check
+
+A fact that nothing else covers is asked of all the clauses. `hornFactM`, which `hornFact` is
+    compiled to,
+keeps the terms that the chains make true in a table. -/
+
+/-- A table of terms. -/
+abbrev TermSet := @Std.HashSet SmtTerm smtBEq _
+
+/-- `give`, where `p` says which terms hold. -/
+def giveP (p : SmtTerm → Bool) : SmtTerm → List SmtTerm
+  | φ@(.and x y) => φ :: (giveP p x ++ giveP p y)
+  | φ@(.imp k ψ) => φ :: (if p k then giveP p ψ else [])
+  | φ@(.ite k ψ _) => φ :: (if p k then giveP p ψ else [])
+  | φ@(.eq q ψ) => φ :: ((if p q then giveP p ψ else []) ++ (if p ψ then giveP p q else []))
+  | φ@(.or x y) => φ :: ((if y == .Boolean false then giveP p x else []) ++
+      (if x == .Boolean false then giveP p y else []))
+  | φ => [φ]
+
+theorem giveP_eq (S : List SmtTerm) (φ : SmtTerm) : giveP S.contains φ = give S φ := by
+  fun_induction give S φ <;> simp only [giveP, *]
+
+/-- The number of the terms `subs`. -/
+def subsN : SmtTerm → Nat
+  | .and x y => subsN x + subsN y + 1
+  | .imp _ ψ => subsN ψ + 1
+  | .ite _ ψ _ => subsN ψ + 1
+  | .eq p ψ => subsN ψ + subsN p + 1
+  | .or x y => subsN x + subsN y + 1
+  | _ => 1
+
+theorem subsN_eq (φ : SmtTerm) : subsN φ = (subs φ).length := by
+  fun_induction subs φ <;> simp only [subsN, List.length_cons, List.length_append, List.length_nil, *]
+
+/-- `sat`, with the terms that hold in a table. -/
+def satM (C : List SmtTerm) : Nat → TermSet → TermSet
+  | 0, s => s
+  | n + 1, s =>
+    let N := (C.flatMap (giveP s.contains)).filter fun t => !s.contains t
+    if N.isEmpty then s else satM C n (N.foldl (fun s t => s.insert t) s)
+
+theorem contains_foldl (x : SmtTerm) : ∀ (N : List SmtTerm) (s : TermSet),
+    (N.foldl (fun s t => s.insert t) s).contains x = (s.contains x || N.contains x)
+  | [], s => by simp
+  | t :: N, s => by
+    rw [List.foldl_cons, contains_foldl x N, @Std.HashSet.contains_insert _ smtBEq _ _
+      (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+      (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), List.contains_cons]
+    have : (@BEq.beq _ smtBEq t x) = (@BEq.beq _ instBEqOfDecidableEq x t) :=
+      Bool.eq_iff_iff.mpr ((smtBEq_iff t x).trans (eq_comm.trans (decide_eq_true_iff (p := x =
+          t)).symm))
+    rw [this]
+    ac_rfl
+
+theorem satM_eq (C : List SmtTerm) : ∀ (n : Nat) (s : TermSet) (S : List SmtTerm),
+    s.contains = S.contains → (satM C n s).contains = (sat C n S).contains
+  | 0, _, _, h => h
+  | n + 1, s, S, h => by
+    have hN : ((C.flatMap (giveP s.contains)).filter fun t => !s.contains t) = round C S := by
+      rw [h, round, show giveP S.contains = give S from funext (giveP_eq S)]
+    simp only [satM, sat, hN]
+    by_cases hE : (round C S).isEmpty = true
+    · rw [ite_eq_left hE, ite_eq_left hE]
+      exact h
+    · rw [ite_eq_right hE, ite_eq_right hE]
+      refine satM_eq C n _ _ (funext fun x => ?_)
+      rw [contains_foldl, h, List.contains_append]
+
+/-- The table of `saturate`. -/
+def saturateM (C : List SmtTerm) (b : SmtTerm) : TermSet :=
+  satM C (C.foldl (fun n φ => n + subsN φ) 0) ((SmtTerm.Boolean true :: seeds b).foldl (fun s t =>
+      s.insert t) ∅)
+
+theorem saturateM_eq (C : List SmtTerm) (b : SmtTerm) :
+    (saturateM C b).contains = (saturate C b).contains := by
+  have hn : ∀ (C : List SmtTerm) (n : Nat),
+      C.foldl (fun n φ => n + subsN φ) n = n + (C.flatMap subs).length := by
+    intro C
+    induction C with
+    | nil => simp
+    | cons φ C ih => intro n; rw [List.foldl_cons, ih, subsN_eq, List.flatMap_cons,
+        List.length_append]; omega
+  rw [saturateM, saturate, hn, Nat.zero_add]
+  refine satM_eq C _ _ _ (funext fun x => ?_)
+  rw [contains_foldl]
+  simp
+
+/-- `hornFact`, with `saturateM`. -/
+def hornFactM (C : List SmtTerm) : SmtTerm → Bool
+  | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
+      let R := saturateM C b
+      (R.contains φ || match φ with
+        | .eq c (.Boolean true) => R.contains c
+        | .eq x y => decide (x = y) && decide (__smtx_typeof x = .Bool)
+        | _ => false)
+  | _ => false
+
+@[csimp] theorem hornFact_eqM : @hornFact = @hornFactM := by
+  funext C t
+  unfold hornFact hornFactM
+  simp only [saturateM_eq]
+
 theorem eval_eq_true_of {M : SmtModel} {c : SmtTerm} (h : __smtx_model_eval M c = .Boolean true) :
     __smtx_model_eval M (.eq c (.Boolean true)) = .Boolean true := by
   simp [__smtx_model_eval, h, __smtx_model_eval_eq, native_veq]

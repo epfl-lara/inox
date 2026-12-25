@@ -96,7 +96,7 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
         simp only [Value.ADTV.sizeOf_spec] at hs
         exact .adt hc1 (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1) hF
           (codedL_of ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (cks_forall hks) txs r1)
-      · exact .fo hk.2 h1
+      · exact .fo hk.2.1 hk.2.2 h1
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
@@ -108,20 +108,21 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
           ⟨fun x hx => ?_, fun a ha => ?_⟩
         · obtain ⟨a, ha, r⟩ := h1.1 x hx; exact ⟨a, ha, hx, r⟩
         · obtain ⟨x, hx, r⟩ := h1.2 a ha; exact ⟨x, hx, hx, r⟩
-      · exact .fo hk.2 h1
+      · exact .fo hk.2.1 hk.2.2 h1
     · next A B e w KT V =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with ⟨⟨-, hkt⟩, hk⟩ | hk
       · obtain ⟨k1, t1, xs, d, rfl, tx, td, -⟩ := tcv_map tx
         cases a <;> simp only [Own.VK] at h1
-        exact .map hkt (cmpTy_of_ck hD hk)
+        replace h1 := h1.2
+        exact .map hkt.1 hkt.2 (cmpTy_of_ck hD hk)
           (fun x a ⟨hx, r⟩ => ih (sizeOf_valOf hs hx) hk (tcv_valOf tx td hx) r) (looks_of h1)
           fun x hx he => ⟨hx, (vk_own codesT_plain).mp (vk_leftD codesT_plain w _ _ _ ((vk_own codesT_plain).mpr h1.1) he.symm)⟩
-      · exact .fo hk.2 h1
+      · exact .fo hk.2.1 hk.2.2 h1
     · obtain ⟨j, hj, h⟩ := hFn hk tx h1
       exact .fn hj h
     · simp only [Bool.and_eq_true] at hk
-      exact .fo hk.2 h1
+      exact .fo hk.2.1 hk.2.2 h1
 
 /-! ## Types without function values that the link applies function values to -/
 
@@ -181,10 +182,25 @@ where
         · cases hF
       · cases hF
 
+/-- A type of `argL` that is no tuple, sort or refinement passes the check of keys, where the types
+of `fo` do. -/
+theorem argL_keys {P : Program} (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeysB P (erase T))
+    {T : Ty} (h : argL S A τ ds fo T = true) (h1 : ∀ s Us, T ≠ .ADTType s Us)
+    (h2 : ∀ Ts, T ≠ .TupleType Ts) (h3 : ∀ x U p, T ≠ .RefinementType x U p)
+    (h4 : ∀ ps U, T ≠ .SigmaType ps U) : FoKeysB P (erase T) := by
+  cases T with
+  | SigmaType ps U => exact absurd rfl (h4 _ _)
+  | ADTType s Us => exact absurd rfl (h1 _ _)
+  | TupleType Ts => exact absurd rfl (h2 _)
+  | RefinementType x U p => exact absurd rfl (h3 _ _ _)
+  | SetType U => simp only [argL, Bool.and_eq_true] at h; exact (hfo _ h.1.2).2
+  | MapType U V => simp only [argL, Bool.and_eq_true] at h; exact (hfo _ h.1.1.2).2
+  | _ => simp [erase, FoKeysB, foKeys, keyCTy]
+
 mutual
 /-- Values of the types of `argL` have no function values. -/
 theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {K : CMap} {CT : DCodes} :
+    (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeysB P (erase T)) {K : CMap} {CT : DCodes} :
     ∀ (T : Ty), argL S A τ ds fo T = true → ∀ {k : LK} {x a : Value}, TCV O P (erase T) x →
       Own.VK K (codesT O P cd) k x a CT → Coded O P cd K CT dt (erase T) x a
   | .RefinementType _ T _, h, k, x, a, tx, h1 => by
@@ -195,7 +211,7 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     simp only [argL, Bool.or_eq_true, Bool.and_eq_true (ds.rich s Us)] at h
     rcases h with h | h
     · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using h)) h1
-    · exact .fo (hfo _ h.2) h1
+    · exact .fo (hfo _ h.2).1 (hfo _ h.2).2 h1
   | .TupleType Ts, h, k, x, a, tx, h1 => by
     simp only [argL] at h
     simp only [erase] at tx ⊢
@@ -215,12 +231,13 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
   | .MapType _ _, h, k, x, a, tx, h1 | .BagType _, h, k, x, a, tx, h1
   | .FunctionType _ _, h, k, x, a, tx, h1 | .PropType, h, k, x, a, tx, h1
   | .PiType _ _, h, k, x, a, tx, h1 =>
-    .fo (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) h1
+    .fo (argL_fo (fun T h => (hfo T h).1) h (by simp) (by simp) (by simp) (by simp))
+      (argL_keys hfo h (by simp) (by simp) (by simp) (by simp)) h1
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals sigma_dec
 /-- `coded_of_argL` position by position. -/
 theorem codedL_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {K : CMap} {CT : DCodes} :
+    (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeysB P (erase T)) {K : CMap} {CT : DCodes} :
     ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true → ∀ {ks : List LK} {xs as : List Value},
       TCVL O P (erase_all Ts) xs → Own.VKs K (codesT O P cd) ks xs as CT →
       CodedL O P cd K CT dt (erase_all Ts) xs as
@@ -248,16 +265,17 @@ variable {G : Ty → Prop}
 /-- The types of `G` are first-order or of `ToldTy`, or those of functions, or of tuples and of data,
 without an equality of its own, whose components and fields are of types of `G`. -/
 def Holds (P : Program) (G : Ty → Prop) : Prop :=
-  ∀ T, G T → (FoTy P T ∨ ToldTy P T) ∨ match T with
+  ∀ T, G T → ((FoTy P T ∧ FoKeysB P T) ∨ ToldTy P T) ∨ match T with
     | .FunctionType _ _ => True
     | .TupleType Ts => ∀ U ∈ Ts, G U
     | .ADTType s tps => sortEq (pSs P) s = false ∧
       ∀ c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ U ∈ erase_all Fs, G U
     | _ => False
 
-theorem coded_leaf {K : CMap} {CT : DCodes} {T : Ty} {k : LK} {v v' : Value} (h : FoTy P T ∨ ToldTy P T)
+theorem coded_leaf {K : CMap} {CT : DCodes} {T : Ty} {k : LK} {v v' : Value}
+    (h : (FoTy P T ∧ FoKeysB P T) ∨ ToldTy P T)
     (h1 : Own.VK K (codesT O P cd) k v v' CT) : Coded O P cd K CT dt T v v' :=
-  h.elim (.fo · h1) (.same · h1)
+  h.elim (fun h => .fo h.1 h.2 h1) (.same · h1)
 
 mutual
 /-- Where the lowering of a value along its type (`lowerT`) is one at some kind, it holds the codes of
@@ -425,14 +443,14 @@ theorem coded_of_argN
   | .SetType E, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at hT
     rcases hT with hT | ⟨⟨he, -⟩, hk⟩
-    · exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
+    · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1
     simp only [argK, he, Option.getD_none] at h1
     simp only [erase] at tx ⊢
     exact coded_of_classOk (by simp only [Link.classOk, ck, Bool.or_eq_true]; exact .inl hk) tx h1
   | .MapType A B, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at hT
     rcases hT with hT | ⟨⟨⟨⟨he, ha⟩, hkt⟩, -⟩, hk⟩
-    · exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
+    · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1
     simp only [argK, he, Option.getD_none] at h1
     simp only [erase] at tx ⊢
     refine coded_of_classOk ?_ tx h1
@@ -443,7 +461,7 @@ theorem coded_of_argN
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with hT | ⟨-, hk⟩
-    · exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
+    · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1
     exact coded_of_classOk hk tx h1
   | .IntegerType, hT, x, a, tx, h1 | .BooleanType, hT, x, a, tx, h1 | .UnitType, hT, x, a, tx, h1
   | .CharType, hT, x, a, tx, h1 | .RealType, hT, x, a, tx, h1 | .StringType, hT, x, a, tx, h1
@@ -452,7 +470,7 @@ theorem coded_of_argN
   | .BagType _, hT, x, a, tx, h1 | .PropType, hT, x, a, tx, h1
   | .SigmaType _ _, hT, x, a, tx, h1 => by
     simp only [Link.argN] at hT
-    exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
+    exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1
 /-- `coded_of_argN` position by position. -/
 theorem codedL_of_argN
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true) :

@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 What the checker's answer gives, given the soundness of Logos: the assumptions of the proof of a
 certificate that the checker accepts have no model. The checker checks that each is an assert of

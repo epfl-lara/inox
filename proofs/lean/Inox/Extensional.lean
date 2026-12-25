@@ -6,6 +6,7 @@ public import Inox.Typing
 public import Inox.MonoWith
 public import Inox.ExtCoherent
 public import Inox.Intended
+public import Inox.ClosedTyping
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -77,36 +78,6 @@ theorem resolve_all_base (hO : O.Sound) (tenv : List TypeBinding) :
     rw [resolve_cons hO, resolve_base hO tenv (h T List.mem_cons_self),
       resolve_all_base hO tenv fun U hU => h U (List.mem_cons_of_mem _ hU)]
 
-mutual
-/-- Without bindings, a type has no type parameters to resolve. -/
-theorem resolve_empty (hO : O.Sound) : ∀ T : Ty, O.resolve [] T = T
-  | .TypeParameter _ => by rw [hO.resolve]; simp only [lookup_type]
-  | .TupleType ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
-  | .SetType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .BagType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .MapType u w => by rw [hO.resolve]; simp only [resolve_empty hO u, resolve_empty hO w]
-  | .FunctionType ts u => by
-    rw [hO.resolve]; simp only [resolve_all_empty hO ts, resolve_empty hO u]
-  | .ADTType _ ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
-  | .RefinementType _ u _ => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .PiType ps u => by
-    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
-  | .SigmaType ps u => by
-    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve]
-
-theorem resolve_all_empty (hO : O.Sound) : ∀ Ts : List Ty, O.resolve_all [] Ts = Ts
-  | [] => by rw [hO.resolve_all]
-  | T :: Ts => by
-    rw [hO.resolve_all]; simp only [resolve_empty hO T, resolve_all_empty hO Ts]
-
-theorem resolve_params_empty (hO : O.Sound) : ∀ ps : List Param, O.resolve_params [] ps = ps
-  | [] => by rw [hO.resolve_params]
-  | .Param _ T :: ps => by
-    rw [hO.resolve_params]; simp only [resolve_empty hO T, resolve_params_empty hO ps]
-end
-
 /-- The values of the types of `BaseTy`. -/
 def BaseV : Value → Prop
   | .IntV _ | .BoolV _ | .BVV _ _ _ => True
@@ -141,10 +112,32 @@ theorem have_types_base_wf (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {T
     exact wf_have_types_cons (hO.det_answer hw) fun _ =>
       have_types_base_wf hO env fun U hU => h U (List.mem_cons_of_mem _ hU)
 
+theorem have_types_base (hO : O.Sound) (env env' : Env) : ∀ {vs : List Value} {Ts : List Ty},
+    (∀ T ∈ Ts, BaseTy T) → O.have_types P env vs Ts = O.have_types P env' vs Ts
+  | [], [], _ => by rw [hO.have_types _ _ _ _ (by wf_leaf), hO.have_types _ _ _ _ (by wf_leaf)]
+  | [], _ :: _, _ => by rw [hO.have_types _ _ _ _ (by wf_leaf), hO.have_types _ _ _ _ (by wf_leaf)]
+  | _ :: _, [], _ => by rw [hO.have_types _ _ _ _ (by wf_leaf), hO.have_types _ _ _ _ (by wf_leaf)]
+  | v :: vs, T :: Ts, h => by
+    rw [hO.have_types _ _ _ _ (have_types_base_wf hO env h),
+      hO.have_types (env := env') _ _ _ (have_types_base_wf hO env' h)]
+    simp only [(has_type_base hO (h T List.mem_cons_self) env env' v).1,
+      have_types_base hO env env' (vs := vs) fun U hU => h U (List.mem_cons_of_mem _ hU)]
+
 /-- The equality of the semantics at a value of `BaseV` is that of the values. -/
 theorem value_eq_base (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
     O.value_eq P fuel a b = .Ok true ↔ a = b := by
   cases a <;> first | exact ha.elim | (rw [hO.value_eq]; cases b <;> simp)
+
+/-- The value `r` is an integer or a Boolean, as the type `U` says. -/
+def RT (U : Ty) (r : Value) : Prop :=
+  (U = .IntegerType ∧ ∃ i, r = .IntV i) ∨ (U = .BooleanType ∧ ∃ b, r = .BoolV b)
+
+open Classical in
+/-- The equality of the semantics compares values of the same type of `RT` as they are. -/
+theorem value_eq_rt (hO : O.Sound) {U : Ty} {a b : Value} (ha : RT U a) (hb : RT U b) :
+    O.value_eq P fuel a b = .Ok (decide (a = b)) := by
+  rcases ha with ⟨rfl, i, rfl⟩ | ⟨rfl, i, rfl⟩ <;> rcases hb with ⟨h, j, rfl⟩ | ⟨h, j, rfl⟩ <;>
+    cases h <;> rw [hO.value_eq]
 
 /-- The equality of the semantics at a value of `BaseV`, at some fuel, is that of the values. -/
 theorem value_eq_base' (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
@@ -165,6 +158,11 @@ theorem ev_base {a b : Value} (h : EV a b) (hb : BaseV a ∨ BaseV b) : a = b :=
 /-- The function value `f` has the value `a` at `vs`. -/
 def Has (O : Oracle) (P : Program) (f : Value) (vs : List Value) (a : Value) : Prop :=
   ∃ n, apply O P true n f vs = .Ok a
+
+/-- The values of `f` at `vs` are the same with all answers that agree with determination: the
+assumptions that its applications go through are determined. -/
+def HasFixed (O : Oracle) (P : Program) (f : Value) (vs : List Value) : Prop :=
+  ∀ qa, O.Consistent qa → ∀ a, (∃ n, apply_with O qa P true n f vs = .Ok a) ↔ Has O P f vs a
 
 theorem Has.unique (hO : O.Sound) {f : Value} {vs : List Value} {a b : Value}
     (ha : Has O P f vs a) (hb : Has O P f vs b) : a = b := by
@@ -195,10 +193,21 @@ of their definitions (`Oracle.ExtCoherent`). -/
 def ExtEqn (O : Oracle) (P : Program) (a b : Value) : Prop :=
   O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
 
-/-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
-theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
-    O.value_eq P fuel (.ClosureV ps b env) g = .Stuck := by
-  rw [hO.value_eq]
+theorem ExtEqn.of_wf (hO : O.Sound) {a b : Value} (hw : O.WF (.ext_equal P a b)) :
+    ExtEqn O P a b :=
+  hO.answer hw
+
+/-- An extensional equality that is determined by class, by an oracle that answers as class
+determination does, is answered as its definition says. -/
+theorem ExtEqn.of_wfc (hO : O.Sound) (hT : O.Answered) {a b : Value}
+    (hw : O.WFC (.ext_equal P a b)) : ExtEqn O P a b := by
+  have e := (hT.so hO).ext_equal _ _ _ hw
+  unfold ExtEqn
+  simp only [Oracle.rhsWith]
+  rw [ext_subset_with_answer_eq]
+  rw [apply_with_answer_eq]
+  rw [with_answer_eqs.2.2.2]
+  exact e
 
 /-- Where the program compares functions by their values, two closures are equal where, at each
 list of arguments of the types of the parameters of the first, neither has a value, or both have
@@ -247,6 +256,73 @@ theorem ext_equal_base (hO : O.Sound) {a : Value} (ha : BaseV a) (c : Value) :
 theorem wf_ext_equal_base {a : Value} (ha : BaseV a) (c : Value) :
     O.WF (.ext_equal P a c) := by
   cases a <;> first | exact ha.elim | wf_leaf
+
+/-- The definition of the extensional equality of two function values at arguments where their
+values are the same with all answers that agree with determination, read with such answers. -/
+theorem ext_rhs_iff (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consistent qa) {f g : Value}
+    {vs : List Value} (hf : HasFixed O P f vs) (hg : HasFixed O P g vs) (Q : Value → Value → Prop) :
+    ((∀ (fuel : Int) (x : Value), ¬apply_with O qa P true fuel f vs = .Ok x ∧
+        ¬apply_with O qa P true fuel g vs = .Ok x) ∨
+      ∃ (fuel : Int) (x y : Value), (apply_with O qa P true fuel f vs = .Ok x ∧
+        apply_with O qa P true fuel g vs = .Ok y) ∧ Q x y) ↔
+    (((∀ x, ¬Has O P f vs x) ∧ (∀ x, ¬Has O P g vs x)) ∨
+      ∃ x y, Has O P f vs x ∧ Has O P g vs y ∧ Q x y) := by
+  constructor
+  · rintro (h | ⟨n, x, y, ⟨h1, h2⟩, hq⟩)
+    · exact .inl ⟨fun x hx => let ⟨n, hn⟩ := (hf qa hqa x).2 hx; (h n x).1 hn,
+        fun x hx => let ⟨n, hn⟩ := (hg qa hqa x).2 hx; (h n x).2 hn⟩
+    · exact .inr ⟨x, y, (hf qa hqa x).1 ⟨n, h1⟩, (hg qa hqa y).1 ⟨n, h2⟩, hq⟩
+  · rintro (⟨h1, h2⟩ | ⟨x, y, hx, hy, hq⟩)
+    · exact .inl fun n x => ⟨fun hn => h1 x ((hf qa hqa x).1 ⟨n, hn⟩),
+        fun hn => h2 x ((hg qa hqa x).1 ⟨n, hn⟩)⟩
+    · obtain ⟨n, hn⟩ := (hf qa hqa x).2 hx
+      obtain ⟨m, hm⟩ := (hg qa hqa y).2 hy
+      exact .inr ⟨max n m, x, y,
+        ⟨(Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m) _ vs).ok hn,
+          (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right n m) _ vs).ok hm⟩, hq⟩
+
+/-- The extensional equality of a closure whose parameters are of types of `BaseTy`, and whose
+values at arguments of these types are of `BaseV`, to another value is determined, where the
+values of both at these arguments are the same with all answers that agree with determination:
+it asks only whether the arguments have these types, and whether the values are equal. -/
+theorem wf_ext_equal_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env} {g : Value}
+    (hAs : ∀ T ∈ erase_all (O.resolve_all (env_types env) (param_types ps)), BaseTy T)
+    (hres : ∀ vs, O.have_types P noEnv vs
+        (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
+      ∀ n x, apply O P true n (.ClosureV ps b env) vs = .Ok x → BaseV x)
+    (hf : ∀ vs, O.have_types P noEnv vs
+        (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
+      HasFixed O P (.ClosureV ps b env) vs)
+    (hg : ∀ vs, O.have_types P noEnv vs
+        (erase_all (O.resolve_all (env_types env) (param_types ps))) = true → HasFixed O P g vs) :
+    O.WF (.ext_equal P (.ClosureV ps b env) g) := by
+  have key : ∀ qa qa', O.Consistent qa → O.Consistent qa' →
+      O.rhsWith qa (.ext_equal P (.ClosureV ps b env) g) =
+        O.rhsWith qa' (.ext_equal P (.ClosureV ps b env) g) := by
+    intro qa qa' hqa hqa'
+    obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+    cases g <;> simp only [Oracle.rhsWith]
+    case ClosureV =>
+      cases eq
+      · rfl
+      · simp only [decide_eq_decide]
+        refine forall_congr' fun vs => ?_
+        have hw := have_types_base_wf (P := .Program fs cs ss is .ExtensionalEquality ft) hO noEnv
+          (vs := vs) hAs
+        rw [hw.agree hqa hqa']
+        cases hty : qa' (.have_types (.Program fs cs ss is .ExtensionalEquality ft) noEnv vs
+            (erase_all (O.resolve_all (env_types env) (param_types ps))))
+        · simp
+        · have hty' := (hw.agree hqa' hO.consistent).symm.trans hty
+          simp only [Oracle.answer] at hty'
+          simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq,
+            Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+          refine (ext_rhs_iff hO hqa (hf vs hty') (hg vs hty') _).trans
+            (Iff.trans ?_ (ext_rhs_iff hO hqa' (hf vs hty') (hg vs hty') _).symm)
+          refine or_congr Iff.rfl (exists_congr fun x => exists_congr fun y =>
+            and_congr_right fun ⟨n, hx⟩ => and_congr_right fun _ => ?_)
+          rw [(wf_ext_equal_base (hres vs hty' n x hx) y).agree hqa hqa']
+  exact Oracle.WF.intro fun qa hqa => key qa _ hqa Oracle.consistent_detAnswer
 
 /-! ## The classes of closures with the same values -/
 
@@ -386,6 +462,22 @@ theorem typed_fun (hO : O.Sound) {f : Value} {As : List Ty} {B : Ty} (hAs : ∀ 
       fun vs hvs a ⟨n, hn⟩ => ?_⟩
     exact (has_type_base hO hB noEnv noEnv a).2 (apply_has_type hO hw h0 hvs hn)
 
+/-- The extensional equality of a function value of a type from types of `BaseTy` to one, to a
+value, is determined, where the values of both at the arguments of these types are the same with
+all answers that agree with determination, so `ftruth` decides it. -/
+theorem det_ext_equal_typed (hO : O.Sound) {f : Value} {As : List Ty} {B : Ty}
+    (hAs : ∀ T ∈ As, BaseTy T) (hB : BaseTy B)
+    (hd : O.Det (.has_type P noEnv f (.FunctionType As B)) true) (g : Value)
+    (hfx : ∀ vs, O.have_types P noEnv vs As = true → HasFixed O P f vs)
+    (hgx : ∀ vs, O.have_types P noEnv vs As = true → HasFixed O P g vs) :
+    O.Det (.ext_equal P f g) (O.ext_equal P f g) := by
+  obtain ⟨hp, hf⟩ := typed_fun hO hAs hB hd
+  cases f <;> simp only [ptypes, reduceCtorEq] at hp
+  case ClosureV ps b env =>
+    cases hp
+    exact hO.det_answer (wf_ext_equal_closure hO hAs (fun vs hvs n x hx =>
+      hf vs hvs x ⟨n, hx⟩) hfx hgx)
+
 /-- Function values with values of `BaseV` have the same values either way. -/
 theorem alike_symm (hO : O.Sound) {As : List Ty} {f g : Value} (hf : BaseFun O P As f)
     (h : Alike O P noEnv As f g) : Alike O P noEnv As g f := by
@@ -402,14 +494,41 @@ theorem alike_of_value_eq (hO : O.Sound) {As : List Ty} {f g : Value}
     (hpf : ptypes O f = some As) (h : O.value_eq P fuel f g = .Ok true) :
     Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
-  rw [value_eq_closure hO] at h
+  rw [hO.value_eq] at h
   cases h
+
+/-- Function values that are equal, of functions whose values are of `BaseV`, have the same
+values. -/
+theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
+    (_hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes O f = some As)
+    (hf : BaseFun O P As f)
+    (hw : ExtEqn O P f g) (h : O.ext_equal P f g = true) : Alike O P noEnv As f g := by
+  cases f <;> try (simp [ptypes] at hpf; done)
+  rename_i ps b env
+  simp only [ptypes, Option.some.injEq] at hpf
+  cases g
+  case ClosureV ps' b' env' =>
+    rw [ext_equal_closure hO hE hw] at h
+    intro vs hvs
+    rcases h vs (by rw [hpf]; exact hvs) with h1 |
+      ⟨a, c, ha, hc, he⟩
+    · exact .inl h1
+    · refine .inr ⟨a, c, ha, hc, ?_⟩
+      exact (ext_equal_base hO (hf vs hvs a ha) c).1 he
+  all_goals
+    have e := hw
+    unfold ExtEqn at e
+    answer_rhs e
+    have h' : O.answer (.ext_equal P _ _) = true := h
+    rw [e] at h'
+    obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+    simp at h'
 
 /-- The semantics doesn't compare a function value by `value_eq`. -/
 theorem value_eq_agrees (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes O f = some As)
     {c : Bool} (h : O.value_eq P fuel f g = .Ok c) : O.value_eq P fuel f g = .Ok true := by
   cases f <;> try (simp [ptypes] at hpf; done)
-  rw [value_eq_closure hO] at h
+  rw [hO.value_eq] at h
   cases h
 
 /-! ## One integer per class -/

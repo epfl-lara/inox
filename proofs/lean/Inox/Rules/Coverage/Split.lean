@@ -37,6 +37,21 @@ def splitB (base : Term → Bool) : Nat → Term → Bool
         splitB base n (mkImp g a) && splitB base n (mkImp g b)
     | _ => false
 
+/-- `splitB` accepts more facts where `base` does. -/
+theorem splitB_mono {base base' : Term → Bool} (hb : ∀ t, base t = true → base' t = true) :
+    ∀ (n : Nat) (t : Term), splitB base n t = true → splitB base' n t = true
+  | 0, t, h => hb t h
+  | n + 1, t, h => by
+    have ih := splitB_mono hb n
+    simp only [splitB, Bool.or_eq_true] at h ⊢
+    refine h.imp (hb t) fun h => ?_
+    split at h
+    · simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
+    · simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
+    · cases h
+
 theorem eval_bool_of_typeof (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : SmtTerm}
     (h : __smtx_typeof t = .Bool) : ∃ b, __smtx_model_eval M t = .Boolean b :=
   hty.2 _ ((hty.1 M t hw (by rw [h]; exact nofun)).1.trans h)

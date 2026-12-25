@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typed relation is structural
 
@@ -106,13 +107,29 @@ theorem rm_mono {R R' S S' : Value → Value → Prop} (hR : ∀ a b, R a b → 
   | _, _, .nil => .nil
   | _, _, .cons h hv t => .cons (hR _ _ h) (hS _ _ hv) (rm_mono hR hS t)
 
-/-- The indices at which the typed relation relates values by their normal forms. -/
-abbrev foI (P : Program) (i : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) i = true
+/-- The indices at which the typed relation relates values by their normal forms: first-order
+types whose maps have keys of types that the program counts as infinite. -/
+abbrev foI (P : Program) (i : Ty) : Prop :=
+  foTy (pSs P) (foSorts (pCs P) (pSs P)) i = true ∧ FoKeys P i
+
+/-- The types of keys of maps that the typed relation may relate key class by key class:
+first-order, with maps whose keys are of types that the program counts as infinite, so that the
+equality compares the keys by their normal forms. -/
+abbrev clsK (P : Program) (K : Ty) : Prop :=
+  foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true ∧ FoKeys P K
 
 /-- A type without the refinements around it. -/
 def unrefTy : Ty → Ty
   | .RefinementType _ T _ => unrefTy T
   | T => T
+
+theorem unref_foKeys {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
+    KeyTy cs ss (unrefTy T) ↔ KeyTy cs ss T
+  | .RefinementType _ T _ => by simp only [unrefTy]; rw [unref_foKeys T, KeyTy.refine_iff]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType .. | .FPType .. | .RoundingModeType | .TypeParameter _
+  | .TupleType _ | .SetType _ | .BagType _ | .MapType .. | .FunctionType ..
+  | .PropType | .PiType .. | .SigmaType .. | .ADTType .. => by simp [unrefTy]
 
 theorem unref_fo_valTy {cs : List Constructor} {ss : List ADTSort} {E : List Id} : ∀ (T : Ty) (v : Value),
     (foTy ss E (unrefTy T) = foTy ss E T) ∧ (valTy cs ss (unrefTy T) v = valTy cs ss T v) ∧
@@ -127,14 +144,14 @@ theorem unref_fo_valTy {cs : List Constructor} {ss : List ADTSort} {E : List Id}
 /-- The indices of maps of first-order keys, at which the typed relation may relate maps key
 class by key class, and of sets of comparable elements, which it may match in any order. -/
 def mcI (P : Program) (i : Ty) : Prop :=
-  (∃ K V, unrefTy i = .MapType K V ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) ∨
+  (∃ K V, unrefTy i = .MapType K V ∧ clsK P K) ∨
     ∃ T, unrefTy i = .SetType T ∧ CmpP P T
 
 
 theorem tr_leaf : ∀ {l : Leaf} {i : Ty} {a w : Value}, ¬ foI P i → TRq Ws P l i a w → leafV a = true → w = a
   | _, _, _, _, _, .base _, _ => rfl
-  | _, _, _, _, hn, .refine h, hl => tr_leaf (by simpa only [foI, foTy] using hn) h hl
-  | _, _, _, _, hn, .perm hT _ _ _, _ => absurd hT hn
+  | _, _, _, _, hn, .refine h, hl => tr_leaf (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) h hl
+  | _, _, _, _, hn, .perm hT hKc _ _ _, _ => absurd ⟨hT, hKc⟩ hn
   | _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
   | _, _, _, _, _, .comp _ _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
   | _, _, _, _, _, .sem _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
@@ -149,8 +166,8 @@ theorem tr_tupleS : ∀ {l : Leaf} {i : Ty} {xs : List Value} {w : Value}, ¬ fo
   | _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  | _, _, _, _, hn, .refine h => by simp only [tupI]; exact tr_tupleS (by simpa only [foI, foTy] using hn) h
-  | _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
+  | _, _, _, _, hn, .refine h => by simp only [tupI]; exact tr_tupleS (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) h
+  | _, _, _, _, hn, .perm hT hKc _ _ _ => absurd ⟨hT, hKc⟩ hn
 
 theorem tr_setS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List Value} {w : Value}, ¬ foI P i → ¬ mcI P i →
     TRq Ws P l i (.SetV t xs) w → ∃ ys, w = .SetV t ys ∧ RL (TRq Ws P l (elI i)) xs ys
@@ -161,8 +178,8 @@ theorem tr_setS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List Value} {w : Value}
   | _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, hn, hm, .refine h => by
     simp only [elI]
-    exact tr_setS (by simpa only [foI, foTy] using hn) (by simpa only [mcI, unrefTy] using hm) h
-  | _, _, _, _, _, hn, _, .perm hT _ _ _ => absurd hT hn
+    exact tr_setS (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) (by simpa only [mcI, unrefTy] using hm) h
+  | _, _, _, _, _, hn, _, .perm hT hKc _ _ _ => absurd ⟨hT, hKc⟩ hn
   | _, _, _, _, _, _, hm, .setS hT _ _ _ _ _ => absurd (.inr ⟨_, rfl, hT⟩) hm
 
 theorem tr_bagS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List BagEntry} {w : Value}, ¬ foI P i → TRq Ws P l i (.BagV t xs) w →
@@ -172,8 +189,8 @@ theorem tr_bagS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List BagEntry} {w : Val
   | _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  | _, _, _, _, _, hn, .refine h => by simp only [elI]; exact tr_bagS (by simpa only [foI, foTy] using hn) h
-  | _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
+  | _, _, _, _, _, hn, .refine h => by simp only [elI]; exact tr_bagS (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) h
+  | _, _, _, _, _, hn, .perm hT hKc _ _ _ => absurd ⟨hT, hKc⟩ hn
 
 theorem tr_mapS : ∀ {l : Leaf} {i : Ty} {k t : Ty} {xs : List MapEntry} {d w : Value},
     ¬ foI P i → ¬ mcI P i → TRq Ws P l i (.MapV k t xs d) w →
@@ -187,9 +204,9 @@ theorem tr_mapS : ∀ {l : Leaf} {i : Ty} {k t : Ty} {xs : List MapEntry} {d w :
   | _, _, _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, hn, hm, .refine h => by
     simp only [keyI, valI]
-    exact tr_mapS (by simpa only [foI, foTy] using hn) (by simpa only [mcI, unrefTy] using hm) h
-  | _, _, _, _, _, _, _, hn, _, .perm hT _ _ _ => absurd hT hn
-  | _, _, _, _, _, _, _, _, hm, .mapS hK _ _ _ => absurd (.inl ⟨_, _, rfl, hK⟩) hm
+    exact tr_mapS (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) (by simpa only [mcI, unrefTy] using hm) h
+  | _, _, _, _, _, _, _, hn, _, .perm hT hKc _ _ _ => absurd ⟨hT, hKc⟩ hn
+  | _, _, _, _, _, _, _, _, hm, .mapS hK hKc _ _ _ _ => absurd (.inl ⟨_, _, rfl, hK, hKc⟩) hm
 
 theorem tr_adtS : ∀ {l : Leaf} {i : Ty} {c : Id} {tps : List Ty} {xs : List Value} {w : Value},
     ¬ foI P i → TRq Ws P l i (.ADTV c tps xs) w → ∃ ys, w = .ADTV c tps ys ∧ RLi (TRq Ws P l) (adtI P i c) xs ys
@@ -198,8 +215,8 @@ theorem tr_adtS : ∀ {l : Leaf} {i : Ty} {c : Id} {tps : List Ty} {xs : List Va
   | _, _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
-  | _, _, _, _, _, _, hn, .refine h => by simp only [adtI]; exact tr_adtS (by simpa only [foI, foTy] using hn) h
-  | _, _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
+  | _, _, _, _, _, _, hn, .refine h => by simp only [adtI]; exact tr_adtS (by simpa only [foI, foTy, FoKeys, KeyTy.refine_iff] using hn) h
+  | _, _, _, _, _, _, hn, .perm hT hKc _ _ _ => absurd ⟨hT, hKc⟩ hn
 
 theorem rl_sr {T : Ty} : ∀ {xs ys : List Value}, RL (TRq Ws P l T) xs ys →
     any_contains_function xs = false → RL (SR Ws P l T) xs ys
@@ -291,40 +308,48 @@ theorem foTy_of_unref {ss : List ADTSort} {E : List Id} : ∀ {T : Ty},
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType .., h | .FunctionType .., h
   | .PropType, h | .PiType .., h | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
 
-/-- At a data type whose sort has a custom equality, values are related only to themselves. -/
-theorem tr_eq_sortEqU : ∀ {l : Leaf} {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TRq Ws P l T a b →
-    unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → b = a
-  | _, _, _, _, _, _, .base h, hT, _ => by
-    rename_i T0 _
-    cases T0 <;> simp_all [baseV]
-  | _, _, _, _, _, _, .adt _ _ heq _, hT, hs => by
-    simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
-  | _, _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
-  | _, _, _, _, _, _, .perm hf _ _ _, hT, hs => by rw [foTy_unref hf hT] at hs; cases hs
+/-- The custom equality of data values of the fuel `n` keeps the typed relation: for related fields
+of constructors of a sort with a custom equality, with the witnesses of its typing, the equality of
+the data values of the first fields eventually gives its result with the second. -/
+def EqResp (O : Oracle) (P : Program) (n : Int) : Prop :=
+  ∀ {Ws : Oracle → Prop} {l : Leaf} {s : Id} {tps : List Ty} {c d f : Id} {t t2 : List Ty}
+    {xs xs' ys ys' : List Value} {Fc Fd : List Ty}, sort_equality P c = some f → t = tps →
+    ctorTys (pCs P) (pSs P) s tps c = some Fc → TRLq Ws P l (erase_all Fc) xs xs' → EqEv P s tps Fc →
+    ctorTys (pCs P) (pSs P) s tps d = some Fd → TRLq Ws P l (erase_all Fd) ys ys' → EqEv P s tps Fd →
+    ∀ v, O.value_eq P n (.ADTV c t xs) (.ADTV d t2 ys) = .Ok v →
+      ∃ N, ∀ m, N ≤ m → O.value_eq P m (.ADTV c t xs') (.ADTV d t2 ys') = .Ok v
+
+/-- At a data type whose sort has a custom equality, related values are data values of one
+constructor of the sort, whose fields are related, with the witness of the equality's typing. -/
+theorem tr_adt_unref : ∀ {l : Leaf} {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TRq Ws P l T a b →
+    unrefTy T = .ADTType s tps → sortEq (pSs P) s = true →
+    ∃ c t xs ys Fs, a = .ADTV c t xs ∧ b = .ADTV c t ys ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
+      TRLq Ws P l (erase_all Fs) xs ys ∧ EqEv P s tps Fs ∧ t = tps
+  | _, T0, v0, _, _, _, .base h, hT, hs => by
+    clear hs; revert h hT
+    cases T0 <;> cases v0 <;> simp [baseV, unrefTy]
+  | _, _, _, _, _, _, .adt hF h heq hta, hT, hs => by
+    simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, rfl⟩ := hT
+    exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq hs, hta⟩
+  | _, _, _, _, _, _, .refine h, hT, hs => tr_adt_unref h (by simpa only [unrefTy] using hT) hs
+  | _, _, _, _, _, _, .perm hf _ _ _ _, hT, hs => by rw [foTy_unref hf hT] at hs; cases hs
   | _, _, _, _, _, _, .tuple _, hT, _ | _, _, _, _, _, _, .fo .., hT, _ | _, _, _, _, _, _, .comp .., hT, _ | _, _, _, _, _, _, .sem .., hT, _ | _, _, _, _, _, _, .prop (hsd := _) .., hT, _
   | _, _, _, _, _, _, .set _ _, hT, _ | _, _, _, _, _, _, .setS .., hT, _ | _, _, _, _, _, _, .bag (hsd := _) _, hT, _ | _, _, _, _, _, _, .map .., hT, _
   | _, _, _, _, _, _, .clo (hsd := _) .., hT, _ => by simp [unrefTy] at hT
 
-theorem tr_eq_sortEq {s : Id} {tps : List Ty} {a b : Value} (h : TRq Ws P l (.ADTType s tps) a b)
-    (hs : sortEq (pSs P) s = true) : b = a :=
-  tr_eq_sortEqU (s := s) (tps := tps) h rfl hs
-
-/-- A data value of a constructor with a custom equality is related only to itself, at a data
-type of its sort. -/
+/-- A data value of a constructor with a custom equality is related at a data type of its sort. -/
 theorem tr_adt_sortEq {f : Id} : ∀ {l : Leaf} {T : Ty} {c : Id} {tps : List Ty} {xs : List Value} {a : Value},
     TRq Ws P l T (.ADTV c tps xs) a → sort_equality P c = some f →
-    ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true ∧ a = .ADTV c tps xs
+    ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true
   | _, _, _, _, _, _, .base h, _ => by simp [baseV] at h
   | _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
   | _, _, _, _, _, _, .comp _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
   | _, _, _, _, _, _, .sem _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
-  | _, _, _, _, _, _, .adt hF _ heq _, hf => by
-    have hs := sortEq_of_ctorTys hF hf
-    exact ⟨_, _, rfl, hs, by rw [heq hs]⟩
+  | _, _, _, _, _, _, .adt hF _ _ _, hf => ⟨_, _, rfl, sortEq_of_ctorTys hF hf⟩
   | _, _, _, _, _, _, .refine h, hf => by
-    obtain ⟨s, tps', hT, hs, ha⟩ := tr_adt_sortEq h hf
-    exact ⟨s, tps', by simpa only [unrefTy] using hT, hs, ha⟩
-  | _, _, _, _, _, _, .perm hT ha _ _, hf => by
+    obtain ⟨s, tps', hT, hs⟩ := tr_adt_sortEq h hf
+    exact ⟨s, tps', by simpa only [unrefTy] using hT, hs⟩
+  | _, _, _, _, _, _, .perm hT _ ha _ _, hf => by
     obtain ⟨s, tps, Fs, hu, hF⟩ := valTy_adt_unref ha
     have h2 := foTy_of_unref hT; rw [hu] at h2
     rw [sort_equality_none_of_fo hF h2] at hf; cases hf
@@ -336,8 +361,9 @@ theorem tr_unrefine {x : Id} {T : Ty} {p : Expr} {a b : Value}
   cases h with
   | base h => simp [baseV] at h
   | refine h => exact h
-  | perm hT ha hb hc =>
-    exact .perm (by simpa only [foTy] using hT) (by rwa [valTy_refine] at ha)
+  | perm hT hKc ha hb hc =>
+    exact .perm (by simpa only [foTy] using hT) hKc.refine
+      (by rwa [valTy_refine] at ha)
       (by rwa [valTy_refine] at hb) hc
 
 theorem tr_unref : ∀ {T : Ty} {a b : Value}, TRq Ws P l T a b → TRq Ws P l (unrefTy T) a b
@@ -394,17 +420,24 @@ theorem map_shape {cs : List Constructor} {ss : List ADTSort} {K V : Ty} {v : Va
   cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at h
   exact ⟨_, _, _, _, rfl, valMap_iff.mp h.1.1.1, h.1.1.2⟩
 
+/-- The type of the keys stored in a map of a type of keys `K` is `K`, erased. -/
+theorem map_keyTy {cs : List Constructor} {ss : List ADTSort} {K V kt vt : Ty} {xs : List MapEntry}
+    {d : Value} (h : valTy cs ss (.MapType K V) (.MapV kt vt xs d) = true) : erase kt = erase K := by
+  simp only [valTy, Bool.and_eq_true] at h
+  have h := h.1.2; simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
+
 /-- Maps related at a type of first-order keys and other values are related class by class. -/
 theorem tr_map_cls {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value}
     (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hn : ¬ foI P (.MapType K V))
     (h : TRq Ws P l (.MapType K V) (.MapV kt vt xs d) u') :
     ∃ kt' vt' ys d', u' = .MapV kt' vt' ys d' ∧ (∀ κ, TRCq Ws P l K V d d' (clsE κ xs) (clsE κ ys)) ∧
-      TRq Ws P l V d d' := by
+      TRq Ws P l V d d' ∧ (countless K = true ∨ ∀ κ, clsE κ xs = [] ↔ clsE κ ys = []) := by
   cases h with
   | base h => simp [baseV] at h
-  | map h hd => exact ⟨_, _, _, _, rfl, fun κ => .same (trm_cls hK h κ), hd⟩
-  | mapS _ h hd => exact ⟨_, _, _, _, rfl, h, hd⟩
-  | perm hT => exact absurd hT hn
+  | map h hd =>
+    exact ⟨_, _, _, _, rfl, fun κ => .same (trm_cls hK h κ), hd, .inr fun κ => trm_nil_iff (trm_cls hK h κ)⟩
+  | mapS _ _ hcov h hd => exact ⟨_, _, _, _, rfl, h, hd, hcov⟩
+  | perm hT hKc => exact absurd ⟨hT, hKc⟩ hn
 
 /-- More fuel keeps the results of the calls of the program's functions. -/
 def CallMono (O : Oracle) (P : Program) : Prop :=
@@ -418,7 +451,8 @@ theorem callMono_of_sound {O : Oracle} {P : Program} (hO : O.Sound) : CallMono O
 variable (hO : O.SoundRest) {n : Int}
 include hO
 
-theorem se_ok {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs ys : List MapEntry}
+theorem se_ok {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
+    {xs ys : List MapEntry}
     {d e : Value} (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)
     (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) : ∀ {ks : List MapEntry} {r : Bool},
     (∀ k ∈ ks, valTy (pCs P) (pSs P) K (entryKey k) = true) →
@@ -429,7 +463,7 @@ theorem se_ok {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {x
     have hk0 := hk _ List.mem_cons_self
     simp only [entryKey] at hk0
     rw [hO.same_entries] at h; dsimp only at h
-    rw [map_get_fo hO hK hk0 hx, map_get_fo hO hK hk0 hy] at h; dsimp only at h
+    rw [map_get_fo hO hK hKc hk0 hx, map_get_fo hO hK hKc hk0 hy] at h; dsimp only at h
     split at h
     · rename_i b hb
       split at h
@@ -437,7 +471,7 @@ theorem se_ok {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {x
         intro z hz
         rcases List.mem_cons.mp hz with rfl | hz
         · exact ⟨b, by simp only [entryKey, lookupK]; exact hb⟩
-        · exact se_ok hK hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz)) ho z hz
+        · exact se_ok hK hKc hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz)) ho z hz
       · cases h
       · cases h
     · cases h
@@ -449,7 +483,8 @@ theorem mem_clsE_self {es : List MapEntry} {k : MapEntry} (h : k ∈ es) : k ∈
 
 /-- Comparisons of the entries of maps related class by class at first-order keys give eventually
 the same results. -/
-theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {s : Nat}
+theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
+    {s : Nat}
     (HVv : HVr O P (SR Ws P l V) n s) {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
     (hX : ∀ κ, TRMq Ws P l K V (clsE κ xs) (clsE κ xs')) (hY : ∀ κ, TRMq Ws P l K V (clsE κ ys) (clsE κ ys'))
     (hd : TRq Ws P l V d d') (he : TRq Ws P l V e e')
@@ -467,7 +502,7 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     (hks : ∀ κ, clsE κ ks = [] ↔ clsE κ ks' = []) :
     ER Eq (O.same_entries P n ks xs d ys e) (fun m => O.same_entries P m ks' xs' d' ys' e') := by
   intro r hr
-  have hok := se_ok hO hK hvx hvy hvk hr
+  have hok := se_ok hO hK hKc hvx hvy hvk hr
   let B : Int → Bool := fun κ =>
     match O.value_eq P n (lookupK κ xs d) (lookupK κ ys e) with
     | .Ok b => b
@@ -476,7 +511,7 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
       (lookupK (eqKey (entryKey k)) ys e) = .Ok (B (eqKey (entryKey k))) := fun k hk => by
     obtain ⟨b, hb⟩ := hok k hk
     simp only [B, hb]
-  rw [se_of hO hK hvx hvy hvk hB] at hr
+  rw [se_of hO hK hKc hvx hvy hvk hB] at hr
   cases hr
   have hsz : ∀ κ (l : List MapEntry) (δ : Value), (∀ x ∈ l, sizeOf (entryVal x) < s) → sizeOf δ < s →
       sizeOf (lookupK κ l δ) < s := fun κ l δ hl hδ => by
@@ -520,7 +555,7 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
   obtain ⟨N, hN⟩ := hall ks' hcls'
   refine ⟨N, _, rfl, fun m hm => ?_⟩
   dsimp only
-  rw [se_of hO hK hvx' hvy' hvk' (hN m hm)]
+  rw [se_of hO hK hKc hvx' hvy' hvk' (hN m hm)]
   congr 1
   rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
   have hcls : ∀ k ∈ ks, ∃ k' ∈ ks', eqKey (entryKey k') = eqKey (entryKey k) := fun k hk => by
@@ -538,12 +573,95 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     obtain ⟨k', hk', he⟩ := hcls2 k hk
     rw [← he]; exact h k' hk'
 
+/-- The classes of the keys of entries. -/
+noncomputable def keySet (es : List MapEntry) : Finset Int := (es.map fun e => eqKey (entryKey e)).toFinset
+
+omit hO in
+theorem mem_keySet {κ : Int} {es : List MapEntry} : κ ∈ keySet es ↔ clsE κ es ≠ [] := by
+  simp [keySet, clsE, List.filter_eq_nil_iff]
+
+omit hO in
+/-- Entries with the same classes of keys have the same classes of keys. -/
+theorem keySet_eq {xs xs' : List MapEntry} (h : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = []) :
+    keySet xs = keySet xs' := by
+  ext κ; rw [mem_keySet, mem_keySet]; exact not_congr (h κ)
+
+omit hO in
+theorem append_entries_eq : ∀ {xs ys : List MapEntry}, append_entries xs ys = xs ++ ys
+  | [], _ => by simp [append_entries]
+  | _ :: xs, _ => by simp [append_entries, append_entries_eq (xs := xs)]
+
+/-- At keys that the equality compares by their normal forms, the count of the distinct keys of
+entries is that of their classes of keys, outside of those of the values seen. -/
+theorem distinct_keys_cls {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeys P K) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+    (∀ x ∈ acc, valTy (pCs P) (pSs P) K x = true) →
+    distinct_keys O P n acc es = .Ok ((keySet es \ (acc.map eqKey).toFinset).card : Int)
+  | [], _, _, _ => by rw [distinct_keys]; simp [keySet]
+  | .MapEntry k v :: es, acc, he, ha => by
+    have hk : valTy (pCs P) (pSs P) K k = true := he _ List.mem_cons_self
+    have he' : ∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true :=
+      fun e h => he e (List.mem_cons_of_mem _ h)
+    have hcls : keySet (.MapEntry k v :: es) = insert (eqKey k) (keySet es) := by
+      simp [keySet, entryKey]
+    rw [distinct_keys, set_contains_fo hO hK hKc ha hk]
+    dsimp only
+    by_cases hin : ∃ x ∈ acc, canonD x = canonD k
+    · simp only [hin, decide_true, dite_true]
+      rw [distinct_keys_cls hK hKc he' ha, hcls,
+        Finset.insert_sdiff_of_mem]
+      obtain ⟨x, hx, hxk⟩ := hin
+      simp only [List.mem_toFinset, List.mem_map]
+      exact ⟨x, hx, eqKey_eq_iff.mpr hxk⟩
+    · simp only [hin, decide_false, Bool.false_eq_true, dite_false]
+      rw [distinct_keys_cls hK hKc he' (fun x hx => (List.mem_cons.mp hx).elim (fun h => h ▸ hk) (ha x))]
+      dsimp only
+      have hnot : eqKey k ∉ (acc.map eqKey).toFinset := by
+        simp only [List.mem_toFinset, List.mem_map, not_exists, not_and]
+        exact fun x hx hxk => hin ⟨x, hx, eqKey_eq_iff.mp hxk⟩
+      rw [hcls, List.map_cons, List.toFinset_cons, Finset.insert_sdiff_of_notMem _ hnot, Finset.sdiff_insert]
+      have hc : ∀ (a : Int) (X : Finset Int), (insert a X).card = (X.erase a).card + 1 := fun a X => by
+        rw [← Finset.card_insert_of_notMem (Finset.notMem_erase a X)]; simp
+      rw [hc]; push_cast; rfl
+
+/-- At keys that the equality compares by their normal forms, whether maps cover their type of keys
+depends only on their classes of keys and on their type of keys, erased. -/
+theorem keys_cover_cls {K kt kt' : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeys P K) (hkt : erase kt = erase kt') {xs ys xs' ys' : List MapEntry}
+    (hx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (hy : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (hx' : ∀ e ∈ xs', valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (hy' : ∀ e ∈ ys', valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (hsx : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = []) (hsy : ∀ κ, clsE κ ys = [] ↔ clsE κ ys' = []) :
+    ∃ c, keys_cover O P n kt xs ys = .Ok c ∧ ∀ m, keys_cover O P m kt' xs' ys' = .Ok c := by
+  have hm : ∀ {as bs : List MapEntry}, (∀ e ∈ as, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+      (∀ e ∈ bs, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+      ∀ e ∈ append_entries as bs, valTy (pCs P) (pSs P) K (entryKey e) = true := fun ha hb e he =>
+    (mem_append_entries.mp he).elim (ha e) (hb e)
+  have hcl : keySet (append_entries xs ys) = keySet (append_entries xs' ys') := by
+    simp only [append_entries_eq, keySet, List.map_append, List.toFinset_append]
+    rw [← keySet, ← keySet, ← keySet, ← keySet, keySet_eq hsx, keySet_eq hsy]
+  have e1 := distinct_keys_cls hO (n := n) hK hKc (acc := []) (hm hx hy) (by simp)
+  have e2 := fun m => distinct_keys_cls hO (n := m) hK hKc (acc := []) (hm hx' hy') (by simp)
+  rw [← hcl] at e2
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [keys_cover]
+  rw [e1, hkt]
+  simp only [e2]
+  split
+  · exact ⟨false, rfl, fun _ => rfl⟩
+  · split
+    · exact ⟨_, rfl, fun _ => rfl⟩
+    · exact ⟨false, rfl, fun _ => rfl⟩
+
 /-- At maps of first-order keys and other values, related class by class, and at sets matched in any
 order, the equality of values without functions gives eventually the same results, given that of
 their parts. -/
 theorem sr_mc_hv {i : Ty} (s : Nat) (hn : ¬ foI P i) (hm : mcI P i)
     (ih : ∀ j, HVr O P (SR Ws P l j) n s) : HVr O P (SR Ws P l i) n (s + 1) := by
-  rcases hm with ⟨K, V, hu, hK⟩ | ⟨T, hu, hT⟩
+  rcases hm with ⟨K, V, hu, hK, hKc⟩ | ⟨T, hu, hT⟩
   case inr =>
     intro a b a' b' hsa hsb ha hb r hr
     have h1 := tr_unref ha.1; rw [hu] at h1
@@ -552,20 +670,21 @@ theorem sr_mc_hv {i : Ty} (s : Nat) (hn : ¬ foI P i) (hm : mcI P i)
   have hnm : ¬ foI P (.MapType K V) := by
     intro h; apply hn
     have := (unref_fo_valTy (cs := pCs P) (ss := pSs P) (E := foSorts (pCs P) (pSs P)) i .UnitV).1
-    simp only [foI] at h ⊢; rw [← this, hu]; exact h
+    exact ⟨by rw [← this, hu]; exact h.1, (unref_foKeys i).mp (by rw [hu]; exact h.2)⟩
   intro a b a' b' hsa hsb ha hb r hr
   obtain ⟨ha, hca⟩ := ha
   obtain ⟨hb, hcb⟩ := hb
   replace ha := tr_unref ha; rw [hu] at ha
   replace hb := tr_unref hb; rw [hu] at hb
-  by_cases hV : CmpP P V
-  · exact cmp_hv hO (cmpTy_map hK hV) (s + 1) a b a' b' hsa hsb ⟨ha, hca⟩ ⟨hb, hcb⟩ r hr
+  by_cases hV : CmpP P V ∧ countless K = true
+  · exact cmp_hv hO (cmpTy_map hK (.map hV.2 hKc .unit) hV.1) (s + 1) a b a' b' hsa hsb
+      ⟨ha, hca⟩ ⟨hb, hcb⟩ r hr
   obtain ⟨kt, vt, xs, d, rfl, hvx, -⟩ := map_shape (tr_valTy ha)
   obtain ⟨kt2, vt2, ys, e, rfl, hvy, -⟩ := map_shape (tr_valTy hb)
   have hva' := tr_valTy_r ha
   have hvb' := tr_valTy_r hb
-  obtain ⟨_, _, xs', d', rfl, hX, hd⟩ := tr_map_cls hK hnm ha
-  obtain ⟨_, _, ys', e', rfl, hY, he⟩ := tr_map_cls hK hnm hb
+  obtain ⟨kt', _, xs', d', rfl, hX, hd, hcx⟩ := tr_map_cls hK hnm ha
+  obtain ⟨_, _, ys', e', rfl, hY, he, hcy⟩ := tr_map_cls hK hnm hb
   obtain ⟨_, _, _, _, h1, hvx', -⟩ := map_shape hva'
   obtain ⟨_, _, _, _, h2, hvy', -⟩ := map_shape hvb'
   simp only [Value.MapV.injEq] at h1 h2
@@ -587,22 +706,62 @@ theorem sr_mc_hv {i : Ty} (s : Nat) (hn : ¬ foI P i) (hm : mcI P i)
   simp only [contains_function, Bool.or_eq_false_iff, any_no_closure_map_iff] at hca hcb
   have cx : ∀ x ∈ xs, contains_function (entryVal x) = false := fun ⟨_, _⟩ hx => (hca.1 _ _ hx).2
   have cy : ∀ y ∈ ys, contains_function (entryVal y) = false := fun ⟨_, _⟩ hy => (hcb.1 _ _ hy).2
-  replace hX : ∀ κ, TRMq Ws P l K V (clsE κ xs) (clsE κ xs') := fun κ => by
-    have h := hX κ
-    generalize clsE κ xs = l1 at h ⊢
-    generalize clsE κ xs' = l2 at h ⊢
-    cases h with
-    | same h => exact h
-    | left h | right h => exact absurd h hV
-  replace hY : ∀ κ, TRMq Ws P l K V (clsE κ ys) (clsE κ ys') := fun κ => by
-    have h := hY κ
-    generalize clsE κ ys = l1 at h ⊢
-    generalize clsE κ ys' = l2 at h ⊢
-    cases h with
-    | same h => exact h
-    | left h | right h => exact absurd h hV
+  have hcov : ∀ {as bs : List MapEntry}, (countless K = true ∨ ∀ κ, clsE κ as = [] ↔ clsE κ bs = []) →
+      (∀ κ, TRCq Ws P l K V d d' (clsE κ as) (clsE κ bs) ∨ TRCq Ws P l K V e e' (clsE κ as) (clsE κ bs)) →
+      ∀ κ, TRMq Ws P l K V (clsE κ as) (clsE κ bs) := by
+    intro as bs hc hX κ
+    rcases hX κ with h | h <;>
+    · generalize e1 : clsE κ as = l1 at h
+      generalize e2 : clsE κ bs = l2 at h
+      cases h with
+      | same h => exact h
+      | left hV' | right hV' =>
+        rcases hc with hc | hc
+        · exact absurd ⟨hV', hc⟩ hV
+        · have := hc κ; rw [e1, e2] at this; simp at this
+  replace hX : ∀ κ, TRMq Ws P l K V (clsE κ xs) (clsE κ xs') := hcov hcx fun κ => .inl (hX κ)
+  replace hY : ∀ κ, TRMq Ws P l K V (clsE κ ys) (clsE κ ys') := hcov hcy fun κ => .inr (hY κ)
   have hkx : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = [] := fun κ => trm_nil_iff (hX κ)
   have hky : ∀ κ, clsE κ ys = [] ↔ clsE κ ys' = [] := fun κ => trm_nil_iff (hY κ)
+  -- whether the maps cover their type of keys: the same, with the same classes of keys
+  have hkt : erase kt = erase kt' := by rw [map_keyTy (tr_valTy ha), map_keyTy hva']
+  have hkc : ∃ c, keys_cover O P n kt xs ys = .Ok c ∧ ∀ m, keys_cover O P m kt' xs' ys' = .Ok c := by
+    by_cases hcl : countless K = true
+    · have hk : keysInf P kt = true := by
+        rw [keysInf_erase (map_keyTy (tr_valTy ha))]; exact keysInf_countless hcl
+      have hk' : keysInf P kt' = true := by rw [← keysInf_erase hkt]; exact hk
+      exact ⟨false, keys_cover_keysInf hk _ _, fun m => keys_cover_keysInf hk' _ _⟩
+    · exact keys_cover_cls hO hK hKc hkt kx ky kx' ky' hkx hky
+  -- the comparisons of the entries
+  have hSE : ∀ r, (match O.same_entries P n xs xs d ys e with
+      | .Ok l => if _h : l = true then O.same_entries P n ys xs d ys e else .Ok false
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) = .Ok r → ∃ N, ∀ m, N ≤ m →
+      (match O.same_entries P m xs' xs' d' ys' e' with
+      | .Ok l => if _h : l = true then O.same_entries P m ys' xs' d' ys' e' else .Ok false
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) = .Ok r := by
+    intro r hr
+    split at hr
+    · rename_i l hl
+      obtain ⟨N1, l', hll, h1⟩ := se_cls hO hK hKc (ih V) hX hY hd he sx sy (by omega) (by omega) cx cy
+        hca.2 hcb.2 kx kx' ky ky' kx kx' hkx l hl
+      beta_reduce at h1
+      subst hll
+      by_cases hl2 : l = true
+      · subst hl2
+        rw [dite_eq_left rfl] at hr
+        obtain ⟨N2, r', hrr, h2⟩ := se_cls hO hK hKc (ih V) hX hY hd he sx sy (by omega) (by omega) cx cy
+          hca.2 hcb.2 kx kx' ky ky' ky ky' hky r hr
+        beta_reduce at h2
+        subst hrr
+        exact ⟨max N1 N2, fun m hm => by
+          rw [h1 m (le_of_max_le_left hm)]; dsimp only; rw [dite_eq_left rfl]
+          exact h2 m (le_of_max_le_right hm)⟩
+      · rw [dite_eq_right hl2] at hr
+        exact ⟨N1, fun m hm => by rw [h1 m hm]; dsimp only; rw [dite_eq_right hl2]; exact hr⟩
+    · cases hr
+    · cases hr
   rw [hO.value_eq] at hr; dsimp only at hr
   split at hr
   · rename_i same heq
@@ -611,39 +770,38 @@ theorem sr_mc_hv {i : Ty} (s : Nat) (hn : ¬ foI P i) (hm : mcI P i)
     by_cases hs : same = true
     · subst hs
       rw [dite_eq_left rfl] at hr
-      split at hr
-      · rename_i l hl
-        refine absorbV (se_cls hO hK (ih V) hX hY hd he sx sy (by omega) (by omega) cx cy hca.2 hcb.2 kx kx' ky ky'
-          kx kx' hkx l hl) ?_
-        intro c hc; subst hc
-        by_cases hl2 : l = true
-        · subst hl2
-          rw [dite_eq_left rfl] at hr
-          refine absorbV (se_cls hO hK (ih V) hX hY hd he sx sy (by omega) (by omega) cx cy hca.2 hcb.2 kx kx' ky ky'
-            ky ky' hky r hr) ?_
-          intro c hc; subst hc
-          exact closeV 0 r (fun m _ h3 h2 h1 => by
-            dsimp only; rw [hO.value_eq]; simp only [h1, h2, dite_true]; exact h3) rfl
-        · rw [dite_eq_right hl2] at hr
-          exact closeV 0 r (fun m _ h2 h1 => by
-            dsimp only; rw [hO.value_eq]
-            simp only [h1, h2, hl2, dite_true, Bool.false_eq_true, dite_false]; exact hr) rfl
-      · cases hr
-      · cases hr
+      obtain ⟨N, hN⟩ := hSE r hr
+      exact closeV N r (fun m hm h1 => by
+        dsimp only; rw [hO.value_eq]; simp only [h1, dite_true]; exact hN m hm) rfl
     · rw [dite_eq_right hs] at hr
-      exact closeV 0 r (fun m _ h1 => by
-        dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
+      obtain ⟨c, hc, hc'⟩ := hkc
+      rw [hc] at hr; dsimp only at hr
+      by_cases hcc : c = true
+      · subst hcc
+        rw [dite_eq_left rfl] at hr
+        obtain ⟨N, hN⟩ := hSE r hr
+        exact closeV N r (fun m hm h1 => by
+          dsimp only; rw [hO.value_eq]; simp only [h1]; rw [dite_eq_right hs, hc' m]; dsimp only
+          rw [dite_eq_left rfl]; exact hN m hm) rfl
+      · rw [dite_eq_right hcc] at hr
+        exact closeV 0 r (fun m _ h1 => by
+          dsimp only; rw [hO.value_eq]; simp only [h1]; rw [dite_eq_right hs, hc' m]; dsimp only
+          rw [dite_eq_right hcc]; exact hr) rfl
   · cases hr
   · cases hr
 
 /-- The equality of values gives related values without functions the same results, at any
-type. -/
-theorem sr_hv (hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (SR Ws P l T) n s := fun s =>
-  rr_value_eq_s hO structural_sr (fun i hi s => cmp_hv hO (cmpTy_of_fo hi) s)
+type, given that the custom equalities do. -/
+theorem sr_hv (_hM : CallMono O P) (hC : EqResp O P n) (T : Ty) : ∀ s, HVr O P (SR Ws P l T) n s := fun s =>
+  rr_value_eq_s hO structural_sr (fun i hi s => cmp_hv hO (cmpTy_of_foK hi.1 hi.2) s)
     (fun i s hn hm ih => sr_mc_hv hO s hn hm ih) (fun i f c tps xs d tps2 ys a' b' hf ha hb v hv => by
-    obtain ⟨s0, tps0, hT, hs, rfl⟩ := tr_adt_sortEq ha.1 hf
-    rw [tr_eq_sortEqU hb.1 hT hs]
-    exact ⟨n, fun m hm => (le_value_eq' hO (hM false _ _ hm) _ _).ok hv⟩) s T
+    obtain ⟨s0, tps0, hT, hs⟩ := tr_adt_sortEq ha.1 hf
+    obtain ⟨c1, t1, xs1, xs1', Fc, e1, rfl, hFc, hxc, hEc, ht1⟩ := tr_adt_unref ha.1 hT hs
+    obtain ⟨d1, t2, ys1, ys1', Fd, e2, rfl, hFd, hyd, hEd, -⟩ := tr_adt_unref hb.1 hT hs
+    simp only [Value.ADTV.injEq] at e1 e2
+    obtain ⟨rfl, rfl, rfl⟩ := e1
+    obtain ⟨rfl, rfl, rfl⟩ := e2
+    exact hC hf ht1 hFc hxc hEc hFd hyd hEd v hv) s T
 
 omit hO in
 theorem tr_hc (T : Ty) : ∀ a b, TRq Ws P l T a b → contains_function a = contains_function b :=
@@ -683,14 +841,16 @@ variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
 
 /-- Values of first-order types that are the same for the equality are related. -/
 theorem trl_perm : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value},
-    foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → valTys (pCs P) (pSs P) Ts xs = true →
+    foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → (∀ T ∈ Ts, FoKeys P T) →
+    valTys (pCs P) (pSs P) Ts xs = true →
     valTys (pCs P) (pSs P) Ts ys = true → canonDs xs = canonDs ys → TRLq Ws P l Ts xs ys
-  | _, [], [], [], _, _, _, _ => .nil
-  | _, T :: Ts, x :: xs, y :: ys, hT, hx, hy, h => by
+  | _, [], [], [], _, _, _, _, _ => .nil
+  | _, T :: Ts, x :: xs, y :: ys, hT, hK, hx, hy, h => by
     simp only [foTys, valTys, canonDs, Bool.and_eq_true, List.cons.injEq] at hT hx hy h
-    exact .cons (.perm hT.1 hx.1 hy.1 h.1) (trl_perm hT.2 hx.2 hy.2 h.2)
-  | _, [], _ :: _, _, _, hx, _, _ | _, _ :: _, [], _, _, hx, _, _ => by simp [valTys] at hx
-  | _, [], [], _ :: _, _, _, hy, _ | _, _ :: _, _ :: _, [], _, _, hy, _ => by simp [valTys] at hy
+    exact .cons (.perm hT.1 (hK T List.mem_cons_self) hx.1 hy.1 h.1)
+      (trl_perm hT.2 (fun U hU => hK U (List.mem_cons_of_mem _ hU)) hx.2 hy.2 h.2)
+  | _, [], _ :: _, _, _, _, hx, _, _ | _, _ :: _, [], _, _, _, hx, _, _ => by simp [valTys] at hx
+  | _, [], [], _ :: _, _, _, _, hy, _ | _, _ :: _, _ :: _, [], _, _, _, hy, _ => by simp [valTys] at hy
 
 /-- Values related at a tuple type are tuples whose elements are related. -/
 theorem tr_tuple_cases {Ts : List Ty} {a b : Value} (h : TRq Ws P l (.TupleType Ts) a b) :
@@ -698,21 +858,21 @@ theorem tr_tuple_cases {Ts : List Ty} {a b : Value} (h : TRq Ws P l (.TupleType 
   cases h with
   | base h => simp [baseV] at h
   | tuple h => exact ⟨_, _, rfl, rfl, h⟩
-  | perm hT ha hb hc =>
+  | perm hT hKc ha hb hc =>
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
     simp only [canonD, Value.TupleV.injEq] at hc
-    exact ⟨_, _, rfl, rfl, trl_perm (by simpa only [foTy] using hT) ha hb hc⟩
+    exact ⟨_, _, rfl, rfl, trl_perm (by simpa only [foTy] using hT) hKc.tuple ha hb hc⟩
 
 /-- Values related at a data type are data values of one constructor whose fields are related. -/
 theorem tr_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : TRq Ws P l (.ADTType s tps) a b) :
     ∃ c t xs ys Fs, a = .ADTV c t xs ∧ b = .ADTV c t ys ∧
       ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRLq Ws P l (erase_all Fs) xs ys ∧
-      (sortEq (pSs P) s = true → ys = xs) := by
+      (sortEq (pSs P) s = true → EqEv P s tps Fs) := by
   cases h with
   | base h => simp [baseV] at h
-  | adt hF h heq => exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
-  | perm hT ha hb hc =>
+  | adt hF h heq hta => subst hta; exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
+  | perm hT hKc ha hb hc =>
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
     rename_i c t xs c' t' ys
@@ -724,7 +884,7 @@ theorem tr_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : TRq Ws P l (.AD
     split at ha
     · rename_i Fs hF
       rw [hF] at hb
-      refine ⟨_, _, _, _, _, rfl, rfl, hF, trl_perm (ctorTys_foTys hF hT) ha hb hc, fun hs => ?_⟩
+      refine ⟨_, _, _, _, _, rfl, rfl, hF, trl_perm (ctorTys_foTys hF hT) (KeyTy.ctorTys hF hKc) ha hb hc, fun hs => ?_⟩
       simp only [foTy, hs, Bool.not_true, Bool.false_and, Bool.false_eq_true] at hT
     · simp at ha
 
@@ -739,7 +899,7 @@ theorem tr_set_elems {T : Ty} {s s' : Value} (hn : ¬ CmpP P T)
     (h : TRq Ws P l (.SetType T) s s') : RL (TRq Ws P l T) (set_elems s) (set_elems s') := by
   cases h with
   | base h => simp [baseV] at h
-  | perm hT => exact absurd (cmpTy_of_fo (by simpa only [foTy] using hT)) hn
+  | perm hT hKc => exact absurd (cmpTy_of_foK (by simpa only [foTy] using hT) hKc.set) hn
   | setS hT => exact absurd hT hn
   | set h => exact tre_rl h
 
@@ -749,7 +909,7 @@ theorem tr_set_with {T : Ty} {s s' : Value} {xs ys : List Value} (hn : ¬ CmpP P
     TRq Ws P l (.SetType T) (set_with s xs) (set_with s' ys) := by
   cases h with
   | base h => simp [baseV] at h
-  | perm hT => exact absurd (cmpTy_of_fo (by simpa only [foTy] using hT)) hn
+  | perm hT hKc => exact absurd (cmpTy_of_foK (by simpa only [foTy] using hT) hKc.set) hn
   | setS hT => exact absurd hT hn
   | set _ hok => exact .set (rl_tre hx) ⟨storedOk_of hok.1 hpx, storedOk_of hok.2 hpy⟩
 
@@ -821,15 +981,16 @@ theorem tr_bag_with {T : Ty} {s s' : Value} {xs ys : List BagEntry} (h : TRq Ws 
   | perm hT => simp [foTy] at hT
 
 /-- Maps related at a map type have related entries and defaults. -/
-theorem tr_map_inv {K V : Ty} {m m' : Value} (hn : ¬ foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+theorem tr_map_inv {K V : Ty} {m m' : Value} (hn : ¬ clsK P K)
     (h : TRq Ws P l (.MapType K V) m m') :
     ∃ k t xs ys d d', m = .MapV k t xs d ∧ m' = .MapV k t ys d' ∧
       RM (TRq Ws P l K) (TRq Ws P l V) xs ys ∧ TRq Ws P l V d d' := by
   cases h with
   | base h => simp [baseV] at h
   | map h hd _ => exact ⟨_, _, _, _, _, _, rfl, rfl, trm_rm h, hd⟩
-  | perm hT => simp only [foTy, Bool.and_eq_true] at hT; exact absurd hT.1 hn
-  | mapS hK => exact absurd hK hn
+  | perm hT hKc =>
+    simp only [foTy, Bool.and_eq_true] at hT; exact absurd ⟨hT.1, FoKeys.mapK hKc⟩ hn
+  | mapS hK hKc => exact absurd ⟨hK, hKc⟩ hn
 
 variable {n : Int} {e1 e2 : Env}
 
@@ -849,10 +1010,10 @@ theorem er_tset {a : Expr} {T : Ty}
       | setS hT hx hy h' hm' hok =>
         exact ⟨N, _, .setS hT hx hy h' hm' hok, fun m hm => by
           dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
-      | perm hT ha hb hc =>
+      | perm hT hKc ha hb hc =>
         cases w'
         case SetV =>
-          exact ⟨N, _, .perm hT ha hb hc, fun m hm => by
+          exact ⟨N, _, .perm hT hKc ha hb hc, fun m hm => by
             dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
         all_goals simp [valTy, baseV] at hb
     · cases hv
@@ -927,7 +1088,7 @@ theorem tr_set_fo {T : Ty} {u u' : Value} (hT : foI P (.SetType T)) (h : TRq Ws 
       (∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) ∧ ClassEq xs ys := by
   have ha := tr_valTy h
   have hb := tr_valTy_r h
-  have hc := tr_fo h hT
+  have hc := tr_fo h hT.1
   cases u <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
   cases u' <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
   simp only [Bool.and_eq_true] at ha hb
@@ -941,25 +1102,25 @@ omit hO in
 theorem sizeOf_mem_lt {xs : List Value} (k : Nat) : ∀ x ∈ xs, sizeOf x < sizeOf xs + k := fun x hx => by
   have := List.sizeOf_lt_of_mem hx; omega
 
-theorem er_set_contains (hM : CallMono O P) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
+theorem er_set_contains (hM : CallMono O P) (hC : EqResp O P n) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
     (hww : TRq Ws P l T w w') :
     ER Eq (O.set_contains P n (set_elems u) w) (fun m => O.set_contains P m (set_elems u') w') := by
   by_cases hT : CmpP P T
   · obtain ⟨t, t', xs, xs', rfl, rfl, hx, -⟩ := tr_setRel huu
     exact contains_setRel hO hT hx (erel_of_tr hww) (sr_of_comp hc hww).2
-  · exact rr_set_contains' hO (sr_hv hO hM _) (rl_sr_comp hc (tr_set_elems hT huu)) (sr_of_comp hc hww)
+  · exact rr_set_contains' hO (sr_hv hO hM hC _) (rl_sr_comp hc (tr_set_elems hT huu)) (sr_of_comp hc hww)
 
-theorem er_subset (hM : CallMono O P) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
+theorem er_subset (hM : CallMono O P) (hC : EqResp O P n) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
     (hww : TRq Ws P l (.SetType T) w w') :
     ER Eq (O.subset P n (set_elems u) (set_elems w)) (fun m => O.subset P m (set_elems u') (set_elems w')) := by
   by_cases hT : CmpP P T
   · obtain ⟨t, t', xs, xs', rfl, rfl, hx, -⟩ := tr_setRel huu
     obtain ⟨t2, t2', ys, ys', rfl, rfl, hy, -⟩ := tr_setRel hww
     exact subset_setRel hO hT hx hy fun x hxm => comp_no_closure hc ((setRel_typed hx).1 x hxm)
-  · exact rr_subset' hO (sr_hv hO hM _) (rl_sr_comp hc (tr_set_elems hT huu))
+  · exact rr_subset' hO (sr_hv hO hM hC _) (rl_sr_comp hc (tr_set_elems hT huu))
       (rl_sr_comp hc (tr_set_elems hT hww))
 
-theorem er_set_insert (hM : CallMono O P) {T : Ty} {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
+theorem er_set_insert (hM : CallMono O P) (hC : EqResp O P n) {T : Ty} {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
     (hww : TRq Ws P l T w w') :
     ER (TSetRel l Ws P T u u')
       (set_insert O P n (set_elems u) w) (fun m => set_insert O P m (set_elems u') w') := by
@@ -976,11 +1137,11 @@ theorem er_set_insert (hM : CallMono O P) {T : Ty} {u u' w w' : Value} (huu : TR
       ⟨storedOk_of hsx (set_insert_pd hO (storedOk_iff.mp hsx).2 (h1 n)),
         storedOk_of hsy (set_insert_pd hO (storedOk_iff.mp hsy).2 (h2 n))⟩
   · obtain ⟨hpu, hpu'⟩ := tr_set_pd huu
-    exact er_mono (er_both (rr_set_insert hO (sr_hv hO hM _) (tr_hc _) (tr_set_elems hT huu) hww)
+    exact er_mono (er_both (rr_set_insert hO (sr_hv hO hM hC _) (tr_hc _) (tr_set_elems hT huu) hww)
       (fun _ h => set_insert_pd hO hpu h) (fun _ _ h => set_insert_pd hO hpu' h))
       fun _ _ h => tr_set_with hT huu h.1 h.2.1 h.2.2
 
-theorem er_set_insert_all (hM : CallMono O P) {T : Ty} {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
+theorem er_set_insert_all (hM : CallMono O P) (hC : EqResp O P n) {T : Ty} {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
     (hww : TRq Ws P l (.SetType T) w w') :
     ER (TSetRel l Ws P T u u')
       (set_insert_all O P n (set_elems u) (set_elems w))
@@ -999,11 +1160,11 @@ theorem er_set_insert_all (hM : CallMono O P) {T : Ty} {u u' w w' : Value} (huu 
       ⟨storedOk_of hsx (set_insert_all_pd hO (storedOk_iff.mp hsx).2 (h1 n)),
         storedOk_of hsy (set_insert_all_pd hO (storedOk_iff.mp hsy).2 (h2 n))⟩
   · obtain ⟨hpu, hpu'⟩ := tr_set_pd huu
-    exact er_mono (er_both (rr_set_insert_all hO (sr_hv hO hM _) (tr_hc _) (tr_set_elems hT huu)
+    exact er_mono (er_both (rr_set_insert_all hO (sr_hv hO hM hC _) (tr_hc _) (tr_set_elems hT huu)
       (tr_set_elems hT hww)) (fun _ h => set_insert_all_pd hO hpu h)
       (fun _ _ h => set_insert_all_pd hO hpu' h)) fun _ _ h => tr_set_with hT huu h.1 h.2.1 h.2.2
 
-theorem er_set_filter (hM : CallMono O P) (keep : Bool) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
+theorem er_set_filter (hM : CallMono O P) (hC : EqResp O P n) (keep : Bool) {T : Ty} (hc : CompP P T) {u u' w w' : Value} (huu : TRq Ws P l (.SetType T) u u')
     (hww : TRq Ws P l (.SetType T) w w') :
     ER (TSetRel l Ws P T u u')
       (set_filter O P n (set_elems u) (set_elems w) keep)
@@ -1016,7 +1177,7 @@ theorem er_set_filter (hM : CallMono O P) (keep : Bool) {T : Ty} (hc : CompP P T
         comp_no_closure hc ((setRel_typed hx).1 x hxm))
       (fun _ h => set_filter_pd hpu h) (fun _ _ h => set_filter_pd hpu' h))
       fun _ _ h => setRel_tr hT h.1 ⟨storedOk_of hsx h.2.1, storedOk_of hsy h.2.2⟩
-  · exact er_mono (er_both (rr_set_filter hO (sr_hv hO hM _) keep (rl_sr_comp hc (tr_set_elems hT hww))
+  · exact er_mono (er_both (rr_set_filter hO (sr_hv hO hM hC _) keep (rl_sr_comp hc (tr_set_elems hT hww))
       (rl_sr_comp hc (tr_set_elems hT huu))) (fun _ h => set_filter_pd hpu h) (fun _ _ h => set_filter_pd hpu' h))
       fun _ _ h => tr_set_with hT huu (rl_tr h.1) h.2.1 h.2.2
 
@@ -1035,7 +1196,7 @@ theorem tr_map_fo {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value} (hT : foI
       MapClassEq d d' xs ys ∧ canonD d = canonD d' := by
   have ha := tr_valTy h
   have hb := tr_valTy_r h
-  have hc := tr_fo h hT
+  have hc := tr_fo h hT.1
   cases u' <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
   simp only [valTy, Bool.and_eq_true] at ha hb
   obtain ⟨hd, hce⟩ := canonD_map_iff.mp hc
@@ -1043,7 +1204,10 @@ theorem tr_map_fo {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value} (hT : foI
 
 theorem foI_map {K V : Ty} (h : foI P (.MapType K V)) :
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true := by
-  simpa only [foI, foTy, Bool.and_eq_true] using h
+  simpa only [foI, foTy, Bool.and_eq_true] using h.1
+
+theorem foI_mapKeys {K V : Ty} (h : foI P (.MapType K V)) : FoKeys P K ∧ FoKeys P V :=
+  ⟨FoKeys.mapK h.2, FoKeys.mapV h.2⟩
 
 theorem valTy_lookup {V : Ty} {es : List MapEntry} {d : Value} (κ : Int)
     (hes : ∀ e ∈ es, valTy (pCs P) (pSs P) V (entryVal e) = true) (hd : valTy (pCs P) (pSs P) V d = true) :
@@ -1053,15 +1217,6 @@ theorem valTy_lookup {V : Ty} {es : List MapEntry} {d : Value} (κ : Int)
   | some e =>
     have hm : e ∈ clsE κ es := List.mem_of_mem_head? h
     exact hes e (List.mem_filter.mp hm).1
-
-theorem trc_tail {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRCq Ws P l K V d d' xs ys) :
-    TRMq Ws P l K V xs.tail ys.tail := by
-  cases h with
-  | same h =>
-    cases h with
-    | nil => exact .nil
-    | cons _ _ t => exact t
-  | left | right => exact .nil
 
 theorem map_keys_valTy {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value}
     (h : TRq Ws P l (.MapType K V) (.MapV kt vt xs d) u') :
@@ -1078,33 +1233,36 @@ theorem map_keys_valTy {K V kt vt : Ty} {xs : List MapEntry} {d u' : Value}
 variable (hO : O.SoundRest) {n : Int}
 include hO
 
-theorem er_map_get (hM : CallMono O P) {K V kt vt : Ty} (hc : CompP P K) {xs : List MapEntry} {d u' k k' : Value}
+theorem er_map_get (hM : CallMono O P) (hC : EqResp O P n) {K V kt vt : Ty} (hc : CompP P K) {xs : List MapEntry} {d u' k k' : Value}
     (huu : TRq Ws P l (.MapType K V) (.MapV kt vt xs d) u') (hkk : TRq Ws P l K k k') :
     ∃ kt' vt' ys d', u' = .MapV kt' vt' ys d' ∧
       ER (TRq Ws P l V) (O.map_get P n xs k d) (fun m => O.map_get P m ys k' d') := by
   by_cases hfo : foI P (.MapType K V)
   · obtain ⟨_, _, ys, d', rfl, hx, hy, hd, hd', hc, hdd⟩ := tr_map_fo hfo huu
     obtain ⟨hK, hV⟩ := foI_map hfo
+    obtain ⟨hKc, hVc⟩ := foI_mapKeys hfo
     refine ⟨_, _, ys, d', rfl, fun r hr => ?_⟩
-    rw [map_get_fo hO hK (tr_valTy hkk) fun e he => (hx e he).1] at hr; cases hr
-    refine ⟨0, _, ?_, fun m _ => by dsimp only; rw [map_get_fo hO hK (tr_valTy_r hkk) fun e he => (hy e he).1]⟩
+    rw [map_get_fo hO hK hKc (tr_valTy hkk) fun e he => (hx e he).1] at hr; cases hr
+    refine ⟨0, _, ?_, fun m _ => by
+      dsimp only; rw [map_get_fo hO hK hKc (tr_valTy_r hkk) fun e he => (hy e he).1]⟩
     rw [← eqKey_eq_iff.mpr (tr_fo hkk hK)]
-    exact .perm hV (valTy_lookup _ (fun e he => (hx e he).2) hd) (valTy_lookup _ (fun e he => (hy e he).2) hd')
+    exact .perm hV hVc (valTy_lookup _ (fun e he => (hx e he).2) hd) (valTy_lookup _ (fun e he => (hy e he).2) hd')
       (hc _)
-  by_cases hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true
-  · obtain ⟨_, _, ys, d', rfl, hX, hd⟩ := tr_map_cls hK hfo huu
+  by_cases hKk : clsK P K
+  · obtain ⟨hK, hKc⟩ := hKk
+    obtain ⟨_, _, ys, d', rfl, hX, hd, -⟩ := tr_map_cls hK hfo huu
     have hvx := (map_keys_valTy huu).1
     have hvy := (map_keys_valTy huu).2 _ _ _ _ rfl
     refine ⟨_, _, ys, d', rfl, fun r hr => ?_⟩
-    rw [map_get_fo hO hK (tr_valTy hkk) hvx] at hr; cases hr
-    refine ⟨0, _, ?_, fun m _ => by dsimp only; rw [map_get_fo hO hK (tr_valTy_r hkk) hvy]⟩
+    rw [map_get_fo hO hK hKc (tr_valTy hkk) hvx] at hr; cases hr
+    refine ⟨0, _, ?_, fun m _ => by dsimp only; rw [map_get_fo hO hK hKc (tr_valTy_r hkk) hvy]⟩
     rw [← eqKey_eq_iff.mpr (tr_fo hkk hK)]
     exact lookupK_rel (hX _) hd
-  · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu
+  · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hKk huu
     cases h0
-    exact ⟨_, _, ys, d', rfl, rr_map_get' hO (sr_hv hO hM _) (rm_sr_comp hc hys) (sr_of_comp hc hkk) hd⟩
+    exact ⟨_, _, ys, d', rfl, rr_map_get' hO (sr_hv hO hM hC _) (rm_sr_comp hc hys) (sr_of_comp hc hkk) hd⟩
 
-theorem er_map_put (hM : CallMono O P) {K V kt vt : Ty} (hc : CompP P K) {xs : List MapEntry} {d u' k k' w w' : Value}
+theorem er_map_put (hM : CallMono O P) (hC : EqResp O P n) {K V kt vt : Ty} (hc : CompP P K) {xs : List MapEntry} {d u' k k' w w' : Value}
     (huu : TRq Ws P l (.MapType K V) (.MapV kt vt xs d) u') (hkk : TRq Ws P l K k k') (hww : TRq Ws P l V w w') :
     ∃ kt' vt' ys d', u' = .MapV kt' vt' ys d' ∧
       ER (TMapRel l Ws P K V kt vt kt' vt' d d')
@@ -1112,16 +1270,17 @@ theorem er_map_put (hM : CallMono O P) {K V kt vt : Ty} (hc : CompP P K) {xs : L
   by_cases hfo : foI P (.MapType K V)
   · obtain ⟨_, _, ys, d', rfl, hx, hy, hd, hd', hc, hdd⟩ := tr_map_fo hfo huu
     obtain ⟨hK, hV⟩ := foI_map hfo
+    obtain ⟨hKc, -⟩ := foI_mapKeys hfo
     have hk := tr_valTy hkk
     have hk' := tr_valTy_r hkk
-    obtain ⟨r, hr, hrs, hrc⟩ := map_remove_fo hO hK (n := n) hk fun e he => (hx e he).1
-    obtain ⟨r', hr', hrs', hrc'⟩ := map_remove_fo hO hK (n := n) hk' fun e he => (hy e he).1
+    obtain ⟨r, hr, hrs, hrc⟩ := map_remove_fo hO hK hKc (n := n) hk fun e he => (hx e he).1
+    obtain ⟨r', hr', hrs', hrc'⟩ := map_remove_fo hO hK hKc (n := n) hk' fun e he => (hy e he).1
     have hp := map_put_pd hO (tr_map_pd huu).1 (k := k) (v := w) (by rw [map_put, hr])
     have hp' := map_put_pd hO (tr_map_pd huu).2 (k := k') (v := w') (by rw [map_put, hr'])
     refine ⟨_, _, ys, d', rfl, fun z hz => ?_⟩
     rw [map_put, hr] at hz; cases hz
     refine ⟨0, _, ?_, fun m _ => by
-      dsimp only; rw [map_put, map_remove_fuel hO hK (n := n) hk' fun e he => (hy e he).1, hr']⟩
+      dsimp only; rw [map_put, map_remove_fuel hO hK hKc (n := n) hk' fun e he => (hy e he).1, hr']⟩
     have hval : ∀ {l l' : List MapEntry} {a b : Value}, l.Sublist l' →
         (∀ e ∈ l', valTy (pCs P) (pSs P) K (entryKey e) = true ∧ valTy (pCs P) (pSs P) V (entryVal e) = true) →
         valTy (pCs P) (pSs P) K a = true → valTy (pCs P) (pSs P) V b = true →
@@ -1131,27 +1290,39 @@ theorem er_map_put (hM : CallMono O P) {K V kt vt : Ty} (hc : CompP P K) {xs : L
       rcases List.mem_cons.mp he with rfl | he
       · exact ⟨ha, hb⟩
       · exact hl e (hs.subset he)
-    refine .perm hfo ?_ ?_ (canonD_map_iff.mpr ⟨hdd,
+    refine .perm hfo.1 hfo.2 ?_ ?_ (canonD_map_iff.mpr ⟨hdd,
       mapClassEq_put hc (tr_fo hkk hK) (tr_fo hww hV) hrc hrc'⟩)
     · exact valTy_map_of huu (hval hrs hx hk (tr_valTy hww)) hd hp
     · exact valTy_map_of_r huu (hval hrs' hy hk' (tr_valTy_r hww)) hd' hp'
-  by_cases hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true
-  · obtain ⟨_, _, ys, d', rfl, hX, hd⟩ := tr_map_cls hK hfo huu
+  by_cases hKk : clsK P K
+  · obtain ⟨hK, hKc⟩ := hKk
+    obtain ⟨_, _, ys, d', rfl, hX, hd, hcov⟩ := tr_map_cls hK hfo huu
     have hvx := (map_keys_valTy huu).1
     have hvy := (map_keys_valTy huu).2 _ _ _ _ rfl
     have hk := tr_valTy hkk
     have hk' := tr_valTy_r hkk
     have hke := eqKey_eq_iff.mpr (tr_fo hkk hK)
-    obtain ⟨r, hr, -, hrc⟩ := map_remove_fo hO hK (n := n) hk hvx
-    obtain ⟨r', hr', -, hrc'⟩ := map_remove_fo hO hK (n := n) hk' hvy
+    obtain ⟨r, hr, -, hrc⟩ := map_remove_fo hO hK hKc (n := n) hk hvx
+    obtain ⟨r', hr', -, hrc'⟩ := map_remove_fo hO hK hKc (n := n) hk' hvy
     have hp := map_put_pd hO (tr_map_pd huu).1 (k := k) (v := w) (by rw [map_put, hr])
     have hp' := map_put_pd hO (tr_map_pd huu).2 (k := k') (v := w') (by rw [map_put, hr'])
     refine ⟨_, _, ys, d', rfl, fun z hz => ?_⟩
     rw [map_put, hr] at hz; cases hz
     refine ⟨0, _, ?_, fun m _ => by
-      dsimp only; rw [map_put, map_remove_fuel hO hK (n := n) hk' hvy, hr']⟩
+      dsimp only; rw [map_put, map_remove_fuel hO hK hKc (n := n) hk' hvy, hr']⟩
     unfold TMapRel
-    refine .mapS hK (fun κ => ?_) hd (mapsOk_of huu hp hp')
+    have hcv : countless K = true ∨
+        ∀ κ, clsE κ (.MapEntry k w :: r) = [] ↔ clsE κ (.MapEntry k' w' :: r') = [] := by
+      refine hcov.imp id fun hs κ => ?_
+      by_cases hκ : eqKey k = κ
+      · subst hκ; simp [clsE, entryKey, hke]
+      · have e1 : clsE κ (.MapEntry k w :: r) = clsE κ r := by
+          simp [clsE, entryKey, hκ]
+        have e2 : clsE κ (.MapEntry k' w' :: r') = clsE κ r' := by
+          simp [clsE, entryKey, ← hke, hκ]
+        rw [e1, e2, hrc, hrc', ite_eq_right (Ne.symm hκ), ite_eq_right (by rw [← hke]; exact Ne.symm hκ)]
+        exact hs κ
+    refine .mapS hK hKc hcv (fun κ => ?_) hd (mapsOk_of huu hp hp')
     by_cases hκ : eqKey k = κ
     · subst hκ
       have e1 : clsE (eqKey k) (.MapEntry k w :: r) = .MapEntry k w :: clsE (eqKey k) r := by
@@ -1159,17 +1330,17 @@ theorem er_map_put (hM : CallMono O P) {K V kt vt : Ty} (hc : CompP P K) {xs : L
       have e2 : clsE (eqKey k) (.MapEntry k' w' :: r') = .MapEntry k' w' :: clsE (eqKey k) r' := by
         simp [clsE, entryKey, hke]
       rw [e1, e2, hrc, hrc', ite_eq_left rfl, ite_eq_left hke]
-      exact .same (.cons hkk hww (trc_tail (hX _)))
+      exact .same (.cons hkk hww .nil)
     · have e1 : clsE κ (.MapEntry k w :: r) = clsE κ r := by
         simp [clsE, entryKey, hκ]
       have e2 : clsE κ (.MapEntry k' w' :: r') = clsE κ r' := by
         simp [clsE, entryKey, ← hke, hκ]
       rw [e1, e2, hrc, hrc', ite_eq_right (Ne.symm hκ), ite_eq_right (by rw [← hke]; exact Ne.symm hκ)]
       exact hX κ
-  · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hK huu
+  · obtain ⟨_, _, _, ys, _, d', h0, rfl, hys, hd⟩ := tr_map_inv hKk huu
     cases h0
     have hpd := tr_map_pd huu
-    exact ⟨_, _, ys, d', rfl, er_mono (er_both (rr_map_put (sr_hv hO hM _) (rm_sr_comp hc hys) (sr_of_comp hc hkk) hww)
+    exact ⟨_, _, ys, d', rfl, er_mono (er_both (rr_map_put (sr_hv hO hM hC _) (rm_sr_comp hc hys) (sr_of_comp hc hkk) hww)
       (fun _ h => map_put_pd hO hpd.1 h) (fun _ _ h => map_put_pd hO hpd.2 h))
       fun _ _ h => .map (rm_trm (rm_tr h.1)) hd (mapOk_of huu h.2.1 h.2.2)⟩
 
@@ -1191,7 +1362,9 @@ theorem merge_fo {K V kt1 vt1 kt2 vt2 : Ty} (hfm : foI P (.MapType K V)) {u u' d
       (∀ m, map_take O P m R' (set_elems u') xs' d1' = .Ok zs') ∧
       TRq Ws P l (.MapType K V) (.MapV kt2 vt2 zs d2) (.MapV kt2' vt2' zs' d2') := by
   obtain ⟨hK, hV⟩ := foI_map hfm
-  have hfs : foI P (.SetType K) := by simpa only [foI, foTy] using hK
+  obtain ⟨hKc, -⟩ := foI_mapKeys hfm
+  have hfs : foI P (.SetType K) :=
+    ⟨by simpa only [foTy] using hK, KeyTy.set_iff.mpr hKc⟩
   obtain ⟨t, t', ks, ks', rfl, rfl, hks, hks', hck⟩ := tr_set_fo hfs huu
   obtain ⟨_, _, xs', d1', rfl, hx, hx', hd1, hd1', hc1, -⟩ := tr_map_fo hfm h1
   obtain ⟨_, _, ys', d2', rfl, hy, hy', hd2, hd2', hc2, hdd2⟩ := tr_map_fo hfm h2
@@ -1201,9 +1374,9 @@ theorem merge_fo {K V kt1 vt1 kt2 vt2 : Ty} (hfm : foI P (.MapType K V)) {u u' d
       ∀ e ∈ withoutC ks l, valTy (pCs P) (pSs P) K (entryKey e) = true ∧
         valTy (pCs P) (pSs P) V (entryVal e) = true :=
     fun hl e he => hl e (List.mem_filter.mp he).1
-  obtain ⟨r, hr, hrm, hrc⟩ := map_take_fo hO hK (n := n) (d := d1) (fun e he => (hx e he).1) hks
+  obtain ⟨r, hr, hrm, hrc⟩ := map_take_fo hO hK hKc (n := n) (d := d1) (fun e he => (hx e he).1) hks
     (fun e he => (hw hy e he).1)
-  obtain ⟨r', hr', hrm', hrc'⟩ := map_take_fo hO hK (n := n) (d := d1') (fun e he => (hx' e he).1) hks'
+  obtain ⟨r', hr', hrm', hrc'⟩ := map_take_fo hO hK hKc (n := n) (d := d1') (fun e he => (hx' e he).1) hks'
     (fun e he => (hw hy' e he).1)
   have hval : ∀ {l : List MapEntry} {ks : List Value} {xs r : List MapEntry} {d δ : Value},
       (∀ e ∈ l, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ valTy (pCs P) (pSs P) V (entryVal e) = true) →
@@ -1217,14 +1390,14 @@ theorem merge_fo {K V kt1 vt1 kt2 vt2 : Ty} (hfm : foI P (.MapType K V)) {u u' d
     rcases hm e he with he | ⟨k, hk, rfl⟩
     · exact hw hl e he
     · exact ⟨hks k hk, valTy_lookup _ (fun e he => (hxs e he).2) hd⟩
-  refine ⟨_, _, _, _, xs', d1', ys', d2', _, _, r, r', rfl, rfl, map_without_fo hO hK hks (fun e he => (hy e he).1), hr,
-    fun m => map_without_fo hO hK hks' (fun e he => (hy' e he).1),
-    fun m => by rw [map_take_fuel hO hK (n := n) (fun e he => (hx' e he).1) hks'
+  refine ⟨_, _, _, _, xs', d1', ys', d2', _, _, r, r', rfl, rfl, map_without_fo hO hK hKc hks (fun e he => (hy e he).1), hr,
+    fun m => map_without_fo hO hK hKc hks' (fun e he => (hy' e he).1),
+    fun m => by rw [map_take_fuel hO hK hKc (n := n) (fun e he => (hx' e he).1) hks'
       (fun e he => (hw hy' e he).1), hr'], ?_⟩
-  have hpw := map_without_pd (tr_map_pd h2).1 (map_without_fo hO hK (n := n) hks (fun e he => (hy e he).1))
+  have hpw := map_without_pd (tr_map_pd h2).1 (map_without_fo hO hK hKc (n := n) hks (fun e he => (hy e he).1))
   have hpw' := map_without_pd (tr_map_pd h2).2
-    (map_without_fo hO hK (n := n) hks' (fun e he => (hy' e he).1))
-  exact .perm hfm (valTy_map_of h2 (hval hy hks hx hd1 hd2 hrm) hd2 (map_take_pd hO hpw hr))
+    (map_without_fo hO hK hKc (n := n) hks' (fun e he => (hy' e he).1))
+  exact .perm hfm.1 hfm.2 (valTy_map_of h2 (hval hy hks hx hd1 hd2 hrm) hd2 (map_take_pd hO hpw hr))
     (valTy_map_of_r h2 (hval hy' hks' hx' hd1' hd2' hrm') hd2' (map_take_pd hO hpw' hr'))
     (canonD_map_iff.mpr ⟨hdd2, mapClassEq_take hc1 hc2 hck hrc hrc'⟩)
 
@@ -1238,7 +1411,7 @@ include hO
 
 /-- Merges of maps of first-order keys and other values, under related masks, give maps related
 class by class. -/
-theorem merge_cls {K V kt1 vt1 kt2 vt2 : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+theorem merge_cls {K V kt1 vt1 kt2 vt2 : Ty} (hKk : clsK P K)
     (hfm : ¬ foI P (.MapType K V)) {u u' d1 d2 m1' m2' : Value}
     {xs ys : List MapEntry} (huu : TRq Ws P l (.SetType K) u u')
     (h1 : TRq Ws P l (.MapType K V) (.MapV kt1 vt1 xs d1) m1')
@@ -1249,10 +1422,12 @@ theorem merge_cls {K V kt1 vt1 kt2 vt2 : Ty} (hK : foTy (pSs P) (foSorts (pCs P)
       (∀ m, map_without O P m ys' (set_elems u') = .Ok R') ∧
       (∀ m, map_take O P m R' (set_elems u') xs' d1' = .Ok zs') ∧
       TRq Ws P l (.MapType K V) (.MapV kt2 vt2 zs d2) (.MapV kt2' vt2' zs' d2') := by
-  have hfs : foI P (.SetType K) := by simpa only [foI, foTy] using hK
+  obtain ⟨hK, hKc⟩ := hKk
+  have hfs : foI P (.SetType K) :=
+    ⟨by simpa only [foTy] using hK, KeyTy.set_iff.mpr hKc⟩
   obtain ⟨t, t', ks, ks', rfl, rfl, hks, hks', hck⟩ := tr_set_fo hfs huu
-  obtain ⟨_, _, xs', d1', rfl, hX, hd1⟩ := tr_map_cls hK hfm h1
-  obtain ⟨_, _, ys', d2', rfl, hY, hd2⟩ := tr_map_cls hK hfm h2
+  obtain ⟨_, _, xs', d1', rfl, hX, hd1, -⟩ := tr_map_cls hK hfm h1
+  obtain ⟨_, _, ys', d2', rfl, hY, hd2, hcy⟩ := tr_map_cls hK hfm h2
   have hvx := (map_keys_valTy h1).1
   have hvx' := (map_keys_valTy h1).2 _ _ _ _ rfl
   have hvy := (map_keys_valTy h2).1
@@ -1262,14 +1437,23 @@ theorem merge_cls {K V kt1 vt1 kt2 vt2 : Ty} (hK : foTy (pSs P) (foSorts (pCs P)
       (∀ e ∈ l, valTy (pCs P) (pSs P) K (entryKey e) = true) →
       ∀ e ∈ withoutC ks l, valTy (pCs P) (pSs P) K (entryKey e) = true :=
     fun hl e he => hl e (List.mem_filter.mp he).1
-  obtain ⟨r, hr, -, hrc⟩ := map_take_fo hO hK (n := n) (d := d1) hvx hks (hw hvy)
-  obtain ⟨r', hr', -, hrc'⟩ := map_take_fo hO hK (n := n) (d := d1') hvx' hks' (hw hvy')
-  refine ⟨_, _, _, _, xs', d1', ys', d2', _, _, r, r', rfl, rfl, map_without_fo hO hK hks hvy, hr,
-    fun m => map_without_fo hO hK hks' hvy',
-    fun m => by rw [map_take_fuel hO hK (n := n) hvx' hks' (hw hvy'), hr'], ?_⟩
-  have hpw := map_without_pd (tr_map_pd h2).1 (map_without_fo hO hK (n := n) hks hvy)
-  have hpw' := map_without_pd (tr_map_pd h2).2 (map_without_fo hO hK (n := n) hks' hvy')
-  refine .mapS hK (fun κ => ?_) hd2 (mapsOk_of h2 (map_take_pd hO hpw hr) (map_take_pd hO hpw' hr'))
+  obtain ⟨r, hr, -, hrc⟩ := map_take_fo hO hK hKc (n := n) (d := d1) hvx hks (hw hvy)
+  obtain ⟨r', hr', -, hrc'⟩ := map_take_fo hO hK hKc (n := n) (d := d1') hvx' hks' (hw hvy')
+  refine ⟨_, _, _, _, xs', d1', ys', d2', _, _, r, r', rfl, rfl, map_without_fo hO hK hKc hks hvy, hr,
+    fun m => map_without_fo hO hK hKc hks' hvy',
+    fun m => by rw [map_take_fuel hO hK hKc (n := n) hvx' hks' (hw hvy'), hr'], ?_⟩
+  have hpw := map_without_pd (tr_map_pd h2).1 (map_without_fo hO hK hKc (n := n) hks hvy)
+  have hpw' := map_without_pd (tr_map_pd h2).2 (map_without_fo hO hK hKc (n := n) hks' hvy')
+  have hcv : countless K = true ∨ ∀ κ, clsE κ r = [] ↔ clsE κ r' = [] := by
+    refine hcy.imp id fun hs κ => ?_
+    rw [hrc κ, hrc' κ, clsE_without, clsE_without]
+    by_cases hc : cls κ ks = []
+    · have hc' := (hck κ).mp hc
+      rw [ite_eq_left hc, ite_eq_left hc', hc, hc']; exact hs κ
+    · have hc' : cls κ ks' ≠ [] := fun h' => hc ((hck κ).mpr h')
+      rw [ite_eq_right hc, ite_eq_right hc', takeK_nil _ _ _ _ hc, takeK_nil _ _ _ _ hc']
+      simp
+  refine .mapS hK hKc hcv (fun κ => ?_) hd2 (mapsOk_of h2 (map_take_pd hO hpw hr) (map_take_pd hO hpw' hr'))
   rw [hrc κ, hrc' κ]
   rw [clsE_without, clsE_without]
   by_cases hc : cls κ ks = []
@@ -1279,8 +1463,52 @@ theorem merge_cls {K V kt1 vt1 kt2 vt2 : Ty} (hK : foTy (pSs P) (foSorts (pCs P)
     rw [ite_eq_right hc, ite_eq_right hc', takeK_nil _ _ _ _ hc, takeK_nil _ _ _ _ hc']
     have hm := mem_cls.mp (List.getLast_mem hc)
     have hm' := mem_cls.mp (List.getLast_mem hc')
-    exact .same (.cons (.perm hK (hks _ hm.1) (hks' _ hm'.1) (eqKey_eq_iff.mp (hm.2.trans hm'.2.symm)))
+    exact .same (.cons (.perm hK hKc (hks _ hm.1) (hks' _ hm'.1) (eqKey_eq_iff.mp (hm.2.trans hm'.2.symm)))
       (lookupK_rel (hX κ) hd1) .nil)
+
+end
+
+section
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
+
+variable (hO : O.SoundRest) {n : Int}
+include hO
+
+/-- Merges of maps of first-order keys that fail the key check, under related masks, give maps
+related entry by entry: the keys are not compared by their normal forms (`CmpTy`), so related
+masks and maps list related keys at the same positions. -/
+theorem merge_rel (hM : CallMono O P) (hC : EqResp O P n) {K V kt1 vt1 kt2 vt2 : Ty}
+    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKk : ¬ clsK P K)
+    {u u' d1 d2 m1' m2' : Value} {xs ys R zs : List MapEntry}
+    (huu : TRq Ws P l (.SetType K) u u')
+    (h1 : TRq Ws P l (.MapType K V) (.MapV kt1 vt1 xs d1) m1')
+    (h2 : TRq Ws P l (.MapType K V) (.MapV kt2 vt2 ys d2) m2')
+    (hR : map_without O P n ys (set_elems u) = .Ok R)
+    (hz : map_take O P n R (set_elems u) xs d1 = .Ok zs) :
+    ∃ xs' d1' ys' d2', m1' = .MapV kt1 vt1 xs' d1' ∧ m2' = .MapV kt2 vt2 ys' d2' ∧
+      ∃ N R' zs', (∀ m, N ≤ m → map_without O P m ys' (set_elems u') = .Ok R') ∧
+        (∀ m, N ≤ m → map_take O P m R' (set_elems u') xs' d1' = .Ok zs') ∧
+        TRq Ws P l (.MapType K V) (.MapV kt2 vt2 zs d2) (.MapV kt2 vt2 zs' d2') := by
+  have hn : ¬ CmpP P K := fun h => hKk ⟨hK, keyTy_of_cmpTy h⟩
+  have hsr : ∀ a b, TRq Ws P l K a b → SR Ws P l K a b := fun _ _ h =>
+    ⟨h, fo_no_closure hK (tr_valTy h)⟩
+  have hks := rl_mono hsr (tr_set_elems hn huu)
+  obtain ⟨_, _, _, xs', _, d1', h0, rfl, hxs, hd1⟩ := tr_map_inv hKk h1
+  cases h0
+  obtain ⟨_, _, _, ys', _, d2', h0, rfl, hys, hd2⟩ := tr_map_inv hKk h2
+  cases h0
+  obtain ⟨N1, R', hRR, hN1⟩ := rr_map_without hO (sr_hv hO hM hC K) hks
+    (rm_mono hsr (fun _ _ h => h) hys) R hR
+  obtain ⟨N2, zs', hzz, hN2⟩ := rr_map_take hO (sr_hv hO hM hC K)
+    (rm_mono hsr (fun _ _ h => h) hxs) hd1 hRR hks zs hz
+  have hpd := tr_map_pd h2
+  refine ⟨xs', d1', ys', d2', rfl, rfl, max N1 N2, R', zs',
+    fun m hm => hN1 m (le_trans (le_max_left _ _) hm),
+    fun m hm => hN2 m (le_trans (le_max_right _ _) hm), ?_⟩
+  exact .map (rm_trm (rm_tr hzz)) hd2 (mapOk_of h2
+    (map_take_pd hO (map_without_pd hpd.1 hR) hz)
+    (map_take_pd hO (map_without_pd hpd.2 (hN1 (max N1 N2) (le_max_left _ _)))
+      (hN2 (max N1 N2) (le_max_right _ _))))
 
 end
 

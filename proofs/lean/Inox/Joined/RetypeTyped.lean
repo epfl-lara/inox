@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Lowered values are of the types of the query
 
@@ -217,6 +218,7 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       · cases hU
     · next A' B' k w' _ A B =>
       cases v <;> cases w <;> simp only [VKF] at h
+      obtain ⟨-, h⟩ := h
       simp only [Bool.and_eq_true] at hr
       simp only [FragTy] at hF
       simp only [retype, HasV]

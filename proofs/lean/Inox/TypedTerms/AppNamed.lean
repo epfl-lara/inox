@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The negations of predicates that apply function values, at the applications of the query
 

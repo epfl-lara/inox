@@ -99,7 +99,7 @@ def clauses : KRule → List Sexp
   | .hypothesis l c f => [mkImplies (mkAnd [l, c]) f]
   | .root s => [s]
   | .typed b t => [mkImplies b (mkEq t tt)]
-  | .holds b q => [mkImplies b q]
+  | .holds b q => [holdsClause b q]
   | .unreachable l u => [guarded u (mkNot l)]
   | .decreases b d u => [mkImplies b (match u with | some v => mkOr [d, v] | none => d)]
   | .congruence ps r => [mkImplies (mkAnd ps) r]

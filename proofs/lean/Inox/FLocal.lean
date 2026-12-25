@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The evaluation of the proofs reads only the free variables of an expression
 
@@ -288,14 +289,14 @@ theorem agree_instance {ps : List Param} {b : Expr} {vs : List Value} {bs : List
   agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys
 
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
-theorem fapply_capture (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars : List Binding)
+theorem fapply_capture [hG : G.Unfolds] (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars : List Binding)
     (ps : List Param) (b : Expr) (vs : List Value) :
     fapplyA A G O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
       fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs := by
   have hc : capture (.Env tys vars) (.Lambda ps b) =
       .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
   rw [hc]
-  simp only [fapplyA]
+  simp only [fapplyA, hG.app]
   split
   · rfl
   · cases hbs : bind_all (param_ids ps) vs with

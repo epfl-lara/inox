@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A program with bags of the values of its own quotient satisfies the solver's assumption
 

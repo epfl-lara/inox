@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Where an expression has no value
 
@@ -270,14 +271,14 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D 
 
 include hO hty hS hP hE hwf hC hVars in
 /-- A value of an expression of the fragment is of its type, and is the value of its term. -/
-theorem val_ty {e : Expr} {T : Ty} (h : HasTy D S Γ e T) {n : Int} {v : Value}
+theorem val_ty [G.Reads] {e : Expr} {T : Ty} (h : HasTy D S Γ e T) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) :
     HasV D v T ∧ __smtx_model_eval M (tr D S Γ e) = trV D v := by
   obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) h env v hE hv
   exact ⟨hvT, hvM M hwf (hC n) hVars⟩
 
 include hO hty hS hP hE hwf hC hVars in
-theorem val_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
+theorem val_bool [G.Reads] {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) :
     ∃ b, v = .BoolV b ∧ __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   obtain ⟨hvT, hvM⟩ := val_ty hO hty hS hP hE hwf hC hVars h hv
@@ -285,7 +286,7 @@ theorem val_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Val
   exact ⟨b, rfl, hvM⟩
 
 include hO hty hS hP hE hwf hC hVars in
-theorem val_int {e : Expr} (h : HasTy D S Γ e .IntegerType) {n : Int} {v : Value}
+theorem val_int [G.Reads] {e : Expr} (h : HasTy D S Γ e .IntegerType) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) : ∃ i, v = .IntV i :=
   hasV_int (val_ty hO hty hS hP hE hwf hC hVars h hv).1
 
@@ -316,7 +317,7 @@ theorem val_le {n m : Int} (hnm : n ≤ m) {e : Expr} {v : Value}
 
 include hO hty hS hP hE hwf hC hVars in
 /-- The value of a Boolean expression is the Boolean of its term. -/
-theorem val_tr {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
+theorem val_tr [G.Reads] {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) {bc : Bool}
     (hc : __smtx_model_eval M (tr D S Γ e) = .Boolean bc) : v = .BoolV bc := by
   obtain ⟨b, rfl, hb⟩ := val_bool hO hty hS hP hE hwf hC hVars h hv
@@ -564,7 +565,7 @@ local macro "int_divop " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tac
 
 include hO hty hS hP in
 /-- `failT_spec`, of a conjunction. -/
-theorem failAnd_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
+theorem failAnd_spec [G.Reads] : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
     (∀ e ∈ es, FailSpec G O P D S call app Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -610,7 +611,7 @@ theorem failAnd_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Bool
 
 include hO hty hS hP in
 /-- `failT_spec`, of a disjunction. -/
-theorem failOr_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
+theorem failOr_spec [G.Reads] : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
     (∀ e ∈ es, FailSpec G O P D S call app Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -697,7 +698,7 @@ set_option maxHeartbeats 4000000 in
 include hO hty hS hP in
 /-- The term of the failure of an expression of the fragment is a Boolean of the models that
 agree with the calls and the variables, false exactly where the expression has a value. -/
-theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+theorem failT_spec [G.Reads] (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) :
     FailSpec G O P D S call app Γ e := by
   induction h generalizing app with
@@ -1003,7 +1004,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       cases P with
       | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c d i fs hc
-      simp only [hlc]
+      simp only [hlc, Graph.Reads.sel]
       rw [select_field_params hps]
       exact hv
     · rintro ⟨n, v, hv⟩
@@ -1018,7 +1019,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
         cases P with
         | Program fns cs ss is eq _ =>
         obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
-        simp only [hlc] at hv
+        simp only [hlc, Graph.Reads.sel] at hv
         rw [← select_field_params hps]
         exact hv
       obtain ⟨j', T', hj', -⟩ := select_field_spec fs' vs hsel
@@ -1457,7 +1458,7 @@ abbrev failK (D : List Data) (S : List Sig) (B : List (Sig × Expr)) :
 
 include hO hty hS hP in
 /-- The terms of `failKW` are those of the failures of the calls, where those of `base` are. -/
-theorem failKW_spec {base : Id → List SmtTerm → Option SmtTerm}
+theorem failKW_spec [G.Reads] {base : Id → List SmtTerm → Option SmtTerm}
     (hbase : CallSpec G O P D S base) {B : List (Sig × Expr)}
     (hB : ∀ p ∈ B, p.1 ∈ S ∧ HasBody G P p.1 p.2 ∧ HasTy D S p.1.params p.2 p.1.ret) :
     ∀ k : Nat, CallSpec G O P D S (failKW D S base B k)
@@ -1518,7 +1519,7 @@ theorem failKW_spec {base : Id → List SmtTerm → Option SmtTerm}
 
 include hO hty hS hP in
 /-- The terms of `failK` are those of the failures of the calls. -/
-theorem failK_spec {B : List (Sig × Expr)}
+theorem failK_spec [G.Reads] {B : List (Sig × Expr)}
     (hB : ∀ p ∈ B, p.1 ∈ S ∧ HasBody G P p.1 p.2 ∧ HasTy D S p.1.params p.2 p.1.ret) (k : Nat) :
     CallSpec G O P D S (failK D S B k) :=
   failKW_spec hO hty hS hP (fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht) hB k

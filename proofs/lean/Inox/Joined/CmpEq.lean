@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Comparing values that may contain functions
 
@@ -145,7 +146,7 @@ theorem cmpStep_mono {S S' : Ty → Prop} (h : ∀ T, S T → S' T) : ∀ {T : T
   cases T <;> simp only [CmpStep] at hT ⊢
   case TupleType Ts => exact fun U hU => h _ (hT U hU)
   case SetType U => exact h _ hT
-  case MapType K W => exact ⟨hT.1, h _ hT.2⟩
+  case MapType K W => exact ⟨hT.1, hT.2.1, h _ hT.2.2⟩
   case ADTType s tps => exact ⟨hT.1, fun c Fs hF F hm => h _ (hT.2 c Fs hF F hm)⟩
   case RefinementType x U p => exact h _ hT
 
@@ -171,22 +172,48 @@ theorem cmpTy_of_step {T : Ty} (h : CmpStep cs ss (CmpTy cs ss) T) : CmpTy cs ss
 theorem cmpTy_set {T : Ty} (h : CmpTy cs ss T) : CmpTy cs ss (.SetType T) :=
   cmpTy_of_step (by simpa only [CmpStep] using h)
 
-theorem cmpTy_map {K V : Ty} (hK : foTy ss (foSorts cs ss) K = true) (h : CmpTy cs ss V) :
+theorem cmpTy_map {K V : Ty} (hK : foTy ss (foSorts cs ss) K = true)
+    (hKc : KeyTy cs ss (.MapType K .UnitType)) (h : CmpTy cs ss V) :
     CmpTy cs ss (.MapType K V) :=
-  cmpTy_of_step (by simpa only [CmpStep] using ⟨hK, h⟩)
+  cmpTy_of_step (by simpa only [CmpStep] using ⟨hK, hKc, h⟩)
 
-/-- First-order types have comparable values. -/
-theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) : CmpTy cs ss T := by
-  refine ⟨fun U => foTy ss (foSorts cs ss) U = true, h, fun U hU => ?_⟩
+/-- First-order types whose maps have keys of types that the program counts as infinite have
+comparable values. -/
+theorem cmpTy_of_foK {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : KeyTy cs ss T) :
+    CmpTy cs ss T := by
+  refine ⟨fun U => foTy ss (foSorts cs ss) U = true ∧ KeyTy cs ss U, ⟨h, hK⟩,
+    fun U ⟨hU, hKU⟩ => ?_⟩
   cases U <;> simp only [CmpStep]
-  case TupleType Ts => exact mem_foTys (by simpa only [foTy] using hU)
-  case SetType U => simpa only [foTy] using hU
-  case MapType K W => simpa only [foTy, Bool.and_eq_true] using hU
+  case TupleType Ts =>
+    exact fun T hT => ⟨mem_foTys (by simpa only [foTy] using hU) T hT, hKU.tuple T hT⟩
+  case SetType U => exact ⟨by simpa only [foTy] using hU, hKU.set⟩
+  case MapType K W =>
+    simp only [foTy, Bool.and_eq_true] at hU
+    exact ⟨hU.1, .map hKU.countless hKU.mapK .unit, hU.2, hKU.mapV⟩
   case ADTType s tps =>
-    refine ⟨?_, fun c Fs hF => mem_foTys (ctorTys_foTys hF hU)⟩
+    refine ⟨?_, fun c Fs hF F hm => ⟨mem_foTys (ctorTys_foTys hF hU) F hm, hKU.ctorTys hF F hm⟩⟩
     simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hU; exact hU.1.1
-  case RefinementType x U p => simpa only [foTy] using hU
+  case RefinementType x U p => exact ⟨by simpa only [foTy] using hU, hKU.refine⟩
   all_goals simp [foTy] at hU
+
+/-- First-order types that pass the check `foKeys` have comparable values. -/
+theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : foKeys cs ss T = true) :
+    CmpTy cs ss T := cmpTy_of_foK h (keyTy_of_foKeys hK)
+
+/-- The maps of the types of `CmpTy` have keys of types that the program counts as infinite: the
+fields of datatypes at their type arguments, whatever the type arguments that no field holds and
+whatever `foKeys` says of the sort for other type arguments. -/
+theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
+  refine KeyTy.coind (fun U => CmpTy cs ss U ∨ KeyTy cs ss U) (fun U hU => ?_) (.inl h)
+  rcases hU with hU | hU
+  · have hs := hU.step
+    cases U <;> simp only [CmpStep] at hs <;> simp only [KeyStep]
+    case TupleType Ts => exact fun T hm => .inl (hs T hm)
+    case SetType T => exact .inl hs
+    case MapType K W => exact ⟨hs.2.1.countless, .inr hs.2.1.mapK, .inl hs.2.2⟩
+    case ADTType s tps => exact fun c Fs hF F hm => .inl (hs.2 c Fs hF F hm)
+    case RefinementType x T p => exact .inl hs
+  · exact keyStep_mono (fun _ => .inr) hU.step
 
 end Ty
 
@@ -243,7 +270,8 @@ include hO
 
 /-- With first-order keys, the comparison of the entries of maps compares the values of the
 classes of the keys. -/
-theorem se_of {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs ys : List MapEntry}
+theorem se_of {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
+    {xs ys : List MapEntry}
     {d e : Value} {m : Int} {B : Int → Bool}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)
     (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) : ∀ {ks : List MapEntry},
@@ -258,9 +286,9 @@ theorem se_of {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {x
     have hv0 := hv _ List.mem_cons_self
     simp only [entryKey, lookupK] at hv0
     rw [hO.same_entries]; dsimp only
-    rw [map_get_fo hO hK hk0 hx, map_get_fo hO hK hk0 hy]; dsimp only
+    rw [map_get_fo hO hK hKc hk0 hx, map_get_fo hO hK hKc hk0 hy]; dsimp only
     rw [hv0]; dsimp only
-    rw [se_of hK hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz))
+    rw [se_of hK hKc hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz))
       (fun z hz => hv z (List.mem_cons_of_mem _ hz))]
     simp [List.all_cons, entryKey]
 
@@ -349,27 +377,33 @@ theorem ve_cmp_step {s : Nat}
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
     rename_i k' t' ys e
+    have hkK : erase k = erase K := by
+      have h := ha.1.2; simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
     replace ha := ha.1.1
     replace hb := hb.1.1
     replace hT := hT.step
     simp only [CmpStep] at hT
+    obtain ⟨hKf, hKu, hT2⟩ := hT
+    have hKc : FoKeys P K := FoKeys.mapK hKu
+    have hk : keysInf P k = true := by
+      rw [keysInf_erase hkK]; exact keysInf_countless (FoKeys.countless hKu)
     simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
     rw [valMap_iff] at ha hb
     have kx := fun x hx => (ha.1 x hx).1
     have ky := fun y hy => (hb.1 y hy).1
-    rw [cfV_map fun x hx => cfV_of_noClo (fo_no_closure hT.1 (kx x hx)),
-      cfV_map fun y hy => cfV_of_noClo (fo_no_closure hT.1 (ky y hy))] at hc
+    rw [cfV_map fun x hx => cfV_of_noClo (fo_no_closure hKf (kx x hx)),
+      cfV_map fun y hy => cfV_of_noClo (fo_no_closure hKf (ky y hy))] at hc
     have lx := look_ok (P := P) (V := V) (es := xs) (δ := d) (s := s) (by omega) (by omega) (fun x hx => (ha.1 x hx).2) ha.2
     have ly := look_ok (P := P) (V := V) (es := ys) (δ := e) (s := s) (by omega) (by omega) (fun x hx => (hb.1 x hx).2) hb.2
     have hB : ∀ κ, O.value_eq P n (lookupK κ xs d) (lookupK κ ys e) =
         .Ok (decide (canonD (lookupK κ xs d) = canonD (lookupK κ ys e))) := fun κ =>
-      IH V _ _ (max_lt (lx κ).1 (ly κ).1) hT.2 (lx κ).2 (ly κ).2
+      IH V _ _ (max_lt (lx κ).1 (ly κ).1) hT2 (lx κ).2 (ly κ).2
         (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
     rw [hO.value_eq]; dsimp only
-    rw [IH V d e (by omega) hT.2 ha.2 hb.2 (hc.imp And.left And.left)]
+    rw [IH V d e (by omega) hT2 ha.2 hb.2 (hc.imp And.left And.left)]
     dsimp only
     have hse := fun (ks : List MapEntry) hk =>
-      se_of hO hT.1 (B := fun κ => decide (canonD (lookupK κ xs d) = canonD (lookupK κ ys e)))
+      se_of hO hKf hKc (B := fun κ => decide (canonD (lookupK κ xs d) = canonD (lookupK κ ys e)))
         kx ky (ks := ks) hk fun k _ => hB _
     rw [hse xs kx, hse ys ky]
     dsimp only
@@ -388,7 +422,8 @@ theorem ve_cmp_step {s : Nat}
         congr 1; rw [eq_comm, decide_eq_false_iff_not, hiff]
         simp only [List.all_eq_true, decide_eq_true_eq] at h1
         exact fun h => h1 h.2.1
-    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd)]
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd), keys_cover_keysInf hk]
+      simp only [Bool.false_eq_true, dite_false]
       congr 1; rw [eq_comm, decide_eq_false_iff_not, hiff]
       exact fun h => hd h.1
   | .BagType _, _, _, _, hT, _, _, _ | .PropType, _, _, _, hT, _, _, _

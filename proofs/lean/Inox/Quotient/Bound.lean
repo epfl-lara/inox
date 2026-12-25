@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values that quantifiers range over
 
@@ -32,7 +33,7 @@ mutual
 /-- Decides `okT`, for the sorts at type arguments of a list. -/
 def okB (E : Bool → Id → Bool) (W : List (Id × List Ty)) : Ty → Bool
   | .TupleType ts => okBs E W ts
-  | .MapType u w => cmpT E false u && okB E W w
+  | .MapType u w => cmpT E false u && keyT u && okB E W w
   | .ADTType s ts =>
     cmpT E false (.ADTType s ts) || W.any fun p => s == p.1 && tysBeq ts p.2
   | .FunctionType _ _ => true
@@ -141,10 +142,11 @@ def isFn : Ty → Bool
   | .FunctionType _ _ => true
   | _ => false
 
-/-- The types of the variables of the quantifiers that the check accepts. -/
-def bndB (E : Bool → Id → Bool) (W : List (Id × List Ty)) (V : Id → List Ty → Bool)
+/-- The types of the variables of the quantifiers that the check accepts, those of functions where
+`q` is set. -/
+def bndB (E : Bool → Id → Bool) (W : List (Id × List Ty)) (V : Id → List Ty → Bool) (q : Bool)
     (t : Ty) : Bool :=
-  simpleT t && okB E W t && (detB V t || isFn t)
+  simpleT t && okB E W t && (detB V t || q && isFn t)
 
 /-- The sorts of `W` have no invariant, and fields of accepted types. -/
 def DetSorts (P : Program) (W : Id → List Ty → Bool) : Prop :=
@@ -319,9 +321,9 @@ theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool}
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals (split at h <;> first | rfl | cases h)
   | generic => intro _; exact .scalar rfl
-  | set _ ih => intro hd; exact .set fun x m => ih x m (by simpa only [detB] using hd)
+  | set _ _ _ ih => intro hd; exact .set fun x m => ih x m (by simpa only [detB] using hd)
   | bag _ _ _ ih => intro hd; exact .bag fun x n m => ih x n m (by simpa only [detB] using hd)
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ _ _ _ i1 i2 i3 =>
     intro hd
     simp only [detB, Bool.and_eq_true] at hd
     exact .map (fun x v m => i1 x v m hd.1) (fun x v m => i2 x v m hd.2) (i3 hd.2)
@@ -875,37 +877,75 @@ variable {E : Bool → Id → Bool} {W : List (Id × List Ty)} {V : Id → List 
   (hW : SortsOk E P fun s ts => (s, ts) ∈ W) (hV : DetSorts P V) (hF : D.F = fieldShapes P)
   (hFT : ∀ c s θ ts, ctorSort P c = some s → (s, θ) ∈ W → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
-  (hQ : HasQuotients P) {C : Prop} (hR : ClassDiscipline E C D O P Rep Te)
+  (hQ : HasQuotients P) {C : Prop} {q : Bool}
+  (hR : q = true → ClassDiscipline E C D O P Rep Te)
 include hO hT hL hS hC hW hV hF hFT hQ hR
+
+omit hO hT hL hS hC hW hF hFT hQ hR in
+/-- The values of the types whose typing is determined hold no function value. -/
+theorem det_holds {t : Ty} {v f : Value} (h : HasE O P t v) (ht : detB V t = true)
+    (hf : Holds v f) : False := by
+  induction h with
+  | @prim T v h => cases hf <;> cases T <;> simp [prim_has_type] at h
+  | generic => cases hf
+  | @tuple ts vs hl _ ih =>
+    cases hf with | tuple hm hf =>
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hm
+    have m : (vs[i], ts[i]) ∈ vs.zip ts :=
+      mem_zip_iff.2 ⟨i, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem (by omega)⟩
+    exact ih _ m (detBs_mem (by simpa only [detB] using ht) _ (List.of_mem_zip m).2) hf
+  | set => cases hf
+  | bag => cases hf
+  | map _ _ _ _ _ _ _ ih ih' =>
+    simp only [detB, Bool.and_eq_true] at ht
+    cases hf with
+    | entry m hf => exact ih _ _ m ht.2 hf
+    | default hf => exact ih' ht.2 hf
+  | @adt s c θ ts vs hs hf' hl _ _ ih =>
+    cases hf with | adt hm hf =>
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hm
+    have m : (vs[i], ts[i]) ∈ vs.zip ts :=
+      mem_zip_iff.2 ⟨i, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem (by omega)⟩
+    simp only [ctorSort] at hs
+    obtain ⟨k, fs, hk⟩ : ∃ k fs, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) := by
+      cases P; simp only [ctors] at hs ⊢; split at hs <;> simp_all
+    exact ih _ m (detBs_mem ((hV _ _ _ _ _ (by simp only [detB, Bool.and_eq_true] at ht; exact ht.2) hk).2.2 _ hf') _
+      (List.of_mem_zip m).2) hf
+  | clo => simp [detB] at ht
+  | prop => simp [detB] at ht
 
 /-- A value that an accepted type doesn't rule out is related to itself, or of the class of one that
 is. -/
-theorem r_open {v : Value} {t : Ty} (hb : bndB E W V t = true)
+theorem r_open {v : Value} {t : Ty} (hb : bndB E W V q t = true)
     (h : ¬O.DetC SQ (.has_type P (.Env [] []) v t) false) :
     NearV C D O P Rep Te (stT E t) v := by
   simp only [bndB, Bool.and_eq_true, Bool.or_eq_true] at hb
   obtain ⟨⟨hs, hk⟩, hd | hf⟩ := hb
   · have e : erase (resolveT (env_types (.Env [] [])) t) = t := by
       simp only [env_types, resolveT_nil, erase_simple t hs]
-    have := r_near_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] []) (T := t) (v := v)
+    have := r_near_type (Te := Te) (V := C) (I := fun _ => False) hO hL hS hC hW hF hFT hQ
+      (fun _ _ _ _ _ _ _ h => h.elim) hT (env := .Env [] []) (T := t) (v := v)
     rw [e] at this
-    refine this (okB_ok hk) ?_
+    suffices h : O.has_type P (.Env [] []) v t = true from this (okB_ok hk) h fun f hf =>
+      det_holds hV (e ▸ hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ _ t (Nat.lt_succ_self _) h)
+        hd hf
     obtain ⟨β, d⟩ := wfc_det hT hO.toSoundRest hV (v := v) (vs := []) hd
     cases β
     · exact absurd d h
     · exact hT.detC _ _ d
-  · cases t <;> simp only [isFn, Bool.false_eq_true] at hf
+  · obtain ⟨hq, hf⟩ := hf
+    cases t <;> simp only [isFn, Bool.false_eq_true] at hf
     next ts u =>
     have hn : admitted O P (.FunctionType ts u) v = true := by
       refine Classical.byContradiction fun hn => h (hT.step fun qa _ => ?_)
       cases v <;> simp only [Oracle.rhsWith]
       simp only [env_types, resolve_nil hO.toSoundRest, Bool.eq_false_of_ne_true hn, Bool.and_false]
-    exact hR hQ _ v ts u (erase_simple _ hs) hn
+    exact hR hq hQ _ v ts u (erase_simple _ hs) hn trivial
 
 /-- The values that a quantifier with variables of accepted types ranges over are related to
 themselves, or of the classes of such values. -/
 theorem rl_bound {tys : List TypeBinding} {bs : List Binding} {ps : List Param} {xs : List Value}
-    (hb : ∀ t ∈ resolveA tys (param_types ps), bndB E W V t = true)
+    (hb : ∀ t ∈ resolveA tys (param_types ps), bndB E W V q t = true)
     (hs : simpleA (resolveA tys (param_types ps)) = true)
     (h : O.WFC (.params_have_types P (.Env tys bs) xs ps) →
       O.params_have_types P (.Env tys bs) xs ps = true) :

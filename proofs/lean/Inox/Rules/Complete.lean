@@ -22,6 +22,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Soundness of `OpenJunctions` (`AssumedComplete`) completeness assumptions
 

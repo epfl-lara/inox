@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Typing at closed types, in environments of variables that they don't mention
 
@@ -761,7 +762,7 @@ theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] 
 
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 as an oracle that answers equivalent questions alike types it. -/
-theorem has_type_closedC {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
+theorem has_type_closedC {O : Oracle} (hT : O.Answered) {P : Program}
     {E : List Binding} {v : Value} {T : Ty} {n : Nat} (hc : closedIn n [] T = true)
     (ht : O.has_type P (.Env [] E) v T = true) : O.has_type P (.Env [] []) v T = true := by
   have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)

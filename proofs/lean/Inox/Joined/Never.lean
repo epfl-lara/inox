@@ -255,14 +255,15 @@ theorem evalsTo_never {O : Oracle} (hO : O.Sound) {P : Program} {b : Bool} {e : 
   exact Inox.ClosedEval.evalsTo_never hO h fuel _
 
 /-- A proposition of `neverIs` at `b` never evaluates to `b`. -/
-theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {tot : Bool}
+theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
+    (hC : O.AdmitsConsts P) {tot : Bool}
     (hT : tot = !partialFns P) :
     ∀ (n : Nat) (b : Bool) (e : Expr), neverIs tot (pFs P) (pCs P) (pSs P) n b e = true →
       ∀ fuel vars, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok b
   | 0, _, _, h => by simp [neverIs] at h
   | n + 1, b, e, h => by
     intro fuel vars hv
-    have ih := neverIs_sound hO hTW hT n
+    have ih := neverIs_sound hO hTW hC hT n
     have hA := Inox.FLocal.asmC_local (G := noGraph) (O := O) (P := P)
     have all : ∀ {c : Bool} {es : List Expr}, es.all (neverIs tot (pFs P) (pCs P) (pSs P) n c) = true →
         ¬ ∃ e ∈ es, ftruth noGraph O P fuel (.Env [] vars) e = .Ok c := fun hn ⟨x, hx, hv⟩ =>
@@ -355,7 +356,7 @@ theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · cases hm
         · cases hm
       · simp only [↓reduceIte, Bool.and_eq_true] at h
-        obtain ⟨vs, hvs⟩ := inhabited_params hO hTW (fun h => by simpa [hT] using h) ps h.1.1
+        obtain ⟨vs, hvs⟩ := inhabited_params hO hTW hC (fun h => by simpa [hT] using h) ps h.1.1
         have hw := (Inox.FLocal.asmC_true_iff hO).1 hv vs (fun _ => by
           simpa only [capture] using hvs _)
           fun hp ⟨bs, hbs⟩ ⟨k, hk⟩ => by

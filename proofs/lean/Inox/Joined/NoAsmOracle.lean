@@ -4,6 +4,7 @@ module
 public import Inox.Admitting
 public import Inox.Joined.NoAsmEquiv
 public import Inox.Joined.NoAsmKnown
+public import Inox.Joined.EvalAdmitsOf
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -43,11 +44,16 @@ theorem noAsmA_ev : ∀ P t v w, equiv_value v w = true → noAsmA P t v = noAsm
 
 /-- The oracle of the semantics, but that it admits the closures of `AdmitNeed` only, and answers the
 extensional equalities by the greatest fixed point of their definitions. -/
-noncomputable def noAsmOracle : Oracle := admitting noAsmA
+noncomputable def noAsmOracle : Oracle := admitting noAsmA lamEntries
+
+/-- The oracle lists the lambdas of programs as the oracle of the semantics does. -/
+theorem lamsListed_noAsm (P : Program) : LamsListed noAsmOracle P (genSig P) :=
+  fun _ _ _ => by
+    rw [show noAsmOracle.lambdas P = lamEntries P from rfl, mem_lamEntries]; rfl
 
 theorem noAsmOracle_admits : noAsmOracle.admits = noAsmA := rfl
 
-theorem noAsmOracle_typingDet : noAsmOracle.TypingDet := admitting_typingDet noAsmA_ev
+theorem noAsmOracle_typingDet : noAsmOracle.Answered := admitting_typingDet noAsmA_ev
 
 /-- The oracle admits the closures that the proofs of typings take as admitted, in every
 program. -/
@@ -72,14 +78,14 @@ theorem noAsmOracle_respects : noAsmOracle.Respects := admitting_respects noAsmA
 
 /-- The oracle determines the types of the closures that it admits where functions are total, at
 the types of functions of `knR`. -/
-theorem noAsmOracle_typesDetR {P : Program} (hP : progPartial P = false) :
+theorem noAsmOracle_typesDetR {P : Program} [KeepsAdmitted noAsmOracle P] (hP : progPartial P = false) :
     TypesDetR noAsmOracle P :=
   typesDetR_noAsm noAsmOracle_sound fun t v => by
     show noAsmA P t v = _
     simp [noAsmA, hP]
 
 /-- The oracle determines the types of the closures that it admits where functions are total. -/
-theorem noAsmOracle_typesDet {P : Program} (hP : progPartial P = false) : TypesDet noAsmOracle P :=
+theorem noAsmOracle_typesDet {P : Program} [KeepsAdmitted noAsmOracle P] (hP : progPartial P = false) : TypesDet noAsmOracle P :=
   (noAsmOracle_typesDetR hP).det
 
 end Inox.Joined

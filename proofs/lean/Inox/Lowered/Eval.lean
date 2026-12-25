@@ -4,10 +4,12 @@ module
 public import Inox.Lowered.Values
 public import Inox.Lowered.CollOps
 public import Inox.FLocal
+public import Inox.TypingClass
 import all Inox.FEval
 import all Inox.Semantics
 
 @[expose] public section
+
 
 namespace Inox.Lowered
 
@@ -26,7 +28,7 @@ noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
-    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
       | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
@@ -58,7 +60,7 @@ noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : I
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
-    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
       | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
@@ -263,12 +265,13 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
-    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2) :
+    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2)
+    (hs : ∀ f a, pick fields args f = some a → G.sel f = none) :
     ∀ n e e', instInv c p fields args n e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e'
   | 0, _, _, h => by simp [instInv] at h
   | n + 1, e, e', h => by
     subst hf
-    have ih := instInv_eval (f1 := f1) hp hc ha rfl n
+    have ih := instInv_eval (f1 := f1) hp hc ha rfl hs n
     cases e
     case IsConstructor a d =>
       simp only [instInv] at h
@@ -343,7 +346,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · subst hq
         simp only [ite_true] at h
         obtain ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ := hc
-        simp only [fevalA, hp, hcs]
+        simp only [fevalA, hp, hcs, hs _ _ h]
         exact (fpick_eq fields args vs _ ha h).symm
       · simp [hq] at h
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -379,12 +382,14 @@ def TypBoolOk (S : LSig) (G : Graph) : Prop :=
   ∀ t, S.typs t = true → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)
 
 /-- What the graph gives of the values that the expressions of the query build: the lowerings of
-the closures of the lambdas that the query names, and the typings of values. -/
+the closures of the lambdas that the query names, and the typings of values, and the function values
+of Boolean results. -/
 structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph)
     (O : Oracle) (Ps : Program) : Prop where
   lam : LamOk CT S C Cd Gs G O Ps
   typ : ValTypOk CT S C Cd G
   bool : TypBoolOk S G
+  pred : Inox.Simplified.Results S.tab Cd Gs O Ps
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : CMap)
@@ -1467,6 +1472,410 @@ theorem envOk_foralls {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     · cases h1
     · cases h1
 
+/-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
+parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
+the other. -/
+def DataVs (K : CMap) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+    (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
+  | [], [], [] => True
+  | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
+  | _, _, _ => False
+
+/-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
+the input and `us'` in the query. -/
+theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
+    ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
+      DataVs K T Cd C CT ks us us' → bind_all xs us = .Ok bs → bind_all xs' us' = .Ok bs' →
+      EnvOk G O P K C T Cd B (forallsCtx Γ xs xs' ks)
+        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) CT
+  | [], [], [], [], [], bs, bs', _, h1, h2 => by
+    simp only [bind_all, Result.Ok.injEq] at h1 h2
+    subst h1 h2
+    exact h
+  | x :: xs, x' :: xs', k :: ks, u :: us, u' :: us', bs, bs', ⟨hk, hv, hvs⟩, h1, h2 => by
+    simp only [bind_all] at h1 h2
+    split at h1
+    · next bs0 hb0 =>
+      split at h2
+      · next bs0' hb0' =>
+        simp only [Result.Ok.injEq] at h1 h2
+        subst h1 h2
+        exact envOk_forallV (envOk_forallsV h hvs hb0 hb0') hk hv
+      · cases h2
+      · cases h2
+    · cases h1
+    · cases h1
+  | [], _ :: _, _, [], _ :: _, _, _, hv, _, _ | _ :: _, [], _, _ :: _, [], _, _, hv, _, _ => by
+    cases ‹List LK› <;> exact hv.elim
+  | [], _, _, _ :: _, _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _ :: _, _, _, [], _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _, [], _, _, _ :: _, _, _, _, _, h2 => by simp [bind_all] at h2
+  | _, _ :: _, _, _, [], _, _, _, _, h2 => by simp [bind_all] at h2
+
+/-- The guard `g` of a parameter, if any, has the value `bb` at the value `w` of the parameter. -/
+def GuardVal (G : Graph) (O : Oracle) (P : Program) (g : Option Id) (w : Value) (bb : Bool) : Prop :=
+  match g with
+  | none => bb = true
+  | some g => ∃ N : Int, ∀ m, N ≤ m → ∀ tenv, fcall G O P m g [] tenv [w] = .Ok (.BoolV bb)
+
+/-- A guard that the graph answers has the value that it gives. -/
+theorem guardVal_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {gg : List Value → Result Value}
+    {w : Value} {bb : Bool} (hG : G g = some gg) (h : gg [w] = .Ok (.BoolV bb)) :
+    GuardVal G O P (some g) w bb :=
+  ⟨1, fun m hm tenv => by rw [fcallA]; simp only [show ¬ m ≤ 0 by omega, dite_false, hG, h]⟩
+
+/-- `GuardVal` of each parameter. -/
+def GuardValsP (G : Graph) (O : Oracle) (P : Program) : List (Option Id) → List Value → List Bool → Prop
+  | [], [], [] => True
+  | g :: gs, w :: ws, bb :: bbs => GuardVal G O P g w bb ∧ GuardValsP G O P gs ws bbs
+  | _, _, _ => False
+
+
+theorem guardVal_det {G : Graph} {O : Oracle} {P : Program} {g : Option Id} {w : Value} {b b' : Bool} (h : GuardVal G O P g w b)
+    (h' : GuardVal G O P g w b') : b = b' := by
+  cases g with
+  | none => exact Eq.trans h (Eq.symm h')
+  | some g =>
+    obtain ⟨N, h⟩ := h
+    obtain ⟨N', h'⟩ := h'
+    simpa using (h (max N N') (le_max_left _ _) []).symm.trans (h' _ (le_max_right _ _) [])
+
+theorem guardVals_det {G : Graph} {O : Oracle} {P : Program} : ∀ {gs : List (Option Id)} {ws : List Value} {bs bs' : List Bool},
+    GuardValsP G O P gs ws bs → GuardValsP G O P gs ws bs' → bs = bs'
+  | [], [], [], [], _, _ => rfl
+  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, hs⟩, ⟨h', hs'⟩ => by
+    rw [guardVal_det h h', guardVals_det hs hs']
+
+/-- Where no parameter has a guard, each holds. -/
+theorem guards_none {G : Graph} {O : Oracle} {P : Program} : ∀ {xs : List Id} {gs : List (Option Id)} {ws : List Value}
+    {bs : List Bool}, guardsE xs gs = [] → xs.length = ws.length → GuardValsP G O P gs ws bs → bs.all id = true
+  | _, [], [], [], _, _, _ => rfl
+  | [], _ :: _, _ :: _, _, _, hl, _ | _ :: _, _, [], _, _, hl, _ => by simp at hl
+  | _ :: xs, none :: gs, _ :: ws, b :: bs, h, hl, ⟨hb, hs⟩ => by
+    cases (hb : b = true)
+    simpa using guards_none (by simpa only [guardsE] using h) (by simpa using hl) hs
+  | _ :: _, some _ :: _, _, _, h, _, _ => by simp [guardsE] at h
+
+theorem bind_all_length : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ids vs = .Ok bs → ids.length = vs.length
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, h => by simp [bind_all] at h
+  | _ :: _, [], _, h => by simp [bind_all] at h
+  | _ :: ids, _ :: vs, _, h => by
+    simp only [bind_all] at h
+    split at h
+    · next h0 => simp only [List.length_cons, bind_all_length h0]
+    · cases h
+    · cases h
+
+/-- Parameters of different names are bound to their values. -/
+theorem lookup_bind_all : ∀ {ids : List Id} {ws : List Value} {bs : List Binding}
+    (vars : List Binding), ids.Nodup → bind_all ids ws = .Ok bs →
+      List.Forall₂ (fun x w => lookup_var (append_env bs vars) x = .Ok w) ids ws
+  | [], [], _, _, _, _ => .nil
+  | [], _ :: _, _, _, _, h => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, h => by simp [bind_all] at h
+  | y :: ids, w :: ws, bs, vars, hn, h => by
+    simp only [bind_all] at h
+    split at h
+    · next bs0 hb0 =>
+      cases h
+      obtain ⟨hy, hn'⟩ := List.nodup_cons.mp hn
+      refine .cons (by simp [append_env, lookup_var]) ?_
+      have ih := lookup_bind_all vars hn' hb0
+      have hm : ∀ x ∈ ids, y ≠ x := fun x hx e => hy (e ▸ hx)
+      clear hb0 hy hn hn'
+      induction ih with
+      | nil => exact .nil
+      | cons h1 _ ih =>
+        exact .cons (by simp [append_env, lookup_var, (hm _ List.mem_cons_self).symm, h1])
+          (ih fun x hx => hm x (List.mem_cons_of_mem _ hx))
+    · cases h
+    · cases h
+
+
+/-- The value of the call of a symbol of the graph at a variable. -/
+theorem call_var_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {sym w : Id} {gs : List Value → Result Value} {v : Value} (hG : G sym = some gs) (hm : 0 < m)
+    (hw : lookup_var (env_vars env) w = .Ok v) :
+    fevalA A G O P m env (.FunctionInvocation sym [] [.Variable w]) = gs [v] := by
+  rw [fevalA]
+  simp only [feval_listA, fevalA, hw]
+  rw [fcallA]
+  simp only [show ¬ m ≤ 0 by omega, dite_false, hG]
+
+
+/-- The conjunction of guards, as the query has it, has the value of their conjunction. -/
+theorem andOfE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {gs : List Expr} {c : Bool} (hne : gs ≠ [])
+    (h : feval_andA A G O P f env gs = .Ok (.BoolV c)) :
+    feval_boolA A G O P f env (andOfE gs) = .Ok c := by
+  match gs, hne with
+  | [g], _ =>
+    rw [feval_andA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        simp [feval_andA] at h
+        simp only [andOfE, hb, h]
+      · next hbt =>
+        simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
+        subst h
+        simp only [Bool.not_eq_true] at hbt
+        simp only [andOfE, hb, hbt]
+    · cases h
+    · cases h
+  | g1 :: g2 :: gs, _ =>
+    simp only [andOfE, feval_boolA, fevalA, h]
+
+
+/-- The conjunction of the guards of the parameters is `true` where each of them is. -/
+theorem guardsE_eval {G : Graph} {O : Oracle} {P : Program} :
+    ∀ {xs : List Id} {gs : List (Option Id)} {ws : List Value} {bbs : List Bool},
+      GuardValsP G O P gs ws bbs → ∃ N : Int, 0 < N ∧ ∀ m, N ≤ m → ∀ env : Env,
+        List.Forall₂ (fun x w => lookup_var (env_vars env) x = .Ok w) xs ws →
+        feval_andA (asmC G O P) G O P m env (guardsE xs gs) = .Ok (.BoolV (bbs.all id))
+  | [], [], [], [], _ => ⟨1, by omega, fun _ _ _ _ => by simp [guardsE, feval_andA]⟩
+  | x :: xs, g :: gs, w :: ws, bb :: bbs, ⟨hg, hgs⟩ => by
+    obtain ⟨N, hN, ih⟩ := guardsE_eval (xs := xs) hgs
+    cases g with
+    | none =>
+      cases (hg : bb = true)
+      refine ⟨N, hN, fun m hm env hl => ?_⟩
+      cases hl with
+      | cons _ hl => simp only [guardsE, ih m hm env hl, List.all_cons, id_eq, Bool.true_and]
+    | some g =>
+      obtain ⟨M, hg⟩ := hg
+      refine ⟨max N M, by omega, fun m hm env hl => ?_⟩
+      cases hl with
+      | cons hx hl =>
+        have hc : fevalA (asmC G O P) G O P m env (.FunctionInvocation g [] [.Variable x]) =
+            .Ok (.BoolV bb) := by
+          rw [fevalA]
+          simpa only [feval_listA, fevalA, hx] using hg m (by omega) _
+        rw [guardsE, feval_andA]
+        cases bb <;> simp [feval_boolA, hc, ih m (by omega) env hl]
+  | [], _ :: _, _, bbs, h => by
+    exact ⟨1, by omega, fun _ _ _ hl => by cases hl; cases bbs <;> exact h.elim⟩
+  | _ :: _, [], _, bbs, h => by
+    exact ⟨1, by omega, fun _ _ _ hl => by cases hl; cases bbs <;> exact h.elim⟩
+
+/-- The body of a quantifier under guards that aren't all `true` is `true`. -/
+theorem underGuards_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV false)) :
+    fevalA A G O P m env (underGuards gs b) = .Ok (.BoolV true) := by
+  unfold underGuards
+  split
+  · next hg => rw [List.isEmpty_iff.mp hg] at h; simp [feval_andA] at h
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; rfl
+
+/-- The body of a quantifier under guards that are `true` gets stuck where the body alone does. -/
+theorem underGuards_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hb : fevalA A G O P m env b = .Stuck) : fevalA A G O P m env (underGuards gs b) = .Stuck := by
+  unfold underGuards
+  split
+  · exact hb
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; simp [feval_boolA, hb]
+
+/-- The body of a quantifier under guards that are `true` is `true` where the body alone is. -/
+theorem underGuards_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hb : fevalA A G O P m env b = .Ok (.BoolV true)) :
+    fevalA A G O P m env (underGuards gs b) = .Ok (.BoolV true) := by
+  unfold underGuards
+  split
+  · exact hb
+  · next hg => rw [fevalA, andOfE_eval (by simpa using hg) h]; simp [feval_boolA, hb]
+
+
+/-- What the guards `gs` guard has its truth where they hold: that of a proposition, or of a Boolean. -/
+theorem quantBody_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {p c : Bool}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hp : p = true → ftruthA A G O P m env b = .Ok c)
+    (hb : p = false → fevalA A G O P m env b = .Ok (.BoolV c)) :
+    ftruthA A G O P m env (quantBody p gs b) = .Ok c := by
+  unfold quantBody
+  split
+  · cases p
+    · exact Inox.FMono.ftruth_of_bool (hb rfl)
+    · exact hp rfl
+  next hg =>
+  have ha := andOfE_eval (by simpa using hg) h
+  split
+  · next hq =>
+    rw [ftruthA, Inox.FMono.ftruth_of_bool (eval_bool_ok ha)]
+    simp [hp hq]
+  · next hq =>
+    refine Inox.FMono.ftruth_of_bool ?_
+    rw [fevalA, ha]
+    simp [feval_boolA, hb (by simpa using hq)]
+
+/-- What the guards `gs` guard is true where one of them fails. -/
+theorem quantBody_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {p : Bool}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV false)) :
+    ftruthA A G O P m env (quantBody p gs b) = .Ok true := by
+  unfold quantBody
+  split
+  · next hg => rw [List.isEmpty_iff.mp hg] at h; simp [feval_andA] at h
+  next hg =>
+  have ha := andOfE_eval (by simpa using hg) h
+  split
+  · rw [ftruthA, Inox.FMono.ftruth_of_bool (eval_bool_ok ha)]
+    simp
+  · refine Inox.FMono.ftruth_of_bool ?_
+    rw [fevalA, ha]
+    simp
+
+/-- What the guards `gs` guard gets stuck where it does and they hold, unless it is a proposition. -/
+theorem quantBody_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV true))
+    (hb : fevalA A G O P m env b = .Stuck) :
+    fevalA A G O P m env (quantBody false gs b) = .Stuck := by
+  unfold quantBody
+  split
+  · exact hb
+  next hg =>
+  rw [ite_eq_right Bool.false_ne_true, fevalA, andOfE_eval (by simpa using hg) h]
+  simp [feval_boolA, hb]
+
+/-- The types that `LSig.qtys` pairs, `T` of the input and `T'` of the query, have the same values, up to
+the lowering at the kind of the pair, among those that the guard `g` of the pair holds of: it says of each
+value of `T'` whether it is lowered from one of `T`, and each value of `T`
+is lowered to one of `T'` that it holds of. A quantifier over the one then says what one over the other,
+whose body the guard guards, does. -/
+def QTysOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) :
+    Prop :=
+  ∀ T T' k g, S.qtys T = some (T', k, g) →
+    (∀ E' w, O.WFC (.has_type P E' w T')) ∧
+    ∀ E T0, O.resolve (env_types E) T0 = T →
+      (∀ E' w, O.has_type P E' w T' = true → ∃ bb, GuardVal G O P g w bb ∧
+        (bb = true → ∃ u, O.has_type Ps E u T0 = true ∧ Has S.kinds Cd k u ∧ VK S.cmap C k u w CT)) ∧
+      ∀ u, O.has_type Ps E u T0 = true → ∃ w, (∀ E', O.has_type P E' w T' = true) ∧
+        GuardVal G O P g w true ∧ Has S.kinds Cd k u ∧ VK S.cmap C k u w CT
+
+theorem qtysOk_none {S : LSig} (h : ∀ T, S.qtys T = none) : QTysOk G O Ps P S C Cd CT :=
+  fun T _ _ _ hq => by rw [h T] at hq; cases hq
+
+/-- The first value of the parameters is of the type of the first parameter, and the others of theirs. -/
+theorem params_cons_inv (hO : O.Sound) (hA : O.Answered) {Q : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {T : Ty} {ps : List Param}
+    (h : O.params_have_types Q env (v :: rest) (.Param x T :: ps) = true) :
+    O.has_type Q env v T = true ∧ O.params_have_types Q (env_bind env x v) rest ps = true := by
+  rw [(hA.so hO).params_have_types _ _ _ _
+    (hA.wf (q := .params_have_types Q env (v :: rest) (.Param x T :: ps)) h)] at h
+  simpa using h
+
+/-- The typing of the value of a parameter of a quantifier of the query is determined. -/
+theorem wfc_quantPs {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk G O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      QuantPs S.qtys Θ ps ps' ks gs →
+      ∀ (E' : Env) (ws : List Value), O.WFC (.params_have_types P E' ws ps')
+  | [], [], [], [], _, E', ws => hA.wfc (show O.WF (.params_have_types P E' ws []) by cases ws <;> wf_leaf)
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _, E', [] =>
+    hA.wfc (show O.WF (.params_have_types P E' [] _) by wf_leaf)
+  | .Param _ T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, h⟩, E', w :: ws => by
+    refine hA.wfc_params_cons ?_ (wfc_quantPs hO hA hQ h _ ws)
+    rcases hT with ⟨-, hk, -⟩ | ⟨-, hq⟩
+    · exact hA.wfc (kept_wf hk)
+    · exact (hQ _ _ _ _ hq).1 E' w
+
+/-- The guards of the parameters of a quantifier of the query say of values of these whether they are what
+values of the parameters of that of the input are lowered to. -/
+theorem quantPs_up {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk G O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      QuantPs S.qtys Θ ps ps' ks gs →
+      ∀ (E E' : Env) (ws : List Value), TyOk O Θ E → O.params_have_types P E' ws ps' = true →
+        ∃ bbs, GuardValsP G O P gs ws bbs ∧ (bbs.all id = true →
+          ∃ us, O.params_have_types Ps E us ps = true ∧ DataVs S.cmap S.kinds Cd C CT ks us ws)
+  | [], [], [], [], _, E, E', ws, _, h => by
+    rw [hO.params_have_types _ _ _ _ (by cases ws <;> wf_leaf)] at h
+    cases ws with
+    | cons _ _ => simp at h
+    | nil => exact ⟨[], trivial, fun _ => ⟨[], by rw [hO.params_have_types _ _ _ _ (by wf_leaf)], trivial⟩⟩
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _, E, E', [], _, h => by
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h; simp at h
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hr⟩, E, E', w :: ws, hty, h => by
+    obtain ⟨h1, h2⟩ := params_cons_inv hO hA h
+    obtain ⟨bb, hg, hu⟩ : ∃ bb, GuardVal G O P g w bb ∧ (bb = true →
+        ∃ u, O.has_type Ps E u T = true ∧ Has S.kinds Cd k u ∧ VK S.cmap C k u w CT) := by
+      rcases hT with ⟨hT, hk, rfl, rfl⟩ | ⟨hb, hq⟩
+      · rw [has_type_kept hO hk] at h1
+        exact ⟨true, rfl, fun _ => ⟨w, (has_type_param hO hty hT hk w).2.trans h1,
+          (has_primOf ⟨hk, rfl⟩ h1).1,
+          vk_self (primK_sub _) (has_primOf (K := S.kinds) (Cd := Cd) ⟨hk, rfl⟩ h1).1⟩⟩
+      · exact ((hQ _ _ _ _ hq).2 E T (resolve_tyAt hO hty hb)).1 E' w h1
+    obtain ⟨bbs, hgs, hus⟩ := quantPs_up hO hA hQ hr (env_bind E x (.IntV 0)) (env_bind E' x' w) ws
+      (tyOk_types hty (by cases E; rfl)) h2
+    refine ⟨bb :: bbs, ⟨hg, hgs⟩, fun hall => ?_⟩
+    simp only [List.all_cons, id_eq, Bool.and_eq_true] at hall
+    obtain ⟨u, hu, hk, hv⟩ := hu hall.1
+    obtain ⟨bbs', hgs', hus⟩ := quantPs_up hO hA hQ hr (env_bind E x u) (env_bind E' x' w) ws
+      (tyOk_types hty (by cases E; rfl)) h2
+    obtain ⟨us, hus, hvs⟩ := hus (guardVals_det hgs' hgs ▸ hall.2)
+    exact ⟨u :: us, hA.params_cons_up hO hu hus, hk, hv, hvs⟩
+
+/-- Values of the parameters of a quantifier of the input are lowered to values of the parameters of that of
+the query, which the guards of these hold of. -/
+theorem quantPs_down {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk G O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      QuantPs S.qtys Θ ps ps' ks gs →
+      ∀ (E : Env) (us : List Value), TyOk O Θ E → O.params_have_types Ps E us ps = true →
+        ∃ ws bbs, (∀ E', O.params_have_types P E' ws ps' = true) ∧
+          GuardValsP G O P gs ws bbs ∧ bbs.all id = true ∧ DataVs S.cmap S.kinds Cd C CT ks us ws
+  | [], [], [], [], _, E, us, _, h => by
+    rw [hO.params_have_types _ _ _ _ (by cases us <;> wf_leaf)] at h
+    cases us with
+    | cons _ _ => simp at h
+    | nil =>
+      exact ⟨[], [], fun E' => by rw [hO.params_have_types _ _ _ _ (by wf_leaf)], trivial, rfl, trivial⟩
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _, E, [], _, h => by
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h; simp at h
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hr⟩, E, u :: us, hty, h => by
+    obtain ⟨h1, h2⟩ := params_cons_inv hO hA h
+    obtain ⟨w, hw, hg, hk, hv⟩ : ∃ w, (∀ E', O.has_type P E' w T' = true) ∧ GuardVal G O P g w true ∧
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT := by
+      rcases hT with ⟨hT, hk, rfl, rfl⟩ | ⟨hb, hq⟩
+      · rw [(has_type_param hO hty hT hk u).2] at h1
+        exact ⟨u, fun E' => (has_type_kept hO hk).trans h1, rfl, (has_primOf ⟨hk, rfl⟩ h1).1,
+          vk_self (primK_sub _) (has_primOf (K := S.kinds) (Cd := Cd) ⟨hk, rfl⟩ h1).1⟩
+      · exact ((hQ _ _ _ _ hq).2 E T (resolve_tyAt hO hty hb)).2 u h1
+    obtain ⟨ws, bbs, hws, hgs, hall, hvs⟩ := quantPs_down hO hA hQ hr (env_bind E x u) us
+      (tyOk_types hty (by cases E; rfl)) h2
+    exact ⟨w :: ws, true :: bbs, fun E' => hA.params_cons_up hO (hw E') (hws _), ⟨hg, hgs⟩,
+      by simpa using hall, hk, hv, hvs⟩
+
+/-- Values of the parameters of a quantifier can be bound to their names. -/
+theorem bind_quantPs {Θ : List (Id × Ty)} {qt : Ty → Option (Ty × LK × Option Id)} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} : ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      QuantPs qt Θ ps ps' ks gs → ∀ {us ws : List Value}, DataVs K T Cd C CT ks us ws →
+        (∃ bs, bind_all (param_ids ps) us = .Ok bs) ∧ ∃ bs, bind_all (param_ids ps') ws = .Ok bs
+  | [], [], [], [], _, [], [], _ => ⟨⟨[], rfl⟩, [], rfl⟩
+  | .Param x _ :: ps, .Param x' _ :: ps', _ :: _, _ :: _, ⟨_, h⟩, u :: us, w :: ws, ⟨_, _, hv⟩ => by
+    obtain ⟨⟨bs, h1⟩, bs', h2⟩ := bind_quantPs h hv
+    exact ⟨⟨.Binding x u :: bs, by simp only [param_ids, bind_all, h1]⟩,
+      .Binding x' w :: bs', by simp only [param_ids, bind_all, h2]⟩
+
+/-- The guards of the parameters of a quantifier are `true` where each holds of its value, once these are
+bound. -/
+theorem guards_bound {ps : List Param} {gs : List (Option Id)} {ws : List Value} {bbs : List Bool}
+    (hn : guardsE (param_ids ps) gs = [] ∨ (param_ids ps).Nodup) (hg : GuardValsP G O P gs ws bbs) :
+    ∃ N : Int, 0 < N ∧ ∀ m, N ≤ m → ∀ (tys : List TypeBinding) (vars bs : List Binding),
+      bind_all (param_ids ps) ws = .Ok bs →
+      feval_andA (asmC G O P) G O P m (.Env tys (append_env bs vars)) (guardsE (param_ids ps) gs) =
+        .Ok (.BoolV (bbs.all id)) := by
+  rcases hn with hn | hn
+  · refine ⟨1, by omega, fun m _ tys vars bs hbs => ?_⟩
+    rw [hn]
+    have : bbs.all id = true := guards_none hn (bind_all_length hbs) hg
+    rw [this, feval_andA]
+  · obtain ⟨N, h0, h⟩ := guardsE_eval (xs := param_ids ps) hg
+    exact ⟨N, h0, fun m hm tys vars bs hbs => h m hm _ (lookup_bind_all vars hn hbs)⟩
+
 theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}
     (h : feval_listA Am G O Q fuel env (a :: es) = .Ok (v :: vs)) :
@@ -1575,9 +1984,10 @@ def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : LK) : Prop :=
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
 
 /-- The function `g` of the lowered program evaluates to the constant map of its argument, with
-the fuel `2` or more. -/
-def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
-  ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
+the fuel `2` or more, whose keys are of the type `A0` where that is known. -/
+def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (A0 : Option Ty := none) : Prop :=
+  ∀ v tps tenv, ∃ A B, (∀ K, A0 = some K → A = K) ∧
+    ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
 
 /-- The function `g` of the lowered program evaluates to the operation `o` on floating-point
 numbers of the bits of its arguments, with the fuel `2` or more. -/
@@ -1587,7 +1997,7 @@ def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
 /-- The functions of `S` that merges of maps, constant maps and operations on floating-point
 numbers are lowered to calls of evaluate to these. -/
 def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
-  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
+  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) ∧
     (∀ g o, S.fps g = some o → FpOk G O P g o)
 
 /-- A function whose graph is that of an operation on floating-point numbers evaluates to it. -/
@@ -1604,9 +2014,10 @@ def constG (K V : Ty) : List Value → Result Value
 
 /-- A function whose graph is `constG` evaluates to the constant map of its argument. -/
 theorem constOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {K V : Ty}
-    (h : G g = some (constG K V)) : ConstOk G O P g := by
+    (h : G g = some (constG K V)) {A0 : Option Ty} (hA : ∀ K', A0 = some K' → K = K') :
+    ConstOk G O P g A0 := by
   intro v tps tenv
-  refine ⟨K, V, fun fuel hf => ?_⟩
+  refine ⟨K, V, hA, fun fuel hf => ?_⟩
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h]
   rfl
 
@@ -2097,7 +2508,7 @@ theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
   | [] => by unfold append_chars; rfl
   | x :: xs => by unfold append_chars; simp [append_nil xs]
 
-theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fstr_of {Am : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
     (h : feval_stringA Am G O P fuel env a = .Ok cs) : fevalA Am G O P fuel env a = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
@@ -2109,7 +2520,7 @@ theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O 
   · cases h
   · cases h
 
-theorem fint_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fint_of {Am : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {i : Int}
     (h : feval_intA Am G O P fuel env a = .Ok i) : fevalA Am G O P fuel env a = .Ok (.IntV i) := by
   rw [feval_intA] at h

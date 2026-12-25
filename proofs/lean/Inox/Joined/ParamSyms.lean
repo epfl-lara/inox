@@ -9,6 +9,7 @@ public import Inox.Joined.Foralls
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
 public import Inox.Joined.ParamTyping
+public import Inox.Joined.UnintInstances
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -20,6 +21,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The typing symbols of the parameters of uninterpreted functions
@@ -149,21 +151,24 @@ theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 the types of the parameters without their contracts, and where they are all `true`, the arguments
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
-theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d)
-    {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) :
+    {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk)
+    {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true) :
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
-        collTy R.funs R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
+        collTy R.stepGt R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
       (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
         (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
-          rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) →
+          rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true ∧
+          ∀ g k U, L.tys.find? (·.1 == t) = some (g, k, U) → tagsB (L.sig R) Sk k A = true) →
       List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
         L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) vs (param_types ps) →
       VKs (L.sig R).cmap (codesT O R.program cd) ((param_types ps).map (L.parKind R)) vs vs'
@@ -197,7 +202,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
       have hfv : L.fnPar R T = true → L.argTyped R (erase T) = true → ∀ E,
           O.has_type R.program (.Env [] E) v (erase T) = true := fun h1 h2 E =>
         hv.2 (fnPar_isFnTy h1) h2 E
-      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hC hD hQ hM hK hDk h2
+      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hC hD hQ hM hK hDk hSk h2
         (fun U hU => hA U (List.mem_cons_of_mem _ hU))
         (fun U hU => hE U (List.mem_cons_of_mem _ hU)) hvs hks
         fun t ht => hG t (List.mem_cons_of_mem _ ht)
@@ -215,10 +220,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
         have hCU : L.fnCodes O cd R (codesT O R.program cd) U =
             L.fnCodes O cd R (codesT O R.program cd) T := by
           rw [← fnCodes_erase U, tyAlpha_erase hal, fnCodes_erase]
-        rw [hCU, typingGB_alpha hTW hal fun hs => by
-          cases hU : isFnTy U with
-          | false => rfl
-          | true => rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
+        rw [hCU, typingGB_alpha hTW hal] at hgt
         classical
         obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mngC O cd R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T [v'] = .Ok (.BoolV b) :=
@@ -236,9 +238,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have hop := hop (by
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
+          obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
           exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
+            hC hgt hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
             (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
@@ -249,29 +252,31 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1))] at hbv
           have hbv := typingGS_of_typingGB hbv
-          by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
-              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+          by_cases hcl : collTy R.stepGt R.ctors R.sorts T = true
+          · exact coll_param_typed hO hTW (stepGt_sub hO hTW) (dsIn_link L R) (richIn_link L R fun _ h => h)
+              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => InputRead.fo_fo h)
+              (fun _ h => InputRead.fo_keys h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
             have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
               (richIn_link L R fun _ h => h) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
-              (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
+              (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => InputRead.fo_fo h)
               codesT_plain hdt.1 hd2.2 hd2.1 hB hvT hk hbv
         · -- an argument that holds function values
           have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
-          obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty
+          obtain ⟨hN, hqA, hFA, hrA, htgs⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩ := hdd
+          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩, hQe⟩ := hdd
           have hP : Inox.Typing.PartialFns R.program := by
             simp [Inox.Typing.PartialFns, InputRead.program, hpt]
           have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
           rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
             LK.eqB_eq _ _ hke] at hk
+          obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (instsOf_ok hO hTW) hdo
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-            (hasTyFieldsB_ok hTf) hTo hfn hg hN hnd hqA hFA hrA hty tv
+            hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
+            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty hSk (htgs g k U hf) tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 

@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The simulation of the link, as one property
 
@@ -109,7 +110,9 @@ theorem Source.base {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C :
     {CT : DCodes} (h : Source Gs G O Ps P S C Cd CT)
     (hr : ∀ f o x, S.rfuns f o = some x → S.funs f o = some x) :
     Source Gs G O Ps P S.base C Cd CT :=
-  { h with ans := fun f o g ks k hs hf => h.ans f o g ks k hs (hr f o _ hf) }
+  { h with
+    ans := fun f o g ks k hs hf => h.ans f o g ks k hs (hr f o _ hf)
+    call := fun hs => Inox.Lowered.InvSound.base (h.call hs) }
 
 mutual
 theorem clK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
@@ -121,7 +124,7 @@ theorem clK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true)
   | .data _, h => hF _ h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
-  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [clK] at h
 theorem clKs_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
     ∀ {ks : List LK}, clKs E F ks = true → clKs E F' ks = true
   | [], _ => rfl
@@ -136,11 +139,11 @@ theorem eqLK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true
   | .mset _ e, h => clK_mono hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [eqLK, Bool.and_eq_true] at h ⊢; exact ⟨h.1, clK_mono hF h.2⟩
-  | .tuple ks, h => eqLKs_mono hF (ks := ks) h
+  | .tuple ks, h | .tupd _ ks, h => eqLKs_mono hF (ks := ks) h
   | .data _, h => hF _ h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ | .prim, _ => rfl
-  | .any, h | .fn _ _, h | .tupd _ _, h => by simp [eqLK] at h
+  | .any, h | .fn _ _, h | .truth, h => by simp [eqLK] at h
 theorem eqLKs_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
     ∀ {ks : List LK}, eqLKs E F ks = true → eqLKs E F' ks = true
   | [], _ => rfl

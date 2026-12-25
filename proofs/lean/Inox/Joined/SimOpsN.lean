@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Operations of any number of values before and after a step
 -/
@@ -35,12 +36,12 @@ include hO
 
 omit hO in
 /-- At the types of `eqTy`, a value and the one after a step are the same. -/
-theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S v w → TCV O P T w →
-    eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → w = v
-  | 0, _, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | s + 1, T, v, w, hs, h, hT, hE => by
+theorem vr_eq : ∀ (s : Nat) {B : Bool} {T : Ty} {v w : Value}, sizeOf v < s → VR O P S v w → TCW O P T w →
+    eqTy (pSs P) (eqSorts (pCs P) (pSs P) B) B T = true → w = v
+  | 0, _, _, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | s + 1, B, T, v, w, hs, h, hT, hE => by
     have hl : ∀ {xs ys : List Value} {Ts : List Ty}, sizeOf xs < s + 1 → RL (VR O P S) xs ys →
-        TCVL O P Ts ys → eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs := by
+        TCWL O P Ts ys → eqTys (pSs P) (eqSorts (pCs P) (pSs P) B) B Ts = true → ys = xs := by
       intro xs ys Ts hs h
       induction h generalizing Ts with
       | nil => intros; rfl
@@ -52,7 +53,7 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
           simp only [eqTys, Bool.and_eq_true] at hE
           rw [vr_eq s (by omega) h hT hE.1, ih (by omega) ht hE.2]
     have hb : ∀ {xs ys : List BagEntry} {T : Ty}, sizeOf xs < s + 1 → RB (VR O P S) xs ys →
-        TCVB O P T ys → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → ys = xs := by
+        TCWB O P T ys → eqTy (pSs P) (eqSorts (pCs P) (pSs P) B) B T = true → ys = xs := by
       intro xs ys T hs h
       induction h with
       | nil => intros; rfl
@@ -81,7 +82,7 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hE
       rcases hE with hE | ⟨⟨hE, ha⟩, ht⟩
-      · rw [heq fun h0 => by have := ctor_isSome hF hE; rw [h0] at this; cases this]
+      · rw [heq fun h0 => by have := ctor_isSome hF hE.2; rw [h0] at this; cases this]
       · rw [hl (by omega) h hT (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
     | bag hT =>
       have hf := h.form
@@ -91,14 +92,49 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
       simp only [eqTy] at hE
       simp only [Value.BagV.sizeOf_spec] at hs
       rw [hb (by omega) h hT hE]
-    | prop | set | map | refine | clo => simp [eqTy] at hE
+    | @set T t _ hT hok =>
+      have hf := h.form
+      cases v <;> try (cases hf; done)
+      obtain ⟨ys, e, h⟩ := h.inv
+      cases e
+      simp only [eqTy, Bool.and_eq_true] at hE
+      simp only [Value.SetV.sizeOf_spec] at hs
+      have he : ∀ {xs ys : List Value}, sizeOf xs < s + 1 → RL (VR O P S) xs ys → TCWE O P T ys → ys = xs := by
+        intro xs ys hs h
+        induction h with
+        | nil => intros; rfl
+        | cons h _ ih =>
+          intro hT
+          simp only [List.cons.sizeOf_spec] at hs
+          cases hT with
+          | cons hT ht => rw [vr_eq s (by omega) h hT hE.2, ih (by omega) ht]
+      rw [he (by omega) h hT]
+    | @map K V _ _ _ _ hT hd hok =>
+      have hf := h.form
+      cases v <;> try (cases hf; done)
+      obtain ⟨ys, d', e, h, hd'⟩ := h.inv
+      cases e
+      simp only [eqTy, Bool.and_eq_true] at hE
+      simp only [Value.MapV.sizeOf_spec] at hs
+      have he : ∀ {xs ys : List MapEntry}, sizeOf xs < s + 1 → RM (VR O P S) (VR O P S) xs ys →
+          TCWM O P K V ys → ys = xs := by
+        intro xs ys hs h
+        induction h with
+        | nil => intros; rfl
+        | cons h hv _ ih =>
+          intro hT
+          simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hs
+          cases hT with
+          | cons hT hT' ht => rw [vr_eq s (by omega) h hT hE.2.1, vr_eq s (by omega) hv hT' hE.2.2, ih (by omega) ht]
+      rw [he (by omega) h hT, vr_eq s (by omega) hd' hd hE.2.2]
+    | prop | refine | clo => simp [eqTy] at hE
 
 /-- The operands of an operation have related values, of their types. -/
-theorem sim_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_list {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') : ∀ {es es' : List Expr} {Ts : List Ty},
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
     tcL (pCs P) (pSs P) GT σ Γ es' = some Ts →
-    Sim S (fun xs ys => RL (VR O P S) xs ys ∧ TCVL O P (erase_all Ts) ys)
+    Sim S (fun xs ys => RL (VR O P S) xs ys ∧ TCWL O P (erase_all Ts) ys)
       (eval_list O P true n (.Env tys vs) es) (fun m => eval_list O P true m (.Env tys vs') es')
   | _, _, _, .nil, _, ht => by
     rw [tcL] at ht; cases ht
@@ -117,7 +153,7 @@ theorem sim_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id 
       exact .ok ⟨.cons hxy.1 hz.1, by rw [erase_all_cons]; exact .cons hxy.2 hz.2⟩
     · cases ht
 
-theorem sim_tuple {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_tuple {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {es es' : List Expr}
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.Tuple es') = some T) :
@@ -129,7 +165,7 @@ theorem sim_tuple {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id
   follow sim_list hO W h hB h1 with xs ys N hx hr hg
   exact .ok (.tuple hx.1)
 
-theorem sim_finite_set {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_set {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {es es' : List Expr} {B : Ty}
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.FiniteSet es' B) = some T) :
@@ -148,7 +184,7 @@ theorem sim_finite_set {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Lis
   · cases ht
 
 /-- The entries of a bag, of a list of their parts. -/
-theorem sim_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_bag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {B : Ty} : ∀ {k : Nat} {es es' : List Expr}
     {acc acc' : List BagEntry}, es.length = 2 * k →
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
@@ -178,7 +214,7 @@ theorem sim_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Li
     · cases h3
 
 /-- The entries of a map, of a list of their parts. -/
-theorem sim_map_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_map_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {K V : Ty} : ∀ {k : Nat} {es es' : List Expr}
     {acc acc' : List MapEntry}, es.length = 2 * k →
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
@@ -212,7 +248,7 @@ theorem sim_map_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Li
       · cases h5
     · cases h3
 
-theorem sim_finite_bag {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_bag {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {k : Nat} {es es' : List Expr} {B : Ty} (hk : es.length = 2 * k)
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.FiniteBag (pairsOf es') B) = some T) :
@@ -220,10 +256,10 @@ theorem sim_finite_bag {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Lis
   unfold Run
   simp only [tcE, Option.ite_none_right_eq_some, Bool.and_eq_true] at ht
   open_eval
-  follow sim_bag_entries hO W hk h hB ht.1.1 .nil with xs ys N hx hr hg
+  follow sim_bag_entries hO W hk h hB ht.1.2 .nil with xs ys N hx hr hg
   exact .ok (.bag (rb_vr hx))
 
-theorem sim_finite_map {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_map {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {k : Nat} {es es' : List Expr} {d d' : Expr} {K V : Ty}
     (hk : es.length = 2 * k) (hd : Run O P S n tys vs vs' d d')
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}

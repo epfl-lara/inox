@@ -43,7 +43,7 @@ def CollWit.free : CollWit → native_String → SmtType → Bool
   | .key w => w.free
 
 /-- `ElemWit.ok` or `KeyWit.ok`. -/
-def CollWit.ok (D : List Data) (key : List TypeBinding → Ty → LK → Bool) : CollWit → Bool
+def CollWit.ok (D : List Data) (key : KeyChk) : CollWit → Bool
   | .elem w => w.ok D
   | .key w => w.ok D key
 
@@ -64,7 +64,7 @@ def CollOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (C
   | .key w => KeyOkM D O Ps K C CT M w
 
 omit [FunTyping] [FunCodes] in
-theorem CollWit.unreserved {key : List TypeBinding → Ty → LK → Bool} {w : CollWit}
+theorem CollWit.unreserved {key : KeyChk} {w : CollWit}
     (h : w.ok D key = true) : ∀ p ∈ w.consts D, Unreserved p.1 := by
   intro p hp
   cases w with
@@ -84,8 +84,9 @@ theorem CollOk.keeps {w : CollWit} {s : native_String} {S : SmtType} (hf : w.fre
   | key w => exact KeyOkM.keeps hf
 
 /-- A model takes the constants of each of `ws`, and what `Good` says stays. -/
-theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
+theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
+    (hD : DataOk D)
+    {key : KeyChk} (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
     ∀ {ws : List CollWit}, (∀ w ∈ ws, w.ok D key = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free p.1 p.2) = true) →
       (∀ w ∈ ws, ∀ p ∈ w.consts D, Keeps Good p.1 p.2) → ∀ {M : SmtModel}, model_wf M → Good M →
@@ -93,7 +94,7 @@ theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : D
   | [], _, _, _, M, hw, hg => ⟨M, hg, hw, fun _ h => absurd h List.not_mem_nil⟩
   | w :: ws, hok, hp, hk, M, hw, hg => by
     obtain ⟨hp1, hp2⟩ := List.pairwise_cons.mp hp
-    obtain ⟨M1, h1, h2, h3⟩ := choose_colls hO hTW hD hrp hkey (Good := Good)
+    obtain ⟨M1, h1, h2, h3⟩ := choose_colls hO hTW hrp hD hkey (Good := Good)
       (fun w h => hok w (List.mem_cons_of_mem _ h)) hp2
       (fun w h => hk w (List.mem_cons_of_mem _ h)) hw hg
     have hkeep : ∀ p ∈ w.consts D,
@@ -105,7 +106,7 @@ theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : D
         model_wf M' ∧ CollOk D O Ps K C CT M' w := by
       cases w with
       | elem w => exact choose_elem hD hokw (hkeep _ (List.mem_singleton_self _)) h2 ⟨h1, h3⟩
-      | key w => exact choose_key hO hTW hD hrp hkey hokw hkeep h2 ⟨h1, h3⟩
+      | key w => exact choose_key hO hTW hrp hD hkey hokw hkeep h2 ⟨h1, h3⟩
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constants of `w` give hold in the models that take them. -/
@@ -119,7 +120,7 @@ theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp :
     intro G r hr
     simp only [collRefs] at hr
     split at hr
-    · next hok => exact keyRefs_hold hO hTW hD hvals hrp hkey hb hok h G r hr
+    · next hok => exact keyRefs_hold hO hTW hrp hD hvals hkey hb hok h G r hr
     · cases hr
 
 end Sound

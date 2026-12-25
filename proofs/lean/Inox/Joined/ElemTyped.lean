@@ -15,10 +15,11 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The elements of sets and the keys of maps that equality compares as values
 
-The values of type-checked closures of a set or a map type (`TCV`) keep distinct elements where these
+The values of type-checked closures of a set or a map type (`TCVA`) keep distinct elements where these
 are of a type of `elemTy`: the semantics compares them as values (`value_eq_elem`), so that it finds
 them distinct as well (`distinct_of_prims`).
 -/
@@ -32,34 +33,34 @@ def elemTy : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .TypeParameter _ | .BVType _ _ => true
   | _ => false
 
-variable {O : Oracle} {P : Program}
+variable {A : Ask} {O : Oracle} {P : Program}
 
 /-- Different values of such a type are different for the semantics. -/
 theorem value_eq_elem (hO : O.Sound) {T : Ty} (hT : elemTy T = true) {a b : Value}
-    (ha : TCV O P T a) (hb : TCV O P T b) (hab : a ≠ b)
+    (ha : TCVA A P T a) (hb : TCVA A P T b) (hab : a ≠ b)
     (Q : Program) (n : Int) : O.value_eq Q n a b = .Ok false := by
   cases T <;> simp only [elemTy, Bool.false_eq_true] at hT <;> cases ha <;> cases hb <;>
     rename_i ha hb <;> cases a <;> simp only [baseV, Bool.false_eq_true] at ha <;>
     cases b <;> simp only [baseV, Bool.false_eq_true] at hb <;> rw [hO.value_eq] <;>
     simp_all
 
-theorem eq_prim_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCV O P T a) :
+theorem eq_prim_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCVA A P T a) :
     eq_prim a = true := by
   cases T <;> simp only [elemTy, Bool.false_eq_true] at hT <;> cases ha <;> rename_i ha <;>
     cases a <;> simp_all [baseV, eq_prim]
 
-theorem noFunctions_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCV O P T a) :
+theorem noFunctions_elem {T : Ty} (hT : elemTy T = true) {a : Value} (ha : TCVA A P T a) :
     contains_function a = false := by
   have := eq_prim_elem hT ha
   cases a <;> simp_all [eq_prim, contains_function]
 
-theorem noFunctions_elems {T : Ty} (hT : elemTy T = true) : ∀ {xs : List Value}, TCVE O P T xs →
+theorem noFunctions_elems {T : Ty} (hT : elemTy T = true) : ∀ {xs : List Value}, TCVEA A P T xs →
     ∀ x ∈ xs, contains_function x = false
   | [], _ => by simp
   | _ :: _, .cons h t => List.forall_mem_cons.mpr ⟨noFunctions_elem hT h, noFunctions_elems hT t⟩
 
 theorem not_contains_elem (hO : O.Sound) {T : Ty} (hT : elemTy T = true) {a : Value}
-    (ha : TCV O P T a) (Q : Program) (n : Int) : ∀ {xs : List Value}, TCVE O P T xs → a ∉ xs →
+    (ha : TCVA A P T a) (Q : Program) (n : Int) : ∀ {xs : List Value}, TCVEA A P T xs → a ∉ xs →
       O.set_contains Q n xs a = .Ok false
   | [], _, _ => by rw [hO.set_contains]
   | x :: xs, h, hm => by
@@ -73,7 +74,7 @@ theorem not_contains_elem (hO : O.Sound) {T : Ty} (hT : elemTy T = true) {a : Va
 
 /-- The elements that `prims_distinct` finds distinct are distinct for the semantics. -/
 theorem distinct_of_prims (hO : O.Sound) {T : Ty} (hT : elemTy T = true) (Q : Program) (n : Int) :
-    ∀ {xs : List Value}, TCVE O P T xs → prims_distinct xs = true →
+    ∀ {xs : List Value}, TCVEA A P T xs → prims_distinct xs = true →
       distinct_values O Q n xs = .Ok true
   | [], _, _ => by rw [distinct_values]
   | x :: xs, h, hd => by
@@ -89,7 +90,7 @@ theorem distinct_of_prims (hO : O.Sound) {T : Ty} (hT : elemTy T = true) (Q : Pr
     simp [ih]
 
 /-- The keys of a map are of the type of its keys. -/
-theorem tcve_keys {K V : Ty} : ∀ {xs : List MapEntry}, TCVM O P K V xs → TCVE O P K (map_keys xs)
+theorem tcve_keys {K V : Ty} : ∀ {xs : List MapEntry}, TCVMA A P K V xs → TCVEA A P K (map_keys xs)
   | _, .nil => by rw [map_keys]; exact .nil
   | _, .cons h _ t => by rw [map_keys]; exact .cons h (tcve_keys t)
 

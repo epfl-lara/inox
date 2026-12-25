@@ -22,9 +22,9 @@ The checks of these steps are of three places:
   ways of following steps take (`Closures.stepV` and `Joined.StepCtx.stepRoot`);
 - those that `Closures.ruleV0` takes besides (`rootCheckV`): the calls to literals (`callCheck`,
   `vfCheck`, `memberCheck`), the applications of lambdas of several parameters (`betaLetsCheck`),
-  the lambdas of the path (`gExpand`) and the lets that rename variables (`letSimCheck`).
-  `Closures.stepV` takes them through `rewriteX`, where the sorts have no equalities of their own
-  (`noEq`), and outside of bodies of quantifiers that are not propositions (`sp = false`) or
+  the lambdas of the path (`gExpand`) and the lets that rename variables (`letSimCheck`),
+  the last where the equalities of the sorts give Booleans (`eqvsBool`).
+  `Closures.stepV` takes them through `rewriteX`, outside of bodies of quantifiers that are not propositions (`sp = false`) or
   where the step keeps what gets stuck;
 - the unfolding of calls of functions without type parameters (`Joined.unfoldCheck`), which
   `Joined.StepCtx.stepRoot` takes.
@@ -80,7 +80,7 @@ def rootCheckV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (
       (rule == "logic" && (letLitCheck t t' || testerCheck t t' ||
         Inox.Steps.Exact.tester cs Fs t t')) ||
       (rule == "expand" && gExpand G t t') ||
-      (!false && !fe && (rule == "evaluate" && callSimCheck fns t t' ||
+      (!false && !fe && Inox.BoolEqvs.eqvsBool fns ss && (rule == "evaluate" && callSimCheck fns t t' ||
         rule == "logic" && letSimCheck t t'))
 
 /-- `Closures.ruleV0` takes the steps that `rootCheckV` accepts, outside of bodies of quantifiers
@@ -122,8 +122,8 @@ theorem rootCheckV_expand {cs : List Constructor} {ss : List ADTSort} {fns : Lis
 
 theorem rootCheckV_letSim {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
     {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
-    (h : letSimCheck t t' = true) : rootCheckV cs ss fns false "logic" Fs G t t' = true := by
-  simp [rootCheckV, h]
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true) (h : letSimCheck t t' = true) : rootCheckV cs ss fns false "logic" Fs G t t' = true := by
+  simp [rootCheckV, h, hss]
 
 /-! ## A2, A6: `expand` of the lambda of a variable
 
@@ -248,8 +248,8 @@ theorem substW_not_let {x : Id} {w : Expr} (hw : ∀ z a c, w ≠ .Let z a c) :
          · exact hw z a c h
          · cases h)
       | (simp only [Option.map_eq_some_iff] at h; obtain ⟨_, _, h⟩ := h; cases h)
-      | (split at h <;> simp_all)
-      | simp_all
+      | (split at h <;> cases h)
+      | cases h
 
 /-- `unlet` of a let whose body `subst` takes. -/
 theorem unlet_subst {x : Id} {w b b' : Expr} (hw : ∀ z a c, w ≠ .Let z a c)

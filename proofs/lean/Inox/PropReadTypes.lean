@@ -268,8 +268,10 @@ end
 
 /-- Whether the values of an expression of a type contain functions is what the reader infers
 (`fnOf`), where it has enough fuel for that expression. -/
-theorem fnOf_wt {S : TySig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : WT S Γ e T) (tp : Bool) :
-    ∃ N, ∀ n, N ≤ n → (tyOfE S n Γ e).map (hasFn S.ctors tp 100 []) = some (hasFn S.ctors tp 100 [] T) := by
+theorem fnOf_wt {S : TySig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : WT S Γ e T)
+    (fn : Bool) (q : Id → Bool) (tp : Bool) :
+    ∃ N, ∀ n, N ≤ n →
+      (tyOfE S n Γ e).map (hasFn S.ctors fn q tp 100 []) = some (hasFn S.ctors fn q tp 100 [] T) := by
   obtain ⟨N, hN⟩ := tyOf_wt h
   exact ⟨N, fun n hn => by rw [hN n hn]; rfl⟩
 

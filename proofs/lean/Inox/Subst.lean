@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Constants of the query read as calls
 
@@ -267,11 +268,11 @@ theorem subOkL_mem {cs : List (Id × List Id)} : ∀ {es : List Expr} {a : Expr}
     · exact subOkL_mem h.2 hm
 
 section
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 /-- The graph answers the call of each name of `cs` at the values in `vs` of its variables with
 the value of the variable of that name in `vs`. -/
-def ConstsOk (G : Id → Option (List Value → Result Value)) (cs : List (Id × List Id))
+def ConstsOk (G : Graph) (cs : List (Id × List Id))
     (vs : List Binding) : Prop :=
   ∀ p ∈ cs, ∃ gc w ws, G p.1 = some gc ∧
     List.Forall₂ (fun a u => lookup_var vs a = .Ok u) p.2 ws ∧ gc ws = .Ok w ∧

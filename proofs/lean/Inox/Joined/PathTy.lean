@@ -41,11 +41,11 @@ theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : Lis
   | _ :: _, _ :: _, _, h => by simp at h
 
 /-- The sorts of `plainOk` are plain (`Inox.Local.PlainSorts`). -/
-theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk R) := by
+theorem plainOk_plain (O : Oracle) (R : InputRead) : Inox.Local.PlainSorts O R.program (plainOk R) := by
   unfold plainOk
   simp only
   split
-  · next h => exact Inox.Local.plainSorts_of_check (P := R.sorted) h
+  · next h => exact Inox.Local.plainSorts_of_check (O := O) h
   · generalize R.program = P
     cases P
     exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
@@ -63,10 +63,23 @@ theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
   | _ :: _, [] => by simp
   | _ :: xs, _ :: ts => by simp [zip_zip_snd xs ts]
 
+theorem lookup_type_bind_none : ∀ (tps : List Id) (args : List Ty) {a : Id},
+    (tps.zip args).lookup a = none → lookup_type (bind_types tps args []) a = none
+  | [], _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, [], _, _ => by simp [bind_types, lookup_type]
+  | x :: xs, t :: ts, a, h => by
+    simp only [List.zip_cons_cons, List.lookup] at h
+    split at h
+    · cases h
+    · next hx =>
+      have hx : a ≠ x := by simpa using hx
+      simp only [bind_types, lookup_type, hx, dite_false]
+      exact lookup_type_bind_none xs ts h
+
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
-theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
+theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
+    {ok : Id → Bool} (hP : Inox.Local.PlainSorts O P ok)
     {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
     (hE : env_types E = bind_types tparams tps [])
     (hT : fieldTyAt ok (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
@@ -74,9 +87,21 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
   cases U with
   | TypeParameter a =>
     simp only [fieldTyAt] at hT
-    (rw [(hTW.so hO).has_type] at hu <;> try twf)
-    simp only [hE, lookup_type_bind [] tparams tps hT] at hu
-    exact ⟨_, rfl, hu⟩
+    cases hl : (tparams.zip tps).lookup a with
+    | some T' =>
+      rw [hl, Option.getD_some, Option.some.injEq] at hT
+      subst hT
+      (rw [(hTW.so hO).has_type] at hu <;> try twf)
+      simp only [hE, lookup_type_bind [] tparams tps hl] at hu
+      exact ⟨_, rfl, hu⟩
+    | none =>
+      rw [hl, Option.getD_none, Option.some.injEq] at hT
+      subst hT
+      refine ⟨.Env [] [], rfl, ?_⟩
+      (rw [(hTW.so hO).has_type] at hu <;> try twf)
+      (rw [(hTW.so hO).has_type] <;> try twf)
+      simp only [hE, lookup_type_bind_none tparams tps hl] at hu
+      simpa only [env_types, lookup_type] using hu
   | _ =>
     simp only [fieldTyAt] at hT
     split at hT
@@ -97,7 +122,7 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
           simp only [env_types] at hE
           subst hE
           refine ⟨.Env [] w, rfl, ?_⟩
-          have h1 := Inox.TypeSubst.has_type_bind_types hTW tparams ((tparams.zip tps).map Prod.snd)
+          have h1 := Inox.TypeSubst.has_type_bind_types (P := P) hTW tparams ((tparams.zip tps).map Prod.snd)
             (fun U hU => by
               obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hU
               exact pair_closed (List.all_eq_true.mp hcl p hp)) w u
@@ -133,7 +158,7 @@ theorem closedTy_some {T T' : Ty} (h : pathClosedTy T = some T') :
   · cases h
 
 /-- A value of a type is of the type without the refinements around it. -/
-theorem has_type_stripRefs {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_stripRefs {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {E : Env} {v : Value} :
     ∀ {T : Ty}, O.has_type P E v T = true → O.has_type P E v (stripRefs T) = true
   | .RefinementType _ B _, h => by
@@ -168,19 +193,19 @@ open Classical in
 /-- The value of the expression `e` of the input where the variables of the input have the values
 `bs`, at any fuel, where it has one (the unit value otherwise). -/
 noncomputable def inVal (O : Oracle) (R : InputRead) (bs : List Binding) (e : Expr) : Value :=
-  if h : ∃ v, ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v then
+  if h : ∃ v, ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v then
     Classical.choose h
   else .UnitV
 
 /-- The value of `e` is `inVal` where it has one. -/
 theorem inVal_eq {O : Oracle} {R : InputRead} {bs : List Binding} {e : Expr} {v : Value}
-    (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v) :
+    (h : ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v) :
     inVal O R bs e = v := by
-  have hx : ∃ v, ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v := ⟨v, h⟩
+  have hx : ∃ v, ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v := ⟨v, h⟩
   unfold inVal
   rw [dite_eq_left hx]
-  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
-  rw [h] at h1
+  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph inferInstance 0
+  rw [h _ _ inferInstance] at h1
   exact (Result.Ok.inj h1).symm
 
 /-- The values of the variables that the type of a path mentions (`depTy`): the variables of the
@@ -190,7 +215,7 @@ noncomputable def depEnv (O : Oracle) (R : InputRead) (bs : List Binding) (δ : 
   (δ.map fun d => .Binding d.1 (inVal O R bs d.2)) ++ bs
 
 /-- A value of a type that mentions no variable is of it in every environment of variables. -/
-theorem has_type_open {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {v : Value}
+theorem has_type_open {O : Oracle} (hT : O.Answered) {P : Program} {v : Value}
     {T : Ty} {E : List Binding} (hc : closedIn 100 [] T = true)
     (ht : O.has_type P (.Env [] []) v T = true) : O.has_type P (.Env [] E) v T = true := by
   have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := []) (E' := E) hc)
@@ -321,7 +346,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ n p T δ, depTy R n p = some (T, δ) →
-      ∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+      ∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
         O.has_type R.program (.Env [] (depEnv O R bs δ)) v T = true
   | 0, _, _, _, h => by simp [depTy] at h
   | n + 1, e, T, δ, h => by
@@ -332,7 +357,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨v, hv, hvT⟩ := hV x T0 hx
-      exact ⟨v, fun A G fuel => by simpa [fevalA, env_vars] using hv, by simpa [depEnv] using hvT⟩
+      exact ⟨v, fun A G hG fuel => by simpa [fevalA, env_vars] using hv, by simpa [depEnv] using hvT⟩
     | TupleSelect a i =>
       obtain ⟨hi, Ta, δa, ts, ha, hts, hT, rfl⟩ := depTy_tuple h
       obtain ⟨va, hva, hvaT⟩ := depTy_eval hO hTW hV n a _ _ ha
@@ -342,18 +367,18 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       · subst hts
         obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hvaT
         obtain ⟨w, hw, hwT⟩ := nth_typed vs _ hvs i T hi hT
-        exact ⟨w, fun A G fuel => by simp [fevalA, hva A G fuel, hw],
+        exact ⟨w, fun A G hG fuel => by simp [fevalA, hva A G hG fuel, hw],
           by simpa [compDeps] using hwT⟩
       · subst hts
         obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp hvaT
         have hn : ∀ (m : Nat) v, vs[m]? = some v →
-            ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) (.TupleSelect a (1 + m)) = .Ok v :=
-          fun m v hm A G fuel => by simp [fevalA, hva A G fuel, nth_succ_of_getElem? vs m v hm]
+            ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) (.TupleSelect a (1 + m)) = .Ok v :=
+          fun m v hm A G hG fuel => by simp [fevalA, hva A G hG fuel, nth_succ_of_getElem? vs m v hm]
         obtain ⟨w, hw, hwT⟩ := sigma_comp (a := a) (f := inVal O R bs) (k := 1) hvs
           (fun m v hm => inVal_eq (hn m v hm)) hT
         have he : i = 1 + ((i - 1).toNat : Int) := by omega
-        refine ⟨w, fun A G fuel => ?_, ?_⟩
-        · rw [he]; exact hn _ w hw A G fuel
+        refine ⟨w, fun A G hG fuel => ?_, ?_⟩
+        · rw [he]; exact hn _ w hw A G hG fuel
         · simpa only [depEnv, compDeps, List.map_append, List.append_assoc] using hwT
     | ADTSelector a sel =>
       obtain ⟨rfl, hc, Ta, δa, s, tps, ha, hs, hcs, hT⟩ := depTy_field h
@@ -371,11 +396,11 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
         obtain ⟨w, E1, hw, hE1, hwU⟩ := select_field_ty hO hTW hps hU
         rw [hσ] at hf
         obtain ⟨⟨ts, E2⟩, hE2, hwT⟩ :=
-          fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE1]; rfl) hf hwU
+          fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE1]; rfl) hf hwU
         simp only [env_types] at hE2
         subst hE2
-        refine ⟨w, fun A G fuel => ?_, has_type_open hTW hc (has_type_closed hO hTW hc hwT)⟩
-        simp only [fevalA, hva A G fuel]
+        refine ⟨w, fun A G hG fuel => ?_, has_type_open hTW hc (has_type_closed hO hTW hc hwT)⟩
+        simp only [fevalA, hva A G hG fuel, Graph.Reads.sel]
         simp only [InputRead.program, hlc, hw]
     | _ => simp [depTy] at h
 
@@ -386,7 +411,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true)
     (n : Nat) (p : Expr) (T : Ty) (h : pathTy R n p = some T) : closedIn 100 [] T = true ∧
-      ∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+      ∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
         O.has_type R.program (.Env [] []) v T = true := by
   obtain ⟨hc, δ, hd⟩ := pathTy_some h
   obtain ⟨v, hv, hvT⟩ := depTy_eval hO hTW hV n p T δ hd
@@ -408,8 +433,8 @@ theorem pathOn_eval {O : Oracle} {P : Program} {xs : List Id} {A : Asm} {G : Gra
 theorem inVal_congr {O : Oracle} {R : InputRead} {bs bs' : List Binding} {e : Expr}
     (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e =
       fevalA A G O R.program fuel (.Env [] bs) e) : inVal O R bs' e = inVal O R bs e := by
-  have hP : (fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
-      fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
+  have hP : (fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
+      fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
     funext fun v => by simp only [h]
   classical
   exact congrArg (fun P : Value → Prop =>
@@ -501,7 +526,7 @@ theorem depSubst_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     refine Inox.Simplified.subst_eval (env := .Env [] (depEnv O R bs δ)) (vw := inVal O R bs p)
       ?_ _ _ _ h1
     rw [pathOn_eval (depsOn_lookup (by simpa only [depsOn] using hδ)) p hp, inVal_eq hv]
-    exact hv _ _ _
+    exact hv _ _ inferInstance _
 
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/
@@ -529,7 +554,7 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
         (boolExpr_eval hO (hall r hr) (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
       refine ⟨f0, fun m hm => ?_⟩
       rw [← depSubst_eval hO hTW hV δ e1 e hδ hs', ← Inox.Simplified.subst_eval
-        ((pathOn_eval (depsOn_lookup hδ) p hp).trans (hv _ _ m)) _ _ _ hs]
+        ((pathOn_eval (depsOn_lookup hδ) p hp).trans (hv _ noGraph inferInstance m)) _ _ _ hs]
       exact (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
     · simp at he
   · simp at he
@@ -893,7 +918,7 @@ theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
   | Stuck => rw [hv] at h; cases h
   | OutOfFuel => rw [hv] at h; cases h
 
-theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+theorem params_have_types_single {O : Oracle} (hTW : O.Answered)
     {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}
     (hv : O.has_type P env v T = true) :
     O.params_have_types P env [v] [.Param x T] = true := by

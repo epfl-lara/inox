@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Sets of values that may contain functions
 
@@ -80,10 +81,10 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
     have hT := hT.step; simp only [CmpStep] at hT
     rw [cfV_map fun x hx => cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp hv x hx).1),
       cfV_map fun y hy => cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp hv' y hy).1)] at hc
-    have hd := tr_cf hd hT.2
+    have hd := tr_cf hd hT.2.2
     exact canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ =>
-      trm_cf h hT.1 hT.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ h hd hok, hT, hc => by
+      trm_cf h hT.1 hT.2.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ _ _ h hd hok, hT, hc => by
     have hT := hT.step; simp only [CmpStep] at hT
     have hk : ∀ x ∈ xs, cfV (entryKey x) := fun x hx =>
       cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap (h (eqKey (entryKey x)))) x
@@ -92,15 +93,15 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
       cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap_r (h (eqKey (entryKey x)))) x
         (List.mem_filter.mpr ⟨hx, by simp⟩)).1)
     rw [cfV_map hk, cfV_map hk'] at hc
-    have hd := tr_cf hd hT.2
+    have hd := tr_cf hd hT.2.2
     refine canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ => ?_⟩
     have hs : ∀ (es : List MapEntry) δ, lookupK κ (clsE κ es) δ = lookupK κ es δ := fun es δ => by
       simp [lookupK, clsE, List.filter_filter]
-    have := trc_cf (h κ) hT.1 hT.2 κ hd
+    have := trc_cf (h κ) hT.1 hT.2.2 κ hd
     rw [hs, hs] at this
     exact this (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
   | _, _, _, _, .refine h, hT, hc => tr_cf h hT.step hc
-  | _, _, _, _, .perm _ _ _ h, _, _ => h
+  | _, _, _, _, .perm _ _ _ _ h, _, _ => h
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
@@ -210,7 +211,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
   | _, _, _, _, .bag (hsd := _) h => by simp only [contains_function]; exact trb_contains_function h
   | _, _, _, _, .map h hd _ => by
     simp only [contains_function]; rw [trm_contains_function h, tr_contains_function hd]
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK h hd _ => by
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK _ _ h hd _ => by
     simp only [contains_function]
     have hd := tr_contains_function hd
     -- the entries of each class of keys are related, given the defaults
@@ -235,7 +236,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
     rw [Bool.eq_iff_iff]
     exact ⟨key hc hd, key (fun κ => (hc κ).symm) hd.symm⟩
   | _, _, _, _, .refine h => tr_contains_function h
-  | _, _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
+  | _, _, _, _, .perm hT _ ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
 theorem trl_contains_function : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     any_contains_function xs = any_contains_function ys

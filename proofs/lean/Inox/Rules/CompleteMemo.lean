@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The search of `openJunctionB`, with a table of what it has found
 
@@ -34,7 +35,8 @@ theorems are about `openJunctionB`, and don't change.
 Each question reads the context and the steps (`memTrueCtx`, `ctxStepTrue`, `openAndStepTrue`,
 …), which hold every clause of the certificate, though only those about the term of the question
 count: the search reads them from tables by term (`Ix`), and `any_index` shows that it reads all
-those that count. `openJunctionWithBC` keeps the table of answers from one term to the next, so
+those that count. Questions whose contexts have the same clauses have the same answer, however the
+clauses are ordered or repeated, and the table holds one of them (`normPre`). `openJunctionWithBC` keeps the table of answers from one term to the next, so
 that the checks of the facts of a certificate share the answers to their common questions.
 -/
 
@@ -563,12 +565,190 @@ def openStepFM (pre : List SmtTerm) (u : SmtTerm) :
 
 end Steps
 
-/-- The answer to the question `⟨mode, k, pre, u⟩`, from the table where it has it. -/
+/-! ### Contexts with the same clauses
+
+The recognizers ask only which clauses the context has, not in which order or how many times. The
+clauses that a question has in front of the context are those of the implications and guards on the way
+to it, so that where definitions refer to each other they repeat, and the same question comes up with
+ever longer lists of them. The table therefore holds each question with the clauses that the context
+doesn't have already, each once and in a fixed order (`normPre`). -/
+
+/-- `f` gives the same answer in contexts with the same clauses. -/
+def CtxCongr (f : List SmtTerm → SmtTerm → Bool) : Prop :=
+  ∀ ctx ctx' u, (∀ h, h ∈ ctx ↔ h ∈ ctx') → f ctx u = f ctx' u
+
+theorem any_congr_mem {α : Type} {l l' : List α} (h : ∀ x, x ∈ l ↔ x ∈ l') (f : α → Bool) :
+    l.any f = l'.any f := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true, h]
+
+theorem ctxCongr_memTrue : CtxCongr memTrueCtx := fun ctx ctx' u h => by
+  simp only [memTrueCtx, any_congr_mem h]
+
+theorem ctxCongr_memFalse : CtxCongr memFalseCtx := fun ctx ctx' u h => by
+  simp only [memFalseCtx, any_congr_mem h]
+
+theorem ctxCongr_false : CtxCongr (fun _ _ => false) := fun _ _ _ _ => rfl
+
+theorem mem_append_congr {ctx ctx' : List SmtTerm} (h : ∀ x, x ∈ ctx ↔ x ∈ ctx')
+    (pre : List SmtTerm) : ∀ x, x ∈ pre ++ ctx ↔ x ∈ pre ++ ctx' := fun x => by
+  simp only [List.mem_append, h x]
+
+theorem ctxCongr_evalCore {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) (u : SmtTerm) (ctx ctx' : List SmtTerm) (h : ∀ h, h ∈ ctx ↔ h ∈ ctx') :
+    evalTrueCore sT sF ctx u = evalTrueCore sT sF ctx' u ∧
+      evalFalseCore sT sF ctx u = evalFalseCore sT sF ctx' u := by
+  cases u
+  case not v =>
+    have iv := ctxCongr_evalCore hT hF v _ _ h
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, iv, and_self]
+  case and a b | or a b | eq a b =>
+    have ia := ctxCongr_evalCore hT hF a _ _ h
+    have ib := ctxCongr_evalCore hT hF b _ _ h
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, ia, ib, and_self]
+  case imp a b =>
+    have ia := ctxCongr_evalCore hT hF a _ _ h
+    have ib := ctxCongr_evalCore hT hF b _ _ h
+    have ib' := ctxCongr_evalCore hT hF b _ _ (mem_append_congr h (flattenTrue a))
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, ia, ib, ib', and_self]
+  all_goals
+    rw [evalTrueCore_other _ _ _ rfl, evalTrueCore_other _ _ _ rfl, evalFalseCore_other _ _ _ rfl,
+      evalFalseCore_other _ _ _ rfl, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h]
+    exact ⟨rfl, rfl⟩
+
+theorem ctxCongr_evalTrue {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) : CtxCongr (evalTrueCore sT sF) :=
+  fun ctx ctx' u h => (ctxCongr_evalCore hT hF u ctx ctx' h).1
+
+theorem ctxCongr_evalFalse {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) : CtxCongr (evalFalseCore sT sF) :=
+  fun ctx ctx' u h => (ctxCongr_evalCore hT hF u ctx ctx' h).2
+
+theorem ctxCongr_ctxStepTrue {recT : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr recT) :
+    CtxCongr (ctxStepTrue recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  simp only [ctxStepTrue, hr, any_congr_mem h]
+
+theorem ctxCongr_ctxStepFalse {recF : List SmtTerm → SmtTerm → Bool} (hF : CtxCongr recF) :
+    CtxCongr (ctxStepFalse recF) := fun ctx ctx' u h => by
+  have hr : recF ctx = recF ctx' := funext fun v => hF _ _ v h
+  simp only [ctxStepFalse, hr, any_congr_mem h]
+
+theorem ctxCongr_openAndStepTrue (r : TermSteps) {recT : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) : CtxCongr (openAndStepTrue r recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  have hg : ∀ g, recT (flattenTrue g ++ ctx) = recT (flattenTrue g ++ ctx') := fun g =>
+    funext fun v => hT _ _ v (mem_append_congr h _)
+  simp only [openAndStepTrue, hr, hg, ctxCongr_ctxStepTrue hT _ _ u h]
+
+theorem ctxCongr_openAllStepTrue (r : TermSteps) {recT : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) : CtxCongr (openAllStepTrue r recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  simp only [openAllStepTrue, hr, ctxCongr_openAndStepTrue r hT _ _ u h]
+
+theorem ctxCongr_openStepFalse (r : TermSteps) {recT recF : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) (hF : CtxCongr recF) : CtxCongr (openStepFalse r recT recF) :=
+  fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  have hr' : recF ctx = recF ctx' := funext fun v => hF _ _ v h
+  simp only [openStepFalse, hr, hr', ctxCongr_ctxStepFalse hF _ _ u h]
+
+theorem ctxCongr_openAndTrueIn (r : TermSteps) : ∀ k, CtxCongr (openAndTrueIn r k)
+  | 0 => fun ctx ctx' u h => by
+    simp only [openAndTrueIn]
+    exact ctxCongr_evalTrue ctxCongr_false ctxCongr_false ctx ctx' u h
+  | k + 1 => fun ctx ctx' u h => by
+    simp only [openAndTrueIn]
+    exact ctxCongr_evalTrue (ctxCongr_openAndStepTrue r (ctxCongr_openAndTrueIn r k))
+      ctxCongr_false ctx ctx' u h
+
+theorem ctxCongr_openOrIn (r : TermSteps) :
+    ∀ k, CtxCongr (openOrTrueIn r k) ∧ CtxCongr (openOrFalseIn r k)
+  | 0 => by
+    constructor <;> intro ctx ctx' u h
+    · simp only [openOrTrueIn]
+      exact ctxCongr_evalTrue ctxCongr_false ctxCongr_false ctx ctx' u h
+    · simp only [openOrFalseIn]
+      exact ctxCongr_evalFalse ctxCongr_false ctxCongr_false ctx ctx' u h
+  | k + 1 => by
+    have ih := ctxCongr_openOrIn r k
+    have hT := ctxCongr_openAllStepTrue r ih.1
+    have hF := ctxCongr_openStepFalse r ih.1 ih.2
+    constructor <;> intro ctx ctx' u h
+    · simp only [openOrTrueIn]
+      exact ctxCongr_evalTrue hT hF ctx ctx' u h
+    · simp only [openOrFalseIn]
+      exact ctxCongr_evalFalse hT hF ctx ctx' u h
+
+/-- `p` with `h` before the first clause whose hash is not smaller. -/
+def insertPre (h : SmtTerm) : List SmtTerm → List SmtTerm
+  | [] => [h]
+  | y :: p => if Inox.smtHash h ≤ Inox.smtHash y then h :: y :: p else y :: insertPre h p
+
+theorem mem_insertPre (h x : SmtTerm) : ∀ p, x ∈ insertPre h p ↔ x = h ∨ x ∈ p
+  | [] => by simp [insertPre]
+  | y :: p => by
+    simp only [insertPre]
+    split
+    · simp only [List.mem_cons]
+    · simp only [List.mem_cons, mem_insertPre h x p]
+      exact or_left_comm
+
+/-- The clauses of `pre` that aren't in `S`, each once, in the order of their hashes. -/
+def normPre (S : Std.HashSet SmtTerm) : List SmtTerm → List SmtTerm
+  | [] => []
+  | h :: pre =>
+    let p := normPre S pre
+    if S.contains h || p.contains h then p else insertPre h p
+
+theorem mem_normPre {ctx0 : List SmtTerm} {S : Std.HashSet SmtTerm}
+    (hS : S = Std.HashSet.ofList ctx0) (x : SmtTerm) :
+    ∀ pre, x ∈ normPre S pre ++ ctx0 ↔ x ∈ pre ++ ctx0
+  | [] => by simp [normPre]
+  | h :: pre => by
+    have ih := mem_normPre hS x pre
+    simp only [List.mem_append] at ih
+    simp only [normPre]
+    split
+    · next hc =>
+      have hh : h ∈ normPre S pre ++ ctx0 := by
+        subst hS
+        simp only [Bool.or_eq_true, Std.HashSet.contains_ofList, List.contains_iff_mem] at hc
+        exact List.mem_append.mpr hc.symm
+      simp only [List.mem_append, List.mem_cons]
+      rw [ih]
+      constructor
+      · rintro (h' | h')
+        · exact Or.inl (Or.inr h')
+        · exact Or.inr h'
+      · rintro ((rfl | h') | h')
+        · exact ih.mp (List.mem_append.mp hh)
+        · exact Or.inl h'
+        · exact Or.inr h'
+    · simp only [List.mem_append, List.mem_cons, mem_insertPre, or_assoc]
+      rw [ih]
+
+/-- The answer to a question doesn't change with `normPre`. -/
+theorem spec_normPre (I : Ix r ctx0) (mode : Mode) (k : Nat) (pre : List SmtTerm) (u : SmtTerm) :
+    spec r ctx0 ⟨mode, k, normPre I.ctx pre, u⟩ = spec r ctx0 ⟨mode, k, pre, u⟩ := by
+  have h := fun x => mem_normPre I.ctx_eq x pre
+  cases mode
+  · exact ctxCongr_openAndTrueIn r k _ _ u h
+  · exact (ctxCongr_openOrIn r k).1 _ _ u h
+  · exact (ctxCongr_openOrIn r k).2 _ _ u h
+
+/-- The answer to the question `⟨mode, k, pre, u⟩`, from the table where it has it, which holds it with
+the clauses `normPre` of `pre`. -/
 def memo (r : TermSteps) (ctx0 : List SmtTerm) (I : Ix r ctx0) :
     (mode : Mode) → (k : Nat) → (pre : List SmtTerm) → (u : SmtTerm) →
       M r ctx0 (spec r ctx0 ⟨mode, k, pre, u⟩)
   | _, 0, _, _ => pureM _
-  | mode, k + 1, pre, u => fun c =>
+  | mode, k + 1, pre0, u => castM (spec_normPre I mode (k + 1) pre0 u) fun c =>
+    let pre := normPre I.ctx pre0
     match h : c.map[(⟨mode, k + 1, pre, u⟩ : Key)]? with
     | some b => (⟨b, (c.valid _ b h).symm⟩, c)
     | none =>

@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Results of function values that are lowered along their types
 
@@ -39,7 +40,8 @@ variable {L : Link} {R : InputRead} {br : ByResults}
 the normal form of its own. -/
 theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    {T : Ty} {k : LK} (h : L.fnK R T = some k)
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
         (.IntV (cd F (.ClosureV ps b e))) CT)
@@ -64,7 +66,7 @@ theorem lowHasV_link [FunTyping] {D : List Data} (hF : FoData D)
   fun hk hok hv => fnK_hasV hF hrm (lowK_spec hk) hok (rep_self hv)
 
 section
-variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)}
+variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
 
 /-- The parts of a type with a kind have kinds, and the lowering of the keys of maps keeps their
 equality. -/
@@ -128,7 +130,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     have hb : Rep R.ctors R.sorts A b := rep_self (ofTy_of_tcv hb)
     have fo : ∀ {y}, Rep R.ctors R.sorts A y → FoV y := fun {y} hy =>
       lowA_foV (E := (L.sig R).eqSorts) (fun s tps hd he c fs hc => by
-        obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+        obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
         obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
     exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
@@ -139,10 +141,10 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     simp only [kA] at h1
     split at h1 <;> cases h1
     next hd =>
-    obtain ⟨tparams, inv, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨tparams, inv, eq, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨fs, hc, hFs⟩ : ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
         Fs = (param_types fs).map (esubst fun x => (tparams.zip (erase_all tps)).lookup x) := by
-      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv none) := hs
+      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv eq) := hs
       unfold ctorTys at hF
       rw [hs'] at hF
       split at hF

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The clauses of the instances of templates
 
@@ -507,6 +508,23 @@ theorem gt_leq {x y : SmtValue} {b : Bool} (h : __smtx_model_eval_gt x y = SmtVa
   split at h <;> simp_all [native_zlt, native_zleq, native_rlt, native_rleq]
   all_goals subst h; simp only [← decide_not, not_lt]
 
+/-- A set given with one element has the value of that element only. -/
+theorem eval_soleElem {M : SmtModel} {t a : SmtTerm} (h : soleElem t = some a) :
+    ∃ T, __smtx_model_eval M t = .Set (.cons (__smtx_model_eval M a) (.Boolean true)
+      (.default T (.Boolean false))) := by
+  unfold soleElem at h
+  split at h <;> cases h
+  · exact ⟨__smtx_typeof_value (__smtx_model_eval M a), by
+      simp only [__smtx_model_eval, __smtx_model_eval_set_singleton]⟩
+  · next T => exact ⟨T, by
+      simp [__smtx_model_eval, __smtx_model_eval_set_singleton, __smtx_model_eval_set_union,
+        __smtx_set_union, __smtx_set_op_rec, __smtx_map_lookup, __smtx_map_update_aux,
+        __smtx_map_update_aux_no_default, __smtx_map_get_default, native_ite, native_iff, native_veq]⟩
+
+/-- A value is equal to itself. -/
+theorem eval_eq_self (v : SmtValue) : __smtx_model_eval_eq v v = .Boolean true := by
+  cases v <;> simp [__smtx_model_eval_eq, native_veq]
+
 /-- The literals that a term having a value makes known have their values. -/
 theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
     (h : __smtx_model_eval M t = SmtValue.Boolean b) : KSound M (lits t b) := by
@@ -606,6 +624,32 @@ theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
     rcases hp with rfl | rfl
     · simpa [__smtx_model_eval] using h
     · simpa [__smtx_model_eval] using gt_leq h
+  case set_member x y =>
+    cases b
+    · simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
+      subst hp; exact h
+    simp only [lits, List.mem_cons, Option.mem_toList, Option.map_eq_some_iff] at hp
+    rcases hp with rfl | ⟨a, ha, rfl⟩
+    · exact h
+    obtain ⟨T, hy⟩ := eval_soleElem (M := M) ha
+    simp only [__smtx_model_eval, hy, __smtx_model_eval_set_member, __smtx_map_select,
+      __smtx_map_lookup, native_ite, native_veq, decide_eq_true_eq] at h ⊢
+    split at h
+    · next he => rw [he]; exact eval_eq_self _
+    · cases h
+  case eq x y =>
+    cases b
+    · simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
+      subst hp; exact h
+    simp only [lits, List.mem_cons, Option.mem_toList, Option.map_eq_some_iff,
+      Option.bind_eq_some_iff] at hp
+    rcases hp with rfl | ⟨_, ⟨a, ha, c, hc, rfl⟩, rfl⟩
+    · exact h
+    obtain ⟨T, hx⟩ := eval_soleElem (M := M) ha
+    obtain ⟨T', hy⟩ := eval_soleElem (M := M) hc
+    simp only [__smtx_model_eval, hx, hy, __smtx_model_eval_eq, native_veq, SmtValue.Boolean.injEq,
+      decide_eq_true_eq, SmtValue.Set.injEq, SmtMap.cons.injEq] at h ⊢
+    rw [h.1]; exact eval_eq_self _
   all_goals
     simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
     subst hp; exact h

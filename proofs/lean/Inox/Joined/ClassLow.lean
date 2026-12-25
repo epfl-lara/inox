@@ -100,10 +100,10 @@ theorem mget_mapped {φ ψ : Value → Value} {d a : Value} : ∀ {es : List Map
       fun k hk => h k (by rw [entryKeys_eq_map] at hk ⊢; exact List.mem_cons_of_mem _ hk)
     have hk := h k (by rw [entryKeys_eq_map]; exact List.mem_cons_self)
     by_cases hc : canonD k = canonD a
-    · simp only [mget, keyCls, List.map_cons, List.filter_cons, entryKey, entryVal, hk.mpr hc, hc,
+    · simp only [mget, Lowered.keyCls, List.map_cons, List.filter_cons, entryKey, entryVal, hk.mpr hc, hc,
         decide_true, ite_true, clsVal, List.head?_cons, Option.elim_some]
     · have hc' := mt hk.mp hc
-      simp only [mget, keyCls, List.map_cons, List.filter_cons, entryKey, hc, hc', decide_false,
+      simp only [mget, Lowered.keyCls, List.map_cons, List.filter_cons, entryKey, hc, hc', decide_false,
         Bool.false_eq_true, ite_false] at ih ⊢
       exact ih
 
@@ -151,7 +151,7 @@ theorem lowEq_map {A B k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value} {Q
     exact look k (hy k hk)
 
 theorem mget_lookupK (es : List MapEntry) (d a : Value) : mget es d a = lookupK (eqKey a) es d := by
-  have h : keyCls (canonD a) es = clsE (eqKey a) es :=
+  have h : Lowered.keyCls (canonD a) es = clsE (eqKey a) es :=
     List.filter_congr fun e _ => decide_eq_decide.mpr eqKey_eq_iff.symm
   rw [mget, h, lookupK, clsVal]
   cases (clsE (eqKey a) es).head? <;> rfl
@@ -322,11 +322,9 @@ omit hG in
 theorem selfT_map_parts {K V k t : Ty} {xs : List MapEntry} {d : Value}
     (h : SelfT O P (.MapType K V) (.MapV k t xs d)) :
     (∀ a w, MapEntry.MapEntry a w ∈ xs → SelfT O P K a ∧ SelfT O P V w) ∧ SelfT O P V d := by
-  have hx : ∀ W, World O P W → (∀ a w, MapEntry.MapEntry a w ∈ xs → CVal W P K a ∧
-      CVal W P V w) ∧ CVal W P V d := fun W hW => by
-    obtain ⟨_, _, _, _, e, h1, h2, -⟩ := val_map (h W hW); cases e; exact ⟨h1, h2⟩
-  exact ⟨fun a w hm => ⟨fun W hW => ((hx W hW).1 a w hm).1, fun W hW => ((hx W hW).1 a w hm).2⟩,
-    fun W hW => (hx W hW).2⟩
+  obtain ⟨_, _, _, _, e, h1, h2, -⟩ := val_map h.val
+  cases e
+  exact ⟨fun a w hm => ⟨(h1 a w hm).1.selfT, (h1 a w hm).2.selfT⟩, h2.selfT⟩
 
 /-- Maps are lowered alike where their defaults are, and what each class of keys finds in them. -/
 theorem lowEq_lookups {A B K' V' k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
@@ -369,8 +367,8 @@ theorem tre_zip_mem {Ws : Oracle → Prop} {l : Leaf} {T : Ty} : ∀ {xs ys : Li
 
 omit hG in
 theorem selfT_mem {T t : Ty} {xs : List Value} (h : SelfT O P (.SetType T) (.SetV t xs)) :
-    ∀ x ∈ xs, SelfT O P T x := fun x hx W hW => by
-  obtain ⟨_, _, e, h, -⟩ := val_set (h W hW); cases e; exact h x hx
+    ∀ x ∈ xs, SelfT O P T x := by
+  obtain ⟨_, _, e, h, -⟩ := val_set h.val; cases e; exact fun x hx => (h x hx).selfT
 
 omit hG in
 /-- The elements of equivalent lists are each at the position of one of the other. -/
@@ -452,8 +450,8 @@ theorem lowEq_of_ev
       | cons T Ts ih =>
         intro xs ys hs hT hx hy h
         simp only [erase_all] at hx hy
-        cases (hx O world_self).1 with | cons _ _ =>
-        cases (hy O world_self).1 with | cons _ _ =>
+        cases hx.1 with | cons _ _ =>
+        cases hy.1 with | cons _ _ =>
         obtain ⟨hx, tx⟩ := selfTs_cons hx
         obtain ⟨hy, ty⟩ := selfTs_cons hy
         have h' : equiv_values _ _ = true := h
@@ -528,10 +526,10 @@ theorem lowEq_of_ev
     | BagType => exact absurd hU hG.bag
     | «SigmaType» => exact absurd rfl (hne.2 _ _)
     | FunctionType | «PiType» =>
-      have ha' := ha.tcv
-      have hb' := hb.tcv
+      have ha' := ha
+      have hb' := hb
       simp only [erase] at ha' hb'
-      exact lowEq_fn hG hF hU rfl (tcv_closure ha') (tcv_closure hb')
+      exact lowEq_fn hG hF hU rfl (tcv_closure ha'.tcv) (tcv_closure hb'.tcv)
         (by simpa only [erase] using ⟨ha, hb, .inr h⟩)
     | _ =>
       have hv := tcv_valTy ha.tcv
@@ -548,7 +546,8 @@ include hF
 /-- `lowEq_fn` of related function values. -/
 theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} {a b : Value}
     (hT : G T) (he : erase T = .FunctionType Ts' U') (hf : ∃ ps bd e, a = .ClosureV ps bd e)
-    (hg : ∃ ps bd e, b = .ClosureV ps bd e) (hW : Ws = World O P) (hl : LeafOks Ws P l)
+    (hg : ∃ ps bd e, b = .ClosureV ps bd e) (hW : Ws = World O P)
+    (hl : LeafOks Ws (.admitted O P) P l)
     (h : TRq Ws P l (.FunctionType Ts' U') a b) (ha : SelfT O P (.FunctionType Ts' U') a)
     (hb : SelfT O P (.FunctionType Ts' U') b) : LowEq P cd Kc τ τs M T a b := by
   subst hW
@@ -558,10 +557,10 @@ mutual
 /-- Values of one step of a class are lowered to values of one normal form, where they are related
 with a leaf relation. -/
 theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Value}, TRq Ws P l T' a b →
-    LeafOks Ws P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' → SelfT O P T' a → SelfT O P T' b →
+    LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' → SelfT O P T' a → SelfT O P T' b →
     LowEq P cd Kc τ τs M T a b
   | _, _, _, _, _, .base _, _, _, _, _, _, _, _ => rfl
-  | _, _, _, _, _, .perm _ _ _ h, _, _, _, hT, he, ha, hb =>
+  | _, _, _, _, _, .perm _ _ _ _ h, _, _, _, hT, he, ha, hb =>
     lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha.tcv) (he ▸ hb.tcv) h
   | _, _, _, _, _, .refine _, _, _, _, _, he, _, _ => absurd he (erase_ne_refine _ _ _ _)
   | _, _, _, _, _, .tuple h, hl, hW, _, hT, he, ha, hb => by
@@ -657,7 +656,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
         fun κ h0 _ _ => lowEq_lookupK κ h0 h
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
-  | _, _, _, _, _, .mapS _ h hd _, hl, hW, _, hT, he, ha, hb => by
+  | _, _, _, _, _, .mapS _ _ _ h hd _, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
     refine hs _ _ ?_
     rw [he] at he'
@@ -672,7 +671,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | _ => simp only [erase, reduceCtorEq] at he'
 /-- `lowEq_of_trq` position by position. -/
 theorem lowEq_of_trlq : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts' : List Ty} {xs ys : List Value},
-    TRLq Ws P l Ts' xs ys → LeafOks Ws P l → Ws = World O P →
+    TRLq Ws P l Ts' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P →
     ∀ {Ts : List Ty}, (∀ T ∈ Ts, G T) →
     erase_all Ts = Ts' → SelfTs O P Ts' xs → SelfTs O P Ts' ys →
     canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
@@ -688,7 +687,7 @@ theorem lowEq_of_trlq : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts' : List Ty} {x
       lowEq_of_trlq t hl hW (fun T h => hT T (.tail _ h)) he.2 t1 t2]
 /-- `lowEq_of_trq` of the elements at one position. -/
 theorem lowEq_of_treq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {xs ys : List Value},
-    TREq Ws P l T' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' →
+    TREq Ws P l T' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' →
     ∀ x y, (x, y) ∈ xs.zip ys → SelfT O P T' x → SelfT O P T' y → LowEq P cd Kc τ τs M T x y
   | _, _, _, _, _, .nil, _, _, _, _, _, _, _, hm, _, _ => by simp at hm
   | _, _, _, _, _, .cons h t, hl, hW, _, hT, he, x, y, hm, h1, h2 => by
@@ -699,7 +698,7 @@ theorem lowEq_of_treq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {xs ys :
     · exact lowEq_of_treq t hl hW hT he x y hm h1 h2
 /-- `lowEq_of_trq` of the entries at one position, whose keys have one normal form. -/
 theorem lowEq_of_trmq : ∀ {Ws : Oracle → Prop} {l : Leaf} {A' B' : Ty} {xs ys : List MapEntry},
-    TRMq Ws P l A' B' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {A B : Ty}, G A → erase A = A' →
+    TRMq Ws P l A' B' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {A B : Ty}, G A → erase A = A' →
     G B → erase B = B' →
     (∀ a b, TCV O P A' a → TCV O P A' b → (LowEq P cd Kc τ τs M A a b ↔ canonD a = canonD b)) →
     (∀ a w, MapEntry.MapEntry a w ∈ xs → SelfT O P A' a ∧ SelfT O P B' w) →
@@ -715,7 +714,7 @@ theorem lowEq_of_trmq : ∀ {Ws : Oracle → Prop} {l : Leaf} {A' B' : Ty} {xs y
         fun a w h => hy a w (.tail _ h))
 /-- `lowEq_of_trq` of what the entries of one class of keys give. -/
 theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' : Value} {xs ys : List MapEntry},
-    TRCq Ws P l K V' d d' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {V : Ty}, G V → erase V = V' →
+    TRCq Ws P l K V' d d' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {V : Ty}, G V → erase V = V' →
     LowEq P cd Kc τ τs M V d d' → SelfT O P V' ((xs.head?.map entryVal).getD d) →
       SelfT O P V' ((ys.head?.map entryVal).getD d') →
       LowEq P cd Kc τ τs M V ((xs.head?.map entryVal).getD d) ((ys.head?.map entryVal).getD d')
@@ -725,6 +724,14 @@ theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' 
   | _, _, _, _, _, _, _, _, .left _ _ h, hl, hW, _, hV, he, _, h1, h2 => lowEq_of_trq h hl hW hV he h1 h2
   | _, _, _, _, _, _, _, _, .right _ _ h, hl, hW, _, hV, he, _, h1, h2 => lowEq_of_trq h hl hW hV he h1 h2
 end
+
+omit hG hF in
+/-- Where the classes go by results, values that are the same as functions are one step of a class. -/
+theorem cstep_of_per (on : ByResults.on) {T : Ty} {a b : Value} (h : ∀ W, World O P W → PerS W P T a b) :
+    CStep O P T a b :=
+  have h0 := h O world_self
+  ⟨selfT_of_tcv (perT_tcv _ _ _ h0) fun _ => perT_left h0,
+    selfT_of_tcv (perT_tcv _ _ _ (perT_symm _ _ _ h0)) fun _ => perT_right h0, .inl (.per on h)⟩
 
 /-- Where the classes go by results, values that are the same as functions are lowered to values of
 one normal form: function values are of one class, and the other ones have one normal form. -/
@@ -736,9 +743,9 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
     obtain ⟨U, hU, he, hne, hs⟩ := lowEq_bare hG hT
     refine hs a b ?_
     rw [← he] at h h0
-    have fo : FoTy P (erase U) → LowEq P cd Kc τ τs M U a b := fun hf =>
+    have fo : foI P (erase U) → LowEq P cd Kc τ τs M U a b := fun hf =>
       lowEq_of_canonD hG _ (Nat.lt_succ_self _) hU (perT_tcv _ _ _ h0) (perT_tcv _ _ _ (perT_symm _ _ _ h0))
-        (perT_fo _ _ _ hf h0).2.2
+        (perT_foI_fo _ _ _ hf.1 hf.2 h0)
     have key : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, G T) → (∀ x ∈ xs, sizeOf x < n) →
         (∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys) →
         canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
@@ -770,7 +777,8 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
       exact lowEq_tuple (key Ts xs ys (hG.tuple hU)
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h)
     | ADTType s tps =>
-      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.ADTType s tps))
+      by_cases hf : foI P (erase (.ADTType s tps))
+      · exact fo hf
       · simp only [erase] at h h0 hf
         obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, -⟩ := (perT_adt hf).1 h0
         have h : ∀ W, World O P W → PerL (fnSpec W P) (erase_all Fs) xs ys := fun W hW => by
@@ -785,14 +793,14 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
         simp only [Value.ADTV.sizeOf_spec] at hsz
         exact lowEq_adt (key _ xs ys h1 (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
           fun W hW => by rw [h2]; exact h W hW)
-      · exact fo hf
     | MapType A B =>
-      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.MapType A B))
+      by_cases hf : foI P (erase (.MapType A B))
+      · exact fo hf
       · simp only [erase] at h h0 hf
-        obtain ⟨-, -, k, t, xs, d, k', t', ys, d', rfl, rfl, -, -, -⟩ := (perT_map hf).1 h0
+        obtain ⟨-, -, -, k, t, xs, d, k', t', ys, d', rfl, rfl, -, -, -⟩ := (perT_map hf).1 h0
         have hWs : ∀ W, World O P W → PerS W P (erase B) d d' ∧
             ∀ κ, PerS W P (erase B) (lookupK κ xs d) (lookupK κ ys d') := fun W hW => by
-          obtain ⟨-, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩ := (perT_map hf).1 (h W hW)
+          obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩ := (perT_map hf).1 (h W hW)
           simp only [Value.MapV.injEq] at e1 e2
           obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
           obtain ⟨rfl, rfl, rfl, rfl⟩ := e2
@@ -815,16 +823,26 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
               simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
           exact lowEq_of_per on n hs gB fun W hW => by
             rw [mget_lookupK, mget_lookupK]; exact (hWs W hW).2 _
+    | SetType A =>
+      by_cases hf : foI P (erase (.SetType A))
       · exact fo hf
+      · simp only [erase] at h0 hf
+        obtain ⟨-, -, t, xs, t', ys, rfl, rfl, hl⟩ := (perT_set hf).1 h0
+        simp only [Value.SetV.sizeOf_spec] at hsz
+        have ih : ∀ x ∈ xs, ∀ y, PerS O P (erase A) x y → LowEq P cd Kc τ τs M A x y := fun x hx y h =>
+          lowEq_of_per on n (by have := List.sizeOf_lt_of_mem hx; omega) (hG.set hU)
+            fun W hW => by obtain rfl := world_on on hW; exact h
+        exact lowEq_set (fun x hx => let ⟨y, hy, h⟩ := hl.1 x hx; ⟨y, hy, ih x hx y h⟩)
+          fun y hy => let ⟨x, hx, h⟩ := hl.2 y hy; ⟨x, hx, ih x hx y h⟩
     | FunctionType Ts V =>
       simp only [LowEq]
-      have hc := hF _ _ _ rfl hU (stepW_of_per on h)
+      have hc := hF _ _ _ rfl hU (cstep_of_per on h)
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ h0)
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ (perT_symm _ _ _ h0))
       simp only [lowA, hc]
     | «PiType» ps V =>
       simp only [LowEq]
-      have hc := hF _ _ _ rfl hU (stepW_of_per on h)
+      have hc := hF _ _ _ rfl hU (cstep_of_per on h)
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ h0)
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ (perT_symm _ _ _ h0))
       simp only [lowA, hc]
@@ -832,7 +850,8 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
     | _ =>
       refine fo ?_
       exact ((perT_base (fun _ _ h => by simp [erase] at h) (fun _ h => by simp [erase] at h)
-        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)).1 h0).1
+        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)
+        (fun _ h => by simp [erase] at h)).1 h0).2.1 |> perFo_foI
 
 /-- **Values of one class are lowered to values of one normal form**, along any type of `G`: also sets
 and maps with function values in them. -/

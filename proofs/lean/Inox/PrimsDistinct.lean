@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The set and map operations keep their elements and keys distinct
 
@@ -172,11 +173,7 @@ theorem map_remove_pd {k : Value} : ∀ {xs ys : List MapEntry},
     split at h
     · rename_i b hb
       split at h
-      · cases h
-        refine ⟨hxs, fun hk hm => ?_⟩
-        have := value_eq_prim_true hO hk (by rw [hb]; simp_all)
-        subst this
-        exact hx'.1 _ hm hk rfl
+      · exact map_remove_pd hxs h
       · split at h
         · rename_i zs hzs
           cases h
@@ -200,7 +197,7 @@ where
       simp only [map_remove] at h
       split at h
       · split at h
-        · cases h; exact .cons _ (List.Sublist.refl _)
+        · exact .cons _ (map_remove_sublist h)
         · split at h
           · rename_i zs hzs
             cases h; exact .cons_cons _ (map_remove_sublist hzs)

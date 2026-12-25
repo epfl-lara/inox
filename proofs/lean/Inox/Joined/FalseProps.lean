@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Negated quantifiers over propositions
 
@@ -48,12 +49,55 @@ def nestsB : Expr → Bool
   | .Not a => nestsB a
   | _ => false
 
+/-- The component `i` of a pair of the components `es`, counted from one. -/
+def tupleAt : List Expr → Int → Option Expr
+  | [], _ => none
+  | e :: es, i => if i = 1 then some e else tupleAt es (i - 1)
+
+/-- `e` where the lets that no lambda and no quantifier contains are inlined, to the depth `n`, and the
+selections of the components of the pairs that this shows are these components. It has the value of
+`e` where `e` has one (`unlet_eval`), and may have one where `e` has none, as the values of lets and the
+components of pairs that nothing reads are left out. -/
+def unlet : Nat → Expr → Expr
+  | n + 1, .Let x a b => match Inox.Simplified.substL x a 1000 b with
+    | some b' => unlet n b'
+    | none => .Let x a b
+  | n + 1, .TupleSelect a i => match unlet n a with
+    | .Tuple es => match tupleAt es i with
+      | some e => e
+      | none => .TupleSelect (.Tuple es) i
+    | a' => .TupleSelect a' i
+  | n + 1, .Tuple es => .Tuple (es.map (unlet n))
+  | n + 1, .ADT c tps es => .ADT c tps (es.map (unlet n))
+  | n + 1, .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map (unlet n))
+  | n + 1, .Application g es => .Application (unlet n g) (es.map (unlet n))
+  | n + 1, .And es => .And (es.map (unlet n))
+  | n + 1, .Or es => .Or (es.map (unlet n))
+  | n + 1, .Not a => .Not (unlet n a)
+  | n + 1, .ADTSelector a f => .ADTSelector (unlet n a) f
+  | n + 1, .IsConstructor a c => .IsConstructor (unlet n a) c
+  | n + 1, .Equals a b => .Equals (unlet n a) (unlet n b)
+  | n + 1, .Implies a b => .Implies (unlet n a) (unlet n b)
+  | n + 1, .IfExpr c a b => .IfExpr (unlet n c) (unlet n a) (unlet n b)
+  | n + 1, .LessThan a b => .LessThan (unlet n a) (unlet n b)
+  | n + 1, .GreaterThan a b => .GreaterThan (unlet n a) (unlet n b)
+  | n + 1, .LessEquals a b => .LessEquals (unlet n a) (unlet n b)
+  | n + 1, .GreaterEquals a b => .GreaterEquals (unlet n a) (unlet n b)
+  | n + 1, .Plus a b => .Plus (unlet n a) (unlet n b)
+  | n + 1, .Minus a b => .Minus (unlet n a) (unlet n b)
+  | n + 1, .Times a b => .Times (unlet n a) (unlet n b)
+  | _, e => e
+
 /-- What the base check of `falseQ` lowers: a Boolean expression, with its operands as they are or
-nested (`nestB`), or the negation of one, to the expression of the query with the constants of
+nested (`nestB`), or with its lets inlined whose values may fail (`unlet`), as only where it is false
+matters, or the negation of one, to the expression of the query with the constants of
 lambdas read as calls. -/
 def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
   lowersCheck S 1000 Γ e (lamSubW L true b') .prim ||
   nestsB e && lowersCheck S 1000 Γ (nestB 100 e) (lamSubW L true b') .prim ||
+  (S.strict && !Inox.FMono.propForm e &&
+    let e1 := unlet 100 e
+    !Inox.FMono.propForm e1 && !Inox.Lowered.exprEq 1000 e e1 && lowersCheck S 1000 Γ e1 (lamSubW L true b') .prim) ||
   match e with
   | .PropNot p =>
     Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 Γ (.Not p) (lamSubW L true b') .prim
@@ -122,7 +166,7 @@ def falseQ [ByResults] (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq
       (fun c e' b'' => falseB S L c.Γ e' b'' ||
         c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
       (fun _ => false) (fun _ => false)
-      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k)
-      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k) 1000 ⟨Γ, Δ, true⟩ e b'
+      (fun c a a' k => R.extEq && fkR S R L true false D Sq Γt c.Γ c.Δ a a' k)
+      (fun c a a' k => R.extEq && fkR S R L true true D Sq Γt c.Γ c.Δ a a' k) 1000 ⟨Γ, Δ, true⟩ e b'
 
 end Inox.Joined

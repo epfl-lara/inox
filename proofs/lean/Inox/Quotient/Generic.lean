@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Unordered pairs of any type satisfy the solver's assumption
 
@@ -461,7 +462,7 @@ theorem member {f : Id} {Ts : List ST} {U : ST} {n : Int} {tps tps' : List Ty}
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hs
     obtain ⟨ha, hb, hc, hd⟩ := hs
     obtain ⟨⟨hy, -⟩, -, -⟩ := r_sh.1 h2
-    obtain ⟨-, rfl⟩ := (r_base hO).1 h2
+    obtain ⟨-, -, rfl⟩ := (r_base hO).1 h2
     rename_i y
     cases (has_call hO tps tys ha hb hy).det (mono _ _ _ _) h
     refine ⟨_, has_call hO tps' tys' hc hd hy, ?_⟩

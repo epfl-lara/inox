@@ -177,17 +177,17 @@ theorem eqHalts_step (hO : O.Sound) (hF : ClCtors E F T) (hs : OwnHalts O P T Cd
           · exact (ent x a hx).2
           · exact ⟨by omega, cb.2, h3'⟩
           · exact (ent x a hx).2
-        exact ⟨_, Inox.Quotient.veq_map hR (eqB O P)
+        exact Inox.Quotient.veq_map_total hR (eqB O P)
           (fun x v hx y v' hy => veq_eqB
-            (ih (ent x v hx).1.1 (ent y v' hy).1.1 (elK_clK hF.2.1 hk.1) (ent x v hx).1.2.1
+            (ih (ent x v hx).1.1 (ent y v' hy).1.1 (elK_clK hF.2.1 hk.1.1) (ent x v hx).1.2.1
               (ent y v' hy).1.2.1 (ent x v hx).1.2.2 (ent y v' hy).1.2.2))
           fun a b ha hb => veq_eqB
             (ih (val a ha).1 (val b hb).1 hk.2 (val a ha).2.1 (val b hb).2.1 (val a ha).2.2
-              (val b hb).2.2)⟩
+              (val b hb).2.2)
     | code h =>
       obtain ⟨_, _, _, rfl⟩ := hcl h
       simp [contains_function] at ca
-    | prim | any | fn | tupd => simp [clK] at hk
+    | prim | any | fn | tupd | truth => simp [clK] at hk
     | _ => cases hb; exact ⟨_, 0, fun m _ => by dsimp only; rw [hO.value_eq]⟩
 
 /-- **The comparisons of the values of the kinds of elements return**, and those of the values of
@@ -254,10 +254,14 @@ theorem EqHalts.eqLKt (hO : O.Sound) (h : EqHalts O P T Cd E F) : ∀ {k : LK} {
       · simp
       · exact fun _ => e1 ‹_›
   | @data s _ _ _ _ hc hv hd => exact fun hb => key (k := .data s) hk (.data hc hv hd) hb
-  | @mset e A _ _ hv hA hn => exact fun hb => key (k := .mset A e) hk (.mset hv hA hn) hb
-  | @mmap k w A B _ _ _ _ h1 h2 h3 hA hB hn =>
-    exact fun hb => key (k := .mmap A B k w) hk (.mmap h1 h2 h3 hA hB hn) hb
-  | any | code | fn | tupd => simp [Inox.Lowered.eqLKt] at hk
+  | @mset e A _ _ hv hA hn hl => exact fun hb => key (k := .mset A e) hk (.mset hv hA hn hl) hb
+  | @mmap k w A B _ _ _ _ h1 h2 h3 hA hB hn hl =>
+    exact fun hb => key (k := .mmap A B k w) hk (.mmap h1 h2 h3 hA hB hn hl) hb
+  | tupd _ ih =>
+    intro hb
+    cases hb with
+    | tupd h1 => exact ih (by simpa [Inox.Lowered.eqLKt] using hk) h1
+  | any | code | fn => simp [Inox.Lowered.eqLKt] at hk
   | _ => intro hb; cases hb; exact ⟨0, fun m _ => by rw [hO.value_eq]; simp⟩
 
 /-- From some fuel on, any two values of a list compare that do so each from some fuel on. -/

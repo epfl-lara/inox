@@ -24,7 +24,7 @@ questions as determined (`admitting_typingDet`), which with the closures admitte
 A definition of a question about a program consults the answers to questions about that program
 only (`Oracle.rhsWith_congr_at`). So the closures admitted in other programs don't change the
 answers about it: sound oracles that admit the same closures in a program determine the same
-answers about it (`detC_congr_at`), and give them (`Oracle.TypingDet.answer_congr`).
+answers about it (`detC_congr_at`), and give them (`Oracle.Answered.answer_congr`).
 -/
 
 namespace Inox.Semantics
@@ -291,12 +291,14 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
   have h7 := fun env a b c => h (.map_has_type P env a b c) rfl
   have h8 := fun env p => h (.fails P env p) rfl
   have h9 := fun a b => h (.ext_equal P a b) rfl
+  have h10 := fun env t => h (.prop_holds P env t) rfl
   cases q <;> (replace hq := hq.symm; subst hq)
   case has_type env v t => exact rhs_has_type_congr h _ env v t (Nat.lt_succ_self _)
   case ext_equal a b =>
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     cases a <;> cases b <;> cases fe <;>
-      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha]
+      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha] <;>
+      (split <;> (try split) <;> (try split) <;> simp only [h10])
   all_goals
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     simp only [Oracle.rhsWith, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
@@ -308,23 +310,39 @@ end
 
 /-! ## Oracles that differ in the closures that they admit -/
 
-/-- The oracle `O`, but that it admits the closures that `a` admits. -/
-def Oracle.withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle :=
-  { O with admits := a }
+/-- The oracle `O`, but that it admits the closures that `a` admits, and that the lambdas of programs
+are those of `l`. -/
+def Oracle.withAdmits (O : Oracle) (a : Program → Ty → Value → Bool)
+    (l : Program → List LambdaEntry) : Oracle :=
+  { O with admits := a, lambdas := l }
+
+/-- The oracles admit the same closures in `P`, and give it the same lambdas. -/
+structure SameClosures (O O' : Oracle) (P : Program) : Prop where
+  admits : O.admits P = O'.admits P
+  lambdas : O.lambdas P = O'.lambdas P
+
+theorem SameClosures.symm {O O' : Oracle} {P : Program} (h : SameClosures O O' P) :
+    SameClosures O' O P := ⟨h.1.symm, h.2.symm⟩
+
+theorem SameClosures.refl (O : Oracle) (P : Program) : SameClosures O O P := ⟨rfl, rfl⟩
 
 section
-variable {O : Oracle} {a b : Program → Ty → Value → Bool}
+variable {O : Oracle} {a b : Program → Ty → Value → Bool} {l m : Program → List LambdaEntry}
 
 set_option smartUnfolding false in
-theorem call_withAdmits : call (O.withAdmits a) = call O := by
+theorem call_withAdmits : call (O.withAdmits a l) = call O := by
   with_unfolding_all rfl
 
 set_option smartUnfolding false in
-theorem admissible_withAdmits : admissible (O.withAdmits a) = admissible O := by
+theorem admissible_withAdmits : admissible (O.withAdmits a l) = admissible O := by
   with_unfolding_all rfl
 
-theorem Oracle.withAdmits_soundRest (h : O.SoundRest) : (O.withAdmits a).SoundRest where
-  value_eq P n x y := by rw [call_withAdmits]; exact h.value_eq P n x y
+set_option smartUnfolding false in
+theorem keys_cover_withAdmits : keys_cover (O.withAdmits a l) = keys_cover O := by
+  with_unfolding_all rfl
+
+theorem Oracle.withAdmits_soundRest (h : O.SoundRest) : (O.withAdmits a l).SoundRest where
+  value_eq P n x y := by rw [call_withAdmits, keys_cover_withAdmits]; exact h.value_eq P n x y
   values_eq := h.values_eq
   set_contains := h.set_contains
   subset := h.subset
@@ -339,21 +357,22 @@ theorem Oracle.withAdmits_soundRest (h : O.SoundRest) : (O.withAdmits a).SoundRe
 set_option smartUnfolding false in
 /-- The closures that an oracle admits matter to a definition through those that it admits in the
 program of the question. -/
-theorem Oracle.rhsWith_withAdmits {P : Program} (hab : a P = b P) (qa : Question → Bool)
+theorem Oracle.rhsWith_withAdmits {P : Program} (hab : a P = b P) (hl : l P = m P) (qa : Question → Bool)
     {q : Question} (hq : q.program = P) :
-    (O.withAdmits a).rhsWith qa q = (O.withAdmits b).rhsWith qa q := by
-  have had : ∀ t v, admitted (O.withAdmits a) P t v = admitted (O.withAdmits b) P t v := by
+    (O.withAdmits a l).rhsWith qa q = (O.withAdmits b m).rhsWith qa q := by
+  have had : ∀ t v, admitted (O.withAdmits a l) P t v = admitted (O.withAdmits b m) P t v := by
     intro t v
-    have : (O.withAdmits a).admits P = (O.withAdmits b).admits P := hab
+    have : (O.withAdmits a l).admits P = (O.withAdmits b m).admits P := hab
+    have h2 : (O.withAdmits a l).lambdas P = (O.withAdmits b m).lambdas P := hl
     unfold admitted
-    rw [this, admissible_withAdmits, admissible_withAdmits]
+    rw [this, h2, admissible_withAdmits, admissible_withAdmits]
   cases q
   case has_type Q env v t =>
     replace hq := hq.symm
     subst hq
     suffices H : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty), sizeOf env + sizeOf t < n →
-        (O.withAdmits a).rhsWith qa (.has_type P env v t) =
-          (O.withAdmits b).rhsWith qa (.has_type P env v t) from
+        (O.withAdmits a l).rhsWith qa (.has_type P env v t) =
+          (O.withAdmits b m).rhsWith qa (.has_type P env v t) from
       H _ env v t (Nat.lt_succ_self _)
     intro n
     induction n with
@@ -382,14 +401,15 @@ end
 /-- An oracle that is sound on the functions that aren't questions is the oracle of the semantics,
 with its own answers and the closures that it admits. -/
 theorem Oracle.SoundRest.eq_base_admits {O : Oracle} (hO : O.SoundRest) :
-    O = (Oracle.base.withAdmits O.admits).withAnswers O.answer := by
-  have h := (Oracle.withAdmits_soundRest (a := Oracle.base.admits) hO).eq_base rfl
-  calc O = (O.withAdmits Oracle.base.admits).withAdmits O.admits := rfl
-    _ = (Oracle.base.withAnswers O.answer).withAdmits O.admits := congrArg (·.withAdmits O.admits) h
+    O = (Oracle.base.withAdmits O.admits O.lambdas).withAnswers O.answer := by
+  have h := (Oracle.withAdmits_soundRest (a := Oracle.base.admits) (l := Oracle.base.lambdas) hO).eq_base rfl rfl
+  calc O = (O.withAdmits Oracle.base.admits Oracle.base.lambdas).withAdmits O.admits O.lambdas := rfl
+    _ = (Oracle.base.withAnswers O.answer).withAdmits O.admits O.lambdas :=
+      congrArg (·.withAdmits O.admits O.lambdas) h
     _ = _ := rfl
 
 theorem Oracle.SoundRest.rhsWith_eq {O : Oracle} (hO : O.SoundRest) :
-    O.rhsWith = (Oracle.base.withAdmits O.admits).rhsWith := by
+    O.rhsWith = (Oracle.base.withAdmits O.admits O.lambdas).rhsWith := by
   conv => lhs; rw [hO.eq_base_admits]
   exact Oracle.rhsWith_withAnswers _
 
@@ -401,13 +421,13 @@ variable {O O' : Oracle} {P : Program}
 /-- Two oracles that are sound on the functions that aren't questions and admit the same closures
 in `P` give the questions about `P` the same definitions, with answers that agree on these. -/
 theorem Oracle.SoundRest.rhs_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest)
-    (ha : O.admits P = O'.admits P) {qa qa' : Question → Bool} (h : AgreeAt P qa qa')
+    (ha : SameClosures O O' P) {qa qa' : Question → Bool} (h : AgreeAt P qa qa')
     {q : Question} (hq : q.program = P) : O.rhsWith qa q = O'.rhsWith qa' q := by
-  rw [hO.rhsWith_eq, hO'.rhsWith_eq, Oracle.rhsWith_withAdmits ha qa hq]
+  rw [hO.rhsWith_eq, hO'.rhsWith_eq, Oracle.rhsWith_withAdmits ha.admits ha.lambdas qa hq]
   exact Oracle.rhsWith_congr_at h hq
 
 open Classical in
-theorem detC_congr_mp (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P)
+theorem detC_congr_mp (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : SameClosures O O' P)
     {q : Question} (hq : q.program = P) {β : Bool} (h : O.DetC SQ q β) : O'.DetC SQ q β := by
   refine Oracle.DetC.induct (S := SQ) (fun q β => q.program = P → O'.DetC SQ q β) ?_ h hq
   rintro q β ⟨E, hE, hf, hs⟩ hq
@@ -436,18 +456,18 @@ theorem detC_congr_mp (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : O.admits P =
 
 /-- Two oracles that are sound on the functions that aren't questions and admit the same closures
 in `P` determine the same answers to the questions about `P`. -/
-theorem detC_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P)
+theorem detC_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : SameClosures O O' P)
     {q : Question} (hq : q.program = P) {β : Bool} : O.DetC SQ q β ↔ O'.DetC SQ q β :=
   ⟨detC_congr_mp hO hO' ha hq, detC_congr_mp hO' hO ha.symm hq⟩
 
-theorem wfc_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P)
+theorem wfc_congr_at (hO : O.SoundRest) (hO' : O'.SoundRest) (ha : SameClosures O O' P)
     {q : Question} (hq : q.program = P) : O.WFC q ↔ O'.WFC q :=
   exists_congr fun _ => detC_congr_at hO hO' ha hq
 
 /-- Such oracles, whose answers are determined, answer the questions about `P` alike, but possibly
 the extensional equalities that aren't determined. -/
-theorem Oracle.TypingDet.answer_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
-    (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P)
+theorem Oracle.Answered.answer_congr (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (ha : SameClosures O O' P) {q : Question} (hq : q.program = P)
     (hx : q.IsExt → O.WFC q) : O.answer q = O'.answer q := by
   by_cases hw : O.WFC q
   · obtain ⟨β, h⟩ := hw
@@ -459,8 +479,8 @@ theorem Oracle.TypingDet.answer_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (h
     rw [Bool.not_eq_true] at h1 h2
     rw [h1, h2]
 
-theorem extGfp_congr_mp (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
-    (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P)
+theorem extGfp_congr_mp (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (ha : SameClosures O O' P) {q : Question} (hq : q.program = P)
     (h : extGfp O q) : extGfp O' q := by
   obtain ⟨S, hS, hq'⟩ := h
   have hopen : ∀ r, r.program = P → (ExtOpen O r ↔ ExtOpen O' r) := fun r hr =>
@@ -481,8 +501,8 @@ theorem extGfp_congr_mp (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRes
 
 /-- The variants of such oracles that answer the extensional equalities as their definitions do
 answer all the questions about `P` alike. -/
-theorem Oracle.TypingDet.extVariant_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
-    (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P) :
+theorem Oracle.Answered.extVariant_congr (hT : O.Answered) (hT' : O'.Answered) (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (ha : SameClosures O O' P) {q : Question} (hq : q.program = P) :
     O.extVariant.answer q = O'.extVariant.answer q := by
   have hopen : ExtOpen O q ↔ ExtOpen O' q :=
     and_congr_right fun _ => not_congr (wfc_congr_at hO hO' ha hq)
@@ -504,24 +524,28 @@ end
 def EquivClosed (a : Program → Ty → Value → Bool) : Prop :=
   ∀ P t v w, equiv_value v w = true → a P t v = a P t w
 
-/-- The oracle that admits the closures of `a` and otherwise answers as the semantics defines. -/
-noncomputable def admitting (a : Program → Ty → Value → Bool) : Oracle :=
-  let O := Oracle.base.withAdmits a
+/-- The oracle that admits the closures of `a`, for programs of the lambdas of `l`, and otherwise answers
+as the semantics defines. -/
+noncomputable def admitting (a : Program → Ty → Value → Bool)
+    (l : Program → List LambdaEntry := Oracle.base.lambdas) : Oracle :=
+  let O := Oracle.base.withAdmits a l
   (O.withAnswers (O.detCAnswer SQ)).extVariant
 
 section
-variable {a : Program → Ty → Value → Bool}
+variable {a : Program → Ty → Value → Bool} {l : Program → List LambdaEntry}
 
-@[simp] theorem admitting_admits : (admitting a).admits = a := rfl
+@[simp] theorem admitting_admits : (admitting a l).admits = a := rfl
 
-theorem admitting_soundRest : (admitting a).SoundRest :=
+@[simp] theorem admitting_lambdas : (admitting a l).lambdas = l := rfl
+
+theorem admitting_soundRest : (admitting a l).SoundRest :=
   Oracle.soundRest_withAnswers (Oracle.soundRest_withAnswers
     (Oracle.withAdmits_soundRest Oracle.base_soundRest) _) _
 
 variable (ha : EquivClosed a)
 include ha
 
-theorem base_withAdmits_respects : (Oracle.base.withAdmits a).Respects :=
+theorem base_withAdmits_respects : (Oracle.base.withAdmits a l).Respects :=
   have h := Oracle.base_respects
   ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all,
     h.assumption, fun P t v w => by
@@ -531,10 +555,10 @@ theorem base_withAdmits_respects : (Oracle.base.withAdmits a).Respects :=
 
 /-- The oracle with the answers that determination gives, before those to the extensional
 equalities that aren't determined. -/
-theorem detC_withAdmits_typingDet : ((Oracle.base.withAdmits a).withAnswers
-    ((Oracle.base.withAdmits a).detCAnswer SQ)).TypingDet := by
+theorem detC_withAdmits_typingDet : ((Oracle.base.withAdmits a l).withAnswers
+    ((Oracle.base.withAdmits a l).detCAnswer SQ)).Answered := by
   have hrhs := rhs_sq (Oracle.withAdmits_soundRest (a := a) Oracle.base_soundRest)
-    (base_withAdmits_respects ha)
+    (base_withAdmits_respects (l := l) ha)
   constructor
   case rhs_sq => rw [Oracle.rhsWith_withAnswers]; exact hrhs
   case respecting =>
@@ -553,24 +577,24 @@ theorem detC_withAdmits_typingDet : ((Oracle.base.withAdmits a).withAnswers
 
 /-- The oracle answers equivalent questions alike, and the questions but extensional equalities as
 determined. -/
-theorem admitting_typingDet : (admitting a).TypingDet := (detC_withAdmits_typingDet ha).extVariant
+theorem admitting_typingDet : (admitting a l).Answered := (detC_withAdmits_typingDet (l := l) ha).extVariant
 
-theorem admitting_sound : (admitting a).Sound :=
+theorem admitting_sound : (admitting a l).Sound :=
   (admitting_typingDet ha).toSound admitting_soundRest
 
 /-- The oracle answers the extensional equalities as their definitions do. -/
-theorem admitting_extCoherent : (admitting a).ExtCoherent :=
+theorem admitting_extCoherent : (admitting a l).ExtCoherent :=
   (detC_withAdmits_typingDet ha).extVariant_extCoherent
 
 theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
-    (admitting a).TypingWF P where
-  toTypingDet := admitting_typingDet ha
-  admits_iff := Oracle.admits_iff_of_all (O := admitting a) hP
+    (admitting a l).TypingWF P where
+  toAnswered := admitting_typingDet ha
+  admits_iff := Oracle.admits_iff_of_all (O := admitting a l) hP
 
 /-- The oracle answers alike on equivalent values. -/
-theorem admitting_respects : (admitting a).Respects := by
-  have h := base_withAdmits_respects ha
-  have hr := (admitting_typingDet ha).respecting
+theorem admitting_respects : (admitting a l).Respects := by
+  have h := base_withAdmits_respects (l := l) ha
+  have hr := (admitting_typingDet (l := l) ha).respecting
   refine ⟨h.value_eq, h.set_contains, h.subset, h.bag_get, h.map_get, h.resolve, h.resolve_all,
     fun P env p env2 q => ?_, h.admits⟩
   simp only [respects_assumption, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,

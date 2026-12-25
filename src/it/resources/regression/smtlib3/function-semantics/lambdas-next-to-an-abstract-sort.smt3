@@ -1,0 +1,48 @@
+; Lambdas whose bodies call functions, apply uninterpreted functions and select fields of an
+; uninterpreted sort, where no variable needs to be of the sort
+
+; the sort only occurs in a field and in the result of a function
+(push 1)
+(declare-sort S 0)
+(declare-datatype D ((mk (fst S) (snd Int))))
+(define-fun f ((d D)) (-> Int S) (lambda ((n Int)) (fst d)))
+(declare-const u D)
+(assert (not (= (@ (f u) 1) (fst u))))
+(set-info :status unsat)
+(check-sat)
+(get-proof)
+(pop 1)
+
+; a lambda that makes a datatype with a value of the sort
+(push 1)
+(declare-sort S 0)
+(declare-datatype D ((mk (fst S) (snd Int))))
+(define-fun f ((c S)) (-> Int D) (lambda ((n Int)) (mk c n)))
+(declare-const u S)
+(assert (not (= (fst (@ (f u) 1)) u)))
+(set-info :status unsat)
+(check-sat)
+(get-proof)
+(pop 1)
+
+; a lambda that applies an uninterpreted function
+(push 1)
+(declare-sort S 0)
+(declare-fun h (Int) S)
+(define-fun f ((n Int)) (-> Int S) (lambda ((m Int)) (h n)))
+(assert (not (= (@ (f 3) 1) (h 3))))
+(set-info :status unsat)
+(check-sat)
+(get-proof)
+(pop 1)
+
+; no lambda at all
+(push 1)
+(declare-sort S 0)
+(declare-fun h (Int) S)
+(define-fun k ((n Int)) S (h n))
+(assert (not (= (k 3) (h 3))))
+(set-info :status unsat)
+(check-sat)
+(get-proof)
+(pop 1)

@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Solutions of the query where it compares functions by their values
 
@@ -179,6 +180,7 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     | eqT _ _ _ => simp [condsE] at hp
     | eqF _ _ _ => simp [condsE] at hp
     | fails _ _ _ _ => simp [condsE] at hp
+    | refl => simp [condsE] at hp
 
 theorem qh_conds (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} {q : Expr}
     (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, PHolds G O P n env p :=
@@ -289,6 +291,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | eqT hT _ _ => simp [atomsQ, hT, boolTyE] at ha
     | eqF hT _ _ => simp [atomsQ, hT, boolTyE] at ha
     | fails hs hf _ _ => simp [atomsQ, failS, hs, hf] at ha
+    | refl => simp [atomsQ, exprBeq_refl] at ha
     | and h =>
       rename_i es
       simp only [atomsQ, List.mem_flatMap] at ha

@@ -4,18 +4,19 @@ module
 public import Inox.Classes
 public import Inox.Guarded
 public import Inox.Intended
+public import Inox.EquivTrans
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Equivalent values check alike
 
 Types that match erase alike (`ep_type`), and the type check of closures respects the match of
 their lambdas: an expression that matches another, in contexts that give the variables that the
-match pairs the same types, has its type (`type_of_pair`), so that equivalent values have one type
-as far as the check goes, and check alike at every type (`checks_ev`), as do the closures that
-values of function types are (`admissible_ev`).
+match pairs the same types, has its type (`type_of_pair`). Equivalent values are admissible alike
+(`admissible_ev`), as admissibility asks for an equivalent value that checks.
 -/
 
 namespace Inox.QEquiv
@@ -582,7 +583,7 @@ theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss 
     eq_vars cs ss c1 e = eq_vars cs ss c2 f := by
   simp only [eq_vars]
   exact decide_eq_decide.2 (vars_pair (fun o => match o with
-    | some t => eq_type ss (eq_sorts cs ss) [] t
+    | some t => eq_type ss (eq_sorts cs ss false) false t
     | none => false) h hc)
 
 theorem is_error_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} (h : pair_expr tys1 tys2 rho e f = some ps) :
@@ -624,7 +625,7 @@ theorem subPair_nil (_hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub s
   rw [← subst_erase sub t, ← subst_erase sub u, e]
 
 section
-variable (P : Program) (gt : List Instance) {ta tb : List TypeBinding} {sub1 sub2 : List Param}
+variable (P : Program) (gt : List Inst) {ta tb : List TypeBinding} {sub1 sub2 : List Param}
   (HS : SubPair ta tb sub1 sub2)
 
 /-- A pair of some of the matches is one of all of them. -/
@@ -759,439 +760,27 @@ theorem type_of_ctx_congr (hO : O.SoundRest) (sub : List Param) (e : Expr) (c1 c
 
 end
 
-/-! ## The captured values that a term reads -/
+/-- Admissibility reads only the erasure of the type. -/
+theorem admissible_erase {O : Oracle} {P : Program} {L : List LambdaEntry} {t u : Ty} {v : Value}
+    (h : erase t = erase u) : admissible O P L t v = admissible O P L u v := by
+  unfold admissible; rw [h]
 
-section
-variable (O : Oracle) (P : Program) (gt : List Instance)
-
-/-- The check of a captured value. -/
-noncomputable def capOk (v : Value) : Bool :=
-  match value_type O P gt v with
-  | some t => value_checks O P gt (erase t) v
-  | none => false
-
-theorem cc_none_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
-    captured_ctx O P gt e seen bs = none ↔ ∃ x v, occurs_free x e = true ∧ mem_id x seen = false ∧
-      lookup_var bs x = .Ok v ∧ value_type O P gt v = none
-  | seen, [] => by simp [captured_ctx, lookup_var]
-  | seen, .Binding y v :: rest => by
-    have ih := cc_none_iff e (y :: seen) rest
-    unfold captured_ctx
-    by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_eq_left_of_eq_true (eq_true hc)]
-      cases hv : value_type O P gt v with
-      | none =>
-        simp only [true_iff]
-        exact ⟨y, v, hc.1, by simpa using hc.2, by simp [lookup_var], hv⟩
-      | some t =>
-        simp only
-        cases hr : captured_ctx O P gt e (y :: seen) rest with
-        | none =>
-          simp only [true_iff]
-          obtain ⟨x, w, h1, h2, h3, h4⟩ := ih.1 hr
-          have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at h2
-          refine ⟨x, w, h1, ?_, ?_, h4⟩
-          · simp [mem_id] at h2; exact h2.2
-          · simp [lookup_var, hxy, h3]
-        | some C =>
-          simp only [reduceCtorEq, false_iff, not_exists, not_and]
-          intro x w h1 h2 h3 h4
-          by_cases hxy : x = y
-          · subst hxy; simp [lookup_var] at h3; subst h3; rw [hv] at h4; cases h4
-          · have := ih.2 ⟨x, w, h1, by simp [mem_id, hxy, h2], by simpa [lookup_var, hxy] using h3, h4⟩
-            rw [hr] at this; cases this
-    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
-      constructor
-      · rintro ⟨x, w, h1, h2, h3, h4⟩
-        have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at h2
-        refine ⟨x, w, h1, ?_, by simp [lookup_var, hxy, h3], h4⟩
-        simp [mem_id] at h2; exact h2.2
-      · rintro ⟨x, w, h1, h2, h3, h4⟩
-        by_cases hxy : x = y
-        · subst hxy; exact absurd ⟨h1, by simp [h2]⟩ hc
-        · exact ⟨x, w, h1, by simp [mem_id, hxy, h2], by simpa [lookup_var, hxy] using h3, h4⟩
-
-theorem cc_type (e : Expr) : ∀ (seen : List Id) (bs : List Binding) (C : List Param),
-    captured_ctx O P gt e seen bs = some C → ∀ x, occurs_free x e = true → mem_id x seen = false →
-      ctx_type C x = (match lookup_var bs x with | .Ok v => value_type O P gt v | _ => none)
-  | seen, [], C, h, x, _, _ => by
-    simp only [captured_ctx, Option.some.injEq] at h; subst h; simp [ctx_type, lookup_var]
-  | seen, .Binding y v :: rest, C, h, x, hx, hs => by
-    unfold captured_ctx at h
-    by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_eq_left_of_eq_true (eq_true hc)] at h
-      cases hv : value_type O P gt v with
-      | none => rw [hv] at h; cases h
-      | some t =>
-        rw [hv] at h
-        simp only at h
-        cases hr : captured_ctx O P gt e (y :: seen) rest with
-        | none => rw [hr] at h; cases h
-        | some C' =>
-          rw [hr] at h; simp only [Option.some.injEq] at h; subst h
-          by_cases hxy : x = y
-          · subst hxy; simp [ctx_type, lookup_var, hv]
-          · simp only [ctx_type, hxy, dite_false, lookup_var]
-            exact cc_type e (y :: seen) rest C' hr x hx (by simp [mem_id, hxy, hs])
-    · rw [dite_eq_right_of_eq_false (eq_false hc)] at h
-      by_cases hxy : x = y
-      · subst hxy; exact absurd ⟨hx, by simp [hs]⟩ hc
-      · simp only [lookup_var, hxy, dite_false]
-        exact cc_type e (y :: seen) rest C h x hx (by simp [mem_id, hxy, hs])
-
-theorem ck_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
-    captured_check O P gt e seen bs = true ↔ ∀ x v, occurs_free x e = true → mem_id x seen = false →
-      lookup_var bs x = .Ok v → capOk O P gt v = true
-  | seen, [] => by simp [captured_check, lookup_var]
-  | seen, .Binding y v :: rest => by
-    have ih := ck_iff e (y :: seen) rest
-    unfold captured_check
-    by_cases hc : occurs_free y e = true ∧ ¬ mem_id y seen = true
-    · rw [dite_eq_left_of_eq_true (eq_true hc), Bool.and_eq_true, ih]
-      constructor
-      · rintro ⟨h1, h2⟩ x w hx hs hl
-        by_cases hxy : x = y
-        · subst hxy; simp [lookup_var] at hl; subst hl
-          revert h1; unfold capOk; cases value_type O P gt v <;> simp
-        · exact h2 x w hx (by simp [mem_id, hxy, hs]) (by simpa [lookup_var, hxy] using hl)
-      · intro H
-        refine ⟨by
-          have := H y v hc.1 (by simpa using hc.2) (by simp [lookup_var])
-          revert this; unfold capOk; cases value_type O P gt v <;> simp, ?_⟩
-        intro x w hx hs hl
-        have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at hs
-        simp [mem_id] at hs
-        exact H x w hx hs.2 (by simp [lookup_var, hxy, hl])
-    · rw [dite_eq_right_of_eq_false (eq_false hc), ih]
-      constructor
-      · intro H x w hx hs hl
-        by_cases hxy : x = y
-        · subst hxy; exact absurd ⟨hx, by simp [hs]⟩ hc
-        · exact H x w hx (by simp [mem_id, hxy, hs]) (by simpa [lookup_var, hxy] using hl)
-      · intro H x w hx hs hl
-        have hxy : x ≠ y := by intro h; subst h; simp [mem_id] at hs
-        simp [mem_id] at hs
-        exact H x w hx hs.2 (by simp [lookup_var, hxy, hl])
-
-end
-
-section
-variable {O : Oracle} {P : Program} {gt : List Instance}
-
-/-- The values that the paired variables of a match look up alike, as far as the check goes. -/
-def LkRel (O : Oracle) (P : Program) (gt : List Instance) (pairs : List IdPair)
-    (vars1 vars2 : List Binding) : Prop :=
-  ∀ x y, IdPair.IdPair x y ∈ pairs →
-    (lookup_var vars1 x = .Stuck ∧ lookup_var vars2 y = .Stuck) ∨
-    ∃ v w, lookup_var vars1 x = .Ok v ∧ lookup_var vars2 y = .Ok w ∧
-      value_type O P gt v = value_type O P gt w ∧ capOk O P gt v = capOk O P gt w
-
-theorem pair_var_nil {x y : Id} {qs : List IdPair} (h : pair_var [] x y = some qs) :
-    qs = [.IdPair x y] := by
-  simp [pair_var] at h; exact h.symm
-
-/-- Terms that match read captured values that check alike. -/
-theorem cap_rel {tys1 tys2 : List TypeBinding} {e1 e2 : Expr} {pairs : List IdPair}
-    {vars1 vars2 : List Binding} (hm : pair_expr tys1 tys2 [] e1 e2 = some pairs) (hR : LkRel O P gt pairs vars1 vars2) :
-    (captured_ctx O P gt e1 [] vars1 = none ↔ captured_ctx O P gt e2 [] vars2 = none) ∧
-    (∀ C1 C2, captured_ctx O P gt e1 [] vars1 = some C1 → captured_ctx O P gt e2 [] vars2 = some C2 →
-      CRel [] pairs C1 C2) ∧
-    captured_check O P gt e1 [] vars1 = captured_check O P gt e2 [] vars2 := by
-  obtain ⟨cv1, cv2⟩ := cv_expr hm
-  have pr1 : ∀ z, occurs_free z e1 = true → ∃ w, IdPair.IdPair z w ∈ pairs ∧ occurs_free w e2 = true := by
-    intro z hz
-    obtain ⟨w, qs, hp, hq, hw⟩ := cv1 z hz
-    rw [pair_var_nil hp] at hq
-    exact ⟨w, hq _ (by simp), hw⟩
-  have pr2 : ∀ w, occurs_free w e2 = true → ∃ z, IdPair.IdPair z w ∈ pairs ∧ occurs_free z e1 = true := by
-    intro w hw
-    obtain ⟨z, qs, hp, hq, hz⟩ := cv2 w hw
-    rw [pair_var_nil hp] at hq
-    exact ⟨z, hq _ (by simp), hz⟩
-  refine ⟨⟨fun h => ?_, fun h => ?_⟩, fun C1 C2 h1 h2 => ?_, ?_⟩
-  · obtain ⟨x, v, hx, -, hl, hv⟩ := (cc_none_iff O P gt e1 [] vars1).1 h
-    obtain ⟨y, hp, hy⟩ := pr1 x hx
-    rcases hR x y hp with ⟨h1, -⟩ | ⟨v', w', h1, h2, h3, -⟩
-    · rw [hl] at h1; cases h1
-    · rw [hl] at h1; cases h1
-      exact (cc_none_iff O P gt e2 [] vars2).2 ⟨y, w', hy, rfl, h2, h3 ▸ hv⟩
-  · obtain ⟨y, w, hy, -, hl, hv⟩ := (cc_none_iff O P gt e2 [] vars2).1 h
-    obtain ⟨x, hp, hx⟩ := pr2 y hy
-    rcases hR x y hp with ⟨-, h2⟩ | ⟨v', w', h1, h2, h3, -⟩
-    · rw [hl] at h2; cases h2
-    · rw [hl] at h2; cases h2
-      exact (cc_none_iff O P gt e1 [] vars1).2 ⟨x, v', hx, rfl, h1, h3 ▸ hv⟩
-  · intro x y qs hq hm'
-    rw [pair_var_nil hq] at hm'
-    have hp := hm' (.IdPair x y) (by simp)
-    obtain ⟨hx, hy⟩ := fr_expr hm hp
-    rw [cc_type O P gt e1 [] vars1 C1 h1 x hx rfl, cc_type O P gt e2 [] vars2 C2 h2 y hy rfl]
-    rcases hR x y hp with ⟨a, b⟩ | ⟨v', w', a, b, c, -⟩
-    · rw [a, b]
-    · rw [a, b]; exact c
-  · rw [Bool.eq_iff_iff, ck_iff, ck_iff]
-    constructor
-    · intro H y w hy _ hl
-      obtain ⟨x, hp, hx⟩ := pr2 y hy
-      rcases hR x y hp with ⟨-, h2⟩ | ⟨v', w', h1, h2, -, h4⟩
-      · rw [hl] at h2; cases h2
-      · rw [hl] at h2; cases h2
-        rw [← h4]; exact H x v' hx rfl h1
-    · intro H x v hx _ hl
-      obtain ⟨y, hp, hy⟩ := pr1 x hx
-      rcases hR x y hp with ⟨h1, -⟩ | ⟨v', w', h1, h2, -, h4⟩
-      · rw [hl] at h1; cases h1
-      · rw [hl] at h1; cases h1
-        rw [h4]; exact H y w' hy rfl h2
-
-end
-
-/-! ## Equivalent values check alike -/
-
-section
-variable {O : Oracle} {P : Program} {gt : List Instance}
-
-/-- Two values have one type and check alike, as far as the check goes. -/
-def CVE (O : Oracle) (P : Program) (gt : List Instance) (v w : Value) : Prop :=
-  value_type O P gt v = value_type O P gt w ∧ ∀ t, value_checks O P gt t v = value_checks O P gt t w
-
-theorem value_checks_ref (x : Id) (u : Ty) (p : Expr) (v : Value) :
-    value_checks O P gt (.RefinementType x u p) v = value_checks O P gt u v := by
-  rw [value_checks]
-
-/-- From the types other than refinements to all. -/
-theorem vc_lift {v w : Value}
-    (h : ∀ t, (∀ x u p, t ≠ .RefinementType x u p) →
-      value_checks O P gt t v = value_checks O P gt t w) :
-    ∀ t, value_checks O P gt t v = value_checks O P gt t w
-  | .RefinementType x u p => by rw [value_checks_ref, value_checks_ref]; exact vc_lift h u
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _
-  | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
-  | .SigmaType _ _ => h _ (by intros; simp)
-
-theorem capOk_eq {v w : Value} (h : CVE O P gt v w) : capOk O P gt v = capOk O P gt w := by
-  unfold capOk; rw [h.1]; cases value_type O P gt w <;> simp [h.2]
-
-/-- An equivalent value of a scalar `x` is `x`: `x` is equal to a value as it is to an equivalent
-value. -/
-theorem eq_ev_iff {x a b : Value} (hx : scalar x = true) (h : EV a b) : x = a ↔ x = b := by
-  rcases eqv_scalar_or h with rfl | ⟨h1, h2⟩
+open Classical in
+/-- Equivalent values are admissible alike: admissibility asks for an equivalent value that
+checks, and equivalence is symmetric and transitive. -/
+theorem admissible_ev {O : Oracle} (P : Program) (L : List LambdaEntry) (t : Ty) {v w : Value}
+    (h : EV v w) : admissible O P L t v = admissible O P L t w := by
+  have key : ∀ {a b : Value}, EV a b → admissible O P L t a = true → admissible O P L t b = true := by
+    intro a b hab ha
+    unfold admissible at ha ⊢
+    obtain ⟨u, gt, hg⟩ := of_decide_eq_true ha
+    simp only [Bool.and_eq_true] at hg
+    exact decide_eq_true ⟨u, gt, by
+      simp only [Bool.and_eq_true]; exact ⟨eqv_trans (eqv_symm hab) hg.1, hg.2⟩⟩
+  cases ha : admissible O P L t v <;> cases hb : admissible O P L t w
   · rfl
-  · constructor <;> (rintro rfl; simp_all)
-
-theorem eq_prim_scalar {x : Value} (h : eq_prim x = true) : scalar x = true := by
-  cases x <;> simp_all [eq_prim, scalar]
-
-theorem mem_value_ev {x : Value} (hx : scalar x = true) : ∀ {xs ys : List Value}, EVs xs ys →
-    mem_value x xs = mem_value x ys
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
-  | a :: xs, b :: ys, h => by
-    simp only [EVs, equiv_values, Bool.and_eq_true] at h
-    simp only [mem_value, mem_value_ev hx h.2]
-    rw [decide_eq_decide.mpr (eq_ev_iff hx h.1)]
-
-/-- Equivalent lists have the same distinct values of `eq_prim`. -/
-theorem prims_distinct_ev : ∀ {xs ys : List Value}, EVs xs ys → prims_distinct xs = prims_distinct ys
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
-  | a :: xs, b :: ys, h => by
-    simp only [EVs, equiv_values, Bool.and_eq_true] at h
-    simp only [prims_distinct, prims_distinct_ev h.2]
-    rcases eqv_scalar_or h.1 with rfl | ⟨h1, h2⟩
-    · by_cases hp : eq_prim a = true
-      · rw [mem_value_ev (eq_prim_scalar hp) h.2]
-      · simp [hp]
-    · have : ∀ v : Value, scalar v = false → eq_prim v = false := fun v hv => by
-        cases v <;> simp_all [eq_prim, scalar]
-      simp [this a h1, this b h2]
-
-theorem keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs) (map_keys ys)
-  | [], [], _ => by simp [EVs, map_keys]
-  | [], _ :: _, h => by simp [EM] at h
-  | e :: _, [], h => by cases e; simp [EM] at h
-  | .MapEntry a x :: xs, .MapEntry b y :: ys, h => by
-    simp only [EM, equiv_map, Bool.and_eq_true] at h
-    simp only [map_keys, EVs, equiv_values, Bool.and_eq_true]
-    exact ⟨h.1.1, keys_ev h.2⟩
-
-theorem vs_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
-    ∀ xs ys : List Value, sizeOf xs < n → EVs xs ys →
-      value_types O P gt xs = value_types O P gt ys ∧
-      (∀ ts, values_check O P gt ts xs = values_check O P gt ts ys) ∧
-      (∀ t, all_check O P gt t xs = all_check O P gt t ys)
-  | [], [], _, _ => by
-    refine ⟨rfl, fun ts => ?_, fun t => rfl⟩
-    cases ts <;> rfl
-  | [], _ :: _, _, h => by simp [EVs] at h
-  | _ :: _, [], _, h => by simp [EVs] at h
-  | x :: xs, y :: ys, hs, h => by
-    simp only [EVs, values_cons, Bool.and_eq_true] at h
-    simp only [List.cons.sizeOf_spec] at hs
-    have h1 := IH x y (by omega) h.1
-    have h2 := vs_rel IH xs ys (by omega) h.2
-    refine ⟨?_, fun ts => ?_, fun t => ?_⟩
-    · rw [value_types, value_types, h1.1, h2.1]
-    · cases ts with
-      | nil => simp [values_check]
-      | cons t ts => rw [values_check, values_check, h1.2, h2.2.1]
-    · rw [all_check, all_check, h1.2, h2.2.2]
-
-theorem bag_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
-    ∀ xs ys : List BagEntry, sizeOf xs < n → EB xs ys →
-      ∀ t, bag_check O P gt t xs = bag_check O P gt t ys
-  | [], [], _, _, _ => rfl
-  | [], _ :: _, _, h, _ => by simp [EB] at h
-  | _ :: _, [], _, h, _ => by cases ‹BagEntry›; simp [EB] at h
-  | .BagEntry x a :: xs, .BagEntry y b :: ys, hs, h, t => by
-    simp only [EB, bag_cons, Bool.and_eq_true] at h
-    simp only [List.cons.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at hs
-    rw [bag_check, bag_check, (IH x y (by omega) h.1.2).2, bag_rel IH xs ys (by omega) h.2]
-
-theorem map_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w) :
-    ∀ xs ys : List MapEntry, sizeOf xs < n → EM xs ys →
-      ∀ k t, map_check O P gt k t xs = map_check O P gt k t ys
-  | [], [], _, _, _, _ => rfl
-  | [], _ :: _, _, h, _, _ => by simp [EM] at h
-  | _ :: _, [], _, h, _, _ => by cases ‹MapEntry›; simp [EM] at h
-  | .MapEntry a x :: xs, .MapEntry b y :: ys, hs, h, k, t => by
-    simp only [EM, map_cons, Bool.and_eq_true] at h
-    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hs
-    rw [map_check, map_check, (IH a b (by omega) h.1.1).2, (IH x y (by omega) h.1.2).2,
-      map_rel IH xs ys (by omega) h.2]
-
-end
-
-section
-variable {O : Oracle} (hO : O.SoundRest) (P : Program) (gt : List Instance)
-include hO
-
-omit hO in
-/-- The variables that a closure's lambda reads have values that check alike, by those of
-smaller values. -/
-theorem lk_rel {n : Nat} (IH : ∀ v w, sizeOf v < n → EV v w → CVE O P gt v w)
-    {pairs : List IdPair} {vars1 vars2 : List Binding} (hs : sizeOf vars1 < n)
-    (hc : equiv_captures pairs vars1 vars2 = true) : LkRel O P gt pairs vars1 vars2 := by
-  intro x y hxy
-  have hl := (captures_iff _ _ _).1 hc x y hxy
-  rw [lookup_eq] at hl
-  revert hl
-  rcases h1 : lookup_var vars1 x with v' | _ | _ <;> rcases h2 : lookup_var vars2 y with w' | _ | _ <;>
-    simp [lk]
-  intro hev
-  have := IH v' w' (by have := lookup_size h1; omega) hev
-  exact ⟨this.1, capOk_eq this⟩
-
-set_option maxHeartbeats 1000000 in
-/-- Equivalent values have one type and check alike, as far as the check goes. -/
-theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
-  | 0, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
-  | n + 1, v, w, hs, h => by
-    have IH := ev_ve_k n
-    revert hs
-    refine eqv_elim (motive := fun v w => sizeOf v < n + 1 → CVE O P gt v w) v w h ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    · intro v _ _; exact ⟨rfl, fun _ => rfl⟩
-    · intro vs ws hvs hs
-      simp only [Value.TupleV.sizeOf_spec] at hs
-      have hr := vs_rel IH vs ws (by omega) hvs
-      refine ⟨by simp only [value_type, hr.1], vc_lift fun t hnr => ?_⟩
-      cases t <;> (simp only [value_checks]) <;> (try simp only [hr.2.1]) <;> (try simp [base_value])
-      exact absurd rfl (hnr _ _ _)
-    · intro ps b ta vars qs c tb vars2 pairs hj hcap hs
-      simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
-      have hm : pair_expr ta tb [] (.Lambda ps b) (.Lambda qs c) = some pairs := by
-        unfold pair_expr; exact hj
-      obtain ⟨xs, ys, hp, hb, rfl⟩ := join_some hj
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
-      have HS := subPair_env hO ta tb
-      have hts := HS.params ps qs [] xs hp
-      have hvt : value_type O P gt (.ClosureV ps b (.Env ta vars)) =
-          value_type O P gt (.ClosureV qs c (.Env tb vars2)) := by
-        simp only [value_type]
-        rw [hts]
-        cases h1 : captured_ctx O P gt (.Lambda ps b) [] vars with
-        | none => rw [cn.1 h1]
-        | some C1 =>
-          cases h2 : captured_ctx O P gt (.Lambda qs c) [] vars2 with
-          | none => rw [cn.2 h2] at h1; cases h1
-          | some C2 =>
-            simp only
-            rw [← hts, type_of_pair_all P gt HS _ b (Nat.lt_succ_self _) c _ ys _ _ hb
-              (CRel.binds ps qs _ (pair_params_length hp)
-                (by simp [erase_all_length', subst_types_length, param_types_length,
-                  pair_params_length hp])
-                ((crel C1 C2 h1 h2).mono fun q hq => by simp [hq])), hts]
-      refine ⟨hvt, vc_lift fun t hnr => ?_⟩
-      cases t <;> simp only [value_checks]
-      case FunctionType ts u => rw [hvt, cck]
-      case RefinementType => exact absurd rfl (hnr _ _ _)
-      all_goals simp [base_value]
-    · intro t u xs ys he hvs hs
-      simp only [Value.SetV.sizeOf_spec] at hs
-      have hr := vs_rel IH xs ys (by omega) hvs
-      refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t with
-      | SetType _ => simp only [value_checks, hr.2.2, prims_distinct_ev hvs]; rw [he]
-      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
-      | _ => simp [value_checks, base_value]
-    · intro t u xs ys he hvs hs
-      simp only [Value.BagV.sizeOf_spec] at hs
-      have hr := bag_rel IH xs ys (by omega) hvs
-      refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t with
-      | BagType _ => simp only [value_checks, hr]; rw [he]
-      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
-      | _ => simp [value_checks, base_value]
-    · intro k t k2 t2 xs ys d e hk ht hvs hd hs
-      simp only [Value.MapV.sizeOf_spec] at hs
-      have hr := map_rel IH xs ys (by omega) hvs
-      have hde := IH d e (by omega) hd
-      refine ⟨by simp only [value_type, hk, ht], vc_lift fun t hnr => ?_⟩
-      cases t with
-      | MapType _ _ =>
-        simp only [value_checks, hr, hde.2, prims_distinct_ev (keys_ev hvs)]; rw [hk, ht]
-      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
-      | _ => simp [value_checks, base_value]
-    · intro c tps vs ws hvs hs
-      simp only [Value.ADTV.sizeOf_spec] at hs
-      have hr := vs_rel IH vs ws (by omega) hvs
-      refine ⟨rfl, vc_lift fun t hnr => ?_⟩
-      cases t with
-      | ADTType s tps' =>
-        cases P
-        rw [value_checks, value_checks]
-        split <;> simp only [hr.2.1]
-      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
-      | _ => simp [value_checks, base_value]
-    · intro t ta vars u tb vars2 pairs hm hcap hs
-      simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
-      obtain ⟨cn, crel, cck⟩ := cap_rel hm (lk_rel P gt IH (by omega) hcap)
-      refine ⟨rfl, vc_lift fun t' hnr => ?_⟩
-      cases t' <;> simp only [value_checks] <;> (try simp [base_value])
-      case RefinementType => exact absurd rfl (hnr _ _ _)
-      case PropType =>
-        cases h1 : captured_ctx O P gt t [] vars with
-        | none => rw [cn.1 h1]
-        | some C1 =>
-          cases h2 : captured_ctx O P gt u [] vars2 with
-          | none => rw [cn.2 h2] at h1; cases h1
-          | some C2 =>
-            simp only [ctx_vars_pair hm (crel C1 C2 h1 h2), cck]
-
-/-- Equivalent values have one type and check alike, as far as the check goes. -/
-theorem ev_ve {v w : Value} (h : EV v w) : CVE O P gt v w :=
-  ev_ve_k hO P gt _ v w (Nat.lt_succ_self _) h
-
-end
-
-/-- Equivalent values are admissible alike. -/
-theorem admissible_ev {O : Oracle} (hO : O.SoundRest) (P : Program) (t : Ty) {v w : Value}
-    (h : EV v w) : admissible O P t v = admissible O P t w := by
-  simp only [admissible]
-  congr 1
-  apply propext
-  constructor <;> rintro ⟨gt, hg⟩ <;> refine ⟨gt, ?_⟩ <;>
-    simpa [(ev_ve hO P gt h).2] using hg
+  · rw [key (eqv_symm h) hb] at ha; cases ha
+  · rw [key h ha] at hb; cases hb
+  · rfl
 
 end Inox.QEquiv

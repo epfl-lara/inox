@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # What the evaluation of an expression comes to
 
@@ -25,8 +26,8 @@ structure Parts where
   /-- the lambdas, given the types of the variables where they are -/
   lam : List (Id × Ty) → List Param → Expr → Bool
   prop : Bool
-  /-- uninterpreted calls, whose interpretations nothing checks: none by default, and `tcE` types
-  none -/
+  /-- what `tcE` doesn't type: uninterpreted calls, whose interpretations nothing checks, and
+  anything after a `let` of an expression that it doesn't type. None by default -/
   unint : Bool := false
 
 /-- All of them. -/
@@ -41,7 +42,7 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .Variable _ => true
   | .Let y v b => partsOk Q tc Γ v && match tc Γ v with
     | some U => partsOk Q tc ((y, U) :: Γ) b
-    | none => partsOk Q tc Γ b
+    | none => Q.unint || partsOk Q tc Γ b
   | .Application f as => partsOk Q tc Γ f && partsOkL Q tc Γ as
   | .Lambda ps b => Q.lam Γ ps b
   | .Forall _ _ => Q.prop
@@ -185,7 +186,7 @@ theorem partsOk_all_aux {tc : List (Id × Ty) → Expr → Option Ty} : ∀ (s :
     have h4 : Parts.all.prop = true := rfl
     have h5 : Parts.all.unint = true := rfl
     cases e <;> simp at hs <;>
-      simp (disch := omega) only [partsOk, h1, h2, h3, h4, h5, ih, ihL, ihE, Bool.and_self]
+      simp (disch := omega) only [partsOk, h1, h2, h3, h4, h5, ih, ihL, ihE, Bool.true_or, Bool.and_self]
     split <;> simp (disch := omega) only [Bool.and_self]
 
 theorem partsOk_all {tc : List (Id × Ty) → Expr → Option Ty} (e : Expr) (Γ : List (Id × Ty)) :

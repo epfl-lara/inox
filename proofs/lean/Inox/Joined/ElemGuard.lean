@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Typing symbols of sets, maps and tuples of any elements
 

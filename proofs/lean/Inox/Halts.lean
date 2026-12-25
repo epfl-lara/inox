@@ -2,10 +2,12 @@
 module
 
 public import Inox.FMono
+public import Inox.KeysInf
 import all Inox.FEval
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Operations don't run out of fuel
@@ -135,6 +137,36 @@ theorem dn_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Va
     · exact Dn.stuck
     · rename_i ha; exact absurd ha (dn_map_get hO (hx k w hk0))
 
+theorem dn_distinct_keys (hO : O.SoundRest) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeDn O P n x k) →
+    Dn (distinct_keys O P n acc es)
+  | [], _, _ => by simp only [distinct_keys]; exact Dn.ok _
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    dn_step (dn_set_contains hO fun x hx => h k w List.mem_cons_self x (.inl hx))
+    split
+    · exact dn_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)
+    · dn_step (dn_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx))
+      exact Dn.ok _
+
+/-- Whether the keys of two maps cover their type doesn't run out of fuel where the comparisons of
+their keys don't. -/
+theorem dn_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeDn O P n x k) :
+    Dn (keys_cover O P n t xs ys) := by
+  simp only [keys_cover]
+  split
+  · exact Dn.ok _
+  · dn_step (dn_distinct_keys hO fun k w hk x hx => by
+      rcases hx with hx | ⟨w', hw⟩
+      · cases hx
+      · exact h k w hk x w' hw)
+    split <;> exact Dn.ok _
+
 open Inox.Bridge (MapVal sizeOf_mem_lt) in
 /-- The comparison of values doesn't run out of fuel where no sort has an equality of its own. -/
 theorem value_eq_halts (hO : O.SoundRest) (hEq : ∀ c, sort_equality P c = none) :
@@ -201,24 +233,37 @@ theorem value_eq_halts (hO : O.SoundRest) (hEq : ∀ c, sort_equality P c = none
           intro zs x v h
           have := sizeOf_mem_lt h
           simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
-        dn_step (ih d e (by omega) (by omega))
-        split
-        · have hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeDn O P n a b :=
-            fun a b ha hb => ih a b (by have := hval ha; omega) (by have := hval hb; omega)
-          have hk : ∀ {ks0 zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks0 → sizeOf k < N) →
-              (∀ x v, MapEntry.MapEntry x v ∈ zs → sizeOf x < N) →
-              ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ zs →
-              VeDn O P n x k :=
-            fun hks hzs k w hk x v hxv => ih x k (hzs x v hxv) (hks k w hk)
-          have hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < N :=
-            fun k w h => by have := hkey h; omega
-          have hys : ∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < N :=
-            fun k w h => by have := hkey h; omega
+        have hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeDn O P n a b :=
+          fun a b ha hb => ih a b (by have := hval ha; omega) (by have := hval hb; omega)
+        have hk : ∀ {ks0 zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks0 → sizeOf k < N) →
+            (∀ x v, MapEntry.MapEntry x v ∈ zs → sizeOf x < N) →
+            ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ zs →
+            VeDn O P n x k :=
+          fun hks hzs k w hk x v hxv => ih x k (hzs x v hxv) (hks k w hk)
+        have hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf k < N :=
+          fun k w h => by have := hkey h; omega
+        have hys : ∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf k < N :=
+          fun k w h => by have := hkey h; omega
+        have hse : Dn (match O.same_entries P n xs xs d ys e with
+            | Result.Ok l => if _h : l = true then O.same_entries P n ys xs d ys e else Result.Ok false
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel) := by
           dn_step (dn_same_entries hO (hk hxs hxs) (hk hxs hys) hv (ks := xs) fun _ _ h => h)
           split
           · exact dn_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) fun _ _ h => h
           · exact Dn.ok _
-        · exact Dn.ok _
+        dn_step (ih d e (by omega) (by omega))
+        split
+        · exact hse
+        · have hae : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < N :=
+            fun k w h => by
+              rcases mem_append_entries.mp h with h | h
+              · exact hxs k w h
+              · exact hys k w h
+          dn_step (dn_keys_cover hO (hk hae hae))
+          split
+          · exact hse
+          · exact Dn.ok _
       | _ => exact Dn.stuck
     | ADTV c tps xs =>
       cases b with
@@ -268,7 +313,7 @@ theorem dn_map_remove {k : Value} : ∀ {xs : List MapEntry}, Dn (map_remove O P
     rw [map_remove]
     dn_step (hve x k)
     split
-    · exact Dn.ok _
+    · exact dn_map_remove (xs := rest)
     · dn_step (dn_map_remove (xs := rest)); exact Dn.ok _
 
 omit hO in
@@ -290,7 +335,7 @@ theorem dn_bag_remove {v : Value} : ∀ {xs : List BagEntry}, Dn (bag_remove O P
     rw [bag_remove]
     dn_step (hve x v)
     split
-    · exact Dn.ok _
+    · exact dn_bag_remove (xs := rest)
     · dn_step (dn_bag_remove (xs := rest)); exact Dn.ok _
 
 omit hO in
@@ -617,12 +662,12 @@ macro "dn_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 2000000 in
 /-- An expression whose subexpressions don't run out of fuel doesn't, where no sort has an equality
 of its own and the constructors that it applies are of sorts without invariant. -/
-theorem halts_step (hO : O.Sound) {e : Expr} {es : List Expr}
+theorem halts_step [G.Reads] (hO : O.Sound) {e : Expr} {es : List Expr}
     (hve : compares e = true → ∀ a b, VeDn O P n a b)
     (hs : subs e = some es) (hinv : ∀ c tps args, e = .ADT c tps args → NoInv P c)
     (H : ∀ a ∈ es, Dn (fevalA A G O P n env a)) : Dn (fevalA A G O P n env e) := by
   cases e <;> simp only [subs, operands, reduceCtorEq, Option.some.injEq] at hs <;> subst hs <;>
-    rw [fevalA] <;> (try replace hve := hve rfl) <;> dn_auto
+    rw [fevalA] <;> (try simp only [Graph.Reads.sel]) <;> (try replace hve := hve rfl) <;> dn_auto
 
 theorem bool_ok {a : Expr} {b : Bool} (h : feval_boolA A G O P n env a = .Ok b) :
     ∃ w, fevalA A G O P n env a = .Ok w := by
@@ -827,7 +872,7 @@ section Check
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- `halts_step`, by `opHaltB`. -/
-theorem opHaltB_sound (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P e = true)
+theorem opHaltB_sound [G.Reads] (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P e = true)
     (hs : subs e = some es) {n : Int} {env : Env} (H : ∀ a ∈ es, Dn (fevalA A G O P n env a)) :
     Dn (fevalA A G O P n env e) := by
   simp only [opHaltB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
@@ -839,7 +884,7 @@ theorem opHaltB_sound (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P 
   · subst he; exact noInvB_sound h.2
 
 /-- An expression that `haltB` accepts never runs out of fuel. -/
-theorem haltB_sound (hO : O.Sound) : ∀ {m : Nat} {e : Expr}, haltB P m e = true →
+theorem haltB_sound [G.Reads] (hO : O.Sound) : ∀ {m : Nat} {e : Expr}, haltB P m e = true →
     ∀ (n : Int) (env : Env), Dn (fevalA A G O P n env e)
   | 0, _, h, _, _ => by simp [haltB] at h
   | m + 1, e, h, n, env => by

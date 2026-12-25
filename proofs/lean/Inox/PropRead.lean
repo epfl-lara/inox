@@ -1,10 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Input
+public import Inox.Reading
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Propositions of the input
@@ -27,6 +28,13 @@ such an equality as `ExtEquals` (`propify`), where the types of its operands, as
 them, contain functions (`hasFn`). The connectives, conditionals and assumptions over such a
 proposition are then propositional ones, made as the reader makes those over quantifiers
 (`Inox.Input.mkAnd` and the others), whose truth is that of the semantics (`ftruth`).
+## Equalities of quotients by propositions
+
+The equivalence of a quotient may be a function whose body is a proposition, such as a
+quantifier. `value_eq` is stuck on its values, but `ext_equal` compares them by the truth of the
+call of the equivalence on their representations. So the reader reads an equality of values of a
+type that holds such a quotient as `ExtEquals` too, whatever the solver says of functions, and so
+for memberships and inclusions.
 -/
 
 namespace Inox.PropRead
@@ -50,22 +58,24 @@ def isPropE : Expr → Bool
   | .IfExpr _ a b => isPropE a || isPropE b
   | _ => false
 
-/-- The type `T` contains functions: of function values, or of tuples, datatypes, sets, bags or
-maps that have components, fields, type arguments or elements that do. A datatype contains
-functions where a field of one of its constructors does; `seen` are the sorts already looked at.
-A type parameter contains functions where `tp` says so. -/
-def hasFn (cs : List Constructor) (tp : Bool := false) : Nat → List Id → Ty → Bool
+/-- The type `T` contains functions, where `fn`, or values of the sorts of `q`: it is of
+function values or of a sort of `q`, or of tuples, datatypes, sets, bags or maps that have
+components, fields, type arguments or elements that are. A datatype contains them where a field of
+one of its constructors does; `seen` are the sorts already looked at. A type parameter contains
+them where `tp` says so. -/
+def hasFn (cs : List Constructor) (fn : Bool) (q : Id → Bool) (tp : Bool := false) :
+    Nat → List Id → Ty → Bool
   | 0, _, _ => false
   | n + 1, seen, T => match T with
-    | .FunctionType _ _ | .PiType _ _ => true
-    | .TupleType Ts => Ts.any (hasFn cs tp n seen)
-    | .SigmaType ps U => (U :: param_types ps).any (hasFn cs tp n seen)
-    | .RefinementType _ B _ => hasFn cs tp n seen B
-    | .SetType A | .BagType A => hasFn cs tp n seen A
-    | .MapType K V => hasFn cs tp n seen K || hasFn cs tp n seen V
-    | .ADTType s tps => tps.any (hasFn cs tp n seen) || (!seen.contains s &&
+    | .FunctionType _ _ | .PiType _ _ => fn
+    | .TupleType Ts => Ts.any (hasFn cs fn q tp n seen)
+    | .SigmaType ps U => (U :: param_types ps).any (hasFn cs fn q tp n seen)
+    | .RefinementType _ B _ => hasFn cs fn q tp n seen B
+    | .SetType A | .BagType A => hasFn cs fn q tp n seen A
+    | .MapType K V => hasFn cs fn q tp n seen K || hasFn cs fn q tp n seen V
+    | .ADTType s tps => q s || tps.any (hasFn cs fn q tp n seen) || (!seen.contains s &&
         cs.any fun
-          | .Constructor _ s' fs => s' == s && (param_types fs).any (hasFn cs tp n (s :: seen)))
+          | .Constructor _ s' fs => s' == s && (param_types fs).any (hasFn cs fn q tp n (s :: seen)))
     | .TypeParameter _ => tp
     | _ => false
 
@@ -228,18 +238,21 @@ propositions, as are the variables of `vars`, which lets around `e` bind to prop
 `ext`, where the solver compares functions by their values, its equalities of values of types that
 contain functions are also read as `ExtEquals`, its memberships of such values in sets as
 `ExtElementOfSet` and its inclusions of sets of such values as `ExtSubsetOf`, which are
-propositions too. Without `ext`, an expression without calls of functions of `props` and without
-lets of propositions is read as it is. -/
-def propify (ext : Bool) (S : TySig) (props : List Id) :
+propositions too. So are those of values of types that hold quotients of `eqs`, the sorts with their
+equivalences, whose equivalences are of `props`. Otherwise, an expression without calls of functions
+of `props` and without lets of propositions is read as it is. -/
+def propify (ext : Bool) (eqs : List (Id × Id)) (S : TySig) (props : List Id) :
     Nat → List (Id × Ty) → Expr → (vars : List Id := []) → Expr
   | 0, _, e, _ => e
   | n + 1, Γ, e, vars =>
-    let go := fun a => propify ext S props n Γ a vars
+    let go := fun a => propify ext eqs S props n Γ a vars
     let under (ps : List Param) : Expr → Expr :=
-      fun b => propify ext S props n (ps.map (fun | .Param x T => (x, T)) ++ Γ) b
+      fun b => propify ext eqs S props n (ps.map (fun | .Param x T => (x, T)) ++ Γ) b
         (vars.filter fun x => !(param_ids ps).contains x)
-    let fnTy : Expr → Bool := fun a => ext && match tyOfE S 1000 Γ a with
-      | some T => hasFn S.ctors false 100 [] T
+    -- the quotients whose equivalences are propositions
+    let pq : Id → Bool := fun s => eqs.any fun (s', f) => s' == s && props.contains f
+    let fnTy : Expr → Bool := fun a => match tyOfE S 1000 Γ a with
+      | some T => hasFn S.ctors ext pq false 100 [] T
       | none => false
     match e with
     | .Equals a b =>
@@ -268,7 +281,7 @@ def propify (ext : Bool) (S : TySig) (props : List Id) :
         | some T => (x, T) :: Γ
         | none => Γ
       let a' := go a
-      .Let x a' (propify ext S props n Γ' b
+      .Let x a' (propify ext eqs S props n Γ' b
         (Inox.Input.isProp.letVars x (Inox.Input.isProp a' props vars) vars))
     | .Forall ps b => .Forall ps (under ps b)
     | .Lambda ps b => .Lambda ps (under ps b)
@@ -361,14 +374,14 @@ def propify (ext : Bool) (S : TySig) (props : List Id) :
 of these functions are propositions: the least fixpoint from no function, which `bodies` reach
 in as many rounds as they have functions. Each body comes with the types of the parameters of its
 function. -/
-def propFuns (ext : Bool) (S : TySig)
+def propFuns (ext : Bool) (eqs : List (Id × Id)) (S : TySig)
     (bodies : List (Id × List (Id × Ty) × Expr)) : Nat → List Id → List Id
   | 0, props => props
   | n + 1, props =>
     let props' := bodies.filterMap fun (f, Γ, b) =>
-      if props.contains f || Inox.Input.isProp (propify ext S props 1000 Γ b) props then some f
+      if props.contains f || Inox.Input.isProp (propify ext eqs S props 1000 Γ b) props then some f
       else none
-    if props'.length == props.length then props else propFuns ext S bodies n props'
+    if props'.length == props.length then props else propFuns ext eqs S bodies n props'
 
 /-- The expressions that `e` is made of, one level down. -/
 def subs : Expr → List Expr
@@ -487,18 +500,19 @@ def subs : Expr → List Expr
   | .ExtElementOfSet elem set => [elem] ++ [set]
   | .ExtSubsetOf lhs rhs => [lhs] ++ [rhs]
 
-/-- Whether the values of `e` contain functions, as far as its type tells (`tyOfE`), where type
-parameters contain functions where `tp` says so: `none` where its type isn't known. -/
-def fnOf (S : TySig) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
-  (tyOfE S 1000 Γ e).map (hasFn S.ctors tp 100 [])
+/-- Whether the values of `e` contain functions or values of the sorts of `q`, as far as its type
+tells (`tyOfE`), where type parameters contain them where `tp` says so: `none` where its type
+isn't known. -/
+def fnOf (S : TySig) (q : Id → Bool) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
+  (tyOfE S 1000 Γ e).map (hasFn S.ctors true q tp 100 [])
 
 /-- Whether the elements of the sets or bags `e` contain functions (`fnOf`). -/
-def elemFnOf (S : TySig) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
-  (elemTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors tp 100 [])
+def elemFnOf (S : TySig) (q : Id → Bool) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
+  (elemTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors true q tp 100 [])
 
 /-- Whether the keys of the map `e` contain functions (`fnOf`). -/
-def keyFnOf (S : TySig) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
-  (keyTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors tp 100 [])
+def keyFnOf (S : TySig) (q : Id → Bool) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
+  (keyTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors true q tp 100 [])
 
 /-- Whether `e` is a constructor at fields whose values contain no functions, as `fn` says: its value
 is equal to that of the same constructor at equal fields only, and the values of the other
@@ -510,52 +524,59 @@ def plainCtor (fn : Expr → Option Bool) (e : Expr) : Bool :=
 
 /-- The comparisons of `e` that the semantics can't make as Inox does, which the reader refuses:
 the Boolean equalities, memberships and inclusions (those that `propify` doesn't make extensional)
-whose operands contain functions or whose types aren't known, and the operations on sets, bags and
-maps that compare elements or keys that may contain functions, which the semantics compares with
-`value_eq`, stuck on functions. `cmp` are the functions with type parameters that compare values
+whose operands contain functions or values of the quotients of `q`, or whose types aren't known,
+and the operations on sets, bags and maps that compare elements or keys that may contain them,
+which the semantics compares with `value_eq`, stuck on them. `cmp` are the functions with type parameters that compare values
 of their type parameters, whose calls at types with functions are such comparisons too. With `tp`,
 type parameters are taken to contain functions, which tells whether `e` compares their values.
-Sets are built of such elements without comparing them (`set_insert`), so that insertions, unions and
-literals of sets are none of these comparisons, and an equality with a constructor whose fields have
-no functions (`plainCtor`) compares the constructors first. -/
-def gaps (S : TySig) (cmp : List Id) (tp : Bool) : Nat → List (Id × Ty) → Expr → List Expr
+Sets are built of elements with functions without comparing them (`set_insert`), so that
+insertions, unions and literals of sets are none of these comparisons unless their elements may be
+values of the quotients of `q`, and an equality with a constructor whose fields have no functions
+(`plainCtor`) compares the constructors first. -/
+def gaps (S : TySig) (q : Id → Bool) (cmp : List Id) (tp : Bool) : Nat → List (Id × Ty) → Expr → List Expr
   | 0, _, _ => []
   | n + 1, Γ, e =>
     let bad : Option Bool → Bool := fun o => o != some false
-    let fn := fnOf S tp Γ
-    let elem := elemFnOf S tp Γ
-    let key := keyFnOf S tp Γ
+    let fn := fnOf S q tp Γ
+    let elem := elemFnOf S q tp Γ
+    let key := keyFnOf S q tp Γ
+    -- the values of the quotients of `q`, which `set_insert` compares
+    let qOf := fun e => (tyOfE S 1000 Γ e).map (hasFn S.ctors false q tp 100 [])
+    let elemQ := fun e => (elemTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors false q tp 100 [])
     let here : Bool := match e with
       | .Equals a b => ((fn a).isNone && (fn b).isNone || fn a == some true || fn b == some true) &&
         !plainCtor fn a && !plainCtor fn b
       | .ElementOfSet a s => bad (fn a <|> elem s)
       | .SubsetOf a b | .SetIntersection a b | .SetDifference a b
       | .BagUnion a b | .BagIntersection a b | .BagDifference a b => bad (elem a <|> elem b)
+      | .SetUnion a b => bad (elemQ a <|> elemQ b)
+      | .SetAdd s x => bad (elemQ s <|> qOf x)
       | .BagAdd s x | .MultiplicityInBag x s => bad (elem s <|> fn x)
-      | .FiniteBag ps T => ps.length ≥ 2 && hasFn S.ctors tp 100 [] T
-      | .FiniteMap ps _ K _ => ps.length ≥ 2 && hasFn S.ctors tp 100 [] K
+      | .FiniteSet es T => es.length ≥ 2 && hasFn S.ctors false q tp 100 [] T
+      | .FiniteBag ps T => ps.length ≥ 2 && hasFn S.ctors true q tp 100 [] T
+      | .FiniteMap ps _ K _ => ps.length ≥ 2 && hasFn S.ctors true q tp 100 [] K
       | .MapApply m k | .MapUpdated m k _ => bad (key m <|> fn k)
       | .MapMerge _ a b => bad (key a <|> key b)
-      | .FunctionInvocation f tps _ => cmp.contains f && tps.any (hasFn S.ctors tp 100 [])
+      | .FunctionInvocation f tps _ => cmp.contains f && tps.any (hasFn S.ctors true q tp 100 [])
       | _ => false
     let rest := match e with
-      | .Let x a b => gaps S cmp tp n Γ a ++ gaps S cmp tp n
+      | .Let x a b => gaps S q cmp tp n Γ a ++ gaps S q cmp tp n
           (match tyOfE S 1000 Γ a with | some T => (x, T) :: Γ | none => Γ) b
       | .Lambda ps b | .Forall ps b =>
-        gaps S cmp tp n (ps.map (fun | .Param x T => (x, T)) ++ Γ) b
-      | e => (subs e).flatMap (gaps S cmp tp n Γ)
+        gaps S q cmp tp n (ps.map (fun | .Param x T => (x, T)) ++ Γ) b
+      | e => (subs e).flatMap (gaps S q cmp tp n Γ)
     if here then e :: rest else rest
 
 /-- The functions with type parameters that compare values of their type parameters (`gaps`), or
 call such functions at them: the least fixpoint from no function. Each body comes with the types
 of the parameters of its function. -/
-def cmpFuns (S : TySig) (bodies : List (Id × List Id × List (Id × Ty) × Expr)) :
+def cmpFuns (S : TySig) (q : Id → Bool) (bodies : List (Id × List Id × List (Id × Ty) × Expr)) :
     Nat → List Id → List Id
   | 0, cmp => cmp
   | n + 1, cmp =>
     let cmp' := bodies.filterMap fun (f, tps, Γ, b) =>
-      if cmp.contains f || !tps.isEmpty && !(gaps S cmp true 1000 Γ b).isEmpty then some f
+      if cmp.contains f || !tps.isEmpty && !(gaps S q cmp true 1000 Γ b).isEmpty then some f
       else none
-    if cmp'.length == cmp.length then cmp else cmpFuns S bodies n cmp'
+    if cmp'.length == cmp.length then cmp else cmpFuns S q bodies n cmp'
 
 end Inox.PropRead

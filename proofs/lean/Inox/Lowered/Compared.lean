@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Operations on sets and maps that have results
 
@@ -99,7 +100,7 @@ theorem so_map_remove {O : Oracle} {P : Program} {fuel : Int}
     rw [map_remove]
     simp only [hb, h1]
     split
-    · exact ⟨_, rfl, fun a c hm => hx a c (.tail _ hm)⟩
+    · exact ⟨_, rfl, h2⟩
     · refine ⟨_, rfl, fun a c hm => ?_⟩
       rcases List.mem_cons.mp hm with h | h
       · cases h; exact hx _ _ (.head _)

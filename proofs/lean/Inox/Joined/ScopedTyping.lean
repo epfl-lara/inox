@@ -5,6 +5,7 @@ public import Inox.ScopedSubst
 public import Inox.BoundTyping
 public import Inox.Joined.FreeVars
 public import Inox.Joined.TypedClosures
+public import Inox.Joined.LamTREval
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -32,7 +33,7 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.TypeSubst (unitS)
 
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- The expression names no type parameter: replacing them all by a type changes nothing. -/
 def NoTyParams (e : Expr) : Prop := Inox.TypeSubst.esubst unitS e = e
@@ -212,7 +213,7 @@ theorem tyAgree_tysOf : ∀ tys : List TypeBinding, TyAgree (tysOf tys) tys
         obtain ⟨z, w, wenv⟩ := b
         rw [resolveT_tp_some hr, resolveT_tp_some (ht.trans hr)]
 
-variable {O : Oracle} {P : Program}
+variable {A : Ask} {P : Program}
 
 /-- The lambda captures only variables of `X`. -/
 def lamClosedIn (X : List Id) (ps : List Param) (b : Expr) : Bool :=

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Any operation before and after a step
 -/
@@ -82,7 +83,7 @@ theorem view_sub {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : view
         exact ⟨by simp +arith, fun x hx => by simp [occurs_free, hx]⟩)
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
   {σ Γ : List (Id × Ty)}
 
 theorem parts_typed {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true → ∀ a ∈ partsOf es,
@@ -119,10 +120,9 @@ theorem view_typed {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : vi
         | true => obtain ⟨U, hU⟩ := parts_typed h2 a ha; rw [h1] at hU; cases hU
     cases e <;> simp only [view, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
       obtain ⟨-, rfl⟩ := h
-    case FunctionInvocation | ADT | Tuple | FiniteSet =>
+    case FunctionInvocation | UninterpretedCall | ADT | Tuple | FiniteSet =>
       simp only [tcE, lst ha] at ht
       (repeat' split at ht) <;> simp_all
-    case UninterpretedCall => simp [tcE] at ht
     case Application =>
       rcases List.mem_cons.1 ha with rfl | ha
       · simp [tcE, h1] at ht

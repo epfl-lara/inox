@@ -13,6 +13,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Operations on sets matched in any order
 
@@ -95,7 +96,7 @@ theorem tr_setRel {T : Ty} {u w : Value} (h : TRq Ws P l (.SetType T) u w) :
       exact ⟨y, hym, valAll_iff.mp hx x hxm, valAll_iff.mp hy y hym, hp.imp (tre_zip h _) id⟩
     · obtain ⟨x, hxm, hp⟩ := hm.2 y hym
       exact ⟨x, hxm, valAll_iff.mp hx x hxm, valAll_iff.mp hy y hym, hp.imp (tre_zip h _) id⟩
-  | perm hT ha hb hc =>
+  | perm hT _ ha hb hc =>
     cases u <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
     simp only [Bool.and_eq_true, valAll_iff] at ha hb

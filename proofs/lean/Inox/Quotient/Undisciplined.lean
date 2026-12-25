@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # A function value that reads a representation breaks the assumption on reads
 
@@ -33,7 +34,8 @@ So the discipline can't be derived from the laws and a check of the program
 (`undisciplined_values`), and it can't be dropped. It also doesn't follow from typing if this asks
 function values for equal results on equal arguments, as a constant function has these: the
 assumption on reads evaluates the bodies of the function values with the chosen members, and says
-nothing of the functions that they are.
+nothing of the functions that they are. The assumption holds of these closures where the graph
+answers their applications by their results (`answered` of `Congruent.lean`).
 -/
 
 namespace Inox.Quotient.Undisciplined
@@ -131,6 +133,9 @@ check. -/
 theorem checked {Rep : Id → List Ty → Value → Prop}
     (hS : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f) :
     Checked D O prog Rep (· = ·) fun _ => none where
+  fnAns _ h := h.elim
+  fnRes _ h := h.elim
+  fnClass _ _ _ _ := id
   ok := {
     total := False.elim
     rept := False.elim
@@ -140,7 +145,8 @@ theorem checked {Rep : Id → List Ty → Value → Prop}
     interp := False.elim
     bnd := False.elim
     ext := False.elim
-    exp := False.elim }
+    exp := False.elim
+    expSel := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim
@@ -209,19 +215,38 @@ theorem closure_int {qa : Question → Bool} {z n : Int} {vs : List Value} {r : 
     split at h <;> try cases h
     split at h <;> (rw [eval_with] at h; cases h; simp)
 
-theorem closure_admissible (z : Int) :
-    admissible O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
-  have e : ∀ tys t, O.resolve tys t = resolveT tys t := fun _ _ => by
-    rw [Intended.soundRest_resolve_eq hO.toSoundRest]
+omit hO in
+open Classical in
+theorem closure_admissible (L : List LambdaEntry) (z : Int) :
+    admissible O prog L (.FunctionType [Q] .IntegerType) (closure z) = true := by
   simp only [admissible, decide_eq_true_eq]
-  refine ⟨[.Instance "read" [] [Q] .IntegerType], ?_⟩
-  simp [comparing, comparable_type, instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
-    subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
-    captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
-    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, occurs_free, occurs_free_params, occurs_free_types,
-    occurs_free_exprs, occurs_free_type, lookup_ctor, mem_id, member,
-    values_check, field_types, ctor_sort, same_arity, base_value,
-    value_in_range]
+  refine ⟨closure z, [.Instance "read" [] [Q] .IntegerType,
+    .Instance "eqv" [] [.IntegerType, .IntegerType] .BooleanType], ?_⟩
+  simp only [Bool.and_eq_true]
+  refine ⟨Inox.Equivalent.eqv_refl _, ?_, ?_⟩
+  · simp [instances_ok, prog, lookup_fun, zip_params, erase_all, erase, subst_types, subst_type, ids_fit_exactly,
+      declared_types, type_of, is_type, ctx_type, selector_type, lookup_sort, erase_type, same_arity, selector_types,
+      field_type, all_same_type]
+  rw [closure, value_checks.eq_def]
+  simp only [erase, erase_all, Bool.and_eq_true, Bool.or_eq_true]
+  refine ⟨by simp [param_types, subst_types, subst_type, erase_all, erase], .inl ⟨⟨⟨?_, ?_⟩, rfl⟩,
+    ?_⟩⟩
+  · simp [body, pure_expr, pure_exprs, declared_types]
+  · simp [reads_declared, declared_type, declared_types, program_sorts, prog, lookup_sort, same_arity]
+  · refine decide_eq_true_iff.2 ⟨[.Param "q" Q], ?_⟩
+    refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+    · simp [ctx_bound, lookup_var]
+    · simp [ctx_covers, ctx_type, is_some_type]
+    · simp [declared_params, declared_type, declared_types, program_sorts, prog, lookup_sort, same_arity]
+    · simp only [captured_typed, mem_id, ctx_type, member, erase, erase_all, dite_true, Bool.and_true]
+      rw [value_checks.eq_def]
+      simp [prog, field_types, lookup_ctor, lookup_sort, same_arity, zip_params, subst_types, subst_type, param_types,
+        equality_ok, append_types, find_instance, erase_all, erase, values_check, value_checks, base_value,
+        value_in_range, eq_types, eq_type]
+    · rw [body, type_of.eq_def]
+      simp [prog, is_type, type_of, type_of_list, find_instance, comparing, comparable_type,
+        env_subst, zip_params, param_ids, param_types, subst_types, subst_type, erase, erase_all, append_params,
+        ctx_type, is_error, erase_type]
 
 omit hO in
 /-- The closure is the constant function of 1: it gives equal results on all arguments, whatever
@@ -298,7 +323,7 @@ theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {
     simp [hO.resolve, hO.resolve_all]
   refine det_true fun qa hq => ?_
   have a : admitted O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
-    have := closure_admissible hO z
+    have := closure_admissible (O := O) (O.lambdas prog) z
     have hA' := hA (erase (.FunctionType [Q] .IntegerType))
     rw [closure] at this hA'
     simp only [closure, admitted, this, hA', Bool.or_true, Bool.and_self]
@@ -312,23 +337,29 @@ theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {
 /-! ## The constraint -/
 
 omit hO in
+/-- The application of the closure, where the representation that it reads is `k`. -/
+theorem apply_closure {G : Graph} [G.Unfolds] (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
+    fcall G O prog n "read" [] [] [member (z + 1)] = .Ok (.IntV k)) (v : Value) :
+    fapply G O prog m (closure z) [v] = .Ok (.IntV (if k = z then 0 else 1)) := by
+  have hr' := hr (m - 1) (by omega)
+  rw [closure, fapplyA_closure]
+  simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
+  simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
+    dite_false, show ¬ ("q" : Id) = "p" by decide]
+  rw [hr']
+  dsimp only
+  rw [ve_base hO.toSoundRest (k := .int) rfl rfl]
+  by_cases e : k = z <;> simp [e]
+
+omit hO in
 /-- What the constraint gives where `read` gives the integer `k` for `q`. -/
-theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
+theorem truth {G : Graph} [G.Unfolds] (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
     fcall G O prog n "read" [] [] [member (z + 1)] = .Ok (.IntV k)) :
     ftruth G O prog m (.Env [] [.Binding "f" (closure z), .Binding "q" (member (z + 1))])
       constraint = .Ok (decide (k ≠ z)) := by
   have hv : ∀ n (a b : Int), O.value_eq prog n (.IntV a) (.IntV b) = .Ok (decide (a = b)) := by
     intro n a b; rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp
-  have hr' := hr (m - 1) (by omega)
-  have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
-    rw [closure, fapplyA]
-    simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
-    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
-      dite_false, show ¬ ("q" : Id) = "p" by decide]
-    rw [hr']
-    dsimp only
-    rw [hv]
-    by_cases e : k = z <;> simp [e]
+  have ha := apply_closure hO hm hr (member (z + 1))
   rw [FMono.ftruthA_leaf _ _ _ _ _ _ rfl, constraint]
   simp [fevalA, feval_listA, env_vars, lookup_var, ha, hv, FMono.leafT]
 
@@ -383,7 +414,7 @@ theorem not_readsChosen {ch : Value → Value}
   intro h
   obtain ⟨m, hm⟩ := h [closure z, member (z + 1)]
     [.Binding "f" (closure z), .Binding "q" (member (z + 1))] rfl
-    (.cons (hT.detC _ _ (det_closure hO fun t => hT.admits t _ (closure_admitNeed z))) (.cons (typed _) .nil)) constraint
+    (.cons (hT.detC _ _ (det_closure hO fun t => hT.admits t _ (closure_admitNeed z))) (.cons (typed _) .nil)) (fun _ _ _ _ => trivial) constraint
     List.mem_cons_self 3 true (by
       rw [truth hO (by omega) (k := z + 1) fun n hn => call_readFn rfl read_isRead hn (reads _)]
       simp)
@@ -401,7 +432,8 @@ theorem undisciplined :
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
       ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
   ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩, sortsCmp,
-    checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
+    checks, fun h => not_readsChosen hO hT (choice_least hO laws)
+      (Inox.Quotient.leastX_eq_least hO laws ▸ h.reads)⟩
 
 /-- The program has function values without the discipline. -/
 theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E) O prog) (· = ·) := fun h => by

@@ -1,5 +1,7 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ArgVals
 public import Inox.Joined.RelOracle
 public import Inox.NormalForm
 public import Inox.BoundTyping
@@ -7,6 +9,10 @@ public import Inox.Joined.FreeVars
 public import Inox.Intended
 public import Inox.Canon
 public import Inox.QEquiv
+public import Inox.Joined.ValueParts
+public import Inox.Countless
+public import Inox.Joined.KeyCheck
+public import Inox.Joined.KeyTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -49,6 +55,11 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
+/-- The maps of the type `T` of the program `P` have keys of types that the program counts as
+infinite (`KeyTy`), so that the semantics compares them by their normal forms. The checkers check
+`foKeys`, which implies it (`keyTy_of_foKeys`). -/
+abbrev FoKeys (P : Program) (T : Ty) : Prop := KeyTy (pCs P) (pSs P) T
+
 /-- A value of the scalar type `T`. -/
 def baseV : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV
@@ -61,16 +72,6 @@ def baseV : Ty → Value → Bool
   | .FPType e m, .FPV e' m' x => e == e' && m == m' && value_in_range (.FPV e' m' x)
   | _, _ => false
 
-/-- The constructors of the program. -/
-def pCs : Program → List Constructor
-  | .Program _ cs _ _ _ _ => cs
-
-/-- The sort `s` has a custom equality. -/
-def sortEq (ss : List ADTSort) (s : Id) : Bool :=
-    match lookup_sort ss s with
-    | .Ok (.Sort _ _ _ eq) => eq.isSome
-    | _ => false
-
 /-- The sort `s` takes at most as many type parameters as `tps` gives. -/
 def sortArity (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=
     match lookup_sort ss s with
@@ -78,43 +79,44 @@ def sortArity (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=
     | _ => false
 
 mutual
-/-- Types whose related values are the same, given the sorts `E` whose fields are of such types
-and the type parameters `V` taken to be such types: scalars, tuples and bags of such types (not
-sets and maps, whose related values may list their elements in another order),
-data values of a sort with a custom equality, which the typed relation relates only to themselves,
-and data values of a sort of `E` at such type arguments. -/
-def eqTy (ss : List ADTSort) (E V : List Id) : Ty → Bool
+/-- The types with an equality, given the sorts `E` whose fields are of such types: scalars, type
+parameters, tuples, sets, bags and maps of such types, data values of a sort with a custom
+equality, and data values of a sort of `E` at such type arguments; not functions nor
+propositions. Without `B`, not sets and maps either, nor data values of a sort with a custom
+equality unless its fields are of such types: the types whose related values are the same. -/
+def eqTy (ss : List ADTSort) (E : List Id) (B : Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
-  | .TypeParameter x => decide (x ∈ V)
-  | .TupleType Ts => eqTys ss E V Ts
-  | .BagType T => eqTy ss E V T
-  | .ADTType s tps => sortEq ss s || (decide (s ∈ E) && sortArity ss s tps && eqTys ss E V tps)
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ => true
+  | .TupleType Ts => eqTys ss E B Ts
+  | .SetType T => B && eqTy ss E B T
+  | .BagType T => eqTy ss E B T
+  | .MapType K V => B && (eqTy ss E B K && eqTy ss E B V)
+  | .ADTType s tps => (B && sortEq ss s) || (decide (s ∈ E) && sortArity ss s tps && eqTys ss E B tps)
   | _ => false
 
-def eqTys (ss : List ADTSort) (E V : List Id) : List Ty → Bool
+def eqTys (ss : List ADTSort) (E : List Id) (B : Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => eqTy ss E V T && eqTys ss E V Ts
+  | T :: Ts => eqTy ss E B T && eqTys ss E B Ts
 end
 
-/-- The fields of every constructor of the sort `s` are of `eqTy` types, given the sorts `E` and
-the type parameters of `s`. -/
-def sortFieldsEq (cs : List Constructor) (ss : List ADTSort) (E : List Id) (s : Id) : Bool :=
+/-- The fields of every constructor of the sort `s` are, without refinements, of `eqTy` types, given
+the sorts `E`. -/
+def sortFieldsEq (cs : List Constructor) (ss : List ADTSort) (E : List Id) (B : Bool) (s : Id) : Bool :=
     match lookup_sort ss s with
-    | .Ok (.Sort _ tparams _ _) => cs.all fun
-      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss E tparams)
+    | .Ok _ => cs.all fun
+      | .Constructor _ s' fs => s' != s || (erase_all (param_types fs)).all (eqTy ss E B)
     | _ => false
 
 /-- Removes, `k` times, the sorts of `E` whose fields are not of `eqTy` types given `E`. -/
-def eqSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+def eqSortsIter (cs : List Constructor) (ss : List ADTSort) (B : Bool) : Nat → List Id → List Id
   | 0, E => E
-  | k + 1, E => eqSortsIter cs ss k (E.filter (sortFieldsEq cs ss E))
+  | k + 1, E => eqSortsIter cs ss B k (E.filter (sortFieldsEq cs ss E B))
 
 /-- Sorts whose fields are of `eqTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
-def eqSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
-    let E := eqSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
-    if E.all (sortFieldsEq cs ss E) then E else []
+def eqSorts (cs : List Constructor) (ss : List ADTSort) (B : Bool) : List Id :=
+    let E := eqSortsIter cs ss B (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    if E.all (sortFieldsEq cs ss E B) then E else []
 
 mutual
 /-- First-order types, given the sorts `E` whose fields are of such types: their values hold no
@@ -400,18 +402,36 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     | .Ok (.Constructor _ s _) => some s
     | _ => none
 
+/-- The function of an instance: a function of the program, or an uninterpreted function. -/
+inductive Callee where
+  | DefinedFun (g : Id)
+  | UninterpretedFun (f : Id)
+  deriving DecidableEq
+
+/-- The instance of `k` at the type arguments `tps`, with the types of its parameters and of its
+result. -/
+def findK (GT : List (Callee × List Ty × List Ty × Ty)) (k : Callee) (tps : List Ty) :
+    Option (List Ty × Ty) :=
+  (GT.find? fun q => q.1 == k && ebeqs (erase_all q.2.1) tps).map (·.2.2)
+
 /-- The instance of the function `g` at the type arguments `tps`, with the types of its
 parameters and of its result. -/
-def findInst (GT : List (Id × List Ty × List Ty × Ty)) (g : Id) (tps : List Ty) :
+def findInst (GT : List (Callee × List Ty × List Ty × Ty)) (g : Id) (tps : List Ty) :
     Option (List Ty × Ty) :=
-  (GT.find? fun q => q.1 == g && ebeqs (erase_all q.2.1) tps).map (·.2.2)
+  findK GT (.DefinedFun g) tps
+
+/-- The instance of the uninterpreted function `f` at the type arguments `tps`, with the types of
+its parameters and of its result. -/
+def findInterp (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) (tps : List Ty) :
+    Option (List Ty × Ty) :=
+  findK GT (.UninterpretedFun f) tps
 
 /-- `Ts` and `Us` are the same types. -/
 def tysSame (Ts Us : List Ty) : Bool := ebeqs Ts Us
 
 /-- The sort `s` has no invariant, or one with an instance of `GT` at `tps` that takes a data value
 of the sort and gives a Boolean. -/
-def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty) :
+def invOk (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty) :
     Bool :=
     match lookup_sort ss s with
     | .Ok (.Sort _ _ none _) => true
@@ -420,25 +440,38 @@ def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : 
       | _ => false
     | _ => false
 
+/-- The custom equality of the sort `s`, if any, has an instance at `tps` from two lists of fields
+of the types `Fs` to Booleans (`equality-ok`). -/
+def eqOk (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty)
+    (Fs : List Ty) : Bool :=
+    match lookup_sort ss s with
+    | .Ok (.Sort _ _ _ none) => true
+    | .Ok (.Sort _ _ _ (some f)) => match findInst GT f tps with
+      | some (Ts, B) => ebeq (erase B) .BooleanType && tysSame (erase_all Ts) (erase_all Fs ++ erase_all Fs)
+      | _ => false
+    | _ => false
+
 /-- The type of the parameter `sel` of `fs`. -/
 def pTyOf (sel : Id) : List Param → Option Ty
   | [] => none
   | .Param f T :: fs => if f = sel then some T else pTyOf sel fs
 
-/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, without refinements:
-the same in every
+/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, as many as its
+parameters, without refinements: the same in every
 constructor of the sort that has the field (a selection in the others is stuck). -/
 def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) :
     Option Ty :=
   match lookup_sort ss s with
   | .Ok (.Sort _ tparams _ _) =>
-    let Ts := cs.filterMap fun k => match k with
-      | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
-          else none
-    match Ts with
-    | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
-    | [] => none
+    if same_arity tparams tps then
+      let Ts := cs.filterMap fun k => match k with
+        | .Constructor _ s' fs => if s' == s then
+            (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
+            else none
+      match Ts with
+      | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
+      | [] => none
+    else none
   | _ => none
 
 /-- `t` is the expression `Error`, which has every type, as its evaluation is stuck. -/
@@ -450,7 +483,7 @@ def isError : Expr → Bool
 that the environments that `e` captures from related environments are the same. -/
 def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   (fvE e).all fun z => match ibVarTy Γ z with
-    | some T => eqTy ss (eqSorts cs ss) [] T
+    | some T => eqTy ss (eqSorts cs ss false) false T
     | none => false
 
 /-- The free variables of `e` are variables of `Γ`. -/
@@ -461,7 +494,7 @@ mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
 where the functions are called at the instances of `GT`: for the forms whose values the typed
 relation follows. -/
-def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
   match e with
   | .IntegerLiteral _ => some .IntegerType
@@ -558,7 +591,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
-      | some Fs, some As => if invOk ss GT s tps' && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
+      | some Fs, some As => if invOk ss GT s tps' && eqOk ss GT s tps' Fs && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss true) true (erase_all Fs)) then
           some (.ADTType s tps')
         else none
       | _, _ => none
@@ -575,6 +608,11 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .FunctionInvocation g tps args =>
     let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match findInst GT g tps', tcL cs ss GT σ Γ args with
+    | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
+    | _, _ => none
+  | .UninterpretedCall f tps args =>
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
+    match findInterp GT f tps', tcL cs ss GT σ Γ args with
     | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
     | _, _ => none
   | .FiniteSet es base =>
@@ -604,17 +642,17 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _, _ => none
   | .FiniteBag es base =>
     let T := erase (esubst (fun x => σ.lookup x) base)
-    if tcP cs ss GT σ Γ T .IntegerType es && compTy (compSorts cs ss) T then some (.BagType T) else none
+    if eqTy ss (eqSorts cs ss true) true T && tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.BagType T), some U => if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
+    | some (.BagType T), some U => if ebeq U T && eqTy ss (eqSorts cs ss true) true T then some (.BagType T) else none
     | _, _ => none
   | .MultiplicityInBag a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.BagType T) => if ebeq U T && compTy (compSorts cs ss) T then some .IntegerType else none
+    | some U, some (.BagType T) => if ebeq U T && eqTy ss (eqSorts cs ss true) true T then some .IntegerType else none
     | _, _ => none
   | .BagIntersection a b | .BagUnion a b | .BagDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some (.BagType U) =>
-      if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
+      if ebeq U T && eqTy ss (eqSorts cs ss true) true T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
     let K := erase (esubst (fun x => σ.lookup x) kt)
@@ -645,7 +683,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | _ => none
 
 /-- The pairs `es` have keys of the type `K` and values of the type `V`. -/
-def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ : List (Id × Ty)) (Γ : List (Id × Ty)) (K V : Ty) (es : List ExprPair) : Bool :=
   match es with
   | [] => true
@@ -659,7 +697,7 @@ def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     tcP cs ss GT σ Γ K V rest
 
 /-- `tcE` of each expression. -/
-def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (Γ : List (Id × Ty)) (es : List Expr) : Option (List Ty) :=
   match es with
   | [] => some []
@@ -830,18 +868,90 @@ theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgr
       rw [e2, ih, esubst_tp, esubst_tp]
       simp [List.lookup_cons, hb]
 
-/-- The instances of `GT` are of functions of the program, with their declared types at the type
-arguments, up to erasure, and their bodies type check at their result types, in the context of the
-types of their parameters, with their type parameters bound to the type arguments. -/
-def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
-  ∀ q ∈ GT, ∃ nm tparams ids pts r body,
-    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) ∧
-    ids.length = q.2.2.1.length ∧
-    (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
-      erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)) ∧
-    tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2)
+/-- The interpretations of the uninterpreted functions of a program. -/
+def pIs : Program → List Interpretation
+  | .Program _ _ _ is _ _ => is
+
+/-- An instance `(f, tps, Ts, U)` of `GT` of a function of the program is at its declared types
+at the type arguments, up to erasure, and its body type checks at its result type, in the context
+of the types of its parameters, with its type parameters bound to the type arguments. One of an
+uninterpreted function is at type arguments of the program's sorts, and the interpretation that
+evaluation calls there, if any, has a parameter for each type of `Ts`, and its body type checks at
+the result type, in the context of these types and of no type parameters, as evaluation binds only
+its parameters. -/
+def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
+    Callee × List Ty × List Ty × Ty → Prop
+  | (.DefinedFun g, tps, Ts, U) => ∃ nm tparams ids pts r body,
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+    ids.length = Ts.length ∧
+    (erase_all Ts = erase_all (pts.map (esubst fun x => (tparams.zip tps).lookup x)) ∧
+      erase U = erase (esubst (fun x => (tparams.zip tps).lookup x) r) ∧
+      declared_types (pSs P) tps = true ∧ tparams.length = tps.length) ∧
+    tcE (pCs P) (pSs P) GT (tparams.zip tps) (ids.zip Ts) body = some (erase U)
+  | (.UninterpretedFun f, tps, Ts, U) => declared_types (pSs P) tps = true ∧
+    ∃ f' us ps pts r body, lookup_interpretation (pIs P) f (erase_all tps) =
+        .Ok (.Interpretation f' us ps pts r body) ∧
+      ps.length = Ts.length ∧ (erase_all Ts = erase_all pts ∧ erase U = erase r) ∧
+      tcE (pCs P) (pSs P) GT [] (ps.zip Ts) body = some (erase U)
+
+/-- The instances of `GT` are consistent with the program (`InstOk`). -/
+def GTOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, InstOk P GT q
+
+/-- The instances of `GT` of functions of the program are consistent with it, with the other ones. -/
+def FnsOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, ∀ g, q.1 = .DefinedFun g → InstOk P GT q
+
+theorem GTOk.fns {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) : FnsOk P GT :=
+  fun q hq _ _ => hGT q hq
+
+/-- What `FnsOk` says of an instance of a function of the program. -/
+theorem FnsOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : FnsOk P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g) :
+    ∃ nm tparams ids pts r body,
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+      ids.length = q.2.2.1.length ∧
+      (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+        erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) ∧
+        declared_types (pSs P) q.2.1 = true ∧ tparams.length = q.2.1.length) ∧
+      tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) := by
+  obtain ⟨k, tps, Ts, U⟩ := q
+  dsimp only at hg; subst hg
+  exact hGT _ hq _ rfl
+
+/-- What `GTOk` says of an instance of a function of the program. -/
+theorem GTOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g) :
+    ∃ nm tparams ids pts r body,
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+      ids.length = q.2.2.1.length ∧
+      (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+        erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) ∧
+        declared_types (pSs P) q.2.1 = true ∧ tparams.length = q.2.1.length) ∧
+      tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) :=
+  hGT.fns.fn hq hg
+
+/-- What `GTOk` says of an instance of an uninterpreted function. -/
+theorem GTOk.unint {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f) :
+    declared_types (pSs P) q.2.1 = true ∧
+    ∃ f' us ps pts r body, lookup_interpretation (pIs P) f (erase_all q.2.1) =
+        .Ok (.Interpretation f' us ps pts r body) ∧
+      ps.length = q.2.2.1.length ∧ (erase_all q.2.2.1 = erase_all pts ∧ erase q.2.2.2 = erase r) ∧
+        tcE (pCs P) (pSs P) GT [] (ps.zip q.2.2.1) body = some (erase q.2.2.2) := by
+  obtain ⟨k, tps, Ts, U⟩ := q
+  dsimp only at hf; subst hf
+  exact hGT _ hq
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
+
+/-- What a data value of the sort `s` at `tps`, of a constructor whose fields are of the types `Fs`,
+has of the custom equality of its sort: its fields are of types with an equality, and the equality
+has an instance, in instances whose bodies type check, from two lists of fields of these types to
+Booleans. Evaluation calls it on the fields of the values it compares. -/
+def EqEv (P : Program) (s : Id) (tps Fs : List Ty) : Prop :=
+  eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) = true ∧
+    ∃ GT, GTOk P GT ∧ eqOk (pSs P) GT s tps Fs = true
 
 /-- What the type `T` says for `T` to be a type of `CmpTy`, whose components are of `S`. -/
 def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
@@ -849,7 +959,7 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
   | .TupleType Ts => ∀ T ∈ Ts, S T
   | .SetType T => S T
-  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ S W
+  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ KeyTy cs ss (.MapType K .UnitType) ∧ S W
   | .ADTType s tps => sortEq ss s = false ∧
     ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
   | .RefinementType _ T _ => S T
@@ -857,9 +967,22 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
 
 /-- Types whose values without closures the semantics always compares with any value of the type,
 by their normal forms: built of scalars and function types by tuples, sets, maps of first-order
-keys and sorts without equalities of their own. The greatest such set of types. -/
+keys and sorts without equalities of their own. The keys of maps are of types that the program
+counts as infinite (`KeyTy`), since the semantics compares the maps of finite types of keys key by
+key. The greatest such set of types. -/
 def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
   ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
+
+/-- The check of the keys of the maps of a map type is that of the type of its keys. -/
+theorem foKeys_map_keys {cs : List Constructor} {ss : List ADTSort} {K V : Ty}
+    (h : foKeys cs ss (.MapType K V) = true) : foKeys cs ss (.MapType K .UnitType) = true := by
+  simp only [foKeys, keyCTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, trivial⟩
+
+/-- The check of the keys of maps of the type of keys `K`: `K` is `countless`, and its own maps
+pass the check. -/
+theorem foKeys_map_iff {cs : List Constructor} {ss : List ADTSort} {K : Ty} :
+    foKeys cs ss (.MapType K .UnitType) = true ↔ countless K = true ∧ foKeys cs ss K = true := by
+  simp only [foKeys, keyCTy, Bool.and_eq_true, keyCnt_true, and_true]
 
 /-- Values without closures that the equality finds the same. -/
 def CE (x y : Value) : Prop :=
@@ -891,6 +1014,14 @@ def FOg (Ws : Oracle → Prop) (P : Program)
       (apply W P true n g ys = .Ok r →
         ∃ N r', R V j U r' r ∧ ∀ m, N ≤ m → apply W P true m f xs = .Ok r')
 
+/-- The custom equality of a data value `a` answers at the level `d` as that of `a'`: at every
+level `j < d`, against values related by `R j` at its type, the second eventually gives the
+answer of the first. -/
+def EQg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) (s : Id)
+    (tps : List Ty) (a a' : Value) : Prop :=
+  ∀ j, j < d → ∀ w w', R j (.ADTType s tps) w w' → ∀ n v, O.value_eq P n a w = .Ok v →
+    ∃ N, ∀ m, N ≤ m → O.value_eq P m a' w' = .Ok v
+
 mutual
 /-- Values related at the level `d`, given the relations `R j` of the levels below. As `TR`, but
 functions related by their values (`fo`) relate at arguments of the levels below, of any types. -/
@@ -901,7 +1032,7 @@ inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Na
       TRg Ws P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg Ws P R d (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
       TRg Ws P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg Ws P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
@@ -943,7 +1074,7 @@ inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Na
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
       TRg Ws P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -1024,12 +1155,167 @@ structure LeafRel where
   closures may replace each other. Where this doesn't hold, two closures are related at their type
   exactly where `rel` relates them. -/
   syn : Prop
+  /-- what is asked of the values, at their types, that closures are applied to -/
+  asks : Ty → Value → Prop
+  /-- the lambdas that may be evaluated in the body of a closure of the context `Γ0`, the type
+  bindings `tys` and the environment `vs0`: where they are, their parameters and their bodies -/
+  lams : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List (Id × Ty) → List TypeBinding →
+    List Binding → List (Id × Ty) → List Param → Expr → Prop
+  /-- what holds of the typing substitution and the type bindings where expressions are
+  evaluated -/
+  tys : List (Id × Ty) → List TypeBinding → Prop
 
 instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
 
 /-- What the typed relation takes for related closures of a function type besides those of its own
 cases, if anything. -/
 abbrev Leaf := Option LeafRel
+
+/-- What a leaf relation asks of the values that closures are applied to; nothing without one. -/
+def leafAsks (l : Leaf) (T : Ty) (v : Value) : Prop := ∀ L, l = some L → L.asks T v
+
+/-- What a leaf relation asks of the typing substitution and the type bindings of evaluation;
+nothing without one. -/
+def leafTys (l : Leaf) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
+  ∀ L, l = some L → L.tys σ tys
+
+theorem leafTys_none {σ : List (Id × Ty)} {tys : List TypeBinding} : leafTys none σ tys :=
+  fun _ h => by cases h
+
+/-- `leafAsks` of the values of the variables of `Γ`. -/
+def leafEnv (l : Leaf) (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
+  ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → leafAsks l (erase T) a
+
+/-- Where expressions are evaluated: in the body of a closure of the context `ctx` and the type
+bindings `tys`, with the environments `vs1` and `vs2` on either side. -/
+structure Root where
+  ctx : List (Id × Ty)
+  tys : List TypeBinding
+  vs1 : List Binding
+  vs2 : List Binding
+
+/-- The root with the environments of either side swapped. -/
+def Root.swap (r : Root) : Root := ⟨r.ctx, r.tys, r.vs2, r.vs1⟩
+
+open Classical in
+/-- The parts of the expressions that may be evaluated at the root `r`: those with lambdas of the
+leaf relation, with the environments of either side. -/
+noncomputable def leafParts (l : Leaf) (GT : List (Callee × List Ty × List Ty × Ty))
+    (σ : List (Id × Ty)) (r : Root) : Parts :=
+  { Parts.all with lam := fun Γ ps b => decide (∀ L, l = some L →
+      L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b) }
+
+theorem leafParts_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {r : Root} :
+    leafParts none GT σ r = .all := by simp [leafParts, Parts.all]
+
+theorem leafParts_lam {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {r : Root} {ps : List Param} {b : Expr} :
+    (leafParts l GT σ r).lam Γ ps b = true ↔ ∀ L, l = some L →
+      L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b := by
+  simp [leafParts]
+
+open Classical in
+theorem leafParts_swap {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {r : Root} : leafParts l GT σ r.swap = leafParts l GT σ r := by
+  have h : ∀ Γ ps b, decide (∀ L, l = some L →
+      L.lams GT σ r.ctx r.tys r.vs2 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs1 Γ ps b) =
+      decide (∀ L, l = some L →
+      L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b) :=
+    fun _ _ _ => decide_eq_decide.2 (forall_congr' fun L => imp_congr_right fun _ => and_comm)
+  simp only [leafParts, Root.swap]
+  congr 1
+  funext Γ ps b
+  exact h Γ ps b
+
+/-- The environment `vs`, of the context `Γ`, extends the environment `vs0` of the context `Γ0`:
+`Γ` extends `Γ0` with variables `Δ'`, and `vs` agrees with `vs0` on the others. -/
+def Rooted (Γ0 : List (Id × Ty)) (vs0 : List Binding) (Γ : List (Id × Ty)) (vs : List Binding) :
+    Prop :=
+  ∃ Δ', Γ = Δ' ++ Γ0 ∧ ∀ x, x ∉ Δ'.map Prod.fst → lookup_var vs x = lookup_var vs0 x
+
+/-- `Rooted`, on the free variables of `e`. -/
+def RootAt (Γ0 : List (Id × Ty)) (vs0 : List Binding) (Γ : List (Id × Ty)) (vs : List Binding)
+    (e : Expr) : Prop :=
+  ∃ Δ', Γ = Δ' ++ Γ0 ∧ ∀ x, occurs_free x e = true → x ∉ Δ'.map Prod.fst →
+    lookup_var vs x = lookup_var vs0 x
+
+theorem rooted_self {Γ : List (Id × Ty)} {vs : List Binding} : Rooted [] vs Γ vs :=
+  ⟨Γ, (List.append_nil Γ).symm, fun _ _ => rfl⟩
+
+theorem Rooted.cons {Γ0 Γ : List (Id × Ty)} {vs0 vs : List Binding} (h : Rooted Γ0 vs0 Γ vs)
+    (y : Id) (U : Ty) (a : Value) : Rooted Γ0 vs0 ((y, U) :: Γ) (.Binding y a :: vs) := by
+  obtain ⟨Δ', rfl, h⟩ := h
+  refine ⟨(y, U) :: Δ', rfl, fun x hx => ?_⟩
+  simp only [List.map_cons, List.mem_cons, not_or] at hx
+  simp only [lookup_var, hx.1, dite_false]
+  exact h x hx.2
+
+theorem Rooted.bind {Γ0 Γ : List (Id × Ty)} {vs0 vs : List Binding} (h : Rooted Γ0 vs0 Γ vs) :
+    ∀ {ids : List Id} {Ts : List Ty} {xs : List Value} {bs : List Binding},
+      ids.length = Ts.length → bind_all ids xs = .Ok bs →
+      Rooted Γ0 vs0 (ids.zip Ts ++ Γ) (append_env bs vs)
+  | [], Ts, xs, bs, _, hb => by
+    cases xs with
+    | nil => rw [bind_all] at hb; cases hb; simpa [append_env] using h
+    | cons => simp [bind_all] at hb
+  | y :: ids, [], xs, bs, hl, hb => by simp at hl
+  | y :: ids, T :: Ts, xs, bs, hl, hb => by
+    cases xs with
+    | nil => simp [bind_all] at hb
+    | cons x xs =>
+      rw [bind_all] at hb
+      split at hb
+      · rename_i cs hc
+        cases hb
+        exact (Rooted.bind h (by simpa using hl) hc).cons y T x
+      all_goals cases hb
+
+/-- An environment that extends one of a root, where the free variables of `e` agree with it,
+extends it on those of `e`. -/
+theorem Rooted.at {Γ0 Γ : List (Id × Ty)} {vs0 vs ws : List Binding} {e : Expr}
+    (h : Rooted Γ0 vs0 Γ vs) (hw : ∀ x, occurs_free x e = true → lookup_var ws x = lookup_var vs x) :
+    RootAt Γ0 vs0 Γ ws e := by
+  obtain ⟨Δ', rfl, h⟩ := h
+  exact ⟨Δ', rfl, fun x hx hn => (hw x hx).trans (h x hn)⟩
+
+theorem leafAsks_none {T : Ty} {v : Value} : leafAsks none T v := fun _ h => by cases h
+
+theorem leafEnv_none {Γ : List (Id × Ty)} {vs : List Binding} : leafEnv none Γ vs :=
+  fun _ _ _ _ _ => leafAsks_none
+
+theorem leafEnv_cons {l : Leaf} {Γ : List (Id × Ty)} {vs : List Binding} (h : leafEnv l Γ vs)
+    (y : Id) {T : Ty} {a : Value} (ha : leafAsks l (erase T) a) :
+    leafEnv l ((y, T) :: Γ) (.Binding y a :: vs) := by
+  intro x U w hx hw
+  by_cases hxy : x = y
+  · subst hxy
+    simp only [ibVarTy, ite_true, Option.some.injEq] at hx
+    simp only [lookup_var, dite_true, Result.Ok.injEq] at hw
+    subst hx hw; exact ha
+  · simp only [ibVarTy, hxy, ite_false] at hx
+    simp only [lookup_var, hxy, dite_false] at hw
+    exact h x U w hx hw
+
+theorem leafEnv_bind {l : Leaf} {Γ : List (Id × Ty)} {vs : List Binding} (h : leafEnv l Γ vs) :
+    ∀ {ids : List Id} {Ts : List Ty} {xs : List Value} {bs : List Binding},
+      List.Forall₂ (leafAsks l) (erase_all Ts) xs → bind_all ids xs = .Ok bs →
+      leafEnv l (ids.zip Ts ++ Γ) (append_env bs vs)
+  | [], Ts, xs, bs, hx, hb => by
+    cases xs with
+    | nil => rw [bind_all] at hb; cases hb; simpa [append_env] using h
+    | cons => simp [bind_all] at hb
+  | y :: ids, [], xs, bs, hx, hb => by
+    rw [erase_all] at hx; cases hx; simp [bind_all] at hb
+  | y :: ids, T :: Ts, xs, bs, hx, hb => by
+    rw [erase_all] at hx
+    cases hx with
+    | cons ha t =>
+      rw [bind_all] at hb
+      split at hb
+      · rename_i cs hc
+        cases hb
+        exact leafEnv_cons (leafEnv_bind h t hc) y ha
+      all_goals cases hb
 
 /-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
 free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
@@ -1051,6 +1337,31 @@ class SideC (l : Leaf) (p : Prop) : Prop where
 
 instance {p : Prop} : SideC none p := ⟨fun _ h => by cases h⟩
 
+/-- Where the closures of `Lambda ps b` in the environments `vs1` and `vs2` may replace each other
+by a leaf relation: both environments bind the variables of `Γ` to values that it asks for, it asks
+for both closures, the body has lambdas that may be evaluated, and the leaf relation asks nothing
+more of the type bindings. -/
+def CloSide (P : Program) (l : Leaf) (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty))
+    (ps : List Param) (b : Expr) (U : Ty) (tys : List TypeBinding) (vs1 vs2 : List Binding) : Prop :=
+  (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b)) ∧
+    (leafEnv l Γ vs1 ∧ leafEnv l Γ vs2) ∧
+    (leafAsks l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+        (erase U)) (.ClosureV ps b (.Env tys vs1)) ∧
+      leafAsks l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+        (erase U)) (.ClosureV ps b (.Env tys vs2))) ∧
+    partsOk (leafParts l GT σ ⟨Γ, tys, vs1, vs2⟩) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true ∧
+    leafTys l σ tys
+
+theorem CloSide.symm {P : Program} {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
+    {vs1 vs2 : List Binding} (h : CloSide P l GT σ Γ ps b U tys vs1 vs2) :
+    CloSide P l GT σ Γ ps b U tys vs2 vs1 :=
+  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm,
+    by rw [show (⟨Γ, tys, vs2, vs1⟩ : Root) = Root.swap ⟨Γ, tys, vs1, vs2⟩ from rfl, leafParts_swap]
+       exact h.2.2.2.1,
+    h.2.2.2.2⟩
+
 theorem SideC.side {l : Leaf} {p : Prop} (h : SideC l p) : Side l p := ⟨fun L hL => (h.out L hL).2⟩
 
 mutual
@@ -1063,7 +1374,7 @@ inductive TRi (P : Program) :
       TRi P Ws l (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {Ws : Oracle → Prop} {l : Leaf} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLi P Ws l (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
       TRi P Ws l (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   /-- closures related by their values: only without a leaf relation -/
   | fo {Ws : Oracle → Prop} {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg Ws P (Rk P d) d Ts U f g)
@@ -1112,15 +1423,23 @@ inductive TRi (P : Program) :
   | refine {Ws : Oracle → Prop} {l : Leaf} {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRi P Ws l T a b) :
       TRi P Ws l (.RefinementType x T p) a b
   /-- values of a first-order type with the same normal form up to order: sets and maps that list
-  their elements in another order -/
+  their elements in another order. The keys of its maps are of types that the program counts as
+  infinite (`FoKeys`): the semantics compares maps of finite types of keys key by key, whatever
+  their normal forms -/
   | perm {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+      (hKc : FoKeys P T)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
-  of the value of the default -/
+  of the value of the default. The keys are compared by their normal forms (`FoKeys`). Entries may
+  be left out only at types of keys that the program counts as infinite (`countless`): the
+  semantics compares the maps of a finite type of keys that cover it key by key, whatever their
+  defaults, so elsewhere the maps have the same classes of keys -/
   | mapS {Ws : Oracle → Prop} {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+      (hKc : FoKeys P K)
+      (hcov : countless K = true ∨ ∀ κ, clsE κ xs = [] ↔ clsE κ ys = [])
       (h : ∀ κ, TRCi P Ws l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRi P Ws l V d d')
       (hok : MapsOk K V k t k' t' xs ys) :
       TRi P Ws l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
@@ -1133,7 +1452,7 @@ inductive TRi (P : Program) :
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
       TRi P Ws l (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {Ws : Oracle → Prop} {l : Leaf} {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -1143,7 +1462,7 @@ inductive TRi (P : Program) :
         lookup_var vs2 x = .Ok a' → TRi P Ws l (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys)
-      [hsd : SideC l (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b))] :
+      [hsd : SideC l (CloSide P l GT σ Γ ps b U tys vs1 vs2)] :
       TRi P Ws l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -1264,7 +1583,7 @@ mutual
 theorem trg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty} {a b : Value}, TRg Ws P R d T a b → TRg Ws P R d T b a
   | _, _, _, .base h => .base h
   | _, _, _, .tuple h => .tuple (trlg_symm hR h)
-  | _, _, _, .adt hF h heq hta => .adt hF (trlg_symm hR h) (fun hs => (heq hs).symm) hta
+  | _, _, _, .adt hF h heq hta => .adt hF (trlg_symm hR h) heq hta
   | _, _, _, .fo h hf hg => .fo (h.symm hR) hg hf
   | _, _, _, .prop Γ hfv hdom hval hstk =>
     have h := env_symm (R := fun T a b => TRg Ws P R d (erase T) b a) hdom
@@ -1338,6 +1657,9 @@ def SymmAt (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
 
 theorem symmAt_none {Ws : Oracle → Prop} {P : Program} : SymmAt Ws P none := fun _ h => by cases h
 
+theorem SideC.mono {l : Leaf} {p q : Prop} (h : SideC l p) (hpq : p → q) : SideC l q :=
+  ⟨fun L hL => ⟨(h.out L hL).1, hpq (h.out L hL).2⟩⟩
+
 theorem SideC.symm {l : Leaf} {p q : Prop} (h : SideC l (p ∧ q)) : SideC l (q ∧ p) :=
   ⟨fun L hL => ⟨(h.out L hL).1, (h.out L hL).2.symm⟩⟩
 
@@ -1348,7 +1670,7 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
     SymmAt Ws P l → TRq Ws P l T b a
   | _, _, _, _, _, .base h, _ => .base h
   | _, _, _, _, _, .tuple h, hl => .tuple (trlq_symm h hl)
-  | _, _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_symm h hl) (fun hs => (heq hs).symm) hta
+  | _, _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_symm h hl) heq hta
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, _ =>
     .fo (fun d => (hlev d).symm (R := Rk P d) fun _ _ _ _ _ => rk_symm)
       (fun V W n xs ys r => res' V W n ys xs r) (fun V W n xs ys r => bnd' V W n ys xs r)
@@ -1368,13 +1690,15 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
   | _, _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_symm h hl)
   | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .refine h, hl => .refine (trq_symm_of h hl)
-  | _, _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
-  | _, _, _, _, _, .mapS hK h hd hok, hl => .mapS hK (fun κ => trcq_symm (h κ) hl) (trq_symm_of hd hl) hok.symm
+  | _, _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc hb ha h.symm
+  | _, _, _, _, _, .mapS hK hKc hcov h hd hok, hl =>
+    .mapS hK hKc (hcov.imp id fun hm κ => (hm κ).symm) (fun κ => trcq_symm (h κ) hl)
+      (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_symm h hl) hm.symm hok.symm
   | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl => by
     have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
-    have := (‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).symm
+    have := (‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).mono fun h => h.symm
     exact .clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 hag
 
 theorem trlq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
@@ -1429,8 +1753,9 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
   | _, _, _, _, .bag (hsd := _) h => .bag (trbq_mono hs h)
   | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
   | _, _, _, _, .refine h => .refine (trq_mono hs h)
-  | _, _, _, _, .perm hT ha hb h => .perm hT ha hb h
-  | _, _, _, _, .mapS hK h hd hok => .mapS hK (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
+  | _, _, _, _, .perm hT hKc ha hb h => .perm hT hKc ha hb h
+  | _, _, _, _, .mapS hK hKc hcov h hd hok =>
+    .mapS hK hKc hcov (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
   | _, _, _, _, .setS hT hx hy h hm hok => .setS hT hx hy (treq_mono hs h) hm hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag =>
     .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk hag
@@ -1477,8 +1802,10 @@ def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty))
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 →
-    TyAgree σ tys →
-    Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
+    TyAgree σ tys → leafTys l σ tys →
+    Side l ((CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) ∧ (leafEnv l Γ vs1 ∧ leafEnv l Γ vs2) ∧
+      ∃ r : Root, (r.tys = tys ∧ Rooted r.ctx r.vs1 Γ vs1 ∧ Rooted r.ctx r.vs2 Γ vs2) ∧
+        partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true) →
     ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
 
 /-- `TEnvq` without a leaf relation. -/
@@ -1492,16 +1819,79 @@ def TvH (Ws : Oracle → Prop) (O : Oracle) (P : Program) (n : Int) : Prop :=
       (fun m => eval O P true m (.Env tys vs2) e)
 
 theorem tvh_iff {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} : TvH Ws O P n ↔ TvHq Ws O P none n :=
-  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
+  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
     fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag =>
-      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag inferInstance⟩
+      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag leafTys_none inferInstance⟩
+
+/-- Evaluation gives the values that the leaf relation asks for, and comes to the lambdas that it
+lets be evaluated: from the bodies of these, and from those of the functions of the program. -/
+structure LeafKeeps (Ws : Oracle → Prop) (P : Program) (L : LeafRel) : Prop where
+  eval : ∀ {W}, Ws W → ∀ {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {e : Expr} {T : Ty} {tys : List TypeBinding} {vs : List Binding} {v : Value} {r : Root},
+    GTOk P GT → tcE (pCs P) (pSs P) GT σ Γ e = some T →
+    partsOk (leafParts (some L) GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
+    r.tys = tys → (Rooted r.ctx r.vs1 Γ vs ∨ Rooted r.ctx r.vs2 Γ vs) → leafEnv (some L) Γ vs → CtxBound Γ vs e → TyAgree σ tys → L.tys σ tys →
+    eval W P true n (.Env tys vs) e = .Ok v → L.asks (erase T) v
+  body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Γ0 : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {tys : List TypeBinding} {vs1 vs2 vs01 vs02 : List Binding} {U : Ty}, GTOk P GT →
+    tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
+    leafEnv (some L) Γ vs1 → leafEnv (some L) Γ vs2 → CtxBound Γ vs1 (.Lambda ps b) →
+      CtxBound Γ vs2 (.Lambda ps b) → TyAgree σ tys → L.tys σ tys →
+      L.lams GT σ Γ0 tys vs01 Γ ps b → RootAt Γ0 vs01 Γ vs1 (.Lambda ps b) →
+      L.lams GT σ Γ0 tys vs02 Γ ps b → RootAt Γ0 vs02 Γ vs2 (.Lambda ps b) →
+    partsOk (leafParts (some L) GT σ ⟨Γ, tys, vs1, vs2⟩) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
+  clo : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Γ0 : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {tys : List TypeBinding} {vs vs0 : List Binding} {U : Ty}, GTOk P GT →
+    tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
+    leafEnv (some L) Γ vs → CtxBound Γ vs (.Lambda ps b) → TyAgree σ tys → L.tys σ tys →
+      L.lams GT σ Γ0 tys vs0 Γ ps b → RootAt Γ0 vs0 Γ vs (.Lambda ps b) →
+    L.asks (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env tys vs))
+  call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
+    q.1 = .DefinedFun g →
+    ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ (tps0 : List Ty) (tenv : List TypeBinding),
+        erase_all (Intended.resolveA tenv tps0) = erase_all q.2.1 →
+      ∀ rt : Root, rt.tys = bind_types tparams tps0 tenv →
+      partsOk (leafParts (some L) GT (tparams.zip q.2.1) rt)
+        (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1)) (ids.zip q.2.2.1) body = true
+  interp : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {f : Id},
+    q.1 = .UninterpretedFun f →
+    ∀ {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
+      ∀ rt : Root, rt.tys = [] →
+        partsOk (leafParts (some L) GT [] rt) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
+  tys_call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
+    q.1 = .DefinedFun g →
+    ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ (tps0 : List Ty) (tenv : List TypeBinding),
+        erase_all (Intended.resolveA tenv tps0) = erase_all q.2.1 →
+        L.tys (tparams.zip q.2.1) (bind_types tparams tps0 tenv)
+  tys_interp : L.tys [] []
+  adt : ∀ {s c : Id} {tps Fs : List Ty} {xs : List Value},
+    ctorTys (pCs P) (pSs P) s tps c = some Fs → (sortEq (pSs P) s = true → EqEv P s tps Fs) →
+    List.Forall₂ L.asks (erase_all Fs) xs → L.asks (.ADTType s tps) (.ADTV c tps xs)
 
 /-- The leaf relation keeps the typed relation under applications: closures that it relates, applied
-to the same related arguments, have values that may replace each other. -/
+to the same related arguments that it asks for, have values that may replace each other. -/
 def LeafOk (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
-  ∀ L, l = some L → L.syn ∧ ∀ Ts U b c, L Ts U b c → ∀ xs ys, TRLq Ws P l Ts xs ys →
+  ∀ L, l = some L → L.syn ∧ LeafKeeps Ws P L ∧ ∀ Ts U b c, L Ts U b c → ∀ xs ys, TRLq Ws P l Ts xs ys →
+    List.Forall₂ (leafAsks l) Ts ys →
     ∀ W, Ws W → ∀ n r, apply W P true n b ys = .Ok r → ∃ N r', (∀ m, N ≤ m → apply W P true m c ys = .Ok r') ∧
       ∀ a, TRq Ws P l U a r → TRq Ws P l U a r'
+
+/-- Without a leaf relation nothing is asked of related arguments. -/
+theorem asksL_none {Ws : Oracle → Prop} {P : Program} : ∀ {l : Leaf} {Ts : List Ty}
+    {xs ys : List Value}, TRLq Ws P l Ts xs ys →
+    List.Forall₂ (leafAsks none) Ts xs ∧ List.Forall₂ (leafAsks none) Ts ys
+  | _, _, _, _, .nil => ⟨.nil, .nil⟩
+  | _, _, _, _, .cons _ t =>
+    ⟨.cons leafAsks_none (asksL_none t).1, .cons leafAsks_none (asksL_none t).2⟩
 
 theorem leafOk_none {Ws : Oracle → Prop} {P : Program} : LeafOk Ws P none := fun _ h => by cases h
 
@@ -1646,7 +2036,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .tuple h, hl, d => by rw [trk_def]; exact .tuple (trl_trk_aux h hl d)
   | _, _, _, _, .adt hF h heq hta, hl, d => by rw [trk_def]; exact .adt hF (trl_trk_aux h hl d) heq hta
   | _, _, _, _, .fo hlev _ _ _ _ _ _ _ _ hf hg, _, d => by rw [trk_def]; exact .fo (hlev d) hf hg
-  | _, _, _, _, .perm hT ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
+  | _, _, _, _, .perm hT _ ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl, d => by
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
@@ -1660,7 +2050,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have := tr_trk_aux h hl d; rw [trk_def] at this; exact .refine this
   | _, _, _, _, .map h hd hok, hl, d => by
     rw [trk_def]; exact .map (trm_trk_aux h hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
-  | _, _, _, _, .mapS hK h hd hok, hl, d => by
+  | _, _, _, _, .mapS hK _ _ h hd hok, hl, d => by
     rw [trk_def]
     exact .mapS hK (fun κ => trc_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl, d => by
@@ -1713,33 +2103,30 @@ theorem trl_relL {Ts : List Ty} {xs ys : List Value} (h : TRL Ws P Ts xs ys) (j 
 
 /-! ## Types whose related values are the same -/
 
-theorem lookup_ctor_mem' : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
-    lookup_ctor cs c = .Ok k → k ∈ cs
-  | [], _, _, h => by simp [lookup_ctor] at h
-  | .Constructor d s fs :: rest, c, k, h => by
-    simp only [lookup_ctor] at h
-    split at h
-    · cases h; exact .head _
-    · exact .tail _ (lookup_ctor_mem' h)
-
 mutual
-/-- `eqTy` is kept by substituting `eqTy` types for the type parameters it takes as such. -/
-theorem eqTy_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
-    (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
-    ∀ T, eqTy ss E V T = true → eqTy ss E [] (Inox.Local.tsubst σ T) = true
+/-- `eqTy` is kept by substituting `eqTy` types for type parameters. -/
+theorem eqTy_tsubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
+    (hσ : ∀ x u, σ x = some u → eqTy ss E B u = true) :
+    ∀ T, eqTy ss E B T = true → eqTy ss E B (Inox.Local.tsubst σ T) = true
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
     simp [Inox.Local.tsubst, eqTy]
   | .PropType, h => by simp [eqTy] at h
-  | .TypeParameter x, h => by
-    simp only [eqTy, decide_eq_true_eq] at h
-    obtain ⟨u, hu, hu'⟩ := hσ x h
-    simp only [Inox.Local.tsubst, hu]; exact hu'
+  | .TypeParameter x, _ => by
+    simp only [Inox.Local.tsubst]
+    cases hx : σ x with
+    | none => rfl
+    | some u => exact hσ x u hx
   | .TupleType Ts, h => by
     simp only [eqTy] at h; simp only [Inox.Local.tsubst, eqTy]; exact eqTys_tsubsts hσ Ts h
+  | .SetType T, h => by
+    simp only [eqTy, Bool.and_eq_true] at h; simp only [Inox.Local.tsubst, eqTy, Bool.and_eq_true]
+    exact ⟨h.1, eqTy_tsubst hσ T h.2⟩
   | .BagType T, h => by
     simp only [eqTy] at h; simp only [Inox.Local.tsubst, eqTy]; exact eqTy_tsubst hσ T h
-  | .SetType _, h | .MapType _ _, h => by simp [eqTy] at h
+  | .MapType K V, h => by
+    simp only [eqTy, Bool.and_eq_true] at h; simp only [Inox.Local.tsubst, eqTy, Bool.and_eq_true]
+    exact ⟨h.1, eqTy_tsubst hσ K h.2.1, eqTy_tsubst hσ V h.2.2⟩
   | .ADTType s tps, h => by
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubst, eqTy, Bool.or_eq_true, Bool.and_eq_true]
@@ -1751,9 +2138,9 @@ theorem eqTy_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
   | .FunctionType .., h | .RefinementType .., h | .PiType .., h
   | .SigmaType .., h => by simp [eqTy] at h
 
-theorem eqTys_tsubsts {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
-    (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
-    ∀ Ts, eqTys ss E V Ts = true → eqTys ss E [] (Inox.Local.tsubsts σ Ts) = true
+theorem eqTys_tsubsts {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
+    (hσ : ∀ x u, σ x = some u → eqTy ss E B u = true) :
+    ∀ Ts, eqTys ss E B Ts = true → eqTys ss E B (Inox.Local.tsubsts σ Ts) = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [eqTys, Bool.and_eq_true] at h
@@ -1762,14 +2149,17 @@ theorem eqTys_tsubsts {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty
 end
 
 mutual
-theorem eqTy_erase {ss : List ADTSort} {E V : List Id} : ∀ {T : Ty}, eqTy ss E V T = true →
-    eqTy ss E V (erase T) = true
+theorem eqTy_erase {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {T : Ty}, eqTy ss E B T = true →
+    eqTy ss E B (erase T) = true
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h => by simpa [erase] using h
   | .TupleType Ts, h => by simp only [eqTy, erase] at h ⊢; exact eqTys_erase h
+  | .SetType T, h => by
+    simp only [eqTy, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eqTy_erase h.2⟩
   | .BagType T, h => by simp only [eqTy, erase] at h ⊢; exact eqTy_erase h
-  | .SetType _, h | .MapType _ _, h => by simp [eqTy] at h
+  | .MapType K V, h => by
+    simp only [eqTy, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eqTy_erase h.2.1, eqTy_erase h.2.2⟩
   | .ADTType s tps, h => by
     simp only [eqTy, erase, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
     rcases h with h | ⟨⟨hE, ha⟩, ht⟩
@@ -1778,45 +2168,32 @@ theorem eqTy_erase {ss : List ADTSort} {E V : List Id} : ∀ {T : Ty}, eqTy ss E
       simpa [sortArity, eraseAll_length] using ha
   | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
   | .RefinementType _ _ _, h => by simp [eqTy] at h
-theorem eqTys_erase {ss : List ADTSort} {E V : List Id} : ∀ {Ts : List Ty},
-    eqTys ss E V Ts = true → eqTys ss E V (erase_all Ts) = true
+theorem eqTys_erase {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {Ts : List Ty},
+    eqTys ss E B Ts = true → eqTys ss E B (erase_all Ts) = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [eqTys, erase_all_cons, Bool.and_eq_true] at h ⊢
     exact ⟨eqTy_erase h.1, eqTys_erase h.2⟩
 end
 
-theorem eqTys_map_esubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
-    (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
-    ∀ Ts : List Ty, Ts.all (eqTy ss E V) = true →
-      eqTys ss E [] (Ts.map (esubst σ)) = true
+theorem eqTys_map_esubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
+    (hσ : ∀ x u, σ x = some u → eqTy ss E B u = true) :
+    ∀ Ts : List Ty, Ts.all (eqTy ss E B) = true →
+      eqTys ss E B (Ts.map (esubst σ)) = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [List.map_cons, eqTys, Bool.and_eq_true, esubst]
     exact ⟨eqTy_tsubst hσ _ (eqTy_erase h.1), eqTys_map_esubst hσ Ts h.2⟩
 
-theorem lookup_zip_eqTy {ss : List ADTSort} {E : List Id} :
-    ∀ {tparams : List Id} {tps : List Ty} {x : Id}, x ∈ tparams →
-      tparams.length ≤ tps.length → eqTys ss E [] tps = true →
-      ∃ u, (tparams.zip tps).lookup x = some u ∧ eqTy ss E [] u = true
-  | [], _, _, h, _, _ => by simp at h
-  | _ :: _, [], _, _, hl, _ => by simp at hl
-  | y :: ys, u :: us, x, hx, hl, ht => by
-    simp only [eqTys, Bool.and_eq_true] at ht
-    simp only [List.zip_cons_cons, List.lookup]
-    by_cases hxy : x = y
-    · subst hxy; simp only [beq_self_eq_true]; exact ⟨u, rfl, ht.1⟩
-    · have hb : (x == y) = false := by simp [hxy]
-      rw [hb]
-      have hx' : x ∈ ys := by
-        rcases List.mem_cons.mp hx with h | h
-        · exact absurd h hxy
-        · exact h
-      exact lookup_zip_eqTy hx' (by simp at hl; omega) ht.2
+theorem eqTys_mem {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {Ts : List Ty},
+    eqTys ss E B Ts = true → ∀ {T}, T ∈ Ts → eqTy ss E B T = true
+  | [], _, _, h => by cases h
+  | _ :: _, h, _, .head _ => by simp only [eqTys, Bool.and_eq_true] at h; exact h.1
+  | _ :: _, h, _, .tail _ hm => by simp only [eqTys, Bool.and_eq_true] at h; exact eqTys_mem h.2 hm
 
-theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s ∈ eqSorts cs ss) :
-    sortFieldsEq cs ss (eqSorts cs ss) s = true := by
+theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {B : Bool} {s : Id}
+    (h : s ∈ eqSorts cs ss B) : sortFieldsEq cs ss (eqSorts cs ss B) B s = true := by
   unfold eqSorts at h ⊢
   dsimp only at h ⊢
   split at h
@@ -1827,10 +2204,10 @@ theorem eqSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s �
 
 /-- The fields of a constructor of a sort of `eqSorts`, at `eqTy` type arguments, are of `eqTy`
 types. -/
-theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {c : Id}
-    {Fs : List Ty} (hF : ctorTys cs ss s tps c = some Fs) (hs : s ∈ eqSorts cs ss)
-    (ha : sortArity ss s tps = true) (ht : eqTys ss (eqSorts cs ss) [] tps = true) :
-    eqTys ss (eqSorts cs ss) [] Fs = true := by
+theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {B : Bool} {s : Id} {tps : List Ty}
+    {c : Id} {Fs : List Ty} (hF : ctorTys cs ss s tps c = some Fs) (hs : s ∈ eqSorts cs ss B)
+    (_ha : sortArity ss s tps = true) (ht : eqTys ss (eqSorts cs ss B) B tps = true) :
+    eqTys ss (eqSorts cs ss B) B Fs = true := by
   have hok := eqSorts_ok hs
   match hk : lookup_ctor cs c, hsr : lookup_sort ss s with
   | .Ok (.Constructor c' s' fs), .Ok (.Sort nm tparams inv eqf) =>
@@ -1842,8 +2219,13 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       have := hok _ (lookup_ctor_mem' hk)
       simp only [Bool.and_eq_true, beq_iff_eq] at hss
       simp only [hss.1, bne_self_eq_false, Bool.false_or] at this
-      simp only [sortArity, hsr, decide_eq_true_eq] at ha
-      exact eqTys_map_esubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
+      have hm : ∀ Ts : List Ty, Ts.map (esubst fun x => (tparams.zip tps).lookup x) =
+          (erase_all Ts).map (esubst fun x => (tparams.zip tps).lookup x) := by
+        intro Ts; induction Ts with
+        | nil => rfl
+        | cons T Ts ih => simp only [List.map_cons, erase_all_cons, ih, esubst, erase_erase]
+      rw [hm]
+      exact eqTys_map_esubst (fun _ _ hx => eqTys_mem ht (lookup_zip_ty_mem hx)) _ this
     · cases hF
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
   | .Stuck, _ | .OutOfFuel, _ => simp [ctorTys, hk, hsr] at hF
@@ -1958,14 +2340,14 @@ theorem ctorTys_foTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
 /-- Values of types that are both `eqTy` and first-order hold no sets or maps, so those that the
 equality finds the same are the same. -/
 theorem eq_of_canonD {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T : Ty) (v w : Value),
-    sizeOf v < s → eqTy ss (eqSorts cs ss) [] T = true → foTy ss (foSorts cs ss) T = true →
+    sizeOf v < s → eqTy ss (eqSorts cs ss false) false T = true → foTy ss (foSorts cs ss) T = true →
     valTy cs ss T v = true → valTy cs ss T w = true → canonD v = canonD w → v = w := by
   intro s
   induction s with
   | zero => intro T v w h; omega
   | succ s ih =>
     have hl : ∀ (Ts : List Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) →
-        eqTys ss (eqSorts cs ss) [] Ts = true → foTys ss (foSorts cs ss) Ts = true →
+        eqTys ss (eqSorts cs ss false) false Ts = true → foTys ss (foSorts cs ss) Ts = true →
         valTys cs ss Ts xs = true → valTys cs ss Ts ys = true → canonDs xs = canonDs ys →
         xs = ys := by
       intro Ts
@@ -1998,7 +2380,7 @@ theorem eq_of_canonD {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat)
         simp only [hFs] at hw
         have hF' := hF
         simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hF'
-        simp only [eqTy, hF'.1.1, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hE
+        simp only [eqTy, hF'.1.1, Bool.and_false, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hE
         simp only [Value.ADTV.sizeOf_spec] at hs
         rw [hl _ _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
           (eqTys_erase (ctorTys_eqTys hFs hE.1.1 hE.1.2 hE.2)) (ctorTys_foTys hFs hF) hv hw hc]
@@ -2011,7 +2393,7 @@ theorem eq_of_canonD {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat)
 
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
-theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → b = a
+theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true → b = a
   | _, _, _, _, .base _, _ => rfl
   | _, _, _, _, .tuple h, hT => by
     simp only [eqTy] at hT
@@ -2019,7 +2401,7 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .adt hF h heq _, hT => by
     simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hT
     rcases hT with hT | ⟨⟨hE, ha⟩, ht⟩
-    · rw [heq hT]
+    · cases hT.1
     · rw [trl_eq h (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
   | _, _, _, _, .bag (hsd := _) h, hT => by
     simp only [eqTy] at hT
@@ -2030,18 +2412,18 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
   | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
-  | _, _, _, _, .perm hF ha hb h, hT => by
+  | _, _, _, _, .perm hF _ ha hb h, hT => by
     exact (eq_of_canonD _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
 
 theorem trl_eq : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
-    eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
+    eqTys (pSs P) (eqSorts (pCs P) (pSs P) false) false Ts = true → ys = xs
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h t, hT => by
     simp only [eqTys, Bool.and_eq_true] at hT
     rw [tr_eq h hT.1, trl_eq t hT.2]
 
 theorem trb_eq : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
-    eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → ys = xs
+    eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true → ys = xs
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h t, hT => by rw [tr_eq h hT, trb_eq t hT]
 end
@@ -2081,8 +2463,8 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .comp h _ _ _ => tr_valTy h
   | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
-  | _, _, _, _, .perm _ ha _ _ => ha
-  | _, _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .perm _ _ ha _ _ => ha
+  | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
@@ -2134,8 +2516,8 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .comp _ _ _ hc | _, _, _, _, .sem _ _ hc => by
     obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
-  | _, _, _, _, .perm _ _ hb _ => hb
-  | _, _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .perm _ _ _ hb _ => hb
+  | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
@@ -2191,6 +2573,44 @@ theorem trl_nth : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value} {i : Int} {
 
 /-! ## Applications and calls, given evaluation with less fuel -/
 
+
+/-- The call of the interpretation of the uninterpreted function `f` at the type arguments `tps`,
+resolved in `tenv`, on the values `vs`, as evaluation makes it. -/
+noncomputable def callInterp (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (f : Id) (tps : List Ty)
+    (tenv : List TypeBinding) (vs : List Value) : Result Value :=
+  if _h : fuel ≤ (0 : Int) then .OutOfFuel
+  else match P with
+    | .Program _ _ _ is _ _ =>
+      match lookup_interpretation is f (erase_all (O.resolve_all tenv tps)) with
+      | .Ok (.Interpretation _ _ params _ _ body) =>
+        match bind_all params vs with
+        | .Ok bs => eval O P guarded (fuel - 1) (.Env [] bs) body
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+
+theorem eval_uninterpreted (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env)
+    (f : Id) (tps : List Ty) (args : List Expr) :
+    eval O P guarded fuel env (.UninterpretedCall f tps args) =
+      match eval_list O P guarded fuel env args with
+      | .Ok vs => callInterp O P guarded fuel f tps (env_types env) vs
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  rw [eval]
+  rcases eval_list O P guarded fuel env args with vs | _ | _
+  · dsimp only [callInterp]
+    split
+    · rfl
+    · rcases P with ⟨fs, cs, ss, is, eq, x⟩
+      dsimp only
+      rcases lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps)) with
+        ⟨⟨_, _, params, _, _, body⟩⟩ | _ | _
+      · dsimp only
+        rcases bind_all params vs with bs | _ | _ <;> rfl
+      all_goals rfl
+  all_goals rfl
+
 section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {n : Int} (hW : Ws O)
   (hpred : 0 < n → TvHq Ws O P l (n - 1))
@@ -2199,19 +2619,20 @@ include hW hpred
 theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g : Value},
     TRq Ws P l' T f g → l' = l → ∀ {Ts : List Ty} {U : Ty}, T = .FunctionType Ts U →
     ∀ {xs ys : List Value}, TRLq Ws P l Ts xs ys →
+      List.Forall₂ (leafAsks l) Ts xs → List.Forall₂ (leafAsks l) Ts ys →
       ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys)
-  | _, _, _, _, .comp h hL _ _, hl', _, _, hT, _, _, hxy => fun r hr => by
-    obtain ⟨N, r1, hrr, hN⟩ := tr_apply_leaf_aux hl h hl' hT hxy r hr
+  | _, _, _, _, .comp h hL _ _, hl', _, _, hT, _, _, hxy, hgx, hgy => fun r hr => by
+    obtain ⟨N, r1, hrr, hN⟩ := tr_apply_leaf_aux hl h hl' hT hxy hgx hgy r hr
     subst hl'
     cases hT
-    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2 _ _ _ _ hL _ _ hxy O hW N r1 (hN N (Int.le_refl _))
+    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2.2 _ _ _ _ hL _ _ hxy hgy O hW N r1 (hN N (Int.le_refl _))
     exact ⟨N2, r2, hk _ hrr, h2⟩
-  | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
-  | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy => fun r hr => by
+  | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
+  | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy, _, _ => fun r hr => by
     subst hl'
     cases hT
     exact ⟨_, _, hrel Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
-  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy =>
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy =>
     fun r hr => by
     subst hl'
     cases hT
@@ -2224,52 +2645,64 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
         obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
           (by rwa [erase_all_erase_all]) hbs
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag
+          (fun L h => ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2.2.2.2.2 L h)
           ⟨fun L h => by
-            have hs := ((‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h).2
+            obtain ⟨hs, hg, -, hp, -⟩ := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2
             have hlen : ∀ ps : List Param, (param_ids ps).length = (erase_all ((param_types ps).map
                 (esubst fun x => σ.lookup x))).length := fun ps => by
               simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
-            exact ⟨.bind (hlen _) hbs fun x hx hxb => hs.1 x (by simp [occurs_free, hx, hxb]),
-              .bind (hlen _) hbs' fun x hx hxb => hs.2 x (by simp [occurs_free, hx, hxb])⟩⟩ r hr
+            refine ⟨⟨?_, ?_⟩, ⟨leafEnv_bind hg.1 (by rwa [erase_all_erase_all]) hbs,
+              leafEnv_bind hg.2 (by rwa [erase_all_erase_all]) hbs'⟩, _,
+              ⟨rfl, Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ (hlen _) hbs,
+                Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ (hlen _) hbs'⟩, hp⟩
+            exacts [.bind (hlen _) hbs fun x hx hxb => hs.1 x (by simp [occurs_free, hx, hxb]),
+              .bind (hlen _) hbs' fun x hx hxb => hs.2 x (by simp [occurs_free, hx, hxb])]⟩ r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only
         rw [apply, dite_eq_right (by omega), hbs']
         exact hN (m - 1) (by omega)
       · cases hr
       · cases hr
-  | _, _, _, _, .base h, _, _, _, hT, _, _, _ => by subst hT; simp [baseV] at h
-  | _, _, _, _, .perm hF _ _ _, _, _, _, hT, _, _, _ => by subst hT; simp [foTy] at hF
-  | _, _, _, _, .tuple _, _, _, _, hT, _, _, _ | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _
-  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _
-  | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _
-  | _, _, _, _, .refine _, _, _, _, hT, _, _, _
-  | _, _, _, _, .mapS _ _ _ _, _, _, _, hT, _, _, _ => by cases hT
+  | _, _, _, _, .base h, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [baseV] at h
+  | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .tuple _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .refine _, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .mapS _ _ _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT
 
 /-- Related function values applied to related arguments. -/
 theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys) :
+    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys)
+    (hx : List.Forall₂ (leafAsks l) Ts xs) (hy : List.Forall₂ (leafAsks l) Ts ys) :
     ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
-  tr_apply_leaf_aux hW hpred hl hfg rfl rfl hxy
+  tr_apply_leaf_aux hW hpred hl hfg rfl rfl hxy hx hy
 
 omit hW hpred in
 /-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
 less fuel keeps the relation. -/
-theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    (hbody : 0 < n → ∀ q ∈ GT, q.1 = g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : FnsOk P GT) {g : Id}
+    (tps0 : List Ty) (tenv : List TypeBinding) {tps : List Ty}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .DefinedFun g → erase_all q.2.1 = tps → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
       {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-      ∀ {tys : List TypeBinding} {vs1 vs2 : List Binding},
+      ∀ {vs1 vs2 : List Binding},
         tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
-        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 → TyAgree (tparams.zip q.2.1) tys →
+        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 →
+        TyAgree (tparams.zip q.2.1) (bind_types tparams tps0 tenv) →
         Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
-        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env tys vs1) body)
-          (fun m => eval O P true m (.Env tys vs2) body))
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
-    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+        leafEnv l (ids.zip q.2.2.1) vs1 ∧ leafEnv l (ids.zip q.2.2.1) vs2 →
+        ER (TRq Ws P l (erase (erase q.2.2.2)))
+          (eval O P true (n - 1) (.Env (bind_types tparams tps0 tenv) vs1) body)
+          (fun m => eval O P true m (.Env (bind_types tparams tps0 tenv) vs2) body))
+    {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
+    (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
+    (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
     ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
   intro r hr
-  unfold findInst at hg
+  unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
   have hmem := List.mem_of_find?_eq_some hq
   have hqp := List.find?_some hq
@@ -2290,14 +2723,13 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT q hmem
-            rw [hq1] at hl
+            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT.fn hmem hq1
             cases hfd.symm.trans hl
             rw [hqe] at hok hlen
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hl (by rw [hqe]; exact hok)
+            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hq2 hl (by rw [hqe]; exact hok)
               (by rw [hqe]; exact hE)
               (tyAgree_zip_erase (by rw [hq2]; exact hag tparams))
               ⟨fun _ _ => by
@@ -2307,7 +2739,12 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
                 have h2 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs'
                   fun x _ _ => by simp [ibVarTy, lookup_var]
                 simp only [append_env_nil, List.append_nil] at h1 h2
-                exact ⟨h1, h2⟩⟩ r hr
+                exact ⟨h1, h2⟩⟩ (by
+                rw [hqe]
+                have h1 := leafEnv_bind (Γ := []) (vs := []) (fun _ _ _ h => by cases h) hx hbs
+                have h2 := leafEnv_bind (Γ := []) (vs := []) (fun _ _ _ h => by cases h) hy hbs'
+                simp only [append_env_nil, List.append_nil] at h1 h2
+                exact ⟨h1, h2⟩) r hr
             rw [hqe, erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
@@ -2319,17 +2756,122 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
       · cases hr
       · cases hr
 
+omit hW hpred in
+/-- A call of an instance of `GT` of an uninterpreted function on related arguments, given that the
+evaluation of the body of its interpretation with less fuel keeps the relation. -/
+theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .UninterpretedFun f → ∀ {f' : Id} {us : List Ty} {ps : List Id}
+      {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
+      ∀ {vs1 vs2 : List Binding},
+        tcE (pCs P) (pSs P) GT [] (ps.zip q.2.2.1) body = some (erase q.2.2.2) →
+        TEnvq Ws P l (ps.zip q.2.2.1) vs1 vs2 →
+        Side l (CtxBound (ps.zip q.2.2.1) vs1 body ∧ CtxBound (ps.zip q.2.2.1) vs2 body) →
+        leafEnv l (ps.zip q.2.2.1) vs1 ∧ leafEnv l (ps.zip q.2.2.1) vs2 →
+        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env [] vs1) body)
+          (fun m => eval O P true m (.Env [] vs2) body))
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+    (hxy : TRLq Ws P l (erase_all Ts) xs ys)
+    (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
+    (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
+    (htps : erase_all (O.resolve_all tenv tps0) = tps) :
+    ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
+      (fun m => callInterp O P true m f tps0 tenv ys) := by
+  intro r hr
+  unfold findInterp findK at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  rw [callInterp] at hr
+  split at hr
+  · cases hr
+  · rename_i hn
+    cases P with
+    | Program fs cs ss is eq x =>
+      dsimp only at hr
+      split at hr
+      · rename_i f' us params pts0 r0 body hfd
+        split at hr
+        · rename_i bs hbs
+          obtain ⟨-, f'', us', ps', pts', r', body', hfd', hlen, -, hok⟩ := hGT.unint hmem hq1
+          have hfd0 := hfd'
+          rw [hq2, ← htps] at hfd'
+          simp only [pIs] at hfd'
+          rw [hfd] at hfd'
+          cases hfd'
+          rw [hqe] at hok hlen
+          obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
+            [] []) hxy hbs
+          simp only [append_env_nil, List.append_nil] at hE
+          obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hfd0 (by rw [hqe]; exact hok)
+            (by rw [hqe]; exact hE)
+            ⟨fun _ _ => by
+              rw [hqe]
+              have h1 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+                fun x _ _ => by simp [ibVarTy, lookup_var]
+              have h2 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs'
+                fun x _ _ => by simp [ibVarTy, lookup_var]
+              simp only [append_env_nil, List.append_nil] at h1 h2
+              exact ⟨h1, h2⟩⟩ (by
+              rw [hqe]
+              have h1 := leafEnv_bind (Γ := []) (vs := []) (fun _ _ _ h => by cases h) hx hbs
+              have h2 := leafEnv_bind (Γ := []) (vs := []) (fun _ _ _ h => by cases h) hy hbs'
+              simp only [append_env_nil, List.append_nil] at h1 h2
+              exact ⟨h1, h2⟩) r hr
+          rw [hqe, erase_erase] at hrr
+          refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
+          dsimp only
+          rw [callInterp, dite_eq_right (by omega)]
+          simp only [hfd, hbs']
+          exact hN (m - 1) (by omega)
+        · cases hr
+        · cases hr
+      · cases hr
+      · cases hr
+
 omit hW in
 /-- A call of an instance of `GT` on related arguments. -/
-theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
-    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
-    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) :=
-  tr_call_body hGT (fun hn _ _ _ _ _ _ _ _ _ _ _ _ _ hok hE hag hB =>
-    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag hB) hg tps0 tenv hxy hag
+    (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
+    (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
+    [htd : Side l (erase_all (Intended.resolveA tenv tps0) = tps)] :
+    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+  have hqt : ∀ q ∈ GT, (q.1 = .DefinedFun g ∧ erase_all q.2.1 = tps) → ∀ L, l = some L →
+      ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+        lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+        L.tys (tparams.zip q.2.1) (bind_types tparams tps0 tenv) :=
+    fun q hq h L hL _ _ _ _ _ _ hf =>
+      (hl L hL).2.1.tys_call hGT q hq h.1 hf tps0 tenv (by rw [h.2]; exact htd.out L hL)
+  exact tr_call_body hGT.fns tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf w1 w2 hok hE hag hB hG =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
+      ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
+        subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf tps0 tenv
+          (by rw [hqt']; exact htd.out L rfl) _ rfl⟩⟩) hg hxy hx hy hag
 
+
+omit hW in
+/-- A call of an instance of `GT` of an uninterpreted function on related arguments. -/
+theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {f : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+    (hxy : TRLq Ws P l (erase_all Ts) xs ys)
+    (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
+    (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
+    (htps : erase_all (O.resolve_all tenv tps0) = tps) :
+    ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
+      (fun m => callInterp O P true m f tps0 tenv ys) :=
+  tr_interp_body hGT (fun hn q hq hqf _ _ _ _ _ _ hf w1 w2 hok hE hB hG =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
+      ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
+      subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _ rfl⟩⟩) hg tps0 tenv hxy hx hy htps
 end
 
 /-- Related function values applied to related arguments, without a leaf relation. -/
@@ -2338,5 +2880,6 @@ theorem tr_apply {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hW
     {xs ys : List Value} (hxy : TRL Ws P Ts xs ys) :
     ER (TR Ws P U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
   tr_apply_leaf hW (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
+    (asksL_none hxy).1 (asksL_none hxy).2
 
 end Inox.Joined

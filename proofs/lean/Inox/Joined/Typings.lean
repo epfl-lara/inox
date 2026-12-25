@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typing functions of the instances of datatypes with refined type arguments
 
@@ -269,7 +270,7 @@ theorem nodup_tail_names {pre : List Param} {f : Id} {T : Ty} {rest : List Param
   exact (List.nodup_append.mp h).2.2 _ hm _ (by simp) rfl
 
 /-- The selection of the field `f'` from the value of `p` is the value of the field. -/
-theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+theorem feval_sel {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
     {p c' f' s2 : Id} {tps : List Ty} {T' : Ty} {pre rest : List Param} {vpre vrest : List Value}
     {w : Value} (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ w :: vrest)))
     (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ .Param f' T' :: rest)))
@@ -278,11 +279,11 @@ theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
   cases Q with
   | Program fns cs ss is eqs ft =>
   simp only [Inox.Simplified.ctorsOf] at hc
-  simp only [fevalA, hp, hc]
+  simp only [fevalA, hp, hc, Graph.Reads.sel]
   exact select_field_app pre vpre f' T' rest w vrest hpre hn
 
 /-- The fields whose guards hold, at the selections from the value of `p`, are of `FieldG`. -/
-theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Program}
+theorem guards_sem {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Ps Q : Program}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id} {fuel : Int} {env : Env}
     {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr),
@@ -487,18 +488,6 @@ theorem feval_andA_all {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel :
     simp only [feval_andA, feval_boolA, h e (List.Mem.head _), dite_true]
     exact feval_andA_all fun e' he => h e' (List.mem_cons_of_mem _ he)
 
-/-- The only conjunct of a conjunction that has a Boolean value has it. -/
-theorem feval_and_one {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
-    {e : Expr} {b : Bool} (h : feval_andA As G O Q fuel env [e] = .Ok (.BoolV b)) :
-    fevalA As G O Q fuel env e = .Ok (.BoolV b) := by
-  simp only [feval_andA, feval_boolA] at h
-  cases hv : fevalA As G O Q fuel env e with
-  | Ok v =>
-    rw [hv] at h
-    cases v <;> simp only [reduceCtorEq] at h
-    split at h <;> simp_all
-  | _ => rw [hv] at h; simp at h
-
 theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {g : Expr}
     (h : TotL As G O Q env (conjsOf g)) : Tot As G O Q env g := by
   obtain ⟨b, f0, hb⟩ := h
@@ -508,7 +497,7 @@ theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env
 
 /-- The guards of the fields of a value, where the calls of typing functions at its fields have
 Boolean values, have Boolean values. -/
-theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem guards_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id}
     {env : Env} {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool}
     (hiv : ∀ cs, iv cs = true → TotL As G O Q env cs) :
@@ -584,7 +573,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
 
 /-- The body of a typing function, at a value of a constructor of Logos whose fields are typed
 and where the calls of typing functions at its fields have Boolean values, has a Boolean value. -/
-theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem branches_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link}
     {p : Id} {σ : List (Id × Ty)} {env : Env} {cv : Id} {tps : List Ty} {vs : List Value}
     {sv : Id} {fsv : List Param} {E : Env} {iv : Id → List Param → List Param → List Expr → Bool}
@@ -675,7 +664,7 @@ theorem isPrim_of_has {k : ValK} (hk : k ≠ .other) {v : Value} (h : k.has v) :
 
 /-- The selection of a field from the value of `p` (`fieldSel`) gives the value of the field of the
 value of the input that it is lowered from. -/
-theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
     {tps : List Ty} {s2 g : Id} {e : Expr} {k : ValK} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
@@ -702,26 +691,26 @@ theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
         refine ⟨w, ⟨hw, fun fuel => feval_sel hp hc hpre hnf⟩, ?_⟩
         simp only [upVs, select_field, upV_prim (isPrim_of_has hk hw), dite_true]
     · next hfg =>
-      obtain ⟨w', h1, h2⟩ := fieldSel_val hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
+      obtain ⟨w', h1, h2⟩ := fieldSel_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
       exact ⟨w', h1, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
 
 /-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
-invariant at the value of the input, with enough fuel. -/
-theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
-    (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
-    {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
-    {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
-    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs))
-    (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
-    (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E vs fs' = true)
+invariant at a value of the input whose fields `us` have the primitive values that the selections of them
+from the value of `p` have, with enough fuel. -/
+theorem invTail_valOf {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    {R : InputRead} {p : Id} {env : Env}
+    {c s : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
+    {us : List Value} {inv : Option Id} {es : List Expr}
+    (hsel : ∀ g e k, fieldSel p (Inox.Simplified.substParams σ fs) fs' g = some (e, k) →
+      ∃ w, LowV As G O Q env e k w ∧ select_field fs us g = .Ok w)
     (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
     (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
       ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
-        call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) := by
+        call_with O qa R.program true fuel f args tenv [.ADTV c Ts us] = .Ok (.BoolV b) := by
   unfold invTail at h
   split at h
   · simp only [List.isEmpty_iff] at h
@@ -732,22 +721,19 @@ theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Prog
     · next f0 tparams a pts r body hlf =>
       split at h
       · next e hg =>
-        have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts (upVs L B vs)) →
+        have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts us) →
             GenV As G O Q R.program env E' body e .bool := fun Ts E' hE' => by
-          refine invGen_eval (v := .ADTV c Ts (upVs L B vs)) hO (fun g e1 k1 hs => ?_)
+          refine invGen_eval (v := .ADTV c Ts us) hO (fun g e1 k1 hs => ?_)
             (fun d qa fuel E1 x hx => ?_) 8 _ body e .bool E' (fun x s hx => ?_) hg
-          · obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
-              (Inox.Simplified.substParams σ fs) fs' [] [] vs E
-              (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+          · obtain ⟨w, h1, h2⟩ := hsel _ _ _ hs
             refine ⟨w, h1, fun qa fuel E1 x hx => ?_⟩
-            rw [select_substParams] at h2
             simp only [eval_with, hx, hlc]
             exact h2
           · simp only [eval_with, hx]
           · split at hx
             · next hxa => subst hxa; cases hx; exact ⟨_, hE', rfl⟩
             · cases hx
-        obtain ⟨b, h1, -⟩ := genV_bool (key [] (.Env [] [.Binding a (.ADTV c [] (upVs L B vs))])
+        obtain ⟨b, h1, -⟩ := genV_bool (key [] (.Env [] [.Binding a (.ADTV c [] us)])
           (by simp [env_vars, lookup_var]))
         refine ⟨b, fun fuel => ?_, fun f' hf' Ts args tenv => ?_⟩
         · unfold conjsAre at h
@@ -766,7 +752,7 @@ theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Prog
             | x :: y :: es => simpa only [invConj, fevalA] using h1
         · cases hf'
           obtain ⟨b', h3, N, h4⟩ := genV_bool (key Ts (.Env (bind_types tparams args tenv)
-            [.Binding a (.ADTV c Ts (upVs L B vs))]) (by simp [env_vars, lookup_var]))
+            [.Binding a (.ADTV c Ts us)]) (by simp [env_vars, lookup_var]))
           have : b' = b := by have := (h1 0).symm.trans (h3 0); simpa using this.symm
           subst this
           refine ⟨max (N + 1) 1, fun qa fuel hf => ?_⟩
@@ -777,9 +763,29 @@ theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Prog
       · cases h
     · cases h
 
+/-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
+invariant at the value of the input, with enough fuel. -/
+theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
+    {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
+    {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
+    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs))
+    (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
+    (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E vs fs' = true)
+    (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
+    (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
+    ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
+      ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
+        call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) :=
+  invTail_valOf hO (fun g e k hs => by
+    obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+      (Inox.Simplified.substParams σ fs) fs' [] [] vs E
+      (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+    exact ⟨w, h1, by rwa [select_substParams] at h2⟩) hlc h
+
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/
-theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Link}
+theorem typing_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRead} {L : Link}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
@@ -1034,7 +1040,7 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
 /-- A value of the datatype of Logos of a typing function of `A` that holds of it is lowered from
 its `upV`, which is of the type of the input of the typing function, at type arguments that
 resolve to those of the type. -/
-theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
+theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none)
     (hCd : Cd.Typed O R.program)

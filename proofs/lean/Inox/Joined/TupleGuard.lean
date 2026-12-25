@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Guarded quantifiers over tuples
 
@@ -38,10 +39,6 @@ variable [FunTyping] [FunCodes]
 
 theorem sub_any_plain {k : LK} (h : k.plain = true) : Sub k .any = true := by
   cases k <;> first | rfl | simp [LK.plain] at h
-
-theorem append_types_eq : ∀ Ts Us : List Ty, append_types Ts Us = Ts ++ Us
-  | [], _ => by simp [append_types]
-  | T :: Ts, Us => by rw [append_types, append_types_eq Ts Us]; rfl
 
 theorem tupKinds_cons {T : Ty} {Ts : List Ty} {ks : List LK} (h : tupPrims (T :: Ts) = some ks) :
     ∃ k ks', ks = k :: ks' ∧ tupPrim T = some k ∧ tupPrims Ts = some ks' := by
@@ -276,16 +273,24 @@ theorem tupSym_spec {D : List Data} {T A : Ty} (h : tupSym D T A = true) :
     exact ⟨k, hg, h1, h2, h3, hk⟩
   · cases h
 
+/-- The sort and the kind of the tuples of a type don't depend on the names of its variables. -/
+theorem guardedTup_alpha {T U : Ty} (h : tyAlpha T U = true) : guardedTup T = guardedTup U := by
+  unfold guardedTup; rw [tyAlpha_erase h]
+
+theorem tupSym_alpha {D : List Data} {T U A : Ty} (h : tyAlpha T U = true)
+    (hA : tupSym D T A = true) : tupSym D U A = true := by
+  unfold tupSym at hA ⊢; rwa [← guardedTup_alpha h]
+
 /-- `GuardUp` of a parameter of a type `T` of tuples (`guardedTup`), where the graph answers its
 typing symbol by `typingGS` at a plain kind: the values of the sort of the query at which the symbol
 is `true` are of the type `T`, and are lowered to themselves. -/
 theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Vals} {CT : DCodes}
+    {S : LSig} {C C' : Codes} {Cd : Vals} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     {opn : Id → Inox.Joined.Mng}
-    (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGB (opn g) D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
+    (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) → tyAlpha T1 T = true →
+      G g = some (typingGB (opn g) D O Ps S.cmap C' (.Env [] []) k1 T))
     (hg : tyGuard tys T g = true) (hcl : closedIn 100 [] T = true)
     (hA : tupSym D T T' = true) (hT : guardedTup T = some (T', k))
     (hinj : ∀ v v', plainQField [] T' = true → HasV D v T' → HasV D v' T' → trV D v = trV D v' →
@@ -297,8 +302,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   case h_1 g1 k1 T1 hf =>
   simp only [Bool.and_eq_true] at hg
   obtain ⟨⟨hnf, hpl⟩, hTT⟩ := hg
-  cases Inox.Lowered.tyEq_eq _ _ _ hTT
-  have hGg := hG _ _ _ hf
+  have hGg := hG _ _ _ hf hTT
   obtain ⟨k', hT', hF, hpq, hfN, hk⟩ := tupSym_spec hA
   cases hT'.symm.trans hT
   obtain ⟨he, -, Ts, hTs⟩ := guardedTup_spec hT
@@ -308,7 +312,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     | true => have := isFnTy_erase hf; rw [he, hTs] at this; cases this
   intro E' w
   have hwf : O.WF (.has_type P E' w T') := tup_wf w hk
-  refine ⟨hwf, fun hwt => ⟨_, ⟨_, hGg, rfl⟩, fun hb E hE0 => ?_⟩⟩
+  refine ⟨hwf, fun hwt => ⟨_, Inox.Lowered.guardVal_graph hGg rfl, fun hb E hE0 => ?_⟩⟩
   have hw : HasV D w T' :=
     hasV_of_has_type_k (ns := []) hO hD (by simp [fieldDataN]) hPD (sizeOf w + 1) w _ E'
       (Nat.lt_succ_self _) hfN hF hwf hwt
@@ -318,7 +322,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   have hv : HasV D v T' := he ▸ tupPrim_hasV hO hTW (he ▸ hk) (he ▸ hF) ht
   obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C)
     (CT := CT) hO hTW hk hw
-  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C' T)
+  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.cmap) (C := C')
     (CT := .all) hO hTW hk hv
   rw [h4 _ (vk_sub (sub_any_plain hpl) hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht

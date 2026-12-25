@@ -88,9 +88,9 @@ inductive WP (S : LSig) (lc : List Param → Expr → Option Id) (Q : Id → Pro
     (Id → Option Ty) → List Id → Expr → Prop
   | bool {Δ B e} (h : WT S lc Δ e .BooleanType) : WP S lc Q Δ B e
   /-- A quantifier over types that Logos has (`primKs`). -/
-  | all {Δ B ps b ks}
-      (gapTy : primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) = some ks)
-      (sigK : ParamKinds S ps ks) (hr : param_ids (renameParams S.tenv ps (param_ids ps)) = param_ids ps)
+  | all {Δ B ps b ks gs} (gapL : S.loose = false)
+      (gapTy : quantKs S ps (S.quantParams ps (param_ids ps)) = some (ks, gs))
+      (sigK : ParamKinds S ps ks) (hr : param_ids (S.quantParams ps (param_ids ps)) = param_ids ps)
       (hn : (param_ids ps).Nodup) (hq : ∀ x ∈ param_ids ps, Q x ∧ x ∉ B)
       (hb : WP S lc Q (bindPs Δ ps) (param_ids ps ++ B) b) : WP S lc Q Δ B (.Forall ps b)
   | not {Δ B a} (ha : WP S lc Q Δ B a) : WP S lc Q Δ B (.PropNot a)
@@ -157,7 +157,7 @@ theorem lower_accepts_prop {S : LSig} {lc : List Param → Expr → Option Id} {
     obtain ⟨e', h⟩ := h Γ hΓ n hn
     refine ⟨e', ?_⟩
     rw [h]; unfold propK; split <;> simp [atK, Sub]
-  | @all Δ B ps b ks hks hK hr hn hq _ ih =>
+  | @all Δ B ps b ks gs hSL hks hK hr hn hq _ ih =>
     obtain ⟨N, h⟩ := ih
     refine .step rfl N fun Γ hΓ hf m hm => ?_
     obtain ⟨h1, h2⟩ := freshOut_foralls (by
@@ -167,8 +167,9 @@ theorem lower_accepts_prop {S : LSig} {lc : List Param → Expr → Option Id} {
         | cons p ps ih => cases p; simp [param_ids, ih]
       exact this ps) hK hΓ hn hq hf
     obtain ⟨b', h⟩ := h _ h1 h2 m hm
-    exact ⟨.Forall (renameParams S.tenv ps (param_ids ps)) b', by
-      simp only [lowerStep, hks, hr, h, Option.map_some]⟩
+    exact ⟨.Forall (S.quantParams ps (param_ids ps)) (quantBody (Inox.FMono.propForm b)
+      (guardsE (param_ids ps) gs) b'), by
+      simp only [lowerStep, hSL, Bool.false_eq_true, ite_false, hks, hr, h, Option.map_some]⟩
   | not _ ih =>
     obtain ⟨N, h⟩ := ih
     refine .step rfl N fun Γ hΓ hf m hm => ?_
