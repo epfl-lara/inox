@@ -6,6 +6,7 @@ package smtlib
 
 import utils._
 import utils.CaseSplit.*
+import inox.collections.*
 
 import _root_.smtlib.lexer.{Tokens => LT, _}
 import _root_.smtlib.trees.Commands.{FunDef => SMTFunDef, _}
@@ -60,9 +61,37 @@ trait SMTLIBParser {
     * single family.
     */
   protected def fromSMT(term: Term, otpe: Option[Type] = None)(using context: Context): Expr =
-    fromSMTCore(term, otpe) otherwise fromSMTArithmetic(term, otpe) otherwise fromSMTBitVectors(term, otpe) otherwise
+    fromSMTNAry(term, otpe) otherwise fromSMTCore(term, otpe) otherwise fromSMTArithmetic(term, otpe) otherwise fromSMTBitVectors(term, otpe) otherwise
       fromSMTFloatingPoint(term, otpe) otherwise fromSMTArrays(term, otpe) otherwise
       (throw new MissformedSMTException(term, s"Unknown SMT term of class: ${term.getClass}:\n$term"))
+
+  /** The SMT-LIB operators that are `:left-assoc`, so that `(op a b c)` is `(op (op a b) c)`. */
+  private val leftAssoc: OrderedSet[String] =
+    OrderedSet("+", "-", "*", "/", "div", "bvadd", "bvmul", "bvand", "bvor", "bvxor")
+
+  /** The SMT-LIB operators that are `:chainable`, so that `(op a b c)` is `(and (op a b) (op b c))`. */
+  private val chainable: OrderedSet[String] = OrderedSet("=", "<", "<=", ">", ">=")
+
+  /** The SMT-LIB operators that are `:right-assoc`, so that `(op a b c)` is `(op a (op b c))`. */
+  private val rightAssoc: OrderedSet[String] = OrderedSet("=>")
+
+  /** Applications of the SMT-LIB operators that take more than two operands, which are parsed as the
+    * binary applications they stand for, e.g. `(+ a b c)` as `(+ (+ a b) c)`. Inox's binary
+    * operators are printed this way, e.g. nested `Plus`es as a single `+`.
+    */
+  protected def fromSMTNAry(term: Term, otpe: Option[Type])(using context: Context): Expr = term match {
+    case FunctionApplication(qid @ QualifiedIdentifier(SimpleIdentifier(SSymbol(op)), None), args)
+    if args.size > 2 && !context.vars.contains(SSymbol(op)) =>
+      def app(l: Term, r: Term): Term = FunctionApplication(qid, Seq(l, r)).setPos(term)
+      val binary =
+        if (leftAssoc(op)) args.tail.foldLeft(args.head)(app)
+        else if (rightAssoc(op)) args.init.foldRight(args.last)(app)
+        else if (chainable(op)) Core.And((args zip args.tail).map(app)).setPos(term)
+        else return unhandled
+      fromSMT(binary, otpe)
+
+    case _ => unhandled
+  }
 
   /** Variables, binders, literals, booleans and annotations. */
   protected def fromSMTCore(term: Term, otpe: Option[Type])(using context: Context): Expr = term match {
