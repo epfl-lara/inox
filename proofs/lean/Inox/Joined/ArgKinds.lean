@@ -14,14 +14,16 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The values of the query that values of the input are lowered to
 
 The relation of the values of the input with those of the query (`VK`) goes from the input to the
 query. For the kinds and the types that `lamArgB` accepts it covers the query: every value of the
 type is one that a value of the input of the kind is lowered to (`lamArgs_back`). These are the
-primitive types, the tuples of these types, and the datatypes, recursive ones included, whose
-constructors are all those of constructors of the input, with fields of such types.
+primitive types, the tuples of these types, the types of the values of the type parameters, and the
+datatypes, recursive ones included, whose constructors are all those of constructors of the input,
+with fields of such types.
 
 Function values are not of these: an integer may be the code of none. A datatype with such a field
 has no preimage at that value either, and `lamArgB` refuses it.
@@ -32,23 +34,32 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered Inox.Bridge Inox.Encoded
 open Smtm Eo SmtEval
 
+/-- The datatype `s` of the query has constructions of `c` alone, of one integer: it is that of the
+values of a type parameter of the input. -/
+def wrapsB (D : List Data) (c s : Id) : Bool :=
+  D.all fun d => decide (d.name ≠ s) || d.ctors.all fun (c', fs) =>
+    decide (c' = c) && (match fs with
+      | [(_, .IntegerType)] => true
+      | _ => false)
+
 mutual
 /-- Every value of the type `T` of the query is one that a value of the kind `k` is lowered to, where the pairs of `A` are sorts of the input and datatypes of the query of which
 this holds. -/
-def backB (A : List (Id × Id)) : LK → Ty → Bool
+def backB (D : List Data) (A : List (Id × Id)) : LK → Ty → Bool
   | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
   | .prim, .IntegerType | .prim, .BooleanType | .prim, .RealType | .prim, .StringType
   | .prim, .BVType _ _ => true
   | .bv s w, .BVType s' w' => decide (s = s') && decide (w = w')
   | .data s, .ADTType s' [] => A.contains (s, s')
-  | .tuple ks, .TupleType Ts => backsB A ks Ts
+  | .tuple ks, .TupleType Ts => backsB D A ks Ts
   | .char, .BVType s w => decide (s = false ∧ w = 16)
   | .sbv w, .BVType s w' => decide (s = false ∧ w = w')
+  | .wrap w, .ADTType s' [] => wrapsB D w.2 s'
   | _, _ => false
 /-- `backB` of each kind and type. -/
-def backsB (A : List (Id × Id)) : List LK → List Ty → Bool
+def backsB (D : List Data) (A : List (Id × Id)) : List LK → List Ty → Bool
   | [], [] => true
-  | k :: ks, T :: Ts => backB A k T && backsB A ks Ts
+  | k :: ks, T :: Ts => backB D A k T && backsB D A ks Ts
   | _, _ => false
 end
 
@@ -58,7 +69,7 @@ def dataBackB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → Lis
     (cs : List (Id × List Ty)) (A : List (Id × Id)) : Bool :=
   A.all fun (s, s') => D.all fun d => decide (d.name ≠ s') || d.ctors.all fun (c', fs) =>
     cs.any fun (c, θ) => decide (K c θ = some c') && (match T c θ with
-      | some (s1, ks) => decide (s1 = s) && backsB A ks (fs.map Prod.snd)
+      | some (s1, ks) => decide (s1 = s) && backsB D A ks (fs.map Prod.snd)
       | none => false)
 
 mutual
@@ -89,7 +100,7 @@ lowered to, for the constructors `cs` of the input at type arguments. -/
 def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
     (cs : List (Id × List Ty)) (ks : List LK) (Ts : List Ty) : Bool :=
   let A := closePairs D K T cs (D.length + 1) (kindsPairs ks Ts)
-  dataBackB D K T cs A && backsB A ks Ts
+  dataBackB D K T cs A && backsB D A ks Ts
 
 section
 variable [FunTyping] {D : List Data} {K : CMap} {cs : List (Id × List Ty)} {A : List (Id × Id)}
@@ -103,7 +114,7 @@ include hdir
 set_option linter.unusedSectionVars false in
 mutual
 theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k : LK} {U : Ty},
-    backB A k U = true → HasV D w U →
+    backB D A k U = true → HasV D w U →
       ∃ v, Has K.kinds Cd k v ∧ VK K C k v w CT
   | w, k, U, h, hw => by
     have prim : ∀ {k : LK}, k.primLike = true → Has K.kinds Cd k w →
@@ -151,7 +162,23 @@ theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k :
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨x, rfl, hr⟩ := hasV_bv hw
       exact prim rfl (.bv hr)
-    case h_15 => cases h
+    case h_15 a s' =>
+      match w, hw with
+      | .ADTV c' tps vs, hw =>
+        simp only [HasV] at hw
+        obtain ⟨rfl, d, i, fs, hf, hd, hvs⟩ := hw
+        obtain ⟨hdD, hci⟩ := findCtor_spec hf
+        have h2 := List.all_eq_true.mp h _ hdD
+        simp only [hd, ne_eq, not_true_eq_false, decide_false, Bool.false_or] at h2
+        have h3 := List.all_eq_true.mp h2 _ (List.mem_of_getElem? hci)
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
+        obtain ⟨rfl, h3⟩ := h3
+        split at h3
+        swap
+        · cases h3
+        match vs, hvs with
+        | [.IntV i], _ => exact ⟨.GenericV a.1 i, .wrap i, by simp only [VK]; exact ⟨i, [], rfl, rfl⟩⟩
+    case h_16 => cases h
     all_goals
       cases w <;> try (no_hasV hw)
     case h_1 => exact prim rfl (.int _)
@@ -165,7 +192,7 @@ theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k :
       exact prim rfl (.str hw)
     all_goals exact prim rfl (.prim rfl)
 theorem back_vals (hA : dataBackB D K K.kinds cs A = true) : ∀ (ws : List Value) {ks : List LK}
-    {Us : List Ty}, backsB A ks Us = true → HasVs D ws Us →
+    {Us : List Ty}, backsB D A ks Us = true → HasVs D ws Us →
       ∃ vs, Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT
   | [], ks, Us, h, hw => by
     cases Us with

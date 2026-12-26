@@ -6,11 +6,12 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The constructions of values of quotients, lowered
 
 The lowered program constructs a value `abs(r)` of a quotient from the lowered representation of
-`r` (`Built`), which isn't how the value is lowered: that is by the chosen member of its class
+`r` (`BuiltQ`), which isn't how the value is lowered: that is by the chosen member of its class
 (`LowQ`). The class function `absC` of a sort at type arguments, the function `quotient-class` of
 the solver, maps the one to the other. The lowered construction doesn't say which value of the
 source it is of, but all those that it may be of are in one class (`built_eq`), so `absC` has the
@@ -33,7 +34,7 @@ def LowRep (Ps : Program) (K : Id → Option Id) (ch : Value → Value)
   (∃ T, RS f tps = some T ∧ Lows Ps K (LowQ Ps K ch RS J) x x') ∨ (RS f tps = none ∧ J x x')
 
 /-- `t` is the construction, in the lowered program, of the value `a` of a quotient. -/
-def Built (Ps : Program) (K : Id → Option Id) (ch : Value → Value)
+def BuiltQ (Ps : Program) (K : Id → Option Id) (ch : Value → Value)
     (RS : Id → List Ty → Option Shape) (J : Value → Value → Prop) (a t : Value) : Prop :=
   ∃ c f tps x c' tps' x', a = .ADTV c tps [x] ∧ sort_equality Ps c = some f ∧ K c = some c' ∧
     t = .ADTV c' tps' [x'] ∧ LowRep Ps K ch RS J f tps x x'
@@ -41,7 +42,7 @@ def Built (Ps : Program) (K : Id → Option Id) (ch : Value → Value)
 /-- A value is lowered to the construction of the chosen member of its class. -/
 theorem lowQ_built {Ps : Program} {K : Id → Option Id} {ch : Value → Value}
     {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop} {a w : Value} :
-    LowQ Ps K ch RS J a w ↔ Built Ps K ch RS J (ch a) w := by
+    LowQ Ps K ch RS J a w ↔ BuiltQ Ps K ch RS J (ch a) w := by
   constructor
   · intro h
     cases h with
@@ -57,7 +58,7 @@ noncomputable def absC (O : Oracle) (Ps : Program) (F : Id → List Ty → Optio
     (RS : Id → List Ty → Option Shape) (J : Value → Value → Prop) (s : Id) (tps : List Ty)
     (t : Value) : Value :=
   Classical.epsilon fun w =>
-    ∃ a, HasS O Ps F Rep (.adt s tps) a ∧ Built Ps K ch RS J a t ∧ LowQ Ps K ch RS J a w
+    ∃ a, HasS O Ps F Rep (.adt s tps) a ∧ BuiltQ Ps K ch RS J a t ∧ LowQ Ps K ch RS J a w
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
@@ -77,8 +78,8 @@ include hO hne hK hL hch hRS hcongr hJ1 hJ2
 
 /-- The values that have one lowered construction are in one class. -/
 theorem built_eq {s : Id} {tps : List Ty} {a b t : Value} (ha : HasS O Ps F Rep (.adt s tps) a)
-    (hb : HasS O Ps F Rep (.adt s tps) b) (la : Built Ps K ch RS J a t)
-    (lb : Built Ps K ch RS J b t) : Veq O Ps a b true := by
+    (hb : HasS O Ps F Rep (.adt s tps) b) (la : BuiltQ Ps K ch RS J a t)
+    (lb : BuiltQ Ps K ch RS J b t) : Veq O Ps a b true := by
   have hQ := keepsEq_lowQ' hO hne hK hL hch hRS hcongr hJ1 hJ2
   obtain ⟨c, f, ts, x, c', ts', x', rfl, q1, k1, rfl, l1⟩ := la
   obtain ⟨d, g, us, y, d', us', y', rfl, q2, k2, e, l2⟩ := lb
@@ -113,10 +114,10 @@ theorem built_eq {s : Id} {tps : List Ty} {a b t : Value} (ha : HasS O Ps F Rep 
 
 /-- The class function maps the lowered construction of a value to the lowering of its class. -/
 theorem absC_built {s : Id} {tps : List Ty} {a t w : Value}
-    (ha : HasS O Ps F Rep (.adt s tps) a) (la : Built Ps K ch RS J a t)
+    (ha : HasS O Ps F Rep (.adt s tps) a) (la : BuiltQ Ps K ch RS J a t)
     (lw : LowQ Ps K ch RS J a w) : Veq O P (absC O Ps F Rep K ch RS J s tps t) w true := by
   obtain ⟨b, hb, lb, lv⟩ := Classical.epsilon_spec (p := fun w =>
-    ∃ a, HasS O Ps F Rep (.adt s tps) a ∧ Built Ps K ch RS J a t ∧ LowQ Ps K ch RS J a w)
+    ∃ a, HasS O Ps F Rep (.adt s tps) a ∧ BuiltQ Ps K ch RS J a t ∧ LowQ Ps K ch RS J a w)
     ⟨w, a, ha, la, lw⟩
   obtain ⟨r, h1, h2⟩ := keepsEq_lowQ' hO hne hK hL hch hRS hcongr hJ1 hJ2 _ _ _ _ _ _ hb ha lv lw
   cases veq_unique h1 (built_eq hO hne hK hL hch hRS hcongr hJ1 hJ2 hb ha lb la)

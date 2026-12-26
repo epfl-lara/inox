@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The clauses that the typing of a term gives
 
@@ -172,7 +173,7 @@ theorem predLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : C.
 
 /-- The invariant of a value holds where the call of its function at a variable of that value
 does. -/
-theorem holds_call_of_invariant {PW : Program} (hTW : O.TypingWF PW) {P : Program} {f : Id}
+theorem holds_call_of_invariant (hTW : O.Answered) {P : Program} {f : Id}
     {args : List Ty} {tenv : List TypeBinding} {x : Id} {v : Value} {bs : List Binding}
     (h : O.invariant_holds P f args tenv v = true) :
     O.holds P (.Env tenv (.Binding x v :: bs)) (.FunctionInvocation f args [.Variable x]) = true :=
@@ -184,7 +185,7 @@ theorem holds_call_of_invariant {PW : Program} (hTW : O.TypingWF PW) {P : Progra
     obtain ⟨fuel, r, hr⟩ := hi
     exact ⟨fuel, r, by simpa [eval_with, eval_list_with, lookup_var, env_vars, env_types] using hr⟩
 
-theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
+theorem invLeaf_ok (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
     {ft : FunctionTypes} (hR : C.RepTyped O (.Program fns cs ss is fe ft)) {pr : PredTr}
     (h : PredOk D O (.Program fns cs ss is fe ft) K C CT M pr) :
@@ -220,13 +221,26 @@ theorem sq_sameClosed {P : Program} {tenv : List TypeBinding} {T T' : Ty}
 
 /-- Values have a type, in an environment, exactly when they have the same type that reads no
 variable. -/
-theorem has_type_sameClosed {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem has_type_sameClosed (hTW : O.Answered) {P : Program}
     {tenv : List TypeBinding} {T T' : Ty} (h : sameClosed tenv T T' = true)
     (bs bs' : List Binding) (v : Value) :
     O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] bs') v T' :=
   hTW.respecting _ _ (sq_sameClosed h bs bs' v)
 
-theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Program}
+/-- Values have a type, in an environment, exactly when they have the same type that reads no
+variable, in any other environment. -/
+theorem has_type_sameIn (hTW : O.Answered) {P : Program}
+    {tenv tenv' : List TypeBinding} {T T' : Ty} (h : sameIn tenv tenv' T T' = true)
+    (bs bs' : List Binding) (v : Value) :
+    O.has_type P (.Env tenv bs) v T = O.has_type P (.Env tenv' bs') v T' := by
+  refine hTW.respecting _ _ (.inr (Classes.Gen.step (QEquiv.QE.has_type (Equivalent.eqv_refl v)
+      ⟨tenv, tenv', bs, bs', [], rfl, rfl, [], sameIn_pairs h, ?_⟩)))
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  exact absurd (hm _ List.mem_cons_self) (by simp)
+
+theorem typingLeaf_ok (hTW : O.Answered) {G : Graph} {P : Program}
     {S : List Sig} {tys : List (Id × LK × Ty)} {CF : Ty → Codes} {ok : Ty → LK → Bool}
     (hCF : CodesAtTy O Ps K C CT CF ok)
     (hG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) → ∃ gg, G g = some gg ∧
@@ -359,7 +373,7 @@ def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) 
 /-- The clauses that typings give hold where the clauses `Cs` of the script hold and where the
 typed terms hold values of their types, for every type: refinements, sets, bags, maps, tuples,
 dependent tuples, datatypes, functions and type parameters, nested in any way. -/
-theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem typingClauses_sound (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}

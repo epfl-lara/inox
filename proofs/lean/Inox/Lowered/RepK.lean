@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Normal forms and the representatives of values
 
@@ -24,6 +25,8 @@ open Inox.Semantics
 /-- The codes `C`, where values are read as they are. -/
 def Codes.flat (C : Codes) : Codes := { C with rep := fun _ _ vs => vs }
 
+theorem Codes.flat_plain {C : Codes} : C.flat.Plain := rfl
+
 variable {rep : Id → List Ty → List Value → List Value}
 
 theorem repVE_mem : ∀ {xs ys : List MapEntry}, RepVE rep xs ys → ∀ {a' b' : Value},
@@ -38,16 +41,16 @@ variable {K : CMap} {C : Codes} {CT CT' : DCodes} {E : Id → Bool}
 
 /-- A value is lowered to each value of the normal form of one that it is lowered to, but for the
 entries of maps that no lookup needs. -/
-theorem vk_nrm {k : LK} {x a b : Value} (h : VK K C k x a CT) (he : canonD a = canonD b) :
-    VK K C k x (nrm b) CT :=
+theorem vk_nrm {k : LK} {x a b : Value} (h : VK K C k x a CT) (he : canonD a = canonD b)
+    (q : KeysK K k b) : VK K C k x (nrm b) CT :=
   let ⟨w, h1, h2⟩ := vk_rep.mp h
-  vk_rep.mpr ⟨w, h1, Own.vk_nrm h2 he⟩
+  vk_rep.mpr ⟨w, h1, Own.vk_nrm h2 he q⟩
 
 /-- `vk_nrm` of each value. -/
 theorem vks_nrms {ks : List LK} {xs as bs : List Value} (h : VKs K C ks xs as CT)
-    (he : canonDs as = canonDs bs) : VKs K C ks xs (nrms bs) CT :=
+    (he : canonDs as = canonDs bs) (q : KeysKs K ks bs) : VKs K C ks xs (nrms bs) CT :=
   let ⟨w, h1, h2⟩ := vks_rep.mp h
-  vks_rep.mpr ⟨w, h1, Own.vks_nrms h2 he⟩
+  vks_rep.mpr ⟨w, h1, Own.vks_nrms h2 he q⟩
 
 /-- The values that a value is lowered to at a first-order kind have one normal form. -/
 theorem vk_fnD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
@@ -69,11 +72,12 @@ theorem vk_canonD (hr : C.Plain)
 theorem vk_leftD (hr : C.Plain) (k : LK) : LeftD fun x x' => VK K C k x x' CT := fun x y x' h he =>
   (vk_own hr).mpr (Own.vk_leftD k x y x' ((vk_own hr).mp h) he)
 
-/-- Where no representatives are chosen, maps are lowered as their lookups are. -/
+/-- Where no representatives are chosen, maps are lowered as their lookups are, to maps of a key type
+that the stored key type is lowered to. -/
 theorem vk_mmap_plain (hr : C.Plain) {A0 B0 : Option Ty} {k w : LK} {A B A' B' : Ty}
     {xs ys : List MapEntry} {d e : Value} :
     VK K C (.mmap A0 B0 k w) (.MapV A B xs d) (.MapV A' B' ys e) CT ↔
-      LookRel (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) xs d ys e := by
+      K.KeyTag A0 A' ∧ LookRel (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) xs d ys e := by
   simp only [vk_own hr, Own.VK]
 
 mutual

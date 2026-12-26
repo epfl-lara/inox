@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values of a normal form that a value is lowered to
 
@@ -146,50 +147,152 @@ theorem canonD_nrmV : ∀ es : List MapEntry, ∀ a b, MapEntry.MapEntry a b ∈
     · exact canonD_nrmV es a b h
 end
 
-/-- What `R` relates to a value, it relates to `nrm` of each value of the same normal form. -/
-def RightN (R : Value → Value → Prop) : Prop :=
-  ∀ x a b, R x a → canonD a = canonD b → R x (nrm b)
+/-! ## The key types of the maps of lowered values
 
-theorem set_rightN {R : Value → Value → Prop} (hR : RightN R) {A B : Ty} {xs as bs : List Value}
-    (h : Pm R xs as) (he : canonD (.SetV A as) = canonD (.SetV B bs)) : Pm R xs (nrms bs) := by
+`VK` says of a lowered map that its key type is one that `K` lowers the stored key type of its kind to
+(`CMap.KeyTag`). The normal form doesn't keep key types, so a value of the normal form of a lowered
+value is only lowered to where its own maps have such key types: `KeysK`, which holds where all of
+them are `countless` (`AllKeysC`). -/
+
+mutual
+/-- All the maps of the value have a `countless` type of keys. -/
+def AllKeysC : Value → Prop
+  | .MapV A _ es d => countless (erase A) = true ∧ AllKeysCE es ∧ AllKeysC d
+  | .TupleV vs | .ADTV _ _ vs | .SetV _ vs => AllKeysCl vs
+  | _ => True
+/-- `AllKeysC` of each value. -/
+def AllKeysCl : List Value → Prop
+  | [] => True
+  | v :: vs => AllKeysC v ∧ AllKeysCl vs
+/-- `AllKeysC` of the keys and the values of each entry. -/
+def AllKeysCE : List MapEntry → Prop
+  | [] => True
+  | .MapEntry a b :: es => AllKeysC a ∧ AllKeysC b ∧ AllKeysCE es
+end
+
+mutual
+/-- The maps of the value `v` of the kind `k` have the key types of `CMap.KeyTag`: at maps of a kind,
+by the stored key type of the kind, at the fields of constructions of a datatype, by the kinds of the
+fields of each constructor that is lowered to theirs, and at any kind, `countless` key types. -/
+def KeysK (K : CMap) : LK → Value → Prop
+  | .mmap A _ k w, .MapV A' _ es d => K.KeyTag A A' ∧ KeysKE K k w es ∧ KeysK K w d
+  | .tuple ks, .TupleV vs => KeysKs K ks vs
+  | .tupd _ ks, .ADTV _ _ vs => KeysKs K ks vs
+  | .mset _ e, .SetV _ vs => KeysKl K e vs
+  | .data s, .ADTV c' _ vs =>
+    ∀ c tps ks, K c tps = some c' → K.kinds c tps = some (s, ks) → KeysKs K ks vs
+  | .any, v => AllKeysC v
+  | _, _ => True
+/-- `KeysK` of each value, at the kind at its position. -/
+def KeysKs (K : CMap) : List LK → List Value → Prop
+  | k :: ks, v :: vs => KeysK K k v ∧ KeysKs K ks vs
+  | _, _ => True
+/-- `KeysK` of each value, at the kind `e`. -/
+def KeysKl (K : CMap) (e : LK) : List Value → Prop
+  | [] => True
+  | v :: vs => KeysK K e v ∧ KeysKl K e vs
+/-- `KeysK` of the keys of the entries at `k` and of their values at `w`. -/
+def KeysKE (K : CMap) (k w : LK) : List MapEntry → Prop
+  | [] => True
+  | .MapEntry a b :: es => KeysK K k a ∧ KeysK K w b ∧ KeysKE K k w es
+end
+
+theorem allKeysCl_iff : ∀ {vs : List Value}, AllKeysCl vs ↔ ∀ v ∈ vs, AllKeysC v
+  | [] => by simp [AllKeysCl]
+  | v :: vs => by simp [AllKeysCl, allKeysCl_iff (vs := vs)]
+
+theorem keysKl_iff {K : CMap} {e : LK} : ∀ {vs : List Value}, KeysKl K e vs ↔ ∀ v ∈ vs, KeysK K e v
+  | [] => by simp [KeysKl]
+  | v :: vs => by simp [KeysKl, keysKl_iff (vs := vs)]
+
+theorem keysKE_iff {K : CMap} {k w : LK} : ∀ {es : List MapEntry},
+    KeysKE K k w es ↔ ∀ a b, MapEntry.MapEntry a b ∈ es → KeysK K k a ∧ KeysK K w b
+  | [] => by simp [KeysKE]
+  | .MapEntry a b :: es => by
+    simp only [KeysKE, keysKE_iff (es := es), List.mem_cons, MapEntry.MapEntry.injEq]
+    constructor
+    · rintro ⟨h1, h2, h3⟩ x y (⟨rfl, rfl⟩ | h)
+      · exact ⟨h1, h2⟩
+      · exact h3 x y h
+    · intro h
+      exact ⟨(h a b (.inl ⟨rfl, rfl⟩)).1, (h a b (.inl ⟨rfl, rfl⟩)).2, fun x y hm => h x y (.inr hm)⟩
+
+mutual
+/-- A value whose maps all have `countless` key types has the key types of every kind. -/
+theorem keysK_allKeysC {K : CMap} : ∀ (k : LK) (v : Value), AllKeysC v → KeysK K k v
+  | k, v, h => by
+    cases k <;> cases v <;> simp only [KeysK, AllKeysC] at h ⊢
+    all_goals first
+      | trivial
+      | exact keysKs_allKeysC _ _ h
+      | exact keysKl_allKeysC _ _ h
+      | exact fun _ _ _ _ _ => keysKs_allKeysC _ _ h
+      | exact ⟨K.keyTag_countless _ h.1, keysKE_allKeysC _ _ _ h.2.1, keysK_allKeysC _ _ h.2.2⟩
+theorem keysKs_allKeysC {K : CMap} : ∀ (ks : List LK) (vs : List Value), AllKeysCl vs → KeysKs K ks vs
+  | k :: ks, v :: vs, h => ⟨keysK_allKeysC k v h.1, keysKs_allKeysC ks vs h.2⟩
+  | [], _, _ => by simp [KeysKs]
+  | _ :: _, [], _ => by simp [KeysKs]
+theorem keysKl_allKeysC {K : CMap} (e : LK) : ∀ (vs : List Value), AllKeysCl vs → KeysKl K e vs
+  | [], _ => trivial
+  | v :: vs, h => by simp only [KeysKl]; exact ⟨keysK_allKeysC e v h.1, keysKl_allKeysC e vs h.2⟩
+theorem keysKE_allKeysC {K : CMap} (k w : LK) : ∀ (es : List MapEntry), AllKeysCE es → KeysKE K k w es
+  | [], _ => trivial
+  | .MapEntry a b :: es, h => by
+    simp only [KeysKE]; exact ⟨keysK_allKeysC k a h.1, keysK_allKeysC w b h.2.1, keysKE_allKeysC k w es h.2.2⟩
+end
+
+/-- What `R` relates to a value, it relates to `nrm` of each value of the same normal form of which
+`Q` holds. -/
+def RightN (Q : Value → Prop) (R : Value → Value → Prop) : Prop :=
+  ∀ x a b, R x a → canonD a = canonD b → Q b → R x (nrm b)
+
+theorem set_rightN {Q : Value → Prop} {R : Value → Value → Prop} (hR : RightN Q R) {A B : Ty}
+    {xs as bs : List Value} (h : Pm R xs as) (he : canonD (.SetV A as) = canonD (.SetV B bs))
+    (hq : ∀ b ∈ bs, Q b) : Pm R xs (nrms bs) := by
   obtain ⟨h1, h2⟩ := canonD_set_eq.mp he
   rw [nrms_eq_map]
   refine ⟨fun x hx => ?_, fun b' hb => ?_⟩
   · obtain ⟨a, ha, r⟩ := h.1 x hx
     obtain ⟨b, hb, e⟩ := h1 a ha
-    exact ⟨_, List.mem_map_of_mem hb, hR _ _ _ r e.symm⟩
-  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-    obtain ⟨a, ha, e⟩ := h2 b ‹_›
+    exact ⟨_, List.mem_map_of_mem hb, hR _ _ _ r e.symm (hq b hb)⟩
+  · obtain ⟨b, hb2, rfl⟩ := List.mem_map.mp hb
+    obtain ⟨a, ha, e⟩ := h2 b hb2
     obtain ⟨x, hx, r⟩ := h.2 a ha
-    exact ⟨x, hx, hR _ _ _ r e⟩
+    exact ⟨x, hx, hR _ _ _ r e (hq b hb2)⟩
 
-theorem map_rightN {Rk Rw : Value → Value → Prop} (hk : RightN Rk) (hw : RightN Rw)
-    {A B A' B' : Ty} {xs as bs : List MapEntry} {d da db : Value} (h : LookRel Rk Rw xs d as da)
-    (he : canonD (.MapV A B as da) = canonD (.MapV A' B' bs db)) :
+theorem map_rightN {Qk Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hk : RightN Qk Rk)
+    (hw : RightN Qw Rw) {A B A' B' : Ty} {xs as bs : List MapEntry} {d da db : Value}
+    (h : LookRel Rk Rw xs d as da) (he : canonD (.MapV A B as da) = canonD (.MapV A' B' bs db))
+    (qe : ∀ a b, MapEntry.MapEntry a b ∈ bs → Qk a ∧ Qw b) (qd : Qw db) :
     LookRel Rk Rw xs d (nrmEs (nrmE bs) (nrm db)) (nrm db) := by
   have hd := (canonD_map_get.mp he).1
   have hK := canonD_nrmK bs
+  have qm : ∀ a, Qw (mget bs db a) := fun a => by
+    rcases mget_mem bs db a with h | ⟨k, h, hb⟩
+    · rw [h]; exact qd
+    · exact (qe _ _ h).2
   -- what a key finds among the entries is `nrm` of a value of the normal form of what it finds in `as`
-  have hF : ∀ a, ∃ u, mget (nrmE bs) (nrm db) a = nrm u ∧ canonD (mget as da a) = canonD u :=
-    fun a => ⟨_, mget_nrmE hK, mget_canonD he a⟩
+  have hF : ∀ a, ∃ u, mget (nrmE bs) (nrm db) a = nrm u ∧ canonD (mget as da a) = canonD u ∧ Qw u :=
+    fun a => ⟨_, mget_nrmE hK, mget_canonD he a, qm a⟩
   have hY : ∀ a, ∃ u, mget (nrmEs (nrmE bs) (nrm db)) (nrm db) a = nrm u ∧
-      canonD (mget as da a) = canonD u := fun a => by
-    obtain ⟨u, h1, h2⟩ := hF a
+      canonD (mget as da a) = canonD u ∧ Qw u := fun a => by
+    obtain ⟨u, h1, h2, h3⟩ := hF a
     rcases mget_mem (nrmEs (nrmE bs) (nrm db)) (nrm db) a with h | ⟨b, hm, hb⟩
     · have := mget_nrmEs (nrmE bs) (nrm db) a
       rw [h, h1, canonD_nrm, canonD_nrm] at this
-      exact ⟨db, h, h2.trans this.symm⟩
+      exact ⟨db, h, h2.trans this.symm, qd⟩
     · obtain ⟨-, -, hb'⟩ := mem_nrmEs.mp hm
-      exact ⟨u, by rw [hb', mget_congr hb, h1], h2⟩
+      exact ⟨u, by rw [hb', mget_congr hb, h1], h2, h3⟩
   have hC : ∀ {a' b'}, MapEntry.MapEntry a' b' ∈ nrmEs (nrmE bs) (nrm db) →
       ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) b' ∧
         Rw (mget xs d a) (mget (nrmEs (nrmE bs) (nrm db)) (nrm db) a') := by
     intro a' b' hm
     obtain ⟨hk', hn, rfl⟩ := mem_nrmEs.mp hm
     rw [entryKeys_nrmE, nrms_eq_map] at hk'
-    obtain ⟨k, -, rfl⟩ := List.mem_map.mp hk'
-    obtain ⟨u, h1, h2⟩ := hF (nrm k)
-    obtain ⟨u', h1', h2'⟩ := hY (nrm k)
+    obtain ⟨k, hkm, rfl⟩ := List.mem_map.mp hk'
+    obtain ⟨v, hv⟩ := entryKeys_mem hkm
+    obtain ⟨u, h1, h2, q1⟩ := hF (nrm k)
+    obtain ⟨u', h1', h2', q2⟩ := hY (nrm k)
     rw [mget_congr (canonD_nrm k)] at h2 h2'
     obtain ⟨c, hc, e⟩ : ∃ c ∈ entryKeys as, canonD c = canonD k := by
       by_contra h0
@@ -197,12 +300,13 @@ theorem map_rightN {Rk Rw : Value → Value → Prop} (hk : RightN Rk) (hw : Rig
       exact hn (by rw [h1, canonD_nrm, canonD_nrm, ← h2, hd])
     obtain ⟨a, fa, r1, r2⟩ := h.2.2.1 c hc
     rw [mget_congr e] at r2
-    exact ⟨a, fa, hk _ _ _ r1 e, by rw [h1]; exact hw _ _ _ r2 h2, by rw [h1']; exact hw _ _ _ r2 h2'⟩
-  refine ⟨hw _ _ _ h.1 hd, fun a ha hn => ?_, fun a' ha => ?_, fun a' b' hm => ?_⟩
-  · obtain ⟨a', r1, r2⟩ := h.2.1 a ha hn
-    obtain ⟨u, h1, h2⟩ := hY (nrm a')
-    rw [mget_congr (canonD_nrm a')] at h2
-    exact ⟨nrm a', hk _ _ _ r1 rfl, by rw [h1]; exact hw _ _ _ r2 h2⟩
+    exact ⟨a, fa, hk _ _ _ r1 e (qe _ _ hv).1, by rw [h1]; exact hw _ _ _ r2 h2 q1,
+      by rw [h1']; exact hw _ _ _ r2 h2' q2⟩
+  refine ⟨hw _ _ _ h.1 hd qd, fun a ha hn => ?_, fun a' ha => ?_, fun a' b' hm => ?_⟩
+  · -- the key of the lowered map that the lookup goes to stays as it is
+    obtain ⟨a', r1, r2⟩ := h.2.1 a ha hn
+    obtain ⟨u, h1, h2, q⟩ := hY a'
+    exact ⟨a', r1, by rw [h1]; exact hw _ _ _ r2 h2 q⟩
   · obtain ⟨b', hm⟩ := entryKeys_mem ha
     obtain ⟨a, fa, r1, -, r2⟩ := hC hm
     exact ⟨a, fa, r1, r2⟩
@@ -213,18 +317,18 @@ variable {K : CMap} {C : Codes} {CT : DCodes}
 
 namespace Own
 
-theorem rels_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) :
+theorem rels_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) :
     ∀ {ks : List LK} {xs as bs : List Value}, Rels R ks xs as → canonDs as = canonDs bs →
-      Rels R ks xs (nrms bs)
-  | [], [], [], bs, _, h => by cases bs <;> simp [canonDs] at h; trivial
-  | k :: ks, x :: xs, a :: as, bs, hs, h => by
+      KeysKs K ks bs → Rels R ks xs (nrms bs)
+  | [], [], [], bs, _, h, _ => by cases bs <;> simp [canonDs] at h; trivial
+  | k :: ks, x :: xs, a :: as, bs, hs, h, q => by
     cases bs with
     | nil => simp [canonDs] at h
     | cons b bs =>
       simp only [canonDs, List.cons.injEq] at h
-      exact ⟨hR k _ _ _ hs.1 h.1, rels_rightN hR hs.2 h.2⟩
-  | [], _ :: _, _, _, hs, _ | [], [], _ :: _, _, hs, _ | _ :: _, [], _, _, hs, _
-  | _ :: _, _ :: _, [], _, hs, _ => hs.elim
+      exact ⟨hR k _ _ _ hs.1 h.1 q.1, rels_rightN hR hs.2 h.2 q.2⟩
+  | [], _ :: _, _, _, hs, _, _ | [], [], _ :: _, _, hs, _, _ | _ :: _, [], _, _, hs, _, _
+  | _ :: _, _ :: _, [], _, hs, _, _ => hs.elim
 
 end Own
 
@@ -234,59 +338,68 @@ theorem nrm_prim {v : Value} (h : IsPrim v = true) : nrm v = v := by
 namespace Own
 
 mutual
-theorem anyR_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) :
-    ∀ {x a b : Value}, AnyR K C R x a → canonD a = canonD b → AnyR K C R x (nrm b)
-  | _, _, _, .prim hp, h => by rw [canonD_prim_eq hp h, nrm_prim hp]; exact .prim hp
-  | _, _, b, .adt h' hs, h => by
+theorem anyR_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) :
+    ∀ {x a b : Value}, AnyR K C R x a → canonD a = canonD b → AllKeysC b → AnyR K C R x (nrm b)
+  | _, _, _, .prim hp, h, _ => by rw [canonD_prim_eq hp h, nrm_prim hp]; exact .prim hp
+  | _, _, b, .adt h' hs, h, q => by
     cases b <;> simp only [canonD, Value.ADTV.injEq, reduceCtorEq, true_and] at h
     obtain ⟨rfl, h⟩ := h
-    rw [nrm]; exact .adt h' (anyRs_rightN hR hs h)
-  | _, _, b, .tuple hs, h => by
+    simp only [AllKeysC] at q
+    rw [nrm]; exact .adt h' (anyRs_rightN hR hs h q)
+  | _, _, b, .tuple hs, h, q => by
     cases b <;> simp only [canonD, Value.TupleV.injEq, reduceCtorEq] at h
-    rw [nrm]; exact .tuple (anyRs_rightN hR hs h)
-  | _, _, _, .code h' hb, h => by rw [canonD_prim_eq rfl h, nrm_prim rfl]; exact .code h' hb
-  | _, _, b, .prop p p' e e', h => by
+    simp only [AllKeysC] at q
+    rw [nrm]; exact .tuple (anyRs_rightN hR hs h q)
+  | _, _, _, .code h' hb, h, _ => by rw [canonD_prim_eq rfl h, nrm_prim rfl]; exact .code h' hb
+  | _, _, b, .prop p p' e e', h, _ => by
     cases b <;> simp only [canonD, reduceCtorEq] at h
     simp only [nrm]; exact .prop ..
-  | _, _, _, .kind hk h', h => .kind hk (hR _ _ _ _ h' h)
-theorem anyRs_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) :
-    ∀ {xs as bs : List Value}, AnyRs K C R xs as → canonDs as = canonDs bs → AnyRs K C R xs (nrms bs)
-  | _, _, bs, .nil, h => by cases bs <;> simp [canonDs] at h; exact .nil
-  | _, _, bs, .cons h' hs, h => by
+  | _, _, _, .kind hk h', h, q => .kind hk (hR _ _ _ _ h' h (keysK_allKeysC _ _ q))
+theorem anyRs_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) :
+    ∀ {xs as bs : List Value}, AnyRs K C R xs as → canonDs as = canonDs bs → AllKeysCl bs →
+      AnyRs K C R xs (nrms bs)
+  | _, _, bs, .nil, h, _ => by cases bs <;> simp [canonDs] at h; exact .nil
+  | _, _, bs, .cons h' hs, h, q => by
     cases bs with
     | nil => simp [canonDs] at h
     | cons b bs =>
       simp only [canonDs, List.cons.injEq] at h
-      rw [nrms]; exact .cons (anyR_rightN hR h' h.1) (anyRs_rightN hR hs h.2)
+      rw [nrms]; exact .cons (anyR_rightN hR h' h.1 q.1) (anyRs_rightN hR hs h.2 q.2)
 end
 
-theorem vkF_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R k)) (k : LK) :
-    RightN (VKF K C CT R k) := by
-  intro x a b h he
+theorem vkF_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) (k : LK) :
+    RightN (KeysK K k) (VKF K C CT R k) := by
+  intro x a b h he q
   cases k
-  case any => exact anyR_rightN hR h he
+  case any => simp only [KeysK] at q; exact anyR_rightN hR h he q
   case data s =>
     cases h with
     | mk hc hk hs =>
       cases b <;> simp only [canonD, Value.ADTV.injEq, reduceCtorEq, true_and] at he
       obtain ⟨rfl, he⟩ := he
-      rw [nrm]; exact .mk hc hk (rels_rightN hR hs he)
+      simp only [KeysK] at q
+      rw [nrm]; exact .mk hc hk (rels_rightN hR hs he (q _ _ _ hc hk))
   case tuple ks =>
     cases x <;> cases a <;> try exact h.elim
     cases b <;> simp only [canonD, Value.TupleV.injEq, reduceCtorEq] at he
-    rw [nrm]; exact rels_rightN hR h he
+    simp only [KeysK] at q
+    rw [nrm]; exact rels_rightN hR h he q
   case tupd c ks =>
     cases x <;> cases a <;> try exact h.elim
     cases b <;> simp only [canonD, Value.ADTV.injEq, reduceCtorEq, true_and] at he
-    rw [nrm]; exact ⟨he.1.symm.trans h.1, rels_rightN hR h.2 he.2⟩
+    simp only [KeysK] at q
+    rw [nrm]; exact ⟨he.1.symm.trans h.1, rels_rightN hR h.2 he.2 q⟩
   case mset A e =>
     cases x <;> cases a <;> try exact h.elim
     cases b <;> try (simp only [canonD, reduceCtorEq] at he; done)
-    rw [nrm]; exact set_rightN (hR e) h he
+    simp only [KeysK, keysKl_iff] at q
+    rw [nrm]; exact set_rightN (hR e) h he q
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h.elim
     cases b <;> try (simp only [canonD, reduceCtorEq] at he; done)
-    rw [nrm]; exact map_rightN (hR k) (hR w) h he
+    simp only [KeysK, keysKE_iff] at q
+    obtain ⟨t, qe, qd⟩ := q
+    rw [nrm]; exact ⟨t, map_rightN (hR k) (hR w) h.2 he qe qd⟩
   case code g =>
     have h0 := h
     cases (h : CodeR _ _ _) with
@@ -324,22 +437,22 @@ theorem vkF_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (R 
         | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
     rw [canonD_prim_eq hp he, nrm_prim hp]; exact h0
 
-theorem vkn_rightN : ∀ (n : Nat) (k : LK), RightN (VKn K C CT n k)
-  | 0, _ => fun _ _ _ h _ => h.elim
+theorem vkn_rightN : ∀ (n : Nat) (k : LK), RightN (KeysK K k) (VKn K C CT n k)
+  | 0, _ => fun _ _ _ h _ _ => h.elim
   | n + 1, k => vkF_rightN (vkn_rightN n) k
 
-/-- **A value is lowered to each value of the normal form of one that it is lowered to**, but for the
-entries of maps that no lookup needs. -/
-theorem vk_nrm {k : LK} {x a b : Value} (h : VK K C k x a CT) (he : canonD a = canonD b) :
-    VK K C k x (nrm b) CT :=
+/-- **A value is lowered to each value of the normal form of one that it is lowered to** whose maps
+have the key types of the kind (`KeysK`), but for the entries of maps that no lookup needs. -/
+theorem vk_nrm {k : LK} {x a b : Value} (h : VK K C k x a CT) (he : canonD a = canonD b)
+    (q : KeysK K k b) : VK K C k x (nrm b) CT :=
   let ⟨n, h⟩ := vk_iff_vkw.mp h
-  vk_iff_vkw.mpr ⟨n, vkn_rightN n k x a b h he⟩
+  vk_iff_vkw.mpr ⟨n, vkn_rightN n k x a b h he q⟩
 
 /-- `vk_nrm` of each value. -/
 theorem vks_nrms {ks : List LK} {xs as bs : List Value} (h : VKs K C ks xs as CT)
-    (he : canonDs as = canonDs bs) : VKs K C ks xs (nrms bs) CT :=
+    (he : canonDs as = canonDs bs) (q : KeysKs K ks bs) : VKs K C ks xs (nrms bs) CT :=
   vks_rels.mpr (rels_rightN (R := fun k v v' => VK K C k v v' CT)
-    (fun _ _ _ _ h he => vk_nrm h he) (vks_rels.mp h) he)
+    (fun _ _ _ _ h he q => vk_nrm h he q) (vks_rels.mp h) he q)
 
 end Own
 

@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The rules and the tables of a program
 
@@ -121,6 +122,58 @@ theorem isRepB_iff {sel : Id} : isRepB P sel = true ↔ IsRep P sel := by
     refine ⟨_, h3, ?_⟩
     rw [h4, h2]; simp [h1]
 
+mutual
+/-- The fields that the template selects. -/
+def Tm.sels : Tm → List Id
+  | .op1 _ a => a.sels
+  | .op2 _ a b | .eq a b | .assume a b | .bind a b => a.sels ++ b.sels
+  | .ite c a b => c.sels ++ a.sels ++ b.sels
+  | .sel a s => s :: a.sels
+  | .adt _ _ as => Tm.selsL as
+  | _ => []
+/-- The fields that the templates select. -/
+def Tm.selsL : List Tm → List Id
+  | [] => []
+  | a :: as => a.sels ++ Tm.selsL as
+end
+
+mutual
+theorem Tm.mem_sels {s : Id} : ∀ (t : Tm), t.HasSel s → s ∈ t.sels
+  | .hole _, h | .bound _, h | .int _, h | .bool _, h => by simp [Tm.HasSel] at h
+  | .op1 _ a, h => by simp only [Tm.HasSel] at h; simpa [Tm.sels] using Tm.mem_sels a h
+  | .op2 _ a b, h | .eq a b, h | .assume a b, h | .bind a b, h => by
+    simp only [Tm.HasSel] at h
+    rcases h with h | h
+    · simp [Tm.sels, Tm.mem_sels a h]
+    · simp [Tm.sels, Tm.mem_sels b h]
+  | .ite c a b, h => by
+    simp only [Tm.HasSel] at h
+    rcases h with h | h | h
+    · simp [Tm.sels, Tm.mem_sels c h]
+    · simp [Tm.sels, Tm.mem_sels a h]
+    · simp [Tm.sels, Tm.mem_sels b h]
+  | .sel a s', h => by
+    simp only [Tm.HasSel] at h
+    rcases h with rfl | h
+    · simp [Tm.sels]
+    · simp [Tm.sels, Tm.mem_sels a h]
+  | .adt _ _ as, h => by simp only [Tm.HasSel] at h; simpa [Tm.sels] using Tm.mem_selsL as h
+theorem Tm.mem_selsL {s : Id} : ∀ (as : List Tm), Tm.HasSelL s as → s ∈ Tm.selsL as
+  | [], h => by simp [Tm.HasSelL] at h
+  | a :: as, h => by
+    simp only [Tm.HasSelL] at h
+    rcases h with h | h
+    · simp [Tm.selsL, Tm.mem_sels a h]
+    · simp [Tm.selsL, Tm.mem_selsL as h]
+end
+
+/-- A template whose selections are of no representation of a quotient. -/
+theorem not_isRep_of_sels {t : Tm} (h : t.sels.all (fun s => !isRepB P s) = true) {s : Id}
+    (hs : t.HasSel s) : ¬ IsRep P s := fun hr => by
+  have := List.all_eq_true.1 h s (Tm.mem_sels t hs)
+  rw [isRepB_iff.2 hr] at this
+  cases this
+
 theorem readB_eq (f : Id) : readB P f = readFn P f := by
   have h := fun sel => isRepB_iff (P := P) (sel := sel)
   cases P with
@@ -207,7 +260,9 @@ without invariants, at type arguments, that quantifiers range over (`det`), and 
 only checked where their values are compared or at type arguments of `data`, as those whose
 invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
 holes and of their instances (`exps`). The check looks for `depth` instances inside each other. With
-`opq`, it rejects the applications of function values, and nothing is asked of these. -/
+`opq`, it rejects the applications of function values, and nothing is asked of these. Quantifiers range
+over functions only with `qfn`. The check
+doesn't read `fn`: the function values that are related to themselves whatever their code. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -223,6 +278,8 @@ structure Decls where
   exps : List (Tm × List ST × ST) := []
   depth : Nat := 8
   opq : Bool := false
+  qfn : Bool := true
+  fn : List ST → ST → Value → Prop := fun _ _ _ => False
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -271,12 +328,13 @@ def Decls.rules (O : Oracle) : Rules where
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
   Bnd tys _ ps Ts := partialFns P = false ∧ simpleA (O.resolve_all tys (param_types ps)) = true ∧
-    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) t = true) ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) dc.qfn t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
-  Exp t Ts U := (t, Ts, U) ∈ dc.exps
+  Exp t Ts U := (t, Ts, U) ∈ dc.exps ∧ t.sels.all (fun s => !isRepB P s) = true
   Opaque := dc.opq = true
+  Fn := dc.fn
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -349,7 +407,7 @@ def Decls.plainTable (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det)) then
+    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det) dc.qfn) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
@@ -358,7 +416,8 @@ def Decls.plainTable (σ : List Param) : Table where
 /-- The table that finds the instances of templates, of which `n` inside each other. -/
 def Decls.tableN (σ : List Param) : Nat → Table
   | 0 => dc.plainTable P σ
-  | n + 1 => { dc.plainTable P σ with exp := fun Γ e => expT (Decls.tableN σ n) Γ e dc.exps }
+  | n + 1 => { dc.plainTable P σ with
+      exp := fun Γ e => expT (Decls.tableN σ n) Γ e (dc.exps.filter fun p => p.1.sels.all fun s => !isRepB P s) }
 
 /-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
 def Decls.table (σ : List Param) : Table :=
@@ -523,11 +582,41 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     | zero => exact h0
     | succ n ih =>
       exact ⟨h0.tg, h0.csort, h0.ceq, h0.ft, h0.cmp, h0.field, h0.rep, h0.read, h0.sig, h0.con,
-        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h, h0.opq⟩
+        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap,
+        expT_sound ih fun h => List.mem_filter.1 h, h0.opq⟩
   exact h _
 
 end
 
 end
+
+/-- The read `g` of a representation is the call of the read function `g`, or the selection of the
+field `g` itself: `sel` is the field that it reads. -/
+def ReadSel (P : Program) (g sel : Id) : Prop :=
+  readFn P g = some sel ∨ readFn P g = none ∧ sel = g ∧ IsRep P g
+
+/-- Decides `ReadSel`. -/
+def readSelB (P : Program) (g : Id) : Option Id :=
+  match readB P g with
+  | some sel => some sel
+  | none => if isRepB P g then some g else none
+
+theorem readSelB_iff {P : Program} {g sel : Id} : readSelB P g = some sel ↔ ReadSel P g sel := by
+  unfold readSelB ReadSel
+  rw [readB_eq]
+  cases readFn P g with
+  | some s => simp
+  | none =>
+    by_cases h : IsRep P g
+    · simp [isRepB_iff.mpr h, h, eq_comm]
+    · have h' : isRepB P g = false := Bool.eq_false_iff.mpr fun h' => h (isRepB_iff.mp h')
+      simp [h', h]
+
+theorem readSel_unique {P : Program} {g a b : Id} (ha : ReadSel P g a) (hb : ReadSel P g b) : a = b := by
+  rw [← readSelB_iff] at ha hb
+  exact Option.some.inj (ha.symm.trans hb)
+
+theorem readSel_of_readFn {P : Program} {g sel : Id} (h : readFn P g = some sel) : ReadSel P g sel :=
+  .inl h
 
 end Inox.Quotient

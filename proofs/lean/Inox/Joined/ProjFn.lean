@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.DefCodes
+public import Inox.Joined.InfTypes
 public import Inox.Joined.KnownTy
 public import Inox.Joined.LinkCodes
 import all Inox.FEval
@@ -44,19 +45,55 @@ theorem projV_apply_ok (qa : Question → Bool) (A B C : Ty) (a b c : Value) :
     apply_with O qa P true 1 (projV A B C) [a, b, c] = .Ok c := by
   simp [projV, apply_with, param_ids, bind_all, append_env, eval_with, env_vars, lookup_var]
 
-theorem projV_tcv {A B C : Ty} (hA : erase A = A) (hB : erase B = B) (hC : erase C = C) :
+theorem projV_tcv [KeepsAdmitted O P] (hO : O.Sound) {A B C : Ty} (hA : erase A = A) (hB : erase B = B)
+    (hC : erase C = C) (hD : declared_type (pSs P) C = true) :
     TCV O P (.FunctionType [A, B, C] C) (projV A B C) := by
-  have := TCV.clo (O := O) (P := P) (tys := []) (vs := [])
-    (ps := [.Param "$k" A, .Param "$m" B, .Param "$n" C]) (b := .Variable "$n") (U := C)
-    [] gtOk_nil [] [] (by
+  have := tcv_clo (P := P) (Γ := []) (vs := [])
+    (ps := [.Param "$k" A, .Param "$m" B, .Param "$n" C]) (b := .Variable "$n") (U := C) hO (by
       simp only [param_types, esubsts_nil, erase_all, hA, hB, hC]
       simp [param_ids, tcE, ibVarTy, hC])
+    (by simp [pure_expr]) (by simp [reads_declared, occurs_free, hD]) (by simp)
     (fun x _ => ⟨fun h => by simp [ibVarTy] at h, fun ⟨_, h⟩ => by simp [lookup_var] at h⟩)
-    (fun x T v hx hv => by simp [ibVarTy] at hx) tyAgree_nil
+    (fun x T v hx hv => by simp [ibVarTy] at hx)
   simpa only [param_types, esubsts_nil, erase_all, hA, hB, hC, projV] using this
 
+mutual
+/-- The types of `fcTy` are declared. -/
+theorem declared_of_fc {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : ∀ T : Ty,
+    fcTy ss S bd T = true → declared_type ss T = true
+  | .TypeParameter x, _ => by simp [declared_type]
+  | .TupleType Ts, h => by
+    simp only [fcTy] at h; simp only [declared_type]; exact declareds_of_fc Ts h
+  | .SetType T, h => by
+    simp only [fcTy] at h; simp only [declared_type]; exact declared_of_fc _ h
+  | .MapType K V, h => by
+    simp only [fcTy, Bool.and_eq_true] at h
+    simp only [declared_type, Bool.and_eq_true]
+    exact ⟨declared_of_fc K h.1, declared_of_fc V h.2⟩
+  | .ADTType s Ts, h => by
+    simp only [fcTy, sortAr, Bool.and_eq_true] at h
+    simp only [declared_type, Bool.and_eq_true]
+    refine ⟨?_, declareds_of_fc Ts h.2⟩
+    have h := h.1.2
+    split at h
+    · next heq => rw [heq]; exact (same_arity_iff _ _).mpr (by simpa using h)
+    · cases h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [declared_type]
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .RefinementType _ _ _, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [fcTy, shPrim] at h
+/-- `declared_of_fc` of each type. -/
+theorem declareds_of_fc {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : ∀ Ts : List Ty,
+    fcTys ss S bd Ts = true → declared_types ss Ts = true
+  | [], _ => by simp [declared_types]
+  | T :: Ts, h => by
+    simp only [fcTys, Bool.and_eq_true] at h
+    simp only [declared_types, Bool.and_eq_true]
+    exact ⟨declared_of_fc T h.1, declareds_of_fc Ts h.2⟩
+end
+
 /-- The projection on the last argument is of its type, whether functions are partial or total. -/
-theorem has_type_projV (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
+theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
     (hE : erase (.FunctionType [A, B, C] C) = .FunctionType [A, B, C] C)
     (hT : congTy (pCs P) (pSs P) (.FunctionType [A, B, C] C) = true)
     (hG : congTys (pCs P) (pSs P) [A, B, C] = true) :
@@ -64,7 +101,8 @@ theorem has_type_projV (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
   have hEr := hE
   simp only [erase, erase_all, Ty.FunctionType.injEq, List.cons.injEq, and_true] at hE
   obtain ⟨⟨hA, hB, hC⟩, -⟩ := hE
-  have hf := projV_tcv (O := O) (P := P) hA hB hC
+  have hf := projV_tcv (O := O) (P := P) hO hA hB hC (declared_of_fc _ (by
+    simp only [congTy, Bool.and_eq_true, List.all_eq_true] at hT; exact (hT.1 C (by simp)).1))
   have hTs := hT
   simp only [congTy, Bool.and_eq_true, List.all_eq_true] at hTs
   have hsC := (hTs.1 C (by simp)).1
@@ -73,8 +111,8 @@ theorem has_type_projV (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
       TCVL O P [A, B, C] xs := fun xs hx =>
     tcvl_of_openTcv hTW (fun T hm => kn_open hO hTW T (hTs.1 T hm).2) (fun _ h => h) hx
   refine (has_type_fn hO hTW).mpr ⟨_, _, _, rfl, ?_, ?_, ?_, congruent_of_tcv hO hTW hf
-    (fun _ hqa T hm => sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hG T hm))
-    (fun _ hqa => sameTy_of_congTy hO hTW hqa C hTs.2) hq, ?_⟩
+    (fun _ hqa T hm => (sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hG T hm)).mono id False.elim)
+    (fun _ hqa => (sameTy_of_congTy hO hTW hqa C hTs.2).mono False.elim False.elim) hq, ?_⟩
   · simp only [param_types, env_types]
   · refine hTW.detC (.function_has_type P (.Env [] []) (projV A B C) [A, B, C] C) _
       (hTW.step fun qa hqa => ?_)
@@ -91,7 +129,7 @@ theorem has_type_projV (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
             | cons _ h => cases h with
               | cons h _ => exact h
         have hd := hTW.true_detC (.has_type P (.Env [] []) r C) (by simp [Question.IsExt])
-          ((has_type_sh hO hTW hTW _ C r [] (Nat.lt_succ_self _) hsC).mpr (tcv_valTy hr))
+          ((has_type_fc hO hTW _ C r [] (Nat.lt_succ_self _) hsC).mpr hr)
         simp [hqa.2 _ _ hd]
     · simp [ha]
   · refine hTW.detC (.function_terminates P (.Env [] []) (projV A B C) [A, B, C]) _
@@ -111,7 +149,7 @@ theorem has_type_projV (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
   · refine (hTW.admitted _ _ _ _ (.inr (.inr ?_))).trans ?_
     · simp [noAsmV, noAsm, noAsmFree]
     · rw [env_types, resolve_empty hO]
-      exact admissible_of_tcv hO.toSoundRest (hEr.symm ▸ hf)
+      exact admissible_of_tcv hEr hf
 
 /-- The code that the graph answers the calls of `c` with, for a constant `c` that a function that
 merges maps calls: that of the projection of its type. -/
@@ -123,7 +161,7 @@ noncomputable def mergeCode (cd : Ty → Value → Int) (L : Link) (c : Id) : In
 open Classical in
 /-- The typing symbols of `Link.mergeTyped` hold of the code of `c` in the graph. -/
 theorem typing_mergeCode [FunTyping] [ByResults] (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
-    (hTW : O.TypingWF R.program) {L : Link} {D : List Data} {K : CMap} {m : Mng} {c t : Id}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link} {D : List Data} {K : CMap} {m : Mng} {c t : Id}
     (h : L.mergeTyped R c t = true) : ∃ k T, L.tys.find? (·.1 == t) = some (t, k, T) ∧
       typingGB m D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T
         [.IntV (mergeCode cd L c)] = .Ok (.BoolV true) := by

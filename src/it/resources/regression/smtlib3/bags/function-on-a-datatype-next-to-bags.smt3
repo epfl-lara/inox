@@ -1,0 +1,7 @@
+; bags of integers next to a datatype of integers and a function on it
+(declare-datatypes ((Pair 0)) (((P (fst Int) (snd Int)))))
+(declare-const p Pair)
+(define-fun sw ((q Pair)) Pair (P (snd q) (fst q)))
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity (fst (sw p)) (bag.singleton (snd p) 3)) 3)))
+(check-sat)

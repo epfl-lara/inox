@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Lowered values are compared as the values of the source are
 
@@ -127,6 +128,56 @@ theorem sameEntriesB_map {ps qs : List ((Value × Value) × (Value × Value))} {
       (e' _ _ && sameEntriesB e' (mapR ps) d' (mapR qs) f' (mapR ks))
     rw [ih, a1, a2, b1, b2, hv v w hv1 hw1]
 
+/-- Related lists of keys have as many classes. -/
+theorem reps_map : ∀ {acc L : List (Value × Value)},
+    (∀ p ∈ acc ++ L, ∀ q ∈ L, e p.1 q.1 = e' p.2 q.2) →
+    (reps e (acc.map (·.1)) (L.map (·.1))).length = (reps e' (acc.map (·.2)) (L.map (·.2))).length
+  | _, [], _ => by simp [reps]
+  | acc, k :: L, h => by
+    have ha : (acc.map (·.1)).any (fun x => e x k.1) = (acc.map (·.2)).any (fun x => e' x k.2) := by
+      rw [Bool.eq_iff_iff]
+      simp only [List.any_map, List.any_eq_true, Function.comp_apply]
+      exact ⟨fun ⟨p, hp, hh⟩ => ⟨p, hp, by
+          rw [← h p (List.mem_append_left _ hp) k List.mem_cons_self]; exact hh⟩,
+        fun ⟨p, hp, hh⟩ => ⟨p, hp, by
+          rw [h p (List.mem_append_left _ hp) k List.mem_cons_self]; exact hh⟩⟩
+    have hL : ∀ p ∈ acc ++ L, ∀ q ∈ L, e p.1 q.1 = e' p.2 q.2 := fun p hp q hq =>
+      h p (by rcases List.mem_append.1 hp with hp | hp
+              · exact List.mem_append_left _ hp
+              · exact List.mem_append_right _ (List.mem_cons_of_mem _ hp))
+        q (List.mem_cons_of_mem _ hq)
+    simp only [List.map_cons, reps, ha]
+    split
+    · exact reps_map hL
+    · simp only [List.length_cons]
+      exact congrArg (· + 1) (reps_map (acc := k :: acc) (L := L) fun p hp q hq => by
+        rcases List.mem_cons.1 hp with rfl | hp
+        · exact h p (List.mem_append_right _ List.mem_cons_self) q (List.mem_cons_of_mem _ hq)
+        · exact hL p hp q hq)
+
+theorem map_keys_mapL : ∀ (ps : List ((Value × Value) × (Value × Value))),
+    map_keys (mapL ps) = (ps.map (·.1)).map (·.1)
+  | [] => rfl
+  | p :: ps => by simp only [mapL, List.map_cons, map_keys] at *; rw [← map_keys_mapL ps]
+
+theorem map_keys_mapR : ∀ (ps : List ((Value × Value) × (Value × Value))),
+    map_keys (mapR ps) = (ps.map (·.1)).map (·.2)
+  | [] => rfl
+  | p :: ps => by simp only [mapR, List.map_cons, map_keys] at *; rw [← map_keys_mapR ps]
+
+/-- Related maps have as many classes of keys. -/
+theorem countB_map {ps : List ((Value × Value) × (Value × Value))}
+    (h : ∀ p ∈ ps, ∀ q ∈ ps, e p.1.1 q.1.1 = e' p.1.2 q.1.2) :
+    countB e (mapL ps) = countB e' (mapR ps) := by
+  unfold countB
+  rw [map_keys_mapL, map_keys_mapR]
+  have := reps_map (e := e) (e' := e') (acc := []) (L := ps.map (·.1)) fun p hp q hq => by
+    obtain ⟨p', hp', rfl⟩ := List.mem_map.1 hp
+    obtain ⟨q', hq', rfl⟩ := List.mem_map.1 hq
+    exact h p' hp' q' hq'
+  simp only [List.map_nil] at this
+  rw [this]
+
 end Folds
 
 /-- `a'` is `a` lowered: data as itself, collections element by element, the values of the sorts
@@ -143,7 +194,8 @@ inductive Lows (Ps : Program) (K : Id → Option Id) (Q : Value → Value → Pr
       Lows Ps K Q (.BagV b (bagL ps)) (.BagV b' (bagR ps))
   | map {a b a' b' : Ty} {ps : List ((Value × Value) × (Value × Value))} {d d' : Value} :
       (∀ p ∈ ps, Lows Ps K Q p.1.1 p.1.2) → (∀ p ∈ ps, Lows Ps K Q p.2.1 p.2.2) →
-      Lows Ps K Q d d' → Lows Ps K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
+      Lows Ps K Q d d' → (∀ S, KeysOk S a → KeysOk S a') →
+      Lows Ps K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
   | adt {c c' : Id} {tps tps' : List Ty} {ps : List (Value × Value)} : sort_equality Ps c = none →
       K c = some c' → (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
       Lows Ps K Q (.ADTV c tps (ps.map (·.1))) (.ADTV c' tps' (ps.map (·.2)))
@@ -344,14 +396,14 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         obtain ⟨p, hp, rfl⟩ := fR x hx
         obtain ⟨q, hq, rfl⟩ := fR y hy
         exact (ag p hp q hq).right
-    | @map A B _ _ _ d kx wx h1 =>
-      cases hb with | @map _ _ _ _ _ f ky wy h2 =>
+    | @map A B _ _ _ d kx wx h1 i1 =>
+      cases hb with | @map _ _ _ _ _ f ky wy h2 i2 =>
       cases la with
       | base h => simp [baseKind] at h
-      | @map _ _ _ _ ps _ d' lk lv ld =>
+      | @map _ _ _ _ ps _ d' lk lv ld j1 =>
       cases lb with
       | base h => simp [baseKind] at h
-      | @map _ _ _ _ qs _ f' mk mv mf =>
+      | @map _ _ _ _ qs _ f' mk mv mf j2 =>
       have agk : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
             HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
@@ -404,7 +456,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         · exact ⟨_, .inr (.inl rfl), rfl⟩
         · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
           exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-      refine ⟨_, veq_map hO (eqB O Ps) ?_ ?_, ?_⟩
+      refine ⟨_, veq_map hO (eqB O Ps) (countIs_of_keysOk (P := Ps) i1) ?_ ?_, ?_⟩
       · intro x _ hx y _ hy
         rw [← List.map_append] at hx hy
         obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -423,14 +475,17 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
               ∀ q ∈ qs, eqB O Ps q.1.1 k.1.1 = eqB O P q.1.2 k.1.2 := fun k hk =>
           ⟨fun p hp => (agk p (List.mem_append_left _ hp) k hk).eq,
             fun q hq => (agk q (List.mem_append_right _ hq) k hk).eq⟩
-        have e : mapEqB (eqB O Ps) (mapL ps) d (mapL qs) f =
-            mapEqB (eqB O P) (mapR ps) d' (mapR qs) f' := by
-          unfold mapEqB
+        have hc : countB (eqB O Ps) (mapL ps ++ mapL qs) = countB (eqB O P) (mapR ps ++ mapR qs) := by
+          rw [← List.map_append, ← List.map_append]
+          exact countB_map fun p hp q hq => (agk p hp q hq).eq
+        have e : mapEqC (eqB O Ps) (keyN A) (mapL ps) d (mapL qs) f =
+            mapEqC (eqB O P) (keyN A) (mapR ps) d' (mapR qs) f' := by
+          unfold mapEqC coverB
           rw [sameEntriesB_map hv fun k h => hk k (List.mem_append_left _ h),
             sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
-            hv (d, d') (f, f') (.inl rfl) (.inl rfl)]
+            hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
         rw [e]
-        refine veq_map hO (eqB O P) ?_ ?_
+        refine veq_map hO (eqB O P) (countIs_of_keysOk (P := P) (j1 A i1)) ?_ ?_
         · intro x _ hx y _ hy
           rw [← List.map_append] at hx hy
           obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e

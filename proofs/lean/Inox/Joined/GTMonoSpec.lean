@@ -14,10 +14,11 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The checks of `semantics.md` with more instances
 
-`type-of`, `value-type`, `captured-ctx`, `value-checks` and `captured-check` give the same
+`type-of`, `value-checks` and `captured-typed` give the same
 answers, where they give a type or accept a value, with a list of instances that agrees with the
 first one up to erasure (`InstAgree` of their tuples), such as a longer one (`instAgree_append`).
 -/
@@ -26,9 +27,9 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-variable {O : Oracle} {P : Program} {gt gt' : List Instance}
+variable {O : Oracle} {P : Program} {gt gt' : List Inst}
 
-theorem instL_append (gt1 gt2 : List Instance) : instL (gt1 ++ gt2) = instL gt1 ++ instL gt2 := by
+theorem instL_append (gt1 gt2 : List Inst) : instL (gt1 ++ gt2) = instL gt1 ++ instL gt2 := by
   simp [instL]
 
 /-- `type-of` gives the same types with instances that agree with those of `gt`. -/
@@ -40,44 +41,13 @@ theorem type_of_mono (hA : InstAgree (instL gt) (instL gt')) {sub ctx : List Par
     rw [type_of_eq fs cs ss is eqs x gt' _ e (Nat.lt_succ_self _)]
     exact tcE_mono hA e _ T h
 
-/-- `value_types` with types of the values that are kept. -/
-theorem value_types_mono_of : ∀ {xs : List Value} {Ts : List Ty},
-    (∀ a ∈ xs, ∀ T, value_type O P gt a = some T → value_type O P gt' a = some T) →
-    value_types O P gt xs = some Ts → value_types O P gt' xs = some Ts
-  | [], _, _, h => by simpa [value_types] using h
-  | a :: xs, Ts, ih, h => by
-    simp only [value_types] at h ⊢
-    cases ha : value_type O P gt a with
-    | none => simp [ha] at h
-    | some T =>
-      rw [ih a (.head _) T ha]; rw [ha] at h
-      cases hr : value_types O P gt xs with
-      | none => simp [hr] at h
-      | some Us =>
-        rw [value_types_mono_of (fun b hb => ih b (.tail _ hb)) hr]; rw [hr] at h; exact h
-
-/-- `captured_ctx` with types of the captured values that are kept. -/
-theorem captured_ctx_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List Id} {ctx : List Param},
-    (∀ y a, Binding.Binding y a ∈ bs → ∀ T, value_type O P gt a = some T →
-      value_type O P gt' a = some T) →
-    captured_ctx O P gt e seen bs = some ctx → captured_ctx O P gt' e seen bs = some ctx
-  | [], _, _, _, h => by simpa [captured_ctx] using h
-  | .Binding y w :: rest, seen, ctx, ih, h => by
-    have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ T, value_type O P gt a = some T →
-        value_type O P gt' a = some T := fun z a hm => ih z a (.tail _ hm)
-    simp only [captured_ctx] at h ⊢
-    by_cases hy : occurs_free y e = true ∧ ¬mem_id y seen = true
-    · rw [dite_eq_left hy] at h ⊢
-      cases hw : value_type O P gt w with
-      | none => simp [hw] at h
-      | some t =>
-        rw [ih y w (.head _) t hw]; rw [hw] at h
-        cases hr : captured_ctx O P gt e (y :: seen) rest with
-        | none => simp [hr] at h
-        | some c =>
-          rw [captured_ctx_mono_of ih' hr]; rw [hr] at h; exact h
-    · rw [dite_eq_right hy] at h ⊢
-      exact captured_ctx_mono_of ih' h
+/-- A type that `type-of` gives is given with instances that agree with those of `gt`. -/
+theorem is_type_mono (hA : InstAgree (instL gt) (instL gt')) {u : Ty} {sub ctx : List Param}
+    {e : Expr} (h : is_type u (type_of P gt sub ctx e) = true) :
+    is_type u (type_of P gt' sub ctx e) = true := by
+  cases ht : type_of P gt sub ctx e with
+  | none => rw [ht] at h; simp [is_type] at h
+  | some T => rw [type_of_mono hA ht]; rw [ht] at h; exact h
 
 theorem sizeOf_binding_lt {y : Id} {a : Value} {bs : List Binding} (h : Binding.Binding y a ∈ bs) :
     sizeOf a < sizeOf bs := by
@@ -85,73 +55,33 @@ theorem sizeOf_binding_lt {y : Id} {a : Value} {bs : List Binding} (h : Binding.
   simp at this
   omega
 
-/-- `value-type` gives the same types with instances that agree with those of `gt`. -/
-theorem value_type_mono (hA : InstAgree (instL gt) (instL gt')) :
-    ∀ n (v : Value), sizeOf v < n → ∀ T, value_type O P gt v = some T →
-      value_type O P gt' v = some T := by
-  intro n
-  induction n with
-  | zero => intro v hv; omega
-  | succ n ih =>
-    intro v hv T h
-    cases v with
-    | TupleV xs =>
-      simp only [value_type] at h ⊢
-      cases hx : value_types O P gt xs with
-      | none => simp [hx, map_tuple_type] at h
-      | some Ts =>
-        rw [value_types_mono_of (fun a ha T' h' => ih a
-          (by have := List.sizeOf_lt_of_mem ha; simp at hv; omega) T' h') hx]
-        rw [hx] at h; exact h
-    | ClosureV ps b env =>
-      cases env with
-      | Env tys vars =>
-      simp only [value_type] at h ⊢
-      cases hc : captured_ctx O P gt (.Lambda ps b) [] vars with
-      | none => simp [hc] at h
-      | some ctx =>
-        rw [captured_ctx_mono_of (fun y a hm T' h' => ih a
-          (by have := sizeOf_binding_lt hm; simp at hv; omega) T' h') hc]
-        rw [hc] at h
-        simp only at h ⊢
-        cases ht : type_of P gt (env_subst O tys) (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types (env_subst O tys) (param_types ps)))) ctx) b with
-        | none => simp [ht] at h
-        | some u => rw [type_of_mono hA ht]; rw [ht] at h; exact h
-    | _ => simp only [value_type] at h ⊢; exact h
+variable {L : List LambdaEntry}
 
-/-- `captured_ctx` gives the same context with instances that agree with those of `gt`. -/
-theorem captured_ctx_mono (hA : InstAgree (instL gt) (instL gt')) {e : Expr} {bs : List Binding}
-    {seen : List Id} {ctx : List Param} (h : captured_ctx O P gt e seen bs = some ctx) :
-    captured_ctx O P gt' e seen bs = some ctx :=
-  captured_ctx_mono_of (fun _ a _ T h' => value_type_mono hA _ a (Nat.lt_succ_self _) T h') h
-
-/-- `captured_check` with checks of the captured values that are kept. -/
-theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List Id},
-    (∀ y a, Binding.Binding y a ∈ bs → ∀ t, value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) →
-    (∀ a T, value_type O P gt a = some T → value_type O P gt' a = some T) →
-    captured_check O P gt e seen bs = true → captured_check O P gt' e seen bs = true
-  | [], _, _, _, h => by simp [captured_check]
-  | .Binding y w :: rest, seen, ih, hvt, h => by
-    have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt t a = true →
-        value_checks O P gt' t a = true := fun z a hm => ih z a (.tail _ hm)
-    simp only [captured_check] at h ⊢
-    by_cases hy : occurs_free y e = true ∧ ¬mem_id y seen = true
-    · rw [dite_eq_left hy, Bool.and_eq_true] at h ⊢
-      refine ⟨?_, captured_check_mono_of ih' hvt h.2⟩
+/-- `captured_typed` with checks of the captured values that are kept. -/
+theorem captured_typed_mono_of {c : List Param} : ∀ {bs : List Binding} {seen : List Id},
+    (∀ y a, Binding.Binding y a ∈ bs → ∀ t, value_checks O P gt L t a = true →
+      value_checks O P gt' L t a = true) →
+    captured_typed O P gt L c seen bs = true → captured_typed O P gt' L c seen bs = true
+  | [], _, _, _ => by simp [captured_typed]
+  | .Binding y w :: rest, seen, ih, h => by
+    have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt L t a = true →
+        value_checks O P gt' L t a = true := fun z a hm => ih z a (.tail _ hm)
+    simp only [captured_typed] at h ⊢
+    by_cases hy : mem_id y seen = true
+    · simp only [hy, ↓reduceDIte] at h ⊢
+      exact captured_typed_mono_of ih' h
+    · simp only [hy, ↓reduceDIte, Bool.false_eq_true, Bool.and_eq_true] at h ⊢
+      refine ⟨?_, captured_typed_mono_of ih' h.2⟩
       have h1 := h.1
-      cases hw : value_type O P gt w with
-      | none => simp [hw] at h1
+      cases ht : ctx_type c y with
+      | none => rfl
       | some t =>
-        rw [hvt w t hw]; rw [hw] at h1
+        simp only [ht] at h1 ⊢
         exact ih y w (.head _) _ h1
-    · rw [dite_eq_right hy] at h ⊢
-      exact captured_check_mono_of ih' hvt h
 
 theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt t a = true → value_checks O P gt' t a = true) →
-    values_check O P gt ts xs = true → values_check O P gt' ts xs = true
+    (∀ a ∈ xs, ∀ t, value_checks O P gt L t a = true → value_checks O P gt' L t a = true) →
+    values_check O P gt L ts xs = true → values_check O P gt' L ts xs = true
   | [], [], _, _ => by simp [values_check]
   | [], _ :: _, _, h => by simp [values_check] at h
   | _ :: _, [], _, h => by simp [values_check] at h
@@ -160,27 +90,27 @@ theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},
     exact ⟨ih a (.head _) t h.1, values_check_mono_of (fun b hb => ih b (.tail _ hb)) h.2⟩
 
 theorem all_check_mono_of {t : Ty} : ∀ {xs : List Value},
-    (∀ a ∈ xs, value_checks O P gt t a = true → value_checks O P gt' t a = true) →
-    all_check O P gt t xs = true → all_check O P gt' t xs = true
+    (∀ a ∈ xs, value_checks O P gt L t a = true → value_checks O P gt' L t a = true) →
+    all_check O P gt L t xs = true → all_check O P gt' L t xs = true
   | [], _, _ => by simp [all_check]
   | a :: xs, ih, h => by
     simp only [all_check, Bool.and_eq_true] at h ⊢
     exact ⟨ih a (.head _) h.1, all_check_mono_of (fun b hb => ih b (.tail _ hb)) h.2⟩
 
 theorem bag_check_mono_of {t : Ty} : ∀ {xs : List BagEntry},
-    (∀ a k, BagEntry.BagEntry a k ∈ xs → value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) →
-    bag_check O P gt t xs = true → bag_check O P gt' t xs = true
+    (∀ a k, BagEntry.BagEntry a k ∈ xs → value_checks O P gt L t a = true →
+      value_checks O P gt' L t a = true) →
+    bag_check O P gt L t xs = true → bag_check O P gt' L t xs = true
   | [], _, _ => by simp [bag_check]
   | .BagEntry a k :: xs, ih, h => by
     simp only [bag_check, Bool.and_eq_true] at h ⊢
-    exact ⟨ih a k (.head _) h.1, bag_check_mono_of (fun b j hb => ih b j (.tail _ hb)) h.2⟩
+    exact ⟨⟨h.1.1, ih a k (.head _) h.1.2⟩, bag_check_mono_of (fun b j hb => ih b j (.tail _ hb)) h.2⟩
 
 theorem map_check_mono_of {k w : Ty} : ∀ {xs : List MapEntry},
-    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) ∧ (value_checks O P gt t c = true →
-      value_checks O P gt' t c = true)) →
-    map_check O P gt k w xs = true → map_check O P gt' k w xs = true
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt L t a = true →
+      value_checks O P gt' L t a = true) ∧ (value_checks O P gt L t c = true →
+      value_checks O P gt' L t c = true)) →
+    map_check O P gt L k w xs = true → map_check O P gt' L k w xs = true
   | [], _, _ => by simp [map_check]
   | .MapEntry a c :: xs, ih, h => by
     simp only [map_check, Bool.and_eq_true] at h ⊢
@@ -189,19 +119,17 @@ theorem map_check_mono_of {k w : Ty} : ∀ {xs : List MapEntry},
 
 /-- `value-checks` accepts the same values with instances that agree with those of `gt`. -/
 theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
-    ∀ n (v : Value), sizeOf v < n → ∀ t, value_checks O P gt t v = true →
-      value_checks O P gt' t v = true := by
-  have hvt : ∀ a T, value_type O P gt a = some T → value_type O P gt' a = some T :=
-    fun a T h => value_type_mono hA _ a (Nat.lt_succ_self _) T h
+    ∀ n (v : Value), sizeOf v < n → ∀ t, value_checks O P gt L t v = true →
+      value_checks O P gt' L t v = true := by
   intro n
   induction n with
   | zero => intro v hv; omega
   | succ n ihn =>
     intro v hv
-    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt t a = true →
-        value_checks O P gt' t a = true := fun a ha t h => ihn a (by omega) t h
-    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt t v = true →
-        value_checks O P gt' t v = true from fun t => H _ t (Nat.lt_succ_self _)
+    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt L t a = true →
+        value_checks O P gt' L t a = true := fun a ha t h => ihn a (by omega) t h
+    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt L t v = true →
+        value_checks O P gt' L t v = true from fun t => H _ t (Nat.lt_succ_self _)
     intro m
     induction m with
     | zero => intro t ht; omega
@@ -226,7 +154,9 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
           | some Fs =>
             rw [hf] at h
             simp only [Bool.and_eq_true] at h ⊢
-            exact ⟨h.1, values_check_mono_of (fun a ha t h => IHv a
+            have he := h.1.2
+            rw [equality_ok_eq] at he ⊢
+            exact ⟨⟨h.1.1, eqOk_mono hA he.1, he.2⟩, values_check_mono_of (fun a ha t h => IHv a
               (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.2⟩
         | _ => simp [value_checks] at h
       | PropType =>
@@ -234,14 +164,10 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
         | PropV e env =>
           cases env with
           | Env tys vars =>
-          simp only [value_checks] at h ⊢
-          cases hc : captured_ctx O P gt e [] vars with
-          | none => simp [hc] at h
-          | some ctx =>
-            rw [captured_ctx_mono hA hc]; rw [hc, Bool.and_eq_true] at h
-            rw [Bool.and_eq_true]
-            exact ⟨h.1, captured_check_mono_of (fun y a hm t h' => IHv a
-              (by have := sizeOf_binding_lt hm; simp; omega) t h') hvt h.2⟩
+          simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+          obtain ⟨ctx, h1, h2⟩ := h
+          exact ⟨ctx, h1, captured_typed_mono_of (fun y a hm t h' => IHv a
+            (by have := sizeOf_binding_lt hm; simp; omega) t h') h2⟩
         | _ => simp [value_checks] at h
       | SetType u =>
         cases v with
@@ -254,15 +180,14 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
         cases v with
         | BagV t' xs =>
           simp only [value_checks, Bool.and_eq_true] at h ⊢
-          exact ⟨h.1, bag_check_mono_of (fun a k ha h => IHv a
-            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h.2⟩
+          exact ⟨⟨h.1.1, bag_check_mono_of (fun a k ha h => IHv a
+            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h.1.2⟩, h.2⟩
         | _ => simp [value_checks] at h
       | MapType k w =>
         cases v with
         | MapV k' t' xs d =>
           simp only [value_checks, Bool.and_eq_true] at h ⊢
-          refine ⟨h.1, ?_⟩
-          exact ⟨map_check_mono_of (fun a c ha t => ⟨fun h => IHv a
+          exact ⟨h.1, map_check_mono_of (fun a c ha t => ⟨fun h => IHv a
             (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
             (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.2.1,
             IHv d (by simp) w h.2.2⟩
@@ -275,23 +200,24 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
         | ClosureV ps b env =>
           cases env with
           | Env tys vars =>
-          simp only [value_checks] at h ⊢
-          cases hft : value_type O P gt (.ClosureV ps b (.Env tys vars)) with
-          | none => simp [hft] at h
-          | some ft =>
-            rw [hvt _ _ hft]; rw [hft, Bool.and_eq_true] at h
-            rw [Bool.and_eq_true]
-            exact ⟨h.1, captured_check_mono_of (fun y a hm t h' => IHv a
-              (by have := sizeOf_binding_lt hm; simp; omega) t h') hvt h.2⟩
+          have hcap : ∀ c, captured_typed O P gt L c [] vars = true →
+              captured_typed O P gt' L c [] vars = true := fun c =>
+            captured_typed_mono_of (fun y a hm t h' => IHv a
+              (by have := sizeOf_binding_lt hm; simp; omega) t h')
+          simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h ⊢
+          obtain ⟨h1, h2⟩ := h
+          refine ⟨h1, ?_⟩
+          rcases h2 with ⟨hp, ctx, ⟨hb, hc⟩, ht⟩ | ⟨ctx, ⟨hm, hb, hc⟩, ht⟩
+          · exact .inl ⟨hp, ctx, ⟨hb, hcap _ hc⟩, is_type_mono hA ht⟩
+          · exact .inr ⟨ctx, ⟨hm, hb, hcap _ hc⟩, is_type_mono hA ht⟩
         | _ => simp [value_checks] at h
       | _ => simp only [value_checks] at h ⊢; exact h
 
-/-- `captured-check` accepts the same captured values with instances that agree with those of
+/-- `captured_typed` accepts the same captured values with instances that agree with those of
 `gt`. -/
-theorem captured_check_mono (hA : InstAgree (instL gt) (instL gt')) {e : Expr}
-    {bs : List Binding} {seen : List Id} (h : captured_check O P gt e seen bs = true) :
-    captured_check O P gt' e seen bs = true :=
-  captured_check_mono_of (fun _ a _ t h' => value_checks_mono hA _ a (Nat.lt_succ_self _) t h')
-    (fun a T h' => value_type_mono hA _ a (Nat.lt_succ_self _) T h') h
+theorem captured_typed_mono (hA : InstAgree (instL gt) (instL gt')) {c : List Param}
+    {bs : List Binding} {seen : List Id} (h : captured_typed O P gt L c seen bs = true) :
+    captured_typed O P gt' L c seen bs = true :=
+  captured_typed_mono_of (fun _ a _ t h' => value_checks_mono hA _ a (Nat.lt_succ_self _) t h') h
 
 end Inox.Joined

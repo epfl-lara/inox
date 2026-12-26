@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Values that evaluation can't tell apart
 
@@ -51,7 +52,7 @@ inductive VR (H : Expr → Prop) : Value → Value → Prop where
   | set {t u : Ty} {xs ys : List Value} : RVs (VR H) xs ys → VR H (.SetV t xs) (.SetV u ys)
   | bag {t u : Ty} {xs ys : List BagEntry} : RBs (VR H) xs ys → VR H (.BagV t xs) (.BagV u ys)
   | map {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value} : RMs (VR H) xs ys →
-      VR H d e → VR H (.MapV k t xs d) (.MapV k' t' ys e)
+      VR H d e → erase k = erase k' → VR H (.MapV k t xs d) (.MapV k' t' ys e)
   | adt {c : Id} {tps tps' : List Ty} {xs ys : List Value} : RVs (VR H) xs ys →
       VR H (.ADTV c tps xs) (.ADTV c tps' ys)
   | clo {ps : List Param} {b : Expr} {t t' : List TypeBinding} {vs ws : List Binding} : H b →
@@ -87,10 +88,10 @@ theorem vr_bag {t : Ty} {xs : List BagEntry} {w : Value} (h : VR H (.BagV t xs) 
   | bag h => exact ⟨_, _, rfl, h⟩
 
 theorem vr_map {k t : Ty} {xs : List MapEntry} {d w : Value} (h : VR H (.MapV k t xs d) w) :
-    ∃ k' t' ys e, w = .MapV k' t' ys e ∧ RMs (VR H) xs ys ∧ VR H d e := by
+    ∃ k' t' ys e, w = .MapV k' t' ys e ∧ RMs (VR H) xs ys ∧ VR H d e ∧ erase k = erase k' := by
   cases h with
   | scalar h => cases h
-  | map h h' => exact ⟨_, _, _, _, rfl, h, h'⟩
+  | map h h' hk => exact ⟨_, _, _, _, rfl, h, h', hk⟩
 
 theorem vr_adt {c : Id} {tps : List Ty} {xs : List Value} {w : Value} (h : VR H (.ADTV c tps xs) w) :
     ∃ tps' ys, w = .ADTV c tps' ys ∧ RVs (VR H) xs ys := by
@@ -314,6 +315,40 @@ theorem vr_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
     refine eq_bnd (E (s1 _ hq) (s2 _ hp) g1 g2) fun b => ?_
     rw [vr_same_entries hx hy hd he h1 h2 h3 h4 (fun x v h => hk x v (.tail _ h)) t]
 
+omit hO hO' E in
+theorem mem_append_entries' {e : MapEntry} : ∀ {xs ys : List MapEntry},
+    e ∈ append_entries xs ys → e ∈ xs ∨ e ∈ ys
+  | [], _, h => by simp only [append_entries] at h; exact .inr h
+  | _ :: _, _, h => by
+    simp only [append_entries, List.mem_cons] at h ⊢
+    rcases h with h | h
+    · exact .inl (.inl h)
+    · exact (mem_append_entries' h).imp .inr id
+
+omit hO hO' E in
+theorem rms_append : ∀ {xs xs' ys ys' : List MapEntry}, RMs (VR H) xs xs' → RMs (VR H) ys ys' →
+    RMs (VR H) (append_entries xs ys) (append_entries xs' ys')
+  | _, _, _, _, .nil, h => by simpa only [append_entries] using h
+  | _, _, _, _, .cons h hv t, h' => by
+    simp only [append_entries]; exact .cons h hv (rms_append t h')
+
+theorem vr_distinct_keys : ∀ {es es' : List MapEntry} {acc acc' : List Value},
+    (∀ x v, MapEntry.MapEntry x v ∈ es → sizeOf x < s) → (∀ x ∈ acc, sizeOf x < s) →
+    RMs (VR H) es es' → RVs (VR H) acc acc' →
+      distinct_keys O P n acc es = distinct_keys O' P n acc' es'
+  | _, _, _, _, _, _, .nil, _ => by simp only [distinct_keys]
+  | .MapEntry k _ :: _, .MapEntry _ _ :: _, _, _, hk, ha, .cons h _ t, hacc => by
+    simp only [distinct_keys]
+    rw [vr_contains hO hO' E (hk _ _ (.head _)) h ha hacc]
+    split
+    · split
+      · exact vr_distinct_keys (fun x v m => hk x v (.tail _ m)) ha t hacc
+      · rw [vr_distinct_keys (fun x v m => hk x v (.tail _ m))
+          (fun x m => (List.mem_cons.1 m).elim (fun e => e ▸ hk _ _ (.head _)) (ha x)) t
+          (.cons h hacc)]
+    · rfl
+    · rfl
+
 end
 
 section
@@ -367,8 +402,8 @@ theorem vr_eqAt : ∀ s, EqAt H O O' P n s := by
     | MapV kt vt xs d =>
       cases b <;> simp [vkind] at hk
       rename_i kt2 vt2 ys e
-      obtain ⟨_, _, xs', d', rfl, hx, hd⟩ := vr_map ha
-      obtain ⟨_, _, ys', e', rfl, hy, he⟩ := vr_map hb
+      obtain ⟨_, _, xs', d', rfl, hx, hd, hkt⟩ := vr_map ha
+      obtain ⟨_, _, ys', e', rfl, hy, he, -⟩ := vr_map hb
       simp only [Value.MapV.sizeOf_spec] at hsa hsb
       have sx : ∀ z w, MapEntry.MapEntry z w ∈ xs → sizeOf z < s ∧ sizeOf w < s := fun z w h => by
         have := List.sizeOf_lt_of_mem h; simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
@@ -379,6 +414,13 @@ theorem vr_eqAt : ∀ s, EqAt H O O' P n s := by
       rw [ih (by omega) (by omega) hd he,
         vr_same_entries hO hO' ih sx sy (by omega) (by omega) hx hy hd he (fun z w h => (sx z w h).1) hx,
         vr_same_entries hO hO' ih sx sy (by omega) (by omega) hx hy hd he (fun z w h => (sy z w h).1) hy]
+      cases P with
+      | Program _ cs ss _ _ _ =>
+      simp only [keys_cover, hkt]
+      rw [vr_distinct_keys hO hO' ih (fun z w m => by
+          rcases mem_append_entries' m with m | m
+          · exact (sx z w m).1
+          · exact (sy z w m).1) (fun _ m => by cases m) (rms_append hx hy) .nil]
     | ADTV c tps xs =>
       cases b <;> simp [vkind] at hk
       obtain ⟨_, xs', rfl, hx⟩ := vr_adt ha
@@ -481,7 +523,7 @@ theorem rr_bag_remove (hv : VR H v v') : ∀ {xs xs' : List BagEntry}, RBs (VR H
   | _, _, .nil => by rw [bag_remove_bnd, bag_remove_bnd]; exact .nil
   | _, _, .cons h t => by
     rw [bag_remove_bnd, bag_remove_bnd]
-    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => t) fun _ =>
+    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => rr_bag_remove hv t) fun _ =>
       rr_bnd (rr_bag_remove hv t) fun _ _ h' => .cons h h'
 
 theorem rr_bag_set {k : Int} (hv : VR H v v') (hx : RBs (VR H) bs bs') :
@@ -511,7 +553,7 @@ theorem rr_map_remove (hv : VR H v v') : ∀ {xs xs' : List MapEntry}, RMs (VR H
   | _, _, .nil => by rw [map_remove_bnd, map_remove_bnd]; exact .nil
   | _, _, .cons h h1 t => by
     rw [map_remove_bnd, map_remove_bnd]
-    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => t) fun _ =>
+    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => rr_map_remove hv t) fun _ =>
       rr_bnd (rr_map_remove hv t) fun _ _ h' => .cons h h1 h'
 
 theorem rr_map_put {w w' : Value} (hv : VR H v v') (hw : VR H w w') (hx : RMs (VR H) ms ms') :

@@ -545,7 +545,7 @@ def lk_constructors():
 
 
 def read_sort_tys(ty_list):
-    text = read(LEAN / "Inox" / "Input.lean")
+    text = read(LEAN / "Inox" / "Reading.lean")
     ty_set = set(ty_list)
     body = lean_block(text, "def readSortTy ")
     found = {c for c in re.findall(r"\.(\w+)", body) if c in ty_set}
@@ -572,7 +572,7 @@ def source_kinds(ty_list):
 
 
 def read_pure_exprs(expr_list):
-    text = read(LEAN / "Inox" / "Input.lean")
+    text = read(LEAN / "Inox" / "Reading.lean")
     expr_set = set(expr_list)
     body = lean_block(text, "def readPure ")
     return {
@@ -705,7 +705,7 @@ def informational_sections(expr_list):
     out += [
         "## `Input.readPure` coverage",
         "",
-        "Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. "
+        "Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. "
         f"{len(rp_list)} / {len(expr_list)} `Expr` constructors are accepted in refinement predicates "
         f"({len(expr_list) - len(rp_list)} not accepted).",
         "",

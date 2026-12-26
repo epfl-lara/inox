@@ -136,5 +136,7 @@ import all Inox.Semantics
 - [The rules of the unrolling](doc/rules.md): how the facts of a script are shown to hold in the intended model of a solution.
 - [The input and the encoders](doc/input.md): what is checked and proved between the input of a certificate and the script: the encoders, the steps of the simplification, function values, the lowering to the query.
 - [What the checker covers of what Inox can emit](doc/coverage.md): each expression of the semantics, kind of rule and rule of a step of the simplification, with what the checker has of it; written and checked by [`coverage.py`](coverage.py).
+- [Which clauses of Inox the checker is proved to accept](doc/accepted-rules.md): for each kind of rule of the unrolling, the theorem that says so, or what is missing.
 - [The lowering of the input to the query](doc/lowering.md): what expressions, types and values are lowered to, the theorems about it, and how the link reads and checks it.
+- [Plan, status and next steps](doc/plan.md): the state of the work on these proofs.
 - [What is not proved yet](doc/not-proved.md): what the theorems leave out: the rules, the input and the encoders, the link between the proof and the script.

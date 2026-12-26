@@ -70,7 +70,8 @@ def contractFun (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
     | .Ok (.FunDef g tps ps _ _ b) => decide (g = d.f) && decide (tps = d.tparams) &&
         decide (ps = param_ids d.ps) && exprEq 1000 b (postBody d.U d.body)
     | _ => false) &&
-  decide (param_ids d.ps).Nodup && decide (d.tparams.length = θ.length) && tysAtB [] θ θ
+  decide (param_ids d.ps).Nodup && decide (d.tparams.length = θ.length) && tysAtB [] θ θ &&
+    R.contractArgs θ
 
 /-- What `build` reads, with the terms `Y` that hold values of their types and the predicates that have a
 Boolean value. -/
@@ -99,7 +100,7 @@ types, by their contracts (`InputRead.ContractsHold`), under partial functions, 
 `J` hold. The input assumes no propositions: an assumed quantifier may have no value (`AssumesQD`). -/
 def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
-  if !R.total && !R.propAsm then R.contracts.flatMap fun d =>
+  if !R.total && R.keepStuck && !R.propAsm && !L.looseLets then R.contracts.flatMap fun d =>
     (L.callInsts d.f).flatMap fun o =>
     let θ := o.getD []
     match (L.sig R).funs d.f o with
@@ -110,6 +111,40 @@ def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : Val
       | none => []
     | none => []
   else []
+
+/-- `contractRun`, where `f` is the function of the query, and `c` and `kt` are what `argAlts` reads. -/
+def contractRunOf (c : BuildSig) (kt : KindTo) (tot : Bool) (known : List TRef) (f : SmtTerm) (s : Sig)
+    (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (q : SmtTerm × SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if spine f (smtArgs q.2) = q.2 ∧ (q.1 = .Boolean true ∨ __smtx_typeof q.1 = .Bool) then
+    (argAlts c tot kt known (bind_types d.tparams θ []) [] d.ps
+      (s.params.map Prod.snd) ks (smtArgs q.2)).map
+        fun (G, ctx') => ((if q.1 = .Boolean true then [] else [.not q.1]) ++ G,
+          ⟨bind_types d.tparams θ [], ctx', q.2, k, d.U, s.ret⟩)
+  else []
+
+/-- `contractRuns`, which reads the datatypes and the signatures of the query once. -/
+def contractRunsOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
+  if !R.total && R.keepStuck && !R.propAsm && !L.looseLets then
+    let D := dataOf r
+    let S := sigsR r
+    let c := knownBuild R r L V Y
+    let F := (L.sig R).funs
+    R.contracts.flatMap fun d =>
+    (L.callInsts d.f).flatMap fun o =>
+    let θ := o.getD []
+    match F d.f o with
+    | some (g, ks, k) =>
+      match S.find? fun s => decide (s.name = g) && !s.prop && !s.app with
+      | some s => if contractFun R d θ && mapFreeArgs D (s.params.map Prod.snd) then
+          let f := SmtTerm.UConst (nm s.name) (s.toDef D).ty
+          J.flatMap (contractRunOf c (linkKindTo R r L) R.total known f s d θ ks k) else []
+      | none => []
+    | none => []
+  else []
+
+@[csimp] theorem contractRuns_eq_once : @contractRuns = @contractRunsOnce := rfl
 
 /-! ## Values without maps -/
 
@@ -158,6 +193,62 @@ theorem nrm_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D 
       simp only [Value.TupleV.sizeOf_spec] at hs
       omega
 
+/-- A value of a type without maps nor functions has no maps, so its maps have `countless` keys. -/
+theorem allKeysC_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
+    ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → mapFreeIn ns T = true → HasV D v T → AllKeysC v
+  | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, v, T, hs, hT, hv => by
+    have ih := allKeysC_mapFree hM n
+    have hall : ∀ {us : List Value} {Ts : List Ty}, (∀ x ∈ us, sizeOf x < n) →
+        (∀ U ∈ Ts, mapFreeIn ns U = true) → List.Forall₂ (HasV D) us Ts → AllKeysCl us := by
+      intro us Ts h1 h2 h3
+      induction h3 with
+      | nil => trivial
+      | cons h _ ih' =>
+        exact ⟨ih _ _ (h1 _ (.head _)) (h2 _ (.head _)) h,
+          ih' (fun x hx => h1 x (.tail _ hx)) fun U hU => h2 U (.tail _ hU)⟩
+    rcases fragTy_cases (hasV_fragTy hv) with
+      rfl | rfl | rfl | ⟨sg, bw, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int hv; trivial
+    · obtain ⟨i, rfl⟩ := hasV_bool hv; trivial
+    · obtain ⟨i, rfl⟩ := hasV_real hv; trivial
+    · obtain ⟨x, rfl, _⟩ := hasV_bv hv; trivial
+    · cases v <;> try no_hasV hv
+      trivial
+    · obtain ⟨c, us, d1, i, fs, rfl, hc1, hs1, hus⟩ := hasV_data hv
+      rw [AllKeysC]
+      refine hall (fun x hx => ?_) (fun U hU => ?_) hus
+      · have := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hs
+        omega
+      · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+        exact hM d1 (findCtor_spec hc1).1 (hs1 ▸ List.contains_iff_mem.mp hT) (_, fs)
+          (List.mem_of_getElem? (findCtor_spec hc1).2) f hf
+    · obtain ⟨B1, us, rfl, hB1, -, hus⟩ := hasV_set hv
+      rw [AllKeysC, allKeysCl_iff]
+      exact fun x hx => ih x A (by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hs
+        omega) hT (hus x hx)
+    · simp [mapFreeIn] at hT
+    · simp [mapFreeIn] at hT
+    · obtain ⟨us, rfl, hus⟩ := hasV_tuple hv
+      rw [AllKeysC]
+      refine hall (fun x hx => ?_) (mapFreesIn_iff.mp hT) hus
+      have := List.sizeOf_lt_of_mem hx
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      omega
+
+theorem allKeysCl_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D ns) {bs : List Value}
+    {Ts : List Ty} (hT : mapFreesIn ns Ts = true) (hb : List.Forall₂ (HasV D) bs Ts) : AllKeysCl bs := by
+  induction hb with
+  | nil => trivial
+  | cons h _ ih =>
+    have hT := mapFreesIn_iff.mp hT
+    exact ⟨allKeysC_mapFree hM _ _ _ (Nat.lt_succ_self _) (hT _ (.head _)) h,
+      ih (mapFreesIn_iff.mpr fun U hU => hT U (.tail _ hU))⟩
+
 /-- What values are lowered to, they are lowered to every value of the same types that is the same
 value of Logos, where these types are of values without maps nor functions. -/
 theorem vks_of_trVs [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns) {K : CMap}
@@ -183,7 +274,7 @@ theorem vks_of_trVs [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (
     | cons h1 _ ih =>
       rw [nrms, nrm_mapFree hM _ _ _ (Nat.lt_succ_self _) (hT' _ (.head _)) h1,
         ih fun U hU => hT' U (.tail _ hU)]
-  exact hn ▸ vks_nrms h hc
+  exact hn ▸ vks_nrms h hc (keysKs_allKeysC ks bs (allKeysCl_mapFree hM hT hb))
 
 /-! ## The contracts -/
 
@@ -199,26 +290,61 @@ section Sound
 variable [FunTyping] [ByResults]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
 
-theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial)
+    (Cd := CodeTy O R L) (fun _ _ _ _ _ _ _ => trivial) (fun _ h => h)
     (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
-  have hh := hasK_sound hO hTW (m := sizeOf v + 1)
+  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun _ h => h)
     (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) _ h1 (Nat.lt_succ_self _) hv
   refine ⟨hh, ?_⟩
   rcases h2 with h2 | h2
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
+omit [ByResults] in
+/-- The contracts of the functions of the input hold where the closures of their bodies are of the
+types of the functions, whose parameters are distinct (the statement of `InputRead.ContractsHold` before it was weakened to what
+its uses need). -/
+theorem contractsHold_of_typed (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hnds : ∀ c ∈ R.contracts, (param_ids c.ps).Nodup)
+    (h : ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
+      let env : Env := .Env (bind_types c.tparams θ []) []
+      O.has_type R.program env (.ClosureV c.ps c.body env) (.PiType c.ps c.U) = true) :
+    R.ContractsHold O := by
+  intro c hc θ hl _ vs bs hvs hbs
+  have hdt := h c hc θ hl
+  simp only at hdt
+  have hnd := hnds c hc
+  have happ : ∀ n, 0 ≤ n → apply O R.program true (n + 1) (.ClosureV c.ps c.body
+      (.Env (bind_types c.tparams θ []) [])) vs =
+      eval O R.program true n (.Env (bind_types c.tparams θ []) bs) c.body := fun n hn => by
+    rw [apply]
+    simp only [show ¬ n + 1 ≤ 0 by omega, dite_false, hbs, append_env_nil, Int.add_sub_cancel]
+  have hparts : fnParts (.PiType c.ps c.U) = some (c.ps, c.U, true) := by simp [fnParts, hnd]
+  refine ⟨fun n r hr => ?_, fun htot => ?_⟩
+  · have := has_type_result hO hTW hparts hdt hvs (n := max n 0 + 1) (r := r) (by
+      rw [happ _ (by omega)]
+      exact eval_up (evalOk_of_sound hO) (by omega) hr)
+    simp only [ite_true] at this
+    rw [← this]
+    exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
+  · obtain ⟨n, a, ha⟩ := has_of_parts hO hTW
+      ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩ hparts hdt hvs
+    rw [apply] at ha
+    split at ha
+    · cases ha
+    · simp only [hbs, append_env_nil] at ha
+      exact ⟨_, _, ha⟩
+
 omit [FunTyping] [ByResults] in
 /-- Where the contract of a function holds, the arguments are of the types of the parameters and its
 call has a value in the input, this is one of the type of the result. -/
-theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
+theorem contract_result (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
     {d : Contract} (hd : d ∈ R.contracts) {θ : List Ty} (hok : contractFun R d θ = true)
     {vs : List Value} (hvs : ParamsTyped O R.program (.Env (bind_types d.tparams θ []) []) vs d.ps)
     {bs : List Binding} (hbs : bind_all (param_ids d.ps) vs = .Ok bs) {n : Int} {a : Value}
@@ -226,7 +352,7 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
       (.FunctionInvocation d.f θ ((param_ids d.ps).map .Variable)) = .Ok a) :
     O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U = true := by
   simp only [contractFun, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨hfd, hnd⟩, hlθ⟩, -⟩ := hok
+  obtain ⟨⟨⟨⟨hfd, hnd⟩, hlθ⟩, -⟩, hθ⟩ := hok
   split at hfd
   swap
   · cases hfd
@@ -235,9 +361,6 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
   obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := hfd
   have hb := exprEq_eq _ _ _ hb
   subst hb
-  have hdt := hC d hd θ hlθ
-  simp only at hdt
-  have hparts : fnParts (.PiType d.ps d.U) = some (d.ps, d.U, true) := by simp [fnParts, hnd]
   have hl : eval_list O R.program true n (.Env [] bs) ((param_ids d.ps).map .Variable) =
       .Ok vs := eval_list_vars (bind_lookups hnd hbs)
   rw [eval, hl] at ha
@@ -249,16 +372,13 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
   · cases ha
   simp only [InputRead.program, hlk', hbs] at ha
   have hb := eval_of_postBody ha
-  refine has_type_result hO hTW hparts hdt hvs (n := n) (r := a) ?_
-  rw [apply]
-  next hn =>
-  simp only [hn, dite_false, hbs, append_env_nil]
-  exact hb
+  rw [← (hC d hd θ hlθ hθ vs bs hvs hbs).1 _ _ hb]
+  exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
 
 /-- The typings of `contractRuns` hold: the calls of the functions of the input that have a value
 where their guards hold, at arguments of the types of the parameters, hold the lowering of a value
 of their declared type. -/
-theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
@@ -289,7 +409,7 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   · cases hG'
   next hc =>
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨htot, hpa⟩ := hc
+  obtain ⟨⟨⟨htot, hks⟩, hpa⟩, hll⟩ := hc
   obtain ⟨d, hd, hG'⟩ := List.mem_flatMap.mp hG'
   obtain ⟨o, -, hG'⟩ := List.mem_flatMap.mp hG'
   simp only at hG'
@@ -359,15 +479,16 @@ theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   have hvks1 := vks_of_trVs hD (mapFreeD_spec hmf.1) hmf.2 hws hvs' (hus.symm.trans hus') hvks
   have hok' := hok
   simp only [contractFun, Bool.and_eq_true, decide_eq_true_eq] at hok'
-  obtain ⟨⟨⟨-, hnd⟩, -⟩, hat⟩ := hok'
+  obtain ⟨⟨⟨⟨-, hnd⟩, -⟩, hat⟩, -⟩ := hok'
   have hlp : (param_ids d.ps).length = vs.length := paramsTyped_length hvs
   obtain ⟨bs0, hbs0⟩ := bind_all_ok' (ids := param_ids d.ps) (vs := vs) hlp
   have hlen := Inox.Lowered.vks_length hvks1
-  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot (assumesQD_of htot hpa) hf
+  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot hks hpa hll (assumesQD_of htot hks hpa)
+    (assumesQDL_of htot hks hpa) hf
     (θ := o.getD []) (fun θ' h => by
       subst h
       exact tysAt_of hat) hnd (hlp.trans hlen.2.symm) hbs0 (hlp.trans hlen.1) hvh hvks1 hq
-  have hres := contract_result hO hTW hL.interps.1 hd hok hvs hbs0 hev
+  have hres := contract_result hTW hL.interps.1 hd hok hvs hbs0 hev
   have hqv : HasV (dataOf r) q s.ret := (call_ty' hO hty hS hP n0).1 s hsm hpp [] _ _ hvs' hq
   have hcv : __smtx_model_eval M c = trV (dataOf r) q := by
     rw [← hsp, eval_spine _ _ _ rfl, hus']

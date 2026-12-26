@@ -207,6 +207,35 @@ MATRIX_CASES = [
              (not (=> (>= x 0) (>= (+ x 1) 1)))))""",
         ("none",),
     ),
+    (
+        "quotient-sorts",
+        "quotients",
+        ("ADTType", "RefinementType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "FunctionInvocation", "Equals", "Times", "GreaterThan"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(declare-const a Frac)
+(declare-const b Frac)
+(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2)
+             (= (num (rep b)) 2) (= (den (rep b)) 4)
+             (not (= a b))))""",
+        ("none",),
+    ),
+    (
+        "higher-order-functions",
+        "functions",
+        ("FunctionType", "IntegerType", "BooleanType"),
+        ("Lambda", "Application", "FunctionInvocation", "Plus", "Equals"),
+        """(define-fun compose ((f (-> Int Int)) (g (-> Int Int))) (-> Int Int)
+  (lambda ((x Int)) (f (g x))))
+(define-fun mkAdd ((k Int)) (-> Int Int)
+  (lambda ((y Int)) (+ k y)))
+(declare-const z Int)
+(assert (not (= (@ (compose (mkAdd 1) (mkAdd 2)) z) (+ z 3))))""",
+        FUNCTION_EQUALITIES,
+    ),
 ]
 
 

@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Monotonicity of evaluation with answers, in the fuel and in the answers to assumptions
 

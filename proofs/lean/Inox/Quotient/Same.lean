@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The discipline doesn't hang on the closures that the oracle admits
 
@@ -77,11 +78,11 @@ theorem eqB_same (h : SameData O O') : eqB O = eqB O' := by
 theorem hasS_mono (h : SameData O O') {S : Shape} {v : Value} (hs : HasS O P F Rep S v) :
     HasS O' P F Rep S v := by
   induction hs with
-  | base h1 => exact .base h1
+  | base h1 hr_ => exact .base h1 hr_
   | tuple h1 _ ih => exact .tuple h1 ih
   | set _ ih => exact .set ih
   | bag _ h2 ih => exact .bag ih (by rw [← h.value_eq]; exact h2)
-  | map _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | map _ _ _ ik i1 i2 i3 => exact .map i1 i2 i3 ik
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3
 
@@ -164,7 +165,7 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | bagInter _ _ i1 i2 => exact .bagInter i1 i2
   | bagUnion _ _ i1 i2 => exact .bagUnion i1 i2
   | bagDiff _ _ i1 i2 => exact .bagDiff i1 i2
-  | mapLit _ _ _ i1 i2 i3 => exact .mapLit i1 i2 i3
+  | mapLit _ _ _ ik i1 i2 i3 => exact .mapLit i1 i2 i3 (by rw [← ht]; exact ik)
   | mapGet _ _ i1 i2 => exact .mapGet i1 i2
   | mapPut _ _ _ i1 i2 i3 => exact .mapPut i1 i2 i3
   | mapMerge _ _ _ i1 i2 i3 => exact .mapMerge i1 i2 i3
@@ -213,7 +214,12 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
     exact .adt h1 h2 h3 h5 h4 (fun i T a b e1 e2 e3 => ih i T b a e1 e3 e2) h7 h6
   | raw h1 h2 h3 h4 h5 _ ih =>
     exact .raw h1 h2 h3 h5 h4 fun i T a b e1 e2 e3 => ih i T b a e1 e3 e2
-  | map l r h1 h2 _ _ _ _ i1 i2 i3 i4 => exact .map r l h2 h1 i2 i1 i3 i4
+  | @map K _ _ _ _ _ xs ys _ _ l r h1 h2 _ _ _ _ _ _ k1 k2 i1 i2 i3 i3l i3r i4 =>
+    have hK := (cmp_shape hO hL (F := D.F) (Rep := Rep) K).equiv
+    exact .map r l h2 h1 i2 i1
+      (fun hc => i3 fun hc' => hc (cov_symm (CV := fun _ => True) hK
+        (fun x a m => ⟨(h1 x a m).1, trivial⟩) (fun x a m => ⟨(h2 x a m).1, trivial⟩) hc'))
+      i3r i3l i4 k2 k1
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
@@ -281,7 +287,7 @@ theorem fcall_noGraph (n : Int) (f : Id) (tps : List Ty) (tys : List TypeBinding
   feq_call (fun _ env e => feval_eq_asmC O P _ env e) f tps tys vs
 
 /-- The invariant that is known of a value with an oracle is known with another. -/
-theorem valid_mono (h : SameData O O') {PW : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+theorem valid_mono (h : SameData O O') (hT : O.Answered) (hO : O.Sound)
     (X : Id → List Ty → List Value → Prop)
     (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
     (hC : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
@@ -334,7 +340,7 @@ theorem good_mono (h : SameData O O')
   refine ⟨hasS_mono h hg.1, ?_⟩
   obtain ⟨hs, hp⟩ := hg
   induction hs with
-  | base h1 => exact .base h1
+  | base h1 _ => exact .base h1
   | @tuple ss xs h1 _ ih =>
     cases hp with
     | base hk => cases hk
@@ -350,7 +356,7 @@ theorem good_mono (h : SameData O O')
     cases hp with
     | base hk => cases hk
     | bag hp h2 => exact .bag (fun x n hx => ih x n hx (hp x n hx)) h2
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ ik i1 i2 i3 =>
     cases hp with
     | base hk => cases hk
     | map p1 p2 p3 =>
@@ -382,9 +388,9 @@ theorem r_mono (h : SameData O O')
     have := hV (.raw h1 h2 h3 h4 h5 h0) (.raw h1 h2 h3 h4 h5 ih)
     exact .adt h1 h2 h3 h4 h5 ih (this.1 h6) (this.2 h7)
   | raw h1 h2 h3 h4 h5 _ ih => exact .raw h1 h2 h3 h4 h5 ih
-  | map l r h1 h2 _ _ _ _ i1 i2 i3 i4 =>
-    exact .map l r (hg ▸ h1) (hg ▸ h2) i1 i2 i3
-      (by rw [← hasS_same h, ← eqB_same h]; exact i4)
+  | map l r h1 h2 _ _ _ _ _ _ k1 k2 i1 i2 i3 i3l i3r i4 =>
+    exact .map l r (hg ▸ h1) (hg ▸ h2) i1 i2 (by rw [← eqB_same h]; exact i3) i3l i3r
+      (by rw [← hasS_same h, ← eqB_same h]; exact i4) k1 k2
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | opq h => exact .opq h
@@ -471,7 +477,8 @@ theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
 exactly the closures that obey its discipline, if for one oracle the laws of the equivalences hold,
 and the invariants of the sorts have the same results whatever is assumed of propositions, on the
 values that programs compute or compare (`InvAlike`). -/
-theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List Ty → Value → Prop}
+theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w) {Rep : Id → List Ty → Value → Prop}
     (hs : RespRep P Rep) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
     (hL : Laws (admitting a₀) P Rep)
     (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀))) :
@@ -483,8 +490,8 @@ theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List T
     have hs' := admitting_same a₀ a
     rw [← rules_same hs'.toSameRest, ← sameTys_same hs'.toSameRest]
     exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs' hL hs
-      (Decls.stable h₀.sound.toSoundRest hf) hI
-  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (Rep := fun _ => Rep)
+      (Decls.stable h₀.sound.toSoundRest hf hn) hI
+  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf hn (Rep := fun _ => Rep)
     (fun a _ => laws_same (admitting_same a₀ a) hL) (fun _ _ => hs)
     (fun a a' ha ha' T v hd => by
       unfold DisciplinedWith Disciplined at hd ⊢
@@ -496,7 +503,8 @@ theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List T
 discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts hold
 alike for all oracles of typed data (`InvDet`), and accept the same values whatever is assumed of
 propositions, among those that programs compute or compare (`InvAlike`). -/
-theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
+theorem exists_exact {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w) (hC : SortsCmp E P)
     {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hP : DataProgram E (admitting a₀) P)
     (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P))
     (hD : InvDet (admitting a₀) P (dataSort E))
@@ -517,7 +525,7 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
       exact propext ⟨typedRep_same h₀.typingWF h₀.sound h.typingWF hs hP hC hD,
         typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP'
           hC hD'⟩
-  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf (respRep_typed h₀.typingWF) h₀ hL hI
+  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf hn (respRep_typed h₀.typingWF) h₀ hL hI
   rw [rep ha] at hL
   simp only [rep ha] at h
   exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, hL, h⟩

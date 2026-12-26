@@ -20,6 +20,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The predicates of an input that is linked to its query
 
@@ -138,8 +139,10 @@ theorem link_oneCtor {R : InputRead} {L : Link} : OneCtor (L.sig R).cmap (linkSo
 
 /-- What the kinds of `linkPred` say, where the function values of the type of a dispatcher are
 those that it applies. -/
-theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {r : TermSteps} {L : Link} {C : Codes} {Cd : Vals} {CT : DCodes} (hCd : Cd.Typed O R.program)
+    (hcl : Cd.DistColl O R.program)
     (hrep : ∀ c θ i ks, (L.sig R).kinds c θ = some (i, ks) → i ∈ linkSorts R L →
       ∀ vs, C.rep c θ vs = vs)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
@@ -147,7 +150,7 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     AtomsOk O R.program (linkPred R r L).low.cmap C (linkPred R r L).low.kinds Cd CT
       (linkPred R r L).atomH (linkPred R r L).atomR where
   has tenv T k h bs v hv := by
-    refine dataH_sound (Cd := Cd) hO hTW hCd (fun tenv T k h bs v hv => ?_) h bs v hv
+    refine dataH_sound (Cd := Cd) hO hTW hCd hcl (fun tenv T k h bs v hv => ?_) h bs v hv
     have hfn : ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) →
         (sameClosed tenv T (erase (.FunctionType Ts U)) || tenv.isEmpty && isFnTy T && R.fnOk T &&
           Inox.Lowered.tyEq 100 (erase T) (erase (.FunctionType Ts U))) = true → Cd g v := by
@@ -182,24 +185,26 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       exact relAny_sound (S := linkSorts R L) (K := (L.sig R).cmap) (relSorts_ok _ _ _ _ _)
         link_oneCtor (fun _ _ _ _ => link_kinds_mem) hrep hv h hw
     | _ => cases h
+  coll := hcl
 
 /-- What `predTr` gives of a predicate of a linked input that holds (as the evaluator of the proofs has it) is true, in
 the models where the calls of the query agree with their evaluation. -/
-theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hty : LogosTyping) {r : TermSteps} {L : Link}
     {P : Program} {C : Codes} {Cd : Vals} {CT : DCodes} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel}
     (hS : SigOk (dataOf r) (sigsR r)) (hFo : FoData (dataOf r)) (hPD : ProgData (dataOf r) P)
     (hpl : (linkPred R r L).plain = true → ProgPlain (dataOf r) P)
     (hpn : PlainOn (linkPred R r L).plainNs (dataOf r) P) (hct : ∀ m, CallTy G O P (dataOf r) (sigsR r) m)
-    (hCd : Cd.Typed O R.program)
+    (hCd : Cd.Typed O R.program) (hcl : Cd.DistColl O R.program)
     (hrep : ∀ c θ i ks, (L.sig R).kinds c θ = some (i, ks) → i ∈ linkSorts R L →
       ∀ vs, C.rep c θ vs = vs) (hL : LowerTruth noGraph G O R.program P C Cd (L.sig R) CT)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
     (hw : model_wf M) (hM : Agrees G O P (dataOf r) (sigsR r) Γ env M) :
     PredEvalOk noGraph (dataOf r) O R.program (L.sig R).cmap C CT M (predTr (linkPred R r L)) :=
-  predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hCd hrep hC)
+  predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hCd hcl hrep hC)
     hw hM.1 hM.2.2
 
 end Inox.TypedTerms

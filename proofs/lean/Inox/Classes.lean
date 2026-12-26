@@ -5,6 +5,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Classes of equivalent values
 

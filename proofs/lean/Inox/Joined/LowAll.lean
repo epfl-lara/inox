@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # One lowering along types
 
@@ -142,9 +143,9 @@ theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
       cases x <;> cases x' <;> try exact hx.elim
       cases y <;> cases y' <;> try exact hy.elim
       simp only [keysFo, Bool.and_eq_true] at hf
-      exact lookRel_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
+      exact ⟨hy.1, lookRel_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
         (Own.vk_iff_vkw.mpr ⟨n, h1⟩) (Own.vk_iff_vkw.mpr ⟨n, h2⟩)) (Own.vkn_leftD n k) (ih k hf.1.2)
-        (Own.vkn_leftD n w) (ih w hf.2) hx hy he
+        (Own.vkn_leftD n w) (ih w hf.2) hx.2 hy.2 he⟩
     case wrap w =>
       obtain ⟨i, tps, rfl, rfl⟩ := hx
       obtain ⟨i', tps', rfl, rfl⟩ := hy
@@ -200,8 +201,8 @@ theorem vk_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
 end RightD
 
 theorem keyCls_filter {c : Value} {p : MapEntry → Bool} {es : List MapEntry}
-    (h : ∀ e, canonD (entryKey e) = c → p e = true) : keyCls c (es.filter p) = keyCls c es := by
-  simp only [keyCls, List.filter_filter]
+    (h : ∀ e, canonD (entryKey e) = c → p e = true) : Lowered.keyCls c (es.filter p) = Lowered.keyCls c es := by
+  simp only [Lowered.keyCls, List.filter_filter]
   refine List.filter_congr fun e _ => ?_
   by_cases he : canonD (entryKey e) = c
   · simp [he, h e he]
@@ -210,16 +211,16 @@ theorem keyCls_filter {c : Value} {p : MapEntry → Bool} {es : List MapEntry}
 /-- The entries of keys that come earlier don't change the lookups. -/
 theorem mget_dedupE (d a : Value) : ∀ es : List MapEntry, mget (dedupE es) d a = mget es d a := by
   have key : ∀ es : List MapEntry,
-      (keyCls (canonD a) (dedupE es)).head? = (keyCls (canonD a) es).head? := by
+      (Lowered.keyCls (canonD a) (dedupE es)).head? = (Lowered.keyCls (canonD a) es).head? := by
     intro es
     induction es with
     | nil => rfl
     | cons e es ih =>
       simp only [dedupE, dedupTr] at ih ⊢
       by_cases he : canonD (entryKey e) = canonD a
-      · simp [keyCls, he]
-      · have h1 : ∀ l : List MapEntry, keyCls (canonD a) (e :: l) = keyCls (canonD a) l := fun l => by
-          simp [keyCls, he]
+      · simp [Lowered.keyCls, he]
+      · have h1 : ∀ l : List MapEntry, Lowered.keyCls (canonD a) (e :: l) = Lowered.keyCls (canonD a) l := fun l => by
+          simp [Lowered.keyCls, he]
         rw [h1, h1, keyCls_filter (fun e' h' => by simpa using fun h => he (h.symm.trans h')), ih]
   intro es
   simp only [mget, clsVal, key es]
@@ -356,7 +357,7 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       exact .map (lowA_foV hE n d B (by omega) hd h2 hf.2)
-        (fun a b h => lowA_foV hE n a A (hs a b h).1 (hes a b h).1 h1 hf.1)
+        (fun a b h => lowA_foV hE n a A (hs a b h).1 (hes a b h).1 h1 hf.1.1)
         (fun a b h => lowA_foV hE n b B (hs a b h).2 (hes a b h).2 h2 hf.2)
     | ADTType s tps =>
       simp only [kA] at hk
@@ -380,7 +381,7 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
 
 /-- Where the values of keys of maps are first-order and the lowering keeps their equality, a value of
 a type with a kind, and its normal form, is related by the kind to what it is lowered to. -/
-theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s tps) = true →
+theorem lowA_vk [LowKeys K τs M] (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s tps) = true →
       ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
         ∃ ks, kAs τ dom nm cg (fieldsAt cs ss s tps c) = some ks ∧ foKs E ks = true)
     (hKeep : ∀ k, foK E k = true → KeepsD fun a b => VK K C k a b CT)
@@ -460,7 +461,7 @@ theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps =
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       simp only [lowA, lowAe_eq]
-      exact (vk_mmap_plain hrp).mpr <| lookRel_dedup <| lookRel_map (hKeep _ hf.1.1) (fun a b hm =>
+      exact (vk_mmap_plain hrp).mpr <| .intro (LowKeys.keyTag A) <| lookRel_dedup <| lookRel_map (hKeep _ hf.1.1) (fun a b hm =>
         ⟨lowA_foV hE n a A (hs a b hm).1 (hes a b hm).1 h1
             hf.1.1,
           lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n a A (hs a b hm).1 (hes a b hm).1 h1 hf.1.2,
@@ -616,7 +617,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [lowA, lowTy, lowAe_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
-        ek_frag hF hB, ⟨infSort_finite hi, ek_eq hF hA, ek_eq hF hB⟩,
+        ek_frag hF hB, ⟨hi, ek_eq hF hA, ek_eq hF hB⟩,
         lowA_hasV hF hD hk n d B (by omega) hd h2 hB, hasEs_iff.mpr fun en hen => ?_⟩
       obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
       have := List.sizeOf_lt_of_mem hab

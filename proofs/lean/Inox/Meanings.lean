@@ -6,6 +6,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The meanings of the symbols of a template
 
@@ -209,9 +210,11 @@ def Shape.of (start : String) (free : String → Bool) (givenMeanings : Std.Hash
   for (_, clause) in guarded do
     match clause with
     -- what the typing of a set `v` splits it into is what its element and its rest are, not what
-    -- `v` is, where `v` is an element of a set in turn
-    | .expr [.atom "=", .atom _, .expr [.atom "set.union", .expr [.atom "set.insert", .atom e, _], .atom r]] =>
-      if definable (.atom e) && definable (.atom r) then continue
+    -- `v` is, where `v` is an element of a set in turn, or an argument that Inox names where a function
+    -- value isn't of its type, whose element is the one that `set.choose` gives of it (`setTyping`)
+    | .expr [.atom "=", .atom v, .expr [.atom "set.union", .expr [.atom "set.insert", .atom e, _], .atom r]] =>
+      if definable (.atom e) && definable (.atom r) ||
+          givenMeanings.get? e == some (app "set.choose" [.atom v]) then continue
     | _ => pure ()
     match clause with
     | .expr [.atom "=", v@(.atom a), t] =>

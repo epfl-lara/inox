@@ -1,0 +1,6 @@
+; bags of integers next to a recursive function of integers
+(declare-const x Int)
+(define-fun-rec sum ((n Int)) Int (ite (<= n 0) 0 (+ n (sum (- n 1)))))
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity (sum 2) (bag.insert (as bag.empty Int) 3)) 1)))
+(check-sat)

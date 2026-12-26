@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The arguments where a function value is not of its type
 
@@ -36,7 +37,7 @@ namespace Inox.TypedTerms
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowered Inox.Joined
 
 section Types
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 
 include hTW in
 theorem params_of_forall₂ {P : Program} {tenv : List TypeBinding} : ∀ {Ts : List Ty}
@@ -319,7 +320,7 @@ theorem witRef_of_ref {PW : Program} (hTW : O.TypingWF PW) {low : Ty → LK → 
 
 /-- A model takes the arguments of `w` where Inox determines that the function value isn't of its
 type, and what its other constants say (`Good`) stays. -/
-theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem choose_witness (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     {low : Ty → LK → Ty → Bool} (hlow : LowOk D O Ps K C CT low) {w : ArgWit}
     (hok : w.ok D low = true) {Good : SmtModel → Prop}
     (hkeep : ∀ p ∈ w.consts D, Keeps Good p.1 p.2)
@@ -363,7 +364,7 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
 
 /-- A model takes the arguments of each of `ws` where Inox determines that its function value isn't
 of its type, and what `Good` says stays. -/
-theorem choose_witnesses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem choose_witnesses (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     {low : Ty → LK → Ty → Bool} (hlow : LowOk D O Ps K C CT low) {Good : SmtModel → Prop} :
     ∀ {ws : List ArgWit}, (∀ w ∈ ws, w.ok D low = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free D p.1 p.2) = true) →

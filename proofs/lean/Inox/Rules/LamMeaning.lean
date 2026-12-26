@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What the code of a lambda means
 
@@ -244,16 +245,55 @@ def LamCode.Runs (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : Lis
     ∃ tys vars, q.EnvOk D M tys vars ∧ q.RunsIn G O P D S M tys vars
 
 /-- **The failures of the applications of a lambda.** Under the guard of `q`, a function value
-with its code gives no value at arguments of the types of the parameters exactly where the body
-gives none, in an environment of the lambda. -/
-def LamCode.FailsAs (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+with its code gives no value at arguments of the types of the parameters of which `Q` holds exactly
+where the body gives none, in an environment of the lambda. -/
+def LamCode.FailsOn (Q : List Value → Prop) (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (q : LamCode) (M : SmtModel) : Prop :=
   __smtx_model_eval M q.guard = SmtValue.Boolean true →
     ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s →
       ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
-        List.Forall₂ (fun u p => HasV D u p.2) ws xs → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
+        List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
         (Fails G O P f ws ↔
           ∀ k v, feval G O P k (.Env [] (append_env bs vars)) (bodyOf q.eq) ≠ .Ok v)
+
+/-- `LamCode.FailsOn` at all arguments of the types of the parameters. -/
+abbrev LamCode.FailsAs : Graph → Oracle → Program → List Data → List Sig → LamCode → SmtModel → Prop :=
+  LamCode.FailsOn fun _ => True
+
+theorem LamCode.FailsOn.mono {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {q : LamCode} {M : SmtModel} {Q Q' : List Value → Prop} (h : LamCode.FailsOn Q G O P D S q M)
+    (hQ : ∀ ws, Q' ws → Q ws) : LamCode.FailsOn Q' G O P D S q M := fun hg =>
+  let ⟨vars, hE, h⟩ := h hg
+  ⟨vars, hE, fun c C xs s hh =>
+    let ⟨f, hf, hc, h⟩ := h c C xs s hh
+    ⟨f, hf, hc, fun ws hws hq => h ws hws (hQ ws hq)⟩⟩
+
+/-- **The applications of a lambda that have values.** Under the guard of `q`, a function value with
+its code has a value, by each dispatcher that `ok` accepts, at arguments of the types of the parameters
+of which `Q` holds where the body has one, in an environment of the lambda. -/
+def LamCode.ValuesOn (q : LamCode) (ok : Sig → Bool) (Q : List Value → Prop) (G : Graph) (O : Oracle)
+    (P : Program) (D : List Data) (S : List Sig) (M : SmtModel) : Prop :=
+  __smtx_model_eval M q.guard = SmtValue.Boolean true →
+    ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s → ok s = true →
+      ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
+        List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
+        ∀ k v, feval G O P k (.Env [] (append_env bs vars)) (bodyOf q.eq) = .Ok v →
+          ∃ n a, SRes G O P n s (f :: ws) a
+
+/-- The applications of function values run the lambdas that fail where their bodies do. -/
+theorem LamCode.FailsOn.values {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {q : LamCode} {M : SmtModel} {Q : List Value → Prop} (h : LamCode.FailsOn Q G O P D S q M) :
+    q.ValuesOn (·.app) Q G O P D S M := fun hg => by
+  obtain ⟨vars, hE, h⟩ := h hg
+  refine ⟨vars, hE, fun c C xs s hh hs => ?_⟩
+  obtain ⟨f, hf, hfc, h⟩ := h c C xs s hh
+  refine ⟨f, hf, hfc, fun ws hws hQ => ?_⟩
+  obtain ⟨ws', bs, hw', hiff⟩ := h ws hws hQ
+  refine ⟨ws', bs, hw', fun k v hv => ?_⟩
+  have hnf : ¬ Fails G O P f ws := fun h => hiff.mp h k v hv
+  simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
+  obtain ⟨m, x, hx⟩ := hnf
+  exact ⟨m, x, .inr ⟨hs, f, ws, rfl, hx⟩⟩
 
 /-- The values of the variables of `caps`, in an environment of the lambda. -/
 theorem LamCode.EnvOk.caps {q : LamCode} {M : SmtModel} {tys : List TypeBinding}
@@ -385,7 +425,7 @@ theorem lam_model (hty : LogosTyping) (hS : SigOk D S) {q : LamCode} {c : Id} {C
 /-! ## The rules, from the meaning -/
 
 /-- A result of a function is of its type of results. -/
-theorem sres_hasV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem sres_hasV [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {a : Value}
     (h : SRes G O P n s vs a) : HasV D a s.ret := by
@@ -433,7 +473,7 @@ theorem called_lam (hS : SigOk D S) {q : LamCode} {c : Id} {C : Ty} {xs : List (
 /-- **Unfold, of the application of a lambda.** Where the application of the dispatcher of the
 lambda of `q` to its code and the terms `us` gives a value (`Called`), it has the value of the
 body with the terms of its constants in place (`LamCode.subst`). -/
-theorem lamCode_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_unfold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -464,7 +504,7 @@ of the lambda of `q` to its code and the terms `us` gives a value, each assumpti
 evaluation of the body goes through, with the terms of its constants in place and under literals
 `K` that have their values, holds: a precondition, an `Assume` of the body, or a divisor that
 isn't zero. -/
-theorem lamCode_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_assumed [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -536,14 +576,14 @@ dispatcher of the lambda of `q`, at its code and at terms `us` whose values are 
 the parameters, is the term of the failure of the body with the terms of its constants in place:
 an application dispatched to the lambda evaluates its body, so it fails exactly where the body
 does. -/
-theorem lamCode_fails (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_fails [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
-    (hh : LamHead D S q c C xs s) (hq : q.FailsAs G O P D S M)
+    (hh : LamHead D S q c C xs s) {Q : List Value → Prop} (hq : LamCode.FailsOn Q G O P D S q M)
     (hg : __smtx_model_eval M q.guard = SmtValue.Boolean true) {us : List SmtTerm}
     (hpar : paramsB q.eq.params (q.code :: us) = true) {sF : Sig} (hsF : sF ∈ S)
     (hfail : sF.fail = true) (htys : sF.params.map Prod.snd = C :: xs.map Prod.snd)
-    {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs)
+    {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs) (hQ : Q ws)
     (hus : us.map (__smtx_model_eval M) = ws.map (trV D))
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) {ft : SmtTerm}
     (hft : failT D S call (failApp D S (xs ++ q.ctx)) (xs ++ q.ctx) (bodyOf q.eq) = some ft)
@@ -552,7 +592,7 @@ theorem lamCode_fails (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         .Boolean b ∧ __smtx_model_eval M (substSmt (q.subst D us) ft) = .Boolean b := by
   obtain ⟨vars, hE, hf0⟩ := hq hg
   obtain ⟨f, hf, hfc, hiff⟩ := hf0 c C xs s hh
-  obtain ⟨ws', bs, hw', hiff⟩ := hiff ws hxs
+  obtain ⟨ws', bs, hw', hiff⟩ := hiff ws hxs hQ
   obtain ⟨M', hwf', hC', hV', hsub⟩ :=
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hEb := envTy_bounds hE.ty hw'.ty hw'.bind

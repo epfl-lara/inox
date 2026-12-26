@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Lets of propositions
 
@@ -39,12 +40,20 @@ def mapOperands (s : Expr → Expr) : Expr → Expr
   | .PropIf c a b => .PropIf (s c) (s a) (s b)
   | e => e
 
+/-- `v` where `e` is the variable `x`, and otherwise `e`. -/
+def varSub (x : Id) (v : Expr) : Expr → Expr
+  | .Variable y => if y = x then v else .Variable y
+  | e => e
+
 /-- `e` with `v` in the place of the variable `x` where it is an operand of a connective of
-propositions, `n` deep. -/
+propositions, `n` deep, or of an extensional equality, membership or inclusion. -/
 def propSub (x : Id) (v : Expr) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => match e with
     | .Variable y => if y = x then v else .Variable y
+    | .ExtEquals a b => .ExtEquals (varSub x v a) (varSub x v b)
+    | .ExtElementOfSet a b => .ExtElementOfSet (varSub x v a) (varSub x v b)
+    | .ExtSubsetOf a b => .ExtSubsetOf (varSub x v a) (varSub x v b)
     | e => mapOperands (propSub x v n) e
 
 /-- `e` without the lets of the values that `p` accepts, at the operands of its connectives, whose
@@ -116,6 +125,37 @@ theorem ftruth_unbind (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env} {x : Id}
     split
     · next hzx => subst hzx; simp [hx] at hz
     · rfl
+
+/-- An expression in which `x` isn't free has the same results whatever `x` is bound to. -/
+theorem feval_unbind (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env} {x : Id} {w : Value}
+    {e : Expr} (hx : occurs_free x e = false) :
+    fevalA A G O P f (env_bind env x w) e = fevalA A G O P f env e := by
+  cases env with
+  | Env tys vars =>
+    refine (Inox.FLocal.flocal_all hA _).1 e (Nat.lt_succ_self _) f tys _ _ ?_
+    intro z hz
+    show lookup_var (.Binding x w :: vars) z = lookup_var vars z
+    rw [lookup_var]
+    split
+    · next hzx => subst hzx; simp [hx] at hz
+    · rfl
+
+/-- Where a variable is bound to the value of `v`, an expression has the results that it has with
+`v` in its place, if it is the variable. -/
+theorem varSub_eval (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env} {x : Id} {v : Expr}
+    {w : Value} (hw : fevalA A G O P f env v = .Ok w) {e : Expr}
+    (hx : occurs_free x (varSub x v e) = false) :
+    fevalA A G O P f (env_bind env x w) e = fevalA A G O P f env (varSub x v e) := by
+  unfold varSub at hx ⊢
+  split at hx
+  · next y =>
+    split at hx
+    · next h =>
+      subst h
+      rw [ite_eq_left rfl, hw]
+      cases env; rw [fevalA]; simp [env_bind, env_vars, lookup_var]
+    · next h => rw [ite_eq_right h]; exact feval_unbind hA hx
+  · exact feval_unbind hA hx
 
 /-- Where each operand of a connective that holds or fails does so with `s` of it in its place, so
 does the connective. -/
@@ -207,6 +247,15 @@ theorem propSub_sound (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env 
       split at hx
       · next hyx => subst hyx; simp only [ite_true]; exact ftruth_bound hO hA hw h
       · next hyx => simp only [hyx, ite_false]; rwa [ftruth_unbind hA hx] at h
+    · simp only [occurs_free, Bool.or_eq_false_iff] at hx
+      rw [ftruthA] at h ⊢
+      rwa [← varSub_eval hA hw hx.1, ← varSub_eval hA hw hx.2]
+    · simp only [occurs_free, Bool.or_eq_false_iff] at hx
+      rw [ftruthA] at h ⊢
+      rwa [← varSub_eval hA hw hx.1, ← varSub_eval hA hw hx.2]
+    · simp only [occurs_free, Bool.or_eq_false_iff] at hx
+      rw [ftruthA] at h ⊢
+      rwa [← varSub_eval hA hw hx.1, ← varSub_eval hA hw hx.2]
     · cases he : operands e with
       | none =>
         rw [mapOperands_none he] at hx ⊢

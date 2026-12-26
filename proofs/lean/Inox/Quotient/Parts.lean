@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The quotients of a program, one by one
 
@@ -33,7 +34,7 @@ theorem hasS_reps {F : Id → List Ty → Option (List Shape)} {R R' : Reps} {S 
     (h : HasS O P F R S v) : (∀ f θ y, R f θ y → sizeOf y < sizeOf v → R' f θ y) →
       HasS O P F R' S v := by
   induction h with
-  | base h => exact fun _ => .base h
+  | base h hr_ => exact fun _ => .base h hr_
   | tuple hl _ ih =>
     exact fun hR => .tuple hl fun p hp => ih p hp fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_tuple (List.of_mem_zip (a := p.1) (b := p.2) hp).1))
@@ -43,11 +44,11 @@ theorem hasS_reps {F : Id → List Ty → Option (List Shape)} {R R' : Reps} {S 
   | bag _ hd ih =>
     exact fun hR => .bag (fun x n hx => ih x n hx fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_bag hx))) hd
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ ik ih1 ih2 ih3 =>
     exact fun hR => .map
       (fun x v hx => ih1 x v hx fun f θ y h hs => hR f θ y h (Nat.lt_trans hs (size_map_key hx)))
       (fun x v hx => ih2 x v hx fun f θ y h hs => hR f θ y h (Nat.lt_trans hs (size_map_val hx)))
-      (ih3 fun f θ y h hs => hR f θ y h (Nat.lt_trans hs size_map_default))
+      (ih3 fun f θ y h hs => hR f θ y h (Nat.lt_trans hs size_map_default)) ik
   | adt h1 h2 h3 h4 _ ih =>
     exact fun hR => .adt h1 h2 h3 h4 fun p hp => ih p hp fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_adt (List.of_mem_zip (a := p.1) (b := p.2) hp).1))

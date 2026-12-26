@@ -20,6 +20,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The types that the constraints of an input give its variables
 
@@ -171,7 +172,7 @@ theorem same_entries_self {es : List MapEntry} {d : Value} (hd : SelfEq O P d)
 end Self
 
 section Typed
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 mutual
@@ -373,7 +374,7 @@ theorem foldl_keeps {α β : Type} {f : β → α → β} {I : β → Prop} : �
 
 section Sound
 open Inox.FMono Inox.Truth
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program}
 
 include hO in
 /-- The type that a constraint gives is a refinement of the type, at any depth: they are erased to
@@ -464,7 +465,7 @@ theorem holds_of_ftruth {d : Depth} {n : Int} {env : Env} {q : Expr}
 /-- The typing of a value in an environment with one more variable, that the type doesn't
 mention. -/
 theorem has_type_bind {tys : List TypeBinding} {vars : List Binding} {y : Id} {v w : Value} {T : Ty}
-    (hTW : O.TypingWF PW) (hy : occurs_free_type y T = false) :
+    (hTW : O.Answered) (hy : occurs_free_type y T = false) :
     O.has_type P (.Env tys (.Binding y v :: vars)) w T = O.has_type P (.Env tys vars) w T := by
   have := hTW.respecting _ _ (Inox.Local.sq_has_type_agree (P := P) (v := w) (T := T) (tys := tys)
     (v1 := .Binding y v :: vars) (v2 := vars) fun z hz => ?_)

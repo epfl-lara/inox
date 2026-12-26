@@ -7,6 +7,9 @@ public import Inox.Joined.DfltFns
 public import Inox.Joined.Down
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.TypedClosures
+public import Inox.DeclaredErase
+public import Inox.LocalTyping
+public import Inox.Joined.LamsPure
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -47,8 +50,35 @@ theorem dfltB_tc {cs : List Constructor} {ss : List ADTSort} {Ts : List Ty} {U :
         dfltCtx (tyPars (erase U))) b = some (erase U) := by
   obtain ⟨-, h⟩ := Option.filter_eq_some_iff.mp h
   split at h
-  · next T hT => rw [hT, ebeq_sound h]
+  · next T hT =>
+    simp only [Bool.and_eq_true] at h
+    rw [hT, ebeq_sound h.1]
   · cases h
+
+/-- The semantics admits the closures of a default function value. -/
+theorem dfltB_pure {cs : List Constructor} {ss : List ADTSort} {Ts : List Ty} {U : Ty} {b : Expr}
+    (h : dfltB cs ss Ts U = some b) :
+    lamsPure cs ss [] [] (dfltCtx (tyPars (erase U))) (.Lambda (Ts.map (.Param "$x")) b) = true := by
+  obtain ⟨-, h⟩ := Option.filter_eq_some_iff.mp h
+  split at h
+  · simp only [Bool.and_eq_true] at h
+    exact h.2
+  · cases h
+
+/-- A body that isn't evaluated keeps `lamsPure`. -/
+theorem lamsPure_assume {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)}
+    {ps : List Param} {b : Expr} (h : lamsPure cs ss [] [] Γ (.Lambda ps b) = true) :
+    lamsPure cs ss [] [] Γ (.Lambda ps (.Assume (.BooleanLiteral false) b)) = true := by
+  have hf : ∀ x, occurs_free x (.Assume (.BooleanLiteral false) b) = occurs_free x b := fun x => by
+    simp [occurs_free]
+  have hr : ∀ ps, reads_declared ss ps (.Assume (.BooleanLiteral false) b) = reads_declared ss ps b := by
+    intro ps
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => cases p; simp only [reads_declared, hf, ih]
+  simp only [lamsPure, partsOk, pureParts, occurs_free, pure_expr, hr, Bool.false_or, Bool.true_and,
+    List.isEmpty_nil, Bool.true_or, Bool.and_true] at h ⊢
+  exact h
 
 theorem ibVarTy_dfltCtx {x : Id} {T : Ty} : ∀ {L : List Id}, ibVarTy (dfltCtx L) x = some T →
     ∃ a, T = .TypeParameter a ∧ lookup_var (dfltVars L) x = .Ok (.GenericV a 0)
@@ -118,37 +148,43 @@ theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
   · exact errV_apply _ _ _ h
 
 /-- A closure of the parameters of a default function value that captures its values is of the types of
-the parameters and of its body. -/
-theorem dflt_clo {Ts : List Ty} {U : Ty} {b : Expr} {L : List Id}
+the parameters and of its body, where the semantics admits it. -/
+theorem dflt_clo [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {b : Expr} {L : List Id}
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip
       (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++
-        dfltCtx L) b = some (erase U)) :
+        dfltCtx L) b = some (erase U))
+    (hp : lamsPure (pCs P) (pSs P) [] [] (dfltCtx L) (.Lambda (Ts.map (.Param "$x")) b) = true) :
     TCV O P (erase (.FunctionType Ts U)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] (dfltVars L))) := by
-  have := TCV.clo (O := O) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil [] (dfltCtx L) hb
-    (fun x _ => ⟨fun h => by
-        obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h
-        obtain ⟨a, -, ha⟩ := ibVarTy_dfltCtx hT
-        exact ⟨_, ha⟩, fun ⟨_, h⟩ => lookup_dfltVars h⟩)
-    (fun x T v hx hv => by
-      obtain ⟨a, rfl, ha⟩ := ibVarTy_dfltCtx hx
-      rw [ha] at hv; cases hv
-      exact .base (by simp [erase, baseV])) tyAgree_nil
+  have hbd : CtxBound (dfltCtx L) (dfltVars L) (.Lambda (Ts.map (.Param "$x")) b) := fun x _ =>
+    ⟨fun h => by
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨a, -, ha⟩ := ibVarTy_dfltCtx hT
+      exact ⟨_, ha⟩, fun ⟨_, h⟩ => lookup_dfltVars h⟩
+  have hval : CtxV O P (dfltCtx L) (dfltVars L) := fun x T v hx hv => by
+    obtain ⟨a, rfl, ha⟩ := ibVarTy_dfltCtx hx
+    rw [ha] at hv; cases hv
+    exact .base (by simp [erase, baseV])
+  have h0 := KeepsAdmitted.lamsOk hO gtOk_nil hp _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
+  have : Asked _ := ⟨h0⟩
+  have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil []
+    (dfltCtx L) hb hbd hval tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
 /-- The default function value of a type is of the erased type. -/
-theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) : TCV O P (erase T) v := by
+theorem dfltV_tcv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} {v : Value}
+    (h : dfltV (pCs P) (pSs P) T = some v) : TCV O P (erase T) v := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
-  exact dflt_clo (dfltB_tc hb)
+  exact dflt_clo hO (dfltB_tc hb) (dfltB_pure hb)
 
-theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (pCs P) (pSs P) T = some v) :
-    TCV O P (erase T) (stuckV (pCs P) (pSs P) T) := by
+theorem stuckV_tcv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} {v : Value}
+    (h : dfltV (pCs P) (pSs P) T = some v) : TCV O P (erase T) (stuckV (pCs P) (pSs P) T) := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
   simp only [stuckV, hb]
-  exact dflt_clo (by simp only [tcE, isTy, dfltB_tc hb]; simp [ebeq])
+  exact dflt_clo hO (by simp only [tcE, isTy, dfltB_tc hb]; simp [ebeq]) (lamsPure_assume (dfltB_pure hb))
 
 /-- Where the classes go by results, the default function values are the same as themselves as functions. -/
 def DfltPer (O : Oracle) (P : Program) : Prop :=
@@ -184,14 +220,14 @@ theorem codeOf_erase {T T' : Ty} (h : erase T = erase T') {v : Value} {j : Int}
   simpa only [CodeOf, DfltAt, h] using hv
 
 /-- Every integer stands for a function value of a type that has a default one. -/
-theorem codeOf_total {T : Ty} (hd : ByResults.on → perTy P (erase T) = true ∧ DfltPer O P) (h : (dfltV (pCs P) (pSs P) (erase T)).isSome = true) (j : Int) :
+theorem codeOf_total [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hd : ByResults.on → perTy P (erase T) = true ∧ DfltPer O P) (h : (dfltV (pCs P) (pSs P) (erase T)).isSome = true) (j : Int) :
     ∃ v, CodeOf O P cd T v j ∧ CVal O P (erase T) v := by
   by_cases hj : ∃ T' w, erase T' = erase T ∧ CVal O P (erase T) w ∧ cd T' w = j
   · obtain ⟨T', w, hT, hw, hj⟩ := hj
     exact ⟨w, .inl ⟨T', hT, hj⟩, hw⟩
   · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
     exact ⟨v, .inr ⟨hv, fun T' w hT hw he => hj ⟨T', w, hT, hw, he⟩⟩,
-      by simpa only [erase_erase] using dfltV_tcv (O := O) (P := P) hv, fun on => by
+      by simpa only [erase_erase] using dfltV_tcv (O := O) (P := P) hO hv, fun on => by
         simpa only [erase_erase] using (hd on).2 T v (hd on).1 hv⟩
 
 /-- An integer stands for the function values of one class of a type. -/
@@ -251,15 +287,15 @@ where
   go : ∀ {T : Ty} {v : Value}, TCV O P T v → v = errV → False
   | _, _, .base h, e => by subst e; simp [errV, baseV] at h
   | _, _, .refine h, e => go h e
-  | _, _, .clo _ _ _ _ hb _ _ _, e => by cases e; simp [tcE] at hb
-  | _, _, .tuple _, e | _, _, .adt _ _ _, e | _, _, .prop _ _ _ _, e | _, _, .set _ _, e
-  | _, _, .bag _ _, e | _, _, .map _ _ _, e => by cases e
+  | _, _, .clo (hA := _) _ _ _ _ hb .., e => by cases e; simp [tcE] at hb
+  | _, _, .tuple _, e | _, _, .adt (hA := _) .., e | _, _, .prop .., e | _, _, .set (hA := _) .., e
+  | _, _, .bag (hA := _) .., e | _, _, .map (hA := _) .., e => by cases e
 
 /-- No function value that the code of `stuckV` stands for has a value when applied: the default one
 isn't among them. Where the classes go by results, `stuckV` may be of no class, and this is so where
 the codes of no function value don't stand for the default one, and not all integers are codes. These
 types have a default function value otherwise. -/
-theorem typedCodeAt_stuckV {dt : Ty → Prop} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem typedCodeAt_stuckV [KeepsAdmitted O P] {dt : Ty → Prop} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T)
     (off : ByResults.on → ¬ dt (erase T) ∧ ByResults.full (erase T) = false)
     (hfull : ByResults.full (erase T) = true → (dfltV (pCs P) (pSs P) (erase T)).isSome = true)
@@ -271,7 +307,7 @@ theorem typedCodeAt_stuckV {dt : Ty → Prop} (hO : O.Sound) {P' : Program} (hTW
   have ht : (dfltV (pCs P) (pSs P) (erase T)).isSome = true → TCV O P (erase T) (stuckV (pCs P) (pSs P) (erase T)) :=
     fun h => by
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-      simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hv
+      simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hO hv
   obtain ⟨⟨T1, h1, h⟩ | ⟨hdt, hd, hn⟩, tw⟩ := hw
   · rw [h0] at h
     have hs : SelfT O P (erase T) (stuckV (pCs P) (pSs P) (erase T)) := by

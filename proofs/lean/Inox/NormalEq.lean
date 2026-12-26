@@ -2,9 +2,11 @@
 module
 
 public import Inox.NormalForm
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # The equality of the semantics by normal forms
@@ -138,7 +140,10 @@ theorem value_eq_set_c {t t' : Ty} {xs ys : List Value}
   · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h1)]
     congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_set_eq]; simp [h1]
 
+/-- Where the program counts the type of keys as infinite (`keysInf`), the semantics compares two
+maps by their defaults and their entries, and so by their normal forms. -/
 theorem value_eq_map_c {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : keysInf P k = true)
     (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
       .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
     (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
@@ -172,9 +177,120 @@ theorem value_eq_map_c {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
       congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
       exact fun h => h1 h.2.1
   · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd)]
+    rw [keys_cover_keysInf hk]; dsimp only
+    rw [dite_eq_right Bool.false_ne_true]
     congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
     exact fun h => hd h.1
 
 end Coll
+
+/-! ## Results of the operations
+
+Where the equality gives a result on the values it compares, so do the operations on collections,
+whatever the types of the keys: the comparisons of maps over finite keys count the keys
+(`keys_cover`) by memberships. -/
+
+section Total
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}
+include hO
+
+theorem set_contains_ok {v : Value} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∃ r, O.value_eq P n x v = .Ok r) → ∃ r, O.set_contains P n xs v = .Ok r
+  | [], _ => ⟨false, by rw [hO.set_contains]⟩
+  | x :: xs, h => by
+    obtain ⟨r, hr⟩ := h x List.mem_cons_self
+    obtain ⟨r', hr'⟩ := set_contains_ok (xs := xs) fun y hy => h y (List.mem_cons_of_mem _ hy)
+    rw [hO.set_contains]; dsimp only; rw [hr]; dsimp only
+    by_cases hc : r = true
+    · exact ⟨true, by rw [dite_eq_left hc]⟩
+    · exact ⟨r', by rw [dite_eq_right hc, hr']⟩
+
+theorem subset_ok {ys : List Value} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∀ y ∈ ys, ∃ r, O.value_eq P n y x = .Ok r) → ∃ r, O.subset P n xs ys = .Ok r
+  | [], _ => ⟨true, by rw [hO.subset]⟩
+  | x :: xs, h => by
+    obtain ⟨r, hr⟩ := set_contains_ok hO (h x List.mem_cons_self)
+    obtain ⟨r', hr'⟩ := subset_ok (xs := xs) fun z hz => h z (List.mem_cons_of_mem _ hz)
+    rw [hO.subset]; dsimp only; rw [hr]; dsimp only
+    by_cases hc : r = true
+    · exact ⟨r', by rw [dite_eq_left hc, hr']⟩
+    · exact ⟨false, by rw [dite_eq_right hc]⟩
+
+theorem map_get_ok {k d : Value} : ∀ {es : List MapEntry},
+    (∀ x ∈ es, ∃ r, O.value_eq P n (entryKey x) k = .Ok r) →
+    ∃ r, O.map_get P n es k d = .Ok r ∧ (r = d ∨ ∃ x ∈ es, r = entryVal x)
+  | [], _ => ⟨d, by rw [hO.map_get], .inl rfl⟩
+  | .MapEntry x v :: es, h => by
+    obtain ⟨r, hr⟩ := h _ List.mem_cons_self
+    simp only [entryKey] at hr
+    obtain ⟨r', hr', hm⟩ := map_get_ok (k := k) (d := d) (es := es)
+      fun y hy => h y (List.mem_cons_of_mem _ hy)
+    by_cases hc : r = true
+    · exact ⟨v, by rw [hO.map_get]; dsimp only; rw [hr]; dsimp only; rw [dite_eq_left hc],
+        .inr ⟨_, List.mem_cons_self, rfl⟩⟩
+    · refine ⟨r', by rw [hO.map_get]; dsimp only; rw [hr]; dsimp only; rw [dite_eq_right hc, hr'], ?_⟩
+      rcases hm with hm | ⟨y, hy, rfl⟩
+      · exact .inl hm
+      · exact .inr ⟨y, List.mem_cons_of_mem _ hy, rfl⟩
+
+theorem same_entries_ok {xs ys : List MapEntry} {d e : Value}
+    (hv : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
+      ∃ r, O.value_eq P n a b = .Ok r) : ∀ {ks : List MapEntry},
+    (∀ k ∈ ks, (∀ x ∈ xs, ∃ r, O.value_eq P n (entryKey x) (entryKey k) = .Ok r) ∧
+      (∀ y ∈ ys, ∃ r, O.value_eq P n (entryKey y) (entryKey k) = .Ok r)) →
+    ∃ r, O.same_entries P n ks xs d ys e = .Ok r
+  | [], _ => ⟨true, by rw [hO.same_entries]⟩
+  | .MapEntry k w :: ks, h => by
+    obtain ⟨hx, hy⟩ := h _ List.mem_cons_self
+    obtain ⟨a, ha, hma⟩ := map_get_ok hO (d := d) hx
+    obtain ⟨b, hb, hmb⟩ := map_get_ok hO (d := e) hy
+    obtain ⟨r, hr⟩ := hv a b hma hmb
+    obtain ⟨r', hr'⟩ := same_entries_ok hv (ks := ks) fun z hz => h z (List.mem_cons_of_mem _ hz)
+    simp only [entryKey] at ha hb
+    exact ⟨_, by rw [hO.same_entries]; dsimp only; rw [ha, hb]; dsimp only; rw [hr]; dsimp only; rw [hr']⟩
+
+theorem distinct_keys_ok {S : List Value}
+    (h : ∀ a ∈ S, ∀ b ∈ S, ∃ r, O.value_eq P n a b = .Ok r) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ x ∈ acc, x ∈ S) → (∀ e ∈ es, entryKey e ∈ S) → ∃ m, distinct_keys O P n acc es = .Ok m
+  | [], _, _, _ => ⟨0, by simp [distinct_keys]⟩
+  | .MapEntry k w :: es, acc, ha, he => by
+    have hk : k ∈ S := he _ List.mem_cons_self
+    have he' : ∀ e ∈ es, entryKey e ∈ S := fun e hm => he e (List.mem_cons_of_mem _ hm)
+    obtain ⟨r, hr⟩ := set_contains_ok hO (xs := acc) (v := k) fun x hx => h x (ha x hx) k hk
+    by_cases hc : r = true
+    · obtain ⟨m, hm⟩ := distinct_keys_ok h ha he'
+      exact ⟨m, by simp only [distinct_keys, hr, dite_eq_left hc, hm]⟩
+    · obtain ⟨m, hm⟩ := distinct_keys_ok h (acc := k :: acc)
+        (fun x hx => (List.mem_cons.mp hx).elim (fun e => e ▸ hk) (ha x)) he'
+      exact ⟨m + 1, by simp only [distinct_keys, hr, dite_eq_right hc, hm]⟩
+
+theorem keys_cover_ok {t : Ty} {xs ys : List MapEntry}
+    (h : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, ∃ r, O.value_eq P n (entryKey x) (entryKey y) = .Ok r) :
+    ∃ r, keys_cover O P n t xs ys = .Ok r := by
+  have hS : ∀ a ∈ (xs ++ ys).map entryKey, ∀ b ∈ (xs ++ ys).map entryKey,
+      ∃ r, O.value_eq P n a b = .Ok r := by
+    intro a ha b hb
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
+    exact h x hx y hy
+  obtain ⟨m, hm⟩ := distinct_keys_ok hO hS (es := append_entries xs ys) (acc := [])
+    (fun _ hx => by cases hx) fun e he => List.mem_map.mpr ⟨e, List.mem_append.mpr (Semantics.mem_append_entries.mp he), rfl⟩
+  cases P
+  simp only [keys_cover]
+  split
+  · exact ⟨_, rfl⟩
+  · rw [hm]; dsimp only; split <;> exact ⟨_, rfl⟩
+
+theorem values_eq_ok : ∀ {xs ys : List Value},
+    List.Forall₂ (fun x y => ∃ r, O.value_eq P n x y = .Ok r) xs ys → ∃ r, O.values_eq P n xs ys = .Ok r
+  | [], [], .nil => ⟨true, by rw [hO.values_eq]⟩
+  | x :: xs, y :: ys, .cons ⟨r, hr⟩ t => by
+    obtain ⟨r', hr'⟩ := values_eq_ok t
+    rw [hO.values_eq]; dsimp only; rw [hr]; dsimp only
+    by_cases hc : r = true
+    · exact ⟨r', by rw [dite_eq_left hc, hr']⟩
+    · exact ⟨false, by rw [dite_eq_right hc]⟩
+
+end Total
 
 end Inox

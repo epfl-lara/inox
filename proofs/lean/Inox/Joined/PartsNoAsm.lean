@@ -71,7 +71,7 @@ theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, p
       simp only [noAsm, ih v (by omega) Γ hv, Bool.true_and]
       split at hb
       · exact ih b (by omega) _ hb
-      · exact ih b (by omega) _ hb
+      · rw [hu, Bool.false_or] at hb; exact ih b (by omega) _ hb
     all_goals simp at hs
     all_goals simp only [partsOk, noAsm, hp, hu, Bool.false_and, Bool.and_eq_true] at h ⊢
     all_goals split_hyps

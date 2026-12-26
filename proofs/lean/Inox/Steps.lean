@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The recorded steps of the simplification
 

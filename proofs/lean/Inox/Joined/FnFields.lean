@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Function values in the fields of datatypes
 
@@ -87,7 +88,8 @@ theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ 
     simp only [erase] at h
     cases h with
     | base h => simp [baseV] at h
-    | @adt _ _ _ _ _ Fs hF h _ =>
+    | @adt _ _ _ _ _ Fs hF h heq _ =>
+      clear heq
       unfold ctorTys at hF
       split at hF
       · next c' s' fs s2 tparams inv eq hc hs =>
@@ -104,7 +106,10 @@ theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ 
 /-- The values of the kind of a type are of the type and their closures are type-checked, where the
 function values of the code kinds are. -/
 theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
-    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → TCV O P (erase F) v) :
+    (hq : ∀ s tps, dom s tps = true → sortEq (pSs P) s = true → ∀ c Fs,
+      ctorTys (pCs P) (pSs P) s (erase_all tps) c = some Fs → EqEv P s (erase_all tps) Fs)
+    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → TCV O P (erase F) v)
+    (hcl : ∀ xs, Cd.coll xs → Dist O P xs) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → ∀ {k : LK}, kA τ dom nm cg A = some k →
       Lowered.Has T Cd k x → OfTy (pCs P) (pSs P) A x → TCV O P (erase A) x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -123,7 +128,7 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
         cases h with
         | cons h hr =>
         simp only [erase_all]
-        exact .cons (kA_tcv hT hC n y A (hs _ (.head _)) hk1 h ho)
+        exact .cons (kA_tcv hT hq hC hcl n y A (hs _ (.head _)) hk1 h ho)
           (ih _ (fun z hz => hs z (.tail _ hz)) hr hks)
     rw [← erase_bareTy]
     replace ho := ofTy_bareTy.mpr ho
@@ -149,12 +154,13 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.TupleV.sizeOf_spec] at hsz
       omega
-    | set h he hn =>
+    | @set E E' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
       cases hx with
-      | mset hy hA hd =>
+      | mset hy hA hd hc =>
       simp only [erase]
-      refine .set (tcve_iff.mpr fun y hm => kA_tcv hT hC n y _ ?_ hkk (hy y hm) (h y hm))
+      have hcoll : Asked (Ask.admitted O P (.SetType (erase E)) (.SetV E' xs)) := ⟨hcl _ hc⟩
+      refine .set (tcve_iff.mpr fun y hm => kA_tcv hT hq hC hcl n y _ ?_ hkk (hy y hm) (h y hm))
         (storedOk_iff.mpr ⟨he.trans (erase_erase _).symm, hd⟩)
       have := List.sizeOf_lt_of_mem hm
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -164,19 +170,21 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
       split at hk <;> cases hk
       next hk1 hk2 =>
       cases hx with
-      | mmap hx1 hx2 hxd _ _ hdk =>
+      | mmap hx1 hx2 hxd _ _ hdk hc =>
       simp only [Value.MapV.sizeOf_spec] at hsz
       have hs : ∀ a b, MapEntry.MapEntry a b ∈ es → sizeOf a < n ∧ sizeOf b < n := fun a b h => by
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       rw [show entryKeys _ = map_keys _ from
-        (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hdk
+        (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hdk hc
       simp only [erase]
+      have hcoll : Asked (Ask.admitted O P (.MapType (erase A) (erase B)) (.MapV A' B' es d)) :=
+        ⟨hcl _ hc⟩
       exact .map (tcvm_iff.mpr fun a b hm =>
-          ⟨kA_tcv hT hC n a A (hs a b hm).1 hk1 (hx1 a b hm) (h1 a b hm),
-            kA_tcv hT hC n b B (hs a b hm).2 hk2 (hx2 a b hm) (h2 a b hm)⟩)
-        (kA_tcv hT hC n d B (by omega) hk2 hxd hd)
+          ⟨kA_tcv hT hq hC hcl n a A (hs a b hm).1 hk1 (hx1 a b hm) (h1 a b hm),
+            kA_tcv hT hq hC hcl n b B (hs a b hm).2 hk2 (hx2 a b hm) (h2 a b hm)⟩)
+        (kA_tcv hT hq hC hcl n d B (by omega) hk2 hxd hd)
         ⟨storedOk_iff.mpr ⟨hA.trans (erase_erase _).symm, hdk⟩, hB.trans (erase_erase _).symm⟩
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
       simp only [kA] at hk
@@ -191,9 +199,10 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
       cases he'
       have hF := erase_fieldsAt hT hd hc hs
       simp only [erase]
-      refine .adt (Fs := (param_types fs).map
-        (esubst fun x => (tparams.zip (erase_all tps)).lookup x)) ?_ ?_ he.symm
-      · simp [ctorTys, hc, hs, hlen, erase_all_len]
+      have hFs : ctorTys (pCs P) (pSs P) s (erase_all tps) c = some ((param_types fs).map
+          (esubst fun x => (tparams.zip (erase_all tps)).lookup x)) := by
+        simp [ctorTys, hc, hs, hlen, erase_all_len]
+      refine .adt hFs ?_ (fun h => hq s tps hd h _ _ hFs) he.symm
       · rw [← hF]
         refine hl _ _ _ (fun y hy => ?_) hvs' (by simpa only [fieldsAt, hc, hs] using forall_ofTys hvs) hks
         have := List.sizeOf_lt_of_mem hy

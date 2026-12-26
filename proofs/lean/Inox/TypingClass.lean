@@ -6,14 +6,15 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Reading the answers of an oracle whose true answers are determined
 
-An oracle of `Oracle.TypingWF` answers equivalent questions alike, as determination by such
+An oracle of `Oracle.Answered` answers equivalent questions alike, as determination by such
 answers (`Oracle.DetC`) determines, and `true` only where it determines `true`. Its true answers
 are then determined, and so are those that their definitions need: a step of that
-determination (`Oracle.TypingWF.step`) and the questions that the definitions of typings that
-hold consult (`Oracle.TypingWF.wf_adt_inv`, `Oracle.TypingWF.wf_refinement_holds`).
+determination (`Oracle.Answered.step`) and the questions that the definitions of typings that
+hold consult (`Oracle.Answered.wf_adt_inv`, `Oracle.Answered.wf_refinement_holds`).
 -/
 
 namespace Inox.Semantics
@@ -22,19 +23,19 @@ variable {O : Oracle} {P' : Program}
 
 /-- A question whose definition gives `β` with all answers that answer equivalent questions
 alike and agree with determination by such answers is determined to be `β`. -/
-theorem Oracle.TypingWF.step (hT : O.TypingWF P') {q : Question} {β : Bool}
+theorem Oracle.Answered.step (hT : O.Answered) {q : Question} {β : Bool}
     (h : ∀ qa, O.ConsistentC qa → O.rhsWith qa q = β) : O.DetC QEquiv.SQ q β :=
   Oracle.DetC.closed ⟨O.DetC QEquiv.SQ, fun _ _ h => h,
     fun _ _ _ _ hr e e' => Oracle.DetC.classFun QEquiv.sq_equivalence hT.rhs_sq e hr e',
     fun qa hqa he => h qa ⟨hqa, he⟩⟩
 
 /-- A step of determination is one of determination by such answers. -/
-theorem Oracle.TypingWF.answer_of_step (hT : O.TypingWF P') {q : Question} {β : Bool}
+theorem Oracle.Answered.answer_of_step (hT : O.Answered) {q : Question} {β : Bool}
     (h : ∀ qa, O.ConsistentC qa → O.rhsWith qa q = β) : O.answer q = β :=
   hT.detC _ _ (hT.step h)
 
 /-- The invariant of a value of a datatype that the oracle types is determined. -/
-theorem Oracle.TypingWF.wf_adt_inv (hT : O.TypingWF P') (hO : O.Sound) {fs : List FunDef}
+theorem Oracle.Answered.wf_adt_inv (hT : O.Answered) (hO : O.Sound) {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality}
     {ft : FunctionTypes} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id}
     {args : List Ty} {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {f : Id}
@@ -50,7 +51,7 @@ theorem Oracle.TypingWF.wf_adt_inv (hT : O.TypingWF P') (hO : O.Sound) {fs : Lis
   exact hT.wf (q := .invariant_holds _ _ _ _ _) h'.2.2
 
 /-- The predicate of a refinement type of a value that the oracle types is determined. -/
-theorem Oracle.TypingWF.wf_refinement_holds (hT : O.TypingWF P') (hO : O.Sound) {P : Program}
+theorem Oracle.Answered.wf_refinement_holds (hT : O.Answered) (hO : O.Sound) {P : Program}
     {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
     (h : O.has_type P env v (.RefinementType x u p) = true) :
     O.WFC (.holds P (env_bind env x v) p) := by
@@ -61,7 +62,7 @@ theorem Oracle.TypingWF.wf_refinement_holds (hT : O.TypingWF P') (hO : O.Sound) 
 
 /-- Determination by answers that answer equivalent questions alike gives a question one answer at
 most. -/
-theorem Oracle.TypingWF.detC_functional (hT : O.TypingWF P') {q : Question} {β γ : Bool}
+theorem Oracle.Answered.detC_functional (hT : O.Answered) {q : Question} {β γ : Bool}
     (h1 : O.DetC QEquiv.SQ q β) (h2 : O.DetC QEquiv.SQ q γ) : β = γ :=
   Oracle.DetC.classFun QEquiv.sq_equivalence hT.rhs_sq h1 (QEquiv.sq_equivalence.refl q) h2
 
@@ -73,7 +74,7 @@ theorem Oracle.TypingWF.not_false (hT : O.TypingWF P') {q : Question} (h : O.ans
 open Classical in
 /-- The answers `true` wherever determination doesn't determine `false` answer equivalent
 questions alike and agree with determination. -/
-theorem Oracle.TypingWF.consistentC_notFalse (hT : O.TypingWF P') :
+theorem Oracle.Answered.consistentC_notFalse (hT : O.Answered) :
     O.ConsistentC fun r => decide ¬O.DetC QEquiv.SQ r false := by
   refine ⟨fun r r' h => ?_, fun r γ h => ?_⟩
   · have e : O.DetC QEquiv.SQ r false ↔ O.DetC QEquiv.SQ r' false :=
@@ -87,7 +88,7 @@ theorem Oracle.TypingWF.consistentC_notFalse (hT : O.TypingWF P') :
 
 /-- The typing of values of parameters is determined where that of the first value and that of
 the others are. -/
-theorem Oracle.TypingWF.wfc_params_cons (hT : O.TypingWF P') {P : Program} {env : Env}
+theorem Oracle.Answered.wfc_params_cons (hT : O.Answered) {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h1 : O.WFC (.has_type P env v t))
     (h2 : O.WFC (.params_have_types P (env_bind env x v) rest ps)) :
@@ -97,7 +98,7 @@ theorem Oracle.TypingWF.wfc_params_cons (hT : O.TypingWF P') {P : Program} {env 
   ⟨β1 && β2, hT.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ d1, hqa.2 _ _ d2]⟩
 
 /-- Where the typing of values of parameters holds, that of the first value is determined. -/
-theorem Oracle.TypingWF.wfc_params_head (hT : O.TypingWF P') (hO : O.Sound) {P : Program}
+theorem Oracle.Answered.wfc_params_head (hT : O.Answered) (hO : O.Sound) {P : Program}
     {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
     O.WFC (.has_type P env v t) := by
@@ -107,7 +108,7 @@ theorem Oracle.TypingWF.wfc_params_head (hT : O.TypingWF P') (hO : O.Sound) {P :
 
 /-- The typing of values of parameters is determined `false` where that of the first value or
 that of the others is. -/
-theorem Oracle.TypingWF.params_cons_false_inv (hT : O.TypingWF P') {P : Program} {env : Env}
+theorem Oracle.Answered.params_cons_false_inv (hT : O.Answered) {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h : O.DetC QEquiv.SQ (.params_have_types P env (v :: rest) (.Param x t :: ps)) false) :
     O.DetC QEquiv.SQ (.has_type P env v t) false ∨
@@ -119,7 +120,7 @@ theorem Oracle.TypingWF.params_cons_false_inv (hT : O.TypingWF P') {P : Program}
 
 /-- The typing of values of parameters is determined `false` where that of the values but the
 first is. -/
-theorem Oracle.TypingWF.params_cons_false_tail (hT : O.TypingWF P') {P : Program} {env : Env}
+theorem Oracle.Answered.params_cons_false_tail (hT : O.Answered) {P : Program} {env : Env}
     {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h2 : O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) rest ps) false) :
     O.DetC QEquiv.SQ (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
@@ -127,7 +128,7 @@ theorem Oracle.TypingWF.params_cons_false_tail (hT : O.TypingWF P') {P : Program
 
 /-- Values that the typing of parameters doesn't rule out, where it is determined, are as many as
 the parameters. -/
-theorem Oracle.TypingWF.length_of_open (hT : O.TypingWF P') {P : Program} {env : Env}
+theorem Oracle.Answered.length_of_open (hT : O.Answered) {P : Program} {env : Env}
     {vs : List Value} {ps : List Param}
     (h : O.WFC (.params_have_types P env vs ps) → O.params_have_types P env vs ps = true) :
     vs.length = ps.length :=

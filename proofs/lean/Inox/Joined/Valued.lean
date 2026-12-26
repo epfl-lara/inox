@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Expressions of the input that always have a value
 
@@ -137,8 +138,8 @@ theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases h <;> exact ⟨_, rfl⟩
     exact ⟨vs, rfl, are_ofKinds h⟩
   | .tupd _ ks, _, .tupd h => ⟨_, rfl, are_ofKinds h⟩
-  | .mset _ _, _, .mset h _ _ => ⟨_, _, rfl, fun x hx => is_ofKind (h x hx)⟩
-  | .mmap _ _ _ _, _, .mmap hk hw hd _ _ _ =>
+  | .mset _ _, _, .mset h _ _ _ => ⟨_, _, rfl, fun x hx => is_ofKind (h x hx)⟩
+  | .mmap _ _ _ _, _, .mmap hk hw hd _ _ _ _ =>
     ⟨_, _, _, _, rfl, fun a b h => ⟨is_ofKind (hk a b h), is_ofKind (hw a b h)⟩, is_ofKind hd⟩
   | .int, _, .int _ | .bool, _, .bool _ | .str, _, .str _ | .char, _, .char _ | .bv _ _, _, .bv _
   | .sbv _, _, .sbv _ => ⟨_, rfl⟩
@@ -147,7 +148,7 @@ theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
   | .wrap _, _, .wrap _ => ⟨_, _, rfl⟩
   | .data _, _, .data _ _ _ => ⟨_, _, _, rfl⟩
   | .prim, _, _ | .any, _, _ | .code _, _, _ | .fn _ _, _, _ | .fp _ _, _, _
-  | .rm, _, _ => trivial
+  | .rm, _, _ | .truth, _, _ => trivial
 theorem are_ofKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → AreAll (ofKinds ks) vs
   | [], _, .tupleNil => trivial
@@ -415,7 +416,7 @@ theorem put_is {d : ValClass} {k v : Value} (hk : c.Is k) (hv : d.Is v) {xs : Li
       rw [map_remove]
       simp only [hr, hys]
       split
-      · exact ⟨_, rfl, h2⟩
+      · exact ⟨_, rfl, hy⟩
       · exact ⟨_, rfl, entries_cons.mpr ⟨h1, hy⟩⟩
   obtain ⟨ys, hys, hy⟩ := rem hx
   exact ⟨_, by rw [map_put, hys], entries_cons.mpr ⟨⟨hk, hv⟩, hy⟩⟩
@@ -684,7 +685,7 @@ theorem call_of_class (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF :
 
 /-- An expression that `classOf` accepts has a value of its class wherever its variables have ones
 of theirs. -/
-theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
+theorem classOf_val [G.Reads] (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
     {K : Id → Option (List Id)} (hK : HasCtors P K) :
     ∀ {n : Nat} {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F K n Γ e = some c →
       ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c
@@ -965,7 +966,7 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       | Program =>
       obtain ⟨_, _, _, _, _, _, h1, -, rfl⟩ := hK _ _ hf
       obtain ⟨v, hs, hcv⟩ := ValClass.field_is hcs h
-      exact ⟨m, v, by rw [fevalA, hv]; simp only [h1]; exact hs, hcv⟩
+      exact ⟨m, v, by rw [fevalA, hv]; simp only [Graph.Reads.sel, h1]; exact hs, hcv⟩
     · next f tps es =>
       split at h
       swap

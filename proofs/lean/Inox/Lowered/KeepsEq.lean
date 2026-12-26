@@ -55,18 +55,21 @@ theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
 theorem vk_nil_map {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {d d' : Value}
-    (h : VK K C w d d' CT) :
+    (ht : K.KeyTag A A2) (h : VK K C w d d' CT) :
     VK K C (.mmap A B kk w) (.MapV A1 B1 [] d) (.MapV A2 B2 [] d') CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
-  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact lookRel_nil h⟩
+  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact ⟨ht, lookRel_nil h⟩⟩
 
 end Lists
 
 /-- What the lowering of the operations that compare values needs, where `E` are the datatypes whose
 equality it keeps, and `F` those whose values may hold function values: the operations on the sets
 of the kinds of `clK` (`el`) and on the maps whose keys are of kinds of `elK` (`get`, `put`,
-`merge`) are kept, and the input compares values of the kinds of `elK` (`ns`) and those without
-function values inside of the kinds of `clK` (`nsFree`). -/
+`merge`) are kept, the input compares values of the kinds of `elK` (`ns`) and those without
+function values inside of the kinds of `clK` (`nsFree`), and the lowered program
+compares constructions by their arguments (`noEq`). What `Cd` asks of
+the elements of sets and the keys of maps is nothing, or that the input finds them distinct
+(`coll`). -/
 structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Vals) (K : CMap) (C : Codes) (CT : DCodes) (E F : Id → Bool) : Prop where
   el : ∀ {k : LK}, clK E F k = true → ElRel O Ps P fun x x' => VH T Cd K C k x x' CT
@@ -100,6 +103,8 @@ structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (
     O.value_eq Ps fuel a b ≠ .Stuck
   nsFree : ∀ {k : LK} {a b : Value} {fuel : Int}, clK E F k = true → contains_function a = false →
     contains_function b = false → Has T Cd k a → Has T Cd k b → O.value_eq Ps fuel a b ≠ .Stuck
+  noEq : ∀ c, sort_equality P c = none
+  coll : Cd.CollOk O Ps
 
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {K : CMap} {C : Codes} {CT : DCodes} {E F : Id → Bool}
@@ -109,8 +114,8 @@ lowering reads values as they are, and the values of the kinds of functions are 
 theorem keepsEq_plain (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain)
-    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) :
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) (hr : C.Plain)
+    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) (hc : Cd.CollOk O Ps) :
     KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.2.1 s h')
   have hH : EqHalts O Ps K.kinds Cd E F := eqHalts_of hO hE hF (ownHalts_of_noOwn hs) hcl
@@ -118,21 +123,21 @@ theorem keepsEq_plain (hO : O.Sound)
     fun k v v' => and_congr Iff.rfl (vk_own hr)
   refine ⟨fun hk => ?_, fun hk hm rm ha h => ?_, fun hk hm rm ha hv' h => ?_,
     fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
-    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb)⟩
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, hc⟩
   · simp only [hv]
-    exact Own.cl_elRel hO hK hE hF hs hne hk
+    exact Own.cl_elRel hO hK hE hF hs hne hP hk
   · rw [vk_own hr] at rm
     rw [hv] at ha
-    obtain ⟨h1, h2, h3⟩ := Own.map_get_vk hO hK hE hsE hne hk hm rm ha
+    obtain ⟨h1, h2, h3⟩ := Own.map_get_vk hO hK hE hsE hne hP hk hm rm ha
     rw [h1] at h; cases h
     exact ⟨_, h2, (hv _ _ _).mpr h3⟩
   · rw [vk_own hr] at rm
     rw [hv] at ha hv'
-    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hk hm rm ha hv' h
+    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hP hc hk hm rm ha hv' h
     exact ⟨h1, ys', h2, (vk_own hr).mpr h3⟩
   · rw [vk_own hr] at rx ry
     simp only [hv] at hks
-    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hk hks hx rx hy ry h1 h2
+    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hP hc hk hks hx rx hy ry h1 h2
     exact ⟨h1, r', z', h2, h3, (vk_own hr).mpr h4⟩
 
 end Inox.Lowered

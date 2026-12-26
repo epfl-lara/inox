@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Equivalent function values obey the discipline alike
 
@@ -41,7 +42,8 @@ def Decls.flat (dc : Decls) : Bool := dc.exps.isEmpty && dc.sigs.all fun s => si
 
 /-- The rules of declarations at type arguments without refinements give the functions the same
 types at type arguments that match. -/
-theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
+theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w) :
     (dc.rules P O).Stable P := by
   simp only [Decls.flat, Bool.and_eq_true] at hf
   have key : ∀ {law f g xs params ptypes r body tys tys' rho ps tps tps' Ts U},
@@ -53,7 +55,7 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
     rw [soundRest_resolve_eq hO]
     exact bind_simple (List.all_eq_true.1 hf.2 s hm)
   refine ⟨key, key, fun {tys tys' rho ps as bs Γ Γ' Ts} hp _ h => ?_,
-    fun h => by simp [Decls.rules, List.isEmpty_iff.1 hf.1] at h⟩
+    fun h => by simp [Decls.rules, List.isEmpty_iff.1 hf.1] at h, hn⟩
   simp only [Decls.rules, soundRest_resolve_all_eq hO] at h ⊢
   rw [pair_params_eq hp h.2.1]
   exact h
@@ -61,7 +63,7 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
 /-! ## Representations -/
 
 /-- Equivalent values have the same types. -/
-theorem has_type_ev {PW : Program} (hT : O.TypingWF PW) {env : Env} {v w : Value} {t : Ty}
+theorem has_type_ev (hT : O.Answered) {env : Env} {v w : Value} {t : Ty}
     (h : equiv_value v w = true) : O.has_type P env v t = O.has_type P env w t := by
   obtain ⟨tys, vs⟩ := env
   obtain ⟨ps, hp, hd⟩ := refl_type (TEq.self tys) Diag.nil t
@@ -69,8 +71,7 @@ theorem has_type_ev {PW : Program} (hT : O.TypingWF PW) {env : Env} {v w : Value
     (.has_type h ⟨tys, tys, vs, vs, [], rfl, rfl, ps, hp, Rel.same hd fun x => lookup_refl vs x fun v _ => eqv_refl v⟩)
 
 /-- Equivalent values are representations alike, for those of the types of the quotients. -/
-theorem respRep_typed {C : List Ty → Prop} {PW : Program}
-    (hT : O.TypingWF PW) : RespRep P (TypedRep C O P) where
+theorem respRep_typed {C : List Ty → Prop} (hT : O.Answered) : RespRep P (TypedRep C O P) where
   rep := by
     rintro f θ v w h ⟨hC, c, env, s, args, h1, h2⟩
     exact ⟨hC, c, env, s, args, h1, by
@@ -97,6 +98,7 @@ end
 whatever closures the oracle admits and the discipline doesn't hang on these, some oracle admits
 exactly the closures that obey its discipline. -/
 theorem exists_admits_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w)
     {Rep : Oracle → Id → List Ty → Value → Prop}
     (hL : ∀ a, Admission P a → Laws (admitting a) P (Rep (admitting a)))
     (hs : ∀ a, Admission P a → RespRep P (Rep (admitting a)))
@@ -109,6 +111,6 @@ theorem exists_admits_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} 
     disciplinedAnswers_iff E (dc.rules P) P _ SameTys (fun a a' h h' v => hi a a' h h' T v)
       (fun a ha v w hw h => ?_) v⟩
   exact disciplined_ev ha.sound ha.respects (hL a ha) (hs a ha)
-    (fun _ _ => rfl) (Decls.stable ha.sound.toSoundRest hf) h hw
+    (fun _ _ => rfl) (Decls.stable ha.sound.toSoundRest hf hn) h hw
 
 end Inox.Quotient

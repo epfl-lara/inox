@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 ## Closures that name no type are equivalent in any type environment
 

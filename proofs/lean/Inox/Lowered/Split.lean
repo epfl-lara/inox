@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Quantifiers split at their conjuncts
 
@@ -91,7 +92,7 @@ def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id 
       else Inox.Steps.DropPart.dropNames g (unread ps g) ps
     let r ← lowerQuant S lc M rf n Γ ks g (param_ids qs)
     pure (.PropAssume r (.BooleanLiteral true))
-  | _ => if S.isPartial then none else
+  | _ => if !S.total then none else
     match Inox.Steps.DropPart.dropNames g (param_ids ps) ps with
     | some [] => if Inox.Simplified.boolShaped 1000 g || bl g then atK (lower S lc n Γ g) .any else none
     | _ => none
@@ -108,9 +109,9 @@ def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id ×
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   match hint (.Forall ps b), b with
   | some (.And qs), .And _ =>
-    if 2 ≤ qs.length && (!S.isPartial ||
+    if 2 ≤ qs.length && (S.total ||
         (topAnds 100 b).head?.all fun c => Inox.Simplified.boolShaped 1000 c || bl c) then
-      (splitConjs S.isPartial (lowerConj S lc M rf bl n Γ ps) mt [] none (topAnds 100 b) qs).map .And
+      (splitConjs (!S.total) (lowerConj S lc M rf bl n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs
 

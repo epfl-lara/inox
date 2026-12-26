@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Computable equality-laws checker (`eqLawsCheck`) and `trV` injectivity
 
@@ -615,7 +616,8 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
     (hvs : List.Forall₂ (HasV D) vs (fs.map Prod.snd))
     (hj : fs[j]? = some (fname, fT)) :
     ∃ w, vs[j]? = some w ∧ HasV D w fT ∧ sizeOf w < sizeOf (Value.ADTV c [] vs) ∧
-      (∀ (G : Graph) n, feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w) := by
+      (∀ (G : Graph), (∀ s, G.sel s = none) → ∀ n,
+        feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w) := by
   obtain ⟨hd, hi⟩ := findCtor_spec hc
   have hfs := findSel_of hS.data hd hi hj
   have hlen : fs.length = vs.length := by simpa using hvs.length_eq.symm
@@ -637,10 +639,11 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
     (hasV_adt hc hvs) hsel hfs
   have heq : select_field (fs.map fun f => Param.Param f.1 f.2) vs fname = .Ok w :=
     select_field_get fs vs j fname fT w hnd hlen hj hw
-  have hfe' : ∀ (G : Graph) n, feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w := by
-    intro G n
-    have h1 := hfe G n
-    simp only [fevalA, hx] at h1 ⊢
+  have hfe' : ∀ (G : Graph), (∀ s, G.sel s = none) → ∀ n,
+      feval G O P n env (.ADTSelector (.Variable x) fname) = .Ok w := by
+    intro G hGs n
+    have h1 := hfe G hGs n
+    simp only [fevalA, hx, hGs] at h1 ⊢
     cases P with
     | Program _ cs _ _ _ _ =>
       obtain ⟨ps, hct, hfp⟩ := (hPD.1 c d i fs hc).1
@@ -734,7 +737,7 @@ private theorem fieldsAgree_trV_iff {D : List Data} (hD : DataOk D) {c : Id}
     exact hmap
 
 mutual
-private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
+private theorem adtEqCollect_spec {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
@@ -836,10 +839,10 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
               .Ok (.BoolV (decide (trV D w1 = trV D w2))) := by
             intro n
             rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-            · rw [fevalA, hfe1 G n, hfe2 G n]
+            · rw [fevalA, hfe1 G Graph.Reads.sel n, hfe2 G Graph.Reads.sel n]
               dsimp only
               rw [value_eq_hasV hS.data hO P hP.data hEq hw1T hw2T]
-            · rw [fevalA, hfe2 G n, hfe1 G n]
+            · rw [fevalA, hfe2 G Graph.Reads.sel n, hfe1 G Graph.Reads.sel n]
               dsimp only
               rw [value_eq_hasV hS.data hO P hP.data hEq hw2T hw1T]
               simp [eq_comm]
@@ -898,33 +901,33 @@ private theorem adtEqCollect_spec {G : Graph} {O : Oracle} {P : Program}
                   · obtain ⟨hC1, hC2⟩ := hCall g hgmem fT w1 w2 (by omega) hmt hw1T hw2T
                     constructor
                     · intro n v hev
-                      rw [hfn n w1 w2 (hfe1 G n) (hfe2 G n)] at hev
+                      rw [hfn n w1 w2 (hfe1 G Graph.Reads.sel n) (hfe2 G Graph.Reads.sel n)] at hev
                       have hv := hC1 n v hev
                       subst hv
                       exact ⟨decide (trV D w1 = trV D w2), rfl, by simp [hiff]⟩
                     · obtain ⟨m, hm⟩ := hC2
                       refine ⟨m, decide (trV D w1 = trV D w2), by simp [hiff], ?_⟩
-                      rw [hfn m w1 w2 (hfe1 G m) (hfe2 G m)]
+                      rw [hfn m w1 w2 (hfe1 G Graph.Reads.sel m) (hfe2 G Graph.Reads.sel m)]
                       exact hm
                   · obtain ⟨hC1, hC2⟩ := hCall g hgmem fT w2 w1 (by omega) hmt hw2T hw1T
                     have hcm : decide (trV D w2 = trV D w1) = decide (trV D w1 = trV D w2) := by
                       simp [eq_comm]
                     constructor
                     · intro n v hev
-                      rw [hfn n w2 w1 (hfe2 G n) (hfe1 G n)] at hev
+                      rw [hfn n w2 w1 (hfe2 G Graph.Reads.sel n) (hfe1 G Graph.Reads.sel n)] at hev
                       have hv := hC1 n v hev
                       subst hv
                       rw [hcm]
                       exact ⟨decide (trV D w1 = trV D w2), rfl, by simp [hiff]⟩
                     · obtain ⟨m, hm⟩ := hC2
                       refine ⟨m, decide (trV D w1 = trV D w2), by simp [hiff], ?_⟩
-                      rw [hfn m w2 w1 (hfe2 G m) (hfe1 G m), ← hcm]
+                      rw [hfn m w2 w1 (hfe2 G Graph.Reads.sel m) (hfe1 G Graph.Reads.sel m), ← hcm]
                       exact hm
                 · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h
                   cases h
     | _ => dsimp only at h; cases h
 
-private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
+private theorem adtEqCollectOr_spec {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
@@ -994,7 +997,7 @@ private theorem adtEqCollectOr_spec {G : Graph} {O : Oracle} {P : Program}
           · rfl
       · cases h
 
-private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
+private theorem adtEqCollectAnd_spec {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} {valid : List Id} {x y cx : Id}
     {d : Data} {i : Nat} {fs : List (Id × Ty)} {vs ws : List Value} {env : Env}
@@ -1080,7 +1083,7 @@ private theorem adtEqCollectAnd_spec {G : Graph} {O : Oracle} {P : Program}
             cases b1 <;> simp [hm2']
 end
 
-private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
+private theorem checkEqOne_sound_core {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation}
     (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
@@ -1339,7 +1342,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
 
 /-- Core soundness theorem for `eqLawsCheck` needing only `sigOf e ∈ S`, `HasBody`, and
 `(sigOf e).prop = false` for each equation in `eqs`. -/
-theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P) [G.Reads]
     {eqs : List Equation}
     (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
@@ -1391,13 +1394,15 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
         obtain ⟨m, hm'⟩ := (hfg a c ha hc').2
         exact ⟨m, .BoolV (decide (trV D a = trV D c)), hm', by simp [hac, trV]⟩ }
 
-/-- Soundness theorem for `eqLawsCheck` from `EqBody` on every equation in `eqs`. -/
-theorem eqLaws_of_check (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hEB : ∀ e ∈ eqs, EqBody G P D S e)
+/-- Soundness theorem for `eqLawsCheck` from `EqBody` on every equation in `eqs`, none of which is
+marked `answered`. -/
+theorem eqLaws_of_check (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P) [G.Reads]
+    {eqs : List Equation} (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
+    (ha : ∀ e ∈ eqs, e.answered = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
     EqLaws G O P D S eqIds :=
   eqLaws_of_check_body hO hS hP (fun e he =>
-    let ⟨hs, hb, _, _, _, hp⟩ := hEB e he; ⟨hs, hb, hp⟩) hc
+    ⟨(hEB e he).1, (hEB e he).hasBodyW (ha e he), (hEB e he).prop⟩) hc
 
 end Soundness
 

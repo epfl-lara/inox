@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # An accepted certificate: the query has no solution, whatever the calls of the program
 

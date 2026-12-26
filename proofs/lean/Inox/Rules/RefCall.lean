@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # A predicate of a call and its result, where the call gives a value
 
@@ -100,7 +101,7 @@ def checkAt (D : List Data) (S : List Sig) (s : Sig) (y : Id) (us : List SmtTerm
 function checks it (`HasBodyW`), and where it holds or fails in the semantics, its term is true or
 false (`pev`), for a check that is a proposition of the fragment (`PTy`), such as the equality
 of the result with a universal quantifier. -/
-theorem eval_check_of_called [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem eval_check_of_called [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P)
     {s : Sig} (hs : s ∈ S) (happ : s.app = false) {y : Id} (hy : ∀ s' ∈ S, y ≠ s'.name)

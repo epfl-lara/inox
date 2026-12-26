@@ -83,7 +83,7 @@ theorem dfltCtxOk_params {Γ : List (Id × Ty)} {L : List Id} (h : DfltCtxOk Γ 
 /-- The expressions of `dfltE` are of no other types, in any context whose types of the variables of
 `dfltN` are the type parameters. -/
 theorem dfltE_ty {cs : List Constructor} {ss : List ADTSort} {S : List (Id × Id)} {L : List Id}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
     ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)}, DfltCtxOk Γ L →
       dfltE cs ss S L n seen T = some e → tcE cs ss GT σ Γ e = some A → A = erase T := by
@@ -284,6 +284,7 @@ theorem low_scalar {v a : Value} (hp : IsPrim v = true) (h : Own.VK K C k v a CT
   | sbv => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr ⟨rfl, rfl⟩
   | fp => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr rfl
   | rm => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr rfl
+  | truth => simp only [Own.VK] at h; obtain ⟨⟨_, _, rfl⟩, -⟩ := h; simp [IsPrim] at hp
   | tuple | tupd | mset | mmap => cases v <;> simp [IsPrim] at hp <;> simp [Own.VK] at h
 
 /-- A closure of the input is lowered to an integer that stands for it, or to a closure that
@@ -386,7 +387,7 @@ theorem low_map {t u : Ty} {xs : List MapEntry} {d a : Value} (h : Own.VK K C k 
   have map : ∀ {A B e w}, Own.VK K C (.mmap A B e w) (.MapV t u xs d) a CT →
       ∃ e w t' u' as δ, a = .MapV t' u' as δ ∧
         LookRel (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) xs d as δ := fun h => by
-    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, rfl, h⟩
+    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, rfl, h.2⟩
   cases k with
   | any =>
     cases Own.vk_any.mp h with
@@ -771,7 +772,8 @@ elements of sets and the values of maps. The other values are of first-order typ
 inductive Coded [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes)
     (dt : Ty → Prop) :
     Ty → Value → Value → Prop where
-  | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (h : Own.VK K (codesT O P cd) k v v' CT) :
+  | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (hTk : FoKeysB P T)
+      (h : Own.VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
   | same {T : Ty} {k : LK} {v v' : Value} (hT : ToldTy P T) (h : Own.VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
@@ -787,7 +789,7 @@ inductive Coded [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → In
       (hR : ∀ a b, R a b → Coded O P cd K CT dt T a b) (h : Pm R xs ys) :
       Coded O P cd K CT dt (.SetType T) (.SetV t xs) (.SetV t' ys)
   | map {A B t u t' u' : Ty} {k : LK} {xs ys : List MapEntry} {d d' : Value}
-      {R : Value → Value → Prop} (hA : keyTy A = true) (hB : CmpP P B)
+      {R : Value → Value → Prop} (hA : keyTy A = true) (hAc : countless A = true) (hB : CmpP P B)
       (hR : ∀ a b, R a b → Coded O P cd K CT dt B a b)
       (h : Looks (fun a b => Own.VK K (codesT O P cd) k a b CT) R xs d ys d')
       (hd : ∀ x, ValOf xs d x → canonD x = canonD d → R x d') :
@@ -861,7 +863,7 @@ in the components of tuples, in the fields of data, in sets and as the values of
 lowered to their codes at any type. The integers of the second one stand for its function values at
 the types of their places; one of them may do so as the code of no function value of its type, for
 the default one. The kinds that the values are lowered at don't matter. -/
-theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
+theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} {dt : Ty → Prop}
     {T : Ty} {k : LK}
     {u v a b : Value} (hE : erase T = T) (tu : CVal O P T u) (tv : CVal O P T v)
@@ -878,11 +880,11 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
   | succ n ih =>
     rintro T k u v a b hs tu hu ⟨⟨hE, tv⟩, hv, hn⟩ hc
     cases hv with
-    | fo hT hv =>
+    | fo hT hTk hv =>
       have wu := tcv_valTy tu.1
       have wv := tcv_valTy tv.1
       have h := low_canonD hK hT hE tu.1 tv.1 hu hv hc
-      exact .step ⟨tu.selfT, tv.selfT, .inl (both_fo hT wu wv h)⟩
+      exact .step ⟨tu.selfT, tv.selfT, .inl (both_fo hT (FoKeys.of_foKeys hTk) wu wv h)⟩
     | same hT hv =>
       cases low_eq hK hT tu.1 tv.1 hu hv hc
       exact .step (cstep_self tu.selfT)
@@ -917,15 +919,19 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         h1 (codedL_rel (erase_all_erase_all _) ty h fun h => hn (.adt hF h)) hc)
     | @set T _ _ ys bs R hT hR h2 =>
       simp only [erase, Ty.SetType.injEq] at hE
+      have dx := tu.1
+      have dy := tv.1
       obtain ⟨t, xs, rfl, tx, ox, hfo⟩ := val_set tu
       obtain ⟨t', _, e, ty, oy, -⟩ := val_set tv; cases e
+      replace dx := set_dist dx
+      replace dy := set_dist dy
       obtain ⟨e, _, as, rfl, h1⟩ := low_set hu
       obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
       simp only [Value.SetV.sizeOf_spec] at hs
       have H := fun x hx y hy a b (r1 : Own.VK K (codesT O P cd) e x a CT) hb (r2 : R y b) h =>
         ih (by have := List.sizeOf_lt_of_mem hx; omega) (tx x hx) r1
           ⟨⟨hE, ty y hy⟩, hR _ _ r2, fun h => hn (.set hy hb h)⟩ h
-      refine csame_set hT hfo (fun x hx => ?_) (fun y hy => ?_) ox oy
+      refine csame_set hO hT hfo (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
       · obtain ⟨a, ha, r1⟩ := h1.1 x hx
         obtain ⟨b, hb, he⟩ := c1 a ha
         obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -934,7 +940,7 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         obtain ⟨a, ha, he⟩ := c2 b hb
         obtain ⟨x, hx, r1⟩ := h1.2 a ha
         exact ⟨x, hx, H x hx y hy a b r1 hb r2 he⟩
-    | @map A B _ _ _ _ e' ys bs d' δ' R hA hB hR h2 hd2 =>
+    | @map A B _ _ _ _ e' ys bs d' δ' R hA hAc hB hR h2 hd2 =>
       simp only [erase, Ty.MapType.injEq] at hE
       have hKT : FoTy P A := foTy_of_keyTy hA
       obtain ⟨_, _, xs, d, rfl, tx, td, ox, hfo⟩ := val_map tu
@@ -957,11 +963,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         fun h ⟨k, w⟩ hm => (h k w hm).1.1
       have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
         show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-      refine csame_map hKT hB hfo
+      refine csame_map hO hKT (foKeys_map_iff.2 ⟨hAc, by cases A <;> simp_all [keyTy, foKeys, keyCTy]⟩) hB hfo
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
-        (fun e he => tcv_valTy (kf tx e he)) (fun e he => tcv_valTy (kf ty e he))
-        (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
+        (kf tx) (kf ty) (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
       by_cases h : ∃ e, (e ∈ xs ∨ e ∈ ys) ∧ eqKey (entryKey e) = κ
       · obtain ⟨e, -, rfl⟩ := h
         rw [lookupK_eq_mget, lookupK_eq_mget]

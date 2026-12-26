@@ -26,6 +26,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Facts justified by the tags of their clauses
 
@@ -394,6 +395,54 @@ theorem cxCongBE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf :
       exact imp_true_right (eval_bool hty hwf hgb)
   · simp at h
 
+/-- Whether a fact is the equality of a term with the symbol of a quantifier, where the clauses and
+the literals of the guard (`Eg`) make the term equal to the quantifier, such as the call of a
+predicate whose body is the quantifier. -/
+def cxEqBE (r : TermSteps) (Eg : SmtTerm → Bool) (t : Term) : Bool :=
+  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+    match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) a) b) =>
+      (skolemsJ r).any fun (cb, _, qb, ψb) =>
+        decide (cb = b) && cxValueE Eg b qb ψb &&
+          Eg (__eo_to_smt (.Apply (.Apply (.UOp .eq) a) qb))
+    | _ => false
+
+theorem cxEqBE_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
+    (hcx : CxOkJ r M) {Eg : SmtTerm → Bool} {t : Term}
+    (hEg : ∀ g φ, t = .Apply (.Apply (.UOp .imp) g) φ →
+      __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true →
+      ∀ ψ, Eg ψ = true → __smtx_model_eval M ψ = SmtValue.Boolean true)
+    (h : cxEqBE r Eg t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  simp only [cxEqBE, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨htb, h⟩ := h
+  split at h
+  · next g a b =>
+    simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨cb, kb, qb, ψb⟩, hmb, ⟨⟨rfl, hvb⟩, haq⟩⟩ := h
+    obtain ⟨hgb, heqb⟩ := typeof_imp_bool (x := __eo_to_smt g)
+      (y := __eo_to_smt (.Apply (.Apply (.UOp .eq) a) cb)) htb
+    show __smtx_model_eval_imp _ _ = _
+    obtain ⟨bg, hbg⟩ := eval_bool hty hwf hgb
+    cases bg
+    · rw [hbg]
+      exact imp_false_left (eval_bool hty hwf heqb)
+    · have hE := hEg g _ rfl hbg
+      have h2 := cxValueE_sound hty hwf hcx hE hmb hvb
+      have hqb : __smtx_typeof (__eo_to_smt qb) = .Bool := by
+        simp only [cxValueE, Bool.and_eq_true, decide_eq_true_eq] at hvb
+        exact hvb.1.2
+      obtain ⟨bq, hbq⟩ := eval_bool hty hwf hqb
+      have h1 := eval_eq_bool (x := __eo_to_smt a) (y := __eo_to_smt qb) (hE _ haq) hbq
+      have heq : __smtx_model_eval M (__eo_to_smt (.Apply (.Apply (.UOp .eq) a) cb)) =
+          SmtValue.Boolean true := by
+        show __smtx_model_eval_eq _ _ = _
+        rw [h1, h2, hbq]
+        exact eval_eq_self_bool bq
+      rw [heq]
+      exact imp_true_right (eval_bool hty hwf hgb)
+  · simp at h
+
 /-! ## The check from caches that grow with the facts -/
 
 /-- The cache `c` with the fact `t`, where it has no binder. -/
@@ -425,7 +474,8 @@ it with the literals of the guard of the fact. -/
 def cxCoversI (r : TermSteps) (c : Refute.RCache) (t : Term) : Bool :=
   let c0 := entailCacheR [] (Thunk.mk fun _ => c)
   let cg := entailCacheR [] (Thunk.mk fun _ => c.extend (lits (__eo_to_smt (guardOf t)) true))
-  cxCoveredByE r c0.entailedBy cg.entailedBy t || cxCongBE r cg.entailedBy t
+  cxCoveredByE r c0.entailedBy cg.entailedBy t || cxCongBE r cg.entailedBy t ||
+    cxEqBE r cg.entailedBy t
 
 /-- What `cxCoversI` decides from a cache of clauses that hold does where the clauses before the
 fact and `CxOk` do. -/
@@ -451,9 +501,10 @@ theorem cxCoversI_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf 
       (rc := Thunk.mk fun _ => c.extend (lits (__eo_to_smt g) true)) hty hgood hwf
       (Refute.RCache.extend_sound hty hwf hc (lits_sound _ true hg)) he
   simp only [cxCoversI, Bool.or_eq_true] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · exact cxCoveredByE_sound hty hwf hcx' hE0 hEg h
   · exact cxCongBE_sound hty hwf hcx' hEg h
+  · exact cxEqBE_sound hty hwf hcx' hEg h
 
 theorem takeWhile_sub {t : Term} :
     ∀ (pre post : List Term) x, x ∈ (pre ++ t :: post).takeWhile (fun x => !decide (x = t)) →

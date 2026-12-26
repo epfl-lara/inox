@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The truth of quantifiers, for equivalent code
 
@@ -36,7 +37,7 @@ structure CodeOk (Gr : Graph) (O : Oracle) (P : Program) : Prop where
       O.params_have_types P e vs ps = O.params_have_types P e' vs qs
 
 theorem CodeOk.of {Gr : Graph} {O : Oracle} {P : Program} (h : FRespects Gr O P) : CodeOk Gr O P :=
-  ⟨h.sound, h.oracle, h.graph, h.ext, fun vs he => (h.types _ _ _ _ vs he).2⟩
+  ⟨h.sound, h.oracle, h.graph, h.ext, fun vs he => h.types _ _ _ _ vs he⟩
 
 /-- Equivalent code has equivalent results in the program, and equivalent values are
 representations alike. -/
@@ -51,13 +52,6 @@ theorem respects_le {A1 A2 A3 : Asm} (h : AsmRespects A1 A2) (hl : A2.Le A3) :
     AsmRespects A1 A3 :=
   ⟨fun rho v1 v2 ta tb ps qs b c r hm hr => hl.1 _ _ _ _ (h.1 rho v1 v2 ta tb ps qs b c r hm hr),
     fun rho v1 v2 ta tb p q r hm hr => hl.2 _ _ _ (h.2 rho v1 v2 ta tb p q r hm hr)⟩
-
-/-- Equivalent propositions match. -/
-theorem prop_match {t u : Expr} {tys tys' : List TypeBinding} {v1 v2 : List Binding}
-    (h : EV (.PropV t (.Env tys v1)) (.PropV u (.Env tys' v2))) :
-    G [] v1 v2 (pair_expr tys tys' [] t u) := by
-  obtain ⟨pairs, hj, hc⟩ := prop_inv h
-  exact ⟨pairs, hj, Rel.of_captures hc⟩
 
 /-- The instances of matching quantifiers at equivalent values have the same truth. -/
 theorem instance_ev {A1 A2 : Asm} (hR : O.Respects) (hG : GraphRespects Gr)

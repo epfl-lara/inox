@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The kinds of datatypes
 
@@ -201,7 +202,7 @@ theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : L
 include hO in
 /-- The values of the types that `dataOk` accepts are of the kinds of their instances. -/
 theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
-    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft)) (hcl : Cd.DistColl O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {A : List (Id × List Ty)} (h : dataOk cs ss N I atomH n A = true) :
@@ -231,7 +232,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
         omega
       refine has_tuple_of (Q := fun T v => (∃ bs, O.has_type (.Program fns cs ss is fe ft)
           (.Env (bind_types tparams args []) bs) v T = true) ∧ sizeOf v < m)
-        (fun T k hk w ⟨⟨_, hw⟩, hl⟩ => hasK_sound hO hTW (m := m) (fun tenv T k ha bs w hl hw => ?_)
+        (fun T k hk w ⟨⟨_, hw⟩, hl⟩ => hasK_sound hO hTW (m := m) hcl (fun tenv T k ha bs w hl hw => ?_)
           n hk hl hw) hks (forall₂_lt (paramsTyped_forall hps) hlt)
       simp only [withData, Bool.or_eq_true] at ha
       rcases ha with ha | ha
@@ -240,7 +241,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
         · next s2 =>
           simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at ha
           obtain ⟨q, hq, rfl, hq2⟩ := ha
-          exact dataOk_sound hTW hCd hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
+          exact dataOk_sound hTW hCd hcl hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
             ((has_type_sameClosed hTW hq2 bs [] w).symm.trans hw)
         · cases ha
     · cases h0
@@ -248,7 +249,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
 include hO in
 /-- The values of a type are of the kinds that `dataH` accepts for it. -/
 theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
-    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft)) (hcl : Cd.DistColl O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : LK}
@@ -263,7 +264,7 @@ theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
       dsimp only at he ha
       subst he
       cases tysEqB_eq ha
-      exact dataOk_sound hO hTW hCd hA hok _ v (Nat.lt_succ_self _) _ hq
+      exact dataOk_sound hO hTW hCd hcl hA hok _ v (Nat.lt_succ_self _) _ hq
         ((has_type_sameClosed hTW hs bs [] v).symm.trans hv)
     · cases h
 

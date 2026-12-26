@@ -31,7 +31,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.TypeSubst
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
   {σ : List (Id × Ty)}
 
 theorem esubst_inst (T : Ty) : erase (esubst (fun x => σ.lookup x) T) =
@@ -154,13 +154,14 @@ theorem esubst_tysE {Θ : List (Id × Ty)} {tys : List TypeBinding}
 
 /-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
-theorem let_val_inst [ByResults] (hO : O.Sound) (hTW : O.TypingWF P)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Θ : List (Id × Ty)}
+theorem let_val_inst [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Θ : List (Id × Ty)}
     {tys : List TypeBinding}
     (hr : ∀ a u, Θ.lookup a = some u → Intended.resolveT tys (.TypeParameter a) = u)
     (he : ∀ a u, Θ.lookup a = some u → erase u = u) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
     (hX : Inox.TypeSubst.esubst (outS (domS Θ)) e = e)
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.TypeSubst.esubst (instS Θ) e) = some U)
+    (hL : LamsOk (.admitted O P) P GT [] Γ (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)))
     (hl : ByResults.on → EvalSame O P Γ (Inox.TypeSubst.esubst (instS Θ) e) U) {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)))
     (hbd2 : CtxBound Γ vs2 (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)))
@@ -171,8 +172,8 @@ theorem let_val_inst [ByResults] (hO : O.Sound) (hTW : O.TypingWF P)
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v' := by
   have hT1 : tcE (pCs P) (pSs P) GT (tysE tys) Γ e = some U := by
     rw [tcE_inst (tysE_erased tys), esubst_tysE hr he hX]; exact hT
-  exact (let_val hO hTW hGT (tyAgree_tysE tys) hT1 hT hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
-    (fun x hx => hbd x (by simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx))
+  exact (let_val hO hTW hGT (tyAgree_tysE tys) hT1 hT hL hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
+    (fun x hx => (by simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx))
     hbd hbd2 h).1 hv
 
 end

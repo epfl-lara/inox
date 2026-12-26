@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Lambdas that are the same up to the names of their parameters
 
@@ -95,6 +96,27 @@ theorem esubst_list {x : Id} {w : Expr} {m : Nat} {env : Env}
     · rw [eval_and_with, eval_and_with, eval_bool_with, eval_bool_with, hae, h2]
     · rw [eval_or_with, eval_or_with, eval_bool_with, eval_bool_with, hae, h3]
 
+theorem esubst_pairs {x : Id} {w : Expr} {m : Nat} {env : Env}
+    (ih : ∀ e e', subst x w m e = some e' → eval_with O qa P true n env e = eval_with O qa P true n env e') :
+    ∀ (ps ps' : List ExprPair), ps.mapM (substPair (subst x w m)) = some ps' →
+      (∀ acc, eval_map_entries_with O qa P true n env acc ps = eval_map_entries_with O qa P true n env acc ps') ∧
+      ∀ acc, eval_bag_entries_with O qa P true n env acc ps = eval_bag_entries_with O qa P true n env acc ps'
+  | [], ps', h => by
+    simp at h; subst h
+    exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | p :: ps, ps', h => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨p', hp, qs, hps, rfl⟩ := h
+    obtain ⟨k, v, k', v', rfl, rfl, hk, hv⟩ := substPair_spec hp
+    obtain ⟨h1, h2⟩ := esubst_pairs ih ps qs hps
+    exact ⟨fun acc => by
+        rw [eval_map_entries_with, eval_map_entries_with, ih _ _ hk, ih _ _ hv]; simp only [h1],
+      fun acc => by
+        rw [eval_bag_entries_with, eval_bag_entries_with, eval_int_with, eval_int_with, ih _ _ hk,
+          ih _ _ hv]
+        simp only [h2]⟩
+
 /-- Where the variable `x` has the value of `w` in `env`, an expression has the value of the
 expression where `x` is `w`. -/
 theorem esubst_eval {x : Id} {w : Expr} {env : Env}
@@ -119,20 +141,22 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
               first
                 | (simp only [eval_with, l1]; done)
                 | (simp only [eval_with]; exact l2)
-                | (simp only [eval_with]; exact l3)))
+                | (simp only [eval_with]; exact l3))
+           | (simp only [eval_with, (esubst_pairs ih _ _ ha).2]))
       | (split at h
          · next a' b' ha hb =>
            cases h
            first
              | (simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, eval_set_with,
-                  ih _ _ ha, ih _ _ hb]; done)
+                  eval_bag_with, eval_rm_with, ih _ _ ha, ih _ _ hb]; done)
+             | (simp only [eval_with, (esubst_pairs ih _ _ ha).1, ih _ _ hb])
              | (simp only [eval_with, ih _ _ ha, (esubst_list ih _ _ hb).1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, ih _ _ hc,
-             ih _ _ ha, ih _ _ hb]
+           simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, eval_set_with,
+             eval_rm_with, ih _ _ hc, ih _ _ ha, ih _ _ hb]
          · cases h)
 
 /-- Where the variables of each pair have the same value in `env`, an expression has the value

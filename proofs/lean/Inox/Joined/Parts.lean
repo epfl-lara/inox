@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The parts of the sets and maps of the input
 
@@ -236,10 +237,10 @@ theorem select_field_none : ∀ {fs : List Param} {vs : List Value} {f : Id}, fi
 
 /-- The expression `p` of the input has a value of the type `T`, one value at any fuel, or none. -/
 def PartVal (O : Oracle) (R : InputRead) (bs : List Binding) (p : Expr) (T : Ty) : Prop :=
-  (∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+  (∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
     O.has_type R.program (.Env [] []) v T = true ∧
     (isFnTy T = false → OfTy R.ctors R.sorts T v)) ∨
-  ∀ A G fuel v, fevalA A G O R.program fuel (.Env [] bs) p ≠ .Ok v
+  ∀ A (G : Graph), G.Reads → ∀ fuel v, fevalA A G O R.program fuel (.Env [] bs) p ≠ .Ok v
 
 /-- A path of the input has a value of its type or none. -/
 theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -257,7 +258,7 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     · next x =>
       obtain ⟨T0, hx, rfl⟩ := Option.map_eq_some_iff.mp hp
       obtain ⟨v, hv, hvT, hvO⟩ := hV x T0 hx
-      refine .inl ⟨v, fun A G fuel => by simpa [fevalA, env_vars] using hv,
+      refine .inl ⟨v, fun A G hG fuel => by simpa [fevalA, env_vars] using hv,
         has_type_closed hO hTW hcl hvT, fun hf => ?_⟩
       have := hvO hf
       rwa [sigPlain_noSig hsg] at this
@@ -283,12 +284,12 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
               rw [show (1 : Int) + ((i - 1).toNat : Int) = i by omega, hw] at h1
               rw [List.getElem?_eq_getElem hlt]
               cases h1; rfl
-            exact .inl ⟨w, fun A G fuel => by simp [fevalA, hva A G fuel, hw], hwT,
+            exact .inl ⟨w, fun A G hG fuel => by simp [fevalA, hva A G hG fuel, hw], hwT,
               fun _ => forall2_nth hys hp hg⟩
-          · refine .inr fun A G fuel v hv => ?_
+          · refine .inr fun A G hG fuel v hv => ?_
             rw [fevalA] at hv
             cases ha' : fevalA A G O R.program fuel (.Env [] bs) a with
-            | Ok u => exact hn _ _ _ _ ha'
+            | Ok u => exact hn A G hG fuel u ha'
             | _ => simp [ha'] at hv
         · cases hp
       · cases hp
@@ -306,31 +307,31 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           cases he
           rw [hc] at hc'
           cases hc'
-          have hev : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) (.ADTSelector a sel) =
-              select_field fs vs sel := fun A G fuel => by
-            have := hva A G fuel
+          have hev : ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) (.ADTSelector a sel) =
+              select_field fs vs sel := fun A G hG fuel => by
+            have := hva A G hG fuel
             simp only [InputRead.program] at this ⊢
-            simp only [fevalA, this, hc]
+            simp only [fevalA, this, hc, Graph.Reads.sel]
           rcases partSelTy_spec hp (lookup_ctor_mem' hc) with hnf | hf
-          · exact .inr fun A G fuel v hv => select_field_none hnf v (by rw [← hev A G fuel]; exact hv)
+          · exact .inr fun A G hG fuel v hv => select_field_none hnf v (by rw [← hev A G hG fuel]; exact hv)
           · obtain ⟨U0, hU0, hT', hT2⟩ := hf
             obtain ⟨u, E'', hsel, hE'', ht⟩ := select_field_ty hO hTW hp0 hU0
             have hσ' : sortSub R.sorts s tps = tparams'.zip tps := by simp only [sortSub, hs']
             rw [hσ] at hT'
             obtain ⟨⟨te, bs'⟩, hE', ht'⟩ :=
-              fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
+              fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE'']; rfl) hT' ht
             simp only [env_types] at hE'
             subst hE'
-            refine .inl ⟨u, fun A G fuel => by rw [hev, hsel],
+            refine .inl ⟨u, fun A G hG fuel => by rw [hev A G hG fuel, hsel],
               has_type_closed hO hTW hcl ht', fun _ => ?_⟩
             rw [hσ'] at hT2
             rw [← hT2]
             simp only [fieldsAt, hc, hs'] at hys
             exact select_field_ofTy hys hU0 hsel
-        · refine .inr fun A G fuel v hv => ?_
+        · refine .inr fun A G hG fuel v hv => ?_
           rw [fevalA] at hv
           cases ha' : fevalA A G O R.program fuel (.Env [] bs) a with
-          | Ok u => exact hn _ _ _ _ ha'
+          | Ok u => exact hn A G hG fuel u ha'
           | _ => simp [ha'] at hv
       · cases hp
     · cases hp
@@ -454,6 +455,7 @@ theorem set_empty_eval {U : Ty} {p : Expr} {B : Ty} {xs : List Value}
 
 /-- A set with members is the union of the set of one of them and of the set. -/
 theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase U) = true)
+    (hUc : FoKeys P (erase U))
     {p : Expr} {e rest : Id} {B : Ty} {x : Value} {xs : List Value}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.SetV B xs))
     (hv : OfTy (pCs P) (pSs P) (.SetType U) (.SetV B xs)) (hx : x ∈ xs)
@@ -466,14 +468,14 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
   have hval : ∀ y ∈ xs, valTy (pCs P) (pSs P) (erase U) y = true := fun y hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) (hvx y hy) hU
   have h1 : ∀ z ∈ [x], valTy (pCs P) (pSs P) (erase U) z = true := by simpa using hval x hx
-  obtain ⟨r, hr1, hrv, hrc⟩ := set_insert_all_fo (n := n) hR hU h1 hval
+  obtain ⟨r, hr1, hrv, hrc⟩ := set_insert_all_fo (n := n) hR hU hUc h1 hval
   have hF : fevalA A G O P n (.Env [] bs) (.SetUnion (.SetAdd (.FiniteSet [] U) (.Variable e))
       (.Variable rest)) = .Ok (.SetV U r) := by
     have h0 : fevalA A G O P n (.Env [] bs) (.FiniteSet [] U) = .Ok (.SetV U []) := by
       rw [fevalA]; simp [feval_listA, set_insert_all, env_types, resolve_empty hO]
     have h1 : fevalA A G O P n (.Env [] bs) (.SetAdd (.FiniteSet [] U) (.Variable e)) =
         .Ok (.SetV U [x]) := by
-      have hx1 := set_insert_fo (n := n) hR hU (xs := []) (fun _ h => by cases h) (hval x hx)
+      have hx1 := set_insert_fo (n := n) hR hU hUc (xs := []) (fun _ h => by cases h) (hval x hx)
       rw [fevalA]
       simp only [feval_setA, h0, fevalA, env_vars, he, set_elems, set_with, hx1]
       simp
@@ -482,7 +484,7 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
   rw [fevalA, hp, hF]
   dsimp only
   rw [value_eq_set_c hR fun y hy z hz =>
-    ⟨value_eq_canonD hR hU (hrv z hz) (hval y hy), value_eq_canonD hR hU (hval y hy) (hrv z hz)⟩]
+    ⟨value_eq_canonD hR hU hUc (hrv z hz) (hval y hy), value_eq_canonD hR hU hUc (hval y hy) (hrv z hz)⟩]
   dsimp only
   rw [decide_eq_true]
   refine canonD_set_iff.mpr fun κ => ?_
@@ -493,8 +495,18 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
     simp [hk, this]
   · simp [hk, cls]
 
+omit hO in
+/-- The program counts the type of keys of a map of the type `.MapType K V` as infinite where the
+erasure of `K` is `countless`. -/
+theorem ofTy_map_keysInf {K V k0 v0 : Ty} {es : List MapEntry} {d : Value}
+    (hv : OfTy (pCs P) (pSs P) (.MapType K V) (.MapV k0 v0 es d)) (hc : countless (erase K) = true) :
+    keysInf P k0 = true := by
+  cases hv with
+  | map _ _ _ hek _ _ => exact keysInf_of_erase hek hc
+
 /-- The map `p` is compared with the map without entries of its default. -/
 theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
+    (hM : FoKeys P (erase (.MapType K V)))
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {es : List MapEntry} {d : Value} {dv : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 es d))
@@ -510,17 +522,21 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
       ∀ {y}, OfTy (pCs P) (pSs P) T y → valTy (pCs P) (pSs P) (erase T) y = true := fun hT _ hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) hy hT
+  simp only [erase] at hM
+  replace hM : (countless (erase K) = true ∧ FoKeys P (erase K)) ∧ FoKeys P (erase V) :=
+    ⟨⟨hM.countless, hM.mapK⟩, hM.mapV⟩
+  have hk0 := ofTy_map_keysInf hv hM.1.1
   rw [fevalA, hp, hF]
   dsimp only
-  rw [value_eq_map_c hO.toSoundRest ?_ ?_]
+  rw [value_eq_map_c hO.toSoundRest hk0 ?_ ?_]
   · intro x hx y hy
     obtain ⟨a, b⟩ := x
     obtain ⟨a', b'⟩ := y
     rw [List.append_nil] at hx hy
-    exact value_eq_canonD hO.toSoundRest hK (hval hK (hkv a b hx).1) (hval hK (hkv a' b' hy).1)
+    exact value_eq_canonD hO.toSoundRest hK hM.1.2 (hval hK (hkv a b hx).1) (hval hK (hkv a' b' hy).1)
   · intro a b ha hb
     rcases hb with rfl | ⟨y, hy, -⟩
-    · refine value_eq_canonD hO.toSoundRest hV (hval hV ?_) (hval hV hdT)
+    · refine value_eq_canonD hO.toSoundRest hV hM.2 (hval hV ?_) (hval hV hdT)
       rcases ha with rfl | ⟨⟨a', _⟩, hx, rfl⟩
       · exact hdT
       · exact (hkv a' _ hx).2
@@ -528,6 +544,7 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
 
 /-- A map with entries is its update at the first of its keys by the value of the key. -/
 theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
+    (hM : FoKeys P (erase (.MapType K V)))
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {a b : Value} {es : List MapEntry} {d : Value} {kv vv rest : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 (.MapEntry a b :: es) d))
@@ -537,36 +554,54 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     fevalA A G O P n (.Env [] bs) (.Equals p
       (.MapUpdated (.Variable rest) (.Variable kv) (.Variable vv))) = .Ok (.BoolV true) := by
   have hR := hO.toSoundRest
+  simp only [erase] at hM
+  replace hM : (countless (erase K) = true ∧ FoKeys P (erase K)) ∧ FoKeys P (erase V) :=
+    ⟨⟨hM.countless, hM.mapK⟩, hM.mapV⟩
+  have hk0 := ofTy_map_keysInf hv hM.1.1
   obtain ⟨_, _, _, _, he, hdT, hkv⟩ := ofTy_entries hv
   cases he
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
       ∀ {y}, OfTy (pCs P) (pSs P) T y → valTy (pCs P) (pSs P) (erase T) y = true := fun hT _ hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) hy hT
   have hka := hval hK (hkv a b (.head _)).1
-  have hab : canonD a = canonD a := rfl
-  have hrm : map_remove O P n (.MapEntry a b :: es) a = .Ok es := by
-    rw [map_remove, value_eq_canonD hR hK hka hka]; simp
+  have hks : ∀ x ∈ (MapEntry.MapEntry a b :: es),
+      valTy (pCs P) (pSs P) (erase K) (entryKey x) = true := fun ⟨x, y⟩ hx => hval hK (hkv x y hx).1
+  obtain ⟨r, hrm, hrs, hrc⟩ := map_remove_fo hR hK hM.1.2 (n := n) hka hks
+  have hr2 : r.Sublist es := by
+    rcases List.sublist_cons_iff.mp hrs with h | ⟨r', rfl, -⟩
+    · exact h
+    · have h := hrc (eqKey a)
+      rw [clsE_cons] at h; simp [entryKey] at h
   have hF : fevalA A G O P n (.Env [] bs) (.MapUpdated (.Variable rest) (.Variable kv)
-      (.Variable vv)) = .Ok (.MapV k0 v0 (.MapEntry a b :: es) d) := by
+      (.Variable vv)) = .Ok (.MapV k0 v0 (.MapEntry a b :: r) d) := by
     rw [fevalA]
     simp only [fevalA, env_vars, hk, hw, hr, map_put, hrm]
   rw [fevalA, hp, hF]
   dsimp only
-  rw [value_eq_map_c hR ?_ ?_]
-  · simp
+  have hmem : ∀ e ∈ (MapEntry.MapEntry a b :: r), e ∈ (MapEntry.MapEntry a b :: es) := fun e he =>
+    (hr2.cons_cons (.MapEntry a b)).subset he
+  rw [value_eq_map_c hR hk0 ?_ ?_]
+  · refine congrArg _ (congrArg _ (decide_eq_true (canonD_map_iff.mpr ⟨rfl, fun κ => ?_⟩)))
+    rw [lookupK_cons, lookupK_cons]
+    split
+    · rfl
+    · rename_i hκ
+      have h := hrc κ
+      rw [ite_eq_right (fun h => hκ h.symm), clsE_cons, ite_eq_right hκ] at h
+      unfold lookupK; rw [h]
   · intro x hx y hy
-    obtain ⟨a, b⟩ := x
-    obtain ⟨a', b'⟩ := y
-    have hx := (List.mem_append.mp hx).elim id id
-    have hy := (List.mem_append.mp hy).elim id id
-    exact value_eq_canonD hR hK (hval hK (hkv _ _ hx).1) (hval hK (hkv _ _ hy).1)
+    have hin : ∀ z, z ∈ (MapEntry.MapEntry a b :: es) ++ (MapEntry.MapEntry a b :: r) →
+        z ∈ (MapEntry.MapEntry a b :: es) := fun z hz =>
+      (List.mem_append.mp hz).elim id (hmem z)
+    exact value_eq_canonD hR hK hM.1.2 (hks x (hin x hx)) (hks y (hin y hy))
   · intro x y hx hy
     have h1 : ∀ z, (z = d ∨ ∃ e ∈ (MapEntry.MapEntry a b :: es), z = entryVal e) →
         valTy (pCs P) (pSs P) (erase V) z = true := by
       rintro z (rfl | ⟨⟨a', _⟩, hx, rfl⟩)
       · exact hval hV hdT
       · exact hval hV (hkv a' _ hx).2
-    exact value_eq_canonD hR hV (h1 x hx) (h1 y hy)
+    exact value_eq_canonD hR hV hM.2 (h1 x hx)
+      (h1 y (hy.imp_right fun ⟨e, he, h⟩ => ⟨e, hmem e he, h⟩))
 
 end
 

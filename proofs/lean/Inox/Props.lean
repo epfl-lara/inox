@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Propositions and predicates
 
@@ -58,7 +59,7 @@ def propFacts : Expr → Bool → List (Expr × Bool)
   | .PropOr es, false => propFactsL es false
   | .PropImplies a b, false => propFacts a true ++ propFacts b false
   | .PropAnd _, false | .PropOr _, true | .PropImplies _ _, true | .PropEquals _ _, _
-  | .PropIf _ _ _, _ | .Forall _ _, _ | .FunctionInvocation _ _ _, _ => []
+  | .PropIf _ _ _, _ | .Forall _ _, _ | .FunctionInvocation _ _ _, _ | .PropAssume _ _, _ => []
   | e, b => boolFacts e b
 
 /-- What the same truth of each of the propositions says. -/
@@ -102,6 +103,10 @@ inductive PTyF (D : List Data) (S : List Sig) (pc : Bool) :
       s.prop = true → s.ret = .BooleanType → args.length = s.params.length →
       (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) →
       PTyF D S pc Φ Γ (.FunctionInvocation s.name [] args)
+  /-- A proposition under the assumption of any proposition: its truth, where it has one, is that
+  of the proposition (`ftruth_propAssume`), and its term that of the proposition. -/
+  | assume {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)} {p b : Expr} : PTyF D S pc Φ Γ b →
+      PTyF D S pc Φ Γ (.PropAssume p b)
 
 /-- `e` is a proposition of the fragment (`PTyF`), of which nothing more is known. -/
 abbrev PTy (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
@@ -212,6 +217,7 @@ theorem ptr_bool (hty : LogosTyping) {S : List Sig} (hS : SigOk D S) {Γ : List 
         (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T)
         (by simpa using hl) (fun p hp => tr_typeof hS (hargs p hp)) (hS.params s hmem)
     rw [h2, hret]; rfl
+  | assume _ ih => simpa only [tr] using ih
 
 /-! ## The agreement of propositions -/
 
@@ -242,6 +248,110 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
   cases h : feval_list G O P n env args <;> rfl
 
+omit [FunTyping] [FunCodes] in
+/-- A proposition under the assumption of a proposition holds or fails, where it does, as the
+proposition does: the assumption only decides whether it has a truth. -/
+theorem ftruth_propAssume (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {r : Bool}
+    (h : ftruth G O P n env (.PropAssume p b) = .Ok r) :
+    (∃ m, ftruth G O P m env p = .Ok true) ∧ ftruth G O P n env b = .Ok r := by
+  rw [ftruthA_leaf _ _ _ _ _ _ rfl] at h
+  cases hv : feval G O P n env (.PropAssume p b) with
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+  | Ok v =>
+    rw [hv] at h
+    refine ⟨(feval_propAssume_inv hO hv).1, ?_⟩
+    have hb := feval_propAssume_body hv
+    cases hf : propForm b
+    · rw [ftruthA_leaf _ _ _ _ _ _ hf, hb]; exact h
+    · rw [feval_propForm hf] at hb
+      cases hb
+      simp only [leafT] at h
+      by_cases hn : n ≤ 0
+      · simp only [hn, ↓reduceIte] at h; cases h
+      simp only [hn, hf, ↓reduceIte] at h
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at h
+      exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) b _).ok h
+
+mutual
+/-- The proposition `e` and, where it is a conjunction, its conjuncts and theirs: the propositions
+that hold where `e` does (`pconjs_hold`). -/
+def pconjs : Expr → List Expr
+  | .PropAnd es => .PropAnd es :: pconjsL es
+  | e => [e]
+/-- `pconjs` of each proposition. -/
+def pconjsL : List Expr → List Expr
+  | [] => []
+  | e :: es => pconjs e ++ pconjsL es
+end
+
+/-- The propositions that the proposition `e` assumes around it, and their conjuncts, which hold,
+with some fuel, where `e` holds or fails (`pcondsE_hold`). -/
+def pcondsE : Expr → List Expr
+  | .PropAssume p b => pconjs p ++ pcondsE b
+  | _ => []
+
+omit [FunTyping] [FunCodes] in
+/-- Where a conjunction holds, each of its conjuncts does. -/
+theorem ftruth_allA_true {A : Asm} {n : Int} {env : Env} :
+    ∀ {es : List Expr}, ftruth_allA A G O P n env es = .Ok true →
+      ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
+  | [], _, _, he => absurd he List.not_mem_nil
+  | e :: es, h, x, hx => by
+    rw [ftruth_allA] at h
+    split at h
+    · rename_i c hc
+      cases c
+      · simp at h
+      · rw [dite_eq_left_of_eq_true (eq_true rfl)] at h
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hc
+        · exact ftruth_allA_true h x hx
+    · cases h
+    · cases h
+
+omit [FunTyping] [FunCodes] in
+mutual
+/-- Where a proposition holds, so do the propositions of `pconjs` of it. -/
+theorem pconjs_hold {env : Env} :
+    ∀ {e : Expr} {n : Int}, ftruth G O P n env e = .Ok true →
+      ∀ p ∈ pconjs e, ∃ m, ftruth G O P m env p = .Ok true
+  | e, n, h, p, hp => by
+    cases e
+    case PropAnd es =>
+      simp only [pconjs, List.mem_cons] at hp
+      rcases hp with rfl | hp
+      · exact ⟨n, h⟩
+      · rw [ftruthA] at h
+        exact pconjsL_hold (n := n) (ftruth_allA_true h) p hp
+    all_goals (simp only [pconjs, List.mem_singleton] at hp; subst hp; exact ⟨n, h⟩)
+/-- `pconjs_hold` of each proposition of a conjunction that holds. -/
+theorem pconjsL_hold {env : Env} :
+    ∀ {es : List Expr} {n : Int}, (∀ e ∈ es, ftruth G O P n env e = .Ok true) →
+      ∀ p ∈ pconjsL es, ∃ m, ftruth G O P m env p = .Ok true
+  | [], _, _, p, hp => by simp [pconjsL] at hp
+  | e :: es, n, h, p, hp => by
+    simp only [pconjsL, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact pconjs_hold (h e List.mem_cons_self) p hp
+    · exact pconjsL_hold (fun x hx => h x (List.mem_cons_of_mem _ hx)) p hp
+end
+
+omit [FunTyping] [FunCodes] in
+/-- Where a proposition holds or fails, the propositions that it assumes around it hold. -/
+theorem pcondsE_hold (hO : O.Sound) {env : Env} :
+    ∀ {e : Expr} {n : Int} {r : Bool}, ftruth G O P n env e = .Ok r →
+      ∀ p ∈ pcondsE e, ∃ m, ftruth G O P m env p = .Ok true
+  | e, n, r, h, p, hp => by
+    cases e
+    case PropAssume a b =>
+      obtain ⟨ha, hb⟩ := ftruth_propAssume hO h
+      rcases List.mem_append.mp hp with hp | hp
+      · obtain ⟨m, hm⟩ := ha
+        exact pconjs_hold hm p hp
+      · exact pcondsE_hold hO hb p hp
+    all_goals simp [pcondsE] at hp
+
 mutual
 /-- `ok` holds of the parameters of the quantifiers of the proposition `e`. -/
 def quantsB (ok : List Param → Bool) : Expr → Bool
@@ -250,6 +360,7 @@ def quantsB (ok : List Param → Bool) : Expr → Bool
   | .PropNot a => quantsB ok a
   | .PropImplies a b | .PropEquals a b => quantsB ok a && quantsB ok b
   | .PropIf c a b => quantsB ok c && quantsB ok a && quantsB ok b
+  | .PropAssume _ b => quantsB ok b
   | _ => true
 /-- `quantsB` of each of the propositions `es`. -/
 def quantsAllB (ok : List Param → Bool) : List Expr → Bool
@@ -272,6 +383,7 @@ theorem quantsB_true : ∀ e : Expr, quantsB (fun _ => true) e = true
   | .PropNot a => by simpa only [quantsB] using quantsB_true a
   | .PropImplies a b | .PropEquals a b => by simp [quantsB, quantsB_true a, quantsB_true b]
   | .PropIf c a b => by simp [quantsB, quantsB_true c, quantsB_true a, quantsB_true b]
+  | .PropAssume _ b => by simpa only [quantsB] using quantsB_true b
   | e => by cases e <;> first | rfl | (simp [quantsB, quantsB_true, quantsAllB_true])
 theorem quantsAllB_true : ∀ es : List Expr, quantsAllB (fun _ => true) es = true
   | [] => rfl
@@ -279,7 +391,7 @@ theorem quantsAllB_true : ∀ es : List Expr, quantsAllB (fun _ => true) es = tr
 end
 
 /-- What the truth of a proposition of the fragment says holds. -/
-theorem propFacts_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem propFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P D S n) {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)} {e : Expr}
     {pc : Bool} (h : PTyF D S pc Φ Γ e) {env : Env} (hE : EnvTy D Γ env) :
     ∀ {b : Bool}, ftruth G O P n env e = .Ok b → FactsHold G O P n env (propFacts e b) := by
@@ -291,7 +403,7 @@ theorem propFacts_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD 
       | (cases he; done)
       | (simp only [propFacts]; exact hb)
       | exact fun _ h => by simp [propFacts] at h
-  | all | equals | ite | call => exact fun _ _ h => by simp [propFacts] at h
+  | all | equals | ite | call | assume => exact fun _ _ h => by simp [propFacts] at h
   | andNil | orNil => exact fun {b} _ _ h => by cases b <;> simp [propFacts, propFactsL] at h
   | andCons _ _ ih ihl =>
     intro b ht
@@ -356,7 +468,7 @@ theorem propFacts_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree, where
 the facts that it is read under hold and its quantifiers, whose parameters `ok` accepts, agree. -/
-theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem pev_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {ok : List Param → Bool}
     (hq : ∀ (Γ ps : List (Id × Ty)) (q : Expr) (env : Env), ok (ps.map fun p => .Param p.1 p.2) = true →
       ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
@@ -519,11 +631,15 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
       exact hpc hpc' n s hmem hp _ vs b hvsT ht
     · cases ht
     · cases ht
+  | assume _ ih =>
+    replace ih := ih (by simpa only [quantsB] using hk)
+    intro n env b hE hBd hΦ ht M hw hc hpc hV
+    simpa only [tr] using ih n env b hE hBd hΦ (ftruth_propAssume hO ht).2 M hw hc hpc hV
 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree, in a
 program whose fields are not refined. -/
-theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem pev [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
     {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
@@ -575,7 +691,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
 
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the
 models where the calls of the functions agree and the parameters are set to the arguments. -/
-theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem pcall_eval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
     {body : Expr} (hb : HasBody G P s body) {vs : List Value} {n : Int} {b : Bool}
@@ -637,7 +753,7 @@ theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : In
   · exact hP.prop_of_app hs ha
 
 /-- The calls of the functions agree with the model of the functions and of the predicates. -/
-theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem callsOk_starP [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) :=
@@ -650,7 +766,7 @@ theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates. -/
-theorem pcallsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem pcallsOk_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M0 N : SmtModel}
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom)
     (n : Int) : PCallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) := by

@@ -4,6 +4,7 @@ module
 public import Inox.Joined.Names
 public import Inox.Lowered.RepK
 public import Inox.PrimsDistinct
+public import Inox.Joined.HasColls
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -15,6 +16,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Lowering the values of first-order types
@@ -54,42 +56,42 @@ theorem canonD_map_idem {A B : Ty} {es : List MapEntry} {d : Value}
   refine ⟨hd, fun v => ?_⟩
   generalize hN : sortE (mapNF (canonDE es) (canonD d)) = N
   have hm : ∀ κ x, MapEntry.MapEntry κ x ∈ N ↔
-      canonD (clsVal d (keyCls κ es)) = x ∧ x ≠ canonD d := fun κ x => by
+      canonD (clsVal d (Lowered.keyCls κ es)) = x ∧ x ≠ canonD d := fun κ x => by
     rw [← hN, (sortE_perm _).mem_iff, mem_mapNF, lookupC_cls]
-  have hv : ∀ κ, canonD (canonD (clsVal d (keyCls κ es))) = canonD (clsVal d (keyCls κ es)) := by
+  have hv : ∀ κ, canonD (canonD (clsVal d (Lowered.keyCls κ es))) = canonD (clsVal d (Lowered.keyCls κ es)) := by
     intro κ
     simp only [clsVal]
-    cases hc : (keyCls κ es).head? with
+    cases hc : (Lowered.keyCls κ es).head? with
     | none => exact hd
     | some e =>
       obtain ⟨a, b⟩ := e
-      exact hw a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1
+      exact hw a b (Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)).1
   -- the keys of the normal form are in normal form
   have hkey : ∀ κ x, MapEntry.MapEntry κ x ∈ N → canonD κ = κ := by
     intro κ x h
     obtain ⟨h1, h2⟩ := (hm κ x).mp h
     simp only [clsVal] at h1
-    cases hc : (keyCls κ es).head? with
+    cases hc : (Lowered.keyCls κ es).head? with
     | none => rw [hc] at h1; exact absurd h1.symm h2
     | some e =>
       obtain ⟨a, b⟩ := e
-      obtain ⟨h3, h4⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+      obtain ⟨h3, h4⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
       simp only [entryKey] at h4
       rw [← h4]; exact hk a b h3
-  cases hc : (keyCls v N).head? with
+  cases hc : (Lowered.keyCls v N).head? with
   | none =>
     simp only [clsVal, hc, Option.elim, hd]
     by_contra hne
     have := List.head?_eq_none_iff.mp hc
-    have hmem : MapEntry.MapEntry v (canonD (clsVal d (keyCls v es))) ∈ N :=
+    have hmem : MapEntry.MapEntry v (canonD (clsVal d (Lowered.keyCls v es))) ∈ N :=
       (hm _ _).mpr ⟨rfl, fun e => hne e.symm⟩
-    have : MapEntry.MapEntry v (canonD (clsVal d (keyCls v es))) ∈ keyCls v N :=
-      mem_keyCls.mpr ⟨hmem, hkey _ _ hmem⟩
+    have : MapEntry.MapEntry v (canonD (clsVal d (Lowered.keyCls v es))) ∈ Lowered.keyCls v N :=
+      Lowered.mem_keyCls.mpr ⟨hmem, hkey _ _ hmem⟩
     rw [List.head?_eq_none_iff.mp hc] at this
     cases this
   | some e =>
     obtain ⟨κ, x⟩ := e
-    obtain ⟨h1, h2⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+    obtain ⟨h1, h2⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
     simp only [entryKey, hkey _ _ h1] at h2
     subst h2
     have h3 := ((hm _ _).mp h1).1
@@ -142,11 +144,11 @@ theorem mem_canonE {es : List MapEntry} {d κ x : Value}
   rw [(sortE_perm _).mem_iff, mem_mapNF, lookupC_cls] at h
   obtain ⟨h1, h2⟩ := h
   simp only [clsVal] at h1
-  cases hc : (keyCls κ es).head? with
+  cases hc : (Lowered.keyCls κ es).head? with
   | none => rw [hc] at h1; exact absurd h1.symm h2
   | some e =>
     obtain ⟨a, b⟩ := e
-    obtain ⟨h3, h4⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+    obtain ⟨h3, h4⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
     exact ⟨a, b, h3, h4, by simpa only [hc, Option.elim, entryVal] using h1⟩
 
 open Classical in
@@ -312,10 +314,10 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
       mget (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) (la a) =
         lb (mget es d a) := by
     intro a fa ra
-    have hcls : keyCls (canonD (la a))
+    have hcls : Lowered.keyCls (canonD (la a))
         (es.map fun e => MapEntry.MapEntry (la (entryKey e)) (lb (entryVal e))) =
-        (keyCls (canonD a) es).map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e)) := by
-      simp only [keyCls, List.filter_map]
+        (Lowered.keyCls (canonD a) es).map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e)) := by
+      simp only [Lowered.keyCls, List.filter_map]
       congr 1
       refine List.filter_congr fun e he => ?_
       obtain ⟨b, w⟩ := e
@@ -323,7 +325,7 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
       simp only [Function.comp, entryKey]
       exact decide_eq_decide.mpr (hk _ _ _ _ fb fa rb ra).symm
     simp only [mget, clsVal, hcls, List.head?_map]
-    cases (keyCls (canonD a) es).head? <;> rfl
+    cases (Lowered.keyCls (canonD a) es).head? <;> rfl
   have hval : ∀ a, Rw (mget es d a) (lb (mget es d a)) := fun a => by
     rcases mget_mem es d a with he | ⟨b, hb, -⟩
     · rw [he]; exact hd
@@ -372,7 +374,7 @@ theorem any_map_prims {K : CMap} {C : Codes} {CT : DCodes} {kt vt : Ty} {es : Li
       exact fun h => .cons (.leaf (isLeaf_prim (h a b (.head _)).1))
         (.leaf (isLeaf_prim (h a b (.head _)).2)) (ih fun a b hm => h a b (.tail _ hm))
   exact vk_any.mpr (.kind (k := .mmap none none .prim .prim) rfl
-    ⟨_, .map (hr h) (.leaf (isLeaf_prim hd)), this⟩)
+    ⟨_, .map (hr h) (.leaf (isLeaf_prim hd)), K.keyTag_none _, this⟩)
 
 section Elems
 variable [Inox.Bridge.FunTyping] {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
@@ -385,7 +387,7 @@ def DataHas (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes) (CT :
     (cs : List Constructor) (ss : List ADTSort) (τ τs : List (Id × Id)) (M : List (Ty × Id))
     (ds : Insts) : Prop :=
   ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e →
-    (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds Cd e x) ∧
+    (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds { Cd with coll := fun _ => True } e x) ∧
     ∀ y, Rep cs ss (.ADTType s Us) y → VK K C e y (lowC cs ss cd K τ τs M (.ADTType s Us) y) CT
 
 /-- The datatypes that have a kind are of some datatypes whose fields are of first-order kinds. -/
@@ -429,7 +431,7 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us)
   | .MapType A B, _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Bool.and_self]
+    next hk hw hc => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Option.any_some, hc, Bool.and_self]
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h => by simp [ekOf] at h
 termination_by A => 2 * sizeOf A
@@ -445,9 +447,10 @@ decreasing_by all_goals sigma_dec
 end
 
 mutual
-/-- The values of a type are of the kind of the type. -/
-theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e →
-    ∀ {x : Value}, OfTy cs ss A x → Has K.kinds Cd e x
+/-- The values of a type are of the kind of the type, whatever `Cd.coll` asks. -/
+theorem ek_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
+    ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e →
+    ∀ {x : Value}, OfTy cs ss A x → Has K.kinds { Cd with coll := fun _ => True } e x
   | .IntegerType, _, h, _, hx => by cases h; cases hx; exact .int _
   | .BooleanType, _, h, _, hx => by cases h; cases hx; exact .bool _
   | .RealType, _, h, _, hx => by
@@ -470,63 +473,147 @@ theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) : ∀ {A : Ty} {e :
     cases hx; exact .wrap _
   | .ADTType s Us, _, h, _, hx => (hD s Us _ h).1 _ hx
   | .RefinementType _ T _, _, h, _, hx => by
-    cases hx with | refine hx => exact ek_has hD (A := T) h hx
+    cases hx with | refine hx => exact ek_hasT hD (A := T) h hx
   | .TupleType Ts, _, h, _, hx => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-    cases hx with | tuple hx => exact eks_has hD hk hx
+    cases hx with | tuple hx => exact eks_hasT hD hk hx
   | .SigmaType ps U, _, h, _, hx => by
     rw [ekOf_sigma] at h
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     replace hx := ofTy_sigma_tuple.mp hx
-    cases hx with | tuple hx => exact eks_has hD hk hx
+    cases hx with | tuple hx => exact eks_hasT hD hk hx
   | .SetType A, _, h, _, hx => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     cases hx with
     | set hx hA hn =>
-      exact .mset (fun x hm => ek_has hD hk (hx x hm)) (fun T hT => by cases hT; exact hA)
-        (prims_distinct_ofTy hx hn)
+      exact .mset (fun x hm => ek_hasT hD hk (hx x hm)) (fun T hT => by cases hT; exact hA)
+        (prims_distinct_ofTy hx hn) trivial
   | .MapType A B, _, h, _, hx => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw hc =>
     cases hx with
     | map h1 h2 hd hA hB hn =>
-      exact .mmap (fun a b hm => ek_has hD hk (h1 a b hm)) (fun a b hm => ek_has hD hw (h2 a b hm))
-        (ek_has hD hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
+      exact .mmap (fun a b hm => ek_hasT hD hk (h1 a b hm)) (fun a b hm => ek_hasT hD hw (h2 a b hm))
+        (ek_hasT hD hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
         (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
+        trivial
   | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
   | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ => by
     simp [ekOf] at h
 termination_by A => 2 * sizeOf A
 decreasing_by all_goals sigma_dec
-theorem eks_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) : ∀ {As : List Ty} {es : List LK},
+theorem eks_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
+    ∀ {As : List Ty} {es : List LK},
     ekOfs τ ds As = some es → ∀ {xs : List Value}, OfTys cs ss (As.map (Param.Param "")) xs →
-      Has K.kinds Cd (.tuple es) (.TupleV xs)
+      Has K.kinds { Cd with coll := fun _ => True } (.tuple es) (.TupleV xs)
   | [], _, h, _, hx => by cases h; cases hx; exact .tupleNil
   | A :: As, _, h, _, hx => by
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks =>
-    cases hx with | cons hx hxs => exact .tupleCons (ek_has hD hk hx) (eks_has hD hks hxs)
+    cases hx with | cons hx hxs => exact .tupleCons (ek_hasT hD hk hx) (eks_hasT hD hks hxs)
 termination_by As => 2 * sizeOf As - 1
 decreasing_by all_goals sigma_dec
 end
+
+/-- The values of a type are of the kind of the type, where `Cd.coll` holds of their sets and
+maps. -/
+theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {A : Ty} {e : LK} (he : ekOf τ ds A = some e)
+    {x : Value} (hx : OfTy cs ss A x) (hc : HasColls Cd.coll x) : Has K.kinds Cd e x :=
+  has_of_colls (Cd := { Cd with coll := fun _ => True }) (Cd' := Cd) (fun _ _ h => h) (fun _ h => h)
+    (ek_hasT hD he hx) hc
 
 /-- The values of a type that has a kind, and their normal forms, are first-order. -/
 theorem ek_foV (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {y : Value} (hy : Rep cs ss A y) : FoV y := by
   obtain ⟨x, hx, hy⟩ := hy
   obtain ⟨E, hdE, hE⟩ := hE
-  have := has_foV hE (ek_has hD he hx) (ekOf_foK hdE he)
+  have := has_foV hE (ek_hasT hD he hx) (ekOf_foK hdE he)
   rcases hy with rfl | rfl
   · exact this
   · exact foV_canonD this
 
+/-! ### The lowered types of keys -/
+
+section
+variable {W : Id → Bool} (hW : ∀ a s, τs.lookup a = some s → W s = true)
+include hW
+
+mutual
+/-- The lowered type of a type of keys that is `countless` is `countless` with the datatypes that wrap the
+integers of type parameters. -/
+theorem countlessW_lowTy : ∀ T : Ty, countless (erase T) = true → countlessW W (erase (lowTy τs M T)) = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => rfl
+  | .TypeParameter a, _ => by
+    simp only [lowTy]
+    split
+    · next s hs => simpa only [erase, erase_all, countlessW] using hW a s hs
+    · rfl
+  | .TupleType Ts, h => by
+    simp only [erase, countless] at h
+    simp only [lowTy, erase, countlessW]; exact countlessAnyW_lowTys Ts h
+  | .SetType T, h => by
+    simp only [erase, countless] at h
+    simp only [lowTy, erase, countlessW]; exact countlessW_lowTy T h
+  | .RefinementType _ T _, h => by
+    simp only [erase] at h
+    simp only [lowTy]; exact countlessW_lowTy T h
+  | .MapType A B, h => by
+    simp only [erase, countless, Bool.or_eq_true] at h
+    simp only [lowTy, erase, countlessW, Bool.or_eq_true]
+    exact h.imp (countlessW_lowTy A) (countlessW_lowTy B)
+  | .SigmaType ps U, h => by
+    rw [lowTy_sigma]
+    have e : erase (.SigmaType ps U) = erase (.TupleType (param_types ps ++ [U])) := erase_sigma ps U
+    rw [e] at h
+    simp only [erase, countless] at h
+    simp only [lowTy, erase, countlessW]; exact countlessAnyW_lowTys _ h
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h => by simp [erase, countless] at h
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals sigma_dec
+
+/-- `countlessW_lowTy` of some type of a list. -/
+theorem countlessAnyW_lowTys : ∀ Ts : List Ty, countlessAny (erase_all Ts) = true →
+    countlessAnyW W (erase_all (lowTys τs M Ts)) = true
+  | [], h => by simp [erase_all, countlessAny] at h
+  | T :: Ts, h => by
+    simp only [erase_all, countlessAny, Bool.or_eq_true] at h
+    simp only [lowTys, erase_all, countlessAnyW, Bool.or_eq_true]
+    exact h.imp (countlessW_lowTy T) (countlessAnyW_lowTys Ts)
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals sigma_dec
+end
+end
+
+/-- The lowering of types of keys (`lowTy`) gives keys that `K` lowers the stored ones to (`CMap.KeyTag`). -/
+class LowKeys (K : CMap) (τs : List (Id × Id)) (M : List (Ty × Id)) : Prop where
+  low : ∀ T A', countless (erase T) = true → erase A' = erase (lowTy τs M T) → K.keyTy (erase T) A'
+
+instance lowKeys_link {R : InputRead} {L : Link} {M : List (Ty × Id)} : LowKeys (L.sig R).cmap L.τs M where
+  low T A' h e _ := e ▸ countlessW_lowTy (fun a s hs => by
+    simp only [Link.sig, List.any_eq_true, beq_iff_eq]
+    obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.mp hs
+    exact ⟨(a, s), by simp [e], rfl⟩) T h
+
+/-- The lowered map of keys of the type `A` has keys of the type that `K` lowers the stored ones to. -/
+theorem LowKeys.keyTag_erase [LowKeys K τs M] {A A' : Ty} (h : erase A' = erase (lowTy τs M A)) :
+    K.KeyTag (some (erase A)) A' := fun T hT => by
+  cases hT
+  cases hc : countless (erase A)
+  · exact K.fin_keyTy _ _ hc
+  · exact LowKeys.low A A' hc h
+
+theorem LowKeys.keyTag [LowKeys K τs M] (A : Ty) : K.KeyTag (some (erase A)) (lowTy τs M A) :=
+  LowKeys.keyTag_erase rfl
+
 mutual
 /-- The values of a type that has a kind, and their normal forms, are related by the kind to what
 they are lowered to. -/
-theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+theorem ek_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ∀ {y : Value}, Rep cs ss A y →
       VK K C e y (lowC cs ss cd K τ τs M A y) CT
@@ -599,10 +686,11 @@ theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE :
   | .MapType A B, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw _ =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     refine (vk_own hr).mpr ?_
     simp only [lowC, Own.VK]
+    refine ⟨LowKeys.keyTag A, ?_⟩
     exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; Own.vk_keepsD hK hE' (ekOf_foK hdE hk))
       (fun a b hm => ⟨ek_foV hD hE hk (hes a b hm).1,
         (vk_own hr).mp (ek_vk hr hD hE hK hk (hes a b hm).1),
@@ -613,7 +701,7 @@ theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE :
     simp [ekOf] at h
 termination_by A => 2 * sizeOf A
 decreasing_by all_goals sigma_dec
-theorem eks_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+theorem eks_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ∀ {ys : List Value},
       List.Forall₂ (Rep cs ss) As ys → VKs K C es ys (lowCs cs ss cd K τ τs M As ys) CT
@@ -630,7 +718,7 @@ end
 
 /-- The normal form of a value of a type that has a kind is lowered to what the kind relates the
 value to. -/
-theorem ek_vk_canon (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+theorem ek_vk_canon [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
     VK K C e x (lowC cs ss cd K τ τs M A (canonD x)) CT :=
@@ -723,7 +811,7 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
   | .SetType A, h => ⟨ek_frag hF (A := A) h, .inl (ek_eq hF h)⟩
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
-    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, infSort_finite h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
+    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
   | .BagType _, h
   | .PropType, h => by simp [ekTyOk] at h
 termination_by A => 2 * sizeOf A
@@ -821,13 +909,13 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
   | .MapType A B, _, h, hok, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     simp only [ekTyOk, Bool.and_eq_true] at hok
     obtain ⟨⟨hA, hB⟩, hi⟩ := hok
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
-      ⟨infSort_finite hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
+      ⟨hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
       hasEs_iff.mpr fun en hen => ?_⟩
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
@@ -862,11 +950,12 @@ theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is related by it to its value of the query (`lowerQ`). -/
-theorem sm_env {fk : Ty → Option LK} (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+theorem sm_env [LowKeys K τs M] {fk : Ty → Option LK} (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
-    (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) :
+    (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) (hc : HasColls Cd.coll v) :
     Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds fk T v) CT := by
-  refine ⟨ek_has hD (smKind_ek hs) hv, ?_⟩
+  refine ⟨ek_has hD (smKind_ek hs) hv hc, ?_⟩
   simp only [lowerQ, hs, Option.isSome_some, ite_true]
   exact ek_vk hr hD hE hK (smKind_ek hs) (rep_self hv)
 

@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Expressions that satisfy a law
 
@@ -139,6 +140,26 @@ noncomputable def Tm.dens (ρ : List Value) : List Tm → Option (List Value)
 end
 end
 
+mutual
+/-- The template `t` selects the field `s` somewhere. -/
+def Tm.HasSel (s : Id) : Tm → Prop
+  | .op1 _ a => a.HasSel s
+  | .op2 _ a b | .eq a b | .assume a b | .bind a b => a.HasSel s ∨ b.HasSel s
+  | .ite c a b => c.HasSel s ∨ a.HasSel s ∨ b.HasSel s
+  | .sel a s' => s' = s ∨ a.HasSel s
+  | .adt _ _ as => Tm.HasSelL s as
+  | _ => False
+/-- One of the templates `as` selects the field `s`. -/
+def Tm.HasSelL (s : Id) : List Tm → Prop
+  | [] => False
+  | a :: as => a.HasSel s ∨ Tm.HasSelL s as
+end
+
+theorem Tm.hasSelL_of_mem {s : Id} {a : Tm} : ∀ {as : List Tm}, a ∈ as → a.HasSel s →
+    Tm.HasSelL s as
+  | _ :: _, .head _, h => .inl h
+  | _ :: _, .tail _ m, h => .inr (Tm.hasSelL_of_mem m h)
+
 /-- `e` is an instance of a template, for the expressions `es` in its holes, where the variables
 `ρ` are bound. The constructors that it builds values with satisfy `C`, at their type arguments. -/
 inductive Inst (O : Oracle) (C : Id → List Ty → Prop) (tys : List TypeBinding) (es : List Expr) :
@@ -216,14 +237,14 @@ theorem op2_iff {o : TOp2} {a b : Expr} {v : Value} : fevalA A G O P n env (o.ex
     | _ => cases o <;> simp [TOp2.expr, fevalA, hx, hy]
   | _ => cases o <;> simp [TOp2.expr, fevalA, hx]
 
-theorem sel_iff {a : Expr} {s : Id} {v : Value} :
+theorem sel_iff {a : Expr} {s : Id} {v : Value} (hs : G.sel s = none) :
     fevalA A G O P n env (.ADTSelector a s) = .Ok v ↔
       ∃ x, fevalA A G O P n env a = .Ok x ∧ selV P s x = some v := by
   cases P with | Program fs cs ss is eqm ft =>
   rw [fevalA]
   cases fevalA A G O (.Program fs cs ss is eqm ft) n env a with
   | Ok x =>
-    simp only [Result.Ok.injEq, exists_eq_left']
+    simp only [Result.Ok.injEq, exists_eq_left', hs]
     cases x <;> simp only [selV, ctors, reduceCtorEq]
     split <;> simp_all [okOf_iff]
   | _ => simp
@@ -279,33 +300,33 @@ theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} {n : Int}
       fconstructA A G O P n (.Env tys vars) c tps xs = .Ok v →
         v = .ADTV c (tag O tys tps) xs ∧ S.inv c (tag O tys tps) xs)
     {ρ : List Id} {t : Tm} {e : Expr} (hi : Inst O C tys es ρ t e) :
-    ∀ {β : List (Id × Value)} {v : Value}, β.map Prod.fst = ρ →
+    (∀ s, t.HasSel s → G.sel s = none) → ∀ {β : List (Id × Value)} {v : Value}, β.map Prod.fst = ρ →
       fevalA A G O P n (.Env tys (bnds β vs)) e = .Ok v →
         t.den P S h (β.map Prod.snd) = some v := by
   induction hi with
   | hole h1 h2 =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [feval_bnds hA (hβ ▸ h2)] at hv
     rw [Tm.den]; exact hh _ _ _ h1 hv
   | bound h1 h2 =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     subst hβ
     rw [fevalA] at hv
     obtain ⟨w, h3, h4⟩ := lookup_bnds (vs := vs) h1 h2
     simp only [env_vars, h4, Result.Ok.injEq] at hv
     rw [Tm.den, h3, hv]
-  | int => intro β v _ hv; rw [fevalA] at hv; cases hv; rw [Tm.den]
-  | bool => intro β v _ hv; rw [fevalA] at hv; cases hv; rw [Tm.den]
+  | int => intro hG β v _ hv; rw [fevalA] at hv; cases hv; rw [Tm.den]
+  | bool => intro hG β v _ hv; rw [fevalA] at hv; cases hv; rw [Tm.den]
   | op1 _ ih =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     obtain ⟨x, h1, h2⟩ := op1_iff.1 hv
-    rw [Tm.den, ih hβ h1]; exact h2
+    rw [Tm.den, ih (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1]; exact h2
   | op2 _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     obtain ⟨x, y, h1, h2, h3⟩ := op2_iff.1 hv
-    rw [Tm.den, iha hβ h1, ihb hβ h2]; exact h3
+    rw [Tm.den, iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1, ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h2]; exact h3
   | eq _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [fevalA] at hv
     split at hv <;> try cases hv
     next x hx =>
@@ -313,44 +334,44 @@ theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} {n : Int}
     next y hy =>
     split at hv <;> cases hv
     next b hb =>
-    rw [Tm.den, iha hβ hx, ihb hβ hy]; exact hq _ _ _ hb
+    rw [Tm.den, iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hx, ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hy]; exact hq _ _ _ hb
   | ite _ _ _ ihc iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [fevalA, feval_boolA] at hv
     split at hv <;> try cases hv
     next b hb =>
     split at hb <;> try cases hb
     next x hx =>
     split at hb <;> cases hb
-    rw [Tm.den, ihc hβ hx]
+    rw [Tm.den, ihc (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hx]
     cases b
-    · exact ihb hβ (by simpa using hv)
-    · exact iha hβ (by simpa using hv)
+    · exact ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ (by simpa using hv)
+    · exact iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ (by simpa using hv)
   | assume _ _ ihp iha =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [fevalA, feval_boolA] at hv
     split at hv <;> try cases hv
     next b hb =>
     split at hb <;> try cases hb
     next x hx =>
     split at hb <;> cases hb
-    rw [Tm.den, ihp hβ hx]
+    rw [Tm.den, ihp (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hx]
     cases b
     · simp at hv
-    · exact iha hβ (by simpa using hv)
+    · exact iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ (by simpa using hv)
   | @bind ρ a b x e f _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [fevalA] at hv
     split at hv <;> try cases hv
     next u hu =>
-    rw [Tm.den, iha hβ hu]
-    exact ihb (β := (x, u) :: β) (by simp [hβ]) hv
+    rw [Tm.den, iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hu]
+    exact ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) (β := (x, u) :: β) (by simp [hβ]) hv
   | sel _ ih =>
-    intro β v hβ hv
-    obtain ⟨x, h1, h2⟩ := sel_iff.1 hv
-    rw [Tm.den, ih hβ h1]; exact h2
+    intro hG β v hβ hv
+    obtain ⟨x, h1, h2⟩ := sel_iff (hG _ (.inl rfl)) |>.1 hv
+    rw [Tm.den, ih (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1]; exact h2
   | @adt ρ c as tps fs hC hl _ ih =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [fevalA] at hv
     split at hv <;> try cases hv
     next xs hxs =>
@@ -378,7 +399,7 @@ theorem inst_up {A : Asm} (hA : FLocal.ALocal A) {G : Graph} {n : Int}
         rw [Tm.dens, H (a, f) List.mem_cons_self hβ hy,
           iha (by simpa using hl) (fun p m => H p (List.mem_cons_of_mem _ m)) hys]
         rfl
-    rw [Tm.den, key hl ih hxs]
+    rw [Tm.den, key hl (fun p m => ih p m (fun s h => hG s (by simp only [Tm.HasSel]; exact Tm.hasSelL_of_mem (List.of_mem_zip m).1 h))) hxs]
     simp [h2]
 
 /-- An instance has the value of its template for values of its holes. -/
@@ -388,75 +409,75 @@ theorem inst_down {G : Graph}
     (hc : ∀ {c tps vars xs}, C c (tag O tys tps) → S.inv c (tag O tys tps) xs →
       Ev (fun m => fconstruct G O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs))
     {ρ : List Id} {t : Tm} {e : Expr} (hi : Inst O C tys es ρ t e) :
-    ∀ {β : List (Id × Value)} {v : Value}, β.map Prod.fst = ρ →
+    (∀ s, t.HasSel s → G.sel s = none) → ∀ {β : List (Id × Value)} {v : Value}, β.map Prod.fst = ρ →
       t.den P S h (β.map Prod.snd) = some v →
         Ev (fun m => feval G O P m (.Env tys (bnds β vs)) e) v := by
   induction hi with
   | hole h1 h2 =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den] at hv
     obtain ⟨e', h3, h4⟩ := hh _ _ hv
     rw [h1] at h3; cases h3
     simpa only [feval_bnds FLocal.asmC_local (hβ ▸ h2)] using h4
   | bound h1 h2 =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     subst hβ
     obtain ⟨w, h3, h4⟩ := lookup_bnds (vs := vs) h1 h2
     rw [Tm.den, h3] at hv; cases hv
     exact ev_const fun m => by rw [fevalA]; exact h4
-  | int => intro β v _ hv; rw [Tm.den] at hv; cases hv; exact ev_const fun m => by rw [fevalA]
-  | bool => intro β v _ hv; rw [Tm.den] at hv; cases hv; exact ev_const fun m => by rw [fevalA]
+  | int => intro hG β v _ hv; rw [Tm.den] at hv; cases hv; exact ev_const fun m => by rw [fevalA]
+  | bool => intro hG β v _ hv; rw [Tm.den] at hv; cases hv; exact ev_const fun m => by rw [fevalA]
   | op1 _ ih =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den, Option.bind_eq_some_iff] at hv
     obtain ⟨x, h1, h2⟩ := hv
-    exact (ih hβ h1).step1 fun m e => op1_iff.2 ⟨x, e, h2⟩
+    exact (ih (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1).step1 fun m e => op1_iff.2 ⟨x, e, h2⟩
   | op2 _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     simp only [Tm.den, Option.bind_eq_some_iff] at hv
     obtain ⟨x, h1, y, h2, h3⟩ := hv
-    exact (iha hβ h1).step2 (ihb hβ h2) fun m e e' => op2_iff.2 ⟨x, y, e, e', h3⟩
+    exact (iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1).step2 (ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h2) fun m e e' => op2_iff.2 ⟨x, y, e, e', h3⟩
   | eq _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     simp only [Tm.den, Option.bind_eq_some_iff] at hv
     obtain ⟨x, h1, y, h2, h3⟩ := hv
     obtain ⟨b, rfl, h4⟩ := hq _ _ _ h3
-    exact (iha hβ h1).step3 (ihb hβ h2) h4 fun m e1 e2 e3 => by
+    exact (iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1).step3 (ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h2) h4 fun m e1 e2 e3 => by
       rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only; rw [e3]
   | ite _ _ _ ihc iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den] at hv
     split at hv
     · next hd =>
-      refine (ihc hβ hd).step2 (iha hβ hv) fun m e1 e2 => ?_
+      refine (ihc (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hd).step2 (iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hv) fun m e1 e2 => ?_
       rw [fevalA, feval_boolA, e1]; simpa using e2
     · next hd =>
-      refine (ihc hβ hd).step2 (ihb hβ hv) fun m e1 e2 => ?_
+      refine (ihc (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hd).step2 (ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hv) fun m e1 e2 => ?_
       rw [fevalA, feval_boolA, e1]; simpa using e2
     · cases hv
   | assume _ _ ihp iha =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den] at hv
     split at hv
     · next hd =>
-      refine (ihp hβ hd).step2 (iha hβ hv) fun m e1 e2 => ?_
+      refine (ihp (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hd).step2 (iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hv) fun m e1 e2 => ?_
       rw [fevalA, feval_boolA, e1]; simpa using e2
     · cases hv
   | @bind ρ a b x e f _ _ iha ihb =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den] at hv
     split at hv
     · next u hu =>
-      exact (iha hβ hu).step2 (ihb (β := (x, u) :: β) (by simp [hβ]) hv) fun m e1 e2 => by
+      exact (iha (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ hu).step2 (ihb (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) (β := (x, u) :: β) (by simp [hβ]) hv) fun m e1 e2 => by
         rw [fevalA, e1]; exact e2
     · cases hv
   | sel _ ih =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den, Option.bind_eq_some_iff] at hv
     obtain ⟨x, h1, h2⟩ := hv
-    exact (ih hβ h1).step1 fun m e => sel_iff.2 ⟨x, e, h2⟩
+    exact (ih (fun s h => hG s (by simp only [Tm.HasSel]; tauto)) hβ h1).step1 fun m e => (sel_iff (hG _ (.inl rfl))).2 ⟨x, e, h2⟩
   | @adt ρ c as tps fs hC hl _ ih =>
-    intro β v hβ hv
+    intro hG β v hβ hv
     rw [Tm.den, Option.bind_eq_some_iff] at hv
     obtain ⟨xs, h1, h2⟩ := hv
     split at h2 <;> cases h2
@@ -482,7 +503,7 @@ theorem inst_down {G : Graph}
         exact (H (a, f) List.mem_cons_self hβ hy).step2
           (iha (by simpa using hl) (fun p m => H p (List.mem_cons_of_mem _ m)) hys)
           fun m e1 e2 => by rw [feval_listA, e1]; dsimp only; rw [e2]
-    exact (key hl ih h1).step2 (hc hC h2) fun m e1 e2 => by rw [fevalA, e1]; exact e2
+    exact (key hl (fun p m => ih p m (fun s h => hG s (by simp only [Tm.HasSel]; exact Tm.hasSelL_of_mem (List.of_mem_zip m).1 h))) h1).step2 (hc hC h2) fun m e1 e2 => by rw [fevalA, e1]; exact e2
 
 end
 

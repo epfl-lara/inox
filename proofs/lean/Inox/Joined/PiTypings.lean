@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Typings of function witnesses at their applications
 
@@ -160,7 +161,7 @@ theorem implies_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : 
 
 /-- A closure of a type of function values of a refined result has, on an argument of the type
 of its parameter, a value that satisfies the predicate of the refinement. -/
-theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Answered)
     {env : Env} {f a res : Value} {A U : Ty} {r : Id} {p : Expr} {fuel : Int}
     (hT : O.has_type Ps env f (.FunctionType [A] (.RefinementType r U p)) = true)
     (hA : O.has_type Ps env a A = true) (ha : apply O Ps true fuel f [a] = .Ok res) :
@@ -186,7 +187,7 @@ theorem fn_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingW
 /-- A closure of a dependent type of function values of a refined result has, on an argument of
 the type of its parameter, a value that satisfies the predicate of the refinement, where the
 parameter is the argument. -/
-theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+theorem pi_ref_holds {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Answered)
     {tys : List TypeBinding} {vars : List Binding} {f a res : Value} {A U : Ty} {y r : Id}
     {p : Expr} {fuel : Int}
     (hT : O.has_type Ps (.Env tys vars) f (.PiType [.Param y A] (.RefinementType r U p)) = true)
@@ -319,7 +320,7 @@ theorem TruthOn.holds {Gs : Graph} {ok : Expr → Bool} (hTr : TruthOn Gs O Ps o
 
 /-- The predicates whose value on the graph of the input is their truth in the semantics: all of
 them where the input has no quotients, and those that are held where it has. -/
-def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.held e
+def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.heldSel S.held e
 
 theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} {fn : Bool}
     (hRH : RefsHeld O Ps) : RefsOn noGraph O Ps ok fn where

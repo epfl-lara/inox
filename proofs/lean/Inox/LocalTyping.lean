@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Typing reads only the free variables of a type
 
@@ -212,7 +213,7 @@ theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Bindin
 
 /-- A value of the type of a parameter in what a quantifier over it captures of an environment
 is of it in the environment, as the oracle answers equivalent questions alike. -/
-theorem has_type_uncapture {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
+theorem has_type_uncapture {O : Oracle} (_hO : O.Sound) (hT : O.Answered)
     {Q : Program} {tys : List TypeBinding} {vars : List Binding} {x : Id} {v : Value} {T : Ty}
     (h : O.has_type Q (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) v T = true) :
     O.has_type Q (.Env tys vars) v T = true := by
@@ -229,7 +230,7 @@ theorem has_type_uncapture {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.T
 
 /-- Values are of parameters in what a quantifier over them captures of an environment where
 they are of them in the environment, as the oracle determines its true answers. -/
-theorem pht_capture_iff {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
+theorem pht_capture_iff {O : Oracle} (_hO : O.Sound) (hT : O.Answered)
     {Q : Program} {env : Env} {vs : List Value} {ps : List Param} :
     O.params_have_types Q (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ↔
       O.params_have_types Q env vs ps = true := by

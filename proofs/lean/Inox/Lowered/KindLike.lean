@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Kinds up to the graphs of their function values
 
@@ -63,7 +64,7 @@ theorem like_refl : ∀ k : LK, k.like k = true
   | .mset A e => by simp only [LK.like, optTyEq_refl, like_refl e, Bool.and_self]
   | .mmap A B k w => by simp only [LK.like, optTyEq_refl, like_refl k, like_refl w, Bool.and_self]
   | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .bv _ _ | .char | .real | .unit
-  | .sbv _ | .fp _ _ | .rm | .str => by
+  | .sbv _ | .fp _ _ | .rm | .str | .truth => by
     simp [LK.like, LK.eqB]
 theorem likes_refl : ∀ ks : List LK, LK.likes ks ks = true
   | [] => rfl
@@ -92,7 +93,8 @@ theorem like_eq : ∀ {k k' : LK}, k.noFn = true → k.like k' = true → k' = k
     rw [optTyEq_eq e.1.1.1, optTyEq_eq e.1.1.2, like_eq h.1 e.1.2, like_eq h.2 e.2]
   | .int, _, _, e | .prim, _, _, e | .any, _, _, e | .data _, _, _, e | .code _, _, _, e
   | .wrap _, _, _, e | .bool, _, _, e | .bv _ _, _, _, e | .char, _, _, e | .real, _, _, e
-  | .unit, _, _, e | .sbv _, _, _, e | .fp _ _, _, _, e | .rm, _, _, e | .str, _, _, e => by
+  | .unit, _, _, e | .sbv _, _, _, e | .fp _ _, _, _, e | .rm, _, _, e | .str, _, _, e
+  | .truth, _, _, e => by
     simp only [LK.like] at e
     exact (LK.eqB_eq _ _ e).symm
 theorem likes_eq : ∀ {ks ks' : List LK}, LK.noFns ks = true → LK.likes ks ks' = true → ks' = ks

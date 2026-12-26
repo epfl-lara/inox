@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Quantifiers of the query guarded by typing symbols
 
@@ -86,16 +87,6 @@ theorem lookup_bind_some : ∀ {ids : List Id} {ws : List Value} {bs : List Bind
         exact ⟨w', by simp [append_env, lookup_var, Ne.symm hyx, hw']⟩
     · cases h
     · cases h
-
-/-- The value of the call of a symbol of the graph at a variable. -/
-theorem call_var_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
-    {sym w : Id} {gs : List Value → Result Value} {v : Value} (hG : G sym = some gs) (hm : 0 < m)
-    (hw : lookup_var (env_vars env) w = .Ok v) :
-    fevalA A G O P m env (.FunctionInvocation sym [] [.Variable w]) = gs [v] := by
-  rw [fevalA]
-  simp only [feval_listA, fevalA, hw]
-  rw [fcallA]
-  simp only [show ¬ m ≤ 0 by omega, dite_false, hG]
 
 /-- An implication from an expression of a Boolean value to one that is `true` is `true`. -/
 theorem implies_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}

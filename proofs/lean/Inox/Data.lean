@@ -2,6 +2,7 @@
 module
 
 public import Inox.Mono
+public import Inox.CountBridge
 public import Inox.Model
 public import Inox.Sets
 public import Inox.Maps
@@ -21,6 +22,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The types and the values of the bridge: integers, Booleans, reals, bit-vectors, datatypes, sets
@@ -143,9 +145,13 @@ theorem trTs_eq (D : List Data) : ∀ Ts : List Ty, trTs D Ts = Ts.map (trT D)
   | [] => rfl
   | T :: Ts => by rw [trTs, trTs_eq D Ts]; rfl
 
-/-- The sort of the type `A` is infinite, in every model: a map of Logos with keys of a finite
-sort has the default of its sort, which the map of a value of the semantics needs not have. -/
-def KeyInf (D : List Data) (A : Ty) : Prop := ∀ uc, __smtx_is_finite_type uc (trT D A) = false
+/-- The sort of the type `A` is infinite, in every model (`infSort_finite`): a map of Logos with
+keys of a finite sort has the default of its sort, which the map of a value of the semantics needs
+not have. -/
+def KeyInf (D : List Data) (A : Ty) : Prop := infSort (trT D A) = true
+
+theorem KeyInf.finite {D : List Data} {A : Ty} (h : KeyInf D A) (uc : SmtUSortDom) :
+    __smtx_is_finite_type uc (trT D A) = false := infSort_finite h uc
 
 mutual
 /-- The types without a type of functions. -/
@@ -1459,7 +1465,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
         have h2 := agrees_k hD uc k _ B (hsz e he).2 (hes e he).2
         exact ⟨h1.1, h2.1, h1.2, h2.2⟩
       have hdc : __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
-        simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA uc,
+        simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA.finite uc,
           hdo.2]
       simp only [ValueOk, trV, trT, hA']
       refine ⟨?_, mapOf_value_canonical uc _ _ hdc _ fun e he =>
@@ -2187,7 +2193,7 @@ theorem same_entries_of {D : List Data} (hO : O.Sound) (P : Program) (xs ys : Li
 theorem default_canonical {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {A B : Ty}
     {d : Value} (hk : KeyInf D A) (hd : HasV D d B) :
     __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
-  simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hk uc,
+  simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hk.finite uc,
     (agrees_trV hD uc d B hd).2]
 
 theorem entries_canonical {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {A B : Ty}
@@ -2266,6 +2272,275 @@ def ProgData (D : List Data) : Program → Prop
       (∃ ps, lookup_ctor cs c = .Ok (.Constructor c d.name ps) ∧ List.Forall₂ FieldParam ps fs) ∧
       lookup_sort ss d.name = .Ok (.Sort d.name [] none none)) ∧
     ∀ c k, lookup_ctor cs c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
+
+/-! ## The keys of an infinite sort never cover their type
+
+The semantics compares two maps without their defaults where their keys are all the values of the
+type of the keys, which it counts (`count_upto`). The types of the bridge whose sorts are
+infinite (`KeyInf`) have no count. -/
+
+/-- The sorts of the fields of the constructors of a datatype. -/
+def dtFields : SmtDatatype → List SmtType
+  | .null => []
+  | .sum c d => consFields c ++ dtFields d
+
+theorem infField_infSort : ∀ {U : SmtType}, infField U = true → infSort U = true := by
+  intro U h
+  cases U <;> simp_all [infField, infSort]
+
+theorem dtc_resolve_cons (T : SmtType) (c : SmtDatatypeCons) (dd : SmtDatatypeDecl) :
+    ∃ T', __smtx_dtc_resolve (.cons T c) dd = .cons T' (__smtx_dtc_resolve c dd) ∧
+      (infField T = true → T' = T) := by
+  cases T <;> first
+    | exact ⟨_, rfl, fun _ => rfl⟩
+    | exact ⟨_, rfl, fun h => by simp [infField] at h⟩
+
+/-- A field of a constructor that is infinite, before the declaration is resolved, is a field of
+it once resolved: it is no reference to a datatype of the declaration. -/
+theorem infCons_field {dd : SmtDatatypeDecl} : ∀ {c : SmtDatatypeCons}, infCons c = true →
+    ∃ U, infField U = true ∧ sizeOf U < sizeOf c ∧ U ∈ consFields (__smtx_dtc_resolve c dd)
+  | .unit, h => by simp [infCons] at h
+  | .cons T c, h => by
+    simp only [infCons, Bool.or_eq_true] at h
+    obtain ⟨T', hr, hT⟩ := dtc_resolve_cons T c dd
+    rw [hr]
+    simp only [SmtDatatypeCons.cons.sizeOf_spec, consFields, List.mem_cons]
+    rcases h with h | h
+    · exact ⟨T, h, by omega, .inl (hT h).symm⟩
+    · obtain ⟨U, hU, hs, hm⟩ := infCons_field (dd := dd) h
+      exact ⟨U, hU, by omega, .inr hm⟩
+
+theorem infDt_field {dd : SmtDatatypeDecl} : ∀ {d : SmtDatatype}, infDt d = true →
+    ∃ U, infField U = true ∧ sizeOf U < sizeOf d ∧ U ∈ dtFields (__smtx_dt_resolve d dd)
+  | .null, h => by simp [infDt] at h
+  | .sum c d, h => by
+    simp only [infDt, Bool.or_eq_true] at h
+    simp only [__smtx_dt_resolve, dtFields, SmtDatatype.sum.sizeOf_spec, List.mem_append]
+    rcases h with h | h
+    · obtain ⟨U, hU, hs, hm⟩ := infCons_field (dd := dd) h
+      exact ⟨U, hU, by omega, .inl hm⟩
+    · obtain ⟨U, hU, hs, hm⟩ := infDt_field (dd := dd) h
+      exact ⟨U, hU, by omega, .inr hm⟩
+
+theorem infEntries_lookup {s : native_String} : ∀ {dd : SmtDatatypeDecl}, infEntries s dd = true →
+    __smtx_dd_has_dt s dd = true →
+      infDt (__smtx_dd_lookup s dd) = true ∧ sizeOf (__smtx_dd_lookup s dd) < sizeOf dd
+  | .nil, _, h => by simp [__smtx_dd_has_dt] at h
+  | .cons s2 d dd, hi, hh => by
+    simp only [infEntries, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hi
+    simp only [__smtx_dd_has_dt, native_or, Bool.or_eq_true] at hh
+    simp only [__smtx_dd_lookup, native_ite, SmtDatatypeDecl.cons.sizeOf_spec]
+    by_cases hs : native_streq s s2 = true
+    · simp only [hs, ite_true]
+      rcases hi.1 with h | h
+      · simp [hs] at h
+      · exact ⟨h, by omega⟩
+    · simp only [hs, Bool.false_eq_true, ite_false]
+      have := infEntries_lookup hi.2 (by simpa [hs] using hh)
+      exact ⟨this.1, by omega⟩
+
+theorem dtFields_sumT {D : List Data} : ∀ {cs : List (Id × List (Id × Ty))} {U : SmtType},
+    U ∈ dtFields (sumT D cs) → ∃ c ∈ cs, ∃ f ∈ c.2, U = trT D f.2
+  | [], _, h => by simp [sumT, dtFields] at h
+  | c :: cs, U, h => by
+    simp only [sumT, dtFields, List.mem_append, consFields_consT, List.mem_map] at h
+    rcases h with ⟨f, hf, rfl⟩ | h
+    · exact ⟨c, List.mem_cons_self, f, hf, rfl⟩
+    · obtain ⟨c', hc, h⟩ := dtFields_sumT h
+      exact ⟨c', List.mem_cons_of_mem _ hc, h⟩
+
+theorem has_dt_of_wf {s : native_String} {dd : SmtDatatypeDecl}
+    (h : __smtx_type_wf (.Datatype s dd) = true) : __smtx_dd_has_dt s dd = true := by
+  simp only [__smtx_type_wf, __smtx_type_wf_component, __smtx_type_wf_rec, native_and,
+    Bool.and_eq_true] at h
+  exact h.2.1
+
+/-- A field of a datatype of the bridge whose sort is infinite, and smaller than its sort. -/
+theorem infField_of_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D)
+    (h : infEntries (nm d.name) d.decl = true) :
+    ∃ U, infField U = true ∧ sizeOf U < sizeOf d.decl ∧ U ∈ dtFields (sumT D d.ctors) := by
+  obtain ⟨h1, hs⟩ := infEntries_lookup h (has_dt_of_wf (hD.wf d hd))
+  obtain ⟨U, hU, hsU, hm⟩ := infDt_field (dd := d.decl) h1
+  rw [hD.resolved d hd] at hm
+  exact ⟨U, hU, by omega, hm⟩
+
+mutual
+theorem subst_nil_frag {D : List Data} : ∀ {T : Ty}, FragTy D T → subst_type [] T = T
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _ => by
+    simp [subst_type]
+  | .SetType A, h => by simp [subst_type, subst_nil_frag h.1]
+  | .MapType A B, h => by simp [subst_type, subst_nil_frag h.1, subst_nil_frag h.2.1]
+  | .ADTType s [], _ => by simp [subst_type, subst_types]
+  | .FunctionType As B, h => by simp [subst_type, subst_nils_frag h.1, subst_nil_frag h.2]
+  | .TupleType Ts, h => by simp [subst_type, subst_nils_frag h.1]
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [FragTy] at h
+theorem subst_nils_frag {D : List Data} : ∀ {Ts : List Ty}, FragTys D Ts → subst_types [] Ts = Ts
+  | [], _ => by simp [subst_types]
+  | T :: Ts, h => by simp [subst_types, subst_nil_frag h.1, subst_nils_frag h.2]
+end
+
+theorem count_product_none {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
+    ∀ {ts : List Ty}, (∃ t ∈ ts, count_upto ss cs k c t = none) →
+    count_product ss cs k c ts = none
+  | [], ⟨_, h, _⟩ => by cases h
+  | t :: ts, ⟨u, hu, h⟩ => by
+    rw [count_product]
+    rcases List.mem_cons.mp hu with rfl | hu
+    · simp [h]
+    · split
+      · simp [count_product_none ⟨u, hu, h⟩]
+      · rfl
+
+theorem count_ctors_none {ss : List ADTSort} {cs : List Constructor} {k c : Int} {s : Id}
+    {targs : List Param} : ∀ {xs : List Constructor},
+    (∃ i fs, Constructor.Constructor i s fs ∈ xs ∧
+      count_product ss cs (k - 1) c (erase_all (subst_types targs (param_types fs))) = none) →
+    count_ctors ss cs k c s targs xs = none
+  | [], ⟨_, _, h, _⟩ => by cases h
+  | .Constructor i' s' fs' :: xs, ⟨i, fs, hm, h⟩ => by
+    rw [count_ctors]
+    split
+    · rfl
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he
+      split
+      · simp [h]
+      · rfl
+    · rw [count_ctors_none ⟨i, fs, hm, h⟩]
+
+theorem lookup_ctor_mem_d : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
+    lookup_ctor cs c = .Ok k → k ∈ cs
+  | [], _, _, h => by simp [lookup_ctor] at h
+  | .Constructor d a b :: cs, c, k, h => by
+    rw [lookup_ctor] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_ctor_mem_d h)
+
+theorem fieldParam_mem : ∀ {ps : List Param} {fs : List (Id × Ty)}, List.Forall₂ FieldParam ps fs →
+    ∀ f ∈ fs, ∃ T ∈ param_types ps, T = f.2 ∨ ∃ y q, T = .RefinementType y f.2 q
+  | [], [], .nil, _, h => by cases h
+  | .Param x T :: ps, g :: fs, .cons hp hs, f, hf => by
+    rcases List.mem_cons.mp hf with rfl | hf
+    · exact ⟨T, by simp [param_types], hp.2⟩
+    · obtain ⟨U, hU, h⟩ := fieldParam_mem hs f hf
+      exact ⟨U, by simp only [param_types, List.mem_cons]; exact .inr hU, h⟩
+
+theorem mem_erase_subst : ∀ {ts : List Ty} {T : Ty}, T ∈ ts →
+    erase (subst_type [] T) ∈ erase_all (subst_types [] ts)
+  | [], _, h => by cases h
+  | t :: ts, T, h => by
+    simp only [subst_types, erase_all, List.mem_cons]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact .inl rfl
+    · exact .inr (mem_erase_subst h)
+
+theorem erase_mem_erase_all : ∀ {ts : List Ty} {T : Ty}, T ∈ ts → erase T ∈ erase_all ts
+  | [], _, h => by cases h
+  | t :: ts, T, h => by
+    simp only [erase_all, List.mem_cons]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact .inl rfl
+    · exact .inr (erase_mem_erase_all h)
+
+/-- The semantics doesn't count the values of a type of the bridge whose sort is infinite: by
+induction on the size of the sort, as the infinite field of a datatype is smaller than it. -/
+theorem count_keyInf_n {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
+    (hPD : ProgData D (.Program fs cs ss is fe ft)) (c : Int) : ∀ (n : Nat) (k : Int) {A : Ty},
+    sizeOf (trT D A) < n → FragTy D A → KeyInf D A → count_upto ss cs k c (erase A) = none
+  | 0, _, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, k, A, hn, hA, h => by
+    have ih : ∀ {k : Int} {A : Ty}, sizeOf (trT D A) < n → FragTy D A → KeyInf D A →
+        count_upto ss cs k c (erase A) = none := fun h1 h2 h3 => count_keyInf_n hD hPD c n _ h1 h2 h3
+    match A, hA, h with
+    | .IntegerType, _, _ | .RealType, _, _ | .StringType, _, _ => simp [erase, count_upto]
+    | .FunctionType _ _, _, _ => simp [erase, count_upto]
+    | .BooleanType, _, h | .BVType _ _, _, h => simp [KeyInf, trT, infSort] at h
+    | .SetType A, hA, h =>
+      simp only [KeyInf, trT, infSort] at h
+      simp only [trT, SmtType.Set.sizeOf_spec] at hn
+      simp [erase, count_upto, ih (by omega) hA.1 h]
+    | .MapType A B, hA, h =>
+      simp only [KeyInf, trT, infSort, Bool.and_eq_true, Bool.or_eq_true] at h
+      simp only [trT, SmtType.Map.sizeOf_spec] at hn
+      rcases h.2 with h | h
+      · simp [erase, count_upto, ih (by omega) hA.1 h]
+      · rw [erase, count_upto]
+        split
+        · simp [ih (by omega) hA.2.1 h]
+        · rfl
+    | .ADTType s [], hA, h =>
+      simp only [FragTy, Option.isSome_iff_exists] at hA
+      obtain ⟨d, hfd⟩ := hA
+      obtain ⟨hd, rfl⟩ := findData_spec hfd
+      simp only [KeyInf, trT, hfd, infSort] at h
+      simp only [trT, hfd, SmtType.Datatype.sizeOf_spec] at hn
+      obtain ⟨U, hU, hsU, hm⟩ := infField_of_data hD hd h
+      obtain ⟨⟨cn, cfs⟩, hc, f, hf, rfl⟩ := dtFields_sumT hm
+      have hfF : FragTy D f.2 := hD.fields d hd _ hc f hf
+      have hcnt := ih (k := k - 1) (by omega) hfF (infField_infSort hU)
+      obtain ⟨i, hi'⟩ := List.mem_iff_getElem?.mp hc
+      have hfc := findCtor_of hD hd hi'
+      obtain ⟨⟨ps, hl, hps⟩, hs⟩ := hPD.1 cn d i cfs hfc
+      obtain ⟨T, hT, hTf⟩ := fieldParam_mem hps f hf
+      have hTe : erase (subst_type [] T) = erase f.2 := by
+        rcases hTf with rfl | ⟨y, q, rfl⟩
+        · rw [subst_nil_frag hfF]
+        · simp only [subst_type, subst_nil_frag hfF]
+      simp only [erase, erase_all, count_upto, hs]
+      apply count_ctors_none
+      refine ⟨cn, ps, lookup_ctor_mem_d hl, count_product_none ⟨_, ?_, hTe ▸ hcnt⟩⟩
+      simp only [zip_params]
+      exact mem_erase_subst hT
+    | .TupleType Ts, hA, h =>
+      obtain ⟨hTs, ht⟩ := hA
+      rw [Option.isSome_iff_exists] at ht
+      obtain ⟨d, hft⟩ := ht
+      obtain ⟨hd, hts⟩ := findTuple_spec hft
+      simp only [KeyInf, trT, hft, infSort] at h
+      simp only [trT, hft, SmtType.Datatype.sizeOf_spec] at hn
+      obtain ⟨U, hU, hsU, hm⟩ := infField_of_data hD hd h
+      simp only [tupSorts] at hts
+      split at hts
+      · next htup =>
+        have hl := hD.tuples d hd htup
+        rw [hD.resolved d hd] at hts
+        obtain ⟨c0, hc0⟩ : ∃ c0, d.ctors = [c0] := by
+          match hcs : d.ctors, hl with
+          | [c0], _ => exact ⟨c0, rfl⟩
+        rw [hc0] at hts hm
+        simp only [sumT, ctorFields, Option.some.injEq] at hts
+        simp only [sumT, dtFields, List.append_nil] at hm
+        rw [hts, trTs_eq, List.mem_map] at hm
+        obtain ⟨T, hT, rfl⟩ := hm
+        have hTF : FragTy D T := (fragTys_iff.mp hTs) T hT
+        simp only [erase, count_upto]
+        exact count_product_none ⟨erase T, erase_mem_erase_all hT,
+          ih (by omega) hTF (infField_infSort hU)⟩
+      · cases hts
+    | .ADTType _ (_ :: _), hA, _ | .UnitType, hA, _ | .CharType, hA, _ | .FPType _ _, hA, _
+    | .RoundingModeType, hA, _ | .TypeParameter _, hA, _ | .BagType _, hA, _
+    | .RefinementType _ _ _, hA, _ | .PropType, hA, _ | .PiType _ _, hA, _
+    | .SigmaType _ _, hA, _ => simp [FragTy] at hA
+
+theorem count_keyInf {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
+    (hPD : ProgData D (.Program fs cs ss is fe ft)) (k c : Int) {A : Ty} (hA : FragTy D A)
+    (hk : KeyInf D A) : count_upto ss cs k c (erase A) = none :=
+  count_keyInf_n hD hPD c _ k (Nat.lt_succ_self _) hA hk
+
+/-- Maps of keys of a type of the bridge whose sort is infinite never cover their keys. -/
+theorem keys_cover_keyInf {D : List Data} (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    {O : Oracle} {fuel : Int} {A t : Ty} (hA : FragTy D A) (hk : KeyInf D A) (ht : erase t = A)
+    (xs ys : List MapEntry) : keys_cover O P fuel t xs ys = .Ok false := by
+  obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
+  have h := bounded_count_none (fun k => count_keyInf hD hPD k 1 hA hk)
+  rw [erase_frag hA, ← ht] at h
+  simp only [keys_cover, h]
 
 /-- `ProgData` where the fields are not refined: the parameters of the constructors are their
 fields. -/
@@ -2484,7 +2759,9 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
           apply decide_eq_false
           rw [hiff]
           exact fun h => h1 fun q hk' => h.2 q (List.mem_append_left _ hk')
-      · rw [dite_eq_right_of_eq_false (by simp [hde])]
+      · rw [dite_eq_right_of_eq_false (by simp [hde]), keys_cover_keyInf hD hPD hA hkA hA1]
+        dsimp only
+        rw [dite_eq_right_of_eq_false (by simp)]
         congr 1
         symm
         apply decide_eq_false
@@ -2609,10 +2886,10 @@ theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     dsimp only at h
     by_cases hak : trV D a = trV D k
     · rw [dite_eq_left_of_eq_true (by simp [hak])] at h
-      cases h
-      refine ⟨fun e he => hxs e (.tail _ he), fun dd x hx => ?_⟩
+      obtain ⟨h1, h2⟩ := map_remove_hasV hD hO P hPD hE hk (fun e he => hxs e (.tail _ he)) h
+      refine ⟨h1, fun dd x hx => ?_⟩
       simp only [trEs, lookupE]
-      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx)]
+      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx), h2 dd x hx]
     · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
       cases hr : map_remove O P fuel xs k with
       | Ok zs =>

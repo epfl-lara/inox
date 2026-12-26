@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Operations of the bodies of quantifiers as applications of lambdas
 
@@ -327,7 +328,7 @@ the arguments of applications (`opInArgs`). -/
 def opAt (cs : List Constructor) (nc : Id → Bool) (fe : Bool) (t t' : Expr) : List Id → List Nat → Expr → Option Expr
   | B, 2 :: p, .Let x v b => (opAt cs nc fe t t' (x :: B) p b).map (.Let x v)
   | B, p, b => (List.range (p.length + 1)).findSome? fun k =>
-      rewriteX (fun _ _ => []) fe nc (fun _ Fs B _ e => opInArgs cs nc Fs B (p.drop k) e)
+      rewriteX (fun _ _ => []) fe (fun c _ => nc c) (fun _ Fs B _ e => opInArgs cs nc Fs B (p.drop k) e)
         true [.refines t t'] B [] (p.take k) b
 
 /-- `operation`: a quantifier whose body has an operation as the application of a lambda, where the
@@ -517,7 +518,7 @@ theorem opAt_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     intro b' hb
     rw [opAt.eq_2 _ _ _ _ _ _ _ _ hne] at hb
     obtain ⟨k, -, hb⟩ := List.exists_of_findSome?_eq_some hb
-    obtain ⟨h1, h2⟩ := rewriteX_refines hO (fun _ _ => bodyFacts_nil) hEq hfe hnc (r := _) (by
+    obtain ⟨h1, h2⟩ := rewriteX_refines hO (fun _ _ => bodyFacts_nil) hfe (fun c _ h => ⟨.inl hEq, hnc c h⟩) (r := _) (by
       intro sp Fs B G e e' he
       obtain ⟨hv, hs⟩ := opInArgs_ok hO hP hnc (G := G) _ _ _ he
       exact ⟨fun k env v hF _ h => ⟨v, hv hF h, .refl v⟩, fun _ => hs⟩) true _ B [] _ b b' hb

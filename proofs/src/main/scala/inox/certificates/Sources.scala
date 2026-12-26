@@ -639,17 +639,20 @@ object Sources {
       val justified = clause match {
         // the call of the function is the value of its body
         case SList(List(Atom("="), c, v)) if b == start && call.contains(c) =>
-          if (!same(v, body)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
+          if (!same(v, body) && !equalityOf(reduced(v, p), body) && !equalityOf(reduced(body, p), v)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
           related = true
           true
         // or unless the call fails, which a symbol of the template's instance states, or diverges
         case SList(List(Atom("=>"), SList(List(Atom("not"), _)), SList(List(Atom("="), c, v))))
             if b == start && call.contains(c) =>
-          if (!same(v, body)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
+          if (!same(v, body) && !equalityOf(reduced(v, p), body) && !equalityOf(reduced(body, p), v)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
           related = true
           true
         case SList(List(Atom("="), x, y)) if same(x, y) => true
-        case SList(List(Atom("="), x, y)) if quotientEquality(x, y) || quotientEquality(y, x) => true
+        case SList(List(Atom("="), x, y)) if quotientEquality(x, y) || quotientEquality(y, x) =>
+          // it may also be the expression itself, which relates two values of the quotient
+          if (call.isEmpty && b == start && reduced(clause, p) == reduced(body, p)) related = true
+          true
         // where an equality of two values of a quotient holds, or doesn't, as on the paths where
         // an assumption encoded at its polarity holds and fails, so does the equivalence of their
         // representations

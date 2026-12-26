@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The bitwise operators, the shifts and the casts of the bit-vectors
 

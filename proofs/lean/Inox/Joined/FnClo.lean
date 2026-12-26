@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
@@ -74,6 +75,7 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
   | sbv w => simp [VK, mkClo] at hk
   | fp e s => simp [VK, mkClo] at hk
   | rm => simp [VK, mkClo] at hk
+  | truth => simp [VK, mkClo] at hk
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
   | any =>
     cases vk_any.mp hk with

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Steps of propositions in their context
 
@@ -114,45 +115,75 @@ def factOf (Fs : List Fact) : Expr → Option Fact
   | .PropNot c => if detIn Fs c then some (.holds (.Not c)) else none
   | c => if detIn Fs c then some (.holds c) else none
 
+mutual
+
 /-- `Closures.rewriteT` with the propositions `Cs` that hold at the position: `r` and `fb` are given
 the facts that they are (`factOf`), and `r` the propositions too. The context of a branch of a
-conditional and of an operand of an equivalence are those of the evaluation. -/
-def rewriteC (r : List Fact → List Expr → Expr → Option Expr)
+conditional and of an operand of an equivalence are those of the evaluation. In the body of a
+quantifier that is no proposition, an assumption is a proposition again (`rewriteB`), and `fd` drops
+one. -/
+def rewriteC (pf : List Fact → List Param → List Fact)
+    (r : List Fact → List Expr → Expr → Option Expr)
     (fb : List Fact → List Nat → Expr → Option Expr)
-    (fq : List Id → List Nat → Expr → Option Expr) :
+    (fq : List Fact → List Id → List Nat → Expr → Option Expr) (fd : Expr → Option Expr) :
     List Fact → List Expr → List Nat → Expr → Option Expr
   | Fs, Cs, [], e => (r Fs Cs e).or (fb (Fs ++ Cs.filterMap (factOf Fs)) [] e)
-  | Fs, Cs, 1 :: p, .PropNot a => (rewriteC r fb fq Fs Cs p a).map .PropNot
-  | _, _, 2 :: p, .PropNot (.Forall ps (.PropNot b)) =>
-    (rewriteC r fb fq [] [] p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
-  | _, _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
-    (fq (param_ids ps) p b).map fun b' => .PropNot (.Forall ps (.Not b'))
-  | _, _, 2 :: p, .Forall ps b =>
-    if Inox.FMono.propForm b then (rewriteC r fb fq [] [] p b).map (.Forall ps ·)
-    else (fq (param_ids ps) p b).map (.Forall ps ·)
+  | Fs, Cs, 1 :: p, .PropNot a => (rewriteC pf r fb fq fd Fs Cs p a).map .PropNot
+  | Fs, _, 2 :: p, .PropNot (.Forall ps (.PropNot b)) =>
+    (rewriteC pf r fb fq fd (pf Fs ps) [] p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
+  | Fs, _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
+    (fq (pf Fs ps) (param_ids ps) p b).map fun b' => .PropNot (.Forall ps (.Not b'))
+  | Fs, _, 2 :: p, .Forall ps b =>
+    if Inox.FMono.propForm b then (rewriteC pf r fb fq fd (pf Fs ps) [] p b).map (.Forall ps ·)
+    else (rewriteB pf r fb fq fd (pf Fs ps) (param_ids ps) p b).map (.Forall ps ·)
   | Fs, Cs, (i + 1) :: p, .PropAnd es =>
-    (atIdx (rewriteC r fb fq Fs (Cs ++ (es.take i).flatMap (splitC 100)) p) i es).map .PropAnd
+    (atIdx (rewriteC pf r fb fq fd Fs (Cs ++ (es.take i).flatMap (splitC 100)) p) i es).map .PropAnd
   | Fs, Cs, (i + 1) :: p, .PropOr es =>
-    (atIdx (rewriteC r fb fq Fs (Cs ++ (es.take i).map .PropNot) p) i es).map .PropOr
-  | Fs, Cs, 1 :: p, .PropImplies a b => (rewriteC r fb fq Fs Cs p a).map (.PropImplies · b)
+    (atIdx (rewriteC pf r fb fq fd Fs (Cs ++ (es.take i).map .PropNot) p) i es).map .PropOr
+  | Fs, Cs, 1 :: p, .PropImplies a b => (rewriteC pf r fb fq fd Fs Cs p a).map (.PropImplies · b)
   | Fs, Cs, 2 :: p, .PropImplies a b =>
-    (rewriteC r fb fq Fs (Cs ++ splitC 100 a) p b).map (.PropImplies a ·)
-  | Fs, Cs, 1 :: p, .PropIf c a b => (rewriteC r fb fq Fs Cs p c).map (.PropIf · a b)
-  | Fs, Cs, 2 :: p, .PropIf c a b => (rewriteC r fb fq Fs (Cs ++ splitC 100 c) p a).map (.PropIf c · b)
-  | Fs, Cs, 3 :: p, .PropIf c a b => (rewriteC r fb fq Fs (Cs ++ [.PropNot c]) p b).map (.PropIf c a ·)
-  | Fs, Cs, 1 :: p, .PropEquals a b => (rewriteC r fb fq Fs Cs p a).map (.PropEquals · b)
-  | Fs, Cs, 2 :: p, .PropEquals a b => (rewriteC r fb fq Fs Cs p b).map (.PropEquals a ·)
+    (rewriteC pf r fb fq fd Fs (Cs ++ splitC 100 a) p b).map (.PropImplies a ·)
+  | Fs, Cs, 1 :: p, .PropIf c a b => (rewriteC pf r fb fq fd Fs Cs p c).map (.PropIf · a b)
+  | Fs, Cs, 2 :: p, .PropIf c a b => (rewriteC pf r fb fq fd Fs (Cs ++ splitC 100 c) p a).map (.PropIf c · b)
+  | Fs, Cs, 3 :: p, .PropIf c a b => (rewriteC pf r fb fq fd Fs (Cs ++ [.PropNot c]) p b).map (.PropIf c a ·)
+  | Fs, Cs, 1 :: p, .PropEquals a b => (rewriteC pf r fb fq fd Fs Cs p a).map (.PropEquals · b)
+  | Fs, Cs, 2 :: p, .PropEquals a b => (rewriteC pf r fb fq fd Fs Cs p b).map (.PropEquals a ·)
+  | Fs, Cs, 1 :: p, .PropAssume q a => (rewriteC pf r fb fq fd Fs Cs p q).map (.PropAssume · a)
+  | Fs, Cs, 2 :: p, .PropAssume q a =>
+    (rewriteC pf r fb fq fd Fs (Cs ++ splitC 100 q) p a).map (.PropAssume q ·)
   | Fs, Cs, p, e => fb (Fs ++ Cs.filterMap (factOf Fs)) p e
+
+/-- `rewriteC` in the body, no proposition, of a quantifier over the variables `B`. -/
+def rewriteB (pf : List Fact → List Param → List Fact)
+    (r : List Fact → List Expr → Expr → Option Expr)
+    (fb : List Fact → List Nat → Expr → Option Expr)
+    (fq : List Fact → List Id → List Nat → Expr → Option Expr) (fd : Expr → Option Expr) :
+    List Fact → List Id → List Nat → Expr → Option Expr
+  | Fs, B, [], e => (fd e).or (fq Fs B [] e)
+  | Fs, _, 1 :: p, .PropAssume q a => (rewriteC pf r fb fq fd Fs [] p q).map (.PropAssume · a)
+  | Fs, B, 2 :: p, .PropAssume q a =>
+    if Inox.FMono.propForm a then (rewriteC pf r fb fq fd Fs [] p a).map (.PropAssume q ·)
+    else (rewriteB pf r fb fq fd Fs B p a).map (.PropAssume q ·)
+  | Fs, B, p, e => fq Fs B p e
+
+end
+
+/-- The step `logic` that drops an assumption that is `true`. -/
+def dropAssume (s : Step) : Expr → Option Expr
+  | .PropAssume (.BooleanLiteral true) a =>
+    if s.rule == "logic" && Inox.Lowered.exprEq 1000 a s.result then some a else none
+  | _ => none
 
 /-- `e` after the step `s0`, if it holds in its context (`rewriteC`): as `Closures.stepX`, or, a step
 of `logic`, where the propositions of the context hold (`propCtxCheck`). -/
 def stepC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
-  rewriteC (fun Fs Cs t => if (s.rule == "unused" && unusedCheck t s.result) ||
+  rewriteC (bodyFacts cs ss) (fun Fs Cs t => (if (s.rule == "unused" && unusedCheck t s.result) ||
       (s.rule == "logic" && (propLogicCheck cs Fs t s.result || propCtxCheck Fs Cs t s.result)) ||
       Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
-    else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s []) Fs [] s.pos e
+    else none).or (dropAssume s t)) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) (dropAssume s) Fs []
+    s.pos e
 
 section
 variable {O : Oracle} {P : Program}
@@ -195,7 +226,7 @@ theorem mem_pairsOf {Fs : List Fact} {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs
     · next h =>
       rw [Inox.FMono.feval_propForm h]
       rcases truth4 (ftruth noGraph O P fuel env a) with ((_ | _) | _) | _ <;> simp [res4]
-    · have hv := pairOk_val (O := O) (P := P) (fuel := fuel) (env := env) (a := a)
+    · have hv := pairOk_val (As := asmC noGraph O P) (O := O) (P := P) (fuel := fuel) (env := env) (a := a)
       revert hv
       rcases res4 (feval noGraph O P fuel env a) with ((_ | _) | _) | _ <;>
         rcases truth4 (ftruth noGraph O P fuel env a) with ((_ | _) | _) | _ <;> simp [PairOk]
@@ -577,16 +608,57 @@ theorem refinesT_PropNot {Fs : List Fact} {a a' : Expr} (h : RefinesT O P Fs a a
     RefinesT O P Fs (.PropNot a) (.PropNot a') :=
   refinesT_of_H (refinesH_PropNot (H := fun _ => True) (refinesH_of h))
 
+theorem truth_true {fuel : Int} {env : Env} :
+    ftruth noGraph O P fuel env (.BooleanLiteral true) = .Ok true :=
+  Inox.FMono.ftruth_of_bool (by rw [fevalA])
+
+/-- An assumption of a proposition that holds or fails as another does gets stuck as with it. -/
+theorem stuckG_PropAssume_1 (hO : O.Sound) {Fs : List Fact} {B : List Id}
+    {q q' a : Expr} (h : RefinesT O P Fs q q') :
+    StuckG (O := O) (P := P) Fs B [] (.PropAssume q a) (.PropAssume q' a) := by
+  intro fuel env hF _ _ hst
+  simp only [fevalA] at hst ⊢
+  cases hq : (asmC noGraph O P).as env q with
+  | none => rw [hq] at hst; cases hst
+  | some x =>
+    obtain ⟨n, hn⟩ := (Inox.FMono.asmC_as_iff hO).1 hq
+    obtain ⟨m, hm⟩ := h (max fuel n) env x (facts_mono hO (by omega) hF)
+      (truth_up hO (by omega) hn)
+    rw [hq] at hst
+    exact ⟨fuel, by rw [(Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩]; exact hst⟩
+
+theorem refinesC_PropAssume (hO : O.Sound) {Fs : List Fact} {Cs : List Expr} {q q' a a' : Expr}
+    (h1 : RefinesC O P Fs Cs q q') (h2 : RefinesC O P Fs (Cs ++ splitC 100 q) a a') :
+    RefinesC O P Fs Cs (.PropAssume q a) (.PropAssume q' a') := by
+  intro fuel env r hF hC ht
+  obtain ⟨hq, ha⟩ := Inox.Joined.ftruth_propAssume hO Inox.FLocal.asmC_local ht
+  obtain ⟨n, hn⟩ := (Inox.FMono.asmC_as_iff hO).1 hq
+  have hle : fuel ≤ max fuel n := by omega
+  have hF' := facts_mono hO hle hF
+  have hC' : ∀ c ∈ Cs, ftruth noGraph O P (max fuel n) env c = .Ok true :=
+    fun c hc => truth_up hO hle (hC c hc)
+  have hn' := truth_up hO (show n ≤ max fuel n by omega) hn
+  obtain ⟨m, hm⟩ := h1 _ env true hF' hC' hn'
+  obtain ⟨m', hm'⟩ := h2 _ env r hF' (fun c hc => (List.mem_append.mp hc).elim (hC' c)
+    (splitC_true hn' c)) (truth_up hO hle ha)
+  refine truth_of_eval hO ?_ hm'
+  rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩]
+
+mutual
+
 /-- `rewriteC` keeps whether the proposition holds or fails, where `r`, `fb` and `fq` do. -/
-theorem rewriteC_refines (hO : O.Sound) {r : List Fact → List Expr → Expr → Option Expr}
+theorem rewriteC_refines (hO : O.Sound) {pf : List Fact → List Param → List Fact}
+    (hpf : ∀ Fs ps, BodyFacts O P Fs (pf Fs ps) ps) {r : List Fact → List Expr → Expr → Option Expr}
     {fb : List Fact → List Nat → Expr → Option Expr}
-    {fq : List Id → List Nat → Expr → Option Expr}
+    {fq : List Fact → List Id → List Nat → Expr → Option Expr} {fd : Expr → Option Expr}
     (hr : ∀ Fs Cs t t', r Fs Cs t = some t' → RefinesC O P Fs Cs t t')
     (hfb : ∀ Fs p t t', fb Fs p t = some t' → RefinesX (O := O) (P := P) (S := false) Fs t t')
-    (hfq : ∀ B p t t', fq B p t = some t' →
-      RefinesG (O := O) (P := P) (S := true) [] [] t t' ∧ StuckG (O := O) (P := P) [] B [] t t') :
+    (hfq : ∀ Fs B p t t', fq Fs B p t = some t' →
+      RefinesG (O := O) (P := P) (S := true) Fs [] t t' ∧ StuckG (O := O) (P := P) Fs B [] t t')
+    (hfd : ∀ Fs B t t', fd t = some t' →
+      RefinesT O P Fs t t' ∧ StuckG (O := O) (P := P) Fs B [] t t') :
     ∀ (Fs : List Fact) (Cs : List Expr) (p : List Nat) (e e' : Expr),
-      rewriteC r fb fq Fs Cs p e = some e' → RefinesC O P Fs Cs e e'
+      rewriteC pf r fb fq fd Fs Cs p e = some e' → RefinesC O P Fs Cs e e'
   | Fs, Cs, p, e, e', h => by
     have hfb' : ∀ p t t', fb (Fs ++ Cs.filterMap (factOf Fs)) p t = some t' →
         RefinesC O P Fs Cs t t' := fun p t t' h fuel env x hF hC ht =>
@@ -597,57 +669,122 @@ theorem rewriteC_refines (hO : O.Sound) {r : List Fact → List Expr → Expr �
       · exact hr _ _ _ _ h
       · exact hfb' _ _ _ h
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropNot (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha)
+      exact refinesC_PropNot (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO bodyFacts_nil (refinesT_PropNot
-        (refinesT_of_C (rewriteC_refines hO hr hfb hfq _ _ _ _ _ hb))) (stuckG_propForm rfl)))
+      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO (hpf _ _) (refinesT_PropNot
+        (refinesT_of_C (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ hb))) (stuckG_propForm rfl)))
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO bodyFacts_nil
+      obtain ⟨h1, h2⟩ := hfq _ _ _ _ _ hb
+      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO (hpf _ _)
         (refinesT_of hO (refinesX_of_G (refinesX_Not h1))) (stuckG_Not hO h1 h2)))
     · split at h
-      · next hpf =>
+      · next hform =>
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refinesC_of (refinesT_Forall hO bodyFacts_nil
-          (refinesT_of_C (rewriteC_refines hO hr hfb hfq _ _ _ _ _ hb)) (stuckG_propForm hpf))
+        exact refinesC_of (refinesT_Forall hO (hpf _ _)
+          (refinesT_of_C (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ hb)) (stuckG_propForm hform))
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-        exact refinesC_of (refinesT_Forall hO bodyFacts_nil (refinesT_of hO (refinesX_of_G h1)) h2)
+        obtain ⟨h1, h2⟩ := rewriteB_refines hO hpf hr hfb hfq hfd _ _ _ _ _ hb
+        exact refinesC_of (refinesT_Forall hO (hpf _ _) h1 h2)
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      exact refinesC_PropAnd hO hd (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ht')
+      exact refinesC_PropAnd hO hd (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ht')
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      exact refinesC_PropOr hO hd (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ht')
+      exact refinesC_PropOr hO hd (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ht')
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropImplies hO (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha) refinesC_refl
+      exact refinesC_PropImplies hO (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha) refinesC_refl
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropImplies hO refinesC_refl (rewriteC_refines hO hr hfb hfq _ _ _ _ _ hb)
+      exact refinesC_PropImplies hO refinesC_refl (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ hb)
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropIf hO (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha) refinesC_refl refinesC_refl
+      exact refinesC_PropIf hO (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha) refinesC_refl refinesC_refl
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropIf hO refinesC_refl (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha) refinesC_refl
+      exact refinesC_PropIf hO refinesC_refl (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha) refinesC_refl
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropIf hO refinesC_refl refinesC_refl (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha)
+      exact refinesC_PropIf hO refinesC_refl refinesC_refl (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha)
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropEquals hO (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha) refinesC_refl
+      exact refinesC_PropEquals hO (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha) refinesC_refl
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_PropEquals hO refinesC_refl (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha)
+      exact refinesC_PropEquals hO refinesC_refl (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesC_PropAssume hO (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha) refinesC_refl
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesC_PropAssume hO refinesC_refl (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha)
     · exact hfb' _ _ _ h
 termination_by _ _ p => p.length
 decreasing_by all_goals (subst_vars; exact Nat.lt_succ_self _)
 
+/-- `rewriteB` keeps whether the body holds or fails, and that it gets stuck. -/
+theorem rewriteB_refines (hO : O.Sound) {pf : List Fact → List Param → List Fact}
+    (hpf : ∀ Fs ps, BodyFacts O P Fs (pf Fs ps) ps) {r : List Fact → List Expr → Expr → Option Expr}
+    {fb : List Fact → List Nat → Expr → Option Expr}
+    {fq : List Fact → List Id → List Nat → Expr → Option Expr} {fd : Expr → Option Expr}
+    (hr : ∀ Fs Cs t t', r Fs Cs t = some t' → RefinesC O P Fs Cs t t')
+    (hfb : ∀ Fs p t t', fb Fs p t = some t' → RefinesX (O := O) (P := P) (S := false) Fs t t')
+    (hfq : ∀ Fs B p t t', fq Fs B p t = some t' →
+      RefinesG (O := O) (P := P) (S := true) Fs [] t t' ∧ StuckG (O := O) (P := P) Fs B [] t t')
+    (hfd : ∀ Fs B t t', fd t = some t' →
+      RefinesT O P Fs t t' ∧ StuckG (O := O) (P := P) Fs B [] t t') :
+    ∀ (Fs : List Fact) (B : List Id) (p : List Nat) (e e' : Expr),
+      rewriteB pf r fb fq fd Fs B p e = some e' →
+        RefinesT O P Fs e e' ∧ StuckG (O := O) (P := P) Fs B [] e e'
+  | Fs, B, p, e, e', h => by
+    have hfq' : ∀ p t t', fq Fs B p t = some t' →
+        RefinesT O P Fs t t' ∧ StuckG (O := O) (P := P) Fs B [] t t' := fun p t t' h =>
+      ⟨refinesT_of hO (refinesX_of_G (hfq _ _ _ _ _ h).1), (hfq _ _ _ _ _ h).2⟩
+    unfold rewriteB at h
+    split at h
+    · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+      · exact hfd _ _ _ _ h
+      · exact hfq' _ _ _ h
+    · obtain ⟨q', hq, rfl⟩ := Option.map_eq_some_iff.mp h
+      have h1 := refinesT_of_C (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ hq)
+      exact ⟨refinesT_of_H (refinesH_PropAssume_1 hO (refinesH_of h1)), stuckG_PropAssume_1 hO h1⟩
+    · split at h
+      · next hform =>
+        obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact ⟨refinesT_of_H (refinesH_PropAssume_2 hO (refinesH_of (refinesT_of_C
+            (rewriteC_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha)))),
+          stuckG_PropAssume_2 hO (stuckG_propForm hform)⟩
+      · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨h1, h2⟩ := rewriteB_refines hO hpf hr hfb hfq hfd _ _ _ _ _ ha
+        exact ⟨refinesT_of_H (refinesH_PropAssume_2 hO (refinesH_of h1)), stuckG_PropAssume_2 hO h2⟩
+    · exact hfq' _ _ _ h
+termination_by _ _ p => p.length
+decreasing_by all_goals (subst_vars; exact Nat.lt_succ_self _)
+
+end
+
+/-- `dropAssume` keeps whether the expression holds or fails, and that it gets stuck. -/
+theorem dropAssume_refines (hO : O.Sound) {s : Step} (Fs : List Fact) (B : List Id) (t t' : Expr)
+    (h : dropAssume s t = some t') :
+    RefinesT O P Fs t t' ∧ StuckG (O := O) (P := P) Fs B [] t t' := by
+  unfold dropAssume at h
+  split at h
+  · split at h
+    · cases h
+      refine ⟨fun fuel env r _ ht => ⟨fuel, ?_⟩, fun fuel env _ _ _ hst => ⟨fuel, ?_⟩⟩
+      · exact (Inox.Joined.ftruth_propAssume hO Inox.FLocal.asmC_local ht).2
+      · rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨1, truth_true⟩] at hst
+        exact hst
+    · cases h
+  · cases h
+
+
 /-- A step in its context keeps whether the proposition holds or fails. -/
-theorem stepC_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepC_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepC cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepC] at h
   generalize renameStep e s0 = s at h
-  refine refinesT_of_C (rewriteC_refines hO (fun Fs Cs t t' ht => ?_)
+  refine refinesT_of_C (rewriteC_refines hO (bodyFacts_program hO hTW hP) (fun Fs Cs t t' ht => ?_)
     (fun Fs p t t' ht => stepV_refines hO hR hTW hP hfe s Fs p t t' ht)
-    (fun B p t t' ht => stepQ_sound hO hR hTW hP hfe s [] B p t t' ht) Fs [] s.pos e e1 h)
+    (fun Fs B p t t' ht => stepQ_sound hO hR hTW hP hfe s Fs B p t t' ht)
+    (dropAssume_refines hO) Fs [] s.pos e e1 h)
+  rcases Option.or_eq_some_iff.mp ht with ht | ⟨_, ht⟩
+  rotate_left
+  · exact refinesC_of (dropAssume_refines hO Fs [] t t' ht).1
   split at ht
   · next hc =>
     cases ht

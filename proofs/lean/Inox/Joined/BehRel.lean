@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Applicative bisimilarity of values
 
@@ -54,7 +55,7 @@ def BindRel (S : Value → Value → Prop) : List Binding → List Binding → P
 
 /-- Results alike, at any fuel: a value of either side is matched, eventually, by a related value
 of the other, and either gets stuck exactly when the other does. -/
-def Alike (S : Value → Value → Prop) (F G : Int → Result Value) : Prop :=
+def AlikeBy (S : Value → Value → Prop) (F G : Int → Result Value) : Prop :=
   (∀ n r, F n = .Ok r → ∃ m r', G m = .Ok r' ∧ S r r') ∧
   (∀ m r', G m = .Ok r' → ∃ n r, F n = .Ok r ∧ S r r') ∧
   ((∃ n, F n = .Stuck) ↔ (∃ m, G m = .Stuck))
@@ -74,7 +75,7 @@ def BStep (O : Oracle) (P : Program) (S : Value → Value → Prop) : Value → 
   | .MapV k t xs a, .MapV k' t' ys b => k = k' ∧ t = t' ∧ MapRel S xs ys ∧ S a b
   | .PropV e (.Env tys vs), .PropV e' (.Env tys' ws) => e = e' ∧ tys = tys' ∧ BindRel S vs ws
   | .ClosureV ps b env, .ClosureV ps' b' env' =>
-      ∀ gd xs, Alike S (fun n => apply O P gd n (.ClosureV ps b env) xs)
+      ∀ gd xs, AlikeBy S (fun n => apply O P gd n (.ClosureV ps b env) xs)
         (fun n => apply O P gd n (.ClosureV ps' b' env') xs)
   | v, w => v = w ∧ scalarV v = true
 
@@ -109,7 +110,7 @@ theorem bindRel_mono {S S' : Value → Value → Prop} (h : ∀ a b, S a b → S
   | .Binding _ _ :: _, .Binding _ _ :: _, ⟨h0, h1, h2⟩ => ⟨h0, h _ _ h1, bindRel_mono h h2⟩
 
 theorem alike_mono {S S' : Value → Value → Prop} (h : ∀ a b, S a b → S' a b)
-    {F G : Int → Result Value} (hA : Alike S F G) : Alike S' F G := by
+    {F G : Int → Result Value} (hA : AlikeBy S F G) : AlikeBy S' F G := by
   obtain ⟨h1, h2, h3⟩ := hA
   refine ⟨fun n r e => ?_, fun m r' e => ?_, h3⟩
   · obtain ⟨m, r', e', hs⟩ := h1 n r e; exact ⟨m, r', e', h _ _ hs⟩
@@ -155,7 +156,7 @@ theorem bindRel_refl {S : Value → Value → Prop} (h : ∀ a, S a a) : ∀ xs,
   | [] => trivial
   | .Binding _ _ :: xs => ⟨rfl, h _, bindRel_refl h xs⟩
 
-theorem alike_refl (F : Int → Result Value) : Alike (· = ·) F F :=
+theorem alike_refl (F : Int → Result Value) : AlikeBy (· = ·) F F :=
   ⟨fun n r e => ⟨n, r, e, rfl⟩, fun m r e => ⟨m, r, e, rfl⟩, Iff.rfl⟩
 
 /-- Equality is a bisimulation. -/
@@ -194,8 +195,8 @@ theorem bindRel_symm {S : Value → Value → Prop} :
   | [], [], _ => trivial
   | .Binding _ _ :: _, .Binding _ _ :: _, ⟨h0, h1, h2⟩ => ⟨h0.symm, h1, bindRel_symm h2⟩
 
-theorem alike_symm {S : Value → Value → Prop} {F G : Int → Result Value} (h : Alike S F G) :
-    Alike (fun a b => S b a) G F :=
+theorem alike_symm {S : Value → Value → Prop} {F G : Int → Result Value} (h : AlikeBy S F G) :
+    AlikeBy (fun a b => S b a) G F :=
   ⟨fun m r' e => h.2.1 m r' e, fun n r e => h.1 n r e, h.2.2.symm⟩
 
 /-- The converse of a bisimulation is one. -/
@@ -249,7 +250,7 @@ theorem bindRel_comp {S T : Value → Value → Prop} :
     ⟨h0.trans k0, ⟨_, h1, k1⟩, bindRel_comp h2 k2⟩
 
 theorem alike_comp {S T : Value → Value → Prop} {F G K : Int → Result Value}
-    (h : Alike S F G) (k : Alike T G K) : Alike (Comp S T) F K := by
+    (h : AlikeBy S F G) (k : AlikeBy T G K) : AlikeBy (Comp S T) F K := by
   refine ⟨fun n r e => ?_, fun m r e => ?_, h.2.2.trans k.2.2⟩
   · obtain ⟨m, r', e', hs⟩ := h.1 n r e
     obtain ⟨m', r'', e'', ht⟩ := k.1 m r' e'

@@ -175,6 +175,13 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
       }
     }
 
+    /** The term `t` without the sort that qualifies its symbol. */
+    private def unqualified(t: Term): Term = t match {
+      case QualifiedIdentifier(id, Some(_)) => QualifiedIdentifier(id)
+      case FunctionApplication(QualifiedIdentifier(id, Some(_)), args) => FunctionApplication(QualifiedIdentifier(id), args)
+      case _ => t
+    }
+
     /** The term `t`, the symbol of the session of which depends on types, under their sorts. */
     private def keyed(t: Term, key: Seq[Sort], list: Boolean = false): Term = t match {
       case QualifiedIdentifier(id, _) => Keyed(QualifiedIdentifier(id), key, list, Seq())
@@ -196,6 +203,8 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
         if (args.isEmpty) head else FunctionApplication(head, args.map(toSMT))
       case UninterpretedCall(_, tps, _, _) if tps.nonEmpty => keyed(super.toSMT(e), tps.map(sortOf(_)), list = true)
       case FunctionInvocation(_, tps, _) if tps.nonEmpty => keyed(super.toSMT(e), tps.map(sortOf(_)), list = true)
+      // a function without type parameters has one symbol, also where its type mentions uninterpreted sorts
+      case UninterpretedCall(_, _, _, _) | FunctionInvocation(_, _, _) => unqualified(super.toSMT(e))
       case adt @ ADT(_, tps, _) if tps.nonEmpty => keyed(super.toSMT(e), Seq(sortOf(adt.getType)))
       case s @ ADTSelector(_, _) if s.constructor.tps.nonEmpty =>
         keyed(super.toSMT(e), Seq(sortOf(ADTType(s.constructor.sort.id, s.constructor.tps))))
@@ -277,6 +286,13 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
         case _ =>
       }
       super.emit(cmd, rawOut)
+    }
+
+    // the type parameters that no type argument gives are uninterpreted sorts, which the function isn't generic in
+    override protected def declareUninterpreted(uc: UninterpretedCall, sym: SSymbol, tparams: Seq[TypeParameter],
+                                                params: Seq[ValDef], to: Type): Unit = {
+      val generic = uc.tps.flatMap(typeOps.typeParamsOf).toOrderedSet
+      super.declareUninterpreted(uc, sym, tparams.filter(generic), params, to)
     }
 
     def printSources(es: Seq[Expr]): certificates.Certificates.Printed = printing {

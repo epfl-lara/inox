@@ -412,7 +412,8 @@ theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Opti
     · exfalso
       simp only [lowerStep, h0, un1_none] at hx
       split at hx
-      · cases hx
+      · obtain ⟨_, _, hs⟩ := List.exists_of_findSome?_eq_some hx
+        split at hs <;> cases hs
       · split at hx
         · next hs =>
           obtain ⟨_, _, hs⟩ := List.exists_of_findSome?_eq_some hs
@@ -947,7 +948,7 @@ def invOkB (c : Id) (ks : List LK) : Bool :=
   | some (p, fields, B) =>
     let Ts := fields.map paramTy
     let xs := fieldNames ks.length
-    kindsFit S Ts ks &&
+    kindsFit S Ts ks && S.plainFields fields &&
       match instInv c p fields (xs.map .Variable) 1000 B with
       | some I => (checkWT S lc tys noInv (namesTy xs Ts) I .BooleanType).isOk
       | none => false
@@ -963,7 +964,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
   case h_2 => cases h
   next p fields B hinv =>
   simp only [Bool.and_eq_true] at h
-  obtain ⟨hk, h⟩ := h
+  obtain ⟨⟨hk, hpf⟩, h⟩ := h
   obtain ⟨hlT, hkT⟩ := kindsFit_spec hk
   split at h
   case h_2 => cases h
@@ -975,7 +976,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     | ok u => exact ⟨u, rfl⟩
     | error f => rw [hc] at h; cases h
   obtain ⟨u, hchk⟩ := hchk
-  refine ⟨p, fields, B, hinv, fun L _ => ⟨1000, fun xs hn hxl n hn1000 => ?_⟩⟩
+  refine ⟨p, fields, B, hinv, hpf, fun L _ => ⟨1000, fun xs hn hxl n hn1000 => ?_⟩⟩
   have hl : (fieldNames ks.length).length = xs.length := by rw [fieldNames_length, hxl]
   have hv : ∀ (i : Nat) (h : i < (fieldNames ks.length).length) (h' : i < xs.length),
       namesTy (fieldNames ks.length) (fields.map paramTy) (fieldNames ks.length)[i] =

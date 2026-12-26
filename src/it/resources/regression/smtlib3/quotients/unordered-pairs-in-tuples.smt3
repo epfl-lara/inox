@@ -1,0 +1,8 @@
+(set-info :status unsat)
+(declare-datatype Pair ((pair (a Int) (b Int))))
+(declare-datatype UPair ((upair (rep Pair))))
+(define-fun eqv ((x Pair) (y Pair)) Bool (or (and (= (a x) (a y)) (= (b x) (b y))) (and (= (a x) (b y)) (= (b x) (a y)))))
+(datatype-equality UPair eqv)
+(declare-const x Pair)
+(assert (not (= (tuple (upair x) 1) (tuple (upair (pair (b x) (a x))) 1))))
+(check-sat)

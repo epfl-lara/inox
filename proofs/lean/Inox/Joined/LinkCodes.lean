@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The codes of the function values of the link
 
@@ -135,7 +136,8 @@ theorem fnCodes_code [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : I
 
 /-- The values of a type of function values, possibly refined, are closures of its type without
 refinements. -/
-theorem has_type_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem has_type_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {vars : List Binding} {T : Ty} {v : Value} (hT : isFnTy T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) :
     FunPlain O R (baseTy T) v ∧ ∃ ps b e, v = .ClosureV ps b e := by
@@ -150,7 +152,8 @@ theorem has_type_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
 
 /-- A function value that a typing symbol holds of, typed at the type of the symbol or with a typing
 that isn't determined to fail, is a closure of a type of the same erasure. -/
-theorem open_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem open_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {vars : List Binding} {T : Ty} {v : Value} (hT : isFnTy T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true ∨ OpenFn O R.program (.Env [] vars) T v) :
     (∃ T', erase T' = erase T ∧ FunPlain O R T' v) ∧ ∃ ps b e, v = .ClosureV ps b e := by
@@ -174,6 +177,7 @@ theorem isFnTy_of_graph {R : InputRead} {L : Link} {T : Ty} {g : Id}
 /-- The typing symbols of the link read the codes of the values of a type `T` at the kinds that
 `Link.fnKindOk` accepts for it, which the dispatchers of function values of `T` apply. -/
 theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {L : Link} {K : CMap} :
     CodesAtTy O R.program K (codesT O R.program cd) (linkCT O cd R L)
       (L.fnCodes O cd R (codesT O R.program cd)) (L.fnKindOk R) where

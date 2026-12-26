@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The components of the tuples that terms hold
 
@@ -96,7 +97,7 @@ theorem nth_getElem : ∀ {vs : List Value} {i : Int} {v : Value}, 1 ≤ i →
       exact h
 
 section
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 
 theorem sigma_get {P : Program} {tenv : List TypeBinding} {tb : Ty} : ∀ {ps : List Param}
     {bs : List Binding} {vs : List Value} {i : Nat} {T : Ty}, SigmaTyped O P (.Env tenv bs) vs ps tb →

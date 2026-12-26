@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typing of values without parts
 
@@ -121,8 +122,7 @@ variable [FunTyping] [FunCodes]
 
 /-- A value of the query that none of the conditions holds of is the lowering of a value of the
 type. -/
-theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) {P : Program} {tenv : List TypeBinding} {bs : List Binding} {K : CMap}
+theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program} {tenv : List TypeBinding} {bs : List Binding} {K : CMap}
     {C : Codes} {M : SmtModel} {z : SmtTerm} {k : LK} {T A : Ty} {w : Value} {G : List SmtTerm}
     (hx : ∀ x, T = .TypeParameter x → lookup_type tenv x = none)
     (hw : HasV D w A) (he : __smtx_model_eval M z = trV D w) (hG : G ∈ leafAlts D z k T A) :

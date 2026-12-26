@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The value that a term may have, also through function values
 
@@ -45,6 +46,7 @@ inductive CVal where
   | lit (v : Value)
   | clo (ps : List Param) (b : Expr) (g : CEnv)
   | adt (c : Id) (g : CEnv)
+  | tup (g : CEnv)
 /-- Values of variables, or of fields. -/
 inductive CEnv where
   | nil
@@ -58,6 +60,7 @@ def Rep : CVal → Value → Prop
   | .lit w, v => v = w
   | .clo ps b g, v => ∃ tys vars, v = .ClosureV ps b (.Env tys vars) ∧ RepE g vars
   | .adt c g, v => ∃ tps vs, v = .ADTV c tps vs ∧ RepF g vs
+  | .tup g, v => ∃ vs, v = .TupleV vs ∧ RepF g vs
 /-- The bindings give the variables the values that these represent. -/
 def RepE : CEnv → List Binding → Prop
   | .nil, _ => True
@@ -73,6 +76,11 @@ end
 def CEnv.get (x : Id) : CEnv → CVal
   | .nil => .unk
   | .cons y c g => if x = y then c else g.get x
+
+/-- The value at a position, from 1. -/
+def CEnv.at (i : Int) : CEnv → CVal
+  | .nil => .unk
+  | .cons _ c g => if i = 1 then c else g.at (i - 1)
 
 /-- Whether something is known of the value of each variable. -/
 def CEnv.known : CEnv → Bool
@@ -141,6 +149,18 @@ theorem repF_select {x : Id} {v : Value} : ∀ {g : CEnv} {vs : List Value} {fie
       simp only [hx, ite_false]
       exact repF_select hg.2 hn h
 
+theorem repF_at {v : Value} : ∀ {g : CEnv} {vs : List Value} {i : Int},
+    RepF g vs → nth vs i = .Ok v → Rep (g.at i) v
+  | .nil, _, _, _, _ => by simp [CEnv.at, Rep]
+  | .cons _ _ _, [], _, hg, _ => by simp [RepF] at hg
+  | .cons y d g, w :: vs, i, hg, h => by
+    simp only [RepF] at hg
+    rw [nth] at h
+    simp only [CEnv.at]
+    split at h
+    · next hi => cases h; rw [ite_eq_left hi]; exact hg.1
+    · next hi => rw [ite_eq_right hi]; exact repF_at hg.2 h
+
 theorem bind_len : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
     bind_all ps vs = .Ok bs → ps.length = vs.length
   | [], [], _, _ => rfl
@@ -180,6 +200,8 @@ def litE : Value → Option Expr
   | .BoolV b => some (.BooleanLiteral b)
   | .StringV cs => some (.StringLiteral cs)
   | .BVV s w x => some (.BVLiteral s w x)
+  | .RealV n d => if (okOf (real n d)).any (litEq (.RealV n d)) then some (.FractionLiteral n d) else none
+  | .FPV e s x => if fp_canonical e s x = x then some (.FPLiteral e s x) else none
   | _ => none
 
 /-- The operations of two operands whose results depend only on the values of these. -/
@@ -265,6 +287,10 @@ def ceval (fns : List FunDef) (cs : List Constructor) : Nat → CEnv → Expr �
     | .IsConstructor a c => match ceval fns cs n g a with
       | .adt d _ => .lit (.BoolV (decide (c = d)))
       | _ => .unk
+    | .Tuple es => .tup (argsBy (ceval fns cs n g) (es.map fun _ => "") es)
+    | .TupleSelect a i => match ceval fns cs n g a with
+      | .tup h => h.at i
+      | _ => .unk
     | .FunctionInvocation f _ es => match lookup_fun fns f with
       | .Ok (.FunDef _ _ params _ _ body) =>
         let a := argsBy (ceval fns cs n g) params es
@@ -292,9 +318,17 @@ decreasing_by all_goals first | omega | (split <;> omega)
 section
 variable {O : Oracle} {P : Program}
 
+theorem real_lit {n d : Int} (h : (okOf (real n d)).any (litEq (.RealV n d)) = true) :
+    real n d = .Ok (.RealV n d) := by
+  obtain ⟨w, hw, h⟩ := (Option.any_eq_true _ _).mp h
+  rw [okOf_eq hw, ← litEq_eq h]
+
 theorem litE_eval {v : Value} {e : Expr} (h : litE v = some e) (fuel : Int) (env : Env) :
     feval noGraph O P fuel env e = .Ok v := by
-  cases v <;> simp only [litE, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> simp [fevalA]
+  cases v <;> simp only [litE, Option.some.injEq, reduceCtorEq] at h
+  case RealV n d => split at h <;> cases h; next h => rw [fevalA]; exact real_lit h
+  case FPV n d => split at h <;> cases h; next h => rw [fevalA, h]
+  all_goals subst h; simp [fevalA]
 
 theorem lits_lookup {vars : List Binding} {y : Id} {e : Expr} : ∀ {g : CEnv}, RepE g vars →
     g.lits.lookup y = some e →
@@ -596,6 +630,29 @@ theorem ceval_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         · cases hv
         · cases hv
       · simp [Rep]
+    · next es =>
+      rw [fevalA] at hv
+      split at hv
+      · next vs hvs =>
+        cases hv
+        simp only [Rep]
+        exact ⟨vs, rfl, (argsBy_sound iha _ _ (by simp) hvs).2⟩
+      · cases hv
+      · cases hv
+    · next a i =>
+      split
+      · next h ha =>
+        rw [fevalA] at hv
+        split at hv
+        · next w hw =>
+          have hr := iha _ _ hw
+          rw [ha] at hr
+          simp only [Rep] at hr
+          obtain ⟨vs, rfl, hr⟩ := hr
+          exact repF_at hr hv
+        · cases hv
+        · cases hv
+      · simp [Rep]
     · next f tps es =>
       split
       · next params _ _ body hf =>
@@ -635,7 +692,7 @@ theorem ceval_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
           obtain ⟨tys', vars', rfl, hr0⟩ := hr0
           split at hv
           · next vs hvs =>
-            rw [fapplyA] at hv
+            rw [fapplyA_closure] at hv
             split at hv
             · cases hv
             · split at hv

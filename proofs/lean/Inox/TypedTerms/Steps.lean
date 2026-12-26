@@ -1,12 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.SameTrV
 public import Inox.Lowered.RepK
 public import Inox.Lowered.TypingOf
 public import Inox.Joined.PartOf
 public import Inox.Reached.Sound
 public import Inox.Intended
+public import Inox.SubtermsOnce
 public import Std.Data.HashMap.Lemmas
 import all Init.ShareCommon
 import all Inox.Semantics
@@ -21,6 +23,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The terms of a script that the typing of a term types
@@ -167,7 +170,7 @@ structure Scan where
 /-- What the steps read of the clauses `Cs` and of the terms `ts`, where the terms `dflts` are the
 defaults of maps, and the datatypes of `fo` are of fields of first-order kinds. -/
 def scanOf (Cs ts : List SmtTerm) (dflts : List (SmtTerm × SmtTerm)) (fo : Id → Bool) : Scan :=
-  let ss := (ts.flatMap subterms).eraseDups
+  let ss := distinctSubterms ts
   { defs := constDefs Cs
     chosen := ss.filterMap fun | .map_diff S (.set_empty T) => some (S, T) | _ => none
     members := ss.filterMap fun | .set_member a S => some (a, S) | _ => none
@@ -692,6 +695,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
   | sbv _ => obtain ⟨_, h, -⟩ := h; cases h
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | data _ => cases vk_data.mp h
   | code _ => cases h
@@ -812,7 +816,7 @@ theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
     · cases hr
 
 /-- The elements of a lowered set are lowerings of elements of the type. -/
-theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem set_elems_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A : Option Ty} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
     (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) :
@@ -899,7 +903,7 @@ theorem distinct_sublist (hO : O.Sound) {P : Program} {fuel : Int} {xs ys : List
       · cases h
 
 /-- The subsets of a lowered set are lowerings of sets of the type. -/
-theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem set_sub_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A : Option Ty} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
     (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) (p : Value → Bool) :
@@ -920,7 +924,7 @@ theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : P
 
 /-- The default and the values that keys find in a lowered map are lowerings of values of the
 types, and, where a value has one lowering, so are the keys that find another than the default. -/
-theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A B : Option Ty} {k w : LK} {U W : Ty} {v : Value} {A' B' : Ty}
     {es : List MapEntry} {d : Value}
     (h : LTyped O P K C E (.mmap A B k w) (.MapType U W) v (.MapV A' B' es d))
@@ -937,6 +941,7 @@ theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Progr
   cases hr0 with
   | leaf h => simp [isLeaf] at h
   | map hes hd0 =>
+  obtain ⟨-, hc⟩ := hc
   have hd' := vk_rep.mpr ⟨_, hd0, hc.1⟩
   refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
   obtain ⟨u, -, hk, hv⟩ := hc.2.2.1 a ha
@@ -1042,7 +1047,7 @@ theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDa
   subst this
   exact eval_tester_ctor hc
 
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+variable (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
   (hR : C.RepTyped O (.Program fns cs ss is fe ft))
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
 include hO hTW hD hR hK

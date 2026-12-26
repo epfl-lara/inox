@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # What the lowering to SMT-LIB makes of an expression
 

@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `prenex`
 
@@ -240,7 +241,7 @@ section
 variable {O : Oracle} {P : Program}
 
 /-- The renaming of `zs` into `ys` keeps their typing. -/
-theorem pht_rnT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+theorem pht_rnT (hO : O.Sound) (hTW : O.Answered) {zs : List Param}
     {ys : List Id} (h : rnTys zs ys = true) (hly : ys.length = zs.length) (E : Env)
     (vs : List Value) :
     O.params_have_types P E vs (rn zs ys) = O.params_have_types P E vs zs ∧
@@ -251,7 +252,7 @@ theorem pht_rnT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List P
   · cases E; exact pht_rnG hO hTW zs ys h hly _ _ vs
 
 /-- The instances of `b` and of `b'`, where `zs` are named `ys`, have the same truth. -/
-theorem inst_renStep_eq (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renStep_eq (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   unfold renStep at hn
@@ -260,14 +261,14 @@ theorem inst_renStep_eq (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs 
     rw [h1.1, rn_self, ← exprEq_eq _ _ _ h1.2]
   · exact inst_renOK hO hTW h2 hl
 
-theorem inst_renStep (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+theorem inst_renStep (hO : O.Sound) (hTW : O.Answered) {zs : List Param}
     {ys : List Id} {b b' : Expr} (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value}
     (hl : ws.length = zs.length) {m : Int} {c : Bool}
     (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
     ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c :=
   (inst_renStep_eq hO hTW hn hl).symm.trans h
 
-theorem and_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Expr} {zs : List Param} {ys : List Id}
+theorem and_lift (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {pre post : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true)
     (hin : inhab zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
@@ -336,7 +337,7 @@ theorem and_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
 /-- The part of `or_lift` where the connective fails, which doesn't need total functions. -/
-theorem or_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr} {zs : List Param} {ys : List Id}
+theorem or_lift_false (hO : O.Sound) (hTW : O.Answered) {pre : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
     ∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
@@ -364,7 +365,7 @@ theorem or_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre :
       cases hc
       exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
-theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr} {zs : List Param} {ys : List Id}
+theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {pre : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok true → ∀ ws,
@@ -402,7 +403,7 @@ theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW 
       (anyA_rel (forall2_self fun a ha c hc => htr a m c (hpp a ha) hc) (anyA_init h hq))
 
 /-- The part of `imp_lift` where the connective fails, which doesn't need total functions. -/
-theorem imp_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem imp_lift_false (hO : O.Sound) (hTW : O.Answered) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (ha : tav ys a = true) :
     ∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
       O.params_have_types P E ws (rn zs ys) = true ∧
@@ -431,7 +432,7 @@ theorem imp_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : 
   | Stuck => simp [hv] at h
   | OutOfFuel => simp [hv] at h
 
-theorem imp_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem imp_lift (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (ha : tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok true → ∀ ws,
       Open O P E ws (rn zs ys) →
@@ -468,7 +469,7 @@ theorem imp_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW
   | Stuck => simp [hv] at h
   | OutOfFuel => simp [hv] at h
 
-theorem lift1_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {ps : List Param} {body : Expr} {names : List Id}
+theorem lift1_sound (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {ps : List Param} {body : Expr} {names : List Id}
     {ps' : List Param} {body' : Expr} (h : lift1 ps body names = some (ps', body')) :
     ∀ fuel env r, ftruth noGraph O P fuel env (.Forall ps body) = .Ok r →
       ∃ m, ftruth noGraph O P m env (.Forall ps' body') = .Ok r := by
@@ -545,7 +546,7 @@ theorem lift1_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (
 /-- Lifting a quantifier out of a bare connective `S` into `Forall ps1 R` holds and fails
 with `S` when every instance of `ps1` satisfies `R` where `S` holds and some instance fails where
 `S` fails. -/
-theorem bare_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {ps1 : List Param}
+theorem bare_lift (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {ps1 : List Param}
     {S R : Expr}
     (hT : ∀ m E, ftruth noGraph O P m E S = .Ok true → ∀ ws,
       Open O P E ws ps1 → ∃ m', ftinstance noGraph O P m' E ps1 ws R = .Ok true)
@@ -566,7 +567,7 @@ theorem bare_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hT
     exact (Inox.FLocal.asmC_true_iff_total hO hpf).2 fun ws hws =>
       hT fuel env ht ws ((open_iff hTW).1 hws)
 
-theorem liftBare1_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {body : Expr}
+theorem liftBare1_sound (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {body : Expr}
     {names : List Id} {ps' : List Param} {body' : Expr}
     (h : liftBare1 body names = some (ps', body')) :
     ∀ fuel env r, ftruth noGraph O P fuel env body = .Ok r →
@@ -629,7 +630,7 @@ theorem liftBare1_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Progra
     · cases h
   · cases h
 
-theorem prenexGo_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) : ∀ (n : Nat) (ps : List Param) (body : Expr)
+theorem prenexGo_sound (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) : ∀ (n : Nat) (ps : List Param) (body : Expr)
     (names : List Id) (fuel : Int) (env : Env) (r : Bool),
     ftruth noGraph O P fuel env (.Forall ps body) = .Ok r →
       ∃ m, ftruth noGraph O P m env
@@ -790,7 +791,7 @@ theorem forall_body (hO : O.Sound) (hpf : partialFns P = false) {ps : List Param
 
 end
 
-theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact}
     {r0 : List Param × Expr} {t' : Expr} (h : prenexFinish Fs r0 t' = true)
     {fuel0 : Int} {env : Env} (hFs : ∀ f ∈ Fs, f.Holds O P fuel0 env) :
     ∀ (m : Int) (r : Bool),
@@ -835,7 +836,7 @@ theorem prenexFinish_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : part
         rw [← renP_truth hO hTW (fun _ h => by simp at h) 1000 _ _ he.2 m']; exact hB) hm⟩
   · cases h
 
-theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : prenexCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -847,7 +848,7 @@ theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : parti
     exact prenexFinish_sound hO hpf hTW h hFs m r hm
   · cases h
 
-theorem prenexBare_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem prenexBare_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : prenexBare Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by

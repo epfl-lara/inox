@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The kinds of types are those of their values
 
@@ -198,12 +199,13 @@ theorem PartsH.bare {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) {v : V
   | .PropType, h | .PiType _ _, h => h
 
 /-- The values of a type that has a kind are of the kind, where the code kinds hold of the
-function values of `H`. -/
+function values of `H`, and `Cd.coll` of the sets and maps of `H`. -/
 theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : KindsA cs ss T τ dom nm cg)
     (hC : ∀ F g ps b e, cg (erase F) = some g →
       H F (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
-      Cd.data (.ADTV c vtps vs)) :
+      Cd.data (.ADTV c vtps vs))
+    (hcl : ∀ A x, OfTy cs ss A x → H A x → Cd.CollOf x) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → H A x → ∀ {k : LK},
       kA τ dom nm cg A = some k → Lowered.Has T Cd k x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -220,7 +222,7 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
         simp only [kAs] at h1
         split at h1 <;> cases h1
         next hk1 hks =>
-        exact .cons (kA_hasH hH hT hC hCd n y A (hs _ (.head _)) h hh hk1)
+        exact .cons (kA_hasH hH hT hC hCd hcl n y A (hs _ (.head _)) h hh hk1)
           (ih _ (fun z hz => hs z (.tail _ hz)) hhr hks)
     replace hx := ofTy_bareTy.mpr hx
     replace hh := hH.bare hh
@@ -264,8 +266,8 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
       omega
     | @set A A' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
-      refine .mset (fun y hy => kA_hasH hH hT hC hCd n y A ?_ (h y hy) (hH.set hh y hy) hkk) (fun T hT => by cases hT; exact he)
-        (prims_distinct_ofTy h hn)
+      refine .mset (fun y hy => kA_hasH hH hT hC hCd hcl n y A ?_ (h y hy) (hH.set hh y hy) hkk) (fun T hT => by cases hT; exact he)
+        (prims_distinct_ofTy h hn) (hcl _ _ (.set h he hn) hh)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
       omega
@@ -278,12 +280,12 @@ theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : Kind
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
-      exact .mmap (fun a b hm => kA_hasH hH hT hC hCd n a A (hs a b hm).1 (h1 a b hm) ((hH.map hh).1 a b hm).1 hk1)
-        (fun a b hm => kA_hasH hH hT hC hCd n b B (hs a b hm).2 (h2 a b hm)
+      exact .mmap (fun a b hm => kA_hasH hH hT hC hCd hcl n a A (hs a b hm).1 (h1 a b hm) ((hH.map hh).1 a b hm).1 hk1)
+        (fun a b hm => kA_hasH hH hT hC hCd hcl n b B (hs a b hm).2 (h2 a b hm)
           ((hH.map hh).1 a b hm).2 hk2)
-        (kA_hasH hH hT hC hCd n d B (by omega) hd (hH.map hh).2 hk2) (fun T hT => by cases hT; exact hA)
+        (kA_hasH hH hT hC hCd hcl n d B (by omega) hd (hH.map hh).2 hk2) (fun T hT => by cases hT; exact hA)
         (fun T hT => by cases hT; exact hB) (prims_distinct_ofTy (fun x hm => by
-          obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
+          obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn) (hcl _ _ (.map h1 h2 hd hA hB hn) hh)
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
       subst he
       simp only [kA] at hk
@@ -318,10 +320,11 @@ values. -/
 theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
     (hC : ∀ F g ps b e, cg (erase F) = some g → Cd g (.ClosureV ps b e))
     (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
-      Cd.data (.ADTV c vtps vs))
+      Cd.data (.ADTV c vtps vs)) (hcl : ∀ A x, OfTy cs ss A x → Cd.CollOf x)
     (n : Nat) (x : Value) (A : Ty) (hn : sizeOf x < n) (hx : OfTy cs ss A x) {k : LK}
     (hk : kA τ dom nm cg A = some k) : Lowered.Has T Cd k x :=
-  kA_hasH partsH_ofTy hT (fun F g ps b e hg _ => hC F g ps b e hg) hCd n x A hn hx hx hk
+  kA_hasH partsH_ofTy hT (fun F g ps b e hg _ => hC F g ps b e hg) hCd (fun A x h _ => hcl A x h) n x A
+    hn hx hx hk
 
 /-- The values of the kind of a type are of the type. -/
 theorem kA_ofTy (hT : KindsA cs ss T τ dom nm cg)

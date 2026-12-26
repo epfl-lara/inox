@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether its input has no
 solution: where `Inox.Certify.certify` holds of it, the input that `Inox.Joined.readInput` reads has
@@ -71,13 +72,22 @@ def whySource (r : TermSteps) : String :=
       (if clash.isEmpty then "" else s!" parameters named as functions: {clash.eraseDups}") ++
       (if pdup.isEmpty then "" else s!" repeated parameters: {pdup.map Sig.name}")
   else if !r.equations.all (eqCheckP D S) then
-    s!"{(r.equations.filter fun e => !eqCheckP D S e).length} of {r.equations.length} defining " ++
-      "equations are not the translations of bodies of the fragment"
+    let bad := r.equations.filter fun e => !eqCheckP D S e
+    let why (e : Equation) :=
+      let s := sigOf e
+      let loose := (S.filter fun s => !s.safe).map (·.name)
+      if !s.prop then (if eqCheck D S e then "may get stuck" else "is not the translation of its body")
+      else if !e.refs.isEmpty then "is a predicate that checks its result"
+      else if !pinfer D S false s.params (bodyOf e) then
+        s!"is a predicate of another body, or of quantifiers whose bodies may get stuck (as {loose} may)"
+      else "is not the translation of its proposition"
+    s!"{bad.length} of {r.equations.length} defining equations are not the translations of bodies " ++
+      s!"of the fragment: {bad.map fun e => s!"{(sigOf e).name} {why e}"}"
   else if !varsCheck D S Γ then "the free variables of its query are not of the fragment"
   else
     let al := appIds r
     let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
-    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    match qs.find? fun q => (inferQ D S Γ q).isNone && !pinfer D S true Γ q with
     | some q => s!"an expression of its query is not typed: {ppE 12 q}"
     | none => "its base clauses are not the translations of expressions of the fragment"
 
@@ -103,14 +113,15 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` and `last` don't cover and that don't follow from the clauses `X` and the facts
+/-- The facts of `r` that `cov`, `mid` and `last` don't cover and that don't follow from the clauses `X` and the facts
 before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
 after them may follow from them, so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov last : Eo.Term → Bool) :
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov mid last : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
   let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true (Thunk.mk fun _ => c) t || last t
+      let ok := cov t || entailedQuick (Thunk.mk fun _ => c) t || mid t ||
+        follows r true (Thunk.mk fun _ => c) t || last t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
@@ -140,23 +151,45 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
         s!"[{", ".intercalate counts}]" ++
         (if remaining then "".intercalate (left.map fun (k, clause) => s!"\n  {k}: {text clause}") else "") }
 
+/-- The functions of the query that no equation defines whose calls may get stuck, and what fails of
+`safeFree` for each. -/
+def whyLoose [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link) : List String :=
+  let D := dataOf r
+  let S := sigsR r
+  ((freeSigs r).zip (Inox.Joined.freeBodies R r L)).filterMap fun (s, b) =>
+    if s.safe || s.app || s.fail then none else
+    let (refs, b) := splitRefs b
+    some (s!"{s.name}: " ++ ", ".intercalate ([("has several meanings", !L.answers s.name),
+      ("checks its result", refs.isEmpty), ("has a result of no kind", (kind D s.ret).isSome),
+      (s!"is no expression of its kind: {ppE 8 b}", infer D S s.params b == kind D s.ret),
+      (s!"may get stuck: {ppE 8 b}", safeB D S s.params b)].filterMap fun (w, ok) => if ok then none else some w))
+
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
-  let L0 := Inox.Joined.Link.choose certificate checked R r
+  let tys := Inox.Joined.solverVarTys certificate checked R
+  let lams := Inox.Joined.madeLams certificate checked r
+  let late := lams.filter fun e => !(Inox.Joined.solverVars tys [e]).isEmpty
+  let R := R.addMade (lams.filter fun e => (Inox.Joined.solverVars tys [e]).isEmpty)
+  let us := Inox.Joined.solverVars tys late
+  let L0 := Inox.Joined.Link.choose certificate checked
+    ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (us.map fun (w, _) => (w, w))
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
-  let ws := Inox.Joined.witDiffs R r L0
-  let R := R.addVarsL ws
+  let ws := Inox.Joined.witDiffs R r L0 tys late
+  let R := (R.addVarsL ws).addMade late
   let L := L0.addWits ws
   let r0 := r
   let r := markSafe R r L
-  if !sourceCheck r then some { stage := 1, why := s!"outside the fragment: {whySource r}" } else
+  if !sourceCheck r then some { stage := 1, left := (whyLoose R r L).length, why := s!"outside the fragment: {whySource r}{
+    match whyLoose R r L with | [] => "" | ws => "\n  " ++ "\n  ".intercalate ws}" } else
   (match firstFailing [
+      ("the bodies of functions with lambdas don't type check generically", fun _ =>
+        Inox.Joined.genericB R),
       ("the types of its function variables are not read", fun _ => R.funTysOk),
-      ("a predicate quantifies over refined values, or the query has propositions",
-        fun _ => predsCheck (Inox.Joined.linkQuants R r L) r),
+      ("a predicate quantifies over refined values, or a proposition of the query is not read",
+        fun _ => predsCheckP (Inox.Joined.linkQuants R r L) r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
@@ -164,7 +197,9 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
         Inox.Joined.fnTCheck R r L),
       ("the relation of results doesn't speak of the types of its function values", fun _ =>
         Inox.Joined.perLinkOk R L)] with
-    | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
+    | some why =>
+      -- of the readings that aren't linked, the report is on the one that types the most variables of the query
+      some { stage := 3, left := varsLeft R r L, why, at? := some (certificate, checked, R, r) }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
 
 /-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
@@ -186,11 +221,16 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
     | .error why => { stage := 2, why := s!"the input isn't read: {why}" }
     | .ok (R0, sigsAt, plain) =>
       let encoded := Inox.Joined.encodedInput certificate
-      let bags := match Inox.Joined.readInput encoded false false true with
-        | .ok Re => if Inox.BagInput.check certificate R0 Re then
-            (diagnoseLinked 0 encoded checked r remaining Re).toList
-          else []
-        | .error _ => []
+      let bags := (encodedReadings certificate).flatMap fun Re => if Inox.BagInput.check certificate R0 Re then
+          (diagnoseLinked 0 encoded checked r remaining Re).toList
+        else
+          let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+          match Inox.BagInput.varsOf certificate R0 Re with
+          | some (L, C) =>
+            match ((Inox.BagInput.admChecks L C R0 Re).filter (!·.2)).map (·.1) with
+            | [] => (diagnoseLinked 0 encoded checked r remaining Re).toList
+            | why => [{ stage := 2, why := s!"the input isn't encoded as the checker covers: {"; ".intercalate why}" }]
+          | none => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
       let Rs := opReadings certificate (inputReadings R0 sigsAt plain)
@@ -245,14 +285,14 @@ def main (args : List String) : IO UInt32 := do
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
-        let acc := acceptTable certificate
-        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        let acc := Thunk.mk fun _ => acceptTable certificate
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
         match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
         | none =>
-          let d := diagnose certificate acc remaining
+          let d := diagnose certificate acc.get remaining
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then

@@ -21,6 +21,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The rules theorem, in the intended model
 
@@ -60,12 +61,12 @@ set_option linter.unusedSectionVars false
 goes through each call of the instances that `c` starts, with all the steps (`cyclicFactP` where
 every target means its starts). -/
 def enablesI (r : TermSteps) (t : Term) : Bool :=
-  cyclicFactP r (pathsOf r) (startCands r) (semTargets r) t
+  cyclicFactP r (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) t
 
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
-itself where `rhs` is `true`; and a target `c` that means its blockers holds only where one of them
-does, `(=> c (or b ...))`. -/
+itself where `rhs` is `true`; a target `c` that means its blockers holds only where one of them
+does, `(=> c (or b ...))`; and the literal `c` of a hypothesis is false, `(not c)`. -/
 def onlyClauses (r : TermSteps) : List SmtTerm :=
   let sem := semTargets r
   r.fresh.filterMap fun st => match st with
@@ -78,6 +79,7 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
+    | .hypothesis c _ _ => some (.not (__eo_to_smt c))
     | _ => none
 
 section Theorem
@@ -116,6 +118,11 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
         simp only [__smtx_model_eval, hba, hv, hv' ⟨_, List.mem_map_of_mem hb, hbM⟩]
         rfl
     · cases hc
+  case hypothesis a _ _ =>
+    cases hc
+    have hf : __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean false := ho
+    simp only [__smtx_model_eval, hf]
+    rfl
   rename_i a g rhs
   split at hc
   · next hT =>
@@ -146,13 +153,13 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
 
 /-- **Enables, of a target after its step, in the intended model.** A fact `(=> b c)` that
 `enablesI` accepts holds in the intended models of the clauses of the steps. -/
-theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_enablesI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -165,7 +172,7 @@ theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
     cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
     case enables c' bs =>
       subst hc
-      exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
+      exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hcs hnd hM.1
         (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat
         hM.2
   · cases ht

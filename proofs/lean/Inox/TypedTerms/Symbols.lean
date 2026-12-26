@@ -2,7 +2,7 @@
 module
 
 public import Inox.TypedTerms.Build
-public import Inox.Joined.Applications
+public import Inox.Joined.LinkModel
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -17,6 +17,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # What a typing symbol says of its term where it holds
@@ -99,7 +100,8 @@ scalars, or of tuples or dependent pairs of such types, at the kind `k`: a value
 def collTy : LK → Ty → Ty → Bool
   | k, .RefinementType _ T _, B => collTy k T B
   | .mset _ e, .SetType T, .SetType B => scalK e && scalTy T B
-  | .mmap _ _ a b, .MapType T U, .MapType A B => symKey a A && scalK b && scalTy T A && scalTy U B
+  | .mmap K _ a b, .MapType T U, .MapType A B =>
+    (K.all (fun K => !countless K) || countless A) && symKey a A && scalK b && scalTy T A && scalTy U B
   | .any, .TupleType Ts, .TupleType Bs => collTys (List.replicate Ts.length .any) Ts Bs
   | .tuple ks, .TupleType Ts, .TupleType Bs => collTys ks Ts Bs
   | .any, .SigmaType ps U, .TupleType Bs =>
@@ -726,12 +728,19 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     cases heq
     rename_i A0 B0 a b A B
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨ha, hb⟩, hT⟩, hU⟩ := hc
+    obtain ⟨⟨⟨⟨hct, ha⟩, hb⟩, hT⟩, hU⟩ := hc
     simp only [FragTy] at hB
     obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := (Inox.Lowered.has_type_map hO hTW).mp h
     obtain ⟨A1, B1, es, dw, rfl, hA1, hB1, -, -, -, hdw, hes⟩ := hasV_map hw
     cases w' <;> simp only [Own.VK] at hr
     rename_i a2 b2 ys d'
+    have htag : K.KeyTag A0 A := by
+      rcases Bool.or_eq_true _ _ ▸ hct with h | h
+      · intro X hX
+        subst hX
+        exact K.fin_keyTy _ _ (by simpa using h)
+      · exact K.keyTag_countless _ (by rw [erase_frag hB.1]; exact h)
+    replace hr := hr.2
     have hsa : scalK a = true := (symKey_spec (D := D) (K := K) (C := C) ha).1.1
     have hdv := hasV_of_scal (D := D) hO hTW hU hB.2.1 hd
     have hkv : ∀ x y, MapEntry.MapEntry x y ∈ xs → (HasV D x A ∧ IsPrim x = true) ∧
@@ -764,7 +773,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
       obtain ⟨x, y⟩ := e; exact ⟨(hkv x y hm).1.1, (hkv x y hm).2.1⟩
     have hdd := scalK_eq hb hdv.2 hr.1
-    refine ⟨.MapV A B xs d, ⟨hbb d hdv.2 hdv.1, fun x hx _ => ?_, fun x hx => ?_, fun x y hm => ?_⟩,
+    refine ⟨.MapV A B xs d, ⟨htag, hbb d hdv.2 hdv.1, fun x hx _ => ?_, fun x hx => ?_, fun x y hm => ?_⟩,
       hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2 hdv.1 hE, ?_⟩
     · obtain ⟨z, hz⟩ := entryKeys_mem hx
       refine ⟨x, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩

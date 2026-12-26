@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Types that are the same up to the names of the variables they bind
 
@@ -66,36 +67,49 @@ theorem tyAlpha_erase {T U : Ty} (h : tyAlpha T U = true) : erase T = erase U :=
   · exact tyEq_eq _ _ _ h.1
 
 set_option linter.concreteInstances false in
+/-- Two types that are the same up to the names of the variables they bind are of the same function
+values that no answer rules out. -/
+theorem openFn_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {E : List Binding}
+    {T U : Ty} (h : tyAlpha T U = true) (v : Value) :
+    OpenFn O P (.Env [] E) T v ↔ OpenFn O P (.Env [] E) U v := by
+  have he := tyAlpha_erase h
+  have hF : isFnTy T = isFnTy U := by rw [← isFnTy_erase_eq, he, isFnTy_erase_eq]
+  have hd : O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) false ↔
+      O.DetC QEquiv.SQ (.has_type P (.Env [] E) v U) false := by
+    simp only [tyAlpha, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨-, h⟩
+    · rw [tyEq_eq _ _ _ h]
+    · split at h
+      · next hp =>
+        have hq := sq_has_type_alpha (P := P) (tys := []) (v1 := E) (v2 := E) (v := v)
+          ((Inox.Alpha.pair_ok 100).2 _ _ _ _ hp)
+        exact ⟨fun h => h.inv hT.rhs_sq hq,
+          fun h => h.inv hT.rhs_sq (Inox.QEquiv.sq_equivalence.symm hq)⟩
+      · cases h
+  simp only [OpenFn, he, hF, hd]
+
+set_option linter.concreteInstances false in
 /-- The typing symbols of two types that are the same up to the names of the variables they bind
-have one interpretation: at types of function values, that of the strict meaning. -/
+have one interpretation. -/
 theorem typingGB_alpha [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {O : Oracle} {P' : Program}
     (hT : O.TypingWF P') {s : Mng} {D : List Inox.Bridge.Data} {P : Program} {K : CMap} {C : Codes}
-    {E : List Binding} {k : LK} {T U : Ty} (h : tyAlpha T U = true)
-    (hs : s.opn = true → isFnTy T = false) :
+    {E : List Binding} {k : LK} {T U : Ty} (h : tyAlpha T U = true) :
     typingGB s D O P K C (.Env [] E) k T = typingGB s D O P K C (.Env [] E) k U := by
-  have hU : s.opn = true → isFnTy U = false := fun h' => by
-    rw [← isFnTy_erase_eq, ← tyAlpha_erase h, isFnTy_erase_eq]; exact hs h'
-  have ht : ∀ w', TypingAt O P K C (.Env [] E) k T w' ↔ TypingAt O P K C (.Env [] E) k U w' :=
-    fun w' => by simp only [TypingAt, TypingOf, LTyped, tyAlpha_has_type hT h]
-  have hn : ∀ {V w'}, (s.opn = true → isFnTy V = false) →
-      ¬ (s.opn = true ∧ OpenAt O P K C (.Env [] E) k V w') := fun hV ⟨h1, _, _, _, h2, _⟩ => by
-    have h3 := h2.1; rw [hV h1] at h3; cases h3
+  have e : s.Holds O P K C (.Env [] E) k T = s.Holds O P K C (.Env [] E) k U := funext fun w' =>
+    propext (by simp only [Mng.Holds, TypingAt, TypingOf, LTyped, OpenAt, tyAlpha_has_type hT h,
+      openFn_alpha hT h])
+  have eC : s.HoldsC O P K C (.Env [] E) k T = s.HoldsC O P K C (.Env [] E) k U :=
+    funext fun w' => by
+      have hF : isFnTy T = isFnTy U := by
+        rw [← isFnTy_erase_eq, tyAlpha_erase h, isFnTy_erase_eq]
+      show (s.Holds O P K C (.Env [] E) k T w' ∧ _) = (_ ∧ _)
+      rw [e, hF]
+      simp only [TypingAtC, tyAlpha_has_type hT h]
   funext ws
   rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩
   · rfl
   · simp only [typingGB]
-    exact congrArg (fun b => Result.Ok (Value.BoolV b))
-      (decide_eq_decide.mpr (by
-        have e : s.Holds O P K C (.Env [] E) k T = s.Holds O P K C (.Env [] E) k U := funext fun w' =>
-          propext (by rw [Mng.Holds, Mng.Holds, or_iff_left (hn hs), or_iff_left (hn hU)]; exact ht w')
-        have eC : s.HoldsC O P K C (.Env [] E) k T = s.HoldsC O P K C (.Env [] E) k U :=
-          funext fun w' => by
-            have hF : isFnTy T = isFnTy U := by
-              rw [← isFnTy_erase_eq, tyAlpha_erase h, isFnTy_erase_eq]
-            show (s.Holds O P K C (.Env [] E) k T w' ∧ _) = (_ ∧ _)
-            rw [e, hF]
-            simp only [TypingAtC, tyAlpha_has_type hT h]
-        rw [e, eC]))
+    exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by rw [e, eC]))
   · rfl
 
 end Inox.Joined

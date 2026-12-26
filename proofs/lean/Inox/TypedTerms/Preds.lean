@@ -24,6 +24,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The predicates of the input in typing clauses
 
@@ -91,23 +92,41 @@ structure PredSig where
 /-- The fresh variable of the query for the variable `i` of a context. -/
 def ctxName (i : Nat) : Id := "inox.ctx." ++ toString i
 
+/-- A variable of a context as the calls of the query read it. The signatures of the functions of
+the query take signed bit-vectors as unsigned ones of the same bits (`LK.sbv`), so a variable that
+holds a signed bit-vector as it is is read as one that holds the unsigned one, which has the same
+term. -/
+def atQuery (u : CVar) : CVar :=
+  match u.k, u.A with
+  | .bv true w, .BVType true _ => { u with k := .sbv w, A := .BVType false w }
+  | _, _ => u
+
+theorem atQuery_x (u : CVar) : (atQuery u).x = u.x := by
+  unfold atQuery; split <;> rfl
+
+theorem atQuery_t (u : CVar) : (atQuery u).t = u.t := by
+  unfold atQuery; split <;> rfl
+
+theorem atQuery_T (u : CVar) : (atQuery u).T = u.T := by
+  unfold atQuery; split <;> rfl
+
 /-- The variables of the query that the variables of `ctx` are lowered to, and their kinds. -/
 def ctxLow (c : PredSig) (tenv : List TypeBinding) :
     List CVar → List Id → Id → Option (Expr × LK)
   | v :: ctx, q :: qs, x =>
     if x = v.x then
-      (varK c.atomH c.atomR c.atomC c.depth tenv v.T v.k).map fun k => (.Variable q, k)
+      (varK c.atomH c.atomR c.atomC c.depth tenv v.T (atQuery v).k).map fun k => (.Variable q, k)
     else ctxLow c tenv ctx qs x
   | _, _, _ => none
 
 /-- The types of the fresh variables `qs` of `ctx` in the query. -/
 def ctxTys (ctx : List CVar) (qs : List Id) : List (Id × Ty) :=
-  List.zipWith (fun v q => (q, v.A)) ctx qs
+  List.zipWith (fun v q => (q, (atQuery v).A)) ctx qs
 
 /-- The terms that replace the fresh variables `qs` of `ctx`. -/
 def ctxSub (D : List Data) (ctx : List CVar) (qs : List Id) :
     List (native_String × SmtType × SmtTerm) :=
-  List.zipWith (fun v q => (nm q, trT D v.A, v.t)) ctx qs
+  List.zipWith (fun v q => (nm q, trT D (atQuery v).A, v.t)) ctx qs
 
 /-- The types of the type parameters that `tenv` binds. -/
 def tenvTys (tenv : List TypeBinding) : List (Id × Ty) :=
@@ -195,7 +214,7 @@ structure LowerTruth (Gs G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
             ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok v'
   /-- under partial functions, the converse of the lowering holds where the graph answers only
   where the input halts (`Inox.Lowered.lowers_back`), without a graph of the input -/
-  back : Gs = noGraph → partialFns Ps = true → BackExtra G O Ps P S C Cd CT → BackHyps G O Ps P S C Cd CT
+  back : Gs = noGraph → partialFns Ps = true → S.isPartial = true → BackExtra G O Ps P S C Cd CT → BackHyps G O Ps P S C Cd CT
 
 /-- What holds in the semantics of the program `P` of the input holds in the evaluator of the
 proofs, with some fuel. -/
@@ -231,8 +250,30 @@ structure CtxVals (c : PredSig) (C : Codes) (Cd : Vals) (CT : DCodes) (M : SmtMo
   sub : ∀ e ∈ ctxSub c.data ctx qs, (∃ q ∈ qs, e.1 = nm q) ∧ ∃ w A, e.2.1 = trT c.data A ∧
     HasV c.data w A ∧ __smtx_model_eval M e.2.2 = trV c.data w
 
+/-- What a variable of a context holds, it holds as the calls of the query read it. -/
+theorem atQuery_holds {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {u : CVar} {v w : Value} (he : __smtx_model_eval M u.t = trV D w) (hT : HasV D w u.A)
+    (hVK : VK K C u.k v w CT) :
+    ∃ w', __smtx_model_eval M u.t = trV D w' ∧ HasV D w' (atQuery u).A ∧
+      VK K C (atQuery u).k v w' CT := by
+  unfold atQuery
+  split
+  · next wd _ hk hA =>
+    rw [hk] at hVK
+    simp only [VK] at hVK
+    obtain ⟨⟨x, rfl, hx⟩, rfl⟩ := hVK
+    rw [hA] at hT
+    simp only [HasV] at hT
+    obtain ⟨-, rfl, hT⟩ := hT
+    refine ⟨.BVV false wd x, by simpa [trV] using he, ?_, ?_⟩
+    · simp only [HasV]
+      exact ⟨trivial, trivial, hT⟩
+    · simp only [VK]
+      exact ⟨x, rfl, rfl, hx⟩
+  · exact ⟨w, he, hT, hVK⟩
+
 /-- The bridge from the typed terms of a context to values of fresh variables of the query. -/
-theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem ctxVals_of (hO : O.Sound) (hTW : O.Answered)
     (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     {tenv : List TypeBinding} : ∀ {ctx : List CVar} {qs : List Id} {bs : List Binding},
       qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.cmap C CT M tenv ctx bs →
@@ -245,7 +286,8 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     obtain ⟨rfl, ⟨w0, he, hAt, hT, hVK⟩, hr⟩ := h
     simp only [List.nodup_cons] at hn
     obtain ⟨bs', hv⟩ := ctxVals_of hO hTW hA hn.2 (by simpa using hl) hr
-    refine ⟨.Binding q0 w0 :: bs', ⟨?_, ?_, ?_⟩⟩
+    obtain ⟨w1, he1, hT1, hVK1⟩ := atQuery_holds he hAt hVK
+    refine ⟨.Binding q0 w1 :: bs', ⟨?_, ?_, ?_⟩⟩
     · intro x y k hx
       simp only [ctxLow] at hx
       split at hx
@@ -253,8 +295,8 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         subst hxe
         obtain ⟨k', hk, hyk⟩ := Option.map_eq_some_iff.mp hx
         cases hyk
-        obtain ⟨h1, h2⟩ := varK_sound hO hTW hA hk hT.1 hVK
-        exact ⟨v0, by simp [lookup_var], h1, w0, h2, q0, .head _, rfl, by simp [lookup_var]⟩
+        obtain ⟨h1, h2⟩ := varK_sound hO hTW hA hk hT.1 hVK1
+        exact ⟨v0, by simp [lookup_var], h1, w1, h2, q0, .head _, rfl, by simp [lookup_var]⟩
       · next hxe =>
         obtain ⟨v, h1, h2, w, h3, q, hq, rfl, h4⟩ := hv.low x y k hx
         have hqn : q ≠ q0 := fun h => hn.1 (h ▸ hq)
@@ -266,7 +308,7 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · subst hqe
         simp only [beq_self_eq_true, Option.some.injEq] at hq
         subst hq
-        exact ⟨w0, u.t, by simp [lookup_var], hAt, by simp [ctxSub, bindingOf], he⟩
+        exact ⟨w1, u.t, by simp [lookup_var], hT1, by simp [ctxSub, bindingOf], he1⟩
       · simp only [beq_false_of_ne hqe] at hq
         obtain ⟨w, t, h1, h2, h3, h4⟩ := hv.vars q A hq
         have hne : (nm q0 == nm q) = false := beq_false_of_ne fun h => hqe (nm_inj h).symm
@@ -276,7 +318,7 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · intro e he'
       simp only [ctxSub, List.zipWith_cons_cons, List.mem_cons] at he'
       rcases he' with rfl | he'
-      · exact ⟨⟨q0, .head _, rfl⟩, w0, u.A, rfl, hAt, he⟩
+      · exact ⟨⟨q0, .head _, rfl⟩, w1, (atQuery u).A, rfl, hT1, he1⟩
       · obtain ⟨⟨q, hq, h1⟩, h2⟩ := hv.sub e he'
         exact ⟨⟨q, .tail _ hq, h1⟩, h2⟩
 
@@ -414,8 +456,9 @@ theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth Gs G O Ps P C Cd c.low CT)
     · cases hp'
 
 /-- The hypotheses of `lowers_eval` give the soundness of the lowering that predicates need. -/
-theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowerTruth_of [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -445,7 +488,8 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hPS : PartialOk Gs G O Ps P S C Cd CT) :
+    (hPS : PartialOk Gs G O Ps P S C Cd CT)
+    (hNo : Gs = noGraph → ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none) :
     LowerTruth Gs G O Ps P C Cd S CT where
   truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
@@ -454,14 +498,14 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     obtain ⟨hk, v', rv, B', -, e⟩ := lowers_eval hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
       hMerge hBase hPS fuel.toNat h B env env' hE hT fuel (by omega) v hv
     exact ⟨hk, v', rv, max fuel B', e⟩
-  back hGs hpS hX := by
+  back hGs hpS hSP hX := by
     subst hGs
-    exact backHyps_of hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      hpS hX
+    exact backHyps_of hO hTW hF hC (fun f o g ks k h _ => hNo rfl f o g ks k h) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+      hpS hSP hX
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/
-theorem predTr_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem predTr_eval [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hPD : ProgData c.data P)
     (hpl : c.plain = true → ProgPlain c.data P) (hpn : PlainOn c.plainNs c.data P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)

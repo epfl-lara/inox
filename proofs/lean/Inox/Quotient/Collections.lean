@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The operations on sets, bags and maps, of an equivalence of their elements
 
@@ -47,7 +48,7 @@ def filterB (ys : List Value) (keep : Bool) : List Value → List Value
 /-- The result of `bag_remove`. -/
 def bagRemB (v : Value) : List BagEntry → List BagEntry
   | [] => []
-  | .BagEntry x n :: rest => if e x v then rest else .BagEntry x n :: bagRemB v rest
+  | .BagEntry x n :: rest => if e x v then bagRemB v rest else .BagEntry x n :: bagRemB v rest
 
 /-- The result of `bag_set`. -/
 def bagSetB (xs : List BagEntry) (v : Value) (n : Int) : List BagEntry :=
@@ -67,7 +68,7 @@ def bagAddB : List BagEntry → List BagEntry → List BagEntry
 /-- The result of `map_remove`. -/
 def mapRemB (k : Value) : List MapEntry → List MapEntry
   | [] => []
-  | .MapEntry x v :: rest => if e x k then rest else .MapEntry x v :: mapRemB k rest
+  | .MapEntry x v :: rest => if e x k then mapRemB k rest else .MapEntry x v :: mapRemB k rest
 
 /-- The result of `map_put`. -/
 def mapPutB (xs : List MapEntry) (k v : Value) : List MapEntry := .MapEntry k v :: mapRemB e k xs
@@ -118,7 +119,7 @@ theorem bagRemB_sub {v : Value} : ∀ {xs : List BagEntry}, ∀ b ∈ bagRemB e 
   | .BagEntry x n :: rest, b, h => by
     rw [bagRemB] at h
     split at h
-    · exact List.mem_cons_of_mem _ h
+    · exact List.mem_cons_of_mem _ (bagRemB_sub b h)
     · rcases List.mem_cons.1 h with rfl | h
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (bagRemB_sub b h)
@@ -138,7 +139,7 @@ theorem mapRemB_sub {k : Value} : ∀ {xs : List MapEntry}, ∀ b ∈ mapRemB e 
   | .MapEntry x n :: rest, b, h => by
     rw [mapRemB] at h
     split at h
-    · exact List.mem_cons_of_mem _ h
+    · exact List.mem_cons_of_mem _ (mapRemB_sub b h)
     · rcases List.mem_cons.1 h with rfl | h
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (mapRemB_sub b h)
@@ -408,7 +409,7 @@ theorem bagRemB_distinct {v : Value} : ∀ {xs : List BagEntry}, BagDistinct e x
     simp only [BagDistinct, bag_elems, List.pairwise_cons] at hd
     rw [bagRemB]
     split
-    · exact hd.2
+    · exact bagRemB_distinct hd.2
     · simp only [BagDistinct, bag_elems, List.pairwise_cons]
       refine ⟨fun a ha => ?_, bagRemB_distinct hd.2⟩
       obtain ⟨k, hk⟩ := mem_bag_elems' ha
@@ -427,14 +428,10 @@ theorem bagGetB_bagRemB {v w : Value} (hv : C v) (hw : C w) : ∀ {xs : List Bag
     split
     · next hxv =>
       have hc := h.eucl x v w hx1 hv hw hxv
+      rw [ih]
       simp only [bagGetB]
       split
-      · next hvw =>
-        refine bagGetB_zero fun y k hy => ?_
-        have hy1 := hx2 y k hy
-        have hxy := hd.1 y (mem_bag_elems hy)
-        have hxw := hc.trans hvw
-        rw [h.symm y w hy1 hw, ← h.eucl x w y hx1 hw hy1 hxw]; exact hxy
+      · rfl
       · next hvw => rw [hc]; simp [hvw]
     · next hxv =>
       simp only [bagGetB, ih]
@@ -475,9 +472,7 @@ theorem bagSetB_distinct {v : Value} {n : Int} (hv : C v) {xs : List BagEntry}
         simp only [BagDistinct, bag_elems, List.pairwise_cons] at hd
         rw [bagRemB] at hm
         split at hm
-        · next hxv =>
-          rw [← h.eucl x v a hx1 hv (hx2 a k hm) hxv]
-          exact hd.1 a (mem_bag_elems hm)
+        · exact ih hx2 hd.2 a k hm
         · next hxv =>
           rcases List.mem_cons.1 hm with hm | hm
           · cases hm; rw [h.symm v _ hv hx1]; simpa using hxv
@@ -643,7 +638,7 @@ theorem mapGetB_mapRemB {k w d : Value} (hk : C k) (hw : C w) (hkw : e k w = fal
     split
     · next hxk =>
       have := h.eucl x k w hx1 hk hw hxk
-      simp [mapGetB, this, hkw]
+      simp [mapGetB, this, hkw, ih]
     · simp only [mapGetB, ih]
 
 theorem mapGetB_mapPutB {k w v d : Value} (hk : C k) (hw : C w) {xs : List MapEntry}

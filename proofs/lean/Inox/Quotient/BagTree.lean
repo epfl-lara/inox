@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The trees of the encoder of bags, on elements of any type whose values are compared
 

@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `prenex` where functions are partial
 
@@ -76,7 +77,7 @@ def Prims (V : List Id) (E : Env) : Prop :=
   ∀ x ∈ V, ∃ w, lookup_var (env_vars E) x = .Ok w ∧ primValue w = true
 
 /-- `inst_env`, with the values of the instances and those of the other variables. -/
-theorem inst_envF (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+theorem inst_envF (hO : O.Sound) (hTW : O.Answered) {zs : List Param}
     {ys : List Id} (hly : ys.length = zs.length) (E : Env) {ws : List Value}
     (hl : ws.length = zs.length) :
     ∃ E'', (∀ n e, ftinstance noGraph O P n E (rn zs ys) ws e = ftruth noGraph O P n E'' e) ∧
@@ -178,7 +179,7 @@ structure Lifts (O : Oracle) (P : Program) (V : List Id) (S : Expr) (qs : List P
     O.params_have_types P E ws qs = true ∧ ∃ m', ftinstance noGraph O P m' E qs ws B = .Ok false
 
 /-- An instance of a quantifier that holds is true, or gets stuck. -/
-theorem forall_inst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+theorem forall_inst (hO : O.Sound) (hTW : O.Answered) {zs : List Param}
     {b : Expr} {m : Int} {E : Env} (h : ftruth noGraph O P m E (.Forall zs b) = .Ok true)
     {ws : List Value} (hws : Open O P E ws zs) :
     (∃ k, ftinstance noGraph O P k E zs ws b = .Ok true) ∨
@@ -198,7 +199,7 @@ theorem forall_inst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : Li
       fun hp _ hk => hst ⟨hp, hk⟩)
 
 /-- A quantifier that comes out of the last operand of a disjunction. -/
-theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr}
+theorem or_lifts (hO : O.Sound) (hTW : O.Answered) {pre : List Expr}
     {zs : List Param} {ys : List Id} {b b' : Expr} {V : List Id}
     (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (hpp : ∀ a ∈ pre, tav ys a = true)
     (hV : ∀ x ∈ V, x ∉ ys) (hb : ∀ a ∈ pre ++ [b'], bsh V a = true) :
@@ -254,7 +255,7 @@ theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List
     exact ⟨ws, hws, m', by rw [hE]; exact toBool_truth htb (hVE V hE0 hV) hm'⟩
 
 /-- A quantifier that comes out of the conclusion of an implication. -/
-theorem imp_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr}
+theorem imp_lifts (hO : O.Sound) (hTW : O.Answered) {a : Expr}
     {zs : List Param} {ys : List Id} {b b' : Expr} {V : List Id}
     (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (ha : tav ys a = true)
     (hV : ∀ x ∈ V, x ∉ ys) (hba : bsh V a = true) (hbb : bsh V b' = true) :
@@ -301,7 +302,7 @@ theorem imp_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr}
     rw [hE] at hm'
     exact ⟨ws, hws, m', by rw [hE]; exact toBool_truth htb (hVE V hE0 hV) hm'⟩
 
-theorem liftPart_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {S R B : Expr}
+theorem liftPart_lifts (hO : O.Sound) (hTW : O.Answered) {S R B : Expr}
     {names : List Id} {qs : List Param} {V : List Id} (h : liftPart S names = some (qs, R))
     (hB : toBool V R = some B) (hV : ∀ x ∈ V, x ∉ param_ids qs) : Lifts O P V S qs B := by
   unfold liftPart at h
@@ -374,7 +375,7 @@ theorem primVars_prims {Fs : List Fact} {fuel : Int} {env : Env}
     exact ⟨w, hl, hp⟩
   | _ => simp at hfx
 
-theorem prenexPart_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
+theorem prenexPart_sound (hO : O.Sound) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : prenexPart Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by

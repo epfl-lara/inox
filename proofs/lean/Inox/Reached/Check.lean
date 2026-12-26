@@ -27,6 +27,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -252,12 +253,51 @@ def lhsOf (e : Equation) : SmtTerm :=
   | .eq lhs _ => lhs
   | t => t
 
+/-- `lhsOf`, which doesn't read the right side. -/
+def lhsOfFast (e : Equation) : SmtTerm :=
+  match e.term with
+  | .Apply (.Apply (.UOp .eq) l) _ => __eo_to_smt l
+  | t => match __eo_to_smt t with
+    | .eq lhs _ => lhs
+    | t => t
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem lhsOf_eq_fast : @lhsOf = @lhsOfFast := by
+  funext e
+  unfold lhsOfFast
+  split
+  · next h =>
+    unfold lhsOf
+    rw [h]
+    rfl
+  · rfl
+
 /-- `(=> g (= lhs rhs))` is an instance of a defining equation of `eqs` guarded by a Boolean that
 guards its call in `J`. -/
 def guardedEq0 (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs : SmtTerm) : Bool :=
   decide (__smtx_typeof g = .Bool) && J.contains (g, lhs) &&
     eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
       decide (smtHead (lhsOf e) = smtHead lhs)
+
+/-- `guardedEq0`, which compares the calls before their guards, and pointers before terms, and types the
+guard last: guards are large, and most are the same objects. -/
+def guardedEq0Fast (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs : SmtTerm) : Bool :=
+  J.any (fun q => smtBEq.beq q.2 lhs && smtBEq.beq q.1 g) &&
+    eqs.any (fun e => decide (smtHead (lhsOf e) = smtHead lhs) &&
+      eqInstB e (.eq lhs rhs) (smtArgs lhs)) &&
+    decide (__smtx_typeof g = .Bool)
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem guardedEq0_eq_fast : @guardedEq0 = @guardedEq0Fast := by
+  funext eqs J g lhs rhs
+  rw [Bool.eq_iff_iff]
+  simp only [guardedEq0, guardedEq0Fast, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq,
+    smtBEq_iff, List.contains_iff_mem, Prod.exists]
+  constructor
+  · rintro ⟨⟨ht, hm⟩, e, he, h1, h2⟩
+    exact ⟨⟨⟨g, lhs, hm, rfl, rfl⟩, e, he, h2, h1⟩, ht⟩
+  · rintro ⟨⟨⟨_, _, hm, rfl, rfl⟩, e, he, h2, h1⟩, ht⟩
+    exact ⟨⟨ht, hm⟩, e, he, h1, h2⟩
 
 /-- `φ` is `(=> g (= lhs rhs))`, an instance of a defining equation of `eqs` guarded by a Boolean
 that guards its call in `J`, or `(=> g (=> h (= lhs rhs)))`, the same instance that also only
@@ -546,7 +586,7 @@ def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
 functions `fs`. -/
 def totEq (D : List Data) (fs : List Id) (e : Equation) : Bool :=
   match (sigOf e).params with
-  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.refs.isEmpty)
+  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.unfolds)
   | _ => false
 
 /-- The functions of the equations `eqs` whose calls give values (`totR`): those of a fixpoint
@@ -606,7 +646,7 @@ def flatB (Γ : List (Id × Ty)) : Expr → Bool
 /-- The functions of the equations `eqs` whose bodies `flatB` accepts: their calls give values wherever
 their arguments have values. -/
 def flatFns (eqs : List Equation) : List Id :=
-  (eqs.filter fun e => flatB (sigOf e).params (bodyOf e) && e.refs.isEmpty).map fun e => (sigOf e).name
+  (eqs.filter fun e => flatB (sigOf e).params (bodyOf e) && e.unfolds).map fun e => (sigOf e).name
 
 /-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
 parameters. -/
@@ -637,7 +677,7 @@ on a body of `totalB` of the integers or the Booleans; the condition and the bod
 def condBody (e : Equation) : Option (Id × Ty × Expr) :=
   match (sigOf e).params, bodyOf e with
   | [(x, A)], .Assume q b =>
-    if condB q && totalB b && intBool (sigOf e).ret && e.refs.isEmpty then
+    if condB q && totalB b && intBool (sigOf e).ret && e.unfolds then
       some (x, A, q) else none
   | _, _ => none
 
@@ -660,7 +700,7 @@ def callsThrough (e e' : Equation) : Bool :=
   | [(x, A)], [(_, A')], .FunctionInvocation g [] [.Variable y] =>
     y == x && g == (sigOf e').name && (match A, A' with
       | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
-      | _, _ => false) && e.refs.isEmpty
+      | _, _ => false) && e.unfolds
   | _, _, _ => false
 
 /-- The activation literal `d` makes the call `c` give a value: `c` is a call of a function of
@@ -771,7 +811,7 @@ body is that call. -/
 def fwdOf (e : Equation) : Option Id :=
   match (sigOf e).params, bodyOf e with
   | [(x, _)], .FunctionInvocation g [] [.Variable y] =>
-    if y == x && e.refs.isEmpty then some g else none
+    if y == x && e.unfolds then some g else none
   | _, _ => none
 
 /-- The call `c` gives a value where the guard `d` holds: it is one of a function of `eqs` whose
@@ -901,6 +941,21 @@ def assumesBody (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (
   eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') && paramsB e.params (smtArgs c') &&
     assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
     noBinder ψ
+
+/-- `assumesBody`, reading the types of the arguments last. -/
+def assumesBodyLate (D : List Data) (S : List Sig) (eqs : List Equation)
+    (K : List (SmtTerm × Bool)) (ψ c' : SmtTerm) : Bool :=
+  eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') &&
+    (assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
+      (noBinder ψ && paramsB e.params (smtArgs c')))
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem assumesBody_eq_late : @assumesBody = @assumesBodyLate := by
+  funext D S eqs K ψ c'
+  simp only [assumesBody, assumesBodyLate, Bool.and_assoc]
+  congr
+  funext e
+  rw [Bool.and_left_comm (paramsB _ _), Bool.and_comm (paramsB _ _)]
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of a call of `J` goes
 through, under the literals that `g` makes known, which make the guard of the call true: a

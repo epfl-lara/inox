@@ -114,56 +114,63 @@ variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADT
 
 mutual
 /-- A value of the input of a type of tuples, where the type is lowered to a type of tuples of
-Logos, is lowered to a value of that type in the program of Logos. -/
+Logos, is lowered to a value of that type in the program of Logos, with the representatives `rep` of
+its quotients. -/
 theorem lower_tup_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M)
-    (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
-    ∀ {E' : Env} {T : Ty} {v : Value} {T' : Ty} {w : Value}, OfTy cs ss T v →
-      HasNA O (.Program fns cs ss is eqm ft) T v →
+    (hRC : RefCtors fns cs ss K D Rf I M) {rep : Id → List Ty → List Value → List Value}
+    (hRs : RepsSmaller rep) (hRT : RepsTyped O (.Program fns cs ss is eqm ft) M rep)
+    (hI : InvLowR rep cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
+    ∀ {E' : Env} {T : Ty} {v : Value} {T' : Ty} {w : Value} {u : Value}, OfTy cs ss T v →
+      HasNA O (.Program fns cs ss is eqm ft) T u → RepV rep u v →
       tupTyOk D M T T' = true → LowOf cd K v w →
       O.has_type (programWithR D Rf eqs extra fe) E' w T' = true
-  | _, _, _, _, w, @OfTy.tuple _ _ Ts vs hvs, h, hT, hw => by
+  | _, _, _, _, w, u, @OfTy.tuple _ _ Ts vs hvs, h, hu, hT, hw => by
     obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
     cases he
     obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = Value.TupleV ws ∧ LowOfs cd K vs ws := by
       cases hw with
       | tuple hws => exact ⟨_, rfl, hws⟩
       | other _ ht => exact absurd rfl (ht _)
+    obtain ⟨us, rfl, hus⟩ : ∃ us, u = Value.TupleV us ∧ RepVs rep us vs := by
+      cases hu with
+      | tuple hus => exact ⟨_, rfl, hus⟩
+      | leaf h => simp [isLeaf] at h
     up_typing
     simp only [HasNA] at h
     rw [← map_paramTy Ts] at hts h
-    exact lower_tups_typed hO hTW hTQ hM hRC hI hvs h hts hws
-  | _, _, _, _, _, .int .., _, hT, _ | _, _, _, _, _, .bool .., _, hT, _ | _, _, _, _, _, .real .., _, hT, _
-  | _, _, _, _, _, .bv .., _, hT, _ | _, _, _, _, _, .tparam .., _, hT, _ | _, _, _, _, _, .refine .., _, hT, _
-  | _, _, _, _, _, .fn .., _, hT, _ | _, _, _, _, _, .pi .., _, hT, _ | _, _, _, _, _, .sigma .., _, hT, _ | _, _, _, _, _, .set .., _, hT, _ | _, _, _, _, _, .map .., _, hT, _
-  | _, _, _, _, _, .adt .., _, hT, _ | _, _, _, _, _, .char .., _, hT, _ | _, _, _, _, _, .unit, _, hT, _ => by
+    exact lower_tups_typed hO hTW hTQ hM hRC hRs hRT hI hvs h hus hts hws
+  | _, _, _, _, _, _, .int .., _, _, hT, _ | _, _, _, _, _, _, .bool .., _, _, hT, _ | _, _, _, _, _, _, .real .., _, _, hT, _
+  | _, _, _, _, _, _, .bv .., _, _, hT, _ | _, _, _, _, _, _, .tparam .., _, _, hT, _ | _, _, _, _, _, _, .refine .., _, _, hT, _
+  | _, _, _, _, _, _, .fn .., _, _, hT, _ | _, _, _, _, _, _, .pi .., _, _, hT, _ | _, _, _, _, _, _, .sigma .., _, _, hT, _ | _, _, _, _, _, _, .set .., _, _, hT, _ | _, _, _, _, _, _, .map .., _, _, hT, _
+  | _, _, _, _, _, _, .adt .., _, _, hT, _ | _, _, _, _, _, _, .char .., _, _, hT, _ | _, _, _, _, _, _, .unit, _, _, hT, _ => by
     simp [tupTyOk] at hT
 /-- `lower_tup_typed` of each component. -/
 theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M)
-    (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
-    ∀ {E' : Env} {fs : List Param} {vs : List Value} {Ts' : List Ty} {ws : List Value}, OfTys cs ss fs vs →
-      HasNAs O (.Program fns cs ss is eqm ft) (fs.map paramTy) vs →
+    (hRC : RefCtors fns cs ss K D Rf I M) {rep : Id → List Ty → List Value → List Value}
+    (hRs : RepsSmaller rep) (hRT : RepsTyped O (.Program fns cs ss is eqm ft) M rep)
+    (hI : InvLowR rep cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
+    ∀ {E' : Env} {fs : List Param} {vs : List Value} {Ts' : List Ty} {ws : List Value} {us : List Value},
+      OfTys cs ss fs vs → HasNAs O (.Program fns cs ss is eqm ft) (fs.map paramTy) us → RepVs rep us vs →
       tupTysOk D M (fs.map paramTy) Ts' = true → LowOfs cd K vs ws →
       O.have_types (programWithR D Rf eqs extra fe) E' ws Ts' = true
-  | _, _, _, [], _, .nil, _, _, .nil => by
+  | _, _, _, [], _, _, .nil, _, _, _, .nil => by
     rw [(hTW.so hO).have_types]; twf
-  | _, _, _, _ :: _, _, .nil, _, h, _ => by simp [tupTysOk] at h
-  | _, _, _, [], _, .cons _ _, _, h, _ => by simp [tupTysOk] at h
-  | _, _, _, T' :: Ts', _, @OfTys.cons _ _ f T _ v _ hv hr, ht, h, .cons hw hws => by
+  | _, _, _, _ :: _, _, _, .nil, _, _, h, _ => by simp [tupTysOk] at h
+  | _, _, _, [], _, _, .cons _ _, _, _, h, _ => by simp [tupTysOk] at h
+  | _, _, _, T' :: Ts', _, u :: _, @OfTys.cons _ _ f T _ v _ hv hr, ht, .cons hu hus, h, .cons hw hws => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
     up_typing
     simp only [List.map_cons, paramTy, HasNAs] at ht
     simp only [Bool.and_eq_true]
-    refine ⟨?_, lower_tups_typed hO hTW hTQ hM hRC hI hr ht.2 h.2 hws⟩
+    refine ⟨?_, lower_tups_typed hO hTW hTQ hM hRC hRs hRT hI hr ht.2 hus h.2 hws⟩
     rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
-    · exact lower_typed hO hTW hTQ hM hRC hI (sizeOf v + 1) v (by omega)
+    · exact lower_typedR hO hTW hTQ hM hRC hRs hRT hI (sizeOf u + 1) u (by omega)
         (sizeOf (env_types (Env.Env [] [])) + sizeOf T + 1) T T' (.Env [] []) _
         (by omega)
         (hasNA_has (fun Ts hT => by subst hT; simp [fieldTyOk] at h1)
           (by cases T <;> simp [fieldTyOk, isArrow] at h1 ⊢) ht.1)
-        (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact h1) _ hw
-    · exact lower_tup_typed hO hTW hTQ hM hRC hI hv ht.1 h1 hw
+        (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact h1) _ hu _ hw
+    · exact lower_tup_typed hO hTW hTQ hM hRC hRs hRT hI hv ht.1 hu h1 hw
     · obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hv h1a
       obtain rfl := intTy_of h1b
       cases hw with
@@ -209,7 +216,7 @@ theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (progra
     rw [pow2_eq (by omega)]
     cases m <;> decide
 
-theorem params_of_have_types (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem params_of_have_types (hO : O.Sound) (hTW : O.Answered) :
     ∀ (fs : List (Id × Ty)) (ws : List Value) (E : Env),
       (∀ E, O.have_types P E ws (fs.map Prod.snd) = true) →
       O.params_have_types P E ws (fs.map fun f => .Param f.1 f.2) = true
@@ -260,10 +267,11 @@ theorem td_has_type (hO : O.Sound) (hTQ : O.TypingWF (programWithR D Rf eqs extr
 typed, wrapped by `c`, at that datatype in the program of Logos. -/
 theorem td_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
     (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M)
-    (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I)
-    {c : Id} {fs : List Id} {T : Ty} {v : Value} {T' : Ty} {w : Value} (hv : OfTy cs ss T v)
-    (hna : HasNA O (.Program fns cs ss is eqm ft) T v) (hT : tdTyOk D M c T T' = true)
+    (hRC : RefCtors fns cs ss K D Rf I M) {rep : Id → List Ty → List Value → List Value}
+    (hRs : RepsSmaller rep) (hRT : RepsTyped O (.Program fns cs ss is eqm ft) M rep)
+    (hI : InvLowR rep cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I)
+    {c : Id} {fs : List Id} {T : Ty} {v u : Value} {T' : Ty} {w : Value} (hv : OfTy cs ss T v)
+    (hna : HasNA O (.Program fns cs ss is eqm ft) T u) (hu : RepV rep u v) (hT : tdTyOk D M c T T' = true)
     (hR : Rf.all (·.1 != c) = true) (hw : LowOf cd K v w) (E : Env) :
     O.has_type (programWithR D Rf eqs extra fe) E (tdWrap (some (c, fs)) T w) T' = true := by
   obtain ⟨Ts, s, d, i, fs', rfl, rfl, hfc, hdn, hts⟩ := tdTyOk_spec hT
@@ -273,9 +281,13 @@ theorem td_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)
       cases hw with
       | tuple hws => exact ⟨_, rfl, hws⟩
       | other _ ht => exact absurd rfl (ht _)
+    obtain ⟨us, rfl, hus⟩ : ∃ us, u = Value.TupleV us ∧ RepVs rep us _ := by
+      cases hu with
+      | tuple hus => exact ⟨_, rfl, hus⟩
+      | leaf h => simp [isLeaf] at h
     simp only [HasNA] at hna
     rw [← map_paramTy Ts] at hts hna
-    have hvt := fun E' => lower_tups_typed (E' := E') hO hTW hTQ hM hRC hI hvs hna hts hws
+    have hvt := fun E' => lower_tups_typed (E' := E') hO hTW hTQ hM hRC hRs hRT hI hvs hna hus hts hws
     simp only [tdWrap]
     rw [← hdn]
     exact td_has_type hO hTQ hfc hR hvt E
@@ -322,18 +334,18 @@ theorem wrap_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Ref
     simp only [programWithR]
     rw [lookup_ctor_ofR Rf hf, lookup_sort_of (findCtor_spec hf).1]
     simp only [refineParams, refineTy, hn, List.map_cons, List.map_nil]
-    rw [hTQ.params_cons_up hO hO.int_typed (Oracle.TypingWF.params_up hTQ hO rfl)]
+    rw [hTQ.params_cons_up hO hO.int_typed (Oracle.Answered.params_up hTQ hO rfl)]
     simp [hO.resolve_all]
   · cases hw
 
-theorem all_have_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t : Ty} :
+theorem all_have_type_of {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t : Ty} :
     ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P E x t = true) → O.all_have_type P E xs t = true
   | [], _ => by rw [(hTW.so hO).all_have_type]; twf
   | x :: xs, h => by
     up_typing
     simp only [h x (.head _), all_have_type_of hO hTW (fun y hy => h y (.tail _ hy)), Bool.and_self]
 
-theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t u : Ty} :
+theorem map_has_type_of {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t u : Ty} :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es →
       O.has_type P E a t = true ∧ O.has_type P E b u = true) → O.map_has_type P E es t u = true
   | [], _ => by rw [(hTW.so hO).map_has_type]; twf
@@ -342,7 +354,7 @@ theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     simp only [(h a b (.head _)).1, (h a b (.head _)).2,
       map_has_type_of hO hTW (fun a' b' hm => h a' b' (.tail _ hm)), Bool.and_self]
 
-theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t : Ty} :
+theorem all_have_type_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t : Ty} :
     ∀ {xs : List Value}, O.all_have_type P E xs t = true → ∀ x ∈ xs, O.has_type P E x t = true
   | [], _, _, hx => by cases hx
   | y :: ys, h, x, hx => by
@@ -352,7 +364,7 @@ theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
     · exact h.1
     · exact all_have_type_mem hO hTW h.2 x hx
 
-theorem map_has_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t u : Ty} :
+theorem map_has_type_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t u : Ty} :
     ∀ {es : List MapEntry}, O.map_has_type P E es t u = true → ∀ a b,
       MapEntry.MapEntry a b ∈ es → O.has_type P E a t = true ∧ O.has_type P E b u = true
   | [], _, _, _, hm => by cases hm
@@ -418,7 +430,7 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
   (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors fns cs ss K D Rf I M)
   (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
   (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-  (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+  [LowKeys K τs M] (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hDt : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ekTyOk D τ τs M (.ADTType s Us) = true →
     ∀ vars x, OfTy cs ss (.ADTType s Us) x → O.has_type P (.Env [] vars) x (.ADTType s Us) = true →
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] [])
@@ -428,7 +440,9 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
     ElRel O P (programWithR D Rf eqs extra fe) fun a b => VH K.kinds Cd K C e a b CT)
   (hNC : ∀ {e : LK}, elK E e = true → Inox.Lowered.NoClo fun a b => VH K.kinds Cd K C e a b CT)
   (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true)
-include hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE
+  (hHC : ∀ {vars : List Binding} {A : Ty} {e : LK} {x : Value}, ekOf τ ds A = some e → OfTy cs ss A x →
+    O.has_type P (.Env [] vars) x A = true → HasColls Cd.coll x)
+include hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC
 
 mutual
 /-- An element of the input of a kind of `ekOf` is of the type of its lowering in the program of
@@ -536,13 +550,14 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
         exact ⟨f, distinct_map hO (hQ (ekOf_elK hdE he')) (hNC (ekOf_elK hdE he')) _ (fun x hx =>
-          ⟨ek_has hD he' (h x hx), ek_vk hrp hD hE hK he' (rep_self (h x hx))⟩) hf⟩
+          ⟨ek_has hD he' (h x hx) (hHC he' (h x hx) (all_have_type_mem hO hTW ht.2.1 x hx)),
+            ek_vk hrp hD hE hK he' (rep_self (h x hx))⟩) hf⟩
   | .MapType A B, _, hok, he, _, _, hx, ht => by
     simp only [ekTyOk, Bool.and_eq_true] at hok
     obtain ⟨⟨hA, hB⟩, -⟩ := hok
     simp only [ekOf] at he
     split at he <;> cases he
-    next kk ww hka hwb =>
+    next kk ww hka hwb _ =>
     cases hx with
     | @map _ _ A' B' es d h1 h2 hd =>
       simp only [lowC, lowTy]
@@ -562,8 +577,9 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
         simp only [decide_eq_true_eq] at htk ⊢
         obtain ⟨f, hf⟩ := htk
         exact ⟨f, distinct_map hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka)) _ (fun x hx => by
-          obtain ⟨b, hb⟩ := mem_map_keys hx
-          exact ⟨ek_has hD hka (h1 x b hb), ek_vk hrp hD hE hK hka (rep_self (h1 x b hb))⟩) hf⟩
+          obtain ⟨b, hb⟩ := mem_map_keys_iff.mp hx
+          exact ⟨ek_has hD hka (h1 x b hb) (hHC hka (h1 x b hb) (map_has_type_mem hO hTW htm x b hb).1),
+            ek_vk hrp hD hE hK hka (rep_self (h1 x b hb))⟩) hf⟩
   | .BagType _, _, _, he, _, _, _, _
   | .FunctionType _ _, _, _, he, _, _, _, _ | .PropType, _, _, he, _, _, _, _
   | .PiType _ _, _, _, he, _, _, _, _ => by simp [ekOf] at he
@@ -631,11 +647,11 @@ theorem sm_has_type {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs ds
       true := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
-  exact ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hok (smKind_ek hk) hv ht
+  exact ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hok (smKind_ek hk) hv ht
 
 end
 
-theorem witV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {v : Value} {T : Ty}
+theorem witV_has_type {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF P) {E : Env} {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type P E v T = true := witV_has hO hTW h
 
 theorem awit_has {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {ek : Ty → Option LK}
@@ -663,12 +679,10 @@ variables of types. -/
 theorem awit_el {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {cg : Wits} {v : Value}
     {T : Ty} {k : LK} (hk : cg.ek T = some k) (h : AWitV O Q cg.ek v T) :
     ∃ vars, O.has_type Q (.Env [] vars) v T = true := by
-  rcases h with h | ⟨s, tps, E, rfl, hcl | ⟨-, hE⟩, ht, -⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
+  rcases h with h | ⟨s, tps, E, rfl, -, ht, hE⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
   · exact ⟨[], witV_has_type hO hTW h⟩
-  · rw [(cg.ek_wit _ (by simp [witKindT, ewitKind, hcl])).1] at hk
-    cases hk
   · obtain ⟨tys, vars⟩ := E
-    cases hE
+    cases hE (.inr (by simp [hk]))
     exact ⟨vars, ht⟩
   · exact ⟨_, ht⟩
   · exact ⟨[], collV_has_type hO hTW hk⟩
@@ -691,6 +705,24 @@ theorem awit_clo {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) 
   · exfalso
     rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases v <;> simp [CollV] at hk
   · exact hcl ht
+
+/-- A witness of a type of function values is a function value of the type. -/
+theorem awit_fnTcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {ek : Ty → Option LK}
+    {v : Value} {T : Ty} (hs : FnShape T)
+    (hT : ByResults.on → T = erase T ∧ toldTy ByResults.looses true true R.ctors R.sorts (erase T) = true)
+    (h : AWitV O R.program ek v T) : CVal O R.program (erase T) v := by
+  have ha : isArrow T = true := by rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+  have key : ∀ vars, O.has_type R.program (.Env [] vars) v T = true → CVal O R.program (erase T) v :=
+    fun vars ht => ⟨(funPlain_of_has_type hO hTW.toAnswered ha ht).2, fun on =>
+      (((hR on).told _ (hT on).2 vars v).1 ((hT on).1 ▸ ht)).2 on⟩
+  rcases h with h | ⟨s, tps, E, rfl, -, ht⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
+  · rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [WitV, WitV.WitV0, keptTy] at h
+  · cases ha
+  · exact key vars ht
+  · exfalso
+    rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases v <;> simp [CollV] at hk
+  · exact key vars ht
 
 /-- A witness that `ek` gives no kind, of no tuple, function or collection type, is of its type
 in an environment that resolves the type to itself. -/
@@ -790,7 +822,7 @@ theorem awit_vh {cd : Ty → Value → Int} {CT : DCodes} {O : Oracle} (hO : O.S
     | other h => exact absurd rfl (h ps b e)
   rcases hc with (hc | ⟨hft, -⟩) | hc
   · obtain ⟨rfl, hT⟩ := witTyEq_eq hc
-    have hw' : WitV v T' := awit_witV (fun U h => ((L.wits R).ek_wit U h).1) hw hT
+    have hw' : WitV v T' := awit_witV (fun U h hA => ((L.wits R).ek_wit U h hA).1) hw hT
     have hw0 := (witV_kept hT).mp hw'
     have hp := witV0_prim hw0
     have hl : w = v := by
@@ -852,8 +884,12 @@ theorem has_prims {L : Link} {R : InputRead} {Cd : Vals} {τ : List (Id × Id)}
 /-- A value of a primitive type is an argument of it (`ArgOf`). -/
 theorem argOf_scalar {O : Oracle} {R : InputRead} {T : Ty} {v : Value} (hT : basicTy T = true)
     (h : OfTy R.ctors R.sorts T v) : ArgOf O R v T := by
-  exact ⟨h, (argL_tcv (P := R.program) (S := []) (A := {}) (τ := [])
-    (ds := {}) (fo := fun _ => false) richIn_none rfl (by simp) T (argL_basicTy hT) h).1⟩
+  have hC : HasColls (Dist O R.program) v := by
+    cases h
+    case adt | tuple | sigma | set | map | refine => simp [basicTy] at hT
+    all_goals exact .other (by simp) (by simp) (by simp) (by simp)
+  exact ⟨h, (argL_tcva (A' := .admitted O R.program) (P := R.program) (S := []) (A := {}) (τ := [])
+    (ds := {}) (fo := fun _ => false) richIn_none rfl (by simp) T (argL_basicTy hT) h hC).1⟩
 
 theorem argOfs_prims {O : Oracle} {R : InputRead} : ∀ {vs : List Value} {Ts : List Ty},
     Ts.all basicTy = true → List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts →

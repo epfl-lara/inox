@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Typing at closed types reads no environment
 
@@ -17,6 +18,43 @@ or call invariants without type arguments. So a typing at a closed type is deter
 any two environments, from one with type bindings (`det_has_type_closed`), which `det_rel` gives from the agreement of the
 definitions of the questions with their types moved to other bindings (`rel_comm_tys`).
 -/
+
+namespace Inox.Bridge
+open Inox.Semantics
+
+variable {O : Oracle}
+
+mutual
+/-- Without bindings, a type has no type parameters to resolve. -/
+theorem resolve_empty (hO : O.Sound) : ∀ T : Ty, O.resolve [] T = T
+  | .TypeParameter _ => by rw [hO.resolve]; simp only [lookup_type]
+  | .TupleType ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
+  | .SetType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
+  | .BagType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
+  | .MapType u w => by rw [hO.resolve]; simp only [resolve_empty hO u, resolve_empty hO w]
+  | .FunctionType ts u => by
+    rw [hO.resolve]; simp only [resolve_all_empty hO ts, resolve_empty hO u]
+  | .ADTType _ ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
+  | .RefinementType _ u _ => by rw [hO.resolve]; simp only [resolve_empty hO u]
+  | .PiType ps u => by
+    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
+  | .SigmaType ps u => by
+    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve]
+
+theorem resolve_all_empty (hO : O.Sound) : ∀ Ts : List Ty, O.resolve_all [] Ts = Ts
+  | [] => by rw [hO.resolve_all]
+  | T :: Ts => by
+    rw [hO.resolve_all]; simp only [resolve_empty hO T, resolve_all_empty hO Ts]
+
+theorem resolve_params_empty (hO : O.Sound) : ∀ ps : List Param, O.resolve_params [] ps = ps
+  | [] => by rw [hO.resolve_params]
+  | .Param _ T :: ps => by
+    rw [hO.resolve_params]; simp only [resolve_empty hO T, resolve_params_empty hO ps]
+end
+
+end Inox.Bridge
 
 namespace Inox.Local
 open Inox.Semantics Classical

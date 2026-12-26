@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The function values of checked code
 
@@ -73,7 +74,8 @@ theorem discipline_of_disciplined (hr : ∀ tys, Te tys tys)
     rw [← hT, erase_erase]
 
 /-- The parts of a value related to itself are related to themselves. -/
-theorem Part.self_rel {T U : ST} {v w : Value} (h : Part D O P Rep T v U w) :
+theorem Part.self_rel {T U : ST} {v w : Value}
+    (hl : ∀ {T a b}, R D O P Rep Te T a b → R D O P Rep Te T a a) (h : Part D O P Rep T v U w) :
     R D O P Rep Te T v v → R D O P Rep Te U w w := by
   induction h with
   | self => exact id
@@ -86,8 +88,8 @@ theorem Part.self_rel {T U : ST} {v w : Value} (h : Part D O P Rep T v U w) :
     intro h
     cases h with
     | adt _ _ hF _ _ h _ _ => rw [h0] at hF; cases hF; exact ih (h _ _ _ _ h1 h2 h2)
-  | get hk _ ih => intro h; obtain ⟨-, -, -, h⟩ := r_map.1 h; exact ih (h _ hk)
-  | default _ ih => intro h; obtain ⟨-, -, h, -⟩ := r_map.1 h; exact ih h
+  | get hk _ ih => intro h; exact ih ((r_map_left h).get _ hk)
+  | default _ ih => intro h; obtain ⟨_, h⟩ := (r_map_left h).dl; exact ih (hl h)
 
 section
 variable (hO : O.Sound) (hL : Laws O P Rep) (h : Checked D O P Rep Te A)
@@ -133,7 +135,8 @@ theorem self_call {f : Id} {tps : List Ty} {tys : List TypeBinding} {Ts : List S
 theorem self_apply (hn : ¬ D.Opaque) {f : Value} {Ts : List ST} {U : ST} {vs : List Value} {n : Int} {v : Value}
     (hf : R D O P Rep Te (.fn Ts U) f f) (hr : RL D O P Rep Te Ts vs vs)
     (hv : fapply noGraph O P n f vs = .Ok v) : R D O P Rep Te U v v := by
-  obtain ⟨w, hw, r⟩ := apply_ok (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hn hf hr hv
+  obtain ⟨w, hw, r⟩ := apply_ok hO (calls_self hO hL h) (Asm.Le.refl _)
+    (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hn hf hr hv
   cases hw.det (fun m hm => fapply_mono_allA hO (Asm.Le.refl _) hm _ _) hv
   exact r
 
@@ -143,7 +146,7 @@ theorem disciplined_eval {tys : List TypeBinding} {Γ : List (Id × ST)} {e : Ex
     (hF : erase F = .FunctionType ts u) (hj : J D O P tys Γ e T)
     (he : EnvR D O P Rep Te Γ vs vs) (hv : feval noGraph O P n (.Env tys vs) e = .Ok v)
     (hw : Part D O P Rep T v (.fn (stA E ts) (stT E u)) w) : Disciplined E D O P Rep Te F w :=
-  ⟨_, _, hF, hw.self_rel (self_eval hO hL h hj he hv)⟩
+  ⟨_, _, hF, hw.self_rel (r_left hO hL h.sort h.refl) (self_eval hO hL h hj he hv)⟩
 
 end
 

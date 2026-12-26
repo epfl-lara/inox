@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The instances of quantifiers whose bodies call functions
 
@@ -56,28 +57,30 @@ theorem at_bounds (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw : mode
     envBd_bounds hBd hvs hbs, rfl⟩
 
 /-- The conditions under which the instance at `us` of a quantifier over `ps` of the body `b` may have
-no value, given that the calls of `J` have some where their guards hold: none where the body never
+no value, given that the calls of `J` have some where their guards hold, also at values of the same SMT values
+for the functions `Rs`: none where the body never
 gets stuck. -/
-def instC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ ps : List (Id × Ty))
+def instC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (Γ ps : List (Id × Ty))
     (b : Expr) (us : List SmtTerm) : List SmtTerm :=
   if safeB D S (ps ++ Γ) b then []
-  else valC D S J (ps ++ Γ) (substSmt (bindParams (ptys D ps) us)) b
+  else valC D S J Rs (ps ++ Γ) (substSmt (bindParams (ptys D ps) us)) b
 
 /-- The instance of a universal quantifier that holds, at terms `us` of the sorts of its parameters
 whose values are those of values `vs` that the program gives the types of the parameters, is true
 unless one of the conditions of `instC` holds. -/
-theorem eval_allsInstC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem eval_allsInstC [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {vars : List Binding}
     (hE : EnvTy D Γ (.Env [] vars)) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ (.Env [] vars) M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
     (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
     (hBd : EnvBd Γ (.Env [] vars)) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {Rs : List Id} (hR : RespOk G O P D S Rs)
     (ha : asmC G O P (.Env [] vars) (ps.map fun p => .Param p.1 p.2) b = some true)
     {us : List SmtTerm} (hp : paramsB (ptys D ps) us = true) {vs : List Value}
     (hvs : List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env', O.has_type P env' v p.2 = true) vs ps)
     (hv : vs.map (trV D) = us.map (__smtx_model_eval M)) :
-    Hit M (instC D S J Γ ps b us) ∨
+    Hit M (instC D S J Rs Γ ps b us) ∨
       __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) (tr D S (ps ++ Γ) b)) =
         SmtValue.Boolean true := by
   unfold instC
@@ -87,7 +90,7 @@ theorem eval_allsInstC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
   have hus := hvs.imp fun _ _ h => h.1
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs) (by simp [hus.length_eq])
   have hA := at_bounds (P := P) hty hS hw hc hE hV hBd hB hn hp hus hv hbs
-  refine (valC_ok hO hty hS hP hw hJ hb hA).imp id fun ⟨n, v, hval⟩ => ?_
+  refine (valC_ok hO hty hS hP hw hJ hR hb hA).imp id fun ⟨n, v, hval⟩ => ?_
   rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hpt : ∀ {vs : List Value} {ps : List (Id × Ty)} (env : Env),

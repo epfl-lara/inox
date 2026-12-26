@@ -3,6 +3,7 @@ module
 
 public import Inox.TypedTerms.Literals
 public import Inox.Refute
+public import Inox.Uniq
 public import Inox.Bridge.Binders
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -116,18 +117,6 @@ theorem sumIn_foldl (c : Int) : ∀ (q p : List ((Bool × SmtTerm) × Int)),
 
 @[simp] theorem value_ofTerm (s : Bool) (t : SmtTerm) :
     (ofTerm s t).value M = intOf s (__smtx_model_eval M t) := by simp [value, ofTerm, sumIn]
-
-/-- A combination whose coefficients are zero has the value of its constant. -/
-theorem value_const {p : Linear} (h : p.sum.all (·.2 == 0) = true) : p.value M = p.const := by
-  obtain ⟨l, k⟩ := p
-  have : sumIn M l = 0 := by
-    induction l with
-    | nil => rfl
-    | cons e l ih =>
-      simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
-      simp only [sumIn, h.1, ih h.2]
-      ring
-  simp [value, this]
 
 end Linear
 
@@ -349,16 +338,39 @@ def literals (t : SmtTerm) : List Literal :=
   | some p => [⟨t, true, p⟩, ⟨t, false, (Linear.ofInt 1).addMul (-1) p⟩]
   | none => []
 
-/-- What the terms that the literals `ls` compare are where these hold. -/
-def total : List Literal → Linear
-  | [] => .ofInt 0
-  | l :: ls => l.linear.addMul 1 (total ls)
+/-- The numbers of the terms of a sum in `ts`, with their coefficients, where `ts` has them all. -/
+def idsOf (ts : List (Bool × SmtTerm)) : List ((Bool × SmtTerm) × Int) → Option (List (Nat × Int))
+  | [] => some []
+  | (e, c) :: l => do
+    let i ← ts.findIdx? fun t => t.1 == e.1 && smtBEq.beq t.2 e.2
+    return (i, c) :: (← idsOf ts l)
+
+/-- A literal with the numbers of the terms that it compares, and a number of its combination
+(`keyOf`). -/
+structure Numbered where
+  lit : Literal
+  ids : List (Nat × Int)
+  key : Int
+
+/-- The sum `l` with `c` times the value of the term of the number `i`. -/
+def insertId (i : Nat) (c : Int) : List (Nat × Int) → List (Nat × Int)
+  | [] => [(i, c)]
+  | (j, d) :: l => if i = j then (j, d + c) :: l else (j, d) :: insertId i c l
+
+/-- The sum of the terms that the literals `ls` compare. -/
+def total : List Numbered → List (Nat × Int)
+  | [] => []
+  | l :: ls => l.ids.foldl (fun t e => insertId e.1 e.2 t) (total ls)
+
+/-- The sum of the constants of the literals `ls`. -/
+def constOf : List Numbered → Int
+  | [] => 0
+  | l :: ls => l.lit.linear.const + constOf ls
 
 /-- Whether the literals `ls` can't hold together: the sum of their combinations is a constant that
 that many positive integers don't have as a sum. -/
-def refuted (ls : List Literal) : Bool :=
-  let p := total ls
-  p.sum.all (·.2 == 0) && decide (p.const < ls.length)
+def refuted (ls : List Numbered) : Bool :=
+  decide (constOf ls < ls.length) && (total ls).all (·.2 == 0)
 
 /-- That one of the literals doesn't hold. -/
 def noneOf : List Literal → SmtTerm
@@ -385,13 +397,74 @@ theorem literals_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : Sm
       omega
   · cases hl
 
-theorem total_ge {M : SmtModel} : ∀ {ls : List Literal}, (∀ l ∈ ls, 0 < l.linear.value M) →
-    (ls.length : Int) ≤ (total ls).value M
-  | [], _ => by simp [total]
+/-- The value of the term of the number `i` of `ts` in `M`. -/
+noncomputable def valAt (M : SmtModel) (ts : List (Bool × SmtTerm)) (i : Nat) : Int :=
+  match ts[i]? with
+  | some (s, t) => intOf s (__smtx_model_eval M t)
+  | none => 0
+
+/-- The value of a sum of terms of `ts` in `M`. -/
+noncomputable def sumIds (M : SmtModel) (ts : List (Bool × SmtTerm)) : List (Nat × Int) → Int
+  | [] => 0
+  | (i, c) :: l => c * valAt M ts i + sumIds M ts l
+
+theorem idsOf_sum {M : SmtModel} {ts : List (Bool × SmtTerm)} :
+    ∀ {p : List ((Bool × SmtTerm) × Int)} {l : List (Nat × Int)}, idsOf ts p = some l →
+      sumIds M ts l = Linear.sumIn M p
+  | [], _, h => by cases h; rfl
+  | ((s, t), c) :: p, l, h => by
+    simp only [idsOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨i, hi, l, hl, rfl⟩ := h
+    obtain ⟨hlt, he, -⟩ := List.findIdx?_eq_some_iff_getElem.mp hi
+    simp only [Bool.and_eq_true, beq_iff_eq] at he
+    have hv : valAt M ts i = intOf s (__smtx_model_eval M t) := by
+      simp only [valAt, List.getElem?_eq_getElem hlt, he.1, he.2]
+    simp only [sumIds, Linear.sumIn, hv, idsOf_sum hl]
+
+/-- The literal says of `M` what its combination does, and its numbers are those of its terms in
+`ts`. -/
+def Numbered.Ok (M : SmtModel) (ts : List (Bool × SmtTerm)) (l : Numbered) : Prop :=
+  l.lit.Ok M ∧ sumIds M ts l.ids = Linear.sumIn M l.lit.linear.sum
+
+theorem sumIds_insertId {M : SmtModel} {ts : List (Bool × SmtTerm)} (i : Nat) (c : Int) : ∀ l,
+    sumIds M ts (insertId i c l) = c * valAt M ts i + sumIds M ts l
+  | [] => rfl
+  | (j, d) :: l => by
+    unfold insertId
+    split
+    · next h =>
+      subst h
+      simp only [sumIds]
+      ring
+    · simp only [sumIds, sumIds_insertId i c l]
+      ring
+
+theorem sumIds_foldl {M : SmtModel} {ts : List (Bool × SmtTerm)} : ∀ (q p : List (Nat × Int)),
+    sumIds M ts (q.foldl (fun t e => insertId e.1 e.2 t) p) = sumIds M ts p + sumIds M ts q
+  | [], p => by simp [sumIds]
+  | (i, c) :: q, p => by
+    rw [List.foldl_cons, sumIds_foldl q, sumIds_insertId]
+    simp only [sumIds]
+    ring
+
+theorem sumIds_zero {M : SmtModel} {ts : List (Bool × SmtTerm)} : ∀ {l : List (Nat × Int)},
+    l.all (·.2 == 0) = true → sumIds M ts l = 0
+  | [], _ => rfl
+  | e :: l, h => by
+    simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [sumIds, h.1, sumIds_zero h.2]
+    ring
+
+theorem total_ge {M : SmtModel} {ts : List (Bool × SmtTerm)} : ∀ {ls : List Numbered},
+    (∀ l ∈ ls, l.Ok M ts ∧ 0 < l.lit.linear.value M) →
+      (ls.length : Int) ≤ sumIds M ts (total ls) + constOf ls
+  | [], _ => by simp [total, constOf, sumIds]
   | l :: ls, h => by
-    have h1 := h l (.head _)
+    obtain ⟨h0, h1⟩ := h l (.head _)
     have h2 := total_ge fun l' h' => h l' (.tail _ h')
-    simp only [total, Linear.value_addMul, List.length_cons, Nat.cast_add, Nat.cast_one]
+    simp only [Linear.value, ← h0.2] at h1
+    simp only [total, constOf, sumIds_foldl, List.length_cons, Nat.cast_add, Nat.cast_one]
     omega
 
 /-- One of the literals doesn't hold, or all of them do. -/
@@ -423,66 +496,149 @@ theorem noneOf_eval {M : SmtModel} : ∀ {ls : List Literal}, (∀ l ∈ ls, l.O
           · exact hall k hk
         · exact .inl (by simp [hq, __smtx_model_eval_or, native_or])
 
-theorem refuted_sound {M : SmtModel} {ls : List Literal} (h : refuted ls = true)
-    (hl : ∀ l ∈ ls, l.Ok M) : __smtx_model_eval M (noneOf ls) = .Boolean true := by
+theorem refuted_sound {M : SmtModel} {ts : List (Bool × SmtTerm)} {ls : List Numbered}
+    (h : refuted ls = true) (hl : ∀ l ∈ ls, l.Ok M ts) :
+    __smtx_model_eval M (noneOf (ls.map (·.lit))) = .Boolean true := by
   simp only [refuted, Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases noneOf_eval hl with hn | ⟨-, hp⟩
+  have hl' : ∀ l ∈ ls.map (·.lit), l.Ok M := by
+    simpa only [List.forall_mem_map] using fun l hm => (hl l hm).1
+  rcases noneOf_eval hl' with hn | ⟨-, hp⟩
   · exact hn
-  · have := total_ge hp
-    rw [Linear.value_const h.1] at this
+  · have := total_ge fun l hm => ⟨hl l hm, hp _ (List.mem_map_of_mem hm)⟩
+    rw [sumIds_zero h.2] at this
     omega
 
 /-- The comparisons in the Boolean term `t`. -/
 def comparisonsIn : SmtTerm → List SmtTerm
   | .or a b | .and a b | .imp a b | .eq a b => comparisonsIn a ++ comparisonsIn b
   | .not a => comparisonsIn a
+  | .ite c a b => comparisonsIn c ++ comparisonsIn a ++ comparisonsIn b
   | t => if (comparison t).isSome then [t] else []
 
+/-- The terms of `l` that aren't in `ts`, after `ts`. -/
+def addTerms (ts : List (Bool × SmtTerm)) (l : Linear) : List (Bool × SmtTerm) :=
+  l.sum.foldl (fun ts e => if ts.any fun t => t.1 == e.1.1 && smtBEq.beq t.2 e.1.2 then ts else ts ++ [e.1]) ts
+
+/-- A number of a sum of terms, by one of each of the terms: those of combinations whose sum is
+constant add up to 0, and those of others hardly ever do. It only saves the check `refuted`. -/
+def keyOf (l : List (Nat × Int)) : Int :=
+  l.foldl (fun k e => k + e.2 * ((hash e.1).toNat % 1125899906842597 : Nat)) 0
+
+/-- The literal `l` with the numbers of its terms in `ts`. -/
+def numbered (ts : List (Bool × SmtTerm)) (l : Literal) : Option Numbered :=
+  (idsOf ts l.linear.sum).map fun ids => ⟨l, ids, keyOf ids⟩
+
 /-- The lists of one literal of each of up to `n` of the comparisons `ls`, after `acc`, that can't
-hold together, and of which no part is such a list already. -/
-def conflicts : Nat → List Literal → List (List Literal) → List (List Literal)
-  | _, acc, [] => if refuted acc then [acc] else []
-  | 0, acc, _ => if refuted acc then [acc] else []
-  | n + 1, acc, g :: gs =>
-    if refuted acc then [acc] else
-      (g.flatMap fun l => conflicts n (l :: acc) gs) ++ conflicts (n + 1) acc gs
+hold together, and of which no part is such a list already. `k` is the sum of the numbers of those of
+`acc` (`keyOf`). -/
+def conflicts : Nat → Int → List Numbered → List (List Numbered) → List (List Numbered)
+  | _, k, acc, [] => if k == 0 && refuted acc then [acc] else []
+  | 0, k, acc, _ => if k == 0 && refuted acc then [acc] else []
+  | n + 1, k, acc, g :: gs =>
+    if k == 0 && refuted acc then [acc] else
+      (g.flatMap fun l => conflicts n (k + l.key) (l :: acc) gs) ++ conflicts (n + 1) k acc gs
 
-/-- The clauses that linear arithmetic gives of the comparisons in the clauses `C`: of up to two of
-them, and of up to three where there are few. -/
+/-- The equalities of integers in the Boolean term `t`, such as that of a constant that names the
+result of a call, `(= uc (f x))`. -/
+def eqsIn : SmtTerm → List SmtTerm
+  | .or a b | .and a b | .imp a b => eqsIn a ++ eqsIn b
+  | .not a => eqsIn a
+  | .ite c a b => eqsIn c ++ eqsIn a ++ eqsIn b
+  | t@(.eq a b) => if (linear a).isSome && (linear b).isSome then [t] else eqsIn a ++ eqsIn b
+  | _ => []
+
+/-- What an equality of integers in the clauses `C` says of the comparisons of its sides: where it
+holds, each side is at least the other, so that linear arithmetic reads the comparisons of a
+constant that names a value as those of the value. -/
+def cmpEqClauses (C : List SmtTerm) : List SmtTerm :=
+  (C.flatMap eqsIn).uniqT.flatMap fun t => match t with
+    | .eq a b => [.or (.not t) (.geq a b), .or (.not t) (.leq a b)]
+    | _ => []
+
+/-- The clauses that linear arithmetic gives of the comparisons in the clauses `C`, with those that
+the equalities of integers give (`cmpEqClauses`): of up to two of them, and of up to three where there
+are few. -/
 def linearClauses (C : List SmtTerm) : List SmtTerm :=
-  let ls := (C.flatMap comparisonsIn).eraseDups.map literals
-  ((conflicts (if ls.length ≤ 24 then 3 else 2) [] (ls.take 128)).map noneOf).eraseDups
+  let E := cmpEqClauses C
+  let n := (C.flatMap comparisonsIn).uniqT.length
+  let ls := (((C ++ E).flatMap comparisonsIn).uniqT.map literals).take 128
+  let ts := ls.foldl (fun ts g => g.foldl (fun ts l => addTerms ts l.linear) ts) []
+  E ++ (conflicts (if n ≤ 24 then 3 else 2) 0 [] (ls.map (·.filterMap (numbered ts)))).map fun c =>
+    noneOf (c.map (·.lit))
 
-theorem conflicts_ok {M : SmtModel} : ∀ {n : Nat} {acc : List Literal} {gs : List (List Literal)},
-    (∀ l ∈ acc, l.Ok M) → (∀ g ∈ gs, ∀ l ∈ g, l.Ok M) →
-      ∀ ls ∈ conflicts n acc gs, refuted ls = true ∧ ∀ l ∈ ls, l.Ok M := by
-  intro n acc gs
-  fun_induction conflicts n acc gs with
+theorem conflicts_ok {M : SmtModel} {ts : List (Bool × SmtTerm)} : ∀ {n : Nat} {k : Int}
+    {acc : List Numbered} {gs : List (List Numbered)},
+    (∀ l ∈ acc, l.Ok M ts) → (∀ g ∈ gs, ∀ l ∈ g, l.Ok M ts) →
+      ∀ ls ∈ conflicts n k acc gs, refuted ls = true ∧ ∀ l ∈ ls, l.Ok M ts := by
+  intro n k acc gs
+  fun_induction conflicts n k acc gs with
   | case1 | case3 | case5 =>
     intro ha _ ls hl
     obtain rfl := List.mem_singleton.mp hl
-    exact ⟨by assumption, ha⟩
+    rename_i h
+    exact ⟨(Bool.and_eq_true_iff.mp h).2, ha⟩
   | case2 | case4 =>
     intro _ _ ls hl
     cases hl
-  | case6 n acc g gs hr ih1 ih2 =>
+  | case6 n k acc g gs hr ih1 ih2 =>
     intro ha hg ls hl
     rcases List.mem_append.mp hl with hl | hl
     · obtain ⟨l, hlg, hl⟩ := List.mem_flatMap.mp hl
-      refine ih1 l (fun k hk => ?_) (fun g' h' => hg g' (.tail _ h')) ls hl
-      rcases List.mem_cons.mp hk with rfl | hk
+      refine ih1 l (fun j hj => ?_) (fun g' h' => hg g' (.tail _ h')) ls hl
+      rcases List.mem_cons.mp hj with rfl | hj
       · exact hg g (.head _) _ hlg
-      · exact ha k hk
+      · exact ha j hj
     · exact ih2 ha (fun g' h' => hg g' (.tail _ h')) ls hl
 
 /-- The clauses of `linearClauses` hold in every model. -/
+theorem eqsIn_spec (u : SmtTerm) : ∀ {t : SmtTerm}, t ∈ eqsIn u →
+    ∃ a b p q, t = .eq a b ∧ linear a = some p ∧ linear b = some q := by
+  fun_induction eqsIn u with
+  | case1 a b iha ihb | case2 a b iha ihb | case3 a b iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim iha ihb
+  | case4 a iha => intro t ht; exact iha ht
+  | case5 c a b ihc iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim (fun ht => (List.mem_append.mp ht).elim ihc iha) ihb
+  | case6 a b hs =>
+    intro t ht
+    obtain rfl := List.mem_singleton.mp ht
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hs
+    obtain ⟨⟨p, hp⟩, q, hq⟩ := hs
+    exact ⟨a, b, p, q, rfl, hp, hq⟩
+  | case7 a b _ iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim iha ihb
+  | case8 => intro t ht; simp at ht
+
+/-- The clauses of `cmpEqClauses` hold in every model. -/
+theorem cmpEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
+    ∀ c ∈ cmpEqClauses C, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨u, -, ht⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp ht)
+  obtain ⟨a, b, p, q, rfl, hp, hq⟩ := eqsIn_spec u ht
+  have ha := linear_eval hty hw a hp
+  have hb := linear_eval hty hw b hq
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl <;>
+    by_cases he : p.value M = q.value M <;>
+    simp [__smtx_model_eval, ha, hb, __smtx_model_eval_eq, __smtx_model_eval_not, __smtx_model_eval_or,
+      __smtx_model_eval_geq, __smtx_model_eval_leq, native_veq, native_not, native_or, zleq_eq, he]
+
 theorem linearClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
     ∀ c ∈ linearClauses C, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
-  obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hc)
+  rcases List.mem_append.mp hc with hc | hc
+  · exact cmpEqClauses_hold hty hw C c hc
+  obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp hc
   obtain ⟨hr, hok⟩ := conflicts_ok (M := M) (fun _ h => absurd h List.not_mem_nil) (fun g hg l hl => by
-    obtain ⟨t, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hg)
-    exact literals_ok hty hw l hl) ls hls
+    obtain ⟨g, hg', rfl⟩ := List.mem_map.mp hg
+    obtain ⟨t, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hg')
+    obtain ⟨l, hl', hn⟩ := List.mem_filterMap.mp hl
+    obtain ⟨ids, hi, rfl⟩ := Option.map_eq_some_iff.mp hn
+    exact ⟨literals_ok hty hw l hl', idsOf_sum hi⟩) ls hls
   exact refuted_sound hr hok
 
 end Inox.Certify

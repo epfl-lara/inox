@@ -40,7 +40,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 
-A certificate that trusts a step is not accepted, so every fact is checked.
+A certificate that trusts a step is accepted only if what the step trusts holds in every model
+(`trustOk`), so every fact is checked.
 
 ## The intended model
 
@@ -54,7 +55,12 @@ witnesses and representatives of lambdas. The intended model
 - a target of `semTargets` holds exactly where each call of an instance that it starts gives a
   value, and any other target holds where one of its blockers does (`StartMeans`);
 - every other symbol is what its step makes it (`Step.Only`): a defined symbol is its definition,
-  and a `Hypothesis` literal is false.
+  and a `Hypothesis` literal is false. A Boolean symbol that is defined under a guard is true where the
+  guard is false, unless a fact says that it is false there, as for the value of a conjunction whose
+  first operand is false (`falseElses`, `strictDefs`);
+- a call without a value has a value of the type of its result, where there is one
+  (`withDefaults`, [`Inox/Defaults.lean`](../Inox/Defaults.lean)): the solver says of the results
+  of calls that they are of their types whether or not the calls have values.
 
 `Intended` is the set of these models. Every model of the base clauses where the calls and the
 variables agree with a solution extends to one of them.
@@ -85,11 +91,18 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 - `intendedX`: what is known of the calls of uninterpreted functions and of the types of terms
   (`typedAppsX`, `typsXD`), the equations of calls that have values (`callEqs`), the failures of
   the applications of codes (`codeFailClauses`), selections from constructors and constant maps
-  (`selClauses`, `constSelects`) and the witnesses (`witClausesV`).
+  (`selClauses`, `constSelects`), the witnesses (`witClausesV`), and the types of the results of the
+  applications of function values that have none (`dfltClauses`,
+  [`Inox/Certify/FailDefaults.lean`](../Inox/Certify/FailDefaults.lean)).
 - `silentX`: the Boolean functions that the solver declares but that neither the query nor the
   program has, such as the ones that say where an application fails, are read as false
-  ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)).
-- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`).
+  ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)). The constants at which the solver instantiates
+  quantifiers have the value of a term of the query of their sort (`choiceTerm`), which is of the type of
+  the parameter where the query says so: Inox also adds such an instance where the constant isn't.
+- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`), and has the value of
+  its body, where the certificate unfolds it to another term (`lamBodyClauses`,
+  [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
+  function values where that of the input compares their applications.
 
 ## The rules theorem, once
 
@@ -224,6 +237,28 @@ instance, where captured values may have been folded in: a lambda that captures 
 value that is also a literal of its body, can't be read back from it. The certificate has the
 equation of the function that lifts the lambda (`TermSteps.lifts`), and `liftLams` reads the body
 from there, and from the instance where the two differ.
+
+**Lambdas that are equal.** Two lambdas of one body are equal where the terms that they capture are
+(`lamPairs_eq`, [`Certify/LamPairs.lean`](../Inox/Certify/LamPairs.lean)): the two bodies are compared
+after the simplification of the input, up to the names of variables, and the pairs of captured terms are
+those that this match pairs. Where the results are function values or hold some, and the input doesn't compare
+functions by their results (`resOkB`), the bodies are compared as the input has them, without the
+simplification. A lambda whose body has a term of the variables that it captures alone, such
+as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
+(`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
+equal where they capture other variables, or where one has a literal in the place of a variable of the
+other: `x => x + 3`, and `x => x + n` where `n` is 3. The terms may also be in lambdas of the body, at any depth
+(`nestOk_same`, [`Certify/LamNest.lean`](../Inox/Certify/LamNest.lean)): evaluation then gives closures that
+capture other values, which are of one class as their results are (`csame_of_at`,
+[`Joined/SameAt.lean`](../Inox/Joined/SameAt.lean)). The lambdas that are compared are those of the query and
+those that a clause names by a call of the function that lifts them (`lamNamesOf`). Logos reads some operations with their units, `(* a b)` as
+`(* a (* b 1))`, which the comparison takes into account (`unitT`,
+[`Rules/Units.lean`](../Inox/Rules/Units.lean)).
+
+**Lambdas that only apply a function.** `x => g(x)`, where the lambda captures `g`, has the results of `g` and
+fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
+[`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
+such an application only once simplified.
 
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth

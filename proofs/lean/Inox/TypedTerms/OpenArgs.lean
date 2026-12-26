@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Applications to arguments whose typing isn't refuted
 
@@ -49,13 +50,14 @@ def ParamsOpen (O : Oracle) (P : Program) : Env → List Value → List Param �
   | _, _, _ => False
 
 section Semantics
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program}
 
 include hTW
 
 theorem unrefuted_of_typed {env : Env} {v : Value} {T : Ty} (h : O.has_type P env v T = true) :
     Unrefuted O P env v T :=
-  hTW.not_false (q := .has_type P env v T) h
+  fun hf => Bool.noConfusion (hTW.detC_functional
+    (hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) h) hf)
 
 theorem unrefuted_agree {tys : List TypeBinding} {v1 v2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ z ∈ fvT T, lookup_var v1 z = lookup_var v2 z) (hv : Unrefuted O P (.Env tys v1) v T) :
@@ -229,7 +231,8 @@ def openParts (c : BuildSig)
     (tenv : List TypeBinding) (ctx : List CVar) (z : SmtTerm) (k : LK) (T A : Ty) : List (List SmtTerm) :=
   match T, A with
   | .ADTType s args, .ADTType n [] =>
-    adtWays c (fun sel tenv' ks ps As => openFields rec [] sel tenv' 0 ks ps As) tenv z k s args n
+    adtWays c (fun inv _ sel tparams ks ps As =>
+      if inv.isNone then openFields rec [] sel (bind_types tparams args tenv) 0 ks ps As else []) tenv z k s args n
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), k with
     | .Datatype s dd, .tuple ks =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -408,15 +411,19 @@ theorem openParts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C) (hCd : ∀
   unfold openParts at hG
   split at hG
   · next s args n =>
-    rcases adtWays_ok (full := true) (Q := fun tenv ks vs ps =>
-        ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv []) vs ps ∧
+    rcases adtWays_ok (full := true) (Q := fun inv _ tparams ks vs ps => inv = none ∧
+        ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env (bind_types tparams args tenv) []) vs ps ∧
           Has c.names.kinds Cd (.tuple ks) (.TupleV vs)) hO hTW hD hOwn
-        (fun sel tenv ks ps As ws G hws hsel hG => by
+        (fun inv _ sel tparams ks ps As ws G hws hsel hG => by
+          split at hG
+          swap
+          · cases hG
+          next hi =>
           rcases openFields_ok hTW hrec (ctx := []) (bs := []) (bs' := []) trivial
             (fun _ _ _ _ _ => rfl) hws hsel hG with h | ⟨vs, ws', hq, he, hA, hr⟩
           · exact .inl h
-          · exact .inr ⟨vs, ws', hq, vks_all hr, he, fun _ => ⟨hA, hr⟩⟩) hz hG with
-      h | ⟨v, w, he, hf, -, cn, vs, ks, m, cn1, fields, s0, tparams, eq0, rfl, hlc, hls, hks, hp, hh⟩
+          · exact .inr ⟨vs, ws', ⟨by simpa using hi, hq⟩, vks_all hr, he, fun _ => ⟨hA, hr⟩⟩) hz hG with
+      h | ⟨v, w, he, hf, -, cn, vs, ks, m, cn1, fields, s0, tparams, _, eq0, rfl, hlc, hls, hks, rfl, hp, hh⟩
     · exact .inl h
     · obtain ⟨hA, hr⟩ := hf rfl
       refine .inr ⟨_, w, he, hA, ?_, hr, unrefuted_adt hTW (env := .Env tenv bs) hlc hls hp⟩

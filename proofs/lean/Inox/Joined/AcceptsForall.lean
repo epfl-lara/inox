@@ -25,7 +25,8 @@ theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)} {ge fe : Ty → Option (Ty × LK)}
     {γ : List (Id × Id)} {ps ps' : List Param} {b : Expr} {xs : List Id} {ks : List LK}
     {gs : List (Option Id)} {Δ : Id → Option Ty}
-    (ht : S.baseTy = true) (sig : guardedParams S M tys ge fe γ ps xs = some (ps', ks, gs))
+    (ht : S.baseTy = true) (hSL : S.loose = false) (hqt : S.quants = true)
+    (sig : guardedParams S M tys ge fe γ ps xs = some (ps', ks, gs))
     (hn : (param_ids ps').Nodup) (hl : (param_ids ps').length = ps.length)
     (sigK : ParamKinds S ps ks) (hb : WT S lc (bindPs Δ ps) b .BooleanType) :
     ∃ N, ∀ Γ, CtxAt S Δ Γ → FreshIn Γ (param_ids ps') → ∀ n, N ≤ n → ∀ bs, ∃ e',
@@ -40,6 +41,6 @@ theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     | some c => exact ⟨c, rfl⟩
     | none => exact ⟨b', by simp [h, atK, Inox.Lowered.Sub]⟩
   obtain ⟨b'', h⟩ := this
-  simp [lowerForallG, ht, sig, hn, h]
+  simp [lowerForallG, ht, hSL, hqt, sig, hn, h]
 
 end Inox.Joined

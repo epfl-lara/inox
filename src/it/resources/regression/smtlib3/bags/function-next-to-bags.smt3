@@ -1,0 +1,6 @@
+; bags of integers next to a function of integers
+(declare-const x Int)
+(define-fun inc ((y Int)) Int (+ y 1))
+(set-info :status unsat)
+(assert (not (= (bag.multiplicity (inc x) (bag.singleton (+ x 1) 2)) 2)))
+(check-sat)

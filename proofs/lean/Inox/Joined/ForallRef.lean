@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Quantifiers over refinements
 
@@ -69,8 +70,9 @@ theorem assume_guard (hO : O.Sound) {env env' : Env} {as : List Expr} {c b c' b'
 
 /-- The guard that `lowerPred` lowers a predicate to has a Boolean value, with enough fuel,
 which is `true` only where the predicate holds. -/
-theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowerPred_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -149,8 +151,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P
 
 /-- The guards of a chain of refinements have a conjunction, with enough fuel, at the value `v`
 of the variable of the query, which is `true` only where each predicate holds at `v`. -/
-theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem chainPreds_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -239,31 +242,6 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps 
         · exact ⟨fu, hfu⟩
         · exact hq2 hc a ha
 
-/-- The conjunction of guards, as the query has it, has the value of their conjunction. -/
-theorem andOfE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
-    {gs : List Expr} {c : Bool} (hne : gs ≠ [])
-    (h : feval_andA A G O P f env gs = .Ok (.BoolV c)) :
-    feval_boolA A G O P f env (andOfE gs) = .Ok c := by
-  match gs, hne with
-  | [g], _ =>
-    rw [feval_andA] at h
-    split at h
-    · next b hb =>
-      split at h
-      · next hbt =>
-        subst hbt
-        simp [feval_andA] at h
-        simp only [andOfE, hb, h]
-      · next hbt =>
-        simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
-        subst h
-        simp only [Bool.not_eq_true] at hbt
-        simp only [andOfE, hb, hbt]
-    · cases h
-    · cases h
-  | g1 :: g2 :: gs, _ =>
-    simp only [andOfE, feval_boolA, fevalA, h]
-
 theorem lowerBody_lowers {S : LSig} {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {bs : List Expr} {b b' : Expr}
     (h : lowerBody S lc n Γ bs b = some b') : Lowers S Γ b b' .prim := by
@@ -274,8 +252,9 @@ theorem lowerBody_lowers {S : LSig} {lc : List Param → Expr → Option Id} {n 
 /-- `RefTruthSound` of `lowerForallR`: where the quantifier of the input over a chain of
 refinements holds, the quantifier of the query over their type, guarded by the predicates,
 holds. -/
-theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem refTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -318,6 +297,9 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
   simp only [lowerForallR] at hq
   split at hq
   · next hS0 =>
+    obtain ⟨hS0, hqt⟩ := (Bool.and_eq_true _ _).mp hS0
+    obtain ⟨hS0, hSL⟩ := Bool.and_eq_true_iff.mp hS0
+    replace hSL := (Bool.not_eq_true' _).mp hSL
     replace hS0 := tyOk0_base hO hS0
     split at hq
     · next b0 rs hrs =>
@@ -396,7 +378,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
                 (.Env tys' (.Binding x' w :: vars')) CT :=
               envOk_forall hΓ (kept_has hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-              hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx (by envty) hms
+              hMerge hBase hPS hpf (hC.part_of_quants hqt hpf) hSL hS0 (lowerBody_lowers hb') hEx (by envty) hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
             simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
               feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']

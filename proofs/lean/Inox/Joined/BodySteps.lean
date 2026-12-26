@@ -1,9 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.MergedAssumptions
+public import Inox.Joined.LeftOut
+public import Inox.Joined.UnfoldProp
 public import Inox.Steps.Exact
-public import Inox.Steps.Table
+public import Inox.Steps.Values
 public import Inox.Lowered.Relation
+public import Inox.Quotient.SameBody
+public import Inox.Joined.OwnNames
 public import Inox.PrimsDistinct
 import all Inox.FEval
 import all Inox.Semantics
@@ -18,6 +23,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The steps of the simplifications of the definitions
 
@@ -29,7 +35,7 @@ of the query that it is lowered to, the equation is that of the body after its s
 body has then the value of the definition, with the same fuel, and whatever the values of the
 other functions and the truth of the quantifiers that the program decides. In a program with
 partial functions it is stuck where the definition is: a step is taken there where it keeps the
-result both ways (`revCheck`).
+result both ways, with some fuel (`Steps.Both`).
 
 A call evaluates the body at arguments of the kinds of the parameters, so that the parameters have
 values of their kinds, primitive ones for the primitive kinds (`kindFacts`): these decide the
@@ -51,13 +57,16 @@ theorem primParam_value {T : Id → List Ty → Option (Id × List LK)} {Cd : Va
     {v : Value} (hk : primParam k = true) (h : Has T Cd k v) : primValue v = true := by
   cases h <;> simp_all [primParam, primValue]
 
+/-- The variables `params` with their kinds, the first of each name. -/
+def paramKinds (params : List Id) (ks : List LK) : List (Id × LK) :=
+  params.filterMap fun x => ((params.zip ks).lookup x).map (x, ·)
+
 /-- The facts that the kinds `ks` of the parameters `params` give in the body of a function, where
-`K` gives the kinds of the fields of the constructors. -/
+`K` gives the kinds of the fields of the constructors and of the results of the function values. -/
 def kindFacts (K : KindTab) (params : List Id) (ks : List LK) :
     List Fact :=
-  params.flatMap fun x => match (params.zip ks).lookup x with
-    | some k => .kinded K x k :: if primParam k then [.prim x] else []
-    | none => []
+  .kinded K (paramKinds params ks) :: (paramKinds params ks).filterMap fun p =>
+    if primParam p.2 then some (.prim p.1) else none
 
 theorem bind_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {params : List Id} {ks : List LK} {vs : List Value} {bs : List Binding},
@@ -89,46 +98,112 @@ theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
     {K : KindTab} {Cd : Vals} {params : List Id}
     {ks : List LK} {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
     (hK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧ ∃ fs, CtorIn c fs P)
+    (hPr : Inox.Simplified.Results K Cd noGraph O P As)
     (h : Has K.kinds Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs) (fuel : Int) :
     ∀ f ∈ kindFacts K params ks, f.Holds (A := As) O P fuel (.Env tys bs) := by
   intro f hf
-  obtain ⟨x, -, hx⟩ := List.mem_flatMap.mp hf
-  split at hx
-  · next k hk =>
-    obtain ⟨v, hv, hkv⟩ := bind_kind h hb hk
-    rcases List.mem_cons.mp hx with rfl | hx
-    · refine ⟨v, hv, ⟨Cd, hkv⟩, fun c s tps ks hc => ?_⟩
-      obtain ⟨ht, fs, hi⟩ := hK c s tps ks hc
-      cases P
-      obtain ⟨s', hi⟩ := hi
-      exact ⟨ht, s', fs, hi⟩
-    · split at hx
-      · next hp =>
-        cases List.mem_singleton.mp hx
-        exact ⟨v, hv, primParam_value hp hkv⟩
-      · cases hx
-  · cases hx
+  have hp : ∀ p ∈ paramKinds params ks, ∃ v, lookup_var bs p.1 = .Ok v ∧ Has K.kinds Cd p.2 v := by
+    intro p hp
+    obtain ⟨x, -, hx⟩ := List.mem_filterMap.mp hp
+    obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp hx
+    exact bind_kind h hb hk
+  rcases List.mem_cons.mp hf with rfl | hf
+  · refine ⟨Cd, hp, hPr, fun c s tps ks hc => ?_⟩
+    obtain ⟨ht, fs, hi⟩ := hK c s tps ks hc
+    cases P
+    obtain ⟨s', hi⟩ := hi
+    exact ⟨ht, s', fs, hi⟩
+  · obtain ⟨p, hm, hx⟩ := List.mem_filterMap.mp hf
+    obtain ⟨v, hv, hkv⟩ := hp p hm
+    split at hx
+    · next hpr =>
+      cases hx
+      exact ⟨v, hv, primParam_value hpr hkv⟩
+    · cases hx
+
+/-- The facts that hold in the body of a function of the parameters `params` of the kinds `ks`, in a
+program of the functions `fns`, where its type parameters have the types `Θ`. -/
+def bodyFacts (fns : List FunDef) (K : KindTab) (Θ : List (Id × Ty)) (params : List Id) (ks : List LK) :
+    List Fact :=
+  .tyArgs Θ :: kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn
+
+theorem bodyFacts_hold {As : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {K : KindTab} {Cd : Vals} {Θ : List (Id × Ty)} {params : List Id}
+    {ks : List LK} {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
+    (hK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧
+      ∃ fs, CtorIn c fs (.Program fns cs ss is eqm ft))
+    (hPr : Inox.Simplified.Results K Cd noGraph O (.Program fns cs ss is eqm ft) As)
+    (h : Has K.kinds Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs)
+    (hT : TyOk O Θ (.Env tys bs)) (fuel : Int) :
+    ∀ f ∈ bodyFacts fns K Θ params ks, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact hT
+    · exact kindFacts_hold hK hPr h hb fuel f hf
+  · exact Inox.Steps.Exact.boolFns_hold fuel _ f hf
 
 /-- Whether the step of the rule `rule` that rewrites `t` into `t'` keeps the result both ways. -/
 def bothWays (cs : List Constructor) (ss : List ADTSort) (rule : String) (Fs : List Fact)
     (t t' : Expr) : Bool :=
   revCheck cs ss rule Fs t t' || Inox.Steps.Exact.exactCheck cs Fs t t'
 
+/-- `t` with `r` at the position `q`. -/
+def placed (q : List Nat) (r t : Expr) : Option Expr :=
+  rewriteAt (fun _ _ => some r) (fun _ _ _ => true) [] q t
+
+/-- What the step `s` at the position `q` of `t` makes of `t`, where the facts `Fs` hold, if it keeps
+the value of `t`, and the result both ways if `part`, `fns` being the functions of the program. The
+names of the parameters of lambdas stay those of `t` (`ownNames`). -/
+def stepRule (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s : Step)
+    (q : List Nat) : StepRule := fun part Fs t => (placed q s.result t).bind fun r' =>
+  let r := ownNames t r'
+  if Inox.Steps.Exact.exactCheck cs Fs t r ||
+    Inox.Steps.Values.valCheck fns cs ss s.rule Fs t r && (!part || revCheck cs ss s.rule Fs t r) ||
+    Inox.Steps.Values.bothCheck fns cs ss s.rule Fs t r || mergeP part t r
+  then some r else none
+
+/-- The variables of `e` that have values where the facts `Fs` hold. -/
+def valuedVars (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (e : Expr) : List Id :=
+  (fvE e).filter fun x => (Inox.Steps.Values.valOf cs ss 100 Fs (.Variable x)).isSome
+
+/-- What the step `s` makes of the proposition `t`, where the facts `Fs` hold, if it keeps its
+truth: a step of propositional logic, or one between propositions that match up to the names of the
+variables that they bind and to the unfolding of a call (`matchCheckIn`). -/
+def stepRuleT (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s : Step)
+    (q : List Nat) : StepRule := fun part Fs t =>
+  (placed q s.result t).bind fun r =>
+    if s.rule == "logic" && propLogic cs part Fs t r ||
+      matchCheckIn fns (valuedVars cs ss Fs t) part t r then some r else none
+
 /-- `e` after the step `s`, if it holds where the facts `Fs` do. Where `part`, the step must keep
-the result both ways. -/
-def bodyStep (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact)
+the result both ways. The steps in the propositions that `e` assumes, and under these assumptions,
+are those of `deep`, where the functions are total if `tot`. A step may hold only of an expression
+around the one that it changes, as the selection of a field of a constructor given by its operand
+does: it is then taken there. -/
+def bodyStep (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool) (Fs : List Fact)
     (s : Step) (e : Expr) : Option Expr :=
-  rewriteAt (fun Fs t => if Inox.Steps.Exact.exactCheck cs Fs t s.result ||
-      (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        (!part || revCheck cs ss s.rule Fs t s.result)
-    then some s.result else none) (bothWays cs ss s.rule) Fs s.pos e
+  (List.range (Nat.min 4 s.pos.length + 1)).findSome? fun k =>
+    let p := s.pos.take (s.pos.length - k)
+    let q := s.pos.drop (s.pos.length - k)
+    (rewriteAt (stepRule fns cs ss s q part) (bothWays cs ss s.rule) Fs p e).or
+      (deep cs ss (stepRule fns cs ss s q) (stepRuleT fns cs ss s q) tot (2 * p.length + 2) part Fs p e)
+
+/-- `bodySteps`, where the steps of `d` are left out. -/
+def bodyStepsD (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool) (Fs : List Fact) :
+    LeftOut → List Step → Expr → Expr
+  | _, [], e => e
+  | d, s :: steps, e => match bodyStep fns cs ss tot part Fs (d.step s) e with
+    | some e' => bodyStepsD fns cs ss tot part Fs (d.taken s) steps e'
+    | none => bodyStepsD fns cs ss tot part Fs (d.leave e s) steps e
 
 /-- `e` after those of its steps that hold, each where those before it that hold have been taken: a
-step in the body of a lambda or of a quantifier is left out, and the ones around it are taken. -/
-def bodySteps (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) :
-    List Step → Expr → Expr
-  | [], e => e
-  | s :: steps, e => bodySteps cs ss part Fs steps ((bodyStep cs ss part Fs s e).getD e)
+step in the body of a lambda or of a quantifier is left out, and the ones around it are taken, whose
+results have the lambda without it (`LeftOut`). -/
+def bodySteps (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool) (Fs : List Fact)
+    (steps : List Step) (e : Expr) : Expr :=
+  bodyStepsD fns cs ss tot part Fs {} steps e
 
 /-- The steps of the simplification among `simps` that starts at `b`, at the positions of `b`. A
 definition that assumes a contract of its result, `(let r e (assume p r))`, or its precondition,
@@ -146,74 +221,142 @@ def findSteps (simps : List (Expr × List Step)) (b : Expr) : Option (List Step)
     | _ => none
 
 /-- The body `b` of a function of the parameters `params` of the kinds `ks`, after the steps of
-its simplification among `simps`. The functions of the program are `fns`, and `K` gives the kinds
-of the fields of its constructors. -/
-def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (part : Bool)
-    (K : KindTab) (simps : List (Expr × List Step))
+its simplification among `simps`, with one assumption for each proposition (`splitAll`). The
+functions of the program are `fns`, `K` gives the kinds of the fields of its constructors, and `Θ`
+the types of the type parameters of the function. -/
+def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool)
+    (K : KindTab) (Θ : List (Id × Ty)) (simps : List (Expr × List Step))
     (params : List Id) (ks : List LK) (b : Expr) : Expr :=
-  match findSteps simps b with
-  | some steps =>
-    bodySteps cs ss part (kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn)
-      steps b
-  | none => b
+  let Fs := bodyFacts fns K Θ params ks
+  splitAll cs ss part Fs (match findSteps simps b with
+    | some steps => bodySteps fns cs ss tot part Fs steps b
+    | none => b)
 
 section
-variable {As : Asm} {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
+variable {As : Asm} {O : Oracle} {P : Program} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
 
-/-- `b1` has the value of `b` where the facts hold, and is stuck where `b` is if `part`. -/
-def Keeps (As : Asm) (O : Oracle) (P : Program) (part : Bool) (Fs : List Fact) (b b1 : Expr) :
-    Prop :=
-  Refines (A := As) O P Fs b b1 ∧ (part = true → Equiv (A := As) O P Fs b b1)
-
-theorem bodyStep_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
-    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact}
-    {s : Step} {e e' : Expr} (h : bodyStep cs ss part Fs s e = some e') : Keeps As O P part Fs e e' := by
-  obtain ⟨fns, is, eqm, ft, hP'⟩ := id hP
-  have hex : ∀ {Fs t t'}, Inox.Steps.Exact.exactCheck cs Fs t t' = true →
-      Equiv (A := As) O P Fs t t' := by
-    intro Fs t t' h; rw [hP']; exact Inox.Steps.Exact.exactCheck_equiv h
-  have key : ∀ Fs t t', (if Inox.Steps.Exact.exactCheck cs Fs t s.result ||
-      (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        (!part || revCheck cs ss s.rule Fs t s.result)
-      then some s.result else none) = some t' →
-      Refines (A := As) O P Fs t t' ∧
-        (bothWays cs ss s.rule Fs t t' = true → Equiv (A := As) O P Fs t t') ∧
-        (part = true → Equiv (A := As) O P Fs t t') := by
-    intro Fs t t' ht
+theorem bodyStep_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+    {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
+    {part : Bool} {Fs : List Fact} {s : Step} {e e' : Expr}
+    (h : bodyStep fns cs ss tot part Fs s e = some e') : Keeps As O P part Fs e e' := by
+  obtain ⟨is, eqm, ft, rfl, ht⟩ := hP
+  have hP : ∃ fs is' eqm' ft', Program.Program fns cs ss is eqm ft = .Program fs cs ss is' eqm' ft' :=
+    ⟨_, _, _, _, rfl⟩
+  have hA := hL.local hO
+  have hex : ∀ {A Fs t t'}, Inox.Steps.Exact.exactCheck cs Fs t t' = true →
+      Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t' :=
+    fun h => Inox.Steps.Exact.exactCheck_equiv h
+  obtain ⟨k, -, h⟩ := List.exists_of_findSome?_eq_some h
+  dsimp only at h
+  generalize s.pos.take (s.pos.length - k) = p at h
+  generalize s.pos.drop (s.pos.length - k) = q at h
+  have key : ∀ A, Inox.FMono.Lv noGraph O (.Program fns cs ss is eqm ft) A → ∀ part Fs t t', stepRule fns cs ss s q part Fs t = some t' →
+      Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t t' ∧
+        (bothWays cs ss s.rule Fs t t' = true →
+          Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t') ∧
+        (part = true → Inox.Steps.Both A O (.Program fns cs ss is eqm ft) Fs t t') := by
+    intro A hL part Fs t t' ht
+    have hA := hL.local hO
+    simp only [stepRule] at ht
+    obtain ⟨r, -, ht⟩ := Option.bind_eq_some_iff.mp ht
     split at ht
     · next hc =>
       cases ht
-      rcases Bool.or_eq_true_iff.mp hc with hc | hc
-      · exact ⟨refines_of_equiv (hex hc), fun _ => hex hc, fun _ => hex hc⟩
-      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
-      have hr := hc.1.elim (ruleCheck_refines (As := As) hO hP)
-        (Inox.Steps.stepCheck_refines hO hA)
-      refine ⟨hr, fun hb => ?_, fun hp => ?_⟩
-      · exact (Bool.or_eq_true_iff.mp hb).elim (revCheck_equiv hP' hr) hex
-      · rcases hc.2 with h | h
-        · rw [hp] at h; cases h
-        · exact revCheck_equiv hP' hr h
+      have hv := Inox.Steps.Values.valCheck_refines (A := A) (is := is) (eqm := eqm) (ft := ft)
+        (fns := fns) (cs := cs) (ss := ss) (rule := s.rule) (Fs := Fs) (t := t)
+        (t' := ownNames t r) hO hA
+      have rev : Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) →
+          bothWays cs ss s.rule Fs t (ownNames t r) = true →
+            Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) := fun hr hb =>
+        (Bool.or_eq_true_iff.mp hb).elim (revCheck_equiv rfl hr) hex
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
+      rcases hc with ((hc | ⟨hc, hp⟩) | hc) | hc
+      · exact ⟨refines_of_equiv (hex hc), fun _ => hex hc, fun _ => Inox.Steps.both_of_equiv (hex hc)⟩
+      · refine ⟨hv hc, rev (hv hc), fun h => ?_⟩
+        rcases hp with hp | hp
+        · rw [h] at hp; cases hp
+        · exact Inox.Steps.both_of_equiv (revCheck_equiv rfl (hv hc) hp)
+      · have hk := Inox.Steps.Values.bothCheck_both (A := A) (is := is) (eqm := eqm) (ft := ft) hO hA hc
+        exact ⟨hk.refines, rev hk.refines, fun _ => hk⟩
+      · have hk := mergeP_keeps hO hRsp hTW hL (Fs := Fs) hc
+        exact ⟨hk.1, rev hk.1, hk.2⟩
     · cases ht
-  exact ⟨rewriteAt_refines hO hA (fun Fs t t' ht => (key Fs t t' ht).1)
-      (fun Fs t t' ht hq => (key Fs t t' ht).2.1 hq) _ _ _ _ h,
-    fun hp => rewriteAt_equiv hO hA (fun Fs t t' ht => (key Fs t t' ht).2.2 hp) _ _ _ _ h⟩
+  rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+  · exact ⟨rewriteAt_refines hO hA (fun Fs t t' ht => (key _ hL _ Fs t t' ht).1)
+        (fun Fs t t' ht hq => (key _ hL _ Fs t t' ht).2.1 hq) _ _ _ _ h,
+      fun hp => Inox.Steps.rewriteAt_both hO hA (fun Fs t t' ht => (key _ hL _ Fs t t' ht).2.2 hp) _ _ _ _ h⟩
+  · refine (steps_ok hO hTW ht (fun A hA part Fs t t' h =>
+      have h := key A hA part Fs t t' h; ⟨h.1, h.2.2⟩) (fun A hA part Fs t t' h => ?_) hL _ _ _ _ _ _).1 h
+    unfold stepRuleT at h
+    obtain ⟨r, -, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · next hc =>
+      cases h
+      rcases Bool.or_eq_true_iff.mp hc with hc | hc
+      · exact propLogic_sim (Bool.and_eq_true_iff.mp hc).2
+      · refine matchCheckIn_sim (P := .Program fns cs ss is eqm ft) hO hRsp hTW hA hc fun y hy env hF => ?_
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (List.mem_filter.mp hy).2
+        obtain ⟨w, hw, -⟩ := Inox.Steps.Values.valOf_ok (n := 0) (hA.local hO) _ _ _ hk fun f hf => hF f hf 0
+        exact ⟨w, by simpa only [fevalA] using hw⟩
+    · cases h
 
-theorem bodySteps_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
-    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact} :
-    ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodySteps cs ss part Fs steps e)
-  | [], _ => ⟨refines_refl, fun _ _ _ _ => rfl⟩
-  | s :: steps, e => by
-    unfold bodySteps
-    have h1 : Keeps As O P part Fs e ((bodyStep cs ss part Fs s e).getD e) := by
-      cases h : bodyStep cs ss part Fs s e with
-      | some e' => exact bodyStep_keeps hO hA hP h
-      | none => exact ⟨refines_refl, fun _ _ _ _ => rfl⟩
-    have h2 := bodySteps_keeps (part := part) (Fs := Fs) hO hA hP steps
-      ((bodyStep cs ss part Fs s e).getD e)
-    exact ⟨refines_trans h1.1 h2.1,
-      fun hp fuel env hF => (h1.2 hp fuel env hF).trans (h2.2 hp fuel env hF)⟩
+theorem bodyStepsD_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+    {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
+    {part : Bool} {Fs : List Fact} :
+    ∀ (steps : List Step) (d : LeftOut) (e : Expr),
+      Keeps As O P part Fs e (bodyStepsD fns cs ss tot part Fs d steps e)
+  | [], _, _ => ⟨refines_refl, fun _ => .refl⟩
+  | s :: steps, d, e => by
+    unfold bodyStepsD
+    split
+    · next e1 h =>
+      have h1 := bodyStep_keeps hO hRsp hTW hL hP h
+      have h2 := bodyStepsD_keeps (part := part) (Fs := Fs) hO hRsp hTW hL hP steps (d.taken s) e1
+      exact ⟨refines_trans h1.1 h2.1, fun hp => (h1.2 hp).trans hO (h2.2 hp)⟩
+    · exact bodyStepsD_keeps hO hRsp hTW hL hP steps _ e
+
+theorem bodySteps_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+    {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
+    {part : Bool} {Fs : List Fact} (steps : List Step) (e : Expr) :
+    Keeps As O P part Fs e (bodySteps fns cs ss tot part Fs steps e) :=
+  bodyStepsD_keeps hO hRsp hTW hL hP steps {} e
 
 end
+
+/-- The parameters have values where their arguments are bound. -/
+theorem bind_bound : ∀ {params : List Id} {vs : List Value} {bs : List Binding}
+    {tys : List TypeBinding}, bind_all params vs = .Ok bs → SameBody.Bound params (.Env tys bs)
+  | [], _, _, _, _ => fun x hx => by cases hx
+  | p :: ps, [], _, _, h => by simp [bind_all] at h
+  | p :: ps, v :: vs, bs, tys, h => by
+    rw [bind_all] at h
+    split at h
+    · next bs1 h1 =>
+      cases h
+      exact (bind_bound (tys := tys) h1).bind p v
+    · cases h
+    · cases h
+
+/-- A body of the same `norm` stands for the body of a function, whatever the graph answers: also
+next to quotients, whose representations are chosen values. -/
+theorem sameBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {Θ : List (Id × Ty)} {params : List Id}
+    {ks : List LK} {k : LK} {b b1 : Expr} (h : SameBody.sameBody params b b1 = true) :
+    BodyTo Gs O P S Θ params ks k b b1 := by
+  intro A _ _ _ Cd _ tys vs bs _ hb _ fuel
+  have he := fun fuel => SameBody.sameBody_eval (As := A) (G := Gs) (O := O) (P := P) h
+    (fuel := fuel) (bind_bound (tys := tys) hb)
+  rw [he fuel]
+  exact ⟨fun v hv => ⟨v, hv, .inl rfl⟩, fun _ => ⟨id, fun h0 hv => ⟨fuel, h0, hv⟩⟩⟩
+
+/-- Where `b1` stands for the body of a function, so does its `norm`. -/
+theorem normBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {Θ : List (Id × Ty)} {params : List Id}
+    {ks : List LK} {k : LK} {b b1 : Expr} (h : BodyTo Gs O P S Θ params ks k b b1) :
+    BodyTo Gs O P S Θ params ks k b (SameBody.norm 1000 params b1) := by
+  intro A hA hl hK Cd hPr tys vs bs hv hb hT fuel
+  have he := fun fuel => SameBody.norm_eval (As := A) (G := Gs) (O := O) (P := P) 1000 params b1
+    fuel _ (bind_bound (tys := tys) hb)
+  rw [he fuel]
+  exact h A hA hl hK Cd hPr tys vs bs hv hb hT fuel
 
 /-! ## Guards of the lambdas whose bodies Inox simplified
 
@@ -257,28 +400,27 @@ def guardAt (Fs : List Fact) (p : List Nat) (e : Expr) : Option Expr :=
     rewriteAt guardLam (fun _ _ _ => true) Fs (p.take n) e
 
 /-- `bodyStep`, or, where it doesn't hold, the guard of the lambda that the step is in. -/
-def bodyStepG (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact)
+def bodyStepG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool) (Fs : List Fact)
     (s : Step) (e : Expr) : Option Expr :=
-  (bodyStep cs ss part Fs s e).orElse fun _ => guardAt Fs s.pos e
+  (bodyStep fns cs ss tot part Fs s e).orElse fun _ => guardAt Fs s.pos e
 
 /-- `bodySteps` with `bodyStepG`. -/
-def bodyStepsG (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) :
+def bodyStepsG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool) (Fs : List Fact) :
     List Step → Expr → Expr
   | [], e => e
-  | s :: steps, e => bodyStepsG cs ss part Fs steps ((bodyStepG cs ss part Fs s e).getD e)
+  | s :: steps, e => bodyStepsG fns cs ss tot part Fs steps ((bodyStepG fns cs ss tot part Fs s e).getD e)
 
 /-- `bodySimp`, where the lambdas whose bodies the steps simplify are under their guards. -/
-def bodySimpG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (part : Bool)
-    (K : KindTab) (simps : List (Expr × List Step))
+def bodySimpG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool)
+    (K : KindTab) (Θ : List (Id × Ty)) (simps : List (Expr × List Step))
     (params : List Id) (ks : List LK) (b : Expr) : Expr :=
-  match findSteps simps b with
-  | some steps =>
-    bodyStepsG cs ss part (kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn)
-      steps b
-  | none => b
+  let Fs := bodyFacts fns K Θ params ks
+  splitAll cs ss part Fs (match findSteps simps b with
+    | some steps => bodyStepsG fns cs ss tot part Fs steps b
+    | none => b)
 
 section
-variable {As : Asm} {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
+variable {As : Asm} {O : Oracle} {P : Program} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
 
 /-- A fact of `pinOf` that holds gives the variable the value of the literal. -/
 theorem pinOf_holds (hO : O.Sound) {f : Fact} {x : Id} {l : Expr} (hp : pinOf f = some (x, l))
@@ -380,81 +522,93 @@ theorem guardAt_equiv (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {Fs : List Fac
   obtain ⟨n, -, hn⟩ := List.exists_of_findSome?_eq_some h
   exact rewriteAt_equiv hO hA (fun Fs t t' ht => guardLam_equiv hO ht) Fs _ e e' hn
 
-theorem bodyStepG_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
-    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact}
-    {s : Step} {e e' : Expr} (h : bodyStepG cs ss part Fs s e = some e') :
+theorem bodyStepG_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+    {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
+    {part : Bool} {Fs : List Fact}
+    {s : Step} {e e' : Expr} (h : bodyStepG fns cs ss tot part Fs s e = some e') :
     Keeps As O P part Fs e e' := by
   unfold bodyStepG at h
-  cases hb : bodyStep cs ss part Fs s e with
+  cases hb : bodyStep fns cs ss tot part Fs s e with
   | some e1 =>
     rw [hb] at h
     cases h
-    exact bodyStep_keeps hO hA hP hb
+    exact bodyStep_keeps hO hRsp hTW hL hP hb
   | none =>
     rw [hb] at h
-    have he := guardAt_equiv (P := P) hO hA (by simpa using h)
-    exact ⟨refines_of_equiv he, fun _ => he⟩
+    have he := guardAt_equiv (P := P) hO (hL.local hO) (by simpa using h)
+    exact ⟨refines_of_equiv he, fun _ => Inox.Steps.both_of_equiv he⟩
 
-theorem bodyStepsG_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
-    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact} :
-    ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodyStepsG cs ss part Fs steps e)
-  | [], _ => ⟨refines_refl, fun _ _ _ _ => rfl⟩
+theorem bodyStepsG_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+    {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
+    {part : Bool} {Fs : List Fact} :
+    ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodyStepsG fns cs ss tot part Fs steps e)
+  | [], _ => ⟨refines_refl, fun _ => .refl⟩
   | s :: steps, e => by
     unfold bodyStepsG
-    have h1 : Keeps As O P part Fs e ((bodyStepG cs ss part Fs s e).getD e) := by
-      cases h : bodyStepG cs ss part Fs s e with
-      | some e' => exact bodyStepG_keeps hO hA hP h
-      | none => exact ⟨refines_refl, fun _ _ _ _ => rfl⟩
-    have h2 := bodyStepsG_keeps (part := part) (Fs := Fs) hO hA hP steps
-      ((bodyStepG cs ss part Fs s e).getD e)
+    have h1 : Keeps As O P part Fs e ((bodyStepG fns cs ss tot part Fs s e).getD e) := by
+      cases h : bodyStepG fns cs ss tot part Fs s e with
+      | some e' => exact bodyStepG_keeps hO hRsp hTW hL hP h
+      | none => exact ⟨refines_refl, fun _ => .refl⟩
+    have h2 := bodyStepsG_keeps (part := part) (Fs := Fs) hO hRsp hTW hL hP steps
+      ((bodyStepG fns cs ss tot part Fs s e).getD e)
     exact ⟨refines_trans h1.1 h2.1,
-      fun hp fuel env hF => (h1.2 hp fuel env hF).trans (h2.2 hp fuel env hF)⟩
+      fun hp => (h1.2 hp).trans hO (h2.2 hp)⟩
 
 end
 
 /-- The body of a definition after its steps, with the guards of its lambdas, stands for the
 body. -/
 theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (S : LSig)
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered)
+    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
-    BodyTo noGraph O (.Program fns cs ss is eqm ft) S params ks k b
-      (bodySimpG fns cs ss S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
+    BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
+      (bodySimpG fns cs ss tot S.isPartial S.tab Θ simps params ks b) := by
   unfold bodySimpG
-  split
-  · next steps _ =>
-    intro A _ hA hK Cd tys vs bs hHas hbs fuel
-    have hF : ∀ f ∈ kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-        (Inox.Steps.Exact.boolFns fns).map Fact.boolFn,
-        f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := fun f hf =>
-      (List.mem_append.mp hf).elim (kindFacts_hold hK hHas hbs fuel f)
-        (Inox.Steps.Exact.boolFns_hold fuel _ f)
-    obtain ⟨h1, h2⟩ := bodyStepsG_keeps (As := A) hO hA ⟨fns, is, eqm, ft, rfl⟩
-      (part := S.isPartial) steps b
-    exact ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩,
-      fun hp => ⟨fun hs => (h2 hp fuel _ hF).symm.trans hs,
-        fun h0 hf => ⟨fuel, h0, by rw [h2 hp fuel _ hF]; exact hf⟩⟩⟩
-  · exact BodyTo.refl
+  intro A hL _ hK Cd hPr tys vs bs hHas hbs hT fuel
+  have hF : ∀ f ∈ bodyFacts fns S.tab Θ params ks,
+      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) :=
+    bodyFacts_hold (K := S.tab) hK
+      (hPr.le hO (hL.le hO)) hHas hbs hT fuel
+  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial
+      (bodyFacts fns S.tab Θ params ks) b (match findSteps simps b with
+        | some steps => bodyStepsG fns cs ss tot S.isPartial
+            (bodyFacts fns S.tab Θ params ks) steps b
+        | none => b) := by
+    split
+    · exact bodyStepsG_keeps (As := A) hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
+    · exact .refl
+  obtain ⟨h1, h2⟩ := h0.trans hO (splitAll_keeps hO hL _)
+  refine ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩, fun hp => ?_⟩
+  obtain ⟨h3, m, hm, h4⟩ := h2 hp fuel _ hF
+  exact ⟨fun hs => (h3.resolve_left (by rw [hs]; simp)).trans hs,
+    fun h0 hf => ⟨m, Int.le_trans h0 hm, by rw [h4.resolve_left hf]; exact hf⟩⟩
 
 /-- The body of a definition after its steps stands for the body. -/
 theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (S : LSig)
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered)
+    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
-    BodyTo noGraph O (.Program fns cs ss is eqm ft) S params ks k b
-      (bodySimp fns cs ss S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
+    BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
+      (bodySimp fns cs ss tot S.isPartial S.tab Θ simps params ks b) := by
   unfold bodySimp
-  split
-  · next steps _ =>
-    intro A _ hA hK Cd tys vs bs hHas hbs fuel
-    have hF : ∀ f ∈ kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-        (Inox.Steps.Exact.boolFns fns).map Fact.boolFn,
-        f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := fun f hf =>
-      (List.mem_append.mp hf).elim (kindFacts_hold hK hHas hbs fuel f)
-        (Inox.Steps.Exact.boolFns_hold fuel _ f)
-    obtain ⟨h1, h2⟩ := bodySteps_keeps (As := A) hO hA ⟨fns, is, eqm, ft, rfl⟩
-      (part := S.isPartial) steps b
-    exact ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩,
-      fun hp => ⟨fun hs => (h2 hp fuel _ hF).symm.trans hs,
-        fun h0 hf => ⟨fuel, h0, by rw [h2 hp fuel _ hF]; exact hf⟩⟩⟩
-  · exact BodyTo.refl
+  intro A hL _ hK Cd hPr tys vs bs hHas hbs hT fuel
+  have hF : ∀ f ∈ bodyFacts fns S.tab Θ params ks,
+      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) :=
+    bodyFacts_hold (K := S.tab) hK
+      (hPr.le hO (hL.le hO)) hHas hbs hT fuel
+  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial
+      (bodyFacts fns S.tab Θ params ks) b (match findSteps simps b with
+        | some steps => bodySteps fns cs ss tot S.isPartial
+            (bodyFacts fns S.tab Θ params ks) steps b
+        | none => b) := by
+    split
+    · exact bodySteps_keeps (As := A) hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
+    · exact .refl
+  obtain ⟨h1, h2⟩ := h0.trans hO (splitAll_keeps hO hL _)
+  refine ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩, fun hp => ?_⟩
+  obtain ⟨h3, m, hm, h4⟩ := h2 hp fuel _ hF
+  exact ⟨fun hs => (h3.resolve_left (by rw [hs]; simp)).trans hs,
+    fun h0 hf => ⟨m, Int.le_trans h0 hm, by rw [h4.resolve_left hf]; exact hf⟩⟩
 
 end Inox.Joined

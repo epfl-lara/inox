@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The defining clauses of typing symbols hold in the intended model
 
@@ -45,7 +46,7 @@ def selects (x : Expr) (j : Int) : Nat → List Expr
   | n + 1 => .TupleSelect x j :: selects x (j + 1) n
 
 section Clauses
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 include hO hTW
 
 end Clauses

@@ -18,6 +18,7 @@ public import Inox.Steps.Lift
 public import Inox.Steps.Matchers
 public import Inox.Steps.LiftAssumptions
 public import Inox.Steps.Merge
+public import Inox.Steps.Poly
 public import Inox.Steps.PrenexPart
 public import Inox.Steps.Logic
 import all Inox.Semantics
@@ -31,6 +32,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The table of the recorded steps
@@ -73,6 +75,7 @@ def table : List (String × List StepCheck) :=
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
      ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩,
+     ⟨Poly.polyCheck, fun _ _ h => Poly.polyCheck_refines h⟩,
      ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO hA h => Beta.betaLet_refines hO hA h⟩]),
    ("lift", [⟨Lift.lift, fun _ _ h => Lift.lift_refines h⟩]),
@@ -115,24 +118,24 @@ structure TruthCheck where
   check : List Fact → Expr → Expr → Bool
   total : Bool := false
   sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
-    (total = true → partialFns P = false) → ∀ (PW : Program), O.TypingWF PW →
+    (total = true → partialFns P = false) → O.Answered →
       check Fs t t' = true → TruthRefines O P Fs t t'
 
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
-  [("drop-variables", [⟨Drop.dropCheck, true, fun hO hpf _ _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
-     ⟨DropPart.dropSome, false, fun hO _ _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, false, fun hO _ _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, true, fun hO hpf _ _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
-     ⟨DropPart.dropSome, false, fun hO _ _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, false, fun hO _ _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("lift-assumptions", [⟨LiftAsm.liftAsm, true, fun hO hpf _ hTW h => LiftAsm.liftAsm_sound hO (hpf rfl) hTW h⟩,
-     ⟨LiftAsm.liftAsmBare, true, fun hO hpf _ hTW h => LiftAsm.liftAsmBare_sound hO (hpf rfl) hTW h⟩,
-     ⟨LiftAsm.liftPropAsm, true, fun hO hpf _ hTW h => LiftAsm.liftPropAsm_sound hO (hpf rfl) hTW h⟩]),
-   ("merge", [⟨Merge.mergeCheck, false, fun hO _ _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
-   ("prenex", [⟨Prenex.prenexCheck, true, fun hO hpf _ hTW h => Prenex.prenexCheck_sound hO (hpf rfl) hTW h⟩,
-     ⟨Prenex.prenexBare, true, fun hO hpf _ hTW h => Prenex.prenexBare_sound hO (hpf rfl) hTW h⟩,
-     ⟨Prenex.prenexPart, false, fun hO _ _ hTW h => Prenex.prenexPart_sound hO hTW h⟩])]
+  [("drop-variables", [⟨Drop.dropCheck, true, fun hO hpf _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
+     ⟨DropPart.dropSome, false, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, false, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
+   ("unused", [⟨Drop.dropCheck, true, fun hO hpf _ h => Drop.dropCheck_sound hO (hpf rfl) h⟩,
+     ⟨DropPart.dropSome, false, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, false, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
+   ("lift-assumptions", [⟨LiftAsm.liftAsm, true, fun hO hpf hTW h => LiftAsm.liftAsm_sound hO (hpf rfl) hTW h⟩,
+     ⟨LiftAsm.liftAsmBare, true, fun hO hpf hTW h => LiftAsm.liftAsmBare_sound hO (hpf rfl) hTW h⟩,
+     ⟨LiftAsm.liftPropAsm, true, fun hO hpf hTW h => LiftAsm.liftPropAsm_sound hO (hpf rfl) hTW h⟩]),
+   ("merge", [⟨Merge.mergeCheck, false, fun hO _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
+   ("prenex", [⟨Prenex.prenexCheck, true, fun hO hpf hTW h => Prenex.prenexCheck_sound hO (hpf rfl) hTW h⟩,
+     ⟨Prenex.prenexBare, true, fun hO hpf hTW h => Prenex.prenexBare_sound hO (hpf rfl) hTW h⟩,
+     ⟨Prenex.prenexPart, false, fun hO _ hTW h => Prenex.prenexPart_sound hO hTW h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`, with the checks that are `total` only where `tot`
@@ -141,13 +144,13 @@ def truthCheck (tot : Bool) (rule : String) (Fs : List Fact) (t t' : Expr) : Boo
   ((truthTable.lookup rule).getD []).any fun c => (tot || !c.total) && c.check Fs t t'
 
 theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {tot : Bool}
-    (htot : tot = true → partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {rule : String}
+    (htot : tot = true → partialFns P = false) (hTW : O.Answered) {rule : String}
     {Fs : List Fact} {t t' : Expr} (h : truthCheck tot rule Fs t t' = true) :
     TruthRefines O P Fs t t' := by
   unfold truthCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hc
-  refine c.sound hO (fun ht => ?_) _ hTW hc.2
+  refine c.sound hO (fun ht => ?_) hTW hc.2
   rcases hc.1 with h1 | h1
   · exact htot h1
   · rw [h1] at ht; cases ht

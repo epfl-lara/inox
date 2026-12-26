@@ -1,0 +1,7 @@
+(set-info :status unsat)
+(declare-datatypes ((B 0)) (((bb (bx Bool) (by Bool)))))
+(define-fun mk ((x Bool) (y Bool)) B (bb x y))
+(declare-const p Bool)
+(declare-const q Bool)
+(assert (not (= (bx (mk p q)) p)))
+(check-sat)

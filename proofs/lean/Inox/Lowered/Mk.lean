@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 namespace Inox.Lowered
 
 open Inox.Semantics
@@ -28,7 +29,7 @@ def mkClo (h : Id) (ps : List Param) (j : Int) : Value :=
     (.Env [] [])
 
 section Eval
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem bind_all_ok' : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
@@ -96,12 +97,12 @@ theorem lookup_append_left {bs E : List Binding} {x : Id} {w : Value}
 
 /-- Applied to arguments as many as its parameters, of distinct names, the closure
 `mkClo h ps j` has the value of the graph at `h` of the code and the arguments. -/
-theorem fapply_mkClo {h : Id} {gh : List Value → Result Value} (hg : G h = some gh)
+theorem fapply_mkClo [G.Unfolds] {h : Id} {gh : List Value → Result Value} (hg : G h = some gh)
     {ps : List Param} (hnd : (param_ids ps).Nodup) (j : Int)
     {vs : List Value} (hlen : (param_ids ps).length = vs.length) (hn : 1 < n) :
     fapply G O P n (mkClo h ps j) vs = gh (.IntV j :: vs) := by
   obtain ⟨bs, hbs⟩ := bind_all_ok' hlen
-  rw [mkClo, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
+  rw [mkClo, fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
   simp only
   rw [fevalA, feval_listA, fevalA]
   simp only
@@ -112,10 +113,10 @@ theorem fapply_mkClo {h : Id} {gh : List Value → Result Value} (hg : G h = som
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hg]
 
 /-- With too little fuel to call `h`, the closure `mkClo h ps j` has no value. -/
-theorem fapply_mkClo_fuel {h : Id} {ps : List Param} {j : Int} {vs : List Value} {v : Value}
+theorem fapply_mkClo_fuel [G.Unfolds] {h : Id} {ps : List Param} {j : Int} {vs : List Value} {v : Value}
     (hv : fapply G O P n (mkClo h ps j) vs = .Ok v) : 1 < n := by
   refine Classical.byContradiction fun hn => ?_
-  rw [mkClo, fapplyA] at hv
+  rw [mkClo, fapplyA_closure] at hv
   split at hv
   · cases hv
   · split at hv

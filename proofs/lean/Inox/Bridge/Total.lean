@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Operations that have a value on every value of their types
 
@@ -76,7 +77,7 @@ theorem map_put_total {k v : Value} (hk : HasV D k A) {xs : List MapEntry}
       rw [map_remove, value_eq_hasV hD hO P hPD hE hx hk]
       dsimp only
       split
-      · exact ⟨_, rfl⟩
+      · exact ⟨_, hys⟩
       · rw [hys]; exact ⟨_, rfl⟩
   obtain ⟨ys, hys⟩ := hr xs h
   rw [map_put, hys]

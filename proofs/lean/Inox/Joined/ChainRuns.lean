@@ -34,8 +34,9 @@ variable {O : Oracle} {P : Program}
 
 /-! ## Applications of equivalent values -/
 
-/-- Evaluation doesn't read which closures the oracle admits. -/
-def withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle := { O with admits := a }
+/-- Evaluation reads neither which closures the oracle admits nor its lambdas. -/
+noncomputable def withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle :=
+  { O with admits := a, lambdas := Oracle.base.lambdas }
 
 set_option smartUnfolding false in
 theorem apply_withAdmits (a : Program → Ty → Value → Bool) :
@@ -47,6 +48,11 @@ theorem call_withAdmits (a : Program → Ty → Value → Bool) :
     call (withAdmits O a) = call O := by
   with_unfolding_all rfl
 
+set_option smartUnfolding false in
+theorem keys_cover_withAdmits (a : Program → Ty → Value → Bool) :
+    keys_cover (withAdmits O a) = keys_cover O := by
+  with_unfolding_all rfl
+
 /-- Equivalent function values give equivalent results at equivalent arguments, with an oracle
 that answers equivalent questions alike. -/
 theorem apply_ev (hO : O.SoundRest) {P' : Program} (hT : O.TypingWF P') {gd : Bool} {n : Int}
@@ -54,13 +60,13 @@ theorem apply_ev (hO : O.SoundRest) {P' : Program} (hT : O.TypingWF P') {gd : Bo
     (hx : Inox.Equivalent.EVs xs ys) :
     Inox.Equivalent.RR Inox.Equivalent.EV (apply O P gd n f xs) (apply O P gd n g ys) := by
   have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
+    { value_eq := fun P n a b => by rw [call_withAdmits, keys_cover_withAdmits]; exact hO.value_eq P n a b
       values_eq := hO.values_eq, set_contains := hO.set_contains,
       subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
       same_entries := hO.same_entries, resolve := hO.resolve,
       resolve_params := hO.resolve_params, resolve_all := hO.resolve_all }
   have hR : (withAdmits O Oracle.base.admits).Respects := by
-    rw [hO'.eq_base rfl]
+    rw [hO'.eq_base rfl rfl]
     refine Inox.QEquiv.respects_withAnswers Oracle.base_respects fun P env p env2 q hpq => ?_
     exact ⟨hT.respecting (.assumption_holds P env p) (.assumption_holds P env2 q)
         (.inr (.step (.assumption_holds hpq))),
@@ -120,13 +126,13 @@ theorem respects_answers (hO : O.SoundRest) {qa : Question → Bool}
     (hqa : Respecting QEquiv.SQ qa) :
     ((withAdmits O Oracle.base.admits).withAnswers qa).Respects := by
   have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
+    { value_eq := fun P n a b => by rw [call_withAdmits, keys_cover_withAdmits]; exact hO.value_eq P n a b
       values_eq := hO.values_eq, set_contains := hO.set_contains,
       subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
       same_entries := hO.same_entries, resolve := hO.resolve,
       resolve_params := hO.resolve_params, resolve_all := hO.resolve_all }
   rw [show (withAdmits O Oracle.base.admits).withAnswers qa = Oracle.base.withAnswers qa by
-    rw [hO'.eq_base rfl]; rfl]
+    rw [hO'.eq_base rfl rfl]; rfl]
   exact Inox.QEquiv.respects_withAnswers Oracle.base_respects fun P env p env2 q hpq =>
     ⟨hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
         (.inr (.step (.assumption_holds hpq))),
@@ -163,10 +169,12 @@ theorem runs_of_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs
 /-- Applications eventually related, with the oracle's fuel lemmas: `tr_apply_leaf` at every fuel. -/
 theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {l : Leaf}
     (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
+    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys)
+    (hx : List.Forall₂ (leafAsks l) Ts xs) (hy : List.Forall₂ (leafAsks l) Ts ys) {n : Int}
+    {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P l U a b := by
   obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) hW (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
+    tr_apply_leaf (n := n) hW (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (n - 1)) hl hfg hxy hx hy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-- `tr_apply_allR` for a sound oracle. -/

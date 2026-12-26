@@ -13,6 +13,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Type checks with more instances, and up to erasure
 
@@ -28,33 +29,51 @@ namespace Inox.Joined
 open Inox.Semantics
 
 /-- Every instance that `GT` finds, `GT'` finds as well, with the same types up to erasure. -/
-def InstAgree (GT GT' : List (Id × List Ty × List Ty × Ty)) : Prop :=
-  ∀ g tps Ts U, findInst GT g tps = some (Ts, U) →
-    ∃ Ts' U', findInst GT' g tps = some (Ts', U') ∧ erase_all Ts' = erase_all Ts ∧ erase U' = erase U
+def InstAgree (GT GT' : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ k tps Ts U, findK GT k tps = some (Ts, U) →
+    ∃ Ts' U', findK GT' k tps = some (Ts', U') ∧ erase_all Ts' = erase_all Ts ∧ erase U' = erase U
 
-theorem instAgree_refl (GT : List (Id × List Ty × List Ty × Ty)) : InstAgree GT GT :=
+/-- `InstAgree` at an instance of a function of the program. -/
+theorem InstAgree.fn {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {g : Id} {tps Ts : List Ty} {U : Ty} (h : findInst GT g tps = some (Ts, U)) :
+    ∃ Ts' U', findInst GT' g tps = some (Ts', U') ∧ erase_all Ts' = erase_all Ts ∧
+      erase U' = erase U :=
+  hA _ _ _ _ h
+
+/-- `InstAgree` at an instance of an uninterpreted function. -/
+theorem InstAgree.interp {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {f : Id} {tps Ts : List Ty} {U : Ty} (h : findInterp GT f tps = some (Ts, U)) :
+    ∃ Ts' U', findInterp GT' f tps = some (Ts', U') ∧ erase_all Ts' = erase_all Ts ∧
+      erase U' = erase U :=
+  hA _ _ _ _ h
+
+theorem instAgree_refl (GT : List (Callee × List Ty × List Ty × Ty)) : InstAgree GT GT :=
   fun _ _ Ts U h => ⟨Ts, U, h, rfl, rfl⟩
 
-theorem findInst_append {GT GT2 : List (Id × List Ty × List Ty × Ty)} {g : Id} {tps : List Ty}
-    {r : List Ty × Ty} (h : findInst GT g tps = some r) : findInst (GT ++ GT2) g tps = some r := by
-  unfold findInst at h ⊢
+theorem findK_append {GT GT2 : List (Callee × List Ty × List Ty × Ty)} {g : Callee} {tps : List Ty}
+    {r : List Ty × Ty} (h : findK GT g tps = some r) : findK (GT ++ GT2) g tps = some r := by
+  unfold findK at h ⊢
   rw [List.find?_append]
   cases hf : GT.find? (fun q => q.1 == g && ebeqs (erase_all q.2.1) tps) with
   | none => simp [hf] at h
   | some q => simpa [hf] using h
 
-theorem instAgree_append (GT GT2 : List (Id × List Ty × List Ty × Ty)) :
+theorem instAgree_append (GT GT2 : List (Callee × List Ty × List Ty × Ty)) :
     InstAgree GT (GT ++ GT2) :=
-  fun _ _ Ts U h => ⟨Ts, U, findInst_append h, rfl, rfl⟩
+  fun _ _ Ts U h => ⟨Ts, U, findK_append h, rfl, rfl⟩
 
-theorem instAgree_trans {GT1 GT2 GT3 : List (Id × List Ty × List Ty × Ty)}
+theorem findInst_append {GT GT2 : List (Callee × List Ty × List Ty × Ty)} {g : Id} {tps : List Ty}
+    {r : List Ty × Ty} (h : findInst GT g tps = some r) : findInst (GT ++ GT2) g tps = some r :=
+  findK_append h
+
+theorem instAgree_trans {GT1 GT2 GT3 : List (Callee × List Ty × List Ty × Ty)}
     (h12 : InstAgree GT1 GT2) (h23 : InstAgree GT2 GT3) : InstAgree GT1 GT3 := by
   intro g tps Ts U h
   obtain ⟨Ts2, U2, h2, e1, e2⟩ := h12 g tps Ts U h
   obtain ⟨Ts3, U3, h3, e3, e4⟩ := h23 g tps Ts2 U2 h2
   exact ⟨Ts3, U3, h3, e3.trans e1, e4.trans e2⟩
 
-theorem invOk_mono {ss : List ADTSort} {GT GT' : List (Id × List Ty × List Ty × Ty)}
+theorem invOk_mono {ss : List ADTSort} {GT GT' : List (Callee × List Ty × List Ty × Ty)}
     (hA : InstAgree GT GT') {s : Id} {tps : List Ty} (h : invOk ss GT s tps = true) :
     invOk ss GT' s tps = true := by
   unfold invOk at h ⊢
@@ -64,7 +83,22 @@ theorem invOk_mono {ss : List ADTSort} {GT GT' : List (Id × List Ty × List Ty 
   · intro h
     split at h
     · rename_i Ts B hf
-      obtain ⟨Ts', U', hf', e1, e2⟩ := hA _ _ _ _ hf
+      obtain ⟨Ts', U', hf', e1, e2⟩ := hA.fn hf
+      rw [hf']; simpa [e1, e2] using h
+    · cases h
+  · intro h; cases h
+
+theorem eqOk_mono {ss : List ADTSort} {GT GT' : List (Callee × List Ty × List Ty × Ty)}
+    (hA : InstAgree GT GT') {s : Id} {tps Fs : List Ty} (h : eqOk ss GT s tps Fs = true) :
+    eqOk ss GT' s tps Fs = true := by
+  unfold eqOk at h ⊢
+  revert h
+  split
+  · intro _; rfl
+  · intro h
+    split at h
+    · rename_i Ts B hf
+      obtain ⟨Ts', U', hf', e1, e2⟩ := hA.fn hf
       rw [hf']; simpa [e1, e2] using h
     · cases h
   · intro h; cases h
@@ -169,7 +203,7 @@ set_option maxHeartbeats 10000000 in
 mutual
 /-- The type check gives the same types with instances, types for type parameters and types of
 variables that agree up to erasure. -/
-theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+theorem tcE_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
     (hσ : SubstAgree σ σ') :
     ∀ (e : Expr) {Γ Γ' : List (Id × Ty)} (_ : CtxAgree Γ Γ') (T : Ty), tcE cs ss GT σ Γ e = some T →
       tcE cs ss GT' σ' Γ' e = some T
@@ -191,9 +225,15 @@ theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
   | .Forall x0 x1, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
     exact ite_mono (ctxVars_mono hC) h
-  | .UninterpretedCall x0 x1 x2, Γ, Γ', hC, T, h => by
+  | .UninterpretedCall g tps args, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
-    mfin
+    rw [hσ.all]
+    mlist args
+    (
+      rcases hf : findInterp GT g (erase_all (tps.map (esubst fun x => σ.lookup x))) with _ | ⟨Ts, U⟩
+      · simp [hf] at h
+      · obtain ⟨Ts', U', hf', e1, e2⟩ := hA.interp hf
+        rw [hf']; rw [hf] at h; simpa [e1, e2] using h)
   | .Error, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
     mfin
@@ -667,7 +707,7 @@ theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
       split
       · split
         · exact ite_mono fun hc => by
-            simp only [Bool.and_eq_true] at hc ⊢; exact ⟨⟨invOk_mono hA hc.1.1, hc.1.2⟩, hc.2⟩
+            simp only [Bool.and_eq_true] at hc ⊢; exact ⟨⟨⟨invOk_mono hA hc.1.1.1, eqOk_mono hA hc.1.1.2⟩, hc.1.2⟩, hc.2⟩
         · exact id
       · exact id)
   | .FPFMA x0 x1 x2 x3, Γ, Γ', hC, T, h => by
@@ -684,7 +724,7 @@ theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
     (
       rcases hf : findInst GT g (erase_all (tps.map (esubst fun x => σ.lookup x))) with _ | ⟨Ts, U⟩
       · simp [hf] at h
-      · obtain ⟨Ts', U', hf', e1, e2⟩ := hA _ _ _ _ hf
+      · obtain ⟨Ts', U', hf', e1, e2⟩ := hA.fn hf
         rw [hf']; rw [hf] at h; simpa [e1, e2] using h)
   | .FiniteBag es base, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
@@ -710,7 +750,7 @@ theorem tcE_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
     · intro h; cases h
 
 /-- `tcE_mono_of` for pairs. -/
-theorem tcP_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+theorem tcP_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
     (hσ : SubstAgree σ σ') :
     ∀ (es : List ExprPair) {Γ Γ' : List (Id × Ty)} (_ : CtxAgree Γ Γ') (K V : Ty), tcP cs ss GT σ Γ K V es = true →
       tcP cs ss GT' σ' Γ' K V es = true
@@ -727,7 +767,7 @@ theorem tcP_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
       | some X => rw [tcE_mono_of hA hσ v hC X hx]; rw [hx] at hv; exact hv
 
 /-- `tcE_mono_of` for lists. -/
-theorem tcL_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+theorem tcL_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
     (hσ : SubstAgree σ σ') :
     ∀ (es : List Expr) {Γ Γ' : List (Id × Ty)} (_ : CtxAgree Γ Γ') (Ts : List Ty), tcL cs ss GT σ Γ es = some Ts →
       tcL cs ss GT' σ' Γ' es = some Ts
@@ -740,7 +780,7 @@ theorem tcL_mono_of {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstA
 end
 
 /-- The type check gives the same types with instances that agree with those of `GT`. -/
-theorem tcE_mono {GT GT' : List (Id × List Ty × List Ty × Ty)} (hA : InstAgree GT GT') (e : Expr)
+theorem tcE_mono {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT') (e : Expr)
     (Γ : List (Id × Ty)) (T : Ty) (h : tcE cs ss GT σ Γ e = some T) :
     tcE cs ss GT' σ Γ e = some T :=
   tcE_mono_of hA (substAgree_refl σ) e (ctxAgree_refl Γ) T h

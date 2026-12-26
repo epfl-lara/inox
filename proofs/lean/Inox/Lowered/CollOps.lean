@@ -5,9 +5,11 @@ public import Inox.Lowered.CanonK
 public import Inox.SetOps
 public import Inox.MonoAll
 public import Inox.PrimsDistinct
+public import Inox.Lowered.Distinct
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Operations on sets and maps of values that are lowered
@@ -473,6 +475,9 @@ variable {O : Oracle} {Ps : Program} {fuel : Int}
 /-- The entries of a map whose key is of the class of `a` (of the same `canonD`). -/
 noncomputable def keyIs (a : Value) (e : MapEntry) : Bool := decide (canonD (entryKey e) = canonD a)
 
+/-- The entries of a map whose key is not of the class of `a`. -/
+noncomputable def keyOut (a : Value) (e : MapEntry) : Bool := !keyIs a e
+
 /-- Where the semantics compares the keys of `xs` with `a` by their normal forms, the lookup of `a`
 finds the value of the first entry of the class of `a`. -/
 theorem map_get_m (hO : O.Sound) {a d : Value} : ∀ {xs : List MapEntry}, (∀ k ∈ entryKeys xs,
@@ -490,26 +495,25 @@ theorem map_get_m (hO : O.Sound) {a d : Value} : ∀ {xs : List MapEntry}, (∀ 
       simp [mget, keyCls, entryKey, hk]
 
 /-- Where the semantics compares the keys of `xs` with `a` by their normal forms, the removal of
-`a` removes the first entry of the class of `a`. -/
+`a` removes the entries of the class of `a`. -/
 theorem map_remove_eraseP {a : Value} :
     ∀ {xs : List MapEntry}, (∀ k ∈ entryKeys xs,
       O.value_eq Ps fuel k a = .Ok (decide (canonD k = canonD a))) →
-      map_remove O Ps fuel xs a = .Ok (xs.eraseP (keyIs a))
+      map_remove O Ps fuel xs a = .Ok (xs.filter (keyOut a))
   | [], _ => by simp [map_remove]
   | .MapEntry k b :: xs, h => by
     rw [map_remove]
-    rw [h k (by simp [map_keys]), List.eraseP_cons]
+    rw [h k (by simp [map_keys]), List.filter_cons,
+      map_remove_eraseP fun k' hm => h k' (by simp only [map_keys]; exact .tail _ hm)]
     by_cases hk : canonD k = canonD a
-    · simp [hk, keyIs, entryKey]
-    · simp only [hk, decide_false, Bool.false_eq_true, dite_false, keyIs, entryKey]
-      rw [map_remove_eraseP fun k' hm => h k' (by simp only [map_keys]; exact .tail _ hm)]
-      simp
+    · simp [hk, keyOut, keyIs, entryKey]
+    · simp [hk, keyOut, keyIs, entryKey]
 
-/-- Where the semantics compares keys by their normal forms, putting `a` removes the first entry of
-its class and adds it in front. -/
+/-- Where the semantics compares keys by their normal forms, putting `a` removes the entries of its
+class and adds it in front. -/
 theorem map_put_eraseP {a v : Value} {xs : List MapEntry}
     (h : ∀ k ∈ entryKeys xs, O.value_eq Ps fuel k a = .Ok (decide (canonD k = canonD a))) :
-    map_put O Ps fuel xs a v = .Ok (.MapEntry a v :: xs.eraseP (keyIs a)) := by
+    map_put O Ps fuel xs a v = .Ok (.MapEntry a v :: xs.filter (keyOut a)) := by
   simp only [map_put, map_remove_eraseP h]
 
 /-- The entries whose key has no element of its class in `ks`. -/
@@ -531,29 +535,28 @@ theorem map_without_filter (hO : O.Sound) {ks : List Value} :
       simp [outOf, entryKey, hk]
 
 theorem keyCls_eraseP (a v : Value) : ∀ xs : List MapEntry,
-    keyCls v (xs.eraseP (keyIs a)) = if v = canonD a then (keyCls v xs).tail else keyCls v xs
+    keyCls v (xs.filter (keyOut a)) = if v = canonD a then [] else keyCls v xs
   | [] => by simp [keyCls]
   | e :: xs => by
-    rw [List.eraseP_cons]
+    have ih := keyCls_eraseP a v xs
+    simp only [keyCls] at ih ⊢
+    rw [List.filter_cons]
     by_cases he : canonD (entryKey e) = canonD a
-    · have : keyIs a e = true := by simp [keyIs, he]
-      simp only [this, ite_true]
+    · have : keyOut a e = false := by simp [keyOut, keyIs, he]
+      simp only [this, Bool.false_eq_true, ite_false, ih]
       by_cases hv : v = canonD a
-      · simp [keyCls, hv, he]
+      · simp [hv]
       · have : ¬ canonD (entryKey e) = v := fun h => hv (h ▸ he)
-        simp [keyCls, hv, this]
-    · have : keyIs a e = false := by simp [keyIs, he]
-      have ih := keyCls_eraseP a v xs
-      simp only [keyCls] at ih ⊢
-      simp only [this, Bool.false_eq_true, ite_false, List.filter_cons]
-      rw [ih]
+        simp [hv, this]
+    · have : keyOut a e = true := by simp [keyOut, keyIs, he]
+      simp only [this, ite_true, List.filter_cons, ih]
       by_cases hv : v = canonD a
       · subst hv; simp [he]
       · simp only [hv, ite_false]
 
 /-- Putting an entry gives its value to the lookups of its key and keeps the others. -/
 theorem mget_put {a v d b : Value} {xs : List MapEntry} :
-    mget (.MapEntry a v :: xs.eraseP (keyIs a)) d b =
+    mget (.MapEntry a v :: xs.filter (keyOut a)) d b =
       if canonD b = canonD a then v else mget xs d b := by
   have h := keyCls_eraseP a (canonD b) xs
   simp only [mget, keyCls, List.filter_cons, entryKey] at h ⊢
@@ -587,9 +590,9 @@ theorem mget_outOf {ks : List Value} {xs : List MapEntry} {d b : Value} :
 
 /-- The keys of the entries of a map that a put adds to. -/
 theorem entryKeys_put {a v b : Value} {xs : List MapEntry}
-    (h : b ∈ entryKeys (.MapEntry a v :: xs.eraseP (keyIs a))) : b = a ∨ b ∈ entryKeys xs := by
+    (h : b ∈ entryKeys (.MapEntry a v :: xs.filter (keyOut a))) : b = a ∨ b ∈ entryKeys xs := by
   simp only [map_keys, List.mem_cons] at h
-  exact h.imp_right fun h => (keys_sublist List.eraseP_sublist).subset h
+  exact h.imp_right fun h => (keys_sublist List.filter_sublist).subset h
 
 /-- What a merge gives: the entries `zs`, of the default `d2`, give the keys of the classes of `ks`
 the values that the entries `xs` with the default `d1` give them, and the others those of `ys`. -/
@@ -611,7 +614,7 @@ theorem map_take_m (hO : O.Sound) {Q : Value → Prop}
   | [], acc, _, _ => ⟨acc, by simp only [map_take], ⟨by simp, fun _ h => .inr h, fun _ _ h => .inl h⟩⟩
   | k :: ks, acc, hk, ha => by
     have hkQ := hk k (.head _)
-    have ha' : ∀ b ∈ entryKeys (.MapEntry k (mget xs d1 k) :: acc.eraseP (keyIs k)), Q b :=
+    have ha' : ∀ b ∈ entryKeys (.MapEntry k (mget xs d1 k) :: acc.filter (keyOut k)), Q b :=
       fun b hb => (entryKeys_put hb).elim (fun h => h ▸ hkQ) (ha b)
     obtain ⟨zs, h, hz⟩ := map_take_m hO hq hx d2 (fun x hx' => hk x (.tail _ hx')) ha'
     refine ⟨zs, ?_, fun b => ?_, fun b hb => ?_, fun a b hb => ?_⟩
@@ -637,7 +640,7 @@ theorem map_take_m (hO : O.Sound) {Q : Value → Prop}
       · rcases List.mem_cons.mp h with h | h
         · cases h
           exact .inr ((mget_mem xs d1 _).imp id fun ⟨k, h, _⟩ => ⟨k, h⟩)
-        · exact .inl (List.mem_of_mem_eraseP h)
+        · exact .inl (List.mem_of_mem_filter h)
       · exact .inr h
 
 /-- Where the semantics compares the values of `Q` by their normal forms, it merges maps of such
@@ -666,8 +669,8 @@ theorem lookRel_nil {d d' : Value} (hd : Rw d d') : LookRel Rk Rw [] d [] d' :=
 theorem lookRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {xs xs' : List MapEntry}
     {d d' a a' v v' : Value} (fk : ∀ a ∈ entryKeys xs, FoV a) (h : LookRel Rk Rw xs d xs' d')
     (fa : FoV a) (ha : Rk a a') (hv : Rw v v') :
-    LookRel Rk Rw (.MapEntry a v :: xs.eraseP (keyIs a)) d
-      (.MapEntry a' v' :: xs'.eraseP (keyIs a')) d' := by
+    LookRel Rk Rw (.MapEntry a v :: xs.filter (keyOut a)) d
+      (.MapEntry a' v' :: xs'.filter (keyOut a')) d' := by
   refine ⟨h.1, fun b hb hn => ?_, fun b' hb => ?_, fun x y hm => ?_⟩
   · rw [mget_put] at hn ⊢
     by_cases hc : canonD b = canonD a
@@ -679,8 +682,8 @@ theorem lookRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {xs xs' : List MapEntry}
       refine ⟨b', r1, ?_⟩
       rwa [mget_put, ite_eq_right fun h => hc ((hk _ _ _ _ (fk b hm) fa r1 ha).mpr h)]
   · have key : ∀ b, FoV b → Rk b b' → Rw (mget xs d b) (mget xs' d' b') ∨ b = a →
-        Rw (mget (.MapEntry a v :: xs.eraseP (keyIs a)) d b)
-          (mget (.MapEntry a' v' :: xs'.eraseP (keyIs a')) d' b') := fun b fb r hr => by
+        Rw (mget (.MapEntry a v :: xs.filter (keyOut a)) d b)
+          (mget (.MapEntry a' v' :: xs'.filter (keyOut a')) d' b') := fun b fb r hr => by
       rw [mget_put, mget_put]
       by_cases hc : canonD b = canonD a
       · rwa [ite_eq_left hc, ite_eq_left ((hk _ _ _ _ fb fa r ha).mp hc)]
@@ -692,7 +695,7 @@ theorem lookRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {xs xs' : List MapEntry}
       exact ⟨b, fb, r1, key b fb r1 (.inl r2)⟩
   · rcases List.mem_cons.mp hm with hm | hm
     · cases hm; exact ⟨v, hv⟩
-    · exact h.2.2.2 x y (List.mem_of_mem_eraseP hm)
+    · exact h.2.2.2 x y (List.mem_of_mem_filter hm)
 
 /-- Merging maps of related lookups by sets of related keys. -/
 theorem lookRel_merge (hk : KeepsD Rk) (hl : LeftD Rk) (hw : LeftD Rw) {ks ks' : List Value}
@@ -781,8 +784,8 @@ end Own
 
 theorem has_set_inv {A : Option Ty} {e : LK} {A' : Ty} {xs : List Value}
     (h : Has T Cd (.mset A e) (.SetV A' xs)) :
-    (∀ x ∈ xs, Has T Cd e x) ∧ StoredAt A A' ∧ prims_distinct xs = true := by
-  cases h with | mset h1 h2 h3 => exact ⟨h1, h2, h3⟩
+    (∀ x ∈ xs, Has T Cd e x) ∧ StoredAt A A' ∧ prims_distinct xs = true ∧ Cd.coll xs := by
+  cases h with | mset h1 h2 h3 h4 => exact ⟨h1, h2, h3, h4⟩
 
 namespace Own
 
@@ -833,7 +836,7 @@ end Own
 section AtKinds
 open Classical
 variable (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
+  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P)
   {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {xs xs' : List MapEntry} {d d' : Value}
   {fuel : Int}
 
@@ -855,7 +858,7 @@ theorem has_mget (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) (a : Value) 
 
 namespace Own
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps find related values at related keys. -/
 theorem map_get_vk (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
@@ -865,6 +868,7 @@ theorem map_get_vk (hk : elK E kk = true)
       O.map_get P fuel xs' a' d' = .Ok (mget xs' d' a') ∧
       VH K.kinds Cd K C w (mget xs d a) (mget xs' d' a') CT := by
   simp only [VK] at rm
+  obtain ⟨-, rm⟩ := rm
   have hx := has_map_keys hm
   have fo := elK_foK hk
   refine ⟨map_get_m hO fun k hm => (eqC2_has hO hE hs hk (hx k hm) ha.1).1 fuel,
@@ -872,11 +876,11 @@ theorem map_get_vk (hk : elK E kk = true)
     lookRel_get (A := A1) (B := B1) (vk_keepsD hK hE.fo fo) (vk_leftD w)
       (.inr fun k h => has_foV hE.fo (hx k h) fo) rm (has_foV hE.fo ha.1 fo) ha.2⟩
   obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-  exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+  exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps stay related where related keys are updated with related values. -/
-theorem map_put_vk (hk : elK E kk = true)
+theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
     (rm : VK K C (.mmap A B kk w) (.MapV A1 B1 xs d) (.MapV A2 B2 xs' d') CT) {a a' v v' : Value}
     (ha : VH K.kinds Cd K C kk a a' CT) (hv : VH K.kinds Cd K C w v v' CT) {ys : List MapEntry}
@@ -885,6 +889,7 @@ theorem map_put_vk (hk : elK E kk = true)
       ∃ ys', map_put O P fuel xs' a' v' = .Ok ys' ∧
         VK K C (.mmap A B kk w) (.MapV A1 B1 ys d) (.MapV A2 B2 ys' d') CT := by
   simp only [VK] at rm ⊢
+  obtain ⟨tm, rm⟩ := rm
   have hx := has_map_keys hm
   have fo := elK_foK hk
   have e := map_put_eraseP (O := O) (Ps := Ps) (fuel := fuel) (v := v)
@@ -893,22 +898,23 @@ theorem map_put_vk (hk : elK E kk = true)
   rw [e] at h
   cases h
   refine ⟨?_, _, map_put_eraseP fun k hm => ?_,
-    lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
-      (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩
+    ⟨tm, lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
+      (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩⟩
   · cases hm with
-    | mmap h1 h2 h3 hA hB hn =>
-      refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd) <;>
+    | mmap h1 h2 h3 hA hB hn hc0 =>
+      refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd)
+        (hc.map_put hO hpd hc0) <;>
         rcases List.mem_cons.mp h with h | h
       · cases h; exact ha.1
-      · exact h1 k b (List.mem_of_mem_eraseP h)
+      · exact h1 k b (List.mem_of_mem_filter h)
       · cases h; exact hv.1
-      · exact h2 k b (List.mem_of_mem_eraseP h)
+      · exact h2 k b (List.mem_of_mem_filter h)
   · obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-    exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+    exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- The merges of related maps at related sets of keys are related. -/
-theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
+theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
     {ks ks' : List Value} {ys ys' : List MapEntry} {d2 d2' : Value}
     (hks : Pm (fun a b => VH K.kinds Cd K C kk a b CT) ks ks')
     (hx : Has K.kinds Cd (.mmap A3 B3 kk w) (.MapV A4 B4 xs d))
@@ -922,6 +928,8 @@ theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : T
         map_take O P fuel rest' ks' xs' d' = .Ok zs' ∧
         VK K C (.mmap A B kk w) (.MapV A1 B1 zs d2) (.MapV A2 B2 zs' d2') CT := by
   simp only [VK] at rx ry ⊢
+  obtain ⟨-, rx⟩ := rx
+  obtain ⟨ty, ry⟩ := ry
   have fo := elK_foK hk
   have ff : ∀ {k}, Has K.kinds Cd kk k → FoV k := fun h => has_foV hE.fo h fo
   have kx := has_map_keys hx
@@ -935,19 +943,20 @@ theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : T
   cases e2
   obtain ⟨rest', zs', e1', e2', hz'⟩ := map_merge_m hO
     (Q := fun a' => ∃ a, VK K C kk a a' CT) (Ps := P) (fuel := fuel)
-    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hk ha hb).1 fuel)
+    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hP hk ha hb).1 fuel)
     (fun x h => let ⟨a, _, r⟩ := hks.2 x h; ⟨a, r.2⟩)
     (fun x h => let ⟨a, _, r, _⟩ := rx.2.2.1 x h; ⟨a, r⟩) (d1 := d')
     (fun x h => let ⟨a, _, r, _⟩ := ry.2.2.1 x h; ⟨a, r⟩) d2'
-  refine ⟨?_, rest', zs', e1', e2', lookRel_merge (vk_keepsD hK hE.fo fo) (vk_leftD kk)
+  refine ⟨?_, rest', zs', e1', e2', ty, lookRel_merge (vk_keepsD hK hE.fo fo) (vk_leftD kk)
     (vk_leftD w) (pm_vk hks) rx ry (fun a h => ff (pm_has hks a h)) (fun a h => ff (kx a h))
     (fun a h => ff (ky a h)) hz hz'⟩
   cases hx with
   | mmap a1 a2 a3 _ _ _ =>
   cases hy with
-  | mmap b1 b2 b3 hA hB hn =>
+  | mmap b1 b2 b3 hA hB hn hc0 =>
   refine .mmap (fun a b h => ?_) (fun a b h => ?_) b3 hA hB
     (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2)
+    (hc.map_take hO h2 (hc.map_without hO h1 hc0))
   · exact (hz.key a (mem_entryKeys h)).elim (pm_has hks a) (ky a)
   · rcases hz.val a b h with h | rfl | ⟨k, h⟩
     · exact b2 a b h

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The run of a term after a step follows the run before it
 -/
@@ -94,30 +95,30 @@ theorem sim_mono {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) {n : I
 /-! ## The equality of values -/
 
 /-- Related values of the type `T`. -/
-def VT (O : Oracle) (P : Program) (S : Prop) (T : Ty) (v w : Value) : Prop := VR O P S v w ∧ TCV O P T w
+def VT (O : Oracle) (P : Program) (S : Prop) (T : Ty) (v w : Value) : Prop := VR O P S v w ∧ TCW O P T w
 
-theorem rl_vt {T : Ty} {xs ys : List Value} (h : RL (VR O P S) xs ys) (hT : TCVE O P T ys) :
+theorem rl_vt {T : Ty} {xs ys : List Value} (h : RL (VR O P S) xs ys) (hT : TCWE O P T ys) :
     RL (VT O P S T) xs ys := by
   induction h with
   | nil => exact .nil
   | cons h _ ih => cases hT with | cons hT ht => exact .cons ⟨h, hT⟩ (ih ht)
 
-theorem rb_vt {T : Ty} {xs ys : List BagEntry} (h : RB (VR O P S) xs ys) (hT : TCVB O P T ys) :
+theorem rb_vt {T : Ty} {xs ys : List BagEntry} (h : RB (VR O P S) xs ys) (hT : TCWB O P T ys) :
     RB (VT O P S T) xs ys := by
   induction h with
   | nil => exact .nil
   | cons h _ ih => cases hT with | cons hT ht => exact .cons ⟨h, hT⟩ (ih ht)
 
 theorem rm_vt {K T : Ty} {xs ys : List MapEntry} (h : RM (VR O P S) (VR O P S) xs ys)
-    (hT : TCVM O P K T ys) : RM (VT O P S K) (VT O P S T) xs ys := by
+    (hT : TCWM O P K T ys) : RM (VT O P S K) (VT O P S T) xs ys := by
   induction h with
   | nil => exact .nil
   | cons h hv _ ih => cases hT with | cons hT hT' ht => exact .cons ⟨h, hT⟩ ⟨hv, hT'⟩ (ih ht)
 
 theorem sim_values_eq (hO : O.SoundRest) {n : Int} {s : Nat} (HV : ∀ T, SimEq O P S (VT O P S T) n s) :
     ∀ {Ts : List Ty} {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x < s) →
-    (∀ y ∈ ys, sizeOf y < s) → RL (VR O P S) xs xs' → RL (VR O P S) ys ys' → TCVL O P Ts xs' →
-    TCVL O P Ts ys' → Sim S Eq (O.values_eq P n xs ys) (fun m => O.values_eq P m xs' ys')
+    (∀ y ∈ ys, sizeOf y < s) → RL (VR O P S) xs xs' → RL (VR O P S) ys ys' → TCWL O P Ts xs' →
+    TCWL O P Ts ys' → Sim S Eq (O.values_eq P n xs ys) (fun m => O.values_eq P m xs' ys')
   | _, _, _, _, _, _, _, .nil, .nil, _, _ => by
     simp only [hO.values_eq]; exact .const (fun _ => rfl) _
   | _, _, _, _, _, _, _, .nil, .cons _ _, _, _ => by
@@ -137,7 +138,7 @@ theorem sim_values_eq (hO : O.SoundRest) {n : Int} {s : Nat} (HV : ∀ T, SimEq 
     · exact .const (fun _ => rfl) _
 
 /-- A value of a type is one of the type without its refinements. -/
-theorem tcv_strip : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefTy T) v
+theorem tcv_strip : ∀ {T : Ty} {v : Value}, TCW O P T v → TCW O P (unrefTy T) v
   | .RefinementType x T p, v, h => by
     rw [unrefTy]
     cases h with
@@ -318,7 +319,16 @@ theorem sim_value_eq (hO : EvalOk O P) (n : Int) : ∀ s T, SimEq O P S (VT O P 
               split
               · exact key (by omega) hb
               · exact .ok rfl
-            · exact .ok rfl
+            · follow sim_keys_cover hO' (HV _) k (fun x v h => (hm (by omega) x v h).1)
+                (fun x v h => (hm (by omega) x v h).1) ha hb with c c' N hc hr hg
+              subst hc
+              split
+              · follow key (by omega) ha with w w' N hw hr hg
+                subst hw
+                split
+                · exact key (by omega) hb
+                · exact .ok rfl
+              · exact .ok rfl
       all_goals cases hf
     case ADTV c t xs =>
       obtain ⟨xs', rfl, ha, hae⟩ := ha
@@ -377,11 +387,11 @@ structure EnvR (O : Oracle) (P : Program) (S : Prop) (vs vs' : List Binding) : P
   rel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a'
 
 /-- What the simulation asks of the environments of a term of the variables `Γ`. -/
-structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs vs' : List Binding) : Prop where
   gt : GTOk P GT
   tys : TyAgree σ tys
-  val : CtxV O P Γ vs'
+  val : CtxW O P Γ vs'
   env : EnvR O P S vs vs'
 
 theorem EnvR.refl (vs : List Binding) : EnvR O P S vs vs :=
@@ -446,7 +456,7 @@ abbrev Run (O : Oracle) (P : Program) (S : Prop) (n : Int) (tys : List TypeBindi
   Sim S (VR O P S) (eval O P true n (.Env tys vs) e) (fun m => eval O P true m (.Env tys vs') e')
 
 /-- The term is the same after the step, or the facts of the path to the step hold. -/
-def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs' : List Binding) (e e' : Expr) : Prop :=
   e = e' ∨ ∃ Fs, (σ = [] → tys = []) ∧ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧ XR O P S GT σ Γ Fs e e'
 
@@ -468,8 +478,8 @@ variable (hO : EvalOk O P) {n : Int} (H : 0 < n → SimH O P S (n - 1))
 include hO H
 
 theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
-    (hT : TCV O P (.FunctionType Ts U) f') {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
-    (hX : TCVL O P Ts xs') :
+    (hT : TCW O P (.FunctionType Ts U) f') {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
+    (hX : TCWL O P Ts xs') :
     Sim S (VR O P S) (apply O P true n f xs) (fun m => apply O P true m f' xs') := by
   by_cases hn : n ≤ 0
   · have hc : ∃ ps b E, f = .ClosureV ps b E := by
@@ -486,7 +496,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
     cases hT with
     | base h => simp [baseV] at h
     | clo GT hGT σ Γ hb hbd hval hag =>
-      rename_i ps b tys vs U
+      rename_i ps b tys vs U _
       rw [apply, dite_eq_right hn]
       refine Sim.late 1 (fun m hm => by rw [apply, dite_eq_right (by omega)]) ?_
       rcases (EnvR.refl (O := O) (P := P) (S := S) vs).bind (ids := param_ids ps) hx with
@@ -525,24 +535,23 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
         · exact Inox.Bridge.lookup_bind_not vs' h2 hy
 
 /-- A call of an instance of `GT` on related values. -/
-theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
-    (hX : TCVL O P (erase_all Ts) xs')
+    (hX : TCWL O P (erase_all Ts) xs')
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
     Sim S (VR O P S) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv xs') := by
   by_cases hn : n ≤ 0
   · rw [call, dite_eq_left hn]; exact .oof
   replace H := H (by omega)
-  unfold findInst at hg
+  unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
   have hmem := List.mem_of_find?_eq_some hq
   have hqp := List.find?_some hq
   simp only [Bool.and_eq_true, beq_iff_eq] at hqp
   obtain ⟨hq1, hq2⟩ := hqp
   have hq2 := ebeqs_sound hq2
-  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hGT q hmem
-  rw [hq1] at hl
+  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hGT.fn hmem hq1
   rw [hqe] at hok hlen
   rw [call, dite_eq_right hn]
   refine Sim.late 1 (fun m hm => by rw [call, dite_eq_right (by omega)]) ?_
@@ -559,6 +568,41 @@ theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
     simp only [append_env_nil, List.append_nil] at hE' hB hE
     exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_zip_erase (by rw [hq2]; exact hag tparams), hE', hE⟩
       body body _ hok hB (.inl rfl))
+
+/-- A call of an instance of `GT` of an uninterpreted function on related values. -/
+theorem sim_interp {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
+    (hX : TCWL O P (erase_all Ts) xs') (htps : erase_all (O.resolve_all tenv tps0) = tps) :
+    Sim S (VR O P S) (callInterp O P true n f tps0 tenv xs)
+      (fun m => callInterp O P true m f tps0 tenv xs') := by
+  by_cases hn : n ≤ 0
+  · rw [callInterp, dite_eq_left hn]; exact .oof
+  replace H := H (by omega)
+  unfold findInterp findK at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  obtain ⟨-, _, _, ids, _, _, body, hl, hlen, -, hok⟩ := hGT.unint hmem hq1
+  rw [hq2, ← htps] at hl
+  rw [hqe] at hok hlen
+  rw [callInterp, dite_eq_right hn]
+  refine Sim.late 1 (fun m hm => by rw [callInterp, dite_eq_right (by omega)]) ?_
+  obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
+  simp only [pIs] at hl
+  simp only [hl]
+  rcases (EnvR.refl (O := O) (P := .Program fs cs ss is eqs x) (S := S) []).bind (ids := ids) hx with
+    ⟨h1, h2⟩ | ⟨bs, bs', h1, h2, hE⟩
+  · simp only [h1, h2]; exact .stuck
+  · simp only [h1, h2]
+    have hE' := ctxV_bind (ctxV_nil (vs := [])) hX h2
+    have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen h2
+      fun x _ _ => by simp [ibVarTy, lookup_var]
+    simp only [append_env_nil, List.append_nil] at hE' hB hE
+    exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_nil, hE', hE⟩ body body _ hok hB (.inl rfl))
 
 end
 

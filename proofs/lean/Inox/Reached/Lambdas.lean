@@ -3,6 +3,7 @@ module
 
 public import Inox.Reached.PredCheck
 public import Inox.Reached.BodyInst2
+public import Inox.SelGuards
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -260,50 +261,118 @@ def conjs : SmtTerm → List SmtTerm
   | .and a b => a :: conjs b
   | t => [t]
 
-/-- The witness of the applications `A` and `B` of a function of `S`, that applies function values or
-that is called with their codes, to two variables of the query and to the same variables of the
-query, which stands for the function of failures too. -/
-def witTOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (A B : SmtTerm) :
-    Option WitF :=
-  match smtArgs A, smtArgs B with
-  | a :: as, b :: bs => do
-    let t ← S.find? fun t => decide (smtHead A = .UConst (nm t.name) (t.toDef D).ty)
-    let av ← gvar D Γ a
-    let bv ← gvar D Γ b
-    let ws ← as.mapM (gvar D Γ)
-    if as = bs ∧ smtHead A = smtHead B ∧ (!t.prop &&
-        tysEqB D (t.params.map Prod.snd) (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2) = true then
-      some (t, t, av, bv, ws)
-    else none
-  | _, _ => none
+/-- A witness that two function values differ, of any two expressions of the query: the function that applies
+function values, or their codes, the expressions of the query of the two function values, their type,
+and the variables of the query of the arguments where their values differ. -/
+structure WitT where
+  /-- the function that applies the function values -/
+  app : Sig
+  /-- the function values -/
+  a : Expr
+  b : Expr
+  /-- their type -/
+  ty : Ty
+  /-- the arguments -/
+  ws : List (Id × Ty)
 
-/-- The witness of a fact `(=> g d)` of a `Witness` rule where no application fails: the steps
-define `g` as a conjunction that has `(not (= a b))` for two variables `a` and `b` of the query, and
-`d`, under a guard, as `(not (= A B))`, where `A` and `B` apply `a` and `b`, in some order, to the
-same variables of the query. -/
-def witTOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
-    SmtTerm → Option WitF
-  | .imp g d => (gdefOf r d).bind fun δ => match δ with
-    | .not (.eq A B) => (defOf r g).bind fun G => (witTOfDefs D S Γ A B).bind fun w =>
-      let a := gconst D w.2.2.1
-      let b := gconst D w.2.2.2.1
-      if (conjs G).any (fun c => decide (c = .not (.eq a b)) || decide (c = .not (.eq b a))) then
-        some w
+/-- The expression that the term `t` of a function value reads as: a variable of the query, or an
+expression of the query. -/
+def sideExpr (r : TermSteps) (D : List Data) (Γ : List (Id × Ty)) (t : SmtTerm) : Expr :=
+  match gvar D Γ t with
+  | some (y, _) => .Variable y
+  | none => back r.tuples (appIds r) t
+
+/-- The term of a function value `e` of the type `T`. -/
+def sideT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (T : Ty) : Expr → SmtTerm
+  | .Variable y => gconst D (y, T)
+  | e => tr D S Γ e
+
+/-- The expression `e` of the query is of the type `T`. -/
+def sideOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (T : Ty) : Expr → Bool
+  | .Variable y => match Γ.lookup y with
+    | some U => tyEqB D U T
+    | none => false
+  | e => match infer D S Γ e with
+    | some k => tyEqB D k.ty T
+    | none => false
+
+/-- The condition under which the function values of the witness `w` exist. -/
+def witGuard (D : List Data) (w : WitT) : Expr := sideGuard (dataGuard D) w.a w.b
+
+/-- The witness of the applications of the function `h` of `S`, which applies function values or their
+codes, to `a` and to `b`, and to the same variables `as` of the query. -/
+def witTOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (h a b : SmtTerm)
+    (as : List SmtTerm) : Option WitT := do
+  let t ← S.find? fun t => decide (h = .UConst (nm t.name) (t.toDef D).ty)
+  let ws ← as.mapM (gvar D Γ)
+  match t.params with
+  | (_, T) :: ps =>
+    let w : WitT := ⟨t, sideExpr r D Γ a, sideExpr r D Γ b, T, ws⟩
+    if (!t.prop && tysEqB D (ps.map Prod.snd) (ws.map Prod.snd) && sideOk D S Γ T w.a &&
+        sideOk D S Γ T w.b && sideOk D S Γ .BooleanType (witGuard D w)) = true then some w else none
+  | [] => none
+
+/-- The literals that hold where the literal `g` does, through the definitions of the steps, at most
+`n` deep. -/
+def underLits (r : TermSteps) : Nat → SmtTerm → List SmtTerm
+  | 0, g => [g]
+  | n + 1, g => g :: match defOf r g with
+    | some G => (conjs G).flatMap (underLits r n)
+    | none => match g with
+      | .and _ _ => (conjs g).flatMap (underLits r n)
+      | _ => []
+
+/-- The terms that the facts say equal to the constant `t` where the literals `G` hold, `t`, and what a step
+defines it as, such as the call of the function that lifts a lambda. -/
+def eqSides (r : TermSteps) (G : List SmtTerm) (t : SmtTerm) : List SmtTerm :=
+  t :: (defOf r t).toList ++ if (asConst t).isNone then [] else (r.facts.map __eo_to_smt).filterMap fun φ => match φ with
+    | .imp g (.eq u v) =>
+      if (conjs g).all fun c => G.any fun d => decide (c = d) then
+        if v = t then some u else if u = t then some v else none
       else none
     | _ => none
-  | _ => none
 
-/-- The witnesses of the facts whose `d` is a step, where no application fails. -/
-def witTsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List WitF :=
-  (r.facts.map __eo_to_smt).filterMap (witTOf r D S Γ)
+/-- The constant of whether the values of the applications differ in the conclusion of a `Witness` rule:
+all of it where no application fails, and otherwise as `witFOf` reads it. -/
+def differOf : SmtTerm → SmtTerm
+  | .or (.not (.eq _ _)) (.or (.and _ (.and _ (.and d (.Boolean true)))) (.Boolean false)) => d
+  | d => d
 
-/-- The clause of such a witness: where the two function values differ, their values at the
-arguments do. -/
-def witClauseT (D : List Data) (w : WitF) : SmtTerm :=
-  let T := SmtTerm.UConst (nm w.2.1.name) (w.2.1.toDef D).ty
-  let args := w.2.2.2.2.map (gconst D)
-  .imp (.not (.eq (gconst D w.2.2.1) (gconst D w.2.2.2.1)))
-    (.not (.eq (spine T (gconst D w.2.2.1 :: args)) (spine T (gconst D w.2.2.2.1 :: args))))
+/-- The witnesses of a fact `(=> g d)` of a `Witness` rule, where applications may fail or not (`differOf`):
+the steps define `d`, under a guard, as `(not (= A B))`, where `A` and `B` apply two function values to the same variables of
+the query. A function value that a constant names may also be read as one that it equals where `g`
+holds. -/
+def witsTOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
+    SmtTerm → List WitT
+  | .imp g d => match gdefOf r (differOf d) with
+    | some (.not (.eq A B)) => match smtArgs A, smtArgs B with
+      | a :: as, b :: bs =>
+        if as = bs ∧ smtHead A = smtHead B then
+          let G := underLits r 10 g
+          (eqSides r G a).flatMap fun a' => (eqSides r G b).filterMap fun b' =>
+            if a' = b' then none else witTOf r D S Γ (smtHead A) a' b' as
+        else []
+      | _, _ => []
+    | _ => []
+  | _ => []
+
+/-- The witnesses of the facts whose `d` is a step (`witsTOf`). -/
+def witTsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List WitT :=
+  (r.facts.map __eo_to_smt).flatMap (witsTOf r D S Γ)
+
+/-- The clause `c` where the condition `g` holds. -/
+def underGuard (g c : SmtTerm) : SmtTerm :=
+  if g = .Boolean true then c else if __smtx_typeof c = .Bool then .imp g c else .Boolean true
+
+/-- The clause of such a witness where no application fails: where the two function values exist
+(`witGuard`) and differ, their values at the arguments do. -/
+def witClauseT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : WitT) : SmtTerm :=
+  let T := SmtTerm.UConst (nm w.app.name) (w.app.toDef D).ty
+  let args := w.ws.map (gconst D)
+  let a := sideT D S Γ w.ty w.a
+  let b := sideT D S Γ w.ty w.b
+  underGuard (sideT D S Γ .BooleanType (witGuard D w))
+    (.imp (.not (.eq a b)) (.not (.eq (spine T (a :: args)) (spine T (b :: args)))))
 
 /-- The clause of a witness in terms of the constants `fa` and `fb` of the applications, where
 they are those applications. -/
@@ -365,14 +434,13 @@ def appOkClause (D : List Data) (a : AppOk) : SmtTerm :=
   .not (spine (.UConst (nm a.1.name) (a.1.toDef D).ty)
     (gconst D a.2.1 :: a.2.2.map .Boolean))
 
-/-- The clauses of the witnesses, where `wit` asks for them: these hold where the values of the
+/-- The clauses of the witnesses with failures, where `wit` asks for them: these hold where the values of the
 variables of the witnesses are witnesses (`WitsV`). -/
 def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (wit : Bool) : List SmtTerm :=
   if wit then
     (appOksOf r D S Γ).map (appOkClause D) ++
-    (witFsC r D S Γ).map (witClauseF D) ++
-    (witTsOf r D S Γ).map (witClauseT D)
+    (witFsC r D S Γ).map (witClauseF D)
   else []
 
 /-- `o` is the type `T` of integers or of Booleans. -/
@@ -909,7 +977,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   let instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1))

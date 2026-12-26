@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Substituting an expression for a variable
 
@@ -22,6 +23,13 @@ the lets of variables that lambdas capture (`substL_evalA`).
 namespace Inox.Simplified
 
 open Inox.Semantics
+
+/-- The pair of expressions `p` with `f` of each, or nothing. -/
+def substPair (f : Expr → Option Expr) : ExprPair → Option ExprPair
+  | .ExprPair k v =>
+    match f k, f v with
+    | some k', some v' => some (.ExprPair k' v')
+    | _, _ => none
 
 /-- `e` where the variable `x` is the expression `w`, `n` deep, or nothing: for the expressions
 without binders, and, where `lam`, for those whose binders are lets of variables that `w` doesn't
@@ -102,6 +110,8 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .And es => (es.mapM (substW lam x w n)).map .And
     | .Or es => (es.mapM (substW lam x w n)).map .Or
     | .FunctionInvocation f tps es => (es.mapM (substW lam x w n)).map (.FunctionInvocation f tps)
+    | .UninterpretedCall f tps es =>
+      (es.mapM (substW lam x w n)).map (.UninterpretedCall f tps)
     | .ADT c tps es => (es.mapM (substW lam x w n)).map (.ADT c tps)
     | .Application f es =>
       match substW lam x w n f, es.mapM (substW lam x w n) with
@@ -165,6 +175,123 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
       | some c', some a', some b' => some (.SubString c' a' b')
       | _, _, _ => none
     | .Tuple es => (es.mapM (substW lam x w n)).map .Tuple
+    | .SetUnion a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetUnion a' b')
+      | _, _ => none
+    | .SetIntersection a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetIntersection a' b')
+      | _, _ => none
+    | .SetDifference a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetDifference a' b')
+      | _, _ => none
+    | .BagAdd a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagAdd a' b')
+      | _, _ => none
+    | .MultiplicityInBag a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.MultiplicityInBag a' b')
+      | _, _ => none
+    | .BagUnion a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagUnion a' b')
+      | _, _ => none
+    | .BagIntersection a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagIntersection a' b')
+      | _, _ => none
+    | .BagDifference a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagDifference a' b')
+      | _, _ => none
+    | .MapUpdated c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.MapUpdated c' a' b')
+      | _, _, _ => none
+    | .MapMerge c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.MapMerge c' a' b')
+      | _, _, _ => none
+    | .FiniteSet es T => (es.mapM (substW lam x w n)).map (.FiniteSet · T)
+    | .FiniteBag ps T => (ps.mapM (substPair (substW lam x w n))).map (.FiniteBag · T)
+    | .FiniteMap ps d K V =>
+      match ps.mapM (substPair (substW lam x w n)), substW lam x w n d with
+      | some ps', some d' => some (.FiniteMap ps' d' K V)
+      | _, _ => none
+    | .FPUMinus a => (substW lam x w n a).map .FPUMinus
+    | .FPAbs a => (substW lam x w n a).map .FPAbs
+    | .FPToReal a => (substW lam x w n a).map .FPToReal
+    | .FPIsZero a => (substW lam x w n a).map .FPIsZero
+    | .FPIsInfinite a => (substW lam x w n a).map .FPIsInfinite
+    | .FPIsNaN a => (substW lam x w n a).map .FPIsNaN
+    | .FPIsNegative a => (substW lam x w n a).map .FPIsNegative
+    | .FPIsPositive a => (substW lam x w n a).map .FPIsPositive
+    | .FPIsNormal a => (substW lam x w n a).map .FPIsNormal
+    | .FPIsSubnormal a => (substW lam x w n a).map .FPIsSubnormal
+    | .FPEquals a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPEquals a' b')
+      | _, _ => none
+    | .FPMax a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPMax a' b')
+      | _, _ => none
+    | .FPMin a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPMin a' b')
+      | _, _ => none
+    | .FPLessThan a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPLessThan a' b')
+      | _, _ => none
+    | .FPGreaterThan a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPGreaterThan a' b')
+      | _, _ => none
+    | .FPLessEquals a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPLessEquals a' b')
+      | _, _ => none
+    | .FPGreaterEquals a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPGreaterEquals a' b')
+      | _, _ => none
+    | .FPRound a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPRound a' b')
+      | _, _ => none
+    | .Sqrt a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.Sqrt a' b')
+      | _, _ => none
+    | .FPCast k s a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPCast k s a' b')
+      | _, _ => none
+    | .FPToBV k s a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.FPToBV k s a' b')
+      | _, _ => none
+    | .FPFromBinary k s a => (substW lam x w n a).map (.FPFromBinary k s)
+    | .FPAdd c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.FPAdd c' a' b')
+      | _, _, _ => none
+    | .FPSub c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.FPSub c' a' b')
+      | _, _, _ => none
+    | .FPMul c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.FPMul c' a' b')
+      | _, _, _ => none
+    | .FPDiv c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.FPDiv c' a' b')
+      | _, _, _ => none
     | .Let z a b =>
       if lam && !decide (z = x) && !occurs_free z w then
         match substW lam x w n a, substW lam x w n b with
@@ -211,6 +338,35 @@ theorem subst_listA {lam : Bool} {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env
     · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
     · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
 
+theorem substPair_spec {f : Expr → Option Expr} {p p' : ExprPair} (h : substPair f p = some p') :
+    ∃ k v k' v', p = .ExprPair k v ∧ p' = .ExprPair k' v' ∧ f k = some k' ∧ f v = some v' := by
+  cases p with
+  | ExprPair k v =>
+    simp only [substPair] at h
+    split at h
+    · next k' v' hk hv => cases h; exact ⟨k, v, k', v', rfl, rfl, hk, hv⟩
+    · cases h
+
+theorem subst_pairsA {lam : Bool} {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
+    (ih : ∀ e e', substW lam x w n e = some e' → fevalA A G O P fuel env' e = fevalA A G O P fuel env e') :
+    ∀ (ps ps' : List ExprPair), ps.mapM (substPair (substW lam x w n)) = some ps' →
+      (∀ acc, feval_map_entriesA A G O P fuel env' acc ps = feval_map_entriesA A G O P fuel env acc ps') ∧
+      ∀ acc, feval_bag_entriesA A G O P fuel env' acc ps = feval_bag_entriesA A G O P fuel env acc ps'
+  | [], ps', h => by
+    simp at h; subst h
+    exact ⟨fun acc => by rw [feval_map_entriesA, feval_map_entriesA],
+      fun acc => by rw [feval_bag_entriesA, feval_bag_entriesA]⟩
+  | p :: ps, ps', h => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨p', hp, qs, hps, rfl⟩ := h
+    obtain ⟨k, v, k', v', rfl, rfl, hk, hv⟩ := substPair_spec hp
+    obtain ⟨h1, h2⟩ := subst_pairsA ih ps qs hps
+    exact ⟨fun acc => by rw [feval_map_entriesA, feval_map_entriesA, ih _ _ hk, ih _ _ hv]; simp only [h1],
+      fun acc => by
+        rw [feval_bag_entriesA, feval_bag_entriesA, feval_intA, feval_intA, ih _ _ hk, ih _ _ hv]
+        simp only [h2]⟩
+
 theorem construct_typesA (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
     (c : Id) (tps : List Ty) (vs : List Value) :
     fconstructA A G O P fuel env' c tps vs = fconstructA A G O P fuel env c tps vs := by
@@ -255,20 +411,22 @@ theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
                 | (simp only [fevalA, l1, htys]; done)
                 | (simp only [fevalA, l1, construct_typesA fuel htys]; done)
                 | (simp only [fevalA]; exact l2)
-                | (simp only [fevalA]; exact l3)))
+                | (simp only [fevalA]; exact l3))
+           | (simp only [fevalA, (subst_pairsA ih _ _ ha).2, htys]))
       | (split at h
          · next a' b' ha hb =>
            cases h
            first
-             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, ih _ _ ha,
-                  ih _ _ hb]; done)
+             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, feval_bagA,
+                  feval_rmA, ih _ _ ha, ih _ _ hb]; done)
+             | (simp only [fevalA, (subst_pairsA ih _ _ ha).1, ih _ _ hb, htys])
              | (simp only [fevalA, ih _ _ ha, (subst_listA ih _ _ hb).1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ hc, ih _ _ ha,
-             ih _ _ hb]
+           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, feval_rmA,
+             ih _ _ hc, ih _ _ ha, ih _ _ hb]
          · cases h)
     · next z a b =>
       split at h

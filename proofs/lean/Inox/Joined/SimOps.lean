@@ -186,7 +186,7 @@ theorem sim_op1 {c : Expr → Expr} (hc : Op1 c) {a a' : Expr} (h : Run O P S n 
 /-! ## Operations of two and three values -/
 
 /-- The value of a type-checked term is one of its type. -/
-theorem run_vt {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem run_vt {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {a a' : Expr} (hB : CtxBound Γ vs' a') {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ a' = some T) (h : Run O P S n tys vs vs' a a') :
     Sim S (VT O P S (erase T)) (eval O P true n (.Env tys vs) a)
@@ -294,8 +294,8 @@ macro "compare2 " h:term ", " h':term ", " F:term : tactic => `(tactic| (
     with b b' N3 hb hr3 hg3
   exact .ok (hb ▸ .refl _)))
 
-set_option maxHeartbeats 800000 in
-theorem sim_op2 {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+set_option maxHeartbeats 1000000 in
+theorem sim_op2 {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {c : Expr → Expr → Expr} (hc : Op2 c) {a a' b b' : Expr}
     (hBa : CtxBound Γ vs' a') (hBb : CtxBound Γ vs' b') {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (c a' b') = some T)
@@ -488,7 +488,7 @@ theorem sim_op2 {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id �
       exact (sim_map_get' hO.rest (HV _) hx hzw hd).imp fun _ _ _ h => h.1
     · cases ht
 
-theorem sim_op3 {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_op3 {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {c : Expr → Expr → Expr → Expr} (hc : Op3 c)
     {a a' b b' d d' : Expr} (hBa : CtxBound Γ vs' a') (hBb : CtxBound Γ vs' b')
     (hBd : CtxBound Γ vs' d') {T : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ (c a' b' d') = some T)

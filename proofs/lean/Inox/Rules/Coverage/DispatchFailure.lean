@@ -54,7 +54,8 @@ theorem clausesIT_dispatchFailure_same {r : TermSteps} {Rf : List Inox.Bridge.Re
     (hff : __smtx_typeof (SmtTerm.eq (__eo_to_smt f) (__eo_to_smt f)) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq f f)) = true := by
   have hh := hornFact_refl (C := Inox.Rules.clausesOfIT r Rf typed X) he hf hff
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
   rw [hh]
   simp
 

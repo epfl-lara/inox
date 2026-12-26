@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -894,7 +895,7 @@ private theorem ev_isCons (hS : SigOk D S) {a : Expr} {c : Id} {d : Data} {i : N
     cases hc'; rfl
 
 /-- The agreement for the selection of a field of a constructor. -/
-private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id} {d : Data}
+private theorem ev_sel [G.Reads] (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id} {d : Data}
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
     (ih : Ev G O P D S n Γ a (.ADTType d.name [])) : Ev G O P D S n Γ (.ADTSelector a x) T := by
   intro env v hE he
@@ -911,7 +912,7 @@ private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id}
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
-    simp only [hlc] at he
+    simp only [hlc, Graph.Reads.sel] at he
     rw [← select_field_params hps]
     exact he
   obtain ⟨j', T', hj', hvj⟩ := select_field_spec fs' vs hsel
@@ -1302,7 +1303,7 @@ theorem letIn_model (hS : SigOk D S) {Γ : List (Id × Ty)} {x : Id} {a : Expr} 
 
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
-theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem ev [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     (hct : CallTy G O P D S n)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev G O P D S n Γ e T := by
   induction h with

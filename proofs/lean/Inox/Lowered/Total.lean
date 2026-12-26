@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 namespace Inox.Lowered
 
 open Inox.Semantics
@@ -191,15 +192,15 @@ theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Pr
     fevalA A G O P fuel env (letsE ds (.Lambda ps b)) ≠ .Stuck
   | [], _, _, _, _ => by
     simp only [letsE, List.foldr_nil, fevalA]; exact fun h => by cases h
-  | (x, a) :: ds, Γ, .Env tys vs, hΓ, ⟨ha, hds⟩ => by
-    obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ ha fuel
+  | (x, a) :: ds, Γ, .Env tys vs, hΓ, ⟨k, ha, hds⟩ => by
+    obtain ⟨v, hv, hk⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ ha fuel
     simp only [letsE, List.foldr_cons, fevalA, hv]
     refine lets_not_stuck hO (T := T) (Cd := Cd) fuel (fun z y k hz => ?_) hds
     simp only [bindCtx] at hz
     split at hz
     · next h =>
       cases hz
-      exact ⟨v, by simp [env_bind, env_vars, lookup_var, h], .any v⟩
+      exact ⟨v, by simp [env_bind, env_vars, lookup_var, h], hk⟩
     · next h =>
       obtain ⟨w, hw, hk⟩ := hΓ _ _ _ hz
       exact ⟨w, by simpa [env_bind, env_vars, lookup_var, h] using hw, hk⟩
@@ -239,9 +240,28 @@ theorem select_field_ne_oof : ∀ (fs : List Param) (vs : List Value) (sel : Id)
     · exact fun h => by cases h
     · exact select_field_ne_oof fs vs sel
 
+/-- The selections that the graph answers don't run out of fuel. -/
+class _root_.Inox.Semantics.Graph.SelFuel (G : Graph) : Prop where
+  fuel : ∀ f g v, G.sel f = some g → g v ≠ .OutOfFuel
+
+instance {G : Graph} [h : G.Reads] : G.SelFuel := ⟨fun f _ _ hg => by rw [h.sel] at hg; cases hg⟩
+
+theorem LSig.Selects.selFuel {S : LSig} {G : Graph} (h : S.Selects G) : G.SelFuel := ⟨h.fuel⟩
+
+/-- Reading a field never runs out of fuel. -/
+theorem selectField_ne_oof (P : Program) (v : Value) (sel : Id) : selectField P v sel ≠ .OutOfFuel := by
+  unfold selectField
+  split
+  · split
+    split
+    · exact select_field_ne_oof _ _ _
+    · exact fun h => by cases h
+    · next hl => exact absurd hl (lookup_ctor_ne_oof _ _)
+  · exact fun h => by cases h
+
 /-- An expression of `nofB` never runs out of fuel, where the constructions of the constructors of
 `ni` don't. -/
-theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id → List Ty → Bool}
+theorem nof_ne_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} {P : Program} {ni : Id → List Ty → Bool}
     {fuel : Int} {env : Env}
     (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel) :
     ∀ (n : Nat) (e : Expr), nofB ni n e = true → fevalA A G O P fuel env e ≠ .OutOfFuel
@@ -254,19 +274,13 @@ theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id →
     · rw [fevalA]; exact fun h => by cases h
     · rw [fevalA]; exact fun h => by cases h
     · next b sel =>
-      rw [fevalA]
+      rw [fevalA_select]
       cases hb : fevalA A G O P fuel env b with
       | Ok v =>
-        simp only []
+        simp only [Graph.select]
         split
-        · next c tps vs =>
-          obtain ⟨fns, cs, ss, is, eqm, ft⟩ := P
-          simp only []
-          cases hl : lookup_ctor cs c with
-          | Ok k => obtain ⟨_, _, fs⟩ := k; exact select_field_ne_oof _ _ _
-          | Stuck => simp
-          | OutOfFuel => exact absurd hl (lookup_ctor_ne_oof _ _)
-        · exact fun h => by cases h
+        · next g hg => exact Graph.SelFuel.fuel _ g v hg
+        · exact selectField_ne_oof _ _ _
       | Stuck => simp
       | OutOfFuel => exact absurd hb (ih b h)
     · next b c =>
@@ -302,7 +316,7 @@ theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id →
 
 /-- An operand that can't get stuck (`totalB`) or can't run out of fuel (`nofB`) has a value or
 gets stuck. -/
-theorem goes_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem goes_ok {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {ni : Id → List Ty → Bool}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {fuel : Int}
     (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel)
@@ -317,10 +331,11 @@ theorem goes_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     | Stuck => exact .inr rfl
     | OutOfFuel => exact absurd hb h'
 
+set_option maxHeartbeats 1000000 in
 mutual
 
 /-- Where `a` gets stuck, so does an expression that always evaluates it. -/
-theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strict_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}
@@ -346,6 +361,8 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
          first
          | (rw [fevalA]; simp only [h1])
          | (rw [fevalA]; simp only [feval_boolA, h1])
+         | (rw [fevalA]; simp only [feval_stringA, h1])
+         | (rw [fevalA]; simp only [feval_intA, h1])
          | (rw [fevalA, feval_andA]; simp only [feval_boolA, h1])
          | (rw [fevalA, feval_orA]; simp only [feval_boolA, h1]))
       | (have h1 := ihL _ h
@@ -368,11 +385,21 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
            first
            | (rw [fevalA]; simp only [h1])
            | (rw [fevalA]; simp only [feval_boolA, h1])
+           | (rw [fevalA]; simp only [feval_setA, h1])
+           | (rw [fevalA]; simp only [feval_stringA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · have h1 := ih _ h2
                 rw [fevalA]; simp only [hv, h1]; done
               · rw [fevalA]; simp only [hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · have h1 := ih _ h2
+                rw [fevalA]; cases v <;> simp only [feval_setA, hv, h1]; done
+              · rw [fevalA]; simp only [feval_setA, hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · have h1 := ih _ h2
+                rw [fevalA]; cases v <;> simp only [feval_stringA, hv, h1]; done
+              · rw [fevalA]; simp only [feval_stringA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               have h1 := ih _ h2
               first
@@ -386,7 +413,7 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
               cases hk; rename_i b
               rw [fevalA]; simp only [feval_boolA, hv, h1, h4]; cases b <;> simp))
 
-theorem strictL_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strictL_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}

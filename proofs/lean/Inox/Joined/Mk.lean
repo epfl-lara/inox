@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
@@ -165,18 +166,26 @@ section Typing
 open Inox.Classes
 
 /-- The typing of function values where a function value of the type `As → B` is a closure
-`mkClo h ps j` of a function `h` of that type (`Hs As B h`), with distinct parameters as many as
-`As`. -/
+`mkClo h ps j` of a function `h` of that type (`Hs As B h`), whose parameters are `fnParams`, as
+many as `As`. -/
 @[instance_reducible] def mkTyping (Hs : List Ty → Ty → Id → Prop) : FunTyping :=
-  ⟨fun f As B => ∃ h ps j, f = mkClo h ps j ∧ Hs As B h ∧ (param_ids ps).Nodup ∧
-    (param_ids ps).length = As.length⟩
+  ⟨fun f As B => ∃ h j, f = mkClo h (Inox.Lowered.fnParams As.length) j ∧ Hs As B h⟩
+
+/-- The function values that the typing types are closures `mkClo` of the parameters `fnParams`: two
+of one function and one code are one value. -/
+def FnParamsTy : Prop :=
+  ∀ v As B, FunTyping.ok v As B → ∃ h j, v = mkClo h (Inox.Lowered.fnParams As.length) j
+
+theorem mkTyping_params (Hs : List Ty → Ty → Id → Prop) : @FnParamsTy (mkTyping Hs) :=
+  fun _ _ _ ⟨h, j, he, _⟩ => ⟨h, j, he⟩
 
 theorem mkTyping_fun {Hs : List Ty → Ty → Id → Prop} {D : List Data} {f : Value} {As : List Ty}
     {B : Ty} (hf : @HasV (mkTyping Hs) D f (.FunctionType As B)) :
     ∃ h ps j, f = mkClo h ps j ∧ Hs As B h ∧ (param_ids ps).Nodup ∧
       (param_ids ps).length = As.length := by
   cases f <;> simp only [HasV] at hf
-  exact hf.2
+  obtain ⟨-, h, j, he, hH⟩ := hf
+  exact ⟨h, _, j, he, hH, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
 
 /-- With the typing `mkTyping`, a dispatcher of the function values from `As` to `B` is one of
 the typing of the programs without function equality, where the functions `h` of the type answer
@@ -184,7 +193,7 @@ the codes and arguments of the types `As` by values of the type of the dispatche
 same answer at arguments of these types with the same SMT values: the application of a closure
 `mkClo h ps j` is the answer of `h` at the code `j` and the arguments, and closures of the
 same SMT value call the same function on the same code. -/
-theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
+theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} [G.Unfolds] {O : Oracle} {P : Program}
     {D : List Data} (hO : O.Sound)
     (hNF : match P with | .Program _ _ _ _ eq _ => eq = .NoFunctionEquality)
     {s : Sig} {As : List Ty} {B : Ty} (happ : s.app = true)
@@ -240,7 +249,7 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
 (`FailSig`), in the typing `mkTyping Hs`: the applications of closures `mkClo` fail where their
 graph does, and closures with the same codes, applied to arguments of the same SMT values, have
 the same graph, which answers these arguments alike. -/
-theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
+theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} [G.Unfolds] {O : Oracle} {P : Program}
     {D : List Data} {s : Sig} {As : List Ty} {B : Ty} (hret : s.ret = .BooleanType)
     (hGs : G s.name = none)
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)

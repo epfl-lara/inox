@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Values lowered up to the names of constructors, at their kinds
 
@@ -105,6 +106,7 @@ theorem vk_of_vr_df (hr : C.Plain)
     | code h => obtain ⟨_, _, _, h⟩ := hCd _ _ h; cases h
     | any => exact vk_any_of_vr (.prop p p' e e')
     | prim hp => simp [IsPrim] at hp
+    | truth => simp [LK.plainIn, LK.plain] at hk
 /-- `vk_of_vr_df` position by position. -/
 theorem vks_of_vrs_dfs (hr : C.Plain)
     (hT : ∀ c s tps ks, K.kinds c tps = some (s, ks) → P s = true →

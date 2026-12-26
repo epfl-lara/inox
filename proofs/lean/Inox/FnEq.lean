@@ -15,14 +15,17 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The expressions of the query that compare function values
 
 An equality of two function values is stuck in the semantics, which compares closures by the
 proposition `ext_equal`, and so is a call of a function that says where the applications of
-function values fail (`Sig.fail`), which evaluation never answers. `hasFnEq` says that an
+function values fail (`Sig.fail`), which evaluation never answers. An expression equal to itself
+holds of the terms of the solver, but where the expression has no value (a division by zero, or a
+field of another constructor) it is stuck in the semantics. `hasFnEq` says that an
 expression of the query has such an equality or such a call where the reading `QH` of `Inox/Bridge/Props.lean` takes it (under negations, connectives,
-conditionals and assumptions): such an expression doesn't evaluate, and holds in that reading
+conditionals and assumptions): such an expression may not evaluate, and holds in that reading
 instead. The facts of the reached calls are about the expressions of the query that evaluate, so
 they leave out these expressions (`queryEv`) and the base clauses that are their terms
 (`baseEv`). They keep, though, the terms of the conjuncts of these expressions that are neither
@@ -66,11 +69,13 @@ def failS (S : List Sig) (f : Id) : Bool :=
   | some s => s.fail
   | none => false
 
-/-- Whether `e` has an equality of function values, or the failure of an application of one
-(`failS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in their
-conditions too) and equalities of expressions of the type of the Booleans. -/
+/-- Whether `e` has an equality of function values, an expression equal to itself, or the failure
+of an application of a function value (`failS`), where `QH` reads it: under negations, connectives,
+assumptions, conditionals (in their conditions too) and equalities of expressions of the type of the
+Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Equals a b => arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) && (hasFnEq D S Γ a || hasFnEq D S Γ b)
+  | .Equals a b => arrowTyB (tyE D S Γ a) || Inox.exprBeq a b ||
+    boolTyE (tyE D S Γ a) && (hasFnEq D S Γ a || hasFnEq D S Γ b)
   | .Not a => hasFnEq D S Γ a
   | .Implies a b => hasFnEq D S Γ a || hasFnEq D S Γ b
   | .Assume _ b | .PropAssume _ b => hasFnEq D S Γ b
@@ -105,7 +110,7 @@ def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List
   | .Not a => if leafQ D S Γ a then [.Not a] else []
   | .Or _ | .Implies _ _ | .IfExpr _ _ _ => []
   | .Equals a b =>
-    if arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) then [] else [.Equals a b]
+    if arrowTyB (tyE D S Γ a) || Inox.exprBeq a b || boolTyE (tyE D S Γ a) then [] else [.Equals a b]
   | .FunctionInvocation f [] args => if failS S f then [] else [.FunctionInvocation f [] args]
   | e => [e]
 
@@ -280,5 +285,62 @@ theorem mem_baseEv {r : TermSteps} {t : Term} (h : t ∈ baseEv r) : (t ∈ plai
       decide_eq_true_eq, not_and] at h
     exact .inl ⟨h.1, fun q hq hf => h.2 q hq hf⟩
   · exact .inr h
+
+/-- Expressions equal to themselves and conjunctions of them and of `true`, with at least one of
+them: they hold in the reading `QH`, whether or not they have values. -/
+def reflQ : Expr → Bool
+  | .Equals a b => Inox.exprBeq a b && selfEqOk a
+  | .And es => (es.attach.all fun ⟨e, _⟩ => reflQ e || e matches .BooleanLiteral true) &&
+      es.attach.any fun ⟨e, _⟩ => reflQ e
+  | _ => false
+
+omit [FunTyping] [FunCodes] in
+theorem reflQ_fnEq_lt {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} :
+    ∀ (k : Nat) (q : Expr), sizeOf q < k → reflQ q = true → hasFnEq D S Γ q = true
+  | 0, _, hk, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h => by
+    cases q with
+    | Equals a b => simp only [reflQ, Bool.and_eq_true] at h; simp [hasFnEq, h.1]
+    | And es =>
+      simp only [reflQ, Bool.and_eq_true, List.any_eq_true] at h
+      obtain ⟨-, ⟨e, he⟩, -, hr⟩ := h
+      have : sizeOf e < sizeOf es := List.sizeOf_lt_of_mem he
+      simp only [Expr.And.sizeOf_spec] at hk
+      simp only [hasFnEq, List.any_eq_true]
+      exact ⟨⟨e, he⟩, List.mem_attach _ _, reflQ_fnEq_lt k e (by omega) hr⟩
+    | _ => simp [reflQ] at h
+
+omit [FunTyping] [FunCodes] in
+/-- An expression that `reflQ` accepts has an expression equal to itself, where `QH` reads it. -/
+theorem reflQ_fnEq {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {q : Expr}
+    (h : reflQ q = true) : hasFnEq D S Γ q = true :=
+  reflQ_fnEq_lt _ q (Nat.lt_succ_self _) h
+
+theorem reflQ_qh_lt {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {n : Int}
+    {Γ : List (Id × Ty)} {env : Env} :
+    ∀ (k : Nat) (q : Expr), sizeOf q < k → reflQ q = true → QH G O P D S n Γ env q
+  | 0, _, hk, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h => by
+    cases q with
+    | Equals a b =>
+      simp only [reflQ, Bool.and_eq_true] at h
+      obtain rfl := Inox.exprBeq_eq a b h.1
+      exact .refl h.2
+    | And es =>
+      simp only [reflQ, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+      simp only [Expr.And.sizeOf_spec] at hk
+      refine .and fun e he => ?_
+      have : sizeOf e < sizeOf es := List.sizeOf_lt_of_mem he
+      rcases h.1 ⟨e, he⟩ (List.mem_attach _ _) with hr | hr
+      · exact reflQ_qh_lt k e (by omega) hr
+      · cases e with
+        | BooleanLiteral b => cases b <;> simp at hr; exact .bool (by simp [fevalA])
+        | _ => simp at hr
+    | _ => simp [reflQ] at h
+
+/-- An expression that `reflQ` accepts holds in the reading `QH`. -/
+theorem reflQ_qh {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {n : Int}
+    {Γ : List (Id × Ty)} {env : Env} {q : Expr} (h : reflQ q = true) : QH G O P D S n Γ env q :=
+  reflQ_qh_lt _ q (Nat.lt_succ_self _) h
 
 end Inox.Bridge

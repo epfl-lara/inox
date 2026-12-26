@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The scalars that evaluation gives are within the ranges of their types
 

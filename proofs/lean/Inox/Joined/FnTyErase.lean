@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Function values at erased types
 
@@ -505,7 +506,7 @@ omit [Bridge.FunTyping]
 /-- A function value of a field of a value of a datatype, of the type of the field with the type
 arguments of the datatype substituted (as Inox types the fields), is of the type of the field without its
 refinements where the field is of `fnFieldOk`. -/
-theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {tparams : List Id} {Us : List Ty} {T0 : Ty}
     {w' : List Binding} {v : Value} (hA : isFnTy (arrowAt (tparams.zip (erase_all Us)) T0) = true)
     (hok : fnFieldOk R (tparams.zip (erase_all Us)) T0 = true)
@@ -545,6 +546,7 @@ theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
 
 /-- A function value as Inox types it is of the types that `FnPlainAt` gives it. -/
 theorem fnPlainAt_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {B : List Binding} {T : Ty} {v : Value}
     (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (hok : R.fnOk T = true) (h : O.has_type R.program (.Env [] B) v T = true) :
@@ -556,7 +558,7 @@ theorem fnPlainAt_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
 mutual
 /-- The function values of the components of a value of a type of tuples, at any nesting, as Inox
 types them, are of the types that `CompFn` gives them. -/
-theorem compFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem compFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {B : List Binding} :
     ∀ (T : Ty) (v : Value), R.compOk T = true → O.has_type R.program (.Env [] B) v T = true →
       CompFn O R T v
@@ -577,7 +579,7 @@ theorem compFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   | .RoundingModeType, _, _, _ | .PropType, _, _, _ | .TypeParameter _, _, _, _ | .SetType _, _, _, _
   | .BagType _, _, _, _ | .MapType .., _, _, _ | .ADTType .., _, _, _ | .SigmaType .., _, _, _ => by simp [CompFn]
 /-- `compFn_of_has_type` of each component. -/
-theorem compFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem compFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {B : List Binding} :
     ∀ (Ts : List Ty) (vs : List Value), R.compOkAll Ts = true →
       List.Forall₂ (fun v t => O.has_type R.program (.Env [] B) v t = true) vs Ts →
@@ -591,7 +593,7 @@ end
 
 /-- The type of function values of `plainTy` of a type of function values is of the erasures of
 the types of `FnPlainAt` of the type. -/
-theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {B : List Binding} {T : Ty} {v : Value} (hA : isFnTy T = true)
     (hok : R.fnOk T = true) (h : O.has_type R.program (.Env [] B) v T = true) : CompFn O R (plainTy T) v := by
   by_cases href : ∃ x B p, T = .RefinementType x B p
@@ -611,7 +613,7 @@ mutual
 /-- The function values of the components of a value of a type, at any nesting of dependent
 tuples and tuples, as Inox types them, are of the types that `CompFn` of its `sigComp` gives
 them. -/
-theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) :
     ∀ (T : Ty) {B : List Binding} {v : Value}, O.has_type R.program (.Env [] B) v T = true →
       R.compOk T = true → CompFn O R (sigComp T) v
@@ -638,7 +640,7 @@ theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead}
     simp [sigComp, setPlain, plainTy, CompFn]
 termination_by T => sizeOf T
 /-- `compFn_sigComp` of the components of a dependent tuple. -/
-theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) :
     ∀ (ps : List Param) (U : Ty) {B : List Binding} {vs : List Value},
       Inox.Lowered.SigmaTyped O R.program (.Env [] B) vs ps U →
@@ -657,7 +659,7 @@ theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead}
       compFns_sigComps hO hTW ps U h.2 ⟨ht.1.2, ht.2⟩⟩
 termination_by ps U => sizeOf ps + sizeOf U
 /-- `compFn_sigComp` of the components of a tuple. -/
-theorem compFns_sigCompAll {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem compFns_sigCompAll {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) :
     ∀ (Ts : List Ty) {B : List Binding} {vs : List Value},
       List.Forall₂ (fun v t => O.has_type R.program (.Env [] B) v t = true) vs Ts →
@@ -673,7 +675,8 @@ end
 /-- The function values of the fields of the values of the variables of the input, typed as
 `InputSolution` types them, are of the types that `FieldFns` gives them: the types of the values
 other than function values mention no variable (`funTysOk`). -/
-theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hR : R.funTysOk = true) {B : List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧

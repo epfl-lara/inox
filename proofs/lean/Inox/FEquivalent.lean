@@ -35,7 +35,9 @@ of quantifiers `asmC`, and where it says something, `asmC` says the same of matc
 (`asmD_respects`, by induction on the depth), given that the oracle decides the types of the
 parameters of matching quantifiers alike (`TypesRespect`). So `asmC` respects the matching of
 quantifiers (`asmC_respects`), and closures of one class (`Classes.Same`) applied with `fapply`
-give results of one class at the same fuel (`fapply_same`).
+give results of one class at the same fuel (`fapply_same`). For proofs by induction on the depth,
+a depth of at most the same rank says the same of matching quantifiers too (`asmD_shift`,
+`Depth.le_induction`).
 -/
 
 set_option linter.unusedVariables false
@@ -109,9 +111,13 @@ macro "rl_scalar_stuck" : tactic =>
 
 /-! ## The hypotheses -/
 
-/-- The graph answers the calls of a function to equivalent arguments with equivalent results. -/
-def GraphRespects (Gr : Graph) : Prop :=
-  ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+/-- The graph answers the calls of a function to equivalent arguments with equivalent results, and
+so the applications of equivalent function values, of which it answers both or none. -/
+structure GraphRespects (Gr : Graph) : Prop where
+  call : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+  app : ∀ v w, EV v w → (Gr.app v = none ∧ Gr.app w = none) ∨
+    ∃ g h, Gr.app v = some g ∧ Gr.app w = some h ∧ ∀ vs ws, EVs vs ws → RL EV (g vs) (h ws)
+  sel : ∀ s g, Gr.sel s = some g → ∀ v w, EV v w → RL EV (g v) (g w)
 
 /-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
 that matches it, in an environment that gives equivalent values to the variables that the match
@@ -125,8 +131,7 @@ def AsmRespects (A1 A2 : Asm) : Prop :=
 
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
-  ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P a b) (O.ext_equal P a b) →
-    O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
+  det_wfc : ∀ a b, O.Det (.ext_equal P a b) (O.ext_equal P a b) → O.WFC (.ext_equal P a b)
   ext_wfc : ∀ a a' b b', EV a a' → EV b b' → O.WFC (.ext_equal P a b) →
     O.WFC (.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
 
@@ -136,8 +141,7 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
   ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
     EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
       (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-    (O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) ∧
-      O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
+    O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
 
 theorem evs_mem : ∀ {xs ys : List Value}, EVs xs ys → ∀ {x}, x ∈ xs → ∃ y ∈ ys, EV x y
   | [], _, _, _, hx => by cases hx
@@ -186,11 +190,10 @@ theorem ext_subset_evs {O : Oracle} {P : Program} {ys ys' : List Value} :
 theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
     (ha : EV a a') (xs ys : List Value) (h : EVs xs ys) (hd : ExtMemDet O P xs a) :
     ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a := by
-  rcases hd with hd | ⟨x, hx, hw, ht⟩ | hd
-  · refine ⟨.inl fun y hy => ?_, ext_member_evs h fun x y hxy hx =>
-      (hX.ext_equal a a' x y ha hxy (hd x hx)).2⟩
-    obtain ⟨x, hx, hxy⟩ := evs_mem' h hy
-    exact (hX.ext_equal a a' x y ha hxy (hd x hx)).1
+  replace hd : (∃ x ∈ xs, O.WFC (.ext_equal P a x) ∧ O.ext_equal P a x = true) ∨
+      ∀ x ∈ xs, O.WFC (.ext_equal P a x) :=
+    hd.elim (fun hd => .inr fun x hx => hX.det_wfc _ _ (hd x hx)) id
+  rcases hd with ⟨x, hx, hw, ht⟩ | hd
   · obtain ⟨y, hy, hxy⟩ := evs_mem h hx
     have hy' := hX.ext_wfc a a' x y ha hxy hw
     have ht' : O.ext_equal P a' y = true := hy'.2.trans ht
@@ -462,14 +465,25 @@ variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
     RL EV (fevalA A1 Gr O P (n - 1) (.Env ta v1) e) (fevalA A2 Gr O P (n - 1) (.Env tb v2) f))
 include hpred
 
-theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+theorem fapply_rl (hG : GraphRespects Gr) {f g : Value} {vs ws : List Value} (hf : EV f g)
+    (hv : EVs vs ws) : RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+  rcases hG.app f g hf with ⟨h1, h2⟩ | ⟨g1, g2, h1, h2, h⟩
+  case inr =>
+    unfold fapplyA
+    rw [h1, h2]
+    by_cases h0 : n ≤ 0
+    · simp only [h0, ite_true]; exact Or.inl rfl
+    · simp only [h0, ite_false]; exact h _ _ hv
+  revert h1 h2
   apply eqv_elim _ _ hf
   case scalar =>
-    intro v hs; cases v <;> simp [scalar] at hs <;> (unfold fapplyA; exact Or.inr trivial)
+    intro v hs; cases v <;> simp [scalar] at hs <;>
+      (intro h1 _; unfold fapplyA; simp only [h1]; exact Or.inr trivial)
   case closure =>
-    intro ps b ta vars qs c tb vars2 pairs hj hc
+    intro ps b ta vars qs c tb vars2 pairs hj hc h1 h2
     unfold fapplyA
+    rw [h1, h2]
+    dsimp only
     split
     · exact Or.inl rfl
     · rename_i hn
@@ -484,7 +498,7 @@ theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs 
       · omega
       · omega
       · rw [hb, hb']; exact Or.inr trivial
-  all_goals (intros; unfold fapplyA; exact Or.inr trivial)
+  all_goals (intros; next h1 h2 => unfold fapplyA; simp only [h1, h2]; exact Or.inr trivial)
 
 theorem fcall_rl (hG : GraphRespects Gr) (f : Id) {tps1 tps2 : List Ty}
     {tenv1 tenv2 : List TypeBinding} {rho ps0 : List IdPair}
@@ -496,7 +510,7 @@ theorem fcall_rl (hG : GraphRespects Gr) (f : Id) {tps1 tps2 : List Ty}
   · rename_i hn
     split
     · rename_i g hg
-      exact hG f g hg vs ws hv
+      exact hG.call f g hg vs ws hv
     · cases P with
       | Program fs cs ss is eq _ =>
         dsimp only
@@ -711,7 +725,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         feqv_pre
         rl_step fih_sub with g hg
         rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
-        exact fapply_rl hpredE hg hws
+        exact fapply_rl hpredE hG hg hws
       case Lambda ps b =>
         split at h
         rotate_left
@@ -741,7 +755,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
             split
             · rename_i i _
               cases i with
-              | Interpretation nm us params body =>
+              | Interpretation nm us params _ _ body =>
                 dsimp only
                 have hvl := values_length hws
                 rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
@@ -771,7 +785,11 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         apply eqv_elim _ _ hw <;> intros <;> exact RL.refl_ev _
       case ADTSelector a sel =>
         feqv_pre
-        rl_step fih_sub with w hw
+        rl_step' fih_sub with v w hw
+        split
+        · next g hsg =>
+          exact hG.sel _ g hsg v w hw
+        next hsg =>
         apply eqv_elim _ _ hw
         case adt =>
           intro c tps vs ws hvs
@@ -993,7 +1011,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         · have hd' : (O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∨
               O.WFC (.ext_equal P a' b')) ∧ O.ext_equal P a' b' = O.ext_equal P a b := by
             rcases hd with hd | hd
-            · exact (hX.ext_equal a a' b b' ha hb hd).imp_left .inl
+            · exact (hX.ext_wfc a a' b b' ha hb (hX.det_wfc _ _ hd)).imp_left .inr
             · exact (hX.ext_wfc a a' b b' ha hb hd).imp_left .inr
           rw [dite_eq_left hd, dite_eq_left hd'.1, hd'.2]
           exact Or.inr rfl
@@ -1080,7 +1098,7 @@ theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
     RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) :=
   fapply_rl (fun _ e f rho v1 v2 ta tb hm =>
-    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1) hf hv
+    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1) hG hf hv
 
 /-! ## The truth of quantifiers -/
 
@@ -1103,6 +1121,127 @@ theorem params_ev {rho : List IdPair} {v1 v2 : List Binding} {ta tb : List TypeB
   unfold pair_expr
   simp
 
+theorem AsmRespects.le {A1 A2 A3 : Asm} (h : AsmRespects A1 A2) (hle : A2.Le A3) : AsmRespects A1 A3 :=
+  ⟨fun rho v1 v2 ta tb ps qs b c r hm hr => hle.1 _ _ _ _ (h.1 rho v1 v2 ta tb ps qs b c r hm hr),
+    fun rho v1 v2 ta tb p q r hm hr => hle.2 _ _ _ (h.2 rho v1 v2 ta tb p q r hm hr)⟩
+
+/-- The instances at the same values of matching quantifiers, in the environments that they capture,
+where the truth of quantifiers in the first says the same in the second. -/
+theorem ftinstance_respects (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {rho : List IdPair} {v1 v2 : List Binding}
+    {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
+    (hm : G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c))) {vs : List Value} {m : Int}
+    {r : Bool} (hi : ftinstanceA A1 Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Ok r) :
+    ftinstanceA A2 Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Ok r := by
+  have hEv := prop_ev hm
+  simp only [capture] at hEv hi ⊢
+  obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := params_length hxs
+  unfold ftinstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩
+  · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb] at hi
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs bs' hb hb' (values_refl' vs)).right
+      have := (feval_respects_k hR hG hA hX _ m (Nat.le_refl _) b c _ _ _ ta tb ⟨ys, hys, hrel⟩).2
+      obtain ⟨r'', hs, rfl⟩ := this.ok hi
+      exact hs
+    · omega
+  · rw [hb] at hi; cases hi
+
+/-- An instance of a quantifier that gets stuck gets stuck, at the same values, in one that
+matches it. -/
+theorem finstance_respects_stuck (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {rho : List IdPair} {v1 v2 : List Binding}
+    {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
+    (hm : G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c))) {vs : List Value} {m : Int}
+    (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstanceA A1 Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids qs) vs = .Ok bs) ∧
+      finstanceA A2 Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Stuck := by
+  obtain ⟨bs, hb⟩ := hb
+  have hEv := prop_ev hm
+  simp only [capture] at hEv hi ⊢
+  obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := params_length hxs
+  unfold finstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+  · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb0] at hi
+      refine ⟨⟨bs', hb'⟩, ?_⟩
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs0 bs' hb0 hb' (values_refl' vs)).right
+      exact (feval_respects_k hR hG hA hX _ m (Nat.le_refl _) b c _ _ _ ta tb
+        ⟨ys, hys, hrel⟩).1.stuck hi
+    · omega
+  · rw [hb] at hb0; cases hb0
+
+/-- What a depth says of a quantifier another says of one that matches it, where the depths of their
+instances do. -/
+theorem asmD_node_forall (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) (hT : TypesRespect O P) {g g' : Env → List Param → Expr → List Value → Depth}
+    {rho : List IdPair} {v1 v2 : List Binding} {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
+    (hm : G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c)))
+    (hg : ∀ vs, AsmRespects (asmD Gr O P (g (capture (.Env ta v1) (.Forall ps b)) ps b vs))
+      (asmD Gr O P (g' (capture (.Env tb v2) (.Forall qs c)) qs c vs))) {r : Bool}
+    (hr : asmD Gr O P (.node g) (.Env ta v1) ps b = some r) :
+    asmD Gr O P (.node g') (.Env tb v2) qs c = some r := by
+  have hPv := params_ev hm
+  have hEM : Inox.QEquiv.EnvM (fun ta tb rho => pair_params ta tb rho ps qs)
+      (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true)))
+      (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) := by
+    have h := Inox.QEquiv.forall_true_env hPv
+    rwa [Inox.FMono.capture_idem, Inox.FMono.capture_idem] at h
+  have hSQ : ∀ vs, Inox.QEquiv.SQ
+      (.params_have_types P (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps)
+      (.params_have_types P (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+    fun vs => .inr (.step (.params_have_types (values_refl' vs) hEM))
+  rcases asmD_node_inv hr with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
+  · refine Inox.FMono.asmD_node_false ⟨vs, ?_, ?_, m, ftinstance_respects hR hG hX (hg vs) hm hi⟩
+    · obtain ⟨β, hdet⟩ := hwf
+      exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
+    · rw [← hT _ _ ps qs vs hPv]; exact hpt
+  · refine Inox.FMono.asmD_node_true hO fun vs hpt2 hns => ?_
+    have hpt1 : O.WFC (.params_have_types P
+        (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
+        O.params_have_types P
+          (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps = true := by
+      rintro ⟨β, hdet⟩
+      have hw2 : O.WFC (.params_have_types P
+          (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+        ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
+      rw [hT _ _ ps qs vs hPv]
+      exact hpt2 hw2
+    obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
+      let ⟨hb', hs'⟩ := finstance_respects_stuck hR hG hX (hg vs) hm hb hs
+      hns hp hb' ⟨m, hs'⟩
+    exact ⟨m, ftinstance_respects hR hG hX (hg vs) hm hm'⟩
+
+/-- What a depth says of an assumed proposition another says of one that matches it, where the depths
+that they are read at do. -/
+theorem asmD_node_assumed (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) {g g' : Env → List Param → Expr → List Value → Depth}
+    {rho : List IdPair} {v1 v2 : List Binding} {ta tb : List TypeBinding} {p q : Expr}
+    (hm : G rho v1 v2 (pair_expr ta tb rho p q))
+    (hg : AsmRespects (asmD Gr O P (g (capture (.Env ta v1) p) [] p []))
+      (asmD Gr O P (g' (capture (.Env tb v2) q) [] q []))) {r : Bool}
+    (hr : (asmD Gr O P (.node g)).as (.Env ta v1) p = some r) :
+    (asmD Gr O P (.node g')).as (.Env tb v2) q = some r := by
+  obtain ⟨m, hm'⟩ := Inox.FMono.asmD_node_as_inv hr
+  have hEv := prop_ev hm
+  simp only [capture] at hEv hm' hg
+  obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+  have := (feval_respects_k hR hG hg hX _ m (Nat.le_refl _) p q _ _ _ ta tb
+    ⟨pairs, hj, Rel.of_captures hc⟩).2
+  obtain ⟨r'', hs, rfl⟩ := this.ok hm'
+  exact Inox.FMono.asmD_node_as hO (m := m) (by simp only [capture]; exact hs)
+
 /-- Where the truth of quantifiers at a depth says something of a quantifier, `asmC` says the
 same of a quantifier that matches it. -/
 theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
@@ -1114,108 +1253,203 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     exact ⟨fun rho v1 v2 ta tb ps qs b c r _ hr => by simp [asmD] at hr,
       fun rho v1 v2 ta tb p q r _ hr => by simp [asmD] at hr⟩
   | node g ih =>
-    refine ⟨?fa, ?as⟩
-    case as =>
-      intro rho v1 v2 ta tb p q r hm hr
-      obtain ⟨m, hm'⟩ := Inox.FMono.asmD_node_as_inv hr
-      have hEv := prop_ev hm
-      simp only [capture] at hEv hm'
-      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
-      have := (feval_respects_k hR hG (ih (.Env ta (sort_bindings (trim_vars p [] v1))) [] p []) hX _ m (Nat.le_refl _) p q _ _ _ ta tb
-        ⟨pairs, hj, Rel.of_captures hc⟩).2
-      obtain ⟨r'', hs, rfl⟩ := this.ok hm'
-      exact Inox.FMono.asmC_as_of_capture hO (by simp only [capture]; exact hs)
-    intro rho v1 v2 ta tb ps qs b c r hm hr
-    have hcase := asmD_node_inv hr
-    have hPv := params_ev hm
-    have hEM : Inox.QEquiv.EnvM (fun ta tb rho => pair_params ta tb rho ps qs)
-        (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true)))
-        (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) := by
-      have h := Inox.QEquiv.forall_true_env hPv
-      rwa [Inox.FMono.capture_idem, Inox.FMono.capture_idem] at h
-    have hSQ : ∀ vs, Inox.QEquiv.SQ
-        (.params_have_types P (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps)
-        (.params_have_types P (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
-      fun vs => .inr (.step (.params_have_types (values_refl' vs) hEM))
-    -- the instances of the quantifiers at the same values
-    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env ta v1) (.Forall ps b)) ps b vs))
-        Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Ok r' →
-        ftinstance Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Ok r' := by
-      intro vs m r' hi
-      have hEv := prop_ev hm
-      simp only [capture] at hEv hi ⊢
-      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
-      simp only [pair_expr] at hj
-      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
-      have hlen := params_length hxs
-      unfold ftinstanceA at hi ⊢
-      rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩
-      · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
-        · rw [hb] at hi
-          rw [hb']
-          dsimp only at hi ⊢
-          have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs bs' hb hb'
-            (values_refl' vs)).right
-          have := (feval_respects_k hR hG
-            (ih (.Env ta (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
-            hX _ m (Nat.le_refl _) b c _ _ _ ta tb ⟨ys, hys, hrel⟩).2
-          obtain ⟨r'', hs, rfl⟩ := this.ok hi
-          exact hs
-        · omega
-      · rw [hb] at hi; cases hi
-    -- an instance of the first that gets stuck is one of the second that does
-    have hinstS : ∀ vs m, (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
-        finstanceA (asmD Gr O P (g (capture (.Env ta v1) (.Forall ps b)) ps b vs))
-          Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Stuck →
-        (∃ bs, bind_all (param_ids qs) vs = .Ok bs) ∧
-          finstance Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Stuck := by
-      intro vs m ⟨bs, hb⟩ hi
-      have hEv := prop_ev hm
-      simp only [capture] at hEv hi ⊢
-      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
-      simp only [pair_expr] at hj
-      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
-      have hlen := params_length hxs
-      unfold finstanceA at hi ⊢
-      rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
-      · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
-        · rw [hb0] at hi
-          refine ⟨⟨bs', hb'⟩, ?_⟩
-          rw [hb']
-          dsimp only at hi ⊢
-          have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs0 bs' hb0 hb'
-            (values_refl' vs)).right
-          have := (feval_respects_k hR hG
-            (ih (.Env ta (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
-            hX _ m (Nat.le_refl _) b c _ _ _ ta tb ⟨ys, hys, hrel⟩).1
-          exact this.stuck hi
-        · omega
-      · rw [hb] at hb0; cases hb0
-    rcases hcase with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
-    · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
-      · obtain ⟨β, hdet⟩ := hwf
-        exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-      · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
-    · refine (asmC_true_iff hO).2 fun vs hpt2 hns => ?_
-      have hpt1 : O.WFC (.params_have_types P
-          (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
-          O.params_have_types P
-            (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps = true := by
-        rintro ⟨β, hdet⟩
-        have hw2 : O.WFC (.params_have_types P
-            (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
-          ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-        rw [(hT _ _ ps qs vs hPv).2]
-        exact hpt2 hw2
-      obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
-        let h2 := hinstS vs m hb hs
-        hns hp h2.1 ⟨m, h2.2⟩
-      exact ⟨m, hinst vs m true hm'⟩
+    refine AsmRespects.le (A2 := asmD Gr O P (.node fun _ _ _ _ => dstar Gr O P)) ⟨?_, ?_⟩
+      (Inox.FMono.asmD_le_asmC hO _)
+    · exact fun rho v1 v2 ta tb ps qs b c r hm hr =>
+        asmD_node_forall hO hR hG hX hT hm (fun vs => ih _ _ _ vs) hr
+    · exact fun rho v1 v2 ta tb p q r hm hr => asmD_node_assumed hO hR hG hX hm (ih _ _ _ _) hr
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/
 theorem asmC_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P) (asmC Gr O P) :=
   asmD_respects hO hR hG hX hT (dstar Gr O P)
+
+/-! ### Depths up to matching
+
+What a depth says of a quantifier, a depth `Depth.shift` of it says of the quantifiers that match it
+(`asmD_shift`), and it isn't above it in the order `Depth.Le`. So a proof by induction on the depth
+(`Depth.le_induction`) can move the truth of an instance to equivalent values. -/
+
+/-- The order of the ranks of depths: each depth of an instance is at most one of the other's. -/
+def _root_.Inox.Semantics.Depth.Le : Depth → Depth → Prop
+  | .zero, _ => True
+  | .node _, .zero => False
+  | .node g, .node g' => ∀ env ps b vs, ∃ env' ps' b' vs', (g env ps b vs).Le (g' env' ps' b' vs')
+
+theorem _root_.Inox.Semantics.Depth.Le.refl : ∀ d : Depth, d.Le d
+  | .zero => trivial
+  | .node g => fun env ps b vs => ⟨env, ps, b, vs, refl (g env ps b vs)⟩
+
+theorem _root_.Inox.Semantics.Depth.Le.trans : ∀ {a b c : Depth}, a.Le b → b.Le c → a.Le c
+  | .zero, _, _, _, _ => trivial
+  | .node _, .zero, _, h, _ => h.elim
+  | .node _, .node _, .zero, _, h => h.elim
+  | .node g, .node g', .node g'', h, h' => fun env ps b vs => by
+    obtain ⟨e1, p1, b1, w1, h1⟩ := h env ps b vs
+    obtain ⟨e2, p2, b2, w2, h2⟩ := h' e1 p1 b1 w1
+    exact ⟨e2, p2, b2, w2, trans h1 h2⟩
+
+theorem _root_.Inox.Semantics.Depth.Le.total : ∀ a b : Depth, a.Le b ∨ b.Le a
+  | .zero, _ => .inl trivial
+  | .node _, .zero => .inr trivial
+  | .node g, .node g' => by
+    by_cases h : Depth.Le (.node g) (.node g')
+    · exact .inl h
+    · simp only [Depth.Le, Classical.not_forall, not_exists] at h
+      obtain ⟨env, ps, b, vs, h⟩ := h
+      exact .inr fun env' ps' b' vs' => ⟨env, ps, b, vs,
+        (total (g env ps b vs) (g' env' ps' b' vs')).resolve_left (h env' ps' b' vs')⟩
+
+theorem _root_.Inox.Semantics.Depth.join_le : ∀ {a b c : Depth}, a.Le c → b.Le c → (a.join b).Le c
+  | .zero, _, _, _, h => by rwa [Depth.join]
+  | .node _, .zero, _, h, _ => by rwa [Depth.join]
+  | .node _, .node _, .zero, h, _ => h.elim
+  | .node g, .node g', .node g'', h, h' => by
+    rw [Depth.join]
+    intro env ps b vs
+    obtain ⟨e1, p1, b1, w1, h1⟩ := h env ps b vs
+    obtain ⟨e2, p2, b2, w2, h2⟩ := h' env ps b vs
+    rcases Depth.Le.total (g'' e1 p1 b1 w1) (g'' e2 p2 b2 w2) with hle | hle
+    · exact ⟨e2, p2, b2, w2, join_le (h1.trans hle) h2⟩
+    · exact ⟨e1, p1, b1, w1, join_le h1 (h2.trans hle)⟩
+
+/-- Induction on depths where the hypothesis is of every depth at most that of an instance. -/
+theorem _root_.Inox.Semantics.Depth.le_induction {C : Depth → Prop} (zero : C .zero)
+    (node : ∀ g, (∀ env ps b vs d, d.Le (g env ps b vs) → C d) → C (.node g)) (d : Depth) : C d := by
+  suffices h : ∀ d d' : Depth, d'.Le d → C d' from h d d (.refl d)
+  intro d
+  induction d with
+  | zero =>
+    intro d' h
+    cases d' with
+    | zero => exact zero
+    | node _ => exact h.elim
+  | node g ih =>
+    intro d' h
+    cases d' with
+    | zero => exact zero
+    | node g' =>
+      refine node g' fun env ps b vs d'' hd => ?_
+      obtain ⟨e1, p1, b1, w1, h1⟩ := h env ps b vs
+      exact ih e1 p1 b1 w1 d'' (hd.trans h1)
+
+open Classical in
+/-- The depth that says of a quantifier what `d` says of one that matches it, where it says anything
+(as for `dstar`, the instance of a quantifier of no parameters may be an assumed proposition). -/
+noncomputable def _root_.Inox.Semantics.Depth.shift (Gr : Graph) (O : Oracle) (P : Program) : Depth → Depth
+  | .zero => .zero
+  | .node g => .node fun env qs c vs =>
+    (if h : ∃ x : Env × List Param × Expr, EV (.PropV (.Forall x.2.1 x.2.2) x.1) (.PropV (.Forall qs c) env) ∧
+        capture x.1 (.Forall x.2.1 x.2.2) = x.1 ∧ asmD Gr O P (.node g) x.1 x.2.1 x.2.2 ≠ none then
+      (g (choose h).1 (choose h).2.1 (choose h).2.2 vs).shift Gr O P
+    else .zero).join
+    (if h : ∃ x : Env × Expr, EV (.PropV x.2 x.1) (.PropV c env) ∧
+        capture x.1 x.2 = x.1 ∧ (asmD Gr O P (.node g)).as x.1 x.2 ≠ none then
+      (g (choose h).1 [] (choose h).2 []).shift Gr O P
+    else .zero)
+
+theorem _root_.Inox.Semantics.Depth.shift_le (Gr : Graph) (O : Oracle) (P : Program) :
+    ∀ d : Depth, (d.shift Gr O P).Le d := by
+  intro d
+  induction d with
+  | zero => rw [Depth.shift]; trivial
+  | node g ih =>
+    rw [Depth.shift]
+    intro env qs c vs
+    have key : ∀ a b : Depth, (∃ e p b' w, a.Le (g e p b' w)) → (∃ e p b' w, b.Le (g e p b' w)) →
+        ∃ e p b' w, (a.join b).Le (g e p b' w) := by
+      rintro a b ⟨e1, p1, b1, w1, h1⟩ ⟨e2, p2, b2, w2, h2⟩
+      rcases Depth.Le.total (g e1 p1 b1 w1) (g e2 p2 b2 w2) with hle | hle
+      · exact ⟨e2, p2, b2, w2, Depth.join_le (h1.trans hle) h2⟩
+      · exact ⟨e1, p1, b1, w1, Depth.join_le h1 (h2.trans hle)⟩
+    refine key _ _ ?_ ?_
+    · split
+      · exact ⟨_, _, _, _, ih _ _ _ _⟩
+      · exact ⟨env, qs, c, vs, trivial⟩
+    · split
+      · exact ⟨_, _, _, _, ih _ _ _ _⟩
+      · exact ⟨env, qs, c, vs, trivial⟩
+
+/-- The instances of `Depth.shift` are of depths of the instances of a matching quantifier, and of a
+matching assumed proposition, of which the depth says something, where there are any. -/
+theorem shift_node (hO : O.Sound) (g : Env → List Param → Expr → List Value → Depth) :
+    ∃ g', (Depth.node g).shift Gr O P = .node g' ∧
+      (∀ env qs c, (∃ x : Env × List Param × Expr,
+          EV (.PropV (.Forall x.2.1 x.2.2) x.1) (.PropV (.Forall qs c) env) ∧
+          capture x.1 (.Forall x.2.1 x.2.2) = x.1 ∧ asmD Gr O P (.node g) x.1 x.2.1 x.2.2 ≠ none) →
+        ∃ e ps b, EV (.PropV (.Forall ps b) e) (.PropV (.Forall qs c) env) ∧
+          capture e (.Forall ps b) = e ∧ asmD Gr O P (.node g) e ps b ≠ none ∧
+          ∀ vs, (asmD Gr O P ((g e ps b vs).shift Gr O P)).Le (asmD Gr O P (g' env qs c vs))) ∧
+      (∀ env q, (∃ x : Env × Expr, EV (.PropV x.2 x.1) (.PropV q env) ∧
+          capture x.1 x.2 = x.1 ∧ (asmD Gr O P (.node g)).as x.1 x.2 ≠ none) →
+        ∃ e p, EV (.PropV p e) (.PropV q env) ∧
+          capture e p = e ∧ (asmD Gr O P (.node g)).as e p ≠ none ∧
+          (asmD Gr O P ((g e [] p []).shift Gr O P)).Le (asmD Gr O P (g' env [] q []))) := by
+  refine ⟨_, by rw [Depth.shift], fun env qs c hex => ?_, fun env q hex => ?_⟩
+  · obtain ⟨h1, h2, h3⟩ := Classical.choose_spec hex
+    refine ⟨_, _, _, h1, h2, h3, fun vs => ?_⟩
+    rw [dite_eq_left hex]
+    exact Inox.FMono.asmD_join_left hO _ _
+  · obtain ⟨h1, h2, h3⟩ := Classical.choose_spec hex
+    refine ⟨_, _, h1, h2, h3, ?_⟩
+    rw [dite_eq_left hex]
+    exact Inox.FMono.asmD_join_right hO _ _
+
+/-- Propositions that evaluate to equivalent values match in the environments that they capture. -/
+theorem prop_match {t u : Expr} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys' vars'))) :
+    G [] vars vars' (pair_expr tys tys' [] t u) := by
+  obtain ⟨pairs, hj, hc⟩ := prop_inv h
+  exact ⟨pairs, hj, Rel.of_captures hc⟩
+
+/-- What a depth says of a quantifier, or of an assumed proposition, the depth `Depth.shift` of it
+says of one that matches it. -/
+theorem asmD_shift (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) (hT : TypesRespect O P) :
+    ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmD Gr O P (d.shift Gr O P)) := by
+  intro d
+  induction d with
+  | zero =>
+    exact ⟨fun rho v1 v2 ta tb ps qs b c r _ hr => by simp [asmD] at hr,
+      fun rho v1 v2 ta tb p q r _ hr => by simp [asmD] at hr⟩
+  | node g ih =>
+    obtain ⟨g', hg', hfa, has⟩ := shift_node (Gr := Gr) (P := P) hO g
+    rw [hg']
+    have hC := asmD_respects (Gr := Gr) hO hR hG hX hT (.node g)
+    refine ⟨fun rho v1 v2 ta tb ps qs b c r hm hr => ?_, fun rho v1 v2 ta tb p q r hm hr => ?_⟩
+    · obtain ⟨⟨ta0, v0⟩, ps0, b0, hE, hcap, hne, hle⟩ := hfa (capture (.Env tb v2) (.Forall qs c)) qs c
+        ⟨(capture (.Env ta v1) (.Forall ps b), ps, b), prop_ev hm,
+          Inox.FMono.capture_idem (.Env ta v1) (.Forall ps b), by
+          rw [Inox.FMono.asmD_capture, hr]; simp⟩
+      obtain ⟨r0, hr0⟩ := Option.ne_none_iff_exists'.1 hne
+      have hi := Inox.FMono.capture_idem (.Env tb v2) (.Forall qs c)
+      have h3 : asmC Gr O P (capture (.Env tb v2) (.Forall qs c)) qs c = some r := by
+        rw [asmC, Inox.FMono.asmD_capture]; exact hC.1 _ _ _ _ _ _ _ _ _ _ hm hr
+      rw [← Inox.FMono.asmD_capture]
+      generalize capture (.Env tb v2) (.Forall qs c) = e2 at hi h3 hE hle ⊢
+      obtain ⟨tb', v2'⟩ := e2
+      have hm0 := prop_match hE
+      rw [hC.1 _ _ _ _ _ _ _ _ _ _ hm0 hr0] at h3
+      cases h3
+      refine asmD_node_forall hO hR hG hX hT hm0 (fun vs => ?_) hr0
+      rw [hi, hcap]
+      exact (ih _ _ _ vs).le (hle vs)
+    · obtain ⟨⟨ta0, v0⟩, p0, hE, hcap, hne, hle⟩ := has (capture (.Env tb v2) q) q
+        ⟨(capture (.Env ta v1) p, p), prop_ev hm, Inox.FMono.capture_idem (.Env ta v1) p, by
+          rw [Inox.FMono.asmD_as_capture, hr]; simp⟩
+      obtain ⟨r0, hr0⟩ := Option.ne_none_iff_exists'.1 hne
+      have hi := Inox.FMono.capture_idem (.Env tb v2) q
+      have h3 : (asmC Gr O P).as (capture (.Env tb v2) q) q = some r := by
+        rw [asmC, Inox.FMono.asmD_as_capture]; exact hC.2 _ _ _ _ _ _ _ _ hm hr
+      rw [← Inox.FMono.asmD_as_capture]
+      generalize capture (.Env tb v2) q = e2 at hi h3 hE hle ⊢
+      obtain ⟨tb', v2'⟩ := e2
+      have hm0 := prop_match hE
+      rw [hC.2 _ _ _ _ _ _ _ _ hm0 hr0] at h3
+      cases h3
+      refine asmD_node_assumed hO hR hG hX hm0 ?_ hr0
+      rw [hi, hcap]
+      exact (ih _ _ _ _).le hle
 
 end
 
@@ -1231,6 +1465,71 @@ structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
 
 section
 variable {Gr : Graph} {O : Oracle} {P : Program}
+
+/-- An instance of a quantifier holds at values equivalent to those of one that does, where the
+assumptions of the second say of quantifiers what those of the first say of matching ones. -/
+theorem ftinstanceA_evs (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstanceA A1 Gr O P n env ps vs b = .Ok r) :
+    ftinstanceA A2 Gr O P n env ps ws b = .Ok r := by
+  obtain ⟨ta, v1⟩ := env
+  obtain ⟨pairs, hj, hc⟩ := prop_inv (eqv_refl (.PropV (.Forall ps b) (.Env ta v1)))
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := values_length hv
+  unfold ftinstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩
+  · rcases bind_cases (param_ids ps) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb] at hi
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps ps vs ws bs bs' hb hb' hv).right
+      have := (feval_respects_k hR hG hA hX _ n (Nat.le_refl _) b b _ _ _ ta ta
+        ⟨ys, hys, hrel⟩).2
+      obtain ⟨r'', hs, rfl⟩ := this.ok hi
+      exact hs
+    · omega
+  · rw [hb] at hi; cases hi
+
+/-- An instance of a quantifier gets stuck at values equivalent to those of one that does, where the
+assumptions of the second say of quantifiers what those of the first say of matching ones. -/
+theorem finstanceA_evs_stuck (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstanceA A1 Gr O P n env ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids ps) ws = .Ok bs) ∧ finstanceA A2 Gr O P n env ps ws b = .Stuck := by
+  obtain ⟨bs, hb⟩ := hb
+  obtain ⟨ta, v1⟩ := env
+  obtain ⟨pairs, hj, hc⟩ := prop_inv (eqv_refl (.PropV (.Forall ps b) (.Env ta v1)))
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := values_length hv
+  unfold finstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+  · rcases bind_cases (param_ids ps) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb0] at hi
+      refine ⟨⟨bs', hb'⟩, ?_⟩
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps ps vs ws bs0 bs' hb0 hb' hv).right
+      exact (feval_respects_k hR hG hA hX _ n (Nat.le_refl _) b b _ _ _ ta ta
+        ⟨ys, hys, hrel⟩).1.stuck hi
+    · omega
+  · rw [hb] at hb0; cases hb0
+
+/-- The instances of a quantifier at equivalent values get stuck alike. -/
+theorem finstance_evs_stuck (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstance Gr O P n env ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids ps) ws = .Ok bs) ∧ finstance Gr O P n env ps ws b = .Stuck :=
+  finstanceA_evs_stuck h.oracle h.graph h.ext (asmC_respects h.sound h.oracle h.graph h.ext h.types)
+    hv hb hi
+
+/-- The instances of a quantifier at equivalent values are true alike. -/
+theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstance Gr O P n env ps vs b = .Ok r) :
+    ftinstance Gr O P n env ps ws b = .Ok r :=
+  ftinstanceA_evs h.oracle h.graph h.ext (asmC_respects h.sound h.oracle h.graph h.ext h.types) hv hi
 
 end
 

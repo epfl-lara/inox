@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -1114,7 +1115,7 @@ theorem keys_hasV {D : List Data} {A B : Ty} {es : List MapEntry}
 
 /-- The elements of a list that the program gives a type have it, for an oracle of
 `Oracle.TypingWF`. -/
-theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
+theorem all_have_type_memC (hO : O.Sound) (hTW : O.Answered) {t : Ty} :
     ∀ {xs : List Value}, O.all_have_type P env xs t = true →
       ∀ x ∈ xs, O.has_type P env x t = true
   | [], _, _, hx => nomatch hx
@@ -1127,7 +1128,7 @@ theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {
 
 /-- The keys and the values of the entries that the program gives types have them, for an
 oracle of `Oracle.TypingWF`. -/
-theorem map_has_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t u : Ty} :
+theorem map_has_type_memC (hO : O.Sound) (hTW : O.Answered) {t u : Ty} :
     ∀ {xs : List MapEntry}, O.map_has_type P env xs t u = true →
       ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true
   | [], _, _, he => nomatch he
@@ -1866,7 +1867,7 @@ need no well-foundedness there. -/
 section Class
 variable {O : Oracle} {PW : Program}
 
-theorem ht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.TypingWF PW) {P : Program} {D : List Data} {k : Nat}
+theorem ht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.Answered) {P : Program} {D : List Data} {k : Nat}
     (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T →
       O.has_type P env u T = true → HasV D u T) :
     ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
@@ -1884,7 +1885,7 @@ theorem ht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.TypingWF PW) {P : Pro
       ht_hasVC hO hTW ih vs Ts env (fun w hw => hv w (.tail _ hw))
         (fun U hU => hT U (.tail _ hU)) h.2⟩
 
-theorem pht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.TypingWF PW) {P : Program} {D : List Data} {k : Nat}
+theorem pht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.Answered) {P : Program} {D : List Data} {k : Nat}
     (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T →
       O.has_type P env u T = true → HasV D u T) :
     ∀ (vs : List Value) (ps : List Param) (fs : List (Id × Ty)) (env : Env),
@@ -1913,7 +1914,7 @@ theorem pht_hasVC {Q : Ty → Prop} (hO : O.Sound) (hTW : O.TypingWF PW) {P : Pr
         exact this.1
     exact ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2 hT
 
-theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data} (hD : DataOk D)
+theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {D : List Data} (hD : DataOk D)
     (hsd : fieldDataN ns D = true) {P : Program} (hPD : ProgData D P) :
     ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → fieldTyN ns T = true →
       FragTy D T → O.has_type P env u T = true → HasV D u T
@@ -2007,7 +2008,7 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) {PW : Pro
         | _ => simp [hl] at h
       all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h
 
-theorem hasV_of_has_type_w_baseC (hO : O.Sound) (hTW : O.TypingWF PW) {D : List Data}
+theorem hasV_of_has_type_w_baseC (hO : O.Sound) (hTW : O.Answered) {D : List Data}
     (hD : DataOk D) {P : Program} (hPD : ProgData D P) {env : Env} {T : Ty} (hT : FragTy D T)
     (hb : QBaseTy D T) {u : Value} (h : O.has_type P env u T = true) : HasV D u T := by
   rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩

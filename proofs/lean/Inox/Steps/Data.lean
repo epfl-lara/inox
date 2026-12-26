@@ -31,11 +31,12 @@ namespace Inox.Steps.Data
 
 open Inox.Semantics Inox.Simplified Inox.Lowered
 
-/-- The operands that an expression always evaluates: those of `strictKids`, and those of tuples
-and of their selections. -/
+/-- The operands that an expression always evaluates: those of `strictKids`, and those of tuples,
+of their selections and of applications. -/
 def strictArgs : Expr → List Expr
   | .TupleSelect a _ => [a]
   | .Tuple es => es
+  | .Application f es => f :: es
   | e => strictKids e
 
 /-- Whether `e` always evaluates `a`, `n` deep. -/
@@ -85,6 +86,17 @@ theorem strictArgs_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
   · simp only [fevalA] at hv
     split at hv
     · exact eval_list_ok _ ‹_› k hk
+    · cases hv
+    · cases hv
+  · simp only [fevalA] at hv
+    split at hv
+    · next f hf =>
+      rcases List.mem_cons.mp hk with rfl | hk
+      · exact ⟨f, hf⟩
+      split at hv
+      · exact eval_list_ok _ ‹_› k hk
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   · exact strictKids_eval hv k hk

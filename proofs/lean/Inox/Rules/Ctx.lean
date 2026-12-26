@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The rules theorem, once
 
@@ -58,7 +59,7 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
     (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (Rf : List Refinement) : Prop where
   sound : LogosSound
   hO : O.Sound
-  hTW : ∃ PW, O.TypingWF PW
+  hTW : O.Answered
   hty : LogosTyping
   hS : SigOk D S
   hP : ProgTy G O D S P
@@ -73,8 +74,8 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hSr : S = sigsR r
   hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
     ∃ n v, feval G O P n env q = .Ok v
-  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e
-  hEB : ∀ e ∈ funEqs r, EqBody G P D S e
+  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e
+  hEB : ∀ e ∈ funEqs r, EqBody G O P D S e
   halls : AllsOk G O P D S Γ env (pathsOf r).alls
   hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
@@ -154,21 +155,21 @@ end FactRule
 calls and the variables agree with a solution, and that the rule `R` is about, satisfies the base
 clauses of the certificate, given that the facts that `R` doesn't cover hold in the intended models
 that it is about. -/
-theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem no_agreeing_model_of_rules {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     (C : RulesCtx G O P D S Γ env r Rf) (R : FactRule G O P D S Γ env r Rf)
     (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ R.Good M) R.covers
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → R.Good M → ¬ Satisfies M r.base := by
-  obtain ⟨PW, hTW⟩ := C.hTW
   obtain ⟨certificate, checked, hAccept, hassums⟩ := C.hAccept
   have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false) (cov2 := R.covers)
     (base := extend r.base r.fresh) (L := r.facts)
     (Good := fun M => Intended G O P D S Γ env r M ∧ R.Good M)
     (fun t ht => .inr fun assums hsub => R.sound C t ht assums hsub)
     [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_intended C.sound C.hO hTW C.hty C.hS C.hP C.hEnv hAccept hassums
-    C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls R.keeps
+  exact no_agreeing_model_of_intended C.sound C.hO C.hTW C.hty C.hS C.hP C.hEnv hAccept hassums
+    C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls
+    ⟨C.hDr, C.hSr, C.hΓr, C.hqs, C.hEB⟩ R.keeps
     (factsHold_of_except_sub (covered := fun _ => false) (ctx := extend r.base r.fresh)
       (fun _ ht => by cases ht) (fun _ h => h) (by simpa using this))
 

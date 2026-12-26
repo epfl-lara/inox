@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The kinds and types of values with function values that the query tells apart by their classes
 
@@ -36,13 +37,13 @@ def ck (cs : List Constructor) (ss : List ADTSort) (G : Id → Bool) (Fn : LK �
     (D : Id → Id → List Ty → Bool) : LK → Ty → Bool
   | .tuple ks, .TupleType Ts => cks cs ss G Fn D ks Ts
   | .data i, .ADTType s tps => D i s tps ||
-      G i && foTy ss (foSorts cs ss) (.ADTType s tps)
+      G i && (foTy ss (foSorts cs ss) (.ADTType s tps) && foKeys cs ss (.ADTType s tps))
   | .mset A k, .SetType T => ck cs ss G Fn D k T ||
-      foK G (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
-  | .mmap A B k w, .MapType K V => foK G k && keyTy K && ck cs ss G Fn D w V ||
-      foK G (.mmap A B k w) && foTy ss (foSorts cs ss) (.MapType K V)
+      foK G (.mset A k) && (foTy ss (foSorts cs ss) (.SetType T) && foKeys cs ss (.SetType T))
+  | .mmap A B k w, .MapType K V => foK G k && (keyTy K && countless K) && ck cs ss G Fn D w V ||
+      foK G (.mmap A B k w) && (foTy ss (foSorts cs ss) (.MapType K V) && foKeys cs ss (.MapType K V))
   | k, .FunctionType Ts U => Fn k (.FunctionType Ts U)
-  | k, T => foK G k && foTy ss (foSorts cs ss) T
+  | k, T => foK G k && (foTy ss (foSorts cs ss) T && foKeys cs ss T)
 /-- `ck` of each kind and of the type at its position. -/
 def cks (cs : List Constructor) (ss : List ADTSort) (G : Id → Bool) (Fn : LK → Ty → Bool)
     (D : Id → Id → List Ty → Bool) : List LK → List Ty → Bool

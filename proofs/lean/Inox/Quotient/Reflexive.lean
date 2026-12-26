@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Typed values are related to themselves
 
@@ -51,7 +52,7 @@ end
 types, and the sorts that aren't comparable are of `W`. -/
 def okT (W : Id → List Ty → Prop) : Ty → Prop
   | .TupleType ts => okA ts
-  | .MapType u w => cmpT E false u = true ∧ okT W w
+  | .MapType u w => (cmpT E false u = true ∧ keyT u = true) ∧ okT W w
   | .ADTType s ts => cmpT E false (.ADTType s ts) = true ∨ W s ts
   | .FunctionType _ _ => True
   | T => cmpT E false T = true
@@ -80,10 +81,12 @@ def NearV (W : Prop) (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List T
 /-- The discipline, asked of the class of a function value where `W` holds: one that is equivalent
 obeys it. The values that are equivalent to one that satisfies this do too, which `ReadDiscipline`
 may not give: code that captures one value in a variable may be equivalent to code that captures
-equivalent values in two, and the check may need that these are the same. -/
+equivalent values in two, and the check may need that these are the same. It is asked of the
+function values of `I`, those of the input. -/
 def ClassDiscipline (W : Prop) (D : Rules) (O : Oracle) (P : Program)
-    (Rep : Id → List Ty → Value → Prop) (Te : List TypeBinding → List TypeBinding → Prop) : Prop :=
-  HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
+    (Rep : Id → List Ty → Value → Prop) (Te : List TypeBinding → List TypeBinding → Prop)
+    (I : Value → Prop := fun _ => True) : Prop :=
+  HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true → I v →
     NearV W D O P Rep Te (.fn (stA E ts) (stT E u)) v
 
 end
@@ -101,11 +104,11 @@ theorem NearV.self {Rep : Id → List Ty → Value → Prop} {T : ST} {v : Value
 
 /-- Where nothing applies a function value, any obeys the discipline. -/
 theorem discipline_of_opaque {Rep : Id → List Ty → Value → Prop} (h : D.Opaque) :
-    ReadDiscipline E D O P Rep Te := fun _ _ _ _ _ _ _ => .opq h
+    ReadDiscipline E D O P Rep Te := fun _ _ _ _ _ _ _ => .opq (.inl h)
 
 theorem ReadDiscipline.classes {V : Prop} {Rep : Id → List Ty → Value → Prop}
     (h : ReadDiscipline E D O P Rep Te) : ClassDiscipline E V D O P Rep Te :=
-  fun hQ T v ts u hT ha => .of (h hQ T v ts u hT ha)
+  fun hQ T v ts u hT ha _ => .of (h hQ T v ts u hT ha)
 
 /-- Values that are of the classes of values related to themselves are, as a list. -/
 theorem NearV.list {V : Prop} {Rep : Id → List Ty → Value → Prop} {f : Ty → ST} :
@@ -164,7 +167,7 @@ theorem okA_mem : ∀ {ts : List Ty}, okT.okA E W ts → ∀ t ∈ ts, okT E W t
 
 /-- The values of a comparable type are of its shape. -/
 theorem stT_cmp {T : Ty} (h : cmpT E false T = true) : stT E T = .sh (shapeT T) := by
-  cases T <;> simp only [cmpT, Bool.false_eq_true] at h <;> simp [stT, shapeT, h]
+  cases T <;> simp only [cmpT, Bool.false_eq_true, Bool.and_eq_true] at h <;> simp [stT, shapeT, h]
 
 /-- The bags in a typed value have positive multiplicities. -/
 theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) :
@@ -183,15 +186,15 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
     refine .tuple fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
     exact ih _ hm (cmpA_mem hc t ht)
-  | set _ ih => intro hc; exact .set fun x hx => ih x hx hc
+  | set _ _ _ ih => intro hc; exact .set fun x hx => ih x hx hc
   | bag _ _ hp ih =>
     intro hc
     simp only [cmpT] at hc
     exact .bag (fun x n hx => ih x n hx (cmpT_weak hC.weak hc false)) hp
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
-    exact .map (fun x v m => ih1 x v m hc.1) (fun x v m => ih2 x v m hc.2) (ih3 hc.2)
+    exact .map (fun x v m => ih1 x v m hc.1.1) (fun x v m => ih2 x v m hc.1.2) (ih3 hc.1.2)
   | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
@@ -240,11 +243,11 @@ variable (hO : O.Sound) (hL : Laws O P Rep)
   (hF : D.F = fieldShapes P)
   (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
-  (hQ : HasQuotients P) {V : Prop} (hR : ClassDiscipline E V D O P Rep Te)
+  (hQ : HasQuotients P) {V : Prop} {I : Value → Prop} (hR : ClassDiscipline E V D O P Rep Te I)
 include hO hL hS hC hW hF hFT hQ hR
 
 /-- A typed value is related to itself, or of the class of one that is. -/
-theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) :
+theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
     okT E W T → NearV V D O P Rep Te (stT E T) v := by
   have cmp : ∀ {T : Ty} {v : Value}, HasE O P T v → cmpT E false T = true →
       NearV V D O P Rep Te (stT E T) v := fun h hc => by
@@ -266,17 +269,17 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) :
     · simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
       obtain ⟨ws, h1, h2, h3⟩ := NearV.list (f := stT E) hl fun p hp =>
-        ih p hp (okA_mem hk _ (List.of_mem_zip (a := p.1) hp).2)
+        ih p hp (fun f hf => hI f (.tuple (List.of_mem_zip (b := p.2) hp).1 hf)) (okA_mem hk _ (List.of_mem_zip (a := p.1) hp).2)
       rw [← stA_eq_map] at h3
       exact ⟨.TupleV ws, h1.map Value.TupleV fun _ _ h => Equivalent.ev_tuple h, eqs _ h2, r_tup h3⟩
-  | set h _ => intro hk; exact cmp (.set h) hk
+  | set hb hn h _ => intro hk; exact cmp (.set hb hn h) hk
   | bag h h1 h2 _ => intro hk; exact cmp (.bag h h1 h2) hk
-  | @map u w kt vt xs d h1 h2 h3 _ ih2 ih3 =>
+  | @map u w kt vt xs d h1 h2 h3 h4 h5 h6 _ ih2 ih3 =>
     intro hk
     simp only [okT] at hk
     by_cases hc : cmpT E false w = true
-    · exact cmp (.map h1 h2 h3) (by simp [cmpT, hk.1, hc])
-    · simp only [stT, hc, hk.1, Bool.and_false, Bool.false_eq_true, ite_false]
+    · exact cmp (.map h1 h2 h3 h4 h5 h6) (by simp [cmpT, hk.1.1, hk.1.2, hc])
+    · simp only [stT, hc, hk.1.1, Bool.and_false, Bool.false_eq_true, ite_false]
       -- the same keys, with values related to themselves
       have go : ∀ xs : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ xs → HasE O P u x) →
           (∀ x a, MapEntry.MapEntry x a ∈ xs → NearV V D O P Rep Te (stT E w) a) →
@@ -303,18 +306,21 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) :
           · rcases List.mem_cons.1 hx with e | hx
             · cases e
               have hk' := g1 k a (.head _)
-              exact ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS hk' hk.1, pos_of_hasE hC hk' hk.1⟩, e3⟩
+              exact ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS hk' hk.1.1, pos_of_hasE hC hk' hk.1.1⟩, e3⟩
             · exact f3 x c hx
-      obtain ⟨ys, g1, g2, m⟩ := go xs h1 fun x a hx => ih2 x a hx hk.2
-      obtain ⟨d', d1, d2, d3⟩ := ih3 hk.2
+      obtain ⟨ys, g1, g2, m⟩ := go xs h1 fun x a hx => ih2 x a hx
+        (fun f hf => hI f (.entry hx hf)) hk.2
+      obtain ⟨d', d1, d2, d3⟩ := ih3 (fun f hf => hI f (.default hf)) hk.2
       refine ⟨.MapV kt vt ys d', .trans (g1.map (fun l => Value.MapV kt vt l d) fun l l' h =>
           Equivalent.ev_map h (Equivalent.eqv_refl d)) (d1.map (fun d => Value.MapV kt vt ys d) fun a b h =>
           Equivalent.ev_map (Equivalent.map_refl' ys) h), ?_, ?_⟩
       · rcases g2 with rfl | g2
         · exact eqs _ d2
         · exact .inr g2
-      · exact r_map.2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
-          fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, d3, fun k _ =>
+      · have ik : KeysOk (shapeT u) kt := by
+          subst h4; exact keysOk_shapeT (by rw [← keyT_erase]; exact hk.1.2)
+        exact (r_map ik ik).2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
+          fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, .inl d3, ⟨_, d3⟩, ⟨_, d3⟩, fun k _ =>
             mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩
   | @adt s c tps ts vs hs hf hl h ht ih =>
     intro hk
@@ -325,12 +331,18 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) :
       simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
       obtain ⟨ws, h1, h2, h3⟩ := NearV.list (f := stT E) hl fun p hp =>
-        ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)
+        ih p hp (fun f hf => hI f (.adt (List.of_mem_zip (b := p.2) hp).1 hf)) (hts _ (List.of_mem_zip (a := p.1) hp).2)
       rw [← stA_eq_map] at h3
       have v : Valid O P c tps ws := (valid_class h1).1 (let ⟨_, _, ht⟩ := ht; .typed ht)
       exact ⟨.ADTV c tps ws, h1.map (Value.ADTV c tps) fun _ _ h => Equivalent.ev_adt h, eqs _ h2,
         r_adt hs he (hFT c s tps ts hs hw hf) h3 v v⟩
-  | clo e h => intro _; rw [stT]; exact hR hQ _ _ _ _ e h
+  | @clo _ _ _ v e h =>
+    intro _
+    rw [stT]
+    refine hR hQ _ _ _ _ e h ?_
+    cases v with
+    | ClosureV ps b env => exact hI _ (.fn ps b env)
+    | _ => simp [admitted] at h
   | prop => intro hk; simp [okT, cmpT] at hk
 
 variable {P0 : Program} (hT : O.TypingWF P0)
@@ -338,28 +350,30 @@ include hT
 
 /-- A value of a type is related to itself, or of the class of one that is. -/
 theorem r_near_type {env : Env} {T : Ty} {v : Value}
-    (hk : okT E W (erase (resolveT (env_types env) T))) (h : O.has_type P env v T = true) :
+    (hk : okT E W (erase (resolveT (env_types env) T))) (h : O.has_type P env v T = true)
+    (hI : Within I v) :
     NearV V D O P Rep Te (stT E (erase (resolveT (env_types env) T))) v :=
   r_near hO hL hS hC hW hF hFT hQ hR
-    (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hk
+    (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hI hk
 
 /-- Values of the types of a list are related to themselves, or of the classes of such values. -/
 theorem rl_near_types {env : Env} {ts : List Ty} {vs : List Value}
     (hk : ∀ t ∈ erase_all (resolveA (env_types env) ts), okT E W t)
-    (h : O.have_types P env vs ts = true) :
+    (h : O.have_types P env vs ts = true) (hI : ∀ v ∈ vs, Within I v) :
     ∃ ws, Classes.Sames vs ws ∧ (ws = vs ∨ V) ∧
       RL D O P Rep Te (stA E (erase_all (resolveA (env_types env) ts))) ws ws := by
   obtain ⟨h1, h2⟩ := erased_types (H := HasE O P) hT hO rfl (fun w _ env T he h => he ▸
     hasE_of_type hT hO _ w (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) h
   rw [stA_eq_map]
   exact NearV.list h1 fun p hp => r_near hO hL hS hC hW hF hFT hQ hR (h2 p hp)
-    (hk _ (List.of_mem_zip (a := p.1) hp).2)
+    (hI _ (List.of_mem_zip (b := p.2) hp).1) (hk _ (List.of_mem_zip (a := p.1) hp).2)
 
 /-- Values of the types of the variables of a query are related to themselves, or of the classes of
 such values. -/
 theorem rl_near_vars {bs : List Binding} {ts : List Ty} {vs : List Value}
     (hk : ∀ t ∈ ts, okT E W (erase (resolveT [] t)))
-    (h : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs ts) :
+    (h : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs ts)
+    (hI : ∀ v ∈ vs, Within I v) :
     ∃ ws, Classes.Sames vs ws ∧ (ws = vs ∨ V) ∧
       RL D O P Rep Te (ts.map fun t => stT E (erase (resolveT [] t))) ws ws := by
   refine NearV.list (f := fun t => stT E (erase (resolveT [] t))) h.length_eq ?_
@@ -369,8 +383,9 @@ theorem rl_near_vars {bs : List Binding} {ts : List Ty} {vs : List Value}
     intro p hp
     rcases List.mem_cons.1 hp with rfl | hp
     · exact r_near_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] bs)
-        (hk _ List.mem_cons_self) h
-    · exact ih (fun t m => hk t (List.mem_cons_of_mem _ m)) p hp
+        (hk _ List.mem_cons_self) h (hI _ List.mem_cons_self)
+    · exact ih (fun t m => hk t (List.mem_cons_of_mem _ m))
+        (fun v m => hI v (List.mem_cons_of_mem _ m)) p hp
 
 end
 
@@ -382,7 +397,7 @@ theorem r_refl {Rep : Id → List Ty → Value → Prop} (hO : O.Sound) (hL : La
       D.FT c θ = some (stA E ts))
     (hQ : HasQuotients P) (hR : ReadDiscipline E D O P Rep Te) {T : Ty} {v : Value}
     (h : HasE O P T v) (hk : okT E W T) : R D O P Rep Te (stT E T) v v :=
-  (r_near hO hL hS hC hW hF hFT hQ hR.classes h hk).self
+  (r_near hO hL hS hC hW hF hFT hQ hR.classes h (fun _ _ => trivial) hk).self
 
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
 check of its bodies and constraints and the discipline of its function values, up to equivalent
@@ -393,8 +408,9 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
         .Ok (.BoolV true))
-    (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te) (hA : ¬ HasQuotients P → A = fun _ => none)
-    (h : HasQuotients P → Checked D O P Rep Te A)
+    {F I : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I)
+    (hA : ¬ HasQuotients P → (A = fun _ => none) ∧ F = fun _ => False)
+    (h : HasQuotients P → Checked D O P Rep Te A F)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
     (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
@@ -409,23 +425,26 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
     (hv : ∀ t ∈ vars.map Prod.snd, okT E W (erase (resolveT [] t)))
     (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
       ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
-    QuotientAssumption Rep O P (fieldShapes P) A vars qs := by
+    QuotientAssumption Rep O P (fieldShapes P) A vars qs F I := by
   by_cases hQ : HasQuotients P
-  case neg => rw [hA hQ]; exact assumption_of_noEq hQ
+  case neg => rw [(hA hQ).1, (hA hQ).2]; exact assumption_of_noEq hQ
   have hch : Choice O P D.F Rep (least O P (fieldShapes P) Rep) := by
     rw [hF]; exact choice_least hO hL
-  refine ⟨hL, hE, ?_, ?_⟩
-  · refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
+  refine ⟨hL.glaws hO, fun c f tps x y hc _ hx hy => hL.boolEqvs hO c f tps x y hc hx hy,
+    fun c f tps x y hc hx hy e => .inl (hE c f tps x y hc hx hy e), ?_, ?_⟩
+  · rw [leastX_eq_least hO hL]
+    refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
     obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
-    refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht => ?_⟩
+    refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩
     cases P with
     | Program fs cs ss is eqm ft =>
     obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
     simp only [funs] at h1
     rw [h1] at e1; cases e1
-    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2
-  · exact readsChosen_of hO hL (h hQ) hch
-      (fun vs bs _ ht => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht) hq
+    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI
+  · rw [leastX_eq_least hO hL]
+    exact readsChosen_of hO hL (h hQ) hch
+      (fun vs bs _ ht hI => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht hI) hq
 
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
 check of its bodies and constraints and the discipline of its function values. -/
@@ -452,7 +471,7 @@ theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars
     (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
       ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
     QuotientAssumption Rep O P (fieldShapes P) A vars qs :=
-  quotientAssumption_of_classes hO hT hL hS hE hR.classes hA h hC hW hF hFT hTe hN hCap hB hv hq
+  quotientAssumption_of_classes hO hT hL hS hE hR.classes (fun h => ⟨hA h, rfl⟩) h hC hW hF hFT hTe hN hCap hB hv hq
 
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
 check of its bodies and constraints, where these apply no function value: nothing is asked of the

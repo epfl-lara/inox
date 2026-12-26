@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -211,6 +212,56 @@ def substNB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm 
   | 0, t => noBinder t
   | n + 1, t => noBinder t && substNB σ n (substSmt σ t)
 
+omit [FunTyping] [FunCodes] in
+theorem substN_of_fix {σ : List (native_String × SmtType × SmtTerm)} {t : SmtTerm} (h : substSmt σ t = t) :
+    ∀ n, substN σ n t = t
+  | 0 => rfl
+  | n + 1 => by rw [substN, h, substN_of_fix h n]
+
+omit [FunTyping] [FunCodes] in
+theorem substNB_of_fix {σ : List (native_String × SmtType × SmtTerm)} {t : SmtTerm} (h : substSmt σ t = t) :
+    ∀ n, substNB σ n t = noBinder t
+  | 0 => rfl
+  | n + 1 => by rw [substNB, h, substNB_of_fix h n, Bool.and_self]
+
+/-- `substN`, which stops once the definitions change nothing. -/
+def substNStop (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t =>
+    let t' := substSmt σ t
+    if t' = t then t else substNStop σ n t'
+
+/-- `substNB`, which stops once the definitions change nothing. -/
+def substNBStop (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → Bool
+  | 0, t => noBinder t
+  | n + 1, t => noBinder t &&
+    let t' := substSmt σ t
+    if t' = t then true else substNBStop σ n t'
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem substN_eq_stop : @substN = @substNStop := by
+  funext σ n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext t
+    simp only [substNStop, ← ih]
+    split
+    · next h => exact substN_of_fix h _
+    · rfl
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem substNB_eq_stop : @substNB = @substNBStop := by
+  funext σ n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext t
+    simp only [substNBStop, ← ih]
+    split
+    · next h => rw [substNB_of_fix h, Bool.and_true]
+    · rfl
+
 /-- The definitions of the steps of `fresh` without a guard, `(= c u)`, as bindings. -/
 def plainBindings (fresh : List Step) : List (native_String × SmtType × SmtTerm) :=
   fresh.filterMap fun st => match st with
@@ -254,6 +305,48 @@ def typedFn (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (Sm
         typedChain fresh defs K ok (defs.length + 2) (__eo_to_smt rhs)
       | _ => false
   | _ => false
+
+omit [FunTyping] [FunCodes] in
+theorem typedChain_mono {fresh : List Step} {defs : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} {ok ok' : Term → Bool} (hok : ∀ t, ok t = true → ok' t = true) :
+    ∀ (n : Nat) (t : SmtTerm), typedChain fresh defs K ok n t = true →
+      typedChain fresh defs K ok' n t = true
+  | 0, _, h => by simp [typedChain] at h
+  | n + 1, t, h => by
+    have ih := typedChain_mono (fresh := fresh) (defs := defs) (K := K) hok n
+    have ha : ∀ res, typedApp fresh ok res = true → typedApp fresh ok' res = true := fun res h => by
+      simp only [typedApp, List.any_eq_true] at h ⊢
+      obtain ⟨st, hst, h⟩ := h
+      refine ⟨st, hst, ?_⟩
+      split at h
+      · simp only [Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, hok _ h.2⟩
+      · cases h
+    unfold typedChain at h ⊢
+    split
+    · simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨ih _ h.1, ih _ h.2⟩
+    · simp only [Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+      exact ⟨h.1, h.2.imp (ha _) (ih _)⟩
+    · rfl
+    · simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at h ⊢
+      exact h.imp (Or.imp_right (ha _)) fun ⟨d, hd, h1, h2⟩ => ⟨d, hd, h1, ih _ h2⟩
+
+omit [FunTyping] [FunCodes] in
+/-- `typedFn` accepts more facts where `ok` does. -/
+theorem typedFn_mono {fresh : List Step} {defs : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} {ok ok' : Term → Bool} (hok : ∀ t, ok t = true → ok' t = true)
+    {t : Term} (h : typedFn fresh defs K ok t = true) : typedFn fresh defs K ok' t = true := by
+  unfold typedFn at h ⊢
+  split at h
+  · simp only [Bool.and_eq_true, List.any_eq_true] at h ⊢
+    obtain ⟨h0, st, hst, h⟩ := h
+    refine ⟨h0, st, hst, ?_⟩
+    split at h
+    · simp only [Bool.and_eq_true] at h ⊢
+      exact ⟨h.1, typedChain_mono hok _ _ h.2⟩
+    · cases h
+  · cases h
 
 /-- `t` is `(=> g φ)`, and `(=> g φ')` follows from the clauses `C` under the literals `K`, where
 `φ'` is `φ` with the definitions of the steps that `g` guards in place (`guardedBindings`), as
@@ -398,7 +491,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   { r0 := { r with equations := [] }
     inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
@@ -442,6 +535,23 @@ theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm
     (t : Term) :
     plainSubstC fresh (entailCache [] C K) t = plainSubst fresh C K t := by
   simp only [plainSubstC, plainSubst, entailCache_entailedBy]
+
+omit [FunTyping] [FunCodes] in
+/-- What `guardedSubstC` accepts without congruence, it accepts. -/
+theorem guardedSubstC_quick {fresh : List Step} {e : EntailCache} {t : Term}
+    (h : guardedSubstC fresh e.quick t = true) : guardedSubstC fresh e t = true := by
+  unfold guardedSubstC at h ⊢
+  split at h
+  · simp only [Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+    exact ⟨h.1, h.2.imp e.of_quick (And.imp_right e.of_quick)⟩
+  · cases h
+
+omit [FunTyping] [FunCodes] in
+/-- What `plainSubstC` accepts without congruence, it accepts. -/
+theorem plainSubstC_quick {fresh : List Step} {e : EntailCache} {t : Term}
+    (h : plainSubstC fresh e.quick t = true) : plainSubstC fresh e t = true := by
+  simp only [plainSubstC, Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+  exact ⟨h.1, h.2.imp e.of_quick (And.imp_right e.of_quick)⟩
 
 /-- What `reachedCoveredT` reads from the certificate alone. -/
 structure CoverT where

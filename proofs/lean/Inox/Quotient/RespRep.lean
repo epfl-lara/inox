@@ -10,6 +10,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Equivalent values are of the same shapes
 
@@ -155,10 +156,10 @@ theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)
     {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
     HasS O P F Rep S w := by
   induction h generalizing w with
-  | @base k v hk =>
+  | @base k v hk hr =>
     have := (Equivalent.eqv_iff _ _).1 hw
     cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
-      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk hr)
   | tuple hl _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨h1, h2⟩ := values_at h
@@ -177,9 +178,9 @@ theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)
     refine .bag (fun y n hy => ?_) (distinct_ev hR (bag_elems_ev h) hd)
     obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
     exact ih x n hx e
-  | map _ _ _ ih1 ih2 ih3 =>
-    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd)
+  | map _ _ _ ik ih1 ih2 ih3 =>
+    obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd) ((keysOk_congr ek).1 ik)
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
       exact ih1 k' v' m e1
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm

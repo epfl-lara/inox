@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # One datatype for the tuples of the same sorts
 
@@ -37,10 +38,18 @@ open Inox.Input (sectionOf)
 /-- The sections of a certificate that the input is read from (`readInput`). -/
 def inputSections : List String := ["input", "simplifications", "source-symbols", "source-definitions"]
 
-/-- `certificate` with the sections that the input isn't read from changed by `f`. -/
+/-- Whether the item of the section `lowering` gives the functions of the encoders, which the reading of the
+input takes the names of (`Inox.Input.encoderSymbols`). -/
+def isEncoders : Sexp → Bool
+  | .expr (.atom "encoders" :: _) => true
+  | _ => false
+
+/-- `certificate` with the sections that the input isn't read from changed by `f`, but for the functions of the
+encoders. -/
 def mapSections (f : List Sexp → List Sexp) : Sexp → Sexp
   | .expr sections => .expr <| sections.map fun
-    | .expr (.atom a :: rest) => .expr (.atom a :: if inputSections.contains a then rest else f rest)
+    | .expr (.atom a :: rest) => .expr (.atom a :: if inputSections.contains a then rest else
+        rest.filter isEncoders ++ (f rest).filter (!isEncoders ·))
     | s => s
   | s => s
 
@@ -60,19 +69,53 @@ theorem sectionOf_mapSections (f : List Sexp → List Sexp) (certificate : Sexp)
       · subst ha; simp only [h, ite_true]
       · simp only [beq_iff_eq, ha, ite_false]
 
-/-- The input is read from the sections of `inputSections`. -/
+theorem encoderSymbols_mapSections (f : List Sexp → List Sexp) (certificate : Sexp) :
+    Inox.Input.encoderSymbols (mapSections f certificate) = Inox.Input.encoderSymbols certificate := by
+  have key : ∀ {β : Type} (g : Sexp → List β), (∀ s, isEncoders s = false → g s = []) → ∀ xs ys : List Sexp,
+      (xs.filter isEncoders ++ ys.filter (!isEncoders ·)).flatMap g = xs.flatMap g := by
+    intro β g hg xs ys
+    have h1 : (ys.filter (!isEncoders ·)).flatMap g = [] := List.flatMap_eq_nil_iff.mpr fun s hs => by
+      simp only [List.mem_filter, Bool.not_eq_true'] at hs; exact hg s hs.2
+    rw [List.flatMap_append, h1, List.append_nil]
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      cases hx : isEncoders x with
+      | true => simp only [List.filter_cons, hx, ite_true, List.flatMap_cons, ih]
+      | false => simp [hx, List.flatMap_cons, ih, hg x hx]
+  cases certificate with
+  | atom a => rfl
+  | expr sections =>
+    simp only [Inox.Input.encoderSymbols, mapSections, sectionOf, List.flatMap_map, List.flatMap_assoc]
+    congr 1
+    funext s
+    match s with
+    | .atom _ | .expr [] | .expr (.expr _ :: _) => rfl
+    | .expr (.atom a :: rest) =>
+      by_cases ha : a = "lowering"
+      · subst ha
+        simp only [show inputSections.contains "lowering" = false from rfl, Bool.false_eq_true, ite_false, beq_self_eq_true,
+          ite_true]
+        exact key _ (fun s hs => by
+          unfold isEncoders at hs
+          split at hs
+          · cases hs
+          · next h => split
+                      · next rows => exact absurd rfl (h rows)
+                      · rfl) rest _
+      · simp only [beq_iff_eq, ha, ite_false]
+
+/-- The input is read from the sections of `inputSections`, and the functions of the encoders. -/
 theorem readInputKinds_mapSections (f : List Sexp → List Sexp) (certificate : Sexp) :
     readInputKinds (mapSections f certificate) = readInputKinds certificate := by
   have h1 := sectionOf_mapSections f certificate (name := "input") rfl
   have h2 := sectionOf_mapSections f certificate (name := "simplifications") rfl
   have h3 := sectionOf_mapSections f certificate (name := "source-symbols") rfl
   have h4 := sectionOf_mapSections f certificate (name := "source-definitions") rfl
-  have hs : @readSimps (mapSections f certificate) = @readSimps certificate := by
-    funext us c encs
-    unfold readSimps
-    rw [h2, h3, h4]
+  have hi : Inox.Input.instInput (mapSections f certificate) = Inox.Input.instInput certificate := by
+    simp only [Inox.Input.instInput, h1, h2, h3, h4, encoderSymbols_mapSections]
   unfold readInputKinds
-  rw [h1, h2, h3, hs]
+  rw [hi]
 
 /-- The names of datatypes, of their constructors and of their fields, with those that stand for
 them. -/

@@ -43,7 +43,7 @@ variable {G : Graph} {O : Oracle} {P PW : Program}
 
 /-- The typing of values of parameters is determined `false` where that of the last ones is, where
 the first ones have their values. -/
-theorem pht_false_right (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_false_right (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {bs V : List Binding}, (param_ids ps).Nodup →
       bind_all (param_ids ps) us = .Ok bs →
@@ -72,7 +72,7 @@ theorem pht_false_right (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param
     all_goals cases hb
 
 /-- A quantifier of a quantifier that holds is one over the parameters of both that holds. -/
-theorem forall_flatten (hO : O.Sound) (hTW : O.TypingWF PW) {ps qs : List Param} {b : Expr}
+theorem forall_flatten (hO : O.Sound) (hTW : O.Answered) {ps qs : List Param} {b : Expr}
     (hn : (param_ids (ps ++ qs)).Nodup) {f : Int} {env : Env}
     (h : ftruth G O P f env (.Forall ps (.Forall qs b)) = .Ok true) :
     ftruth G O P f env (.Forall (ps ++ qs) b) = .Ok true := by
@@ -216,7 +216,7 @@ theorem forall_prop_mono (hO : O.Sound) {ps : List Param} {b b' : Expr}
 
 /-- A quantifier over `ps` of an implication whose conclusion is a quantifier over `qs`, which the
 premise doesn't read, is one over both of the implication, in terms of Booleans. -/
-theorem forall_implies_pull (hO : O.Sound) (hTW : O.TypingWF PW) {ps qs : List Param}
+theorem forall_implies_pull (hO : O.Sound) (hTW : O.Answered) {ps qs : List Param}
     {p p' b : Expr} (hn : (param_ids (ps ++ qs)).Nodup)
     (hq : ∀ y ∈ param_ids qs, occurs_free y p' = false)
     (hp : TruthAs G O P p p') (hbb : BoolE G O P b) {f : Int} {env : Env}

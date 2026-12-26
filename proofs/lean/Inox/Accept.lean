@@ -13,6 +13,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 What the checker accepts: a certificate whose rules account for its script (`Inox.check`), and
 whose proof Logos finds correct. `Inox/Correct.lean` states what that gives.

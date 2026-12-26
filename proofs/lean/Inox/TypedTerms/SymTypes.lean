@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What a typing symbol says of a value of the query
 
@@ -176,7 +177,7 @@ def UpOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT :
 section
 variable {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {up : Ty → LK → LK → Ty → Bool} {cmp : List TypeBinding → Ty → Bool}
-  (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+  (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
 include hO hTW
 
 theorem symAt_up (hup : UpOk D O P K C CT up) {T A : Ty} {k' k : LK} (h : up T k' k A = true)

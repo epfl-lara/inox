@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The results of the applications of function values
 
@@ -91,7 +92,7 @@ where
   /-- No condition where a term of `known` is `u` and of the type `T`. -/
   knownAt (T : Ty) : List (List SmtTerm × LK) :=
     (known.filterMap fun r =>
-      if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
+      if r.z = u ∧ (tyBeq r.A A && sameIn tenv r.tenv T r.T) = true then some ([], r.k)
       else none).take 1
 
 /-- What `knownWays` gives at every part of a type, such as the components of a tuple, at the kinds of
@@ -197,12 +198,11 @@ theorem knownAt_ok {known : List TRef}
   · next hc =>
     cases h
     obtain ⟨hz, hc⟩ := hc
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-    obtain ⟨⟨hte, hA⟩, hT⟩ := hc
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨hA, hT⟩ := hc
     obtain ⟨E, -, v, w, he, hA', ⟨ht, hr1⟩, hr2⟩ := hk r hr
-    rw [hte] at ht
     refine ⟨rfl, v, w, hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩
-    exact (has_type_sameClosed hTW hT bs E v).trans ht
+    exact (has_type_sameIn hTW hT bs E v).trans ht
   · cases h
 
 include hO hTW

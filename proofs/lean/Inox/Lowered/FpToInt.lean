@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The conversion of a floating-point number to a bit-vector saturates as Inox prints it
 

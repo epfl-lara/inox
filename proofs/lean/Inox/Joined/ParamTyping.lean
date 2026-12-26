@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Parameters whose typing the query decides
 
@@ -348,7 +349,7 @@ theorem ofTy_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     intro hf
     cases hTW.detC_functional hd hf
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T vars (by rw [QEquiv.resolveT_nil]; exact hT)
+  have := tcv_of_typed (A := .none O) hO hTW v [] T vars (by rw [QEquiv.resolveT_nil]; exact hT)
     (open_type hTW ho)
   rw [QEquiv.resolveT_nil] at this
   exact ofTy_of_tcv this
@@ -548,7 +549,7 @@ end
 /-- Values of a type of `argL` without sets and maps that are lowered to one SMT value are the
 same. -/
 theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
@@ -573,7 +574,7 @@ theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the
 type without its refinements, says that the value is of the type. -/
 theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
+    {A : Insts} (hds : DsIn ds A) [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
     (hD : DataOk D) {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)}
     {K : CMap} (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     {E : Id → Bool}

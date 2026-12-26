@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Answers to extensional equalities that match the values of the functions
 
@@ -66,6 +67,8 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
     fun n f vs => apply_with_congr' (fun _ => h.guard) n f vs
   have hty : ∀ env vs ts, qa (.have_types P env vs ts) = qa' (.have_types P env vs ts) :=
     fun _ _ _ => h.1 _ (by simp [Question.IsExt])
+  have hph : ∀ env t, qa (.prop_holds P env t) = qa' (.prop_holds P env t) :=
+    fun _ _ => h.1 _ (by simp [Question.IsExt])
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   cases a <;> cases b <;> simp only [Oracle.rhsWith] at hr ⊢ <;> try exact hr
   case ClosureV.ClosureV =>
@@ -84,7 +87,8 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
     simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨ext_subset_with_mono h _ _ _ hr.1, ext_subset_with_mono h _ _ _ hr.2⟩
   split at hr
-  · exact hr
+  · revert hr
+    split <;> (try split) <;> simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, hph] <;> exact id
   · simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
 
@@ -150,7 +154,7 @@ theorem sq_isExt {r r' : Question} (h : QEquiv.SQ r r') : r.IsExt ↔ r'.IsExt :
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 section
-variable (hT : O.TypingDet)
+variable (hT : O.Answered)
 include hT
 
 theorem wfc_sq {r r' : Question} (h : QEquiv.SQ r r') (hw : O.WFC r) : O.WFC r' :=
@@ -205,7 +209,7 @@ end
 
 /-- The answers of the greatest fixed point are those of the definitions of the extensional
 equalities. -/
-theorem extCoh_coherent (hT : O.TypingDet) (P : Program) (a b : Value) :
+theorem extCoh_coherent (hT : O.Answered) (P : Program) (a b : Value) :
     extCoh O (.ext_equal P a b) = O.rhsWith (extCoh O) (.ext_equal P a b) := by
   by_cases hw : O.WFC (.ext_equal P a b)
   · obtain ⟨β, h⟩ := hw
@@ -253,7 +257,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
     O.extVariant.answer q = O.answer q := by
   rw [Oracle.extVariant, Oracle.answer_withAnswers, extCoh_rest hq]
 
-theorem Oracle.TypingDet.extVariant (hT : O.TypingDet) : O.extVariant.TypingDet where
+theorem Oracle.Answered.extVariant (hT : O.Answered) : O.extVariant.Answered where
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by
@@ -266,25 +270,25 @@ theorem Oracle.TypingDet.extVariant (hT : O.TypingDet) : O.extVariant.TypingDet 
 
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
-  toTypingDet := hT.toTypingDet.extVariant
+  toAnswered := hT.toAnswered.extVariant
   admits_iff t v := hT.admits_iff t v
 
 /-- The variant is sound. -/
-theorem Oracle.TypingDet.extVariant_sound (hT : O.TypingDet) (hO : O.SoundRest) :
+theorem Oracle.Answered.extVariant_sound (hT : O.Answered) (hO : O.SoundRest) :
     O.extVariant.Sound :=
   hT.extVariant.toSound (Oracle.soundRest_withAnswers hO _)
 
 theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.Sound := hT.toTypingDet.extVariant_sound hO.toSoundRest
+    O.extVariant.Sound := hT.toAnswered.extVariant_sound hO.toSoundRest
 
 /-- The variant answers the extensional equalities as their definitions do. -/
-theorem Oracle.TypingDet.extVariant_extCoherent (hT : O.TypingDet) : O.extVariant.ExtCoherent := by
+theorem Oracle.Answered.extVariant_extCoherent (hT : O.Answered) : O.extVariant.ExtCoherent := by
   intro P a b
   rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
   exact extCoh_coherent hT P a b
 
 theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.ExtCoherent := hT.toTypingDet.extVariant_extCoherent
+    O.extVariant.ExtCoherent := hT.toAnswered.extVariant_extCoherent
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
   have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P env p :=

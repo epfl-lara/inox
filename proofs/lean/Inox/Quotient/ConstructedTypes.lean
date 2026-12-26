@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values that are constructed where the chosen members are read have their types
 
@@ -54,17 +55,17 @@ def Answered (O : Oracle) (P : Program) (A : Id → Option (List Ty)) (i : Id) (
 
 /-- What is constructed where the chosen members are read, whatever is known of what is assumed, is
 the value of the constructor, whose invariant holds in the program if the graph answers it. -/
-theorem inv_graph (hO : O.Sound) {X : Asm} (hX : X.Le (asmC (classGraph O P ch A) O P)) {n : Int}
+theorem inv_graph (hO : O.Sound) {F : Value → Prop} {X : Asm} (hX : X.Le (asmC (classGraph O P ch A F) O P)) {n : Int}
     {tps : List Ty} {tys : List TypeBinding} {vars : List Binding} {c : Id} {xs : List Value}
     {v : Value}
     (hA : ∀ {k s fs m ys i eq}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort m ys (some i) eq) → Answered O P A i (tag O tys tps))
-    (hv : fconstructA X (classGraph O P ch A) O P n (.Env tys vars) c tps xs = .Ok v) :
+    (hv : fconstructA X (classGraph O P ch A F) O P n (.Env tys vars) c tps xs = .Ok v) :
     v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) xs := by
   obtain ⟨h1, h2⟩ : v = .ADTV c (tag O tys tps) xs ∧ ∀ {k s fs m ys i eq},
       lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort m ys (some i) eq) → ∃ r,
-        fcallA X (classGraph O P ch A) O P n i tps tys [.ADTV c (tag O tys tps) xs] = .Ok r ∧
+        fcallA X (classGraph O P ch A F) O P n i tps tys [.ADTV c (tag O tys tps) xs] = .Ok r ∧
           (r = .BoolV true ∨ ∃ t e, r = .PropV t e) := by
     cases P with
     | Program fns cs ss is eqm ft =>
@@ -175,7 +176,7 @@ theorem hasE_closed {T : Ty} {v : Value} (h : HasE O P T v) : detB W T = true �
       have := det_types hT hl fun p m =>
         ih p m (detBs_mem hd _ (List.of_mem_zip (a := p.1) m).2) (hs p m)
       exact hT.step fun qa hq => by simp only [Oracle.rhsWith]; exact hq.2 _ _ this
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hd hs
     simp only [detB] at hd
     cases hs with
@@ -197,7 +198,7 @@ theorem hasE_closed {T : Ty} {v : Value} (h : HasE O P T v) : detB W T = true �
       simp only [Oracle.rhsWith, Bool.and_eq_true]
       exact ⟨by simpa only [decide_eq_true_eq] using er hd hb, hq.2 _ _ this,
         by simpa only [decide_eq_true_eq] using hn⟩
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ _ _ _ i1 i2 i3 =>
     intro hd hs
     simp only [detB, Bool.and_eq_true] at hd
     cases hs with
@@ -299,10 +300,10 @@ include hT hO
 /-- What is constructed where the chosen members are read has the type of its sort at the type
 arguments that it carries, if its fields have the declared types there, and the invariant of the sort
 is answered, with the same Booleans as results whatever is assumed, or is known to hold. -/
-theorem constructed_type {X : Asm} (hX : X.Le (asmC (classGraph O P ch A) O P)) {n : Int}
+theorem constructed_type {F : Value → Prop} {X : Asm} (hX : X.Le (asmC (classGraph O P ch A F) O P)) {n : Int}
     {tps : List Ty} {tys : List TypeBinding} {vars : List Binding} {c k s m : Id} {fs : List Param}
     {ys : List Id} {inv eq : Option Id} {xs : List Value} {v : Value}
-    (hv : fconstructA X (classGraph O P ch A) O P n (.Env tys vars) c tps xs = .Ok v)
+    (hv : fconstructA X (classGraph O P ch A F) O P n (.Env tys vars) c tps xs = .Ok v)
     (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
     (hs : lookup_sort (sorts P) s = .Ok (.Sort m ys inv eq))
     (hx : O.DetC SQ (.params_have_types P (.Env (bind_types ys (tag O tys tps) []) []) xs fs) true)
@@ -385,9 +386,9 @@ have any types of these erasures. An invariant whose results may be propositions
 at any type arguments of the same meaning (`hp`). -/
 theorem constructed_checked {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)} {qs : List Expr}
     (hC : dc.check P vars qs = true) (hI : checkInvs P dc I = true)
-    (hP : checkData dc.E P I = true) {X : Asm} (hX : X.Le (asmC (classGraph O P ch dc.A) O P))
+    (hP : checkData dc.E P I = true) {F : Value → Prop} {X : Asm} (hX : X.Le (asmC (classGraph O P ch dc.A F) O P))
     {n : Int} {tps ts : List Ty} {env : Env} {c k s : Id} {fs : List Param} {xs : List Value}
-    {v : Value} (hv : fconstructA X (classGraph O P ch dc.A) O P n env c tps xs = .Ok v)
+    {v : Value} (hv : fconstructA X (classGraph O P ch dc.A F) O P n env c tps xs = .Ok v)
     (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
     (hd : dataSort dc.E s (tag O (env_types env) tps) = true)
     (ha : dc.invOk P c (tag O (env_types env) tps) = true) (hs : simpleA (param_types fs) = true)
@@ -418,11 +419,12 @@ theorem constructed_unfolded {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)
     {Rep : Id → List Ty → Value → Prop} (hC : dc.check P vars qs = true)
     (hI : checkInvs P dc I = true) (hP : checkData dc.E P I = true) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x) (hD : dc.Laws P O Rep)
-    (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O))
+    (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O)) {F : Value → Prop}
+    (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
     (hch : Choice O P (fieldShapes P) Rep ch) {X : Asm}
-    (hX : X.Le (asmC (classGraph O P ch dc.A) O P)) {n : Int} {tps ts : List Ty} {env : Env}
+    (hX : X.Le (asmC (classGraph O P ch dc.A F) O P)) {n : Int} {tps ts : List Ty} {env : Env}
     {c k s : Id} {fs : List Param} {xs : List Value} {v : Value}
-    (hv : fconstructA X (classGraph O P ch dc.A) O P n env c tps xs = .Ok v)
+    (hv : fconstructA X (classGraph O P ch dc.A F) O P n env c tps xs = .Ok v)
     (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
     (hd : dataSort dc.E s (tag O (env_types env) tps) = true)
     (ha : dc.invSig P c (tag O (env_types env) tps) = true)
@@ -439,7 +441,7 @@ theorem constructed_unfolded {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)
         O.has_type P (.Env [] []) v (.ADTType s (tag O (env_types env) tps)) = true := by
   obtain ⟨tys, bs⟩ := env
   simp only [env_types] at *
-  obtain ⟨rfl, hh⟩ := inv_checked hC hO hT hL hS hD hR hch hX hv ha ht hf hl fun p m =>
+  obtain ⟨rfl, hh⟩ := inv_checked hC hO hT hL hS hD hR hF hN hch hX hv ha ht hf hl fun p m =>
     (hx p m).elim (·.1) fun ⟨env', T, h1, h2⟩ => h2 ▸
       hasE_of_type hT hO _ p.1 (Nat.lt_succ_self _) _ env' T (Nat.lt_succ_self _) h1
   exact ⟨rfl, hh, typed_checked hT hO hC hI hP hh (simple_eraseA _) hc hd hs hf hl hx hp⟩

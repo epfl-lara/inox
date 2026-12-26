@@ -86,17 +86,17 @@ theorem typed_of_typingGB {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} 
 `has_type_csame` for the classes of the codes, in one environment. In a program that compares
 functions, the classes are those of the oracle's answers only, and `opn` is `false`: the contracts
 of the results of its functions are then those of total functions. -/
-theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem has_type_of_csame {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
+    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
-    (hE : ∀ W, EnvV W P Γ vars)
+    (hE : ∀ W, EnvV (.admitted O P) W P Γ vars)
     {T : Ty}
     (hT : CtOk P GT true opn true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
     (htv : TCV O P (erase T) v)
     (hu : O.has_type P (.Env [] vars) u T = true)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
     O.has_type P (.Env [] vars) v T = true :=
-  have env : ∀ O', CEnv O' P Γ vars vars := fun _ =>
+  have env : ∀ O', CEnv (.admitted O P) O' P Γ vars vars := fun _ =>
     cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)
@@ -105,11 +105,10 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
-theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem lowDecides_csame {D : List Data} {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ W, EnvV W P Γ vars)
+    (hE : ∀ W, EnvV (.admitted O P) W P Γ vars)
     {k : LK} {T : Ty} (hT : CtOk P GT true opn true true Γ T) {v v' : Value}
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) (htv : TCV O P (erase T) v)
     (h : ∀ k' u u', k.like k' = true → LTyped O P K C (.Env [] vars) k' T u u' →
@@ -134,11 +133,12 @@ theorem codeOf_fnCodes {T : Ty} (hg : (fnTyGraph (L.cg R) T).isSome = true)
 function type with contracts at any depth, as a code and as the closure that applies the code
 through a dispatcher, for a typing symbol at a kind `k0` that relates the values that the kind of
 the function value does (`symKind`). -/
-theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lowDecides_fn
+    [KeepsAdmitted O R.program] {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
+    (hE : ∀ W, EnvV (.admitted O R.program) W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -213,11 +213,12 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
 at any depth, at whose lowering the typing symbol of the type is `true`, is of the type: always with
 the strict meaning of the symbol, and, with the other one, unless a function value of undetermined
 typing has the same lowering (`OpenNear`). -/
-theorem typed_of_fn_symbol {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem typed_of_fn_symbol
+    [KeepsAdmitted O R.program] {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
+    (hE : ∀ W, EnvV (.admitted O R.program) W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -229,9 +230,10 @@ theorem typed_of_fn_symbol {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.Typ
 
 /-- `typed_of_fn_symbol` for a type that mentions no variables, whose contracts a check accepts
 (`ctOk`): the type of a parameter that the link guards with a typing symbol. -/
-theorem param_typed_fn {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem param_typed_fn
+    [KeepsAdmitted O R.program] {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
     {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isSome = true) (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)

@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The terms that have values of Inox
 
@@ -551,7 +552,7 @@ section
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-theorem baseVal_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem baseVal_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
@@ -590,7 +591,7 @@ theorem baseVal_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     exact eval_of_sres hC hs hvs hres
 
 /-- The terms of a query have values of the types, unless a condition of `queryVals` holds. -/
-theorem queryVals_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
+theorem queryVals_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)

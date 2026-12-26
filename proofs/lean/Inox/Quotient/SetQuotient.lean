@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The sets of the encoder satisfy what the check asks of a quotient
 

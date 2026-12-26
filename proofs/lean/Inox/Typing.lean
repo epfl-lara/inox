@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Types whose values are the same in two programs
 
@@ -82,14 +83,16 @@ end
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
     (ps : List Param) (b : Expr) (e : Env) (hv : O.AdmitNeed P (.ClosureV ps b e)) :
-    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) =
+      Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
   simp [Inox.Semantics.admitted, hT.admits _ _ hv]
 
-/-- An admitted closure is admissible, whatever the oracle admits. -/
+/-- An admitted value is admissible, whatever the oracle admits. -/
 theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
-    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P t v = true := by
-  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h
-  exact h.1
+    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P (O.lambdas P) t v = true := by
+  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h; exact h.1
+
+
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/
@@ -288,14 +291,14 @@ def paramTy : Param → Ty
   | .Param _ t => t
 
 /-- The types of primitive values other than integers and booleans, whose values are typed
-alike in any program. -/
+alike in any program: bit-vectors of a positive width, and floating-point numbers of a valid format. -/
 inductive PrimTy : Ty → Prop where
   | unit : PrimTy .UnitType
   | char : PrimTy .CharType
   | real : PrimTy .RealType
   | string : PrimTy .StringType
-  | bv (s : Bool) (w : Int) : PrimTy (.BVType s w)
-  | fp (e s : Int) : PrimTy (.FPType e s)
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : PrimTy (.BVType s w)
+  | fp {e s : Int} (hf : fp_format e s = true) : PrimTy (.FPType e s)
   | rm : PrimTy .RoundingModeType
 
 /-- The types of integers, booleans, other primitive values and refinements of these. -/
@@ -304,6 +307,13 @@ inductive FlatTy : Ty → Prop where
   | bool : FlatTy .BooleanType
   | prim {t : Ty} (h : PrimTy t) : FlatTy t
   | refine {x : Id} {t : Ty} {p : Expr} (ht : FlatTy t) : FlatTy (.RefinementType x t p)
+
+/-- The flat types whose maps compare with an equivalence: all but the floating-point numbers, whose
+distinct values the comparison of maps doesn't bound yet. -/
+def flatKey (t : Ty) : Bool :=
+  match erase t with
+  | .FPType _ _ => false
+  | _ => true
 
 mutual
 /-- The variables that a predicate mentions, for the shapes of the predicates that the checker
@@ -383,7 +393,7 @@ inductive PureTy (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Lis
       (hps : ∀ p ∈ ps, PureTy D ok R B (baseTy (paramTy p))) (hu : PureTy D ok R B (baseTy u))
       (hs : SigOk R [] ps u) : PureTy D ok R B (.SigmaType ps u)
   | map {B : List Id} {k t : Ty} (hk : PureTy D ok R B k) (hkf : FlatTy k)
-      (ht : PureTy D ok R B t) (hf : FlatTy t) : PureTy D ok R B (.MapType k t)
+      (ht : PureTy D ok R B t) (hf : FlatTy t) (hkk : flatKey k = true) : PureTy D ok R B (.MapType k t)
 
 /-- The fields of the sorts are of these types, of their type parameters. -/
 def SortsWF (D : Sorts) (ok : Ty → Prop) (R : Id → Expr → Prop) : Prop :=
@@ -523,7 +533,7 @@ theorem resolve_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → E
         rw [hO.resolve_all, hO.resolve_all (ts := t :: us)]
         simp only [h t (by simp), ih (fun t' ht' => h t' (by simp [ht']))]
     exact this ts (fun t ht' => iht t ht' hC)
-  | map _ _ _ _ ihk ih =>
+  | map _ _ _ _ _ ihk ih =>
     intro hC
     rw [hO.resolve, hO.resolve]
     simp only [ih hC, ihk hC]
@@ -1071,7 +1081,7 @@ theorem pure_wf_k (_hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Exp
       (fun z hz => .inl (hc z hz)) (fun _ _ h => by cases h) tenv vars
     subst hβ
     cases Oracle.Det.functional _ _ _ d (has_type_bad_det hQ hW _ v (Nat.le_refl _) hg n vars ht hC)
-  | @map kt0 t hk hkf ht hf ihk ih =>
+  | @map kt0 t hk hkf ht hf _ ihk ih =>
     intro hC
     cases v
     case MapV kt vt xs d =>
@@ -1249,7 +1259,7 @@ theorem map_keys_scalar (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id �
     · exact flat_scalar hO hQ hW hR vars hC hkf hk y hkk
     · exact map_keys_scalar hO hQ hW hR vars hk hkf ht hC xs hr y hy
 
-macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› ‹_› | exact PureTy.sigma ‹_› ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
+macro "pty" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_› | exact PureTy.int _ | exact PureTy.bool _ | exact PureTy.tparam ‹_› | exact PureTy.adt ‹_› ‹_› ‹_› ‹_› | exact PureTy.map ‹_› ‹_› ‹_› ‹_› ‹_› | exact PureTy.refine ‹_› ‹_› ‹_› | exact PureTy.sigma ‹_› ‹_› ‹_› | exact PureTy.tuple ‹_› | exact PureTy.set ‹_› ‹_›)
 
 macro "pcond" : tactic => `(tactic| first | assumption | exact Cond.symm ‹_›)
 
@@ -1349,7 +1359,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → 
         exact ⟨fs, h1, hres ▸ h2, (hfields fs h1) ▸ h3,
           fun f hf => (hinv fs h1 f hf hg) ▸ h4 f hf⟩
     all_goals (rw [hO.has_type, hO.has_type] <;> pwf)
-  | @map kt0 t hk hkf ht hf ihk ih =>
+  | @map kt0 t hk hkf ht hf _ ihk ih =>
     intro hC
     cases v
     case MapV kt vt xs d =>

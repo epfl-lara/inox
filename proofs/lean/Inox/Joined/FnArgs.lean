@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 /-!
@@ -30,7 +31,7 @@ open Inox.Simplified (OfTy)
 
 omit [Bridge.FunTyping] in
 /-- The values that Inox gives types of integers and Booleans are integers and Booleans. -/
-theorem ib_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} :
+theorem ib_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {env : Env} :
     ∀ {vs : List Value} {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
       O.have_types P env vs Ts = true → ∀ v ∈ vs, (∃ i, v = .IntV i) ∨ (∃ c, v = .BoolV c)
   | [], _, _, _ => by simp
@@ -74,7 +75,7 @@ theorem eq_of_all_ext_ib {O : Oracle} (hO : O.Sound) {P : Program} {qa : Questio
 omit [Bridge.FunTyping] in
 /-- A closure of integer and Boolean parameters whose results on such arguments are integers or
 Booleans is congruent: equal integers and Booleans are the same. -/
-theorem congruent_ib {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem congruent_ib {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
     {ps : List Param} {b : Expr} {e : Env} {Ts : List Ty} (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hpe : erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts)
     (hres : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,

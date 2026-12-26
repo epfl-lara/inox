@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The applications of a function value of a type of function values
 
@@ -33,7 +34,7 @@ def bindArgs : List Param → List Value → List Binding → List Binding
   | .Param x _ :: ps, v :: vs, bs => bindArgs ps vs (.Binding x v :: bs)
   | _, _, bs => bs
 
-theorem params_have_types_of {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program} :
+theorem params_have_types_of {O : Oracle} (hTW : O.Answered) {P : Program} :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, ParamsTyped O P env vs ps →
       O.params_have_types P env vs ps = true
   | env, [], [], _ => hTW.answer_of_step (q := .params_have_types P env [] []) fun _ _ => by
@@ -106,7 +107,7 @@ def fnParts : Ty → Option (List Param × Ty × Bool)
 /-- The value of an application of a function value of a type of function values to arguments of the
 types of its parameters is of the type of its result, where the parameters of a dependent type are
 bound to the arguments. -/
-theorem has_type_result {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem has_type_result {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param} {U : Ty} {dep : Bool}
     (hT : fnParts T = some (ps, U, dep)) {f : Value}
     (hf : O.has_type P (.Env tenv bs) f T = true) {vs : List Value}
@@ -155,7 +156,7 @@ theorem has_type_result {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 
 /-- A function value of a type of function values, dependent or not, in a program whose functions are
 total, has a value at arguments of the types of its parameters. -/
-theorem has_of_parts {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem has_of_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
     {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param} {U : Ty} {dep : Bool}
     (hT : fnParts T = some (ps, U, dep)) {f : Value}

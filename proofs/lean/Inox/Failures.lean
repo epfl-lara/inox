@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Pure expressions of integers and Booleans
 
@@ -131,7 +132,7 @@ def trF (σ : List (Id × SmtTerm)) : Expr → SmtTerm
 /-! ## Lookups in zipped lists -/
 
 section Eval
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 end Eval
 

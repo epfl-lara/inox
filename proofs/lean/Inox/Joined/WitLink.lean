@@ -7,6 +7,8 @@ public import Inox.Lowered.EqKinds
 public import Inox.Lowered.Mk
 public import Inox.Reached.Steps
 public import Inox.Joined.Names
+public import Inox.Joined.Mk
+public import Inox.Joined.PropLink
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -60,6 +62,74 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
       ∀ n v, apply O Ps true n w xs = .Ok v → Inox.Lowered.Has T Cd k v ∧
         ∃ v', VK K C k v v' CT ∧ gg (.IntV j :: xs') = .Ok v'
 
+/-- Values of type-checked closures of the type `U` that aren't of one class, of the kind `k`, are
+lowered to values of distinct SMT values, where the lowerings `x` are those of `A`. -/
+def NeK [ByResults] (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (K : CMap)
+    (C : Codes) (CT : DCodes) (D : List Data) (k : LK) (U : Ty) (A : Value → Prop) : Prop :=
+  ∀ {a c x y : Value}, Inox.Lowered.Has T Cd k a → Inox.Lowered.Has T Cd k c → VK K C k a x CT →
+    VK K C k c y CT → A x → A y → TCV O Ps U a → TCV O Ps U c → ¬CSame O Ps U a c → trV D x ≠ trV D y
+
+/-- Values of a first-order type with one normal form are of one class. -/
+theorem csame_of_canonD [ByResults] {O : Oracle} {P : Program} {T : Ty} (hT : FoTy P T)
+    (hk : FoKeysB P T) {a b : Value}
+    (ha : TCV O P T a) (hb : TCV O P T b) (h : canonD a = canonD b) : CSame O P T a b :=
+  .step ⟨selfT_of_tcv ha fun _ => perT_self_fo hT hk ha, selfT_of_tcv hb fun _ => perT_self_fo hT hk hb,
+    .inl (.tr none leafOks_none (.perm hT hk.keys (tcv_valTy ha) (tcv_valTy hb) h)
+      (.perm hT hk.keys (tcv_valTy hb) (tcv_valTy ha) h.symm))⟩
+
+variable [FunTyping] in
+/-- `NeK` of a kind whose equality the lowering keeps, at a first-order type whose values the query
+compares. -/
+theorem neK_of_eqTy [ByResults] {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {k : LK} (hEq : EqK O Ps P T Cd K C CT k)
+    {U V : Ty} (hV : FoTy Ps V) (hVk : FoKeysB Ps V) (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
+    NeK O Ps T Cd K C CT D k V A := by
+  intro a c x y ka kc vx vy hx hy ta tc hac he
+  have hf : O.value_eq Ps 0 a c = .Ok false := by
+    rw [value_eq_canonD hO.toSoundRest hV hVk.keys (tcv_valTy ta) (tcv_valTy tc)]
+    simp only [Result.Ok.injEq, decide_eq_false_iff_not]
+    exact fun h => hac (csame_of_canonD hV hVk ta tc h)
+  have h := hEq (fuel := 0) ka kc vx vy hf
+  rw [value_eq_hasV hD hO P hPD hU (hA x hx) (hA y hy)] at h
+  simp [he] at h
+
+variable [FunTyping] in
+/-- `NeK` of function values: those that aren't of one class have other codes, whether they are
+lowered to these or to the closures that apply them. -/
+theorem neK_of_fnKind [ByResults] {O : Oracle} {Ps : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} {k : LK} (hk : fnKind k = true) {U : Ty}
+    (hC : ∀ {h : Id} {n : Nat}, k = .fn h n ∨ k = .code h → ∀ {j : Int} {B : Value → Prop} {a c : Value},
+      codesAt CT h C j = some B → B a → B c → TCV O Ps U a → TCV O Ps U c → CSame O Ps U a c)
+    {A : Value → Prop} : NeK O Ps T Cd K C CT D k U A := by
+  have key : ∀ {h : Id} {n : Nat}, k = .fn h n ∨ k = .code h → ∀ {a c : Value} {i j : Int},
+      Own.CodeR (codesAt CT h C) a (.IntV i) → Own.CodeR (codesAt CT h C) c (.IntV j) →
+      TCV O Ps U a → TCV O Ps U c → ¬CSame O Ps U a c → i ≠ j := by
+    rintro h n hk a c i j vi vj ta tc hac rfl
+    cases vi with | mk hi ha =>
+    cases vj with | mk hj hc =>
+    rw [hi] at hj
+    cases hj
+    exact hac (hC (n := n) hk hi ha hc ta tc)
+  intro a c x y ka kc vx vy _ _ ta tc hac he
+  cases k with
+  | code h =>
+    cases ka with | code ha =>
+    cases kc with | code hc =>
+    obtain ⟨_, _, _, i, _, rfl, rfl, -⟩ := vk_code_clo vx
+    obtain ⟨_, _, _, j, _, rfl, rfl, -⟩ := vk_code_clo vy
+    simp only [VK] at vx vy
+    exact key (n := 0) (.inr rfl) vx vy ta tc hac (by simpa [trV] using he)
+  | fn h n =>
+    simp only [VK] at vx vy
+    obtain ⟨i, ps, ri, rfl, -⟩ := vx
+    obtain ⟨j, qs, rj, rfl, -⟩ := vy
+    refine key (.inl rfl) ri rj ta tc hac ?_
+    simp only [mkClo, trV, Smtm.SmtValue.Numeral.injEq] at he
+    exact (mkClo_same (h := h) (h' := h) (ps := ps) (qs := qs) (funCode_eq_iff.mp he)).2
+  | _ => simp [fnKind] at hk
+
 /-- Values of the type `U` of the input that are lowered at the kind `k` to values of `Q` of one SMT
 value are of one class. -/
 def ResInj [ByResults] [FunCodes] (O : Oracle) (Ps : Program) (K : CMap)
@@ -71,20 +141,21 @@ def ResInj [ByResults] [FunCodes] (O : Oracle) (Ps : Program) (K : CMap)
 
 /-- The lowering of a kind that keeps its equality is injective on the classes of a first-order type,
 at a type whose values the query compares. -/
-theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps)
+theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps) [KeepsAdmitted O Ps]
     (hEC : O.ExtCoherent) (hE : IsExt Ps) {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     {C : Codes} {Cd : Vals} {CT : DCodes} {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    {k : LK} (hEq : EqK O Ps P T Cd K C CT k) {U T' : Ty} (hU : FoTy Ps U) (hT' : EqTy D T') :
+    {k : LK} (hEq : EqK O Ps P T Cd K C CT k) {U T' : Ty} (hU : FoTy Ps U) (hUk : FoKeysB Ps U)
+    (hT' : EqTy D T') :
     ResInj O Ps K T C Cd CT D k U (HasV D · T') := by
   intro a c x y ka kc ta tc vx vy tx ty he
-  refine csame_of_value_eq hO hTW hEC hE hU ta tc (n := 0) fun hac => ?_
+  refine csame_of_value_eq hO hTW hEC hE hU hUk ta tc (n := 0) fun hac => ?_
   have h := hEq (fuel := 0) ka kc vx vy hac
   rw [value_eq_hasV hD hO P hPD hT' tx ty] at h
   simp [he] at h
 
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments, where both have values if both function values do. -/
-theorem witF_apps [ByResults] {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
+theorem witF_apps [ByResults] {G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)
@@ -194,17 +265,23 @@ theorem witC_apps [ByResults] {G : Graph} {O : Oracle} {Ps : Program} {K : CMap}
     exact .inl ⟨fun ⟨x, hx⟩ => let ⟨a, h⟩ := b1 x hx; ha a h, y, hy⟩
   · exact .inr (.inr (hv h))
 
+/-- The type of the results of a type of functions. -/
+def resultOf : Ty → Ty
+  | .FunctionType _ U => U
+  | T => T
+
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
-values are of one class at the type `p.2.2.2`; where functions are total (`tot`), both applications
+values are of one class at the type `p.2.2.2`, if they exist (`sideGuard`); where functions are total (`tot`), both applications
 have values. -/
 def DiffAt [ByResults] (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     (p : Expr × Expr × List Id × Ty) : Prop :=
-  ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
+  ∃ k b, feval noGraph O P k (.Env [] bs) (sideGuard (ctorGuard (pCs P)) p.1 p.2.1) = .Ok (.BoolV b) ∧
+    (b = true → ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
     ((∃ Ts U, erase p.2.2.2 = .FunctionType Ts U ∧ WDiff O P U tot fv gv xs) ∨
-      CSame O P (erase p.2.2.2) fv gv)
+      CSame O P (erase p.2.2.2) fv gv))
 
 /-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
 element of a set, or the first key of a map, its value and the default, where there are some, and `v`
