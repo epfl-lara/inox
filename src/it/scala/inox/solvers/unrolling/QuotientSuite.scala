@@ -215,6 +215,15 @@ class QuotientSuite extends UnrollingTestSuite {
     unsat(Not(gabs(IntegerType(), x.getField(aID), x.getField(bID)) === gabs(IntegerType(), x.getField(bID), x.getField(aID))))
     sat(Not(gabs(tp, a, a) === gabs(tp, a, b)))
   }
+  // the values of a type parameter don't tell whether the solver's model makes two quotients equal
+  test("generic quotients that free functions and sets distinguish") { ctx ?=>
+    val tp = TypeParameter.fresh("T")
+    val a = Variable.fresh("a", tp); val b = Variable.fresh("b", tp)
+    val p = Variable.fresh("p", FunctionType(Seq(T(gqID)(tp)), BooleanType()))
+    unsat(Application(p, Seq(gabs(tp, a, b))) && Not(Application(p, Seq(gabs(tp, b, a)))))
+    val gs = Variable.fresh("gs", SetType(T(gqID)(tp)))
+    unsat(ElementOfSet(gabs(tp, a, b), gs) && Not(ElementOfSet(gabs(tp, b, a), gs)))
+  }
   // unordered pairs of positive integers
   val positivePairs = {
     val i = ValDef.fresh("i", IntegerType())

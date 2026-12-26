@@ -473,9 +473,10 @@ trait QuotientTemplates { self: Templates =>
     // structure, and not with the equivalence as the evaluator would. Values that hold
     // collections or functions have several structures, so the model doesn't say.
     val values = MutableOrderedMap.empty[Encoded, Option[Expr]]
+    def valueOf(tpe: ADTType, abs: Encoded): Option[Expr] = values.getOrElseUpdate(abs, value(abs, tpe))
     def same(pair: QuotientPair): Option[Boolean] = if (!structuralValues(pair.tpe)) None else for {
-      v1 <- values.getOrElseUpdate(pair.abs1, value(pair.abs1, pair.tpe))
-      v2 <- values.getOrElseUpdate(pair.abs2, value(pair.abs2, pair.tpe))
+      v1 <- valueOf(pair.tpe, pair.abs1)
+      v2 <- valueOf(pair.tpe, pair.abs2)
     } yield v1 == v2
 
     // the value of the representation that a value is built from, or of its representative
@@ -486,10 +487,14 @@ trait QuotientTemplates { self: Templates =>
         case None => if (branchesOf(abs).isEmpty) value(abs, tpe) else None
       })
 
-    // whether the underlying solver's model makes the two values equal, as it compares them (and
-    // not with the equivalence, as the evaluator would)
+    // Whether the underlying solver's model makes the two values equal, as it compares them. The
+    // models that the evaluator evaluates compare them with the equivalence instead, so that values
+    // that are equal without having the same structure may be distinct for the solver.
     def modelEqual(pair: QuotientPair): Option[Boolean] =
-      value(mkEquals(pair.abs1, pair.abs2), BooleanType()).collect { case BooleanLiteral(b) => b }
+      value(mkEquals(pair.abs1, pair.abs2), BooleanType()).collect {
+        case BooleanLiteral(false) => false
+        case BooleanLiteral(true) if valueOf(pair.tpe, pair.abs1).exists(valueOf(pair.tpe, pair.abs2).contains) => true
+      }
 
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
     for ((b1, b2, pair) <- quotientManager.state.get.waiting
