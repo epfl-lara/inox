@@ -501,7 +501,17 @@ with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query sta
 (`quotLiftOk`, `bodyReads_lets`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
-`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. Such a lambda may give a function value,
+`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. The lambdas of the query also capture tuples of these, and sets
+and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the maps with keys of a type without a count
+(`capSetMap`, `Link.capsPlain`), and
+any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
+the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
+of the variable of the query (`quotCapCtx`). Those
+lifted to functions capture sets and maps of integers, Booleans, reals, strings and
+unsigned bit-vectors (`collIdB`) and values of datatypes without quotients, of instances that have no types to
+check (`plainPairsB`) or of `flatInsts` (`flatCapB`, by `flat_up`), as the query's values of these are
+lowerings of values of the input (`quotCapB`, `Certify/QuotLams.lean`). Lifted lambdas that capture values of
+datatypes with an invariant are refused, as the query's value of one need not satisfy it. Such a lambda may give a function value,
 or take and give values of datatypes with fields of function types that the program doesn't compare
 (`Link.clsSortL`, `Joined/QuotModel.lean`). They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,

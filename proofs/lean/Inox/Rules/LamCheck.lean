@@ -1297,6 +1297,11 @@ theorem pairTypeFuel_eq {n : Nat} {rho : List IdPair} {t u : Ty} {res : Option (
     (h : pairTypeFuel n rho t u = some res) : pair_type T T' rho t u = res :=
   (pairFuel_eq n).1 rho t u res h
 
+/-- A match of expressions that `pairExprFuel` computes is `pair_expr`'s. -/
+theorem pairExprFuel_eq {n : Nat} {rho : List IdPair} {e f : Expr} {res : Option (List IdPair)}
+    (h : pairExprFuel n rho e f = some res) : pair_expr T T' rho e f = res :=
+  (pairFuel_eq n).2 rho e f res h
+
 /-- Computable test that `pair_expr T T' rho e f = none`. -/
 def pairExprIsNone (rho : List IdPair) (e f : Expr) : Bool :=
   match pairExprFuel (exprDepth e + 1) rho e f with

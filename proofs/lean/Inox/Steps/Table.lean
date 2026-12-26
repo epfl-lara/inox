@@ -6,6 +6,7 @@ public import Inox.Steps.Assoc
 public import Inox.Steps.Beta
 public import Inox.Steps.Data
 public import Inox.Steps.Lets
+public import Inox.Steps.LetsSame
 public import Inox.Steps.IteTree
 public import Inox.Steps.LetIte
 public import Inox.Steps.NotLet
@@ -71,7 +72,8 @@ def table : List (String × List StepCheck) :=
      ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
      ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
      ⟨Exact.factLit, fun _ _ h => Exact.factLit_refines h⟩,
-     ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩]),
+     ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩,
+     ⟨LetsSame.letsSame, fun _ hA h => LetsSame.letsSame_refines hA h⟩]),
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
      ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩,

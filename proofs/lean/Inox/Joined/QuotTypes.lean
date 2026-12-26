@@ -523,6 +523,11 @@ theorem deepBy_primTup {C : List Param → Expr → Prop} {w : Value} (hw : prim
     have := heldIn_primTup h hw
     simp [primTup, Inox.Encoded.IsPrim] at this
 
+/-- The values that a lambda may capture next to quotients, other than function values, hold no closure. -/
+theorem deepBy_capV {C : List Param → Expr → Prop} {O : Oracle} {P : Program} {w : Value} (hw : CapV O P w) :
+    DeepBy C w :=
+  hw.elim deepBy_primTup fun h => deepBy_foV h.2
+
 /-- The values of kinds of `clsLK` hold closures of lambdas of `C` only, where their function values do. -/
 theorem deepBy_of_has {T : Id → List Ty → Option (Id × List Inox.Lowered.LK)} {Cd : Inox.Lowered.Vals}
     {C : List Param → Expr → Prop} {Dc : Id → Bool}
@@ -593,10 +598,11 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive
-values, tuples of these, or congruent function values whose applications have results of their types. -/
+values, tuples of these, values without function values of compared types (`CapV`), or congruent
+function values whose applications have results of their types. -/
 def InputRead.LamEnv (O : Oracle) (R : InputRead) (ps : List Param) (b : Expr) (vs : List Binding) : Prop :=
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-    primTup w = true ∨ ∃ ts u,
+    CapV O R.program w ∨ ∃ ts u,
       CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u w ∧ FnTyped O R.program ts u w
 
 /-- What the solver assumes of the quotients of the input `R`. -/
@@ -616,8 +622,9 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
-  environments where the variables that they capture have primitive values, tuples of these, or congruent function
-  values whose applications have results of their types. Those that take functions have equal results on
+  environments where the variables that they capture have primitive values, tuples of these, values without
+  function values of compared types, or congruent function values whose applications have results of their
+  types. Those that take functions have equal results on
   the same congruent functions. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs, R.LamEnv O ps b vs →
     CongruentArgsAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
@@ -1119,7 +1126,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       refine .inr ⟨ps, b, _, rfl, hcodes, deepBy_clo hcodes fun y x hy hx => ?_⟩
       rw [Inox.Canon.lookup_sort_trim hy] at hx
       rcases hprim y x hy hx with h | ⟨_, _, _, -, h⟩
-      · exact deepBy_primTup h
+      · exact deepBy_capV h
       · rcases h.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h
         · exact h
