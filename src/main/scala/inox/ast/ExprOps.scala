@@ -347,17 +347,34 @@ class ExprOps private(val trees: Trees)
   /**
     * Some helper methods for FractionLiterals
     */
-  def normalizeFraction(fl: FractionLiteral) = {
+  def normalizeFraction(fl: FractionLiteral): FractionLiteral = {
     val FractionLiteral(num, denom) = fl
-    val modNum = if (num < 0) -num else num
-    val modDenom = if (denom < 0) -denom else denom
-    val divisor = modNum.gcd(modDenom)
-    val simpNum = num / divisor
-    val simpDenom = denom / divisor
-    if (simpDenom < 0)
-      FractionLiteral(-simpNum, -simpDenom)
-    else
-      FractionLiteral(simpNum, simpDenom)
+    if (denom == 0) fl
+    else {
+      val divisor = num.gcd(denom) * denom.signum
+      val simpNum = num / divisor
+      val simpDenom = denom / divisor
+      if (simpNum == num && simpDenom == denom) fl
+      else FractionLiteral(simpNum, simpDenom).copiedFrom(fl)
+    }
+  }
+
+  /** Normalizes a floating-point literal so that every NaN of a format has the bits of [[FPLiteral.NaN]]. */
+  def normalizeFP(fp: FPLiteral): FPLiteral = {
+    val FPLiteral(exponent, significand, value) = fp
+    // NaNs have all the exponent bits set, and a non-zero fraction
+    val isNaN =
+      (significand until exponent + significand).forall(value) && (1 until significand).exists(value)
+    if (isNaN) {
+      val canonical = FPLiteral.NaN(exponent, significand)
+      if (canonical == fp) fp else canonical.copiedFrom(fp)
+    } else fp
+  }
+
+  def normalizeLiteral(l: Literal[?]): Literal[?] = l match {
+    case fl: FractionLiteral => normalizeFraction(fl)
+    case fp: FPLiteral => normalizeFP(fp)
+    case _ => l
   }
 
   val realzero = FractionLiteral(0, 1)

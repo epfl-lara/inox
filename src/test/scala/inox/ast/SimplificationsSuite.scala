@@ -94,7 +94,8 @@ class SimplificationsSuite extends AnyFunSuite {
     val negativeNaN = FPLiteral(8, 24, FPLiteral.NaN(8, 24).value + 32)
     val otherNaN = FPLiteral(8, 24, scala.collection.immutable.BitSet((24 to 31) :+ 1*))
     for (a <- Seq(negativeNaN, otherNaN)) {
-      assert(a == FPLiteral.NaN(8, 24))
+      assert(a != FPLiteral.NaN(8, 24))
+      assert(exprOps.normalizeFP(a) == FPLiteral.NaN(8, 24))
       assert(equality(a, FPLiteral.NaN(8, 24)) == BooleanLiteral(true))
     }
     assert(equality(FPLiteral.plusZero(8, 24), FPLiteral.minusZero(8, 24)) == BooleanLiteral(false))
@@ -103,13 +104,17 @@ class SimplificationsSuite extends AnyFunSuite {
   }
 
   test("equality of fraction literals") {
+    assert(FractionLiteral(2, 4) != FractionLiteral(1, 2))
     for ((n, d) <- Seq((2, 4), (-1, -2), (50, 100))) {
-      assert(FractionLiteral(n, d) == FractionLiteral(1, 2))
+      assert(exprOps.normalizeFraction(FractionLiteral(n, d)) == FractionLiteral(1, 2))
       assert(equality(FractionLiteral(n, d), FractionLiteral(1, 2)) == BooleanLiteral(true))
     }
-    assert(FractionLiteral(1, -2) == FractionLiteral(-1, 2))
-    assert(FractionLiteral(0, -3) == FractionLiteral(0, 1))
+    assert(exprOps.normalizeFraction(FractionLiteral(1, -2)) == FractionLiteral(-1, 2))
+    assert(equality(FractionLiteral(1, -2), FractionLiteral(-1, 2)) == BooleanLiteral(true))
+    assert(exprOps.normalizeFraction(FractionLiteral(0, -3)) == FractionLiteral(0, 1))
+    assert(equality(FractionLiteral(0, -3), FractionLiteral(0, 1)) == BooleanLiteral(true))
     assert(equality(FractionLiteral(1, -2), FractionLiteral(1, 2)) == BooleanLiteral(false))
+    assert(exprOps.normalizeFraction(FractionLiteral(0, 0)) == FractionLiteral(0, 0))
   }
 
   test("simplifyArithmetic on integers") {

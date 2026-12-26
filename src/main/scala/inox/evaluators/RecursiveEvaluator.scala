@@ -70,7 +70,7 @@ abstract class RecursiveEvaluator(override val program: Program,
       case _ => None
     }
     def apply(f: Format, x: BigInt): FPLiteral =
-      FPLiteral(f.e, f.s, scala.collection.immutable.BitSet((0 until f.width).filter(x.testBit).map(_ + 1)*))
+      normalizeFP(FPLiteral(f.e, f.s, scala.collection.immutable.BitSet((0 until f.width).filter(x.testBit).map(_ + 1)*)))
   }
 
   /** The value of a floating-point operation on `args`: the JVM's, for the operations on `Float`s or
@@ -298,6 +298,12 @@ abstract class RecursiveEvaluator(override val program: Program,
       Some(FiniteMap(pairs, dflt, from.getType, to.getType).copiedFrom(m))
     case adt @ ADT(id, tps, args) if tps.exists(tp => tp != tp.getType) =>
       Some(ADT(id, tps.map(_.getType), args).copiedFrom(adt))
+    case fl: FractionLiteral =>
+      val n = normalizeFraction(fl)
+      if (n ne fl) Some(n) else None
+    case fp: FPLiteral =>
+      val n = normalizeFP(fp)
+      if (n ne fp) Some(n) else None
     case l: Lambda if exprOps.variablesOf(l).isEmpty => Some(e(l))
     case _ => None
   } (v)
@@ -491,6 +497,7 @@ abstract class RecursiveEvaluator(override val program: Program,
 
     case gl: GenericValue => gl
     case fl : FractionLiteral => normalizeFraction(fl)
+    case fp: FPLiteral => normalizeFP(fp)
     case l : Literal[_] => l
 
     case _ => unhandled

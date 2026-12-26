@@ -285,50 +285,23 @@ trait Expressions { self: Trees =>
     def getTpe(stripRefinements: Boolean)(using Symbols): Type = IntegerType()
   }
 
-  /** $encodingof a fraction literal
-    *
-    * A fraction literal is in lowest terms, with a positive denominator, whatever numbers it was
-    * built from: literals are then equal iff they are the same real. A denominator of zero, which
-    * stands for a division by zero, is left as it is, with its numerator.
-    */
-  sealed case class FractionLiteral private (numerator: BigInt, denominator: BigInt) extends Literal[(BigInt, BigInt)] {
+  /** $encodingof a fraction literal */
+  sealed case class FractionLiteral(numerator: BigInt, denominator: BigInt) extends Literal[(BigInt, BigInt)] {
     val value = (numerator, denominator)
     def getTpe(stripRefinements: Boolean)(using Symbols): Type = RealType()
   }
 
-  object FractionLiteral {
-    def apply(numerator: BigInt, denominator: BigInt): FractionLiteral =
-      if (denominator == 0) new FractionLiteral(numerator, denominator)
-      else {
-        val divisor = numerator.gcd(denominator) * denominator.signum
-        new FractionLiteral(numerator / divisor, denominator / divisor)
-      }
-  }
-
-  /** $encodingof a floating point literal
-    *
-    * The bits of `value` are numbered from 1, the least significant. As in SMT-LIB, a format has a
-    * single NaN, so a NaN literal always has the bits of [[FPLiteral.NaN]], whatever bits it was
-    * built from: literals are then equal iff they are the same value.
-    */
-  sealed case class FPLiteral private (exponent: Int, significand: Int, value: BitSet) extends Literal[BitSet] {
+  /** $encodingof a floating point literal */
+  sealed case class FPLiteral(exponent: Int, significand: Int, value: BitSet) extends Literal[BitSet] {
     override def getTpe(stripRefinements: Boolean)(using Symbols) = FPType(exponent, significand)
     def toBV: BVLiteral = BVLiteral(true, value, exponent + significand)
   }
 
   object FPLiteral {
-    def apply(exponent: Int, significand: Int, value: BitSet): FPLiteral = {
-      // NaNs have all the exponent bits set, and a non-zero fraction
-      val isNaN =
-        (significand until exponent + significand).forall(value) && (1 until significand).exists(value)
-      new FPLiteral(exponent, significand, if (isNaN) nanBits(exponent, significand) else value)
-    }
-    private def nanBits(exponent: Int, significand: Int) = BitSet(Range(significand - 1, exponent + significand)*)
-
     def fromBV(exponent: Int, significand: Int, bv: BVLiteral): FPLiteral = FPLiteral(exponent, significand, bv.value)
     def plusZero(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet.empty)
     def minusZero(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(exponent + significand))
-    def NaN(exponent: Int, significand: Int) = FPLiteral(exponent, significand, nanBits(exponent, significand))
+    def NaN(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand - 1, exponent + significand)*))
     def minusInfinity(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand, exponent + significand + 1)*))
     def plusInfinity(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand, exponent + significand)*))
   }
