@@ -263,7 +263,7 @@ trait TypeOps {
     * it isn't. When `ignoreRefinements` is true, refinement predicates and dependent sigma bounds
     * are erased (e.g. for SMT map key comparisons). When `countFunctions` is false, function types
     * are not counted as finite. */
-  def boundedTypeCardinality(
+  def typeCardinality(
     tp: Type,
     limit: BigInt,
     ignoreRefinements: Boolean = false,
@@ -324,11 +324,11 @@ trait TypeOps {
 
   def constructorCardinality(cons: TypedADTConstructor): Option[Int] =
     cons.fields.foldLeft(Option(BigInt(1))) { (acc, vd) =>
-      for (a <- acc; n <- boundedTypeCardinality(vd.getType, intCardinalityLimit)) yield (a * n) min intCardinalityLimit
+      for (a <- acc; n <- typeCardinality(vd.getType, intCardinalityLimit)) yield (a * n) min intCardinalityLimit
     }.flatMap(checkedCardinality)
 
   def typeCardinality(tp: Type): Option[Int] =
-    boundedTypeCardinality(tp, intCardinalityLimit).flatMap(checkedCardinality)
+    typeCardinality(tp, intCardinalityLimit).flatMap(checkedCardinality)
 
   def typeDependencies(tpe: Type): Map[Type, Set[Type]] = {
     var dependencies: Map[Type, Set[Type]] = OrderedMap.empty

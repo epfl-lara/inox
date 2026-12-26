@@ -142,7 +142,7 @@ abstract class RecursiveEvaluator(override val program: Program,
     * function types are not counted as finite (partial or intensional functions may have more
     * values). */
   private def keyCount(tpe: Type, limit: BigInt): Option[BigInt] =
-    boundedTypeCardinality(tpe, limit, ignoreRefinements = true, countFunctions = false)
+    typeCardinality(tpe, limit, ignoreRefinements = true, countFunctions = false)
 
   /** Whether values of `tpe` may hold maps whose keys can cover their type, somewhere. The sorts
     * are visited once each, with their type parameters standing for any type: the types of their
