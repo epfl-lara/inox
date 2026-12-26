@@ -138,55 +138,11 @@ abstract class RecursiveEvaluator(override val program: Program,
   private val customEqualities = ConcurrentLookupMap.empty[Type, Boolean]
 
   /** The number of values of `tpe`, or `limit` if it has more, where it is finite; `None` where
-    * it isn't. Refinements are ignored: the solvers compare maps over the refined type. A map
-    * lists too few keys to cover a type with more values than it lists, so a `limit` of one more
-    * than its number of keys is enough, and keeps the count small for wide types. */
-  private def keyCount(tpe: Type, limit: BigInt): Option[BigInt] = {
-    def capped(n: BigInt): BigInt = n min limit
-    def power(base: BigInt, exponent: BigInt): BigInt =
-      if (base <= 1) capped(if (exponent == 0) BigInt(1) else base)
-      // `base` is at least two, so the power is above `limit` without being computed
-      else if (exponent >= limit.bitLength) limit
-      else capped(base.pow(exponent.toInt))
-    def product(tps: Seq[Type]): Option[BigInt] =
-      tps.foldLeft(Option(capped(1)))((acc, tp) => for (a <- acc; n <- keyCount(tp, limit)) yield capped(a * n))
-
-    tpe match {
-      case BooleanType() => Some(capped(2))
-      case UnitType() => Some(capped(1))
-      case CharType() => Some(capped(65536))
-      case BVType(_, size) => Some(power(2, size))
-      case RoundingMode => Some(capped(5))
-      // all the bit patterns of a NaN are one value
-      case FPType(exponent, significand) =>
-        Some(capped(BigInt(2).pow(exponent + significand) - BigInt(2).pow(significand) + 3))
-      case RefinementType(vd, _) => keyCount(vd.tpe, limit)
-      case TupleType(tps) => product(tps)
-      case SigmaType(params, to) => product(params.map(_.tpe) :+ to)
-      case SetType(base) => keyCount(base, limit).map(power(2, _))
-      case MapType(from, to) => for (f <- keyCount(from, limit); t <- keyCount(to, limit)) yield power(t, f)
-      case adt: ADTType =>
-        val sort = adt.getSort
-        if (sort.definition.isQuotient || reachesItself(adt.id)) None
-        else sort.constructors.foldLeft(Option(BigInt(0))) { (acc, cons) =>
-          for (a <- acc; n <- product(cons.fields.map(_.getType))) yield capped(a + n)
-        }
-      case _ => None
-    }
-  }
-
-  /** Whether the sort `id` is among the sorts of its fields, or among those of their fields, and
-    * so on, at any type arguments. Unlike [[ast.Definitions.ADTSort.isInductive]], which only looks
-    * for the sort at its own type parameters, this also holds of `S[T]` with a field `S[Int]`. */
-  private def reachesItself(id: Identifier): Boolean = {
-    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
-    def rec(sort: Identifier): Boolean =
-      symbols.getSort(sort).constructors.exists(_.fields.exists(vd => typeOps.exists {
-        case ADTType(other, _) => other == id || seen.add(other) && rec(other)
-        case _ => false
-      } (vd.getType)))
-    rec(id)
-  }
+    * it isn't. Refinements are ignored: the solvers compare maps over the unrefined type, and
+    * function types are not counted as finite (partial or intensional functions may have more
+    * values). */
+  private def keyCount(tpe: Type, limit: BigInt): Option[BigInt] =
+    boundedTypeCardinality(tpe, limit, ignoreRefinements = true, countFunctions = false)
 
   /** Whether values of `tpe` may hold maps whose keys can cover their type, somewhere. The sorts
     * are visited once each, with their type parameters standing for any type: the types of their

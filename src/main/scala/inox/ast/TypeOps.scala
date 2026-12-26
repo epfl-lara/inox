@@ -246,57 +246,89 @@ trait TypeOps {
     }
   }
 
-  private def flattenCardinalities(ints: Seq[Option[Int]]): Option[Seq[Int]] = {
-    if (ints.forall(_.isDefined)) {
-      Some(ints.map(_.get))
-    } else {
-      None
-    }
+  /** Whether the sort `id` is among the sorts of its fields, or among those of their fields, and
+    * so on, at any type arguments. Unlike [[Definitions.ADTSort.isInductive]], which only looks
+    * for the sort at its own type parameters, this also holds of `S[T]` with a field `S[Int]`. */
+  private def reachesItself(id: Identifier): Boolean = {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def rec(sort: Identifier): Boolean =
+      lookupSort(sort).exists(_.constructors.exists(_.fields.exists(vd => typeOps.exists {
+        case ADTType(other, _) => other == id || seen.add(other) && rec(other)
+        case _ => false
+      }(vd.getType))))
+    rec(id)
   }
+
+  /** The number of values of `tp`, or `limit` if it has more, where it is finite; `None` where
+    * it isn't. When `ignoreRefinements` is true, refinement predicates and dependent sigma bounds
+    * are erased (e.g. for SMT map key comparisons). When `countFunctions` is false, function types
+    * are not counted as finite. */
+  def boundedTypeCardinality(
+    tp: Type,
+    limit: BigInt,
+    ignoreRefinements: Boolean = false,
+    countFunctions: Boolean = true
+  ): Option[BigInt] = {
+    def capped(n: BigInt): BigInt = n min limit
+    def power(base: BigInt, exponent: BigInt): BigInt =
+      if (base <= 1) capped(if (exponent == 0) BigInt(1) else base)
+      // `base` is at least two, so the power is above `limit` without being computed
+      else if (exponent >= limit.bitLength) limit
+      else capped(base.pow(exponent.toInt))
+    def product(tps: Seq[Type]): Option[BigInt] =
+      tps.foldLeft(Option(capped(1)))((acc, t) => for (a <- acc; n <- rec(t)) yield capped(a * n))
+
+    def rec(tpe: Type): Option[BigInt] = tpe match {
+      case Untyped => Some(BigInt(0))
+      case BooleanType() => Some(capped(2))
+      case UnitType() => Some(capped(1))
+      case CharType() => Some(capped(65536))
+      case BVType(_, size) => Some(power(2, size))
+      case RoundingMode => Some(capped(5))
+      // all the bit patterns of a NaN are one value
+      case FPType(exponent, significand) =>
+        if (exponent >= 1 && exponent + significand >= limit.bitLength + 1) Some(limit)
+        else Some(capped(BigInt(2).pow(exponent + significand) - BigInt(2).pow(significand) + 3))
+      case RefinementType(vd, _) if ignoreRefinements => rec(vd.tpe)
+      case TupleType(tps) => product(tps)
+      case SigmaType(params, to) if ignoreRefinements => product(params.map(_.tpe) :+ to)
+      case SetType(base) => rec(base).map(power(2, _))
+      case FunctionType(Seq(), to) if countFunctions => rec(to)
+      case FunctionType(_, to) if countFunctions && rec(to).contains(BigInt(0)) => Some(BigInt(0))
+      case MapType(from, to) =>
+        for {
+          t <- rec(to)
+          f <- rec(from)
+        } yield power(t, f)
+      // a bag can hold each of its elements any number of times
+      case BagType(base) => rec(base) match {
+        case Some(n) if n == 0 => Some(capped(1))
+        case _ => None
+      }
+      case adt: ADTType =>
+        val sort = adt.getSort
+        if (sort.definition.isQuotient || reachesItself(adt.id)) None
+        else sort.constructors.foldLeft(Option(BigInt(0))) { (acc, cons) =>
+          for (a <- acc; n <- product(cons.fields.map(_.getType))) yield capped(a + n)
+        }
+      case _ => None
+    }
+
+    rec(tp)
+  }
+
+  private val intCardinalityLimit: BigInt = BigInt(Int.MaxValue) + 1
 
   // cardinalities that don't fit in an Int are unknown
   private def checkedCardinality(c: BigInt): Option[Int] = if (c.isValidInt) Some(c.toInt) else None
 
-  private def productCardinality(ints: Seq[Option[Int]]): Option[Int] =
-    flattenCardinalities(ints).flatMap(cs => checkedCardinality(cs.map(BigInt(_)).product))
+  def constructorCardinality(cons: TypedADTConstructor): Option[Int] =
+    cons.fields.foldLeft(Option(BigInt(1))) { (acc, vd) =>
+      for (a <- acc; n <- boundedTypeCardinality(vd.getType, intCardinalityLimit)) yield (a * n) min intCardinalityLimit
+    }.flatMap(checkedCardinality)
 
-  private def powerCardinality(base: Int, exponent: Int): Option[Int] =
-    if (base <= 1 || exponent == 0) Some(if (exponent == 0) 1 else base)
-    else if (exponent >= 32) None
-    else checkedCardinality(BigInt(base).pow(exponent))
-
-  def constructorCardinality(cons: TypedADTConstructor): Option[Int] = {
-    productCardinality(cons.fields.map(vd => typeCardinality(vd.getType)))
-  }
-
-  def typeCardinality(tp: Type): Option[Int] = tp match {
-    case Untyped => Some(0)
-    case BooleanType() => Some(2)
-    case UnitType() => Some(1)
-    // TODO BVType => 2^size
-    case TupleType(tps) => productCardinality(tps.map(typeCardinality))
-    case SetType(base) =>
-      typeCardinality(base).flatMap(b => powerCardinality(2, b))
-    case FunctionType(Seq(), to) => typeCardinality(to)
-    case FunctionType(_, to) if typeCardinality(to) == Some(0) => Some(0)
-    case MapType(from, to) =>
-      for {
-        t <- typeCardinality(to)
-        f <- typeCardinality(from)
-        c <- powerCardinality(t, f)
-      } yield c
-    // a bag can hold each of its elements any number of times
-    case BagType(base) => typeCardinality(base) match {
-      case Some(0) => Some(1)
-      case _ => None
-    }
-    case adt: ADTType =>
-      val sort = adt.getSort
-      if (sort.definition.isInductive) None
-      else flattenCardinalities(sort.constructors.map(constructorCardinality))
-        .flatMap(cs => checkedCardinality(cs.map(BigInt(_)).sum))
-    case _ => None
-  }
+  def typeCardinality(tp: Type): Option[Int] =
+    boundedTypeCardinality(tp, intCardinalityLimit).flatMap(checkedCardinality)
 
   def typeDependencies(tpe: Type): Map[Type, Set[Type]] = {
     var dependencies: Map[Type, Set[Type]] = OrderedMap.empty
