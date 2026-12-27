@@ -24,8 +24,17 @@ trait AbstractZ3Solver
 
   val name = "z3"
 
-  private val solver: ScalaZ3Solver = z3.mkSolver()
-  rlimit.foreach(solver.setRlimit)
+  private val solver: ScalaZ3Solver = {
+    var initialized = false
+    try {
+      val s = z3.mkSolver()
+      rlimit.foreach(s.setRlimit)
+      initialized = true
+      s
+    } finally {
+      if (!initialized) free()
+    }
+  }
 
   // see `smtlib.Z3Target.ignoreSolver1()`
   private var ignoringSolver1 = false

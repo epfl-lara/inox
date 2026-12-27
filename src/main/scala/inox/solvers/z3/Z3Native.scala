@@ -32,8 +32,6 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   protected val semantics: program.Semantics
   given givenSemantics: semantics.type = semantics
 
-  interruptManager.registerForInterrupts(this)
-
   @volatile
   private var interrupted = false
 
@@ -76,23 +74,23 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
     res
   }
 
-  private var freed = false
-  private val traceE = new Exception()
+  @volatile private var needsFree = false
+  private var traceE: Exception = null
 
   protected def unsound(ast: Z3AST, msg: String): Nothing =
     throw UnsoundExtractionException(ast, msg)
 
+  protected def reportUnfreed(trace: Exception): Unit = {
+    println("!! Solver " + this.getClass.getName + "[" + this.hashCode + "] not freed properly prior to GC:")
+    if (trace ne null) trace.printStackTrace()
+  }
+
   override def finalize(): Unit = {
-    if (!freed) {
-      println("!! Solver "+this.getClass.getName+"["+this.hashCode+"] not freed properly prior to GC:")
-      traceE.printStackTrace()
-      free()
-    }
+    if (needsFree) freeInternal(fromFinalizer = true)
   }
 
   /** The string alphabet of Z3 (its `encoding` parameter), which stays set while this solver lives. */
   private val stringEncoding: String = if (maxStringChar == 0xFFFF) "bmp" else "unicode"
-  private val encodingHolder: Thread = Z3Native.acquireEncoding(stringEncoding)
 
   /** Called when an array built pointwise with `(_ map f)` is encoded (see
     * `smtlib.Z3Target.ignoreSolver1()`). */
@@ -103,26 +101,59 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
     z3.mkArrayMap(f, args*)
   }
 
-  protected[z3] var z3 : Z3Context = new Z3Context(
-    "MODEL"             -> true,
-    "TYPE_CHECK"        -> true
-  )
+  protected[z3] var z3: Z3Context = null
+  private var encodingHolder: Thread = null
 
-  // @nv: This MUST take place AFTER Z3Context was created!!
-  // Well... actually maybe not, but let's just leave it here to be sure
-  toggleWarningMessages(true)
-
-  def free(): Unit = synchronized {
-    if (z3 ne null) {
-      z3.delete()
-      z3 = null
+  Z3Native.lock.synchronized {
+    val holder = Z3Native.acquireEncoding(stringEncoding)
+    var ctx: Z3Context = null
+    var initialized = false
+    try {
+      ctx = new Z3Context(
+        "MODEL"             -> true,
+        "TYPE_CHECK"        -> true
+      )
+      // @nv: This MUST take place AFTER Z3Context was created!!
+      // Well... actually maybe not, but let's just leave it here to be sure
+      toggleWarningMessages(true)
+      z3 = ctx
+      encodingHolder = holder
+      initialized = true
+    } finally {
+      if (!initialized) {
+        if (ctx ne null) {
+          try ctx.delete() catch { case scala.util.control.NonFatal(_) => () }
+        }
+        Z3Native.releaseEncoding(stringEncoding, holder)
+      }
     }
-    // A solver whose construction failed (e.g. on an encoding conflict) never got the alphabet,
-    // and mustn't release it when it is finalized
-    if (!freed && (encodingHolder ne null)) Z3Native.releaseEncoding(stringEncoding, encodingHolder)
-    freed = true
-    interruptManager.unregisterForInterrupts(this)
   }
+  traceE = new Exception()
+  needsFree = true
+
+  private def freeInternal(fromFinalizer: Boolean): Unit = {
+    interruptManager.unregisterForInterrupts(this)
+    val (wasUnfreed, trace) = Z3Native.lock.synchronized {
+      synchronized {
+        val unfreed = needsFree
+        val t = traceE
+        if (z3 ne null) {
+          z3.delete()
+          z3 = null
+        }
+        if (encodingHolder ne null) {
+          Z3Native.releaseEncoding(stringEncoding, encodingHolder)
+          encodingHolder = null
+        }
+        needsFree = false
+        traceE = null
+        (unfreed, t)
+      }
+    }
+    if (fromFinalizer && wasUnfreed) reportUnfreed(trace)
+  }
+
+  def free(): Unit = freeInternal(fromFinalizer = false)
 
   def interrupt(): Unit = synchronized {
     if ((z3 ne null) && !interrupted) {
@@ -229,12 +260,22 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   }
 
   // Prepare some of the Z3 sorts, but *not* the tuple sorts; these are created on-demand.
-  sorts += CharType() -> z3.mkBVSort(16)
-  sorts += IntegerType() -> z3.mkIntSort()
-  sorts += RealType() -> z3.mkRealSort()
-  sorts += BooleanType() -> z3.mkBoolSort()
-  // Z3 strings, whose characters go up to 0x2FFFF, or 0xFFFF in the BMP (see `stringEncoding`)
-  sorts += StringType() -> z3.mkString("").getSort
+  {
+    var initialized = false
+    try {
+      sorts += CharType() -> z3.mkBVSort(16)
+      sorts += IntegerType() -> z3.mkIntSort()
+      sorts += RealType() -> z3.mkRealSort()
+      sorts += BooleanType() -> z3.mkBoolSort()
+      // Z3 strings, whose characters go up to 0x2FFFF, or 0xFFFF in the BMP (see `stringEncoding`)
+      sorts += StringType() -> z3.mkString("").getSort
+      initialized = true
+    } finally {
+      if (!initialized) free()
+    }
+  }
+
+  interruptManager.registerForInterrupts(this)
 
   /** The largest character of strings (see `optStringsBMP`). */
   protected lazy val maxStringChar: Int = solvers.maxStringChar(options)
@@ -956,10 +997,10 @@ object Z3Native {
   /** A native Z3 solver that needs a string alphabet that another solver of the same thread is using. */
   class EncodingConflictException(msg: String) extends Exception(msg)
 
-  /** The monitor under which the native solvers create and delete their Z3 contexts (see
-    * [[NativeZ3Solver]]). The string alphabet below is guarded by the same monitor, which a solver
-    * that waits for the alphabet releases (`wait`): the solvers that use the current alphabet can
-    * then be freed, which they couldn't under a monitor of their own.
+  /** The monitor under which native solvers create and delete their Z3 contexts (see [[Z3Native]]).
+    * The string alphabet below is guarded by the same monitor, which a solver that waits for the
+    * alphabet releases (`wait`): the solvers that use the current alphabet can then be freed,
+    * which they couldn't under a monitor of their own.
     */
   private[z3] val lock = new Object
 
