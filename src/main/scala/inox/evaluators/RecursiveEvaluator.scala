@@ -113,14 +113,14 @@ abstract class RecursiveEvaluator(override val program: Program,
         s"--function-equality=none: ${tpe.asString}")
 
   /** Whether the elements of a set or a bag, or the keys of a map, of type `tpe` are compared with
-    * [[valuesEqual]] rather than structurally: when they reach the values of a quotient, and
-    * under extensional equality, when they can contain functions. Otherwise, values are equal iff
-    * they are structurally equal.
+    * [[valuesEqual]] rather than structurally: when they reach the values of a quotient, when they
+    * may hold finite-domain maps (see [[hasFiniteMap]]), or under extensional equality, when they
+    * can contain functions. Otherwise, values are equal iff they are structurally equal.
     *
     * Structurally equal values are equal under every semantics, so they are looked for first: an
     * element is found without deciding its equality with the others, which may be undecidable. */
   private def keysByValue(tpe: Type): Boolean =
-    customEquality(tpe) ||
+    customEquality(tpe) || hasFiniteMap(tpe) ||
     functionEquality == solvers.unrolling.FunctionEquality.Extensional &&
       solvers.unrolling.FunctionEquality.containsFunctions(program)(tpe)
 
@@ -135,6 +135,45 @@ abstract class RecursiveEvaluator(override val program: Program,
   })
 
   private val customEqualities = ConcurrentLookupMap.empty[Type, Boolean]
+
+  /** The number of values of a map key type `tpe`, when it is finite and fits in an `Int`;
+    * `None` otherwise. Refinements are ignored because solvers compare maps over the unrefined
+    * type, and function types are not counted as finite (partial or intensional functions may
+    * have more values).
+    *
+    * Because a [[FiniteMap]] stores its explicit entries in a `Seq`, it can list at most
+    * `Int.MaxValue` keys. Any key type with cardinality greater than `Int.MaxValue` (such as
+    * `Int32`, `Int64`, `Float32`, `Float64`, or wide bit-vectors) can therefore never have all
+    * of its keys listed in memory (so the defaults of two such finite maps always remain
+    * observable at some unlisted key), and `keyCount` returns `None` for it. */
+  private def keyCount(tpe: Type): Option[Int] =
+    typeCardinality(tpe, ignoreRefinements = true, countFunctions = false)
+
+  /** Whether values of `tpe` may hold maps whose keys can cover their type (see [[keyCount]]),
+    * so that structurally distinct finite maps can be equal despite differing defaults. */
+  private def hasFiniteMap(tpe: Type): Boolean =
+    finiteMaps.getOrElseUpdate(tpe, reachesFiniteMap(tpe))
+
+  private val finiteMaps = ConcurrentLookupMap.empty[Type, Boolean]
+
+  /** Whether values of `tpe` may hold maps whose keys can cover their type, somewhere. The sorts
+    * are visited once each, with their type parameters standing for any type: the types of their
+    * fields at all type arguments may be infinitely many. */
+  private def reachesFiniteMap(tpe: Type): Boolean = {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def mayBeCovered(key: Type): Boolean =
+      keyCount(key).isDefined || typeOps.exists(_.isInstanceOf[TypeParameter])(key)
+    def rec(tpe: Type): Boolean = tpe match {
+      case (_: FunctionType) | (_: PiType) => false
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case MapType(from, to) => mayBeCovered(from) || rec(from) || rec(to)
+      case ADTType(id, tps) => tps.exists(rec) || seen.add(id) &&
+        symbols.lookupSort(id).exists(_.constructors.exists(_.fields.exists(vd => rec(vd.getType))))
+      case NAryType(tps, _) => tps.exists(rec)
+    }
+    rec(tpe)
+  }
 
   /** The index in `keys` of a key equal to `key`, of type `tpe` (see [[keysByValue]]). */
   private def indexOfKey(tpe: Type)(keys: Seq[Expr], key: Expr)(using RC, GC): Int = {
@@ -195,7 +234,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         case v => throw EvalError(typeErrorMsg(v, BooleanType()))
       }
     case _ if functionEquality == solvers.unrolling.FunctionEquality.Intensional &&
-              !customEquality(v1.getType) => v1 == v2
+              !customEquality(v1.getType) && !hasFiniteMap(v1.getType) => v1 == v2
     case (ADT(id1, _, args1), ADT(id2, _, args2)) =>
       id1 == id2 && (args1 zip args2).forall(valuesEqual)
     case (Tuple(es1), Tuple(es2)) =>
@@ -206,9 +245,12 @@ abstract class RecursiveEvaluator(override val program: Program,
     case (FiniteBag(els1, base), FiniteBag(els2, _)) if keysByValue(base) =>
       els1.size == els2.size && els1.forall((k, v) => lookupKey(base)(els2, k).contains(v))
     case (FiniteMap(pairs1, dflt1, from, to), FiniteMap(pairs2, dflt2, _, _))
-        if keysByValue(from) || customEquality(to) || (functionEquality != solvers.unrolling.FunctionEquality.Intensional &&
-                                 solvers.unrolling.FunctionEquality.containsFunctions(program)(to)) =>
-      valuesEqual(dflt1, dflt2) && (pairs1.map(_._1) ++ pairs2.map(_._1)).forall { k =>
+        if keysByValue(from) || keyCount(from).isDefined || customEquality(to) || hasFiniteMap(to) ||
+          (functionEquality != solvers.unrolling.FunctionEquality.Intensional &&
+           solvers.unrolling.FunctionEquality.containsFunctions(program)(to)) =>
+      val keys = distinctKeys(from)(pairs1.map(_._1) ++ pairs2.map(_._1))
+      // the defaults are the values at the other keys, where there are any
+      (keyCount(from).contains(keys.size) || valuesEqual(dflt1, dflt2)) && keys.forall { k =>
         valuesEqual(lookupKey(from)(pairs1, k).getOrElse(dflt1), lookupKey(from)(pairs2, k).getOrElse(dflt2))
       }
     case (l1: Lambda, l2: Lambda) if functionEquality == solvers.unrolling.FunctionEquality.None =>

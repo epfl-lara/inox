@@ -246,6 +246,19 @@ trait TypeOps {
     }
   }
 
+  /** Whether the sort `id` is among the sorts of its fields, or among those of their fields, and
+    * so on, at any type arguments. Unlike [[Definitions.ADTSort.isInductive]], which only looks
+    * for the sort at its own type parameters, this also holds of `S[T]` with a field `S[Int]`. */
+  private def reachesItself(id: Identifier): Boolean = {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def rec(sort: Identifier): Boolean =
+      lookupSort(sort).exists(_.constructors.exists(_.fields.exists(vd => typeOps.exists {
+        case ADTType(other, _) => other == id || seen.add(other) && rec(other)
+        case _ => false
+      }(vd.getType))))
+    rec(id)
+  }
+
   private def flattenCardinalities(ints: Seq[Option[Int]]): Option[Seq[Int]] = {
     if (ints.forall(_.isDefined)) {
       Some(ints.map(_.get))
@@ -262,40 +275,59 @@ trait TypeOps {
 
   private def powerCardinality(base: Int, exponent: Int): Option[Int] =
     if (base <= 1 || exponent == 0) Some(if (exponent == 0) 1 else base)
-    else if (exponent >= 32) None
+    else if (exponent >= 31) None
     else checkedCardinality(BigInt(base).pow(exponent))
 
-  def constructorCardinality(cons: TypedADTConstructor): Option[Int] = {
+  def constructorCardinality(cons: TypedADTConstructor): Option[Int] =
     productCardinality(cons.fields.map(vd => typeCardinality(vd.getType)))
-  }
 
-  def typeCardinality(tp: Type): Option[Int] = tp match {
-    case Untyped => Some(0)
-    case BooleanType() => Some(2)
-    case UnitType() => Some(1)
-    // TODO BVType => 2^size
-    case TupleType(tps) => productCardinality(tps.map(typeCardinality))
-    case SetType(base) =>
-      typeCardinality(base).flatMap(b => powerCardinality(2, b))
-    case FunctionType(Seq(), to) => typeCardinality(to)
-    case FunctionType(_, to) if typeCardinality(to) == Some(0) => Some(0)
-    case MapType(from, to) =>
-      for {
-        t <- typeCardinality(to)
-        f <- typeCardinality(from)
-        c <- powerCardinality(t, f)
-      } yield c
-    // a bag can hold each of its elements any number of times
-    case BagType(base) => typeCardinality(base) match {
-      case Some(0) => Some(1)
+  /** The number of values of `tp` when it is finite and fits in an `Int`, or `None` otherwise
+    * (when infinite, unknown, or larger than `Int.MaxValue`).
+    *
+    * When `ignoreRefinements` is true, refinement predicates and dependent sigma bounds are
+    * ignored (e.g. for SMT map keys, which solvers compare over the unrefined type). When
+    * `countFunctions` is false, function types are not counted as finite. */
+  def typeCardinality(
+    tp: Type,
+    ignoreRefinements: Boolean = false,
+    countFunctions: Boolean = true
+  ): Option[Int] = {
+    def rec(tpe: Type): Option[Int] = tpe match {
+      case Untyped => Some(0)
+      case BooleanType() => Some(2)
+      case UnitType() => Some(1)
+      case CharType() => Some(65536)
+      case BVType(_, size) => powerCardinality(2, size)
+      case RoundingMode => Some(5)
+      // all the bit patterns of a NaN are one value
+      case FPType(exponent, significand) =>
+        if (exponent >= 1 && exponent + significand >= 32) None
+        else checkedCardinality(BigInt(2).pow(exponent + significand) - BigInt(2).pow(significand) + 3)
+      case RefinementType(vd, _) if ignoreRefinements => rec(vd.tpe)
+      case TupleType(tps) => productCardinality(tps.map(rec))
+      case SigmaType(params, to) if ignoreRefinements => productCardinality((params.map(_.tpe) :+ to).map(rec))
+      case SetType(base) => rec(base).flatMap(b => powerCardinality(2, b))
+      case FunctionType(Seq(), to) if countFunctions => rec(to)
+      case FunctionType(_, to) if countFunctions && rec(to).contains(0) => Some(0)
+      case MapType(from, to) => rec(to) match {
+        case Some(1) => Some(1)
+        case Some(t) => rec(from).flatMap(f => powerCardinality(t, f))
+        case None => None
+      }
+      // a bag can hold each of its elements any number of times
+      case BagType(base) => rec(base) match {
+        case Some(0) => Some(1)
+        case _ => None
+      }
+      case adt: ADTType =>
+        val sort = adt.getSort
+        if (sort.definition.isQuotient || reachesItself(adt.id)) None
+        else flattenCardinalities(sort.constructors.map(c => productCardinality(c.fields.map(vd => rec(vd.getType)))))
+          .flatMap(cs => checkedCardinality(cs.map(BigInt(_)).sum))
       case _ => None
     }
-    case adt: ADTType =>
-      val sort = adt.getSort
-      if (sort.definition.isInductive) None
-      else flattenCardinalities(sort.constructors.map(constructorCardinality))
-        .flatMap(cs => checkedCardinality(cs.map(BigInt(_)).sum))
-    case _ => None
+
+    rec(tp)
   }
 
   def typeDependencies(tpe: Type): Map[Type, Set[Type]] = {

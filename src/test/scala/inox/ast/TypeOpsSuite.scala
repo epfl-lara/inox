@@ -154,11 +154,44 @@ class TypeOpsSuite extends AnyFunSuite {
     assert(typeCardinality(Box(IntegerType())) == None)
     assert(typeCardinality(FunctionType(Seq(BooleanType()), Untyped)) == Some(0))
     assert(typeCardinality(BagType(Untyped)) == Some(1))
+    assert(typeCardinality(BVType(false, 1)) == Some(2))
+    assert(typeCardinality(Int8Type()) == Some(256))
+    assert(typeCardinality(Int32Type()) == None)
+    assert(typeCardinality(CharType()) == Some(65536))
+    assert(typeCardinality(RoundingMode) == Some(5))
+    assert(typeCardinality(FPType(5, 11)) == Some(63491))
+    assert(typeCardinality(FPType(8, 24)) == None)
+    assert(typeCardinality(MapType(BVType(false, 128), UnitType())) == Some(1))
+    assert(typeCardinality(MapType(IntegerType(), UnitType())) == Some(1))
     // cardinalities that don't fit in an Int are unknown
     val big = TupleType(Seq.fill(40)(BooleanType()))
     assert(typeCardinality(big) == None)
     assert(typeCardinality(SetType(TupleType(Seq.fill(5)(BooleanType())))) == None)
     assert(typeCardinality(MapType(TupleType(Seq.fill(6)(BooleanType())), BooleanType())) == None)
+    // flags controlling refinements and function types
+    val b = ValDef.fresh("b", BooleanType())
+    val refBool = RefinementType(b, b.toVariable)
+    assert(typeCardinality(refBool) == None)
+    assert(typeCardinality(refBool, ignoreRefinements = true) == Some(2))
+    val sig = SigmaType(Seq(b), BooleanType())
+    assert(typeCardinality(sig) == None)
+    assert(typeCardinality(sig, ignoreRefinements = true) == Some(4))
+    assert(typeCardinality(FunctionType(Seq(), BooleanType())) == Some(2))
+    assert(typeCardinality(FunctionType(Seq(), BooleanType()), countFunctions = false) == None)
+    // quotient sorts and non-uniformly recursive ADTs are not counted
+    val quotID = FreshIdentifier("Quot")
+    val quotConsID = FreshIdentifier("QuotCons")
+    val quotSort = mkSort(quotID, IsQuotient(FreshIdentifier("eq")))() { _ =>
+      Seq((quotConsID, Seq(ValDef.fresh("v", BooleanType()))))
+    }
+    val sID = FreshIdentifier("S")
+    val (nilS, consS) = (FreshIdentifier("NilS"), FreshIdentifier("ConsS"))
+    val sSort = mkSort(sID)("T") { _ =>
+      Seq((nilS, Seq()), (consS, Seq(ValDef.fresh("x", ADTType(sID, Seq(Int32Type()))))))
+    }
+    val extraSymbols = symbols.withSorts(Seq(quotSort, sSort))
+    assert(extraSymbols.typeCardinality(ADTType(quotID, Seq())) == None)
+    assert(extraSymbols.typeCardinality(ADTType(sID, Seq(BooleanType()))) == None)
   }
 
   test("typeDependencies") {
