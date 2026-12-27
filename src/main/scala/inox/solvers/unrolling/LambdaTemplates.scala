@@ -61,8 +61,11 @@ trait LambdaTemplates { self: Templates =>
       lambda: Lambda,
       substMap: Map[Variable, Encoded]
     ): LambdaTemplate = {
-      val idArgs: Seq[Variable] = lambda.params.map(_.toVariable)
-      val trArgs: Seq[Encoded] = idArgs.map(v => substMap.getOrElse(v, encodeSymbol(v)))
+      // The parameters are fresh: `lambda` may come from the normalized body of another lambda, where
+      // the names of the locals only depend on their positions, so the normalization of `lambda` may
+      // give the name of its parameter to a local of its own body (eg. to that of a lambda it returns)
+      val idArgs: Seq[Variable] = lambda.params.map(_.toVariable.freshen)
+      val trArgs: Seq[Encoded] = idArgs.map(encodeSymbol)
 
       val (realLambda, structure, depSubst) = mkExprStructure(pathVar._1, lambda, substMap)
       // The closures that order lambdas are those of the normalized lambda, whose equality is that of

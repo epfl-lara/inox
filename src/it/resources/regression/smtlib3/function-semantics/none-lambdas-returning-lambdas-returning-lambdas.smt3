@@ -1,0 +1,28 @@
+; The innermost lambda captures the parameters of the two lambdas around it, which are distinct
+; from its own parameter: each application is unfolded at its own argument
+(set-option :function-equality none)
+(define-fun curried ((f (-> Int (-> Int (-> Int Int)))) (x Int) (y Int) (z Int)) Int
+  (@ (@ (@ f x) y) z))
+(define-fun paired ((f (-> Int (Tuple Int (-> Int (Tuple Int (-> Int Int)))))) (x Int) (y Int) (z Int)) Int
+  (@ ((_ tuple.select 1) (@ ((_ tuple.select 1) (@ f x)) y)) z))
+(declare-const a Int)
+(declare-const b Int)
+(declare-const c Int)
+(set-info :status unsat)
+(push 1)
+(assert (not (= (curried (lambda ((x Int)) (lambda ((y Int)) (lambda ((z Int)) (- x (- y z))))) a b c)
+  (- a (- b c)))))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (not (= (paired (lambda ((x Int)) (tuple x (lambda ((y Int)) (tuple y (lambda ((z Int)) (- x (- y z))))))) a b c)
+  (- a (- b c)))))
+(check-sat)
+(pop 1)
+(set-info :status sat)
+(push 1)
+(assert (= (curried (lambda ((x Int)) (lambda ((y Int)) (lambda ((z Int)) (- x (- y z))))) a b c) 5))
+(assert (= a 1))
+(assert (= b 2))
+(check-sat)
+(pop 1)
