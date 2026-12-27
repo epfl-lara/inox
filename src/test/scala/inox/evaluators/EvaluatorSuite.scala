@@ -495,6 +495,7 @@ class EvaluatorSuite extends AnyFunSuite {
 
     // the keys are all the Booleans, so the defaults are the values at no key
     eval(e, Equals(bools(0, true -> 1, false -> 1), bools(1))) === BooleanLiteral(true)
+    eval(e, Equals(bools(0, true -> 1), bools(1, false -> 0))) === BooleanLiteral(true)
     eval(e, Equals(bools(0, true -> 1), bools(2, false -> 0))) === BooleanLiteral(false)
     eval(e, Equals(bools(0, true -> 1), bools(2, false -> 0, true -> 1))) === BooleanLiteral(true)
     eval(e, Equals(bools(0, true -> 1), bools(1))) === BooleanLiteral(false)
@@ -513,6 +514,13 @@ class EvaluatorSuite extends AnyFunSuite {
       entries.map((k, v) => BVLiteral(false, k, 1) -> Int32Literal(v)), Int32Literal(default), BVType(false, 1), Int32Type())
     eval(e, Equals(bits(0, 0 -> 3, 1 -> 3), bits(3))) === BooleanLiteral(true)
     eval(e, Equals(bits(0, 0 -> 3), bits(3))) === BooleanLiteral(false)
+
+    // a map type with a single-valued codomain has cardinality 1 even over a wide key type
+    val wideUnitMap = MapType(BVType(false, 128), UnitType())
+    val unitMapKey = FiniteMap(Seq(), UnitLiteral(), BVType(false, 128), UnitType())
+    def overUnitMap(default: Int, v: Int) = FiniteMap(
+      Seq(unitMapKey -> Int32Literal(v)), Int32Literal(default), wideUnitMap, Int32Type())
+    eval(e, Equals(overUnitMap(0, 7), overUnitMap(2, 7))) === BooleanLiteral(true)
 
     // too wide to be listed: the defaults are the values at some key
     def wide(default: Int) = FiniteMap(
