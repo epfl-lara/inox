@@ -7,6 +7,7 @@ public import Inox.Extensional
 public import Inox.PropContext
 public import Inox.Steps.OpLams
 public import Inox.Steps.RenameLam
+public import Inox.Steps.FuelFree
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -363,15 +364,25 @@ end
 
 /-! ## Steps in the bodies of the lambdas of extensional equalities -/
 
+/-- The facts of the path to a lambda that hold in its body, wherever it is applied: those of
+propositions whose value doesn't depend on the fuel (`FuelFree.fuelFree`) of the variables that
+the lambda captures. -/
+def lamFacts (cs : List Constructor) (ss : List ADTSort) (ps : List Param) (b : Expr)
+    (Fs : List Fact) : List Fact :=
+  Fs.filter fun
+    | .holds e => ffrag cs ss 1000 e && Inox.Steps.FuelFree.fuelFree 1000 e && inScope (capsOf ps b) e
+    | _ => false
+
 /-- The rewriting of the body `b` of a lambda of the parameters `ps` by the step `s` at the
 position `p`, where the step keeps the results both ways (`revCheck`), and both bodies are of
-`ffrag` and of `inScope` of the parameters and of what they capture. -/
+`ffrag` and of `inScope` of the parameters and of what they capture, under the facts of the
+path to the lambda that hold in its body (`lamFacts`). -/
 def bodyRw (cs : List Constructor) (ss : List ADTSort) (s : Step) (ps : List Param)
-    (p : List Nat) (b : Expr) : Option Expr :=
+    (Fs : List Fact) (p : List Nat) (b : Expr) : Option Expr :=
   (rewriteAt (fun Fs t => (if ruleCheck cs ss s.rule Fs t s.result ||
       Inox.Steps.stepCheck s.rule Fs t s.result then some s.result else none).filter
         (revCheck cs ss s.rule Fs t))
-    (fun Fs t t' => revCheck cs ss s.rule Fs t t') [] p b).filter fun b' =>
+    (fun Fs t t' => revCheck cs ss s.rule Fs t t') (lamFacts cs ss ps b Fs) p b).filter fun b' =>
       ffrag cs ss 1000 b && ffrag cs ss 1000 b' && inScope (param_ids ps ++ capsOf ps b) b &&
       inScope (param_ids ps ++ capsOf ps b') b' &&
       (capsOf ps b).all (fun x => occurs_free x (.Lambda ps b)) &&
@@ -386,31 +397,96 @@ def isTrue : Expr → Bool
 body of a lambda of an extensional equality (`bodyRw`), or, where functions are compared by their
 values (`fe`), `evaluate` of an equality of lambdas the same up to the names of their parameters
 (`lamEq`) into `true`. -/
-def stepL (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (s : Step) :
+def stepL (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (s : Step) (Fs : List Fact) :
     List Nat → Expr → Option Expr
   | [], .ExtEquals (.Lambda ps b) (.Lambda ps' b') =>
     if fe && s.rule == "evaluate" && isTrue s.result && lamEq ps b ps' b' then
       some (.BooleanLiteral true)
     else none
-  | 1 :: p, .PropNot a => (stepL cs ss fe s p a).map .PropNot
-  | (i + 1) :: p, .PropAnd es => (atIdx (stepL cs ss fe s p) i es).map .PropAnd
-  | (i + 1) :: p, .PropOr es => (atIdx (stepL cs ss fe s p) i es).map .PropOr
-  | 1 :: p, .PropImplies a b => (stepL cs ss fe s p a).map (.PropImplies · b)
-  | 2 :: p, .PropImplies a b => (stepL cs ss fe s p b).map (.PropImplies a ·)
+  | 1 :: p, .PropNot a => (stepL cs ss fe s Fs p a).map .PropNot
+  | (i + 1) :: p, .PropAnd es => (atIdx (stepL cs ss fe s Fs p) i es).map .PropAnd
+  | (i + 1) :: p, .PropOr es => (atIdx (stepL cs ss fe s Fs p) i es).map .PropOr
+  | 1 :: p, .PropImplies a b => (stepL cs ss fe s Fs p a).map (.PropImplies · b)
+  | 2 :: p, .PropImplies a b => (stepL cs ss fe s Fs p b).map (.PropImplies a ·)
   | 1 :: 2 :: p, .ExtEquals (.Lambda ps b) c =>
-    (bodyRw cs ss s ps p b).map fun b' => .ExtEquals (.Lambda ps b') c
+    (bodyRw cs ss s ps Fs p b).map fun b' => .ExtEquals (.Lambda ps b') c
   | 2 :: 2 :: p, .ExtEquals c (.Lambda ps b) =>
-    (bodyRw cs ss s ps p b).map fun b' => .ExtEquals c (.Lambda ps b')
+    (bodyRw cs ss s ps Fs p b).map fun b' => .ExtEquals c (.Lambda ps b')
   | _, _ => none
 termination_by p => p.length
 
 section
 variable {O : Oracle} {P : Program}
 
+/-- The closures of a lambda and of the same lambda with a body that has the same results under
+`eval` wherever the parameters are bound in the environment where it is built, have the same
+results at the same arguments. -/
+theorem appSame_bodyF (hO : O.Sound) {ps : List Param} {b b' : Expr} {tys : List TypeBinding}
+    {V : List Binding}
+    (hb : ∀ qa n (bs : List Binding), bkeys bs = param_ids ps →
+      eval_with O qa P true n (.Env tys (append_env bs V)) b =
+        eval_with O qa P true n (.Env tys (append_env bs V)) b')
+    (hs : inScope (param_ids ps ++ capsOf ps b) b = true)
+    (hs' : inScope (param_ids ps ++ capsOf ps b') b' = true)
+    (hf : ∀ x ∈ capsOf ps b, occurs_free x (.Lambda ps b) = true)
+    (hf' : ∀ x ∈ capsOf ps b', occurs_free x (.Lambda ps b') = true) :
+    AppSame O P (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b)))
+      (.ClosureV ps b' (capture (.Env tys V) (.Lambda ps b'))) := by
+  refine .inr ⟨ps, b, _, ps, b', _, rfl, rfl, rfl, rfl, fun qa n ws r => ?_⟩
+  have hv1 : ∀ x ∈ capsOf ps b,
+      lookup_var (sort_bindings (trim_vars (.Lambda ps b) [] V)) x = lookup_var V x :=
+    fun x hx => Inox.Canon.lookup_sort_trim (hf x hx) V
+  have hv2 : ∀ x ∈ capsOf ps b',
+      lookup_var (sort_bindings (trim_vars (.Lambda ps b') [] V)) x = lookup_var V x :=
+    fun x hx => Inox.Canon.lookup_sort_trim (hf' x hx) V
+  simp only [capture]
+  generalize sort_bindings (trim_vars (.Lambda ps b) [] V) = vs1 at hv1
+  generalize sort_bindings (trim_vars (.Lambda ps b') [] V) = vs2 at hv2
+  rw [apply_with, apply_with]
+  split
+  · exact Iff.rfl
+  cases hcs : bind_all (param_ids ps) ws with
+  | Ok cs =>
+    simp only []
+    have hk : bkeys cs = param_ids ps := bind_all_keys hcs
+    have h1 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hs (tys := tys) (tys' := tys)
+      (vs := append_env cs vs1) (vs' := append_env cs V)
+      (fun x hx => by rw [← hk] at hx; exact lookup_append_eq hv1 cs x hx) r
+    have h3 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hs' (tys := tys) (tys' := tys)
+      (vs := append_env cs V) (vs' := append_env cs vs2)
+      (fun x hx => by rw [← hk] at hx; exact (lookup_append_eq hv2 cs x hx).symm) r
+    rw [h1, hb qa _ cs hk, h3]
+  | Stuck => simp
+  | OutOfFuel => simp
+
+/-- The facts of `lamFacts` that hold where a lambda is built hold in its body, with any fuel,
+wherever its parameters are bound. -/
+theorem lamFacts_hold (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) {ps : List Param} {b : Expr} {Fs : List Fact}
+    {tys : List TypeBinding} {V : List Binding} {m0 : Int}
+    (hF : ∀ f ∈ Fs, f.Holds O P m0 (.Env tys V)) (n : Int) (bs : List Binding)
+    (hk : bkeys bs = param_ids ps) :
+    ∀ f ∈ lamFacts cs ss ps b Fs, f.Holds O P n (.Env tys (append_env bs V)) := by
+  intro f hf
+  obtain ⟨hfm, hc⟩ := List.mem_filter.mp hf
+  cases f with
+  | holds e =>
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨⟨hff, hfu⟩, hsc⟩ := hc
+    have h0 := hF _ hfm
+    simp only [Fact.Holds] at h0 ⊢
+    rw [feval_eval (qa := fun _ => true) hO hP 1000 e hff] at h0 ⊢
+    rw [Inox.Steps.FuelFree.fuelFree_eval hO 1000 e hfu _ m0 n] at h0
+    exact (eval_with_scoped hO hsc (fun x hx => (Inox.Steps.Drop.lookup_append_out bs V x
+      (by rw [hk]; exact not_mem_capsOf hx)).symm) _).mp h0
+  | _ => simp at hc
+
 theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hP : P = .Program fns cs ss is eqm ft) {s : Step} {ps : List Param} {p : List Nat}
-    {b b' : Expr} (h : bodyRw cs ss s ps p b = some b') (env : Env) :
+    (hP : P = .Program fns cs ss is eqm ft) {s : Step} {ps : List Param} {Fs : List Fact}
+    {p : List Nat} {b b' : Expr} (h : bodyRw cs ss s ps Fs p b = some b') (env : Env) {m0 : Int}
+    (hF : ∀ f ∈ Fs, f.Holds O P m0 env) :
     AppSame O P (.ClosureV ps b (capture env (.Lambda ps b)))
       (.ClosureV ps b' (capture env (.Lambda ps b'))) := by
   obtain ⟨h1, hc⟩ := filter_some h
@@ -426,11 +502,12 @@ theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
         · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
       exact revCheck_equiv hP hr hq
-    · cases ht) [] p b b' h1
-  refine appSame_body hO (fun qa n env => ?_) hs hs' ho ho' env
+    · cases ht) _ p b b' h1
+  obtain ⟨tys, V⟩ := env
+  refine appSame_bodyF hO (fun qa n bs hk => ?_) hs hs' ho ho'
   rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P),
     ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P)]
-  exact heq n env (by simp)
+  exact heq n _ (lamFacts_hold hO hP hF n bs hk)
 
 theorem ftruth_all_replace {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
     (ht : ftruthA A G O P m env t = ftruthA A G O P m env t') (post : List Expr) :
@@ -461,9 +538,11 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
 /-- A step of `stepL` keeps whether the proposition holds or fails, with each fuel. -/
 theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
-    ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
-      ∀ A G m env, ftruthA A G O P m env e = ftruthA A G O P m env e'
+    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step)
+    (Fs : List Fact) :
+    ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s Fs p e = some e' →
+      ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
+        ftruthA A G O P m env e = ftruthA A G O P m env e'
   | p, e, e', h => by
     unfold stepL at h
     split at h
@@ -471,37 +550,37 @@ theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : 
       · next hc =>
         cases h
         simp only [Bool.and_eq_true] at hc
-        exact lamEq_truth hO (hfe hc.1.1.1) hc.2
+        exact fun _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hc.2 _ _ _ _
       · cases h
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
+      intro A G m env m0 hF
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env
-      have ih := stepL_truth hO hTW hP hfe s _ _ _ ht' A G m env
+      intro A G m env m0 hF
+      have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).1
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env
-      have ih := stepL_truth hO hTW hP hfe s _ _ _ ht' A G m env
+      intro A G m env m0 hF
+      have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).2
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
+      intro A G m env m0 hF
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
+      intro A G m env m0 hF
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env
+      intro A G m env m0 hF
       refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRw_spec hO hP hb env⟩) (.inl rfl)
+        bodyRw_spec hO hP hb env hF⟩) (.inl rfl)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env
+      intro A G m env m0 hF
       refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRw_spec hO hP hb env⟩)
+        bodyRw_spec hO hP hb env hF⟩)
     · cases h
 termination_by p => p.length
 decreasing_by all_goals (simp_all)
@@ -539,7 +618,7 @@ application of a lambda (`OpLams.stepO`), or by the evaluation of the functions 
 (`stepE`). -/
 def stepXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  ((((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 s0.pos e)).or
+  ((((stepX cs ss fns fe Fs e s0).or (stepL cs ss fe s0 Fs s0.pos e)).or
     (Inox.PropContext.stepC cs ss fns fe Fs e s0)).or (Inox.Steps.OpLams.stepO cs ss fe s0 s0.pos e)).or
       (stepE cs fns Fs s0 e)
 
@@ -596,7 +675,8 @@ theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns 
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
     · exact stepX_refines hO hR hTW hP hfe Fs s0 e e1 h
-    · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
+    · exact fun fuel env _ hF ht => ⟨fuel, (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h))
+        s0 Fs _ e e1 h _ _ fuel env fuel hF) ▸ ht⟩
   · exact Inox.PropContext.stepC_refines hO hR hTW hP hfe Fs s0 e e1 h
 
 end

@@ -3417,6 +3417,8 @@ def geval : Nat → Expr → Option Value
     | .BooleanLiteral b => some (.BoolV b)
     | .StringLiteral cs => some (.StringV cs)
     | .BVLiteral s w x => some (.BVV s w x)
+    | .CharLiteral c => some (.CharV c)
+    | .UnitLiteral => some .UnitV
     | .Plus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_plus x y)
     | .Minus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_minus x y)
     | .Times a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_times x y)
@@ -3556,6 +3558,8 @@ def litEq : Value → Value → Bool
   | .BVV s w x, .BVV s' w' x' => s == s' && w == w' && x == x'
   | .FPV e s x, .FPV e' s' x' => e == e' && s == s' && x == x'
   | .RealV a b, .RealV a' b' => a == a' && b == b'
+  | .CharV a, .CharV b => a == b
+  | .UnitV, .UnitV => true
   | _, _ => false
 
 /-- `evaluate`: a ground term is its value. -/

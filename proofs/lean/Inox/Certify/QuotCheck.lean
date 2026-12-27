@@ -482,7 +482,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
       (fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
       (appsTyped_of_ctx hO (hTW R.program).toAnswered H hbs))
-    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hw hA)
+    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hqt hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h)
     (fun T g s' hm v hv => by
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
@@ -536,11 +536,6 @@ theorem dispTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
   have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
   simp only [dispTyB, Link.argTy, h1, h2, h3]
 
-theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
-  unfold lamsClosed
-  simp only [lcCheck_interps, lfCheck_interps, lrCheck_interps]
-  rfl
-
 theorem closeInsts_interps : ∀ n W,
     closeInsts ({ R with interps := is } : InputRead).program n W = closeInsts R.program n W
   | 0, _ => rfl
@@ -550,6 +545,45 @@ theorem closeInsts_interps : ∀ n W,
     have h2 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
     have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
     simp only [closeInsts, h1, h2, h3, closeInsts_interps n]
+
+theorem ownTy_interps (T : Ty) :
+    ownTy ({ R with interps := is } : InputRead).program T = ownTy R.program T := by
+  have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+  have h2 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h4 : Inox.Quotient.sorts ({ R with interps := is } : InputRead).program = Inox.Quotient.sorts R.program := rfl
+  have h5 : ownInst ({ R with interps := is } : InputRead).program = ownInst R.program := by
+    funext W p
+    simp only [ownInst, h1, h2, h3]
+  simp only [ownTy, h4, h5, closeInsts_interps]
+
+theorem capCollQ_interps : L.capCollQ { R with interps := is } = L.capCollQ R := by
+  funext T
+  have h1 : L.argP { R with interps := is } T = L.argP R T := rfl
+  have h2 : L.plainSorts { R with interps := is } = L.plainSorts R := rfl
+  have h2' : L.ins { R with interps := is } = L.ins R := rfl
+  have h3 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.cmpSorts R.program := Inox.Quotient.cmpSorts_congr rfl rfl
+  have h4 : pCs ({ R with interps := is } : InputRead).program = pCs R.program := rfl
+  have h5 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+  simp only [Link.capCollQ, h1, h2, h2', h3, h4, h5, ownTy_interps]
+
+theorem capQ_interps : L.capQ { R with interps := is } = L.capQ R := by
+  funext c x
+  have h : L.capG { R with interps := is } c x = L.capG R c x := rfl
+  simp only [Link.capQ, h, capCollQ_interps]
+
+theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
+  have h1 : L.capsPlain { R with interps := is } r = L.capsPlain R r := by
+    funext c
+    have h : L.capG { R with interps := is } = L.capG R := rfl
+    simp only [Link.capsPlain, capQ_interps, h, ctx_interps, sig_interps]
+  have h2 : L.capsQ { R with interps := is } = L.capsQ R := by
+    funext c
+    simp only [Link.capsQ, capQ_interps]
+  unfold lamsClosed
+  simp only [lcCheck_interps, lfCheck_interps, lrCheck_interps, h1, h2]
+  rfl
 
 theorem ownSort_interps (s : Id) :
     ownSort ({ R with interps := is } : InputRead).program s = ownSort R.program s := by
@@ -760,10 +794,18 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
   rw [refinements_interps]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
-    quotCapB { R with interps := is } r L Δ n k T u = quotCapB R r L Δ n k T u
+    quotCapB { R with interps := is } r L es Δ n k T u = quotCapB R r L es Δ n k T u
   | 0, _, _, _ => rfl
   | n + 1, k, T, u => by
-    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n]
+    have h : plainPairsB { R with interps := is } L es = plainPairsB R L es := by
+      funext A; simp only [plainPairsB, typedInsts_interps]; rfl
+    have h2 : ctorInsts { R with interps := is } L = ctorInsts R L := rfl
+    have h3 : flatCapB { R with interps := is } r L es = flatCapB R r L es := by
+      have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
+      have h4 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+      funext k T
+      simp only [flatCapB, h1, h4, typedInsts_interps, flatInsts_interps]
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3]
 
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
   have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by

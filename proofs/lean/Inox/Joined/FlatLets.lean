@@ -52,6 +52,10 @@ abbrev FlatCtx := List (Id × LK) × List (Id × Id)
 def FlatCtx.drop (Γ : FlatCtx) (x : Id) : FlatCtx :=
   (Γ.1.filter (·.1 != x), Γ.2.filter (·.1 != x))
 
+/-- What is known where the variable `x` is bound: that it has a value. -/
+def FlatCtx.bind (Γ : FlatCtx) (x : Id) : FlatCtx :=
+  ((x, .any) :: (Γ.drop x).1, (Γ.drop x).2)
+
 /-- What is known where `c` holds. -/
 def FlatCtx.given (Γ : FlatCtx) : Expr → FlatCtx
   | .IsConstructor (.Variable y) c => (Γ.1, (y, c) :: Γ.2)
@@ -200,7 +204,7 @@ def flatLets (F : FlatSig) : Nat → FlatCtx → Expr → Expr
     | .Assume p b => .Assume p (flatLets F n Γ b)
     | .PropAssume p b => .PropAssume p (flatLets F n Γ b)
     | .Let x a b =>
-      let b1 := flatLets F n (Γ.drop x) b
+      let b1 := flatLets F n (Γ.bind x) b
       match substL x a 1000 b1 with
       | some b2 =>
         if totB F Γ 1000 a || firstB F Γ a 1000 b2 || firstB F Γ (lone F Γ 1000 a) 1000 b2 then b2
@@ -255,6 +259,17 @@ theorem FlatCtx.Holds.drop {Γ : FlatCtx} {K : KindTab} {env : Env} (h : Γ.Hold
     replace hne : y ≠ x := by simpa using hne
     obtain ⟨tps, vs, hw⟩ := h.2 y c hm
     exact ⟨tps, vs, by simpa [env_bind, env_vars, lookup_var, hne] using hw⟩
+
+theorem FlatCtx.Holds.bind {Γ : FlatCtx} {K : KindTab} {env : Env} (h : Γ.Holds K Cd env) (x : Id)
+    (v : Value) : (Γ.bind x).Holds K Cd (env_bind env x v) := by
+  refine ⟨fun y k hy => ?_, (h.drop x v).2⟩
+  simp only [FlatCtx.bind, List.lookup_cons] at hy
+  split at hy
+  · next he =>
+    cases hy
+    cases env with | Env tys vars =>
+    exact ⟨v, by simp [env_bind, env_vars, lookup_var, eq_of_beq he], .any v⟩
+  · exact (h.drop x v).1 y k hy
 
 theorem isCtor_var {fuel : Int} {env : Env} {y c : Id} {P : Program}
     (h : fevalA As G O P fuel env (.IsConstructor (.Variable y) c) = .Ok (.BoolV true)) :
@@ -728,10 +743,10 @@ theorem flatLets_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G P
     · next p b => rw [fevalA, fevalA, flatLets_eval hO hA hF n Γ env b hΓ]
     · next p b => rw [fevalA, fevalA, flatLets_eval hO hA hF n Γ env b hΓ]
     · next x a b =>
-      have hb : ∀ v, fevalA As G O Pr fuel (env_bind env x v) (flatLets F n (Γ.drop x) b) =
+      have hb : ∀ v, fevalA As G O Pr fuel (env_bind env x v) (flatLets F n (Γ.bind x) b) =
           fevalA As G O Pr fuel (env_bind env x v) b := fun v =>
-        flatLets_eval hO hA hF n _ _ b (hΓ.drop x v)
-      have hL : fevalA As G O Pr fuel env (.Let x a (flatLets F n (Γ.drop x) b)) =
+        flatLets_eval hO hA hF n _ _ b (hΓ.bind x v)
+      have hL : fevalA As G O Pr fuel env (.Let x a (flatLets F n (Γ.bind x) b)) =
           fevalA As G O Pr fuel env (.Let x a b) := by
         rw [fevalA, fevalA]
         split

@@ -902,11 +902,11 @@ def arrowRes : Ty → Ty
   | t => t
 
 /-- The captured values of the lambda of the parameters `ps` and the body `b` in the environment `vs` are
-primitive, tuples of such values, or function values that dispatchers of the link take codes for. -/
+of `CapV`, or function values that dispatchers of the link take codes for. -/
 def CapturesOk (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (F : Value → Prop)
     (ps : List Param) (b : Expr) (vs : List Binding) : Prop :=
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-    primTup w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w
+    CapV O R.program w ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w
 
 omit [FunTyping] [ByResults] in
 theorem lookup_append_ok : ∀ {bs : List Binding} {x : Id} {w : Value}, lookup_var bs x = .Ok w →
@@ -1273,7 +1273,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
       ∀ ps b, R.codes (.Lambda ps b) = true →
       ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        primTup w = true ∨
+        CapV O R.program w ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
     (hlb : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ ts u,
@@ -1849,6 +1849,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     dataOk := dataOk_of_check hsrc.1.1.1.1, fo := q12 }
   -- the graph answers the constants of the lambdas with the codes of their closures
   have hCc : C.code = (codesT O R.program cd).code := by rw [← hflat]; rfl
+  have hKc : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d :=
+    hC.ctorInj
+  have hrepc : ∀ c tps vs, sort_equality R.program c = none → C.rep c tps vs = vs := fun c tps vs h => by
+    rw [hCrep]; exact Inox.Lowered.chosenRep_own h tps vs
   have hGl : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy CT (L.sig R) C Cd Gs O R.program c k) := by
     intro c ps b k hl
@@ -1882,7 +1886,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
           have hlc0 : L.lc.lookup c = none := (lfCheck_spec ((lamsClosed_spec hlc).2.1 _
             (Inox.Lowered.mem_of_lookup hl)).1).2.2.2.2.2.2.2.2.1
           have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps', b', h') := by rw [hlc0]; exact hl
-          exact lf_graphTy off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (dataOk_of_check hsrc.1.1.1.1) hl hs
+          exact lf_graphTy off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hKc hrepc hCd (dataOk_of_check hsrc.1.1.1.1) hl hs
             he.symm (hGl c ps' b' _ (lams_lc hlc hl'))
         have hG1 := (hG0.trans (appsBy_none hg)).trans
           (lamsBy_none (hlams _ fun p hp => by
@@ -2056,7 +2060,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))) :=
     fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl)), fun _ _ hws => by
-      have e := lamBy_link (Gs := Gs) off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws
+      have e := lamBy_link (Gs := Gs) off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hKc hrepc hCd (by rw [hl]; rfl) hws
       obtain ⟨-, -, hlcl, -⟩ := lamsClosed_lam hlc (show (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, h) by
         rw [hl]; rfl)
       rwa [hlcl (by rw [hl]; simp), Option.getD_none, letsFn_nil hO] at e⟩
@@ -2138,7 +2142,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hRsp hTW.toAnswered hchk (quotF_of hRQ q2) (by simp [Link.sig, hQL])
       (srcGraph_call_none E O R F)
-      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hGl)
+      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hKc hrepc hCd hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
         (fun g hg _ _ v hn => typingSyms_true hsrc0 hg (hGt g hg) hn v) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
@@ -2292,8 +2296,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hlc0]; exact hl
       refine ⟨_, (ansGraph_none (q16 _ (List.mem_append_right _ hm)).2).trans (hGl c ps b _ (lams_lc hlc hl')),
         fun ws vs hws => ?_⟩
-      have e := lamBy_link (Gs := Gs) off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl' hws
-      obtain ⟨-, a1, a2, j, hj, a3⟩ := lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
+      have e := lamBy_link (Gs := Gs) off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hKc hrepc hCd hl' hws
+      obtain ⟨-, a1, a2, j, hj, a3⟩ := lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hKc hrepc hCd hfl hl' hws e
       exact ⟨a1, a2, j, e.trans (congrArg _ hj), a3⟩
     lamRuns := fun c ps b g hlk ks k hg hcg vs hkd hcap j hj gg hgg us' a ha => by
       -- the lets of the link around the lambda bind values `ls` in front of `vs`
@@ -2305,7 +2309,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         · obtain ⟨w', hw', hp⟩ := h4 y hm
           rw [hw] at hw'
           cases hw'
-          exact .inl (primTup_of_prim hp)
+          exact .inl (.inl (primTup_of_prim hp))
         · rw [h3 y hm] at hw
           refine hcap y w ?_ hw
           simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hy ⊢
@@ -2499,7 +2503,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     rw [ansGraph_none hA, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl))] at e1
     cases e1
     obtain ⟨a1, ak, a2, j, rfl, a3⟩ :=
-      lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
+      lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hKc hrepc hCd hfl (by rw [hl]; rfl) e2 e3
     obtain ⟨-, -, hlcl, -⟩ := lamsClosed_lam hlc (show (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) by
       rw [hl]; rfl)
     have hld : L.ld.lookup c = none := hlcl (by rw [hl]; simp)

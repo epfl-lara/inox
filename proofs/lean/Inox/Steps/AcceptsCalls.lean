@@ -37,8 +37,9 @@ The checks of these steps are of three places:
   condition (`beta_one`).
 - A4 with one parameter is accepted where the body has no binder (`subst`, `unlet`): a variable
   argument (`logic_app_var`), or another argument that the step binds to a fresh variable
-  (`logic_app_fresh`) or drops (`logic_app_drop`). Several parameters, or a body with lets,
-  lambdas or quantifiers, are only accepted by `letSimCheck`, whose `simC` doesn't take
+  (`logic_app_fresh`) or drops (`logic_app_drop`). Several parameters with arguments that
+  aren't variables are accepted by `LetsSame.letsSame` (`logic_app_lets`) where the body has no
+  binder; bodies with lets, lambdas or quantifiers only by `letSimCheck`, whose `simC` doesn't take
   equalities, connectives, constructions or selections, and only outside of bodies of quantifiers
   that are not propositions and where functions aren't compared (`fe = false`).
 - A2 and A6: the lambdas of the path are expanded through the facts of `rootCheck`
@@ -51,12 +52,12 @@ The checks of these steps are of three places:
   for closures (`ev_inst_clo`). `Closures.ruleV0` takes no `unfold` but of calls to literals.
 - F2: a constant without type parameters unfolds by `Joined.unfoldCheck` (`unfold_const`), or
   by `callCheck` where its body is ground (`unfold_const_ground`).
-- F3: the values that are literals of integers, Booleans, strings, bit-vectors (`evaluate_lit`)
-  and floating-point numbers (`evaluate_fp`) of terms that `geval` evaluates; constructions of sorts without invariants and lambdas of
-  one primitive parameter through `vfCheck`. Values of other kinds (characters, reals, maps, bags,
-  sets of several elements, lambdas of several parameters), and terms with calls, lets or
-  selections, which `geval` doesn't evaluate, aren't accepted but by `callCheck` for calls of
-  literals.
+- F3: the values that are literals of integers, Booleans, strings, bit-vectors, characters and
+  the unit (`evaluate_lit`), of floating-point numbers (`evaluate_fp`) and of reals in lowest terms
+  (`evaluate_real`), of terms that `geval` evaluates; constructions of sorts without invariants and
+  lambdas of one primitive parameter through `vfCheck`. Values of other kinds (maps, bags, sets of
+  several elements, lambdas of several parameters), and terms with calls, lets or selections,
+  which `geval` doesn't evaluate, aren't accepted but by `callCheck` for calls of literals.
 - F4: `rename` of lambdas of one parameter of the integers or the Booleans (`rename_lambda`).
 -/
 
@@ -300,6 +301,17 @@ theorem logic_app_fresh (cs : List Constructor) (ss : List ADTSort) (Fs : List F
     (by simp [table])
     (by simp [Logic.letSubst, hb, hb', exprEq_self]))
 
+/-- A4: the lets of several parameters, to any arguments, become the body where the parameters of
+variables are those variables and the others are fresh variables bound to their arguments, some of
+which `let` drops: both stacks of lets have the same substituted bodies (`Lets.unletIn`, bodies
+without binders), no argument mentions a parameter and no argument a fresh variable
+(`LetsSame.letsSame`). -/
+theorem logic_app_lets (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {t t' : Expr}
+    (h : LetsSame.letsSame Fs t t' = true) : rootCheck cs ss "logic" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨LetsSame.letsSame, fun _ hA h => LetsSame.letsSame_refines hA h⟩)
+    (by simp [table]) h)
+
 /-! ## F1, F2: `unfold`
 
 `FormulaSimplifier` unfolds the calls of the functions that `inlines` (with quantifiers, not
@@ -330,12 +342,15 @@ theorem unfold_const {fns : List FunDef} {f f' : Id} {Ts : List Ty} {U : Ty} {bo
 
 /-! ## F3: `evaluate` -/
 
-/-- The literal of a value of an integer, a Boolean, a string or a bit-vector. -/
+/-- The literal of a value of an integer, a Boolean, a string, a bit-vector, a character or the
+unit. -/
 def litOf : Value → Option Expr
   | .IntV i => some (.IntegerLiteral i)
   | .BoolV b => some (.BooleanLiteral b)
   | .StringV s => some (.StringLiteral s)
   | .BVV s w x => some (.BVLiteral s w x)
+  | .CharV c => some (.CharLiteral c)
+  | .UnitV => some .UnitLiteral
   | _ => none
 
 theorem geval_litOf {v : Value} {e : Expr} (h : litOf v = some e) : geval 100 e = some v := by
@@ -346,8 +361,8 @@ theorem litEq_litOf {v : Value} {e : Expr} (h : litOf v = some e) : litEq v v = 
   unfold litOf at h
   split at h <;> cases h <;> simp [litEq]
 
-/-- F3: a term that `geval` evaluates is its value, a literal of an integer, a Boolean, a string
-or a bit-vector. -/
+/-- F3: a term that `geval` evaluates is its value, a literal of an integer, a Boolean, a string,
+a bit-vector, a character or the unit. -/
 theorem evaluate_lit (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {t e : Expr}
     {v : Value} (ht : geval 100 t = some v) (he : litOf v = some e) :
     rootCheck cs ss "evaluate" Fs t e = true := by
@@ -362,6 +377,22 @@ theorem evaluate_fp (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
   apply rootCheck_of_ruleCheck
   have hg : geval 100 (.FPLiteral e s x) = some (.FPV e s x) := by
     simp only [geval, hc]
+  simp [ruleCheck, evaluateCheck, ht, hg, litEq]
+
+/-- F3: a term that `geval` evaluates to a real number is a fraction of that value, which Inox's
+evaluator gives in lowest terms with a positive denominator, as `real` does. -/
+theorem evaluate_real (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {t : Expr}
+    {p d : Int} {v : Value} (ht : geval 100 t = some v) (hr : real p d = .Ok v) :
+    rootCheck cs ss "evaluate" Fs t (.FractionLiteral p d) = true := by
+  apply rootCheck_of_ruleCheck
+  have hg : geval 100 (.FractionLiteral p d) = some v := by
+    simp only [geval, hr, okOf]
+  have hv : ∃ a b, v = .RealV a b := by
+    unfold real at hr
+    split at hr
+    · cases hr
+    · cases hr; exact ⟨_, _, rfl⟩
+  obtain ⟨a, b, rfl⟩ := hv
   simp [ruleCheck, evaluateCheck, ht, hg, litEq]
 
 /-- F2: a constant without type parameters whose body `vfCheck` evaluates to the value. -/

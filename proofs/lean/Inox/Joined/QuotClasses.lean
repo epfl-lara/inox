@@ -158,15 +158,15 @@ variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 /-- The lowering of the values of the instances `W`, without quotients: each value of the query of such
 a kind is of one of the input. -/
-theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
+theorem flat_up {E : Bool → Id → Bool} (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
+    (H : QuotBase E O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
     (hk : repKind W.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
     (hτ : (wrapsIn k).all (tauWrap L) = true)
     (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
-      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v ∧
-      VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
+      Has (L.sig R).kinds (quotVals E O R L es F) k v ∧
+      VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v'
         (linkCT O (linkCd O R.program) R L) := by
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty
@@ -205,7 +205,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     exact ⟨_, _, flat_adt t1 hTW hO (H.hyps.kinds.sort h) h6.1 h6.2.1 (H.typedTys.fields h hes) (by simpa using hl) hx
       (.inl ((hq c _ s ks h hs).2.2 _ (H.hyps.kinds.sort h)))⟩
   obtain ⟨v, a1, a2, a3, a4⟩ := (up_ex (O := O) (Ps := R.program) (K := (L.sig R).cmap)
-    (Cd := quotVals (cmpSorts R.program) O R L es F) (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+    (Cd := quotVals E O R L es F) (C := linkCodes E O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
     (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L)
     (fun _ => trivial) H.typedTys
