@@ -321,7 +321,7 @@ theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
 /-! ## Maps -/
 
 theorem r_map {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ht : KeysOk K t) (ht' : KeysOk K t') :
+    (ht : KeyCnt P K t) (ht' : KeyCnt P K t') :
     Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d') ↔ MapR O P D.F Rep K (Rl V) xs d ys d' := by
   constructor
   · intro h
@@ -346,7 +346,7 @@ theorem r_map_left {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry}
 
 theorem r_map_inv {K : Shape} {V : ST} {a b : Value} (h : Rl (.map K V) a b) :
     ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
-      MapR O P D.F Rep K (Rl V) xs d ys d' ∧ KeysOk K t ∧ KeysOk K t' := by
+      MapR O P D.F Rep K (Rl V) xs d ys d' ∧ KeyCnt P K t ∧ KeyCnt P K t' := by
   cases h with
   | map l r h1 h2 h3 h4 h5 h5l h5r h6 h7 h8 =>
     exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, (r_map (u := .UnitType) (u' := .UnitType) h7 h8).1

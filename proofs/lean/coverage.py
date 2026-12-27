@@ -574,11 +574,24 @@ def source_kinds(ty_list):
 def read_pure_exprs(expr_list):
     text = read(LEAN / "Inox" / "Reading.lean")
     expr_set = set(expr_list)
-    body = lean_block(text, "def readPure ")
-    return {
-        c for pair in re.findall(r"(?:pure|some)\s+\(\.(\w+)|(?:pure|some)\s+\.(\w+)", body)
-        for c in pair if c in expr_set
-    }
+    bodies = [lean_block(text, "def readPure ")]
+    seen = {"readPure"}
+    queue = list(bodies)
+    while queue:
+        body = queue.pop()
+        for helper in ("readScalar", "scalarLit", "roundingMode", "scalarOp1", "scalarOp2", "scalarOp3"):
+            if helper not in seen and re.search(rf"\b{helper}\b", body):
+                seen.add(helper)
+                hbody = lean_block(text, f"def {helper} ")
+                bodies.append(hbody)
+                queue.append(hbody)
+    found = set()
+    for body in bodies:
+        found |= {
+            c for pair in re.findall(r"(?:pure|some)\s+\(\.(\w+)|(?:pure|some)\s+\.(\w+)", body)
+            for c in pair if c in expr_set
+        }
+    return found
 
 
 def lower_exprs(expr_list):
@@ -705,7 +718,9 @@ def informational_sections(expr_list):
     out += [
         "## `Input.readPure` coverage",
         "",
-        "Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. "
+        "Informational table computed from `def readPure` (and its helpers `readScalar`, "
+        "`scalarLit`, `roundingMode`, `scalarOp1`, `scalarOp2`, `scalarOp3`) in "
+        "`proofs/lean/Inox/Reading.lean`. "
         f"{len(rp_list)} / {len(expr_list)} `Expr` constructors are accepted in refinement predicates "
         f"({len(expr_list) - len(rp_list)} not accepted).",
         "",

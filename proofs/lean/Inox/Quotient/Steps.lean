@@ -861,7 +861,7 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
   next x hx =>
   obtain ⟨x', e1, r1⟩ := hd x hx
   obtain ⟨zs', e, r⟩ := key r1 hk hv (.nil r1) hz
-  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (keysOk_of_tag hO ht) (keysOk_of_tag hO ht')).2 r⟩
+  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (keyCnt_of_keysOk (keysOk_of_tag hO ht)) (keyCnt_of_keysOk (keysOk_of_tag hO ht'))).2 r⟩
 
 theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb : Vl b (.sh K)) :
     Vl (.MapApply a b) V := by

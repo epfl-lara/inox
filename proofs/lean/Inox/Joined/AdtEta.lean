@@ -13,9 +13,9 @@ import all Inox.Semantics
 `e` in the order of those of `C`, into `e`, where `e` is of the type of the construction and of the
 constructor `C`, whatever `e` is and for any type arguments.
 
-Where the sort of `C` has no invariant, the fields have distinct names and the first of them is a
+Where the sort of `C` has no invariant, the fields have distinct names and some field is a
 field of no other constructor, a value of the construction is the construction of the fields of a
-value of `e` of the constructor `C` (`adtOfSels_ok`): the first selection only has a value on a
+value of `e` of the constructor `C` (`adtOfSels_ok`): selecting that field only has a value on a
 value of `C`. Where every value of `e` is of `C`, the construction gets stuck only where `e` does
 (`adtOfSels_stuck`). The typed steps compare the stored type arguments by the types of the two
 terms (`Joined.StepCtx`).
@@ -31,20 +31,34 @@ def selsAdt (e : Expr) : List Param → List Expr → Bool
   | p :: fs, a :: as => Inox.Lowered.exprEq 1000 a (.ADTSelector e (fieldName p)) && selsAdt e fs as
   | _, _ => false
 
+/-- The field `p` of the constructor `c` is a field of no other constructor. -/
+def fieldOnly (cs : List Constructor) (c : Id) (p : Param) : Bool :=
+  cs.all fun
+    | .Constructor d _ gs => d == c || !(gs.map fieldName).contains (fieldName p)
+
 /-- The first of the fields `fs` of the constructor `c` is a field of no other constructor. -/
 def firstOnly (cs : List Constructor) (c : Id) : List Param → Bool
-  | p :: _ => cs.all fun
-    | .Constructor d _ gs => d == c || !(gs.map fieldName).contains (fieldName p)
+  | p :: _ => fieldOnly cs c p
   | [] => false
 
+/-- Some field among `fs` of the constructor `c` is a field of no other constructor. -/
+def someOnly (cs : List Constructor) (c : Id) (fs : List Param) : Bool :=
+  fs.any (fieldOnly cs c)
+
+theorem firstOnly_someOnly {cs : List Constructor} {c : Id} {fs : List Param}
+    (h : firstOnly cs c fs = true) : someOnly cs c fs = true := by
+  cases fs with
+  | nil => simp [firstOnly] at h
+  | cons p _ => exact List.any_eq_true.mpr ⟨p, List.mem_cons_self, h⟩
+
 /-- `eta`: `t` constructs the fields of `e`, of distinct names, in the order of those of its
-constructor, whose first field is a field of no other constructor. -/
+constructor, with some field that is a field of no other constructor. -/
 def adtOfSels (cs : List Constructor) (t e : Expr) : Bool :=
   match t with
   | .ADT c _ es =>
     match lookup_ctor cs c with
     | .Ok (.Constructor _ _ fs) =>
-      decide (fs.map fieldName).Nodup && selsAdt e fs es && firstOnly cs c fs
+      decide (fs.map fieldName).Nodup && selsAdt e fs es && someOnly cs c fs
     | _ => false
   | _ => false
 
@@ -134,6 +148,34 @@ theorem first_sel {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort
   · cases h
   · cases h
 
+/-- Where the evaluation of the selections of the fields `fs` of `e` succeeds, and `p ∈ fs`, `e`
+has a value of a constructor with that field. -/
+theorem selsAdt_mem_sel {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
+    (hP : P = .Program fns cs ss is eqm ft) {e : Expr} :
+    ∀ {fs : List Param} {as : List Expr} {vs : List Value} {p : Param},
+      selsAdt e fs as = true → eval_list O P g m env as = .Ok vs → p ∈ fs →
+      ∃ c' T xs c0 s gs, eval O P g m env e = .Ok (.ADTV c' T xs) ∧
+        lookup_ctor cs c' = .Ok (.Constructor c0 s gs) ∧ fieldName p ∈ gs.map fieldName
+  | [], _, _, _, _, _, hp => by simp at hp
+  | _ :: _, [], _, _, h, _, _ => by simp [selsAdt] at h
+  | q :: fs, a :: as, _, p, h, hv, hp => by
+    simp only [selsAdt, Bool.and_eq_true] at h
+    obtain ⟨ha, hrest⟩ := h
+    rw [Inox.Lowered.exprEq_eq _ _ _ ha] at hv
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact first_sel hP hv
+    · rw [eval_list] at hv
+      cases hu : eval O P g m env (.ADTSelector e (fieldName q)) with
+      | Stuck => rw [hu] at hv; cases hv
+      | OutOfFuel => rw [hu] at hv; cases hv
+      | Ok _ =>
+        rw [hu] at hv
+        cases hvs : eval_list O P g m env as with
+        | Stuck => rw [hvs] at hv; cases hv
+        | OutOfFuel => rw [hvs] at hv; cases hv
+        | Ok _ => exact selsAdt_mem_sel hP hrest hvs hp
+
 theorem construct_noInv {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (hi : noInvCtor cs ss c = true)
@@ -167,30 +209,19 @@ theorem adtOfSels_ok {fns : List FunDef} {cs : List Constructor} {ss : List ADTS
   | Ok k =>
     obtain ⟨c0, s, fs⟩ := k
     simp only [adtOfSels, hc, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hd, hs⟩, hfo⟩ := h
-    obtain ⟨p, fs', rfl⟩ : ∃ p fs', fs = p :: fs' := by
-      cases fs with
-      | nil => simp [firstOnly] at hfo
-      | cons p fs' => exact ⟨p, fs', rfl⟩
-    obtain ⟨a, as, rfl⟩ : ∃ a as, es = a :: as := by
-      cases es with
-      | nil => simp [selsAdt] at hs
-      | cons a as => exact ⟨a, as, rfl⟩
-    have ha : a = .ADTSelector e (fieldName p) := by
-      simp only [selsAdt, Bool.and_eq_true] at hs
-      exact Inox.Lowered.exprEq_eq _ _ _ hs.1
+    obtain ⟨⟨hd, hs⟩, hso⟩ := h
+    obtain ⟨p, hp, hpo⟩ := List.any_eq_true.mp hso
     rw [eval] at hv
-    cases hl : eval_list O P g m env (a :: as) with
+    cases hl : eval_list O P g m env es with
     | Ok vs =>
       rw [hl] at hv
       simp only at hv
-      rw [ha] at hl
-      obtain ⟨c', T, xs, c1, s1, gs, he, hk, hm⟩ := first_sel hP hl
+      obtain ⟨c', T, xs, c1, s1, gs, he, hk, hm⟩ := selsAdt_mem_sel hP hs hl hp
       obtain ⟨hmem, s2, fs2, hkc⟩ := lookup_ctor_mem hk
       cases hkc
       have hcc : c' = c := by
-        simp only [firstOnly, List.all_eq_true] at hfo
-        have := hfo _ hmem
+        simp only [fieldOnly, List.all_eq_true] at hpo
+        have := hpo _ hmem
         simp only [Bool.or_eq_true, beq_iff_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at this
         rcases this with h1 | h1
         · exact h1
@@ -198,8 +229,7 @@ theorem adtOfSels_ok {fns : List FunDef} {cs : List Constructor} {ss : List ADTS
       subst hcc
       have hxl := hlen c0 s _ T xs hc he
       have hall := selsAdt_eval (O := O) (g := g) (m := m) (env := env) hP hc hd he
-        [] (p :: fs') [] xs (.ADTSelector e (fieldName p) :: as) rfl rfl rfl (by simpa using hxl.symm)
-        (by rw [← ha]; exact hs)
+        [] fs [] xs es rfl rfl rfl hxl.symm hs
       rw [hall] at hl
       cases hl
       rw [construct_noInv hP hi] at hv
@@ -222,10 +252,10 @@ theorem adtOfSels_stuck {fns : List FunDef} {cs : List Constructor} {ss : List A
   | Ok k =>
     obtain ⟨c0, s, fs⟩ := k
     simp only [adtOfSels, hc, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hd, hs⟩, hfo⟩ := h
+    obtain ⟨⟨hd, hs⟩, hso⟩ := h
     obtain ⟨p, fs', rfl⟩ : ∃ p fs', fs = p :: fs' := by
       cases fs with
-      | nil => simp [firstOnly] at hfo
+      | nil => simp [someOnly] at hso
       | cons p fs' => exact ⟨p, fs', rfl⟩
     obtain ⟨a, as, rfl⟩ : ∃ a as, es = a :: as := by
       cases es with
@@ -240,7 +270,7 @@ theorem adtOfSels_stuck {fns : List FunDef} {cs : List Constructor} {ss : List A
       rw [hc] at hc1
       cases hc1
       have hl := selsAdt_eval (O := O) (g := g) (m := m) (env := env) hP hc hd he
-        [] (p :: fs') [] xs (a :: as) rfl rfl rfl (by simpa using hxl.symm) hs
+        [] (p :: fs') [] xs (a :: as) rfl rfl rfl hxl.symm hs
       rw [eval, hl] at hst
       simp only at hst
       rw [construct_noInv hP hi] at hst

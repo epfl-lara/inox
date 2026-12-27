@@ -67,8 +67,10 @@ theorem truthCheck_prenex (tot : Bool) (Fs : List Fact) (t t' : Expr) :
   simp [truthCheck, truthTable, List.lookup, Bool.or_assoc]
 
 theorem truthCheck_liftAssumptions (tot : Bool) (Fs : List Fact) (t t' : Expr) :
-    truthCheck tot "lift-assumptions" Fs t t' = (tot && LiftAsm.liftAsm Fs t t' ||
-      tot && LiftAsm.liftAsmBare Fs t t' || tot && LiftAsm.liftPropAsm Fs t t') := by
+    truthCheck tot "lift-assumptions" Fs t t' =
+      (tot && LiftAsm.liftAsm Fs t t' || tot && LiftAsm.liftAsmBare Fs t t' ||
+        tot && LiftAsm.liftPropAsm Fs t t' || tot && LiftAsm.liftForallChain Fs t t' ||
+        LiftAsm.liftConn Fs t t') := by
   simp [truthCheck, truthTable, List.lookup, Bool.or_assoc]
 
 /-! ## Q1: `merge`
@@ -745,5 +747,538 @@ theorem lift_assumptions (Fs : List Fact) (p : Expr) (ps : List Param) (qs : Lis
     simp only [liftAsm, lifts_length, peel_chain, Accepts.exprEq_self, hq, hin, Bool.and_self]
   rw [truthCheck_liftAssumptions, hc]
   simp
+
+/-! ### `liftAsmBare` converse acceptance -/
+
+open Inox.Steps.LiftAsm in
+theorem lift_assumptions_bare_lifts (Fs : List Fact) (ps : List Param) (qs : List Expr) (b : Expr)
+    (hne : qs ≠ []) (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (asmChain qs b))
+      (.Assume (.And (lifts [] qs)) (.Forall ps b)) = true := by
+  have hc : liftAsmBare Fs (.Forall ps (asmChain qs b))
+      (.Assume (.And (lifts [] qs)) (.Forall ps b)) = true := by
+    have hq : qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun q hm => by simp [hoff q hm]
+    have hlne : (lifts [] qs).isEmpty = false := by
+      cases qs with
+      | nil => exact absurd rfl hne
+      | cons _ _ => rfl
+    unfold liftAsmBare
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hlne, Bool.not_false, lifts_length, peel_chain, Accepts.exprEq_self, hq, hin,
+      Bool.true_or, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_assumptions_bare_and (Fs : List Fact) (ps : List Param) (qs : List Expr) (b : Expr)
+    (hne : qs ≠ []) (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (asmChain qs b))
+      (.Assume (.And qs) (.Forall ps b)) = true := by
+  have hc : liftAsmBare Fs (.Forall ps (asmChain qs b))
+      (.Assume (.And qs) (.Forall ps b)) = true := by
+    have hq : qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun q hm => by simp [hoff q hm]
+    have hqne : qs.isEmpty = false := by
+      cases qs with
+      | nil => exact absurd rfl hne
+      | cons _ _ => rfl
+    unfold liftAsmBare
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hqne, Bool.not_false, peel_chain, Accepts.exprEq_self, hq, hin,
+      Bool.or_true, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_assumptions_bare_one (Fs : List Fact) (ps : List Param) (q b : Expr)
+    (hoff : offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (.Assume q b))
+      (.Assume q (.Forall ps b)) = true := by
+  have hc : liftAsmBare Fs (.Forall ps (.Assume q b))
+      (.Assume q (.Forall ps b)) = true := by
+    unfold liftAsmBare
+    apply Bool.or_eq_true_iff.mpr; right
+    simp [LiftAsm.peel, Accepts.exprEq_self, hoff, hin]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+/-! ### `liftPropAsm` converse acceptance -/
+
+open Inox.Steps.LiftAsm in
+theorem peelP_chain (b : Expr) : ∀ pqs : List (Bool × Expr),
+    peelP pqs.length (pAsmChain pqs b) = some (pqs, b)
+  | [] => rfl
+  | (false, _) :: pqs => by simp [peelP, pAsmChain, peelP_chain b pqs]
+  | (true, _) :: pqs => by simp [peelP, pAsmChain, peelP_chain b pqs]
+
+open Inox.Steps.LiftAsm in
+theorem stripPrefix_self_append : ∀ (pre cs : List Expr),
+    stripPrefix pre (pre ++ cs) = some cs
+  | [], _ => rfl
+  | _ :: pre, cs => by simp [stripPrefix, Accepts.exprEq_self, stripPrefix_self_append pre cs]
+
+open Inox.Steps.LiftAsm in
+theorem propMatchStep_map_snd (onlyBool : Bool) : ∀ (seen pqs : List (Bool × Expr)),
+    (onlyBool = true → ∀ pq ∈ pqs, pq.1 = false) →
+    propMatchStep onlyBool seen pqs (pqs.map Prod.snd) = true
+  | _, [], _ => rfl
+  | seen, pq :: pqs, hb => by
+    have h1 : (!onlyBool || !pq.1) = true := by
+      cases onlyBool with
+      | false => rfl
+      | true => simp [hb rfl pq List.mem_cons_self]
+    have h2 : propMatchOne onlyBool seen pq pq.2 = true := by
+      simp [propMatchOne, Accepts.exprEq_self]
+    have h3 := propMatchStep_map_snd onlyBool (seen ++ [pq]) pqs
+      (fun ho x hx => hb ho x (List.mem_cons_of_mem _ hx))
+    simp [propMatchStep, h1, h2, h3]
+
+open Inox.Steps.LiftAsm in
+/-- The implication-chained propositional conditions corresponding to `pqs` after `seen`. -/
+def propLifts (seen : List (Bool × Expr)) : List (Bool × Expr) → List Expr
+  | [] => []
+  | pq :: pqs =>
+    (if seen.isEmpty then pq.2
+     else .PropImplies (propJoin (seen.map Prod.snd)) pq.2) :: propLifts (seen ++ [pq]) pqs
+
+open Inox.Steps.LiftAsm in
+theorem propLifts_length : ∀ (seen pqs : List (Bool × Expr)),
+    (propLifts seen pqs).length = pqs.length
+  | _, [] => rfl
+  | seen, pq :: pqs => by simp [propLifts, propLifts_length (seen ++ [pq]) pqs]
+
+open Inox.Steps.LiftAsm in
+theorem propMatchStep_propLifts : ∀ (seen pqs : List (Bool × Expr)),
+    propMatchStep false seen pqs (propLifts seen pqs) = true
+  | _, [] => rfl
+  | [], pq :: pqs => by
+    have ih := propMatchStep_propLifts [pq] pqs
+    simp [propLifts, propMatchStep, propMatchOne, Accepts.exprEq_self, ih]
+  | s :: ss, pq :: pqs => by
+    have ih := propMatchStep_propLifts (s :: (ss ++ [pq])) pqs
+    simp [propLifts, propMatchStep, propMatchOne, propMatchConj, Accepts.exprEq_self, ih]
+
+open Inox.Steps.LiftAsm in
+theorem propMatchStep_bool_lifts (onlyBool : Bool) : ∀ (seen qs : List Expr),
+    propMatchStep onlyBool (seen.map (false, ·)) (qs.map (false, ·)) (lifts seen qs) = true
+  | _, [] => rfl
+  | [], q :: qs => by
+    have ih := propMatchStep_bool_lifts onlyBool [q] qs
+    simp only [List.map_cons, List.map_nil] at ih
+    simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self, ih]
+  | s :: ss, q :: qs => by
+    have ih := propMatchStep_bool_lifts onlyBool (s :: (ss ++ [q])) qs
+    simp only [List.map_cons, List.map_append, List.map_nil] at ih
+    simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self,
+      List.map_map, Function.comp_def, ih]
+
+open Inox.Steps.LiftAsm in
+theorem propOuterCheck_direct {ps0 pqs : List (Bool × Expr)} {ps : List Param} {b : Expr}
+    {onlyBool : Bool} (hne : pqs ≠ [])
+    (hb : onlyBool = true → ∀ pq ∈ pqs, pq.1 = false)
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    propOuterCheck ps0 ps (pAsmChain pqs b) onlyBool
+      (ps0.map Prod.snd ++ pqs.map Prod.snd) (.Forall ps b) = true := by
+  have hcs : (pqs.map Prod.snd).isEmpty = false := by
+    cases pqs with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
+  have hq : pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+    List.all_eq_true.mpr fun pq hm => by simp [hoff pq hm]
+  unfold propOuterCheck
+  rw [stripPrefix_self_append]
+  dsimp only
+  rw [List.length_map, peelP_chain]
+  simp only [hcs, Bool.not_false, propMatchStep_map_snd onlyBool [] pqs hb, Accepts.exprEq_self,
+    hq, hin, Bool.and_self]
+
+open Inox.Steps.LiftAsm in
+theorem propOuterCheck_propLifts {ps0 pqs : List (Bool × Expr)} {ps : List Param} {b : Expr}
+    (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    propOuterCheck ps0 ps (pAsmChain pqs b) false
+      (ps0.map Prod.snd ++ propLifts [] pqs) (.Forall ps b) = true := by
+  have hcs : (propLifts [] pqs).isEmpty = false := by
+    cases pqs with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
+  have hq : pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+    List.all_eq_true.mpr fun pq hm => by simp [hoff pq hm]
+  unfold propOuterCheck
+  rw [stripPrefix_self_append]
+  dsimp only
+  rw [propLifts_length, peelP_chain]
+  simp only [hcs, Bool.not_false, propMatchStep_propLifts [] pqs, Accepts.exprEq_self,
+    hq, hin, Bool.and_self]
+
+open Inox.Steps.LiftAsm in
+theorem propOuterCheck_bool_lifts {ps0 : List (Bool × Expr)} {qs : List Expr} {ps : List Param}
+    {b : Expr} {onlyBool : Bool} (hne : qs ≠ [])
+    (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    propOuterCheck ps0 ps (asmChain qs b) onlyBool
+      (ps0.map Prod.snd ++ lifts [] qs) (.Forall ps b) = true := by
+  have hcs : (lifts [] qs).isEmpty = false := by
+    cases qs with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
+  have hq : (qs.map (false, ·)).all
+      (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+    List.all_eq_true.mpr fun pq hm => by
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hm
+      simp [hoff q hq]
+  have hlen : (lifts [] qs).length = (qs.map (false, ·)).length := by
+    rw [lifts_length, List.length_map]
+  unfold propOuterCheck
+  rw [stripPrefix_self_append]
+  dsimp only
+  rw [hlen, ← pAsmChain_false, peelP_chain]
+  have hpm := propMatchStep_bool_lifts onlyBool [] qs
+  simp only [List.map_nil] at hpm
+  simp only [hcs, Bool.not_false, hpm, Accepts.exprEq_self, hq, hin, Bool.and_self]
+
+open Inox.Steps.LiftAsm in
+theorem propOuterPrefixes_self_mem (pIsProp : Bool) (p : Expr) :
+    [(pIsProp, p)] ∈ propOuterPrefixes pIsProp p := by
+  unfold propOuterPrefixes
+  cases pIsProp <;> cases p <;> simp
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_prop (Fs : List Fact) (p : Expr) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.PropAssume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: pqs.map Prod.snd)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.PropAssume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: pqs.map Prod.snd)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    exact List.any_eq_true.mpr ⟨[(true, p)], propOuterPrefixes_self_mem true p,
+      propOuterCheck_direct hne (fun h => by cases h) hoff hin⟩
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_prop_lifts (Fs : List Fact) (p : Expr) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.PropAssume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: propLifts [] pqs)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.PropAssume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: propLifts [] pqs)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    exact List.any_eq_true.mpr ⟨[(true, p)], propOuterPrefixes_self_mem true p,
+      propOuterCheck_propLifts hne hoff hin⟩
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_prop_flat (Fs : List Fact) (es : List Expr) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs
+      (.PropAssume (.PropAnd es) (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (es ++ pqs.map Prod.snd)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.PropAssume (.PropAnd es) (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (es ++ pqs.map Prod.snd)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    refine List.any_eq_true.mpr ⟨es.map (true, ·), by simp [propOuterPrefixes], ?_⟩
+    have hmap : (es.map (true, ·)).map Prod.snd = es := by simp [List.map_map, Function.comp_def]
+    simpa [hmap] using
+      propOuterCheck_direct (ps0 := es.map (true, ·)) hne (fun h => by cases h) hoff hin
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bool_to_prop (Fs : List Fact) (p : Expr) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Assume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: pqs.map Prod.snd)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Assume p (.Forall ps (pAsmChain pqs b)))
+      (.PropAssume (.PropAnd (p :: pqs.map Prod.snd)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    exact List.any_eq_true.mpr ⟨[(false, p)], propOuterPrefixes_self_mem false p,
+      propOuterCheck_direct hne (fun h => by cases h) hoff hin⟩
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bool_to_prop_and (Fs : List Fact) (p : Expr) (ps : List Param)
+    (qs : List Expr) (b : Expr) (hne : qs ≠ [])
+    (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.PropAssume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.PropAssume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    exact List.any_eq_true.mpr ⟨[(false, p)], propOuterPrefixes_self_mem false p,
+      propOuterCheck_bool_lifts (ps0 := [(false, p)]) (onlyBool := true) hne hoff hin⟩
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bool_flat (Fs : List Fact) (es : List Expr) (ps : List Param)
+    (qs : List Expr) (b : Expr) (hne : qs ≠ [])
+    (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Assume (.And es) (.Forall ps (asmChain qs b)))
+      (.Assume (.And (es ++ lifts [] qs)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Assume (.And es) (.Forall ps (asmChain qs b)))
+      (.Assume (.And (es ++ lifts [] qs)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    refine List.any_eq_true.mpr ⟨es.map (false, ·), by simp [propOuterPrefixes], ?_⟩
+    have hmap : (es.map (false, ·)).map Prod.snd = es := by simp [List.map_map, Function.comp_def]
+    simpa [hmap] using
+      propOuterCheck_bool_lifts (ps0 := es.map (false, ·)) (onlyBool := true) hne hoff hin
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bare_many (Fs : List Fact) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (pqs.map Prod.snd)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Forall ps (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (pqs.map Prod.snd)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    apply Bool.or_eq_true_iff.mpr; left
+    simpa using propOuterCheck_direct (ps0 := []) hne (fun h => by cases h) hoff hin
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bare_lifts (Fs : List Fact) (ps : List Param)
+    (pqs : List (Bool × Expr)) (b : Expr) (hne : pqs ≠ [])
+    (hoff : ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (propLifts [] pqs)) (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Forall ps (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (propLifts [] pqs)) (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    apply Bool.or_eq_true_iff.mpr; left
+    simpa using propOuterCheck_propLifts (ps0 := []) hne hoff hin
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_prop_asm_bare_one (Fs : List Fact) (ps : List Param) (fl : Bool) (q b : Expr)
+    (hoff : offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Forall ps (pAsmChain [(fl, q)] b))
+      (.PropAssume q (.Forall ps b)) = true := by
+  have hc : liftPropAsm Fs (.Forall ps (pAsmChain [(fl, q)] b))
+      (.PropAssume q (.Forall ps b)) = true := by
+    unfold liftPropAsm
+    apply Bool.or_eq_true_iff.mpr; right
+    cases fl <;> simp [peelP, pAsmChain, Accepts.exprEq_self, hoff, hin]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+/-! ### `liftForallChain` and `liftConn` converse acceptance -/
+
+open Inox.Steps.LiftAsm in
+theorem matchForallPrefix_chain : ∀ (pss : List (List Param)) (B b : Expr),
+    pss ≠ [] → matchForallPrefix B b = none →
+    matchForallPrefix (forallChain pss B) (forallChain pss b) = some (pss, B, b)
+  | [], _, _, hne, _ => absurd rfl hne
+  | [_], B, b, _, hnone => by
+    simp [forallChain, matchForallPrefix, Accepts.exprEq_self, hnone]
+  | ps :: ps' :: pss, B, b, _, hnone => by
+    have ih := matchForallPrefix_chain (ps' :: pss) B b (by simp) hnone
+    change (if exprEq 1000 (.Forall ps (.BooleanLiteral true))
+            (.Forall ps (.BooleanLiteral true)) then
+        match matchForallPrefix (forallChain (ps' :: pss) B) (forallChain (ps' :: pss) b) with
+        | some (pss', B', b') => some (ps :: pss', B', b')
+        | none => some ([ps], forallChain (ps' :: pss) B, forallChain (ps' :: pss) b)
+      else none) = some (ps :: ps' :: pss, B, b)
+    rw [Accepts.exprEq_self, ih]
+    simp only [↓reduceIte]
+
+open Inox.Steps.LiftAsm in
+theorem matchForallPrefix_pAsmChain_none {pqs : List (Bool × Expr)} {b b' : Expr} (hne : pqs ≠ []) :
+    matchForallPrefix (pAsmChain pqs b) b' = none := by
+  cases pqs with
+  | nil => exact absurd rfl hne
+  | cons pq _ =>
+    cases pq with
+    | mk fl _ => cases fl <;> rfl
+
+open Inox.Steps.LiftAsm in
+theorem matchForallPrefix_asmChain_none {qs : List Expr} {b b' : Expr} (hne : qs ≠ []) :
+    matchForallPrefix (asmChain qs b) b' = none := by
+  cases qs with
+  | nil => exact absurd rfl hne
+  | cons _ _ => rfl
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_prop_one (Fs : List Fact) (pss : List (List Param)) (fl : Bool)
+    (q b : Expr) (hpne : pss ≠ [])
+    (hoff : ∀ ps ∈ pss, offX (param_ids ps) q = true) (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (pAsmChain [(fl, q)] b))
+      (.PropAssume q (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (pAsmChain [(fl, q)] b))
+      (.PropAssume q (forallChain pss b)) = true := by
+    have hnone : matchForallPrefix (pAsmChain [(fl, q)] b) b = none :=
+      matchForallPrefix_pAsmChain_none (by simp)
+    have hmp := matchForallPrefix_chain pss (pAsmChain [(fl, q)] b) b hpne hnone
+    have hav : pss.all (fun ps => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun ps hps => by simp [hoff ps hps]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; right
+    cases fl <;> simp [peelP, pAsmChain, Accepts.exprEq_self, hav, hinh]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_prop_many (Fs : List Fact) (pss : List (List Param))
+    (pqs : List (Bool × Expr)) (b : Expr) (hpne : pss ≠ []) (hqne : pqs ≠ [])
+    (hoff : ∀ ps ∈ pss, ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true)
+    (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (pqs.map Prod.snd)) (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (pqs.map Prod.snd)) (forallChain pss b)) = true := by
+    have hnone : matchForallPrefix (pAsmChain pqs b) b = none :=
+      matchForallPrefix_pAsmChain_none hqne
+    have hmp := matchForallPrefix_chain pss (pAsmChain pqs b) b hpne hnone
+    have hcs : (pqs.map Prod.snd).isEmpty = false := by
+      cases pqs with
+      | nil => exact absurd rfl hqne
+      | cons _ _ => rfl
+    have hav : pss.all
+        (fun ps => pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2)) = true :=
+      List.all_eq_true.mpr fun ps hps =>
+        List.all_eq_true.mpr fun pq hpq => by simp [hoff ps hps pq hpq]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hcs, Bool.not_false, List.length_map, peelP_chain, Accepts.exprEq_self,
+      propMatchStep_map_snd false [] pqs (fun h => by cases h), hav, hinh, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_prop_lifts (Fs : List Fact) (pss : List (List Param))
+    (pqs : List (Bool × Expr)) (b : Expr) (hpne : pss ≠ []) (hqne : pqs ≠ [])
+    (hoff : ∀ ps ∈ pss, ∀ pq ∈ pqs, offX (param_ids ps) pq.2 = true)
+    (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (propLifts [] pqs)) (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (pAsmChain pqs b))
+      (.PropAssume (.PropAnd (propLifts [] pqs)) (forallChain pss b)) = true := by
+    have hnone : matchForallPrefix (pAsmChain pqs b) b = none :=
+      matchForallPrefix_pAsmChain_none hqne
+    have hmp := matchForallPrefix_chain pss (pAsmChain pqs b) b hpne hnone
+    have hcs : (propLifts [] pqs).isEmpty = false := by
+      cases pqs with
+      | nil => exact absurd rfl hqne
+      | cons _ _ => rfl
+    have hav : pss.all
+        (fun ps => pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2)) = true :=
+      List.all_eq_true.mpr fun ps hps =>
+        List.all_eq_true.mpr fun pq hpq => by simp [hoff ps hps pq hpq]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hcs, Bool.not_false, propLifts_length, peelP_chain, Accepts.exprEq_self,
+      propMatchStep_propLifts [] pqs, hav, hinh, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_bool_one (Fs : List Fact) (pss : List (List Param)) (q b : Expr)
+    (hpne : pss ≠ [])
+    (hoff : ∀ ps ∈ pss, offX (param_ids ps) q = true) (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (.Assume q b))
+      (.Assume q (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (.Assume q b))
+      (.Assume q (forallChain pss b)) = true := by
+    have hmp := matchForallPrefix_chain pss (.Assume q b) b hpne rfl
+    have hav : pss.all (fun ps => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun ps hps => by simp [hoff ps hps]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; right
+    simp [LiftAsm.peel, Accepts.exprEq_self, hav, hinh]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_bool_and (Fs : List Fact) (pss : List (List Param)) (qs : List Expr)
+    (b : Expr) (hpne : pss ≠ []) (hqne : qs ≠ [])
+    (hoff : ∀ ps ∈ pss, ∀ q ∈ qs, offX (param_ids ps) q = true)
+    (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (asmChain qs b))
+      (.Assume (.And qs) (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (asmChain qs b))
+      (.Assume (.And qs) (forallChain pss b)) = true := by
+    have hmp := matchForallPrefix_chain pss (asmChain qs b) b hpne
+      (matchForallPrefix_asmChain_none hqne)
+    have hcs : qs.isEmpty = false := by
+      cases qs with
+      | nil => exact absurd rfl hqne
+      | cons _ _ => rfl
+    have hav : pss.all
+        (fun ps => qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q)) = true :=
+      List.all_eq_true.mpr fun ps hps =>
+        List.all_eq_true.mpr fun q hq => by simp [hoff ps hps q hq]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hcs, Bool.not_false, peel_chain, Accepts.exprEq_self, Bool.or_true,
+      hav, hinh, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_forall_chain_bool_lifts (Fs : List Fact) (pss : List (List Param)) (qs : List Expr)
+    (b : Expr) (hpne : pss ≠ []) (hqne : qs ≠ [])
+    (hoff : ∀ ps ∈ pss, ∀ q ∈ qs, offX (param_ids ps) q = true)
+    (hin : ∀ ps ∈ pss, inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (forallChain pss (asmChain qs b))
+      (.Assume (.And (lifts [] qs)) (forallChain pss b)) = true := by
+  have hc : liftForallChain Fs (forallChain pss (asmChain qs b))
+      (.Assume (.And (lifts [] qs)) (forallChain pss b)) = true := by
+    have hmp := matchForallPrefix_chain pss (asmChain qs b) b hpne
+      (matchForallPrefix_asmChain_none hqne)
+    have hcs : (lifts [] qs).isEmpty = false := by
+      cases qs with
+      | nil => exact absurd rfl hqne
+      | cons _ _ => rfl
+    have hav : pss.all
+        (fun ps => qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q)) = true :=
+      List.all_eq_true.mpr fun ps hps =>
+        List.all_eq_true.mpr fun q hq => by simp [hoff ps hps q hq]
+    have hinh : pss.all inhab = true := List.all_eq_true.mpr hin
+    unfold liftForallChain
+    dsimp only
+    rw [hmp]
+    dsimp only
+    apply Bool.or_eq_true_iff.mpr; left
+    simp only [hcs, Bool.not_false, lifts_length, peel_chain, Accepts.exprEq_self,
+      Bool.true_or, hav, hinh, Bool.and_self]
+  rw [truthCheck_liftAssumptions]; simp [hc]
+
+open Inox.Steps.LiftAsm in
+theorem lift_conn_prop_implies (tot : Bool) (Fs : List Fact) (a q b : Expr) :
+    truthCheck tot "lift-assumptions" Fs (.PropImplies a (.PropAssume q b))
+      (.PropAssume (.PropImplies a q) (.PropImplies a b)) = true := by
+  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+
+open Inox.Steps.LiftAsm in
+theorem lift_conn_bool_implies (tot : Bool) (Fs : List Fact) (a q b : Expr) :
+    truthCheck tot "lift-assumptions" Fs (.Implies a (.Assume q b))
+      (.Assume (.Implies a q) (.Implies a b)) = true := by
+  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+
+open Inox.Steps.LiftAsm in
+theorem lift_conn_prop_and (tot : Bool) (Fs : List Fact) (a q b : Expr) :
+    truthCheck tot "lift-assumptions" Fs (.PropAnd [a, .PropAssume q b])
+      (.PropAssume (.PropImplies a q) (.PropAnd [a, b])) = true := by
+  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+
+open Inox.Steps.LiftAsm in
+theorem lift_conn_bool_and (tot : Bool) (Fs : List Fact) (a q b : Expr) :
+    truthCheck tot "lift-assumptions" Fs (.And [a, .Assume q b])
+      (.Assume (.Implies a q) (.And [a, b])) = true := by
+  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
 
 end Inox.Steps.AcceptsQuant

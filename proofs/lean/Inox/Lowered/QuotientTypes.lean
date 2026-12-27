@@ -425,7 +425,7 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
-      (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
+      (Quotient.keyCnt_of_keysOk (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1)))
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk

@@ -490,7 +490,7 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
     | _ => none
 
-/-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
+/-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives, lets,
 assumptions, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
 types that it mentions. -/
@@ -504,6 +504,8 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       else if a == "false" then some (.BooleanLiteral false)
       -- the variables of the input, and those of the refinements of the types of typing symbols,
       -- which their names name by their depth (`Inox.alphaType`)
+      else if c.table.kind a == "uninterpreted" then some (.UninterpretedCall (c.table.id a) [] [])
+      else if c.table.kind a == "function" then some (.FunctionInvocation (c.table.id a) [] [])
       else if c.table.kind a == "constructor" then some (.ADT (c.table.id a) [] [])
       else if let some cs := strChars a then some (.StringLiteral cs)
       else if a.contains '!' || a.startsWith "_r" then some (.Variable a)
@@ -537,7 +539,18 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
       match fpToBVOf (.atom x) b with
       | some (w, sg, m) => do pure (.FPToBV w sg (← readPure c ty n m) (← readPure c ty n a))
-      | none => none
+      | none => do pure (.Let x (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "let", .expr (bs@(_ :: _)), b] => do
+      let ps ← bs.mapM fun
+        | .expr [.atom x, a] => some (x, a)
+        | _ => none
+      -- SMT-LIB `let` binds in parallel; nesting `Let` matches it when no later value mentions
+      -- an earlier bound name
+      if ps.zipIdx.any fun ((x, _), i) =>
+          (ps.drop (i + 1)).any fun (_, a) => sexpMentions x a then
+        none
+      else
+        ps.foldrM (fun (x, a) acc => do pure (.Let x (← readPure c ty n a) acc)) (← readPure c ty n b)
     | .expr [.atom "fp.fma", m, a, b, d] => do
       pure (.FPFMA (← readPure c ty n m) (← readPure c ty n a) (← readPure c ty n b)
         (← readPure c ty n d))
@@ -554,11 +567,23 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← ty t))
     | .expr [.atom "as", .atom "bag.empty", t] => do pure (.FiniteBag [] (← ty t))
+    | .expr [.atom "bag.singleton", e, k] => do
+      let t ← c.elem
+      pure (.FiniteBag [.ExprPair (← readPure c ty n e) (← readPure c ty n k)] t)
+    | .expr [.atom "bag.singletonOf", t, e, k] => do
+      pure (.FiniteBag [.ExprPair (← readPure c ty n e) (← readPure c ty n k)] (← ty t))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
       if c.table.kind k == "constructor" then do
         pure (.ADT (c.table.id k) (← ts.mapM ty) [])
       else if c.table.kind k == "function" then do
         pure (.FunctionInvocation (c.table.id k) (← (Sexp.atom t :: ts).mapM ty) [])
+      else if c.table.kind k == "uninterpreted" then
+        if c.table.unkeyed.contains k then some (.UninterpretedCall (c.table.id k) [] [])
+        else do pure (.UninterpretedCall (c.table.id k) (← (Sexp.atom t :: ts).mapM ty) [])
+      else none
+    | .expr [.atom "as", .atom k, _] =>
+      if c.table.kind k == "uninterpreted" && c.table.unkeyed.contains k then
+        some (.UninterpretedCall (c.table.id k) [] [])
       else none
     | .expr (.atom f :: args@(_ :: _)) =>
       if c.table.kind f == "function" then do
@@ -593,11 +618,15 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       if c.table.kind k == "selector" then do
         pure (.ADTSelector (← readPure c ty n e) (c.table.field k))
       else if k == "@" then do pure (.Application (← readPure c ty n e) [])
+      else if c.table.kind k == "uninterpreted" && c.table.unkeyed.contains k then do
+        pure (.UninterpretedCall (c.table.id k) [] [← readPure c ty n e])
       else if let .expr ts := T then
         if c.table.kind k == "constructor" then do
           pure (.ADT (c.table.id k) (← (ts.drop 1).mapM ty) [← readPure c ty n e])
         else if c.table.kind k == "function" then do
           pure (.FunctionInvocation (c.table.id k) (← ts.mapM ty) [← readPure c ty n e])
+        else if c.table.kind k == "uninterpreted" then do
+          pure (.UninterpretedCall (c.table.id k) (← ts.mapM ty) [← readPure c ty n e])
         else none
       else none
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
@@ -607,6 +636,15 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
         pure (.ADT (c.table.id k) (← (ts.drop 1).mapM ty) (← args.mapM (readPure c ty n)))
       else if c.table.kind k == "function" then do
         pure (.FunctionInvocation (c.table.id k) (← ts.mapM ty) (← args.mapM (readPure c ty n)))
+      else if c.table.kind k == "uninterpreted" then
+        if c.table.unkeyed.contains k then do
+          pure (.UninterpretedCall (c.table.id k) [] (← args.mapM (readPure c ty n)))
+        else do
+          pure (.UninterpretedCall (c.table.id k) (← ts.mapM ty) (← args.mapM (readPure c ty n)))
+      else none
+    | .expr (.expr [.atom "as", .atom k, _] :: args) =>
+      if c.table.kind k == "uninterpreted" && c.table.unkeyed.contains k then do
+        pure (.UninterpretedCall (c.table.id k) [] (← args.mapM (readPure c ty n)))
       else none
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
       pure (.TupleSelect (← readPure c ty n e) (i.toNat! + 1))

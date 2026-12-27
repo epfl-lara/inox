@@ -19,13 +19,13 @@ The steps that need the type of a term that is not a variable, which only the ty
 - D7: it rewrites `C[tps](e.f_1, ..., e.f_n)` into `e` where `e` is of the type of the construction
   and of the constructor `C`, for any type arguments and any `e`: `stepRoot` takes it where `tcE`
   gives both the same type of data, the sort has no invariant, the fields have distinct names and
-  the first is a field of no other constructor (`eta_typed`). Where the step has to keep where the
-  term gets stuck (`keep`), the sort must have no other constructor.
+  some field is a field of no other constructor (`eta_typed_some`; and `eta_typed` for the first
+  field). Where the step has to keep where the term gets stuck (`keep`), the sort must have no other
+  constructor.
 
 The gaps that remain: D7 for sorts with invariants (the construction checks the invariant on the
-fields of `e`, which a value of `e` needn't satisfy), for a first field that another constructor
-also has, and with `keep` for sorts of several constructors, where the facts of the path that
-make `e` of `C` aren't read.
+fields of `e`, which a value of `e` needn't satisfy), and with `keep` for sorts of several
+constructors, where the facts of the path that make `e` of `C` aren't read.
 -/
 
 namespace Inox.Steps.AcceptsTyped
@@ -92,15 +92,15 @@ theorem selsAdt_selsA (e : Expr) : ∀ fs : List Param, selsAdt e fs (selsA e fs
     simp only [selsA] at this
     simp [selsA, selsAdt, exprEq_self, this]
 
-/-- D7: the construction of the fields of a term of its type, of a sort without invariant, whose
-first field is a field of no other constructor, is the term, for any type arguments and any term, as
-`Joined.StepCtx.stepRoot` takes it. -/
-theorem eta_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : List Fact) {e : Expr}
-    {c c0 s : Id} {fs : List Param} {tps A : List Ty}
+/-- D7: the construction of the fields of a term of its type, of a sort without invariant, with
+some field that is a field of no other constructor, is the term, for any type arguments and any
+term, as `Joined.StepCtx.stepRoot` takes it. -/
+theorem eta_typed_some (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : List Fact)
+    {e : Expr} {c c0 s : Id} {fs : List Param} {tps A : List Ty}
     (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs))
     (hTt : tcE cs ss GT [] Γ (.ADT c tps (selsA e fs)) = some (.ADTType s A))
     (hTe : tcE cs ss GT [] Γ e = some (.ADTType s A)) (hi : Inox.Closures.noInvCtor cs ss c = true)
-    (hd : (fs.map fieldName).Nodup) (hf : firstOnly cs c fs = true)
+    (hd : (fs.map fieldName).Nodup) (hf : someOnly cs c fs = true)
     (hk : keep = true → soleCtor cs s c = true) :
     stepRoot cs ss GT fns ⟨"eta", pos, e⟩ keep Γ Gs (.ADT c tps (selsA e fs)) = some e := by
   have ha : adtOfSels cs (.ADT c tps (selsA e fs)) e = true := by
@@ -112,6 +112,19 @@ theorem eta_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : List 
   have hc' : adtEtaT cs ss GT keep Γ (.ADT c tps (selsA e fs)) e = true := by
     simp only [adtEtaT, hTt, hTe, Inox.tyBeq_refl, hi, ha, hk', Bool.and_self]
   simp [stepRoot, hTt, hc']
+
+/-- D7: the construction of the fields of a term of its type, of a sort without invariant, whose
+first field is a field of no other constructor, is the term, for any type arguments and any term, as
+`Joined.StepCtx.stepRoot` takes it. -/
+theorem eta_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : List Fact) {e : Expr}
+    {c c0 s : Id} {fs : List Param} {tps A : List Ty}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs))
+    (hTt : tcE cs ss GT [] Γ (.ADT c tps (selsA e fs)) = some (.ADTType s A))
+    (hTe : tcE cs ss GT [] Γ e = some (.ADTType s A)) (hi : Inox.Closures.noInvCtor cs ss c = true)
+    (hd : (fs.map fieldName).Nodup) (hf : firstOnly cs c fs = true)
+    (hk : keep = true → soleCtor cs s c = true) :
+    stepRoot cs ss GT fns ⟨"eta", pos, e⟩ keep Γ Gs (.ADT c tps (selsA e fs)) = some e :=
+  eta_typed_some fns pos keep Gs hc hTt hTe hi hd (firstOnly_someOnly hf) hk
 
 end
 

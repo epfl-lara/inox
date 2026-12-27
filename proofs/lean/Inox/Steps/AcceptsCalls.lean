@@ -31,17 +31,18 @@ The checks of these steps are of three places:
 
 ## Gaps
 
-- A3 with several parameters needs distinct parameters, none free in an argument
-  (`betaLetsCheck`); Inox's lambdas have distinct parameters, but an argument may name a
-  parameter of the lambda when the lambda is applied in its own scope. One parameter has no
-  condition (`beta_one`).
+- A3 with several parameters needs distinct parameters and no earlier parameter free in a later
+  argument (`betaLetsCheck`, via `betaApart`); an argument may name itself or a later parameter
+  (`beta_lets_apart`). One parameter has no condition (`beta_one`).
 - A4 with one parameter is accepted where the body has no binder (`subst`, `unlet`): a variable
   argument (`logic_app_var`), or another argument that the step binds to a fresh variable
   (`logic_app_fresh`) or drops (`logic_app_drop`). Several parameters with arguments that
   aren't variables are accepted by `LetsSame.letsSame` (`logic_app_lets`) where the body has no
-  binder; bodies with lets, lambdas or quantifiers only by `letSimCheck`, whose `simC` doesn't take
-  equalities, connectives, constructions or selections, and only outside of bodies of quantifiers
-  that are not propositions and where functions aren't compared (`fe = false`).
+  binder; bodies with lets, lambdas, equalities, Boolean connectives, testers, datatype/tuple
+  constructions or selections are accepted by `letSimCheck` (`simC`), outside of bodies of
+  quantifiers that are not propositions and where functions aren't compared (`fe = false`).
+  Quantifiers inside `simC` and type-parameterized ADT constructions across differing type
+  environments remain outside `simC`.
 - A2 and A6: the lambdas of the path are expanded through the facts of `rootCheck`
   (`Accepts.expand_accepts`), or through `gExpand`, whose lambdas are closed and of one parameter
   of a primitive type (`Closures.closedLam`).
@@ -168,15 +169,46 @@ theorem beta_one (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x
     (by simp [table, List.lookup])
     (by simp [Beta.betaLet, exprEq_self]))
 
+theorem betaApart_of_all (seen : List Id) : ∀ (ps : List Param) (as : List Expr),
+    ps.length = as.length →
+    (∀ a ∈ as, ∀ x ∈ seen ++ param_ids ps, occurs_free x a = false) →
+    betaApart seen ps as = true
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
+  | .Param x _ :: ps, a :: as, hl, hf => by
+    simp only [betaApart, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true']
+    refine ⟨fun z hz => hf a List.mem_cons_self z (List.mem_append_left _ hz),
+      betaApart_of_all (x :: seen) ps as (by simpa using hl) fun a' ha' z hz => ?_⟩
+    refine hf a' (List.mem_cons_of_mem _ ha') z ?_
+    simp only [param_ids, List.mem_append, List.mem_cons] at hz ⊢
+    tauto
+
+/-- A3: the application of a lambda of distinct parameters, where no earlier parameter is free in
+a later argument (so an argument may name itself or a later parameter), is the lets of its
+parameters, of any types and any number. -/
+theorem betaLetsCheck_applied_apart {ps : List Param} {as : List Expr} (b : Expr)
+    (hl : ps.length = as.length) (hd : (param_ids ps).Nodup)
+    (hf : betaApart [] ps as = true) :
+    betaLetsCheck (.Application (.Lambda ps b) as) (applied ps as b) = true := by
+  simp only [betaLetsCheck, Bool.and_eq_true, decide_eq_true_eq,
+    betaLets_applied ps as b hl, Option.any_some]
+  exact ⟨⟨hd, hf⟩, exprEq_self _⟩
+
+/-- A3, A6: the same, as `Closures.ruleV0` takes it. -/
+theorem beta_lets_apart (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
+    (Fs : List Fact) (G : List (Id × Expr)) {ps : List Param} {as : List Expr} (b : Expr)
+    (hl : ps.length = as.length) (hd : (param_ids ps).Nodup)
+    (hf : betaApart [] ps as = true) :
+    rootCheckV cs ss fns fe "beta" Fs G (.Application (.Lambda ps b) as) (applied ps as b) = true :=
+  rootCheckV_beta (betaLetsCheck_applied_apart b hl hd hf)
+
 /-- A3: the application of a lambda of distinct parameters, none free in the arguments, is the
 lets of its parameters, of any types and any number. -/
 theorem betaLetsCheck_applied {ps : List Param} {as : List Expr} (b : Expr)
     (hl : ps.length = as.length) (hd : (param_ids ps).Nodup)
     (hf : ∀ a ∈ as, ∀ x ∈ param_ids ps, occurs_free x a = false) :
-    betaLetsCheck (.Application (.Lambda ps b) as) (applied ps as b) = true := by
-  simp only [betaLetsCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
-    Bool.not_eq_eq_eq_not, Bool.not_true, betaLets_applied ps as b hl, Option.any_some]
-  exact ⟨⟨hd, fun a ha x hx => hf a ha x hx⟩, exprEq_self _⟩
+    betaLetsCheck (.Application (.Lambda ps b) as) (applied ps as b) = true :=
+  betaLetsCheck_applied_apart b hl hd (betaApart_of_all [] ps as hl (by simpa using hf))
 
 /-- A3, A6: the same, as `Closures.ruleV0` takes it. -/
 theorem beta_lets (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -415,5 +447,221 @@ theorem rename_lambda (cs : List Constructor) (ss : List ADTSort) (fns : List Fu
   apply rootCheckV_call (Or.inr (Or.inr rfl))
   right
   simp [vfCheck, hT, hb, exprEq_self, Lowered.tyEq, Inox.tyBeq_refl]
+
+/-! ## A4: `logic` via `letSimCheck` and widened `simC`
+
+The widened `simC` handles equalities, Boolean connectives (`Not`, `And`, `Or`, `Implies`),
+constructor tests, ADT constructions and selections, and tuple constructions and selections. -/
+
+theorem letSimCheck_of_simC {t t' : Expr} {m : Nat}
+    (h : simC true 100 ((Inox.Joined.fvE t).map fun y => (y, .Variable y, 0)) t t' = some m) :
+    letSimCheck t t' = true := by
+  simp [letSimCheck, letSim, h]
+
+theorem rootCheckV_letSim_of_simC {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {m : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (h : simC true 100 ((Inox.Joined.fvE t).map fun y => (y, .Variable y, 0)) t t' = some m) :
+    rootCheckV cs ss fns false "logic" Fs G t t' = true :=
+  rootCheckV_letSim hss (letSimCheck_of_simC h)
+
+theorem simC_equals {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a b a' b' : Expr}
+    {ma mb : Nat} (ha : simC st n σ a a' = some ma) (hb : simC st n σ b b' = some mb) :
+    ∃ m, simC st (n + 1) σ (.Equals a b) (.Equals a' b') = some m := by
+  unfold simC
+  cases leafEq σ (.Equals a b) (.Equals a' b') || litLeaf σ (.Equals a b) (.Equals a' b')
+  · exact ⟨0, by simp [ha, hb, numMode]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_not {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a a' : Expr} {ma : Nat}
+    (ha : simC st n σ a a' = some ma) :
+    ∃ m, simC st (n + 1) σ (.Not a) (.Not a') = some m := by
+  unfold simC
+  cases leafEq σ (.Not a) (.Not a') || litLeaf σ (.Not a) (.Not a')
+  · exact ⟨0, by simp [ha]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_implies {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a b a' b' : Expr}
+    {ma mb : Nat} (ha : simC st n σ a a' = some ma) (hb : simC st n σ b b' = some mb) :
+    ∃ m, simC st (n + 1) σ (.Implies a b) (.Implies a' b') = some m := by
+  unfold simC
+  cases leafEq σ (.Implies a b) (.Implies a' b') || litLeaf σ (.Implies a b) (.Implies a' b')
+  · exact ⟨0, by simp [ha, hb, numMode]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_and {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {es es' : List Expr}
+    {ms : List Nat} (hl : es.length = es'.length)
+    (h : (es.zip es').mapM (fun p => simC st n σ p.1 p.2) = some ms) :
+    ∃ m, simC st (n + 1) σ (.And es) (.And es') = some m := by
+  unfold simC
+  cases leafEq σ (.And es) (.And es') || litLeaf σ (.And es) (.And es')
+  · exact ⟨0, by simp [optWhen, hl, h]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_or {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {es es' : List Expr}
+    {ms : List Nat} (hl : es.length = es'.length)
+    (h : (es.zip es').mapM (fun p => simC st n σ p.1 p.2) = some ms) :
+    ∃ m, simC st (n + 1) σ (.Or es) (.Or es') = some m := by
+  unfold simC
+  cases leafEq σ (.Or es) (.Or es') || litLeaf σ (.Or es) (.Or es')
+  · exact ⟨0, by simp [optWhen, hl, h]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_isConstructor {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a a' : Expr}
+    {c : Id} {ma : Nat} (ha : simC st n σ a a' = some ma) :
+    ∃ m, simC st (n + 1) σ (.IsConstructor a c) (.IsConstructor a' c) = some m := by
+  unfold simC
+  cases leafEq σ (.IsConstructor a c) (.IsConstructor a' c) ||
+      litLeaf σ (.IsConstructor a c) (.IsConstructor a' c)
+  · exact ⟨0, by simp [optWhen, ha]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_adtSelector {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a a' : Expr}
+    {f : Id} {ma : Nat} (ha : simC st n σ a a' = some ma) :
+    ∃ m, simC st (n + 1) σ (.ADTSelector a f) (.ADTSelector a' f) = some m := by
+  unfold simC
+  cases leafEq σ (.ADTSelector a f) (.ADTSelector a' f) ||
+      litLeaf σ (.ADTSelector a f) (.ADTSelector a' f)
+  · exact ⟨ma, by simp [optWhen, ha]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_tuple {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {es es' : List Expr}
+    {ms : List Nat} (hl : es.length = es'.length) (hm : ms.foldr max 0 ≤ 1)
+    (h : (es.zip es').mapM (fun p => simC st n σ p.1 p.2) = some ms) :
+    ∃ m, simC st (n + 1) σ (.Tuple es) (.Tuple es') = some m := by
+  unfold simC
+  cases leafEq σ (.Tuple es) (.Tuple es') || litLeaf σ (.Tuple es) (.Tuple es')
+  · by_cases h0 : ms.foldr max 0 = 0
+    · exact ⟨0, by simp [optWhen, hl, h, colMode, h0]⟩
+    · exact ⟨1, by simp [optWhen, hl, h, colMode, h0, hm]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_tupleSelect {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {a a' : Expr}
+    {i : Int} {ma : Nat} (ha : simC st n σ a a' = some ma) :
+    ∃ m, simC st (n + 1) σ (.TupleSelect a i) (.TupleSelect a' i) = some m := by
+  unfold simC
+  cases leafEq σ (.TupleSelect a i) (.TupleSelect a' i) ||
+      litLeaf σ (.TupleSelect a i) (.TupleSelect a' i)
+  · exact ⟨ma, by simp [optWhen, ha]⟩
+  · exact ⟨0, rfl⟩
+
+theorem simC_adt {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {c : Id}
+    {tps tps' : List Ty} {es es' : List Expr} {ms : List Nat} (hl : es.length = es'.length)
+    (htps : (tps = [] ∧ tps' = []) ∨ (st = true ∧ tps = tps'))
+    (hm : ms.foldr max 0 ≤ 1)
+    (h : (es.zip es').mapM (fun p => simC st n σ p.1 p.2) = some ms) :
+    ∃ m, simC st (n + 1) σ (.ADT c tps es) (.ADT c tps' es') = some m := by
+  have ht : ((tps.isEmpty && tps'.isEmpty) || (st && tysBeq tps tps')) = true := by
+    rcases htps with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · simp
+    · simp [tysBeq_refl]
+  unfold simC
+  cases leafEq σ (.ADT c tps es) (.ADT c tps' es') ||
+      litLeaf σ (.ADT c tps es) (.ADT c tps' es')
+  · by_cases h0 : (st && tysBeq tps tps') && decide (ms.foldr max 0 = 0)
+    · exact ⟨0, by simp [optWhen, hl, ht, h, adtMode, h0]⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h0
+      exact ⟨1, by simp [optWhen, hl, ht, h, adtMode, h0, hm]⟩
+  · exact ⟨0, rfl⟩
+
+theorem letSim_equals {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a b a' b' : Expr} {ma mb : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.Equals a b)).map fun y => (y, .Variable y, 0))
+      a a' = some ma)
+    (hb : simC true 99 ((Inox.Joined.fvE (.Equals a b)).map fun y => (y, .Variable y, 0))
+      b b' = some mb) :
+    rootCheckV cs ss fns false "logic" Fs G (.Equals a b) (.Equals a' b') = true := by
+  obtain ⟨m, hm⟩ := simC_equals ha hb
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_not {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr} {ma : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.Not a)).map fun y => (y, .Variable y, 0))
+      a a' = some ma) :
+    rootCheckV cs ss fns false "logic" Fs G (.Not a) (.Not a') = true := by
+  obtain ⟨m, hm⟩ := simC_not ha
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_implies {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a b a' b' : Expr} {ma mb : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.Implies a b)).map fun y => (y, .Variable y, 0))
+      a a' = some ma)
+    (hb : simC true 99 ((Inox.Joined.fvE (.Implies a b)).map fun y => (y, .Variable y, 0))
+      b b' = some mb) :
+    rootCheckV cs ss fns false "logic" Fs G (.Implies a b) (.Implies a' b') = true := by
+  obtain ⟨m, hm⟩ := simC_implies ha hb
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_and {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {es es' : List Expr} {ms : List Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true) (hl : es.length = es'.length)
+    (h : (es.zip es').mapM (fun p =>
+      simC true 99 ((Inox.Joined.fvE (.And es)).map fun y => (y, .Variable y, 0)) p.1 p.2) =
+      some ms) :
+    rootCheckV cs ss fns false "logic" Fs G (.And es) (.And es') = true := by
+  obtain ⟨m, hm⟩ := simC_and hl h
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_or {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {es es' : List Expr} {ms : List Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true) (hl : es.length = es'.length)
+    (h : (es.zip es').mapM (fun p =>
+      simC true 99 ((Inox.Joined.fvE (.Or es)).map fun y => (y, .Variable y, 0)) p.1 p.2) =
+      some ms) :
+    rootCheckV cs ss fns false "logic" Fs G (.Or es) (.Or es') = true := by
+  obtain ⟨m, hm⟩ := simC_or hl h
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_isConstructor {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr} {c : Id} {ma : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.IsConstructor a c)).map fun y => (y, .Variable y, 0))
+      a a' = some ma) :
+    rootCheckV cs ss fns false "logic" Fs G (.IsConstructor a c) (.IsConstructor a' c) = true := by
+  obtain ⟨m, hm⟩ := simC_isConstructor ha
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_adtSelector {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr} {f : Id} {ma : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.ADTSelector a f)).map fun y => (y, .Variable y, 0))
+      a a' = some ma) :
+    rootCheckV cs ss fns false "logic" Fs G (.ADTSelector a f) (.ADTSelector a' f) = true := by
+  obtain ⟨m, hm⟩ := simC_adtSelector ha
+  exact rootCheckV_letSim_of_simC hss hm
+
+theorem letSim_adt {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {c : Id} {tps : List Ty} {es es' : List Expr}
+    {ms : List Nat} (hss : Inox.BoolEqvs.eqvsBool fns ss = true) (hl : es.length = es'.length)
+    (hm : ms.foldr max 0 ≤ 1)
+    (h : (es.zip es').mapM (fun p =>
+      simC true 99 ((Inox.Joined.fvE (.ADT c tps es)).map fun y => (y, .Variable y, 0)) p.1 p.2) =
+      some ms) :
+    rootCheckV cs ss fns false "logic" Fs G (.ADT c tps es) (.ADT c tps es') = true := by
+  obtain ⟨m, hm'⟩ := simC_adt hl (.inr ⟨rfl, rfl⟩) hm h
+  exact rootCheckV_letSim_of_simC hss hm'
+
+theorem letSim_tuple {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {es es' : List Expr} {ms : List Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true) (hl : es.length = es'.length)
+    (hm : ms.foldr max 0 ≤ 1)
+    (h : (es.zip es').mapM (fun p =>
+      simC true 99 ((Inox.Joined.fvE (.Tuple es)).map fun y => (y, .Variable y, 0)) p.1 p.2) =
+      some ms) :
+    rootCheckV cs ss fns false "logic" Fs G (.Tuple es) (.Tuple es') = true := by
+  obtain ⟨m, hm'⟩ := simC_tuple hl hm h
+  exact rootCheckV_letSim_of_simC hss hm'
+
+theorem letSim_tupleSelect {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
+    {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr} {i : Int} {ma : Nat}
+    (hss : Inox.BoolEqvs.eqvsBool fns ss = true)
+    (ha : simC true 99 ((Inox.Joined.fvE (.TupleSelect a i)).map fun y => (y, .Variable y, 0))
+      a a' = some ma) :
+    rootCheckV cs ss fns false "logic" Fs G (.TupleSelect a i) (.TupleSelect a' i) = true := by
+  obtain ⟨m, hm⟩ := simC_tupleSelect ha
+  exact rootCheckV_letSim_of_simC hss hm
 
 end Inox.Steps.AcceptsCalls

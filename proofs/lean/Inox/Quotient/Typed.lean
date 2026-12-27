@@ -901,7 +901,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1.1)
       (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)) hc.1.2)
       (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk)) hc.1.2)
-      (by subst hku; exact keysOk_shapeT (by rw [← keyT_erase]; exact hc.2))
+      (by subst hku; exact keyCnt_of_keysOk (keysOk_shapeT (by rw [← keyT_erase]; exact hc.2)))
   | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc

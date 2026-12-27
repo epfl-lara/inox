@@ -542,7 +542,7 @@ theorem MapR.merge {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c
 /-- Two maps of comparable values are equal when they give each class of keys equal values, and
 their defaults are equal or their keys cover the count of the keys. -/
 theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ht : KeysOk K t) (hx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs)
+    (ht : KeyCnt P K t) (hx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs)
     (hy : MapIn (Good O P F Rep K) (Good O P F Rep W) ys) (hd : Good O P F Rep W d)
     (hd' : Good O P F Rep W d') :
     Veq O P (.MapV t u xs d) (.MapV t' u' ys d') true ↔
@@ -560,7 +560,7 @@ theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
     · exact m a k h
   have ky : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → HasS O P F Rep K x := fun x v h =>
     (List.mem_append.1 h).elim (fun h => (hx x v h).1.1) fun h => (hy x v h).1.1
-  have h1 := veq_map hO.toSoundRest (eqB O P) (countIs_of_keysOk (P := P) ht) (kt := t) (vt := u)
+  have h1 := veq_map hO.toSoundRest (eqB O P) ht.2 (kt := t) (vt := u)
     (kt' := t') (vt' := u') (xs := xs) (ys := ys) (d := d) (d' := d')
     (fun x v hx' y w hy' => hK.ev x y (ky x v hx') (ky y w hy'))
     fun a b ha hb => hW.ev a b (val a ha) (val b hb)
@@ -570,8 +570,8 @@ theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
 
 /-- Maps of comparable values are alike when they give each class of keys alike values, and
 alike defaults unless their keys cover the count of the keys. -/
-theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} (ht : KeysOk K t)
-    (ht' : KeysOk K t') :
+theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (ht : KeyCnt P K t) (ht' : KeyCnt P K t') :
     Alike O P F Rep (.map K W) (.MapV t u xs d) (.MapV t' u' ys d') ↔
       MapR O P F Rep K (Alike O P F Rep W) xs d ys d' := by
   constructor
@@ -610,8 +610,8 @@ theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} (ht : 
 
 omit hO hL in
 theorem alike_map_inv {a b : Value} (h : Alike O P F Rep (.map K W) a b) :
-    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧ KeysOk K t ∧
-      KeysOk K t' := by
+    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
+      KeyCnt P K t ∧ KeyCnt P K t' := by
   obtain ⟨⟨ha, -⟩, ⟨hb, -⟩, -⟩ := h
   cases ha with
   | map _ _ _ i1 => cases hb with | map _ _ _ i2 => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, i1, i2⟩

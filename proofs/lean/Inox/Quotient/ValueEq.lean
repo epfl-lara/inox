@@ -5,6 +5,8 @@ public import Inox.Quotient.MapCount
 public import Inox.KeysInf
 public import Inox.KeyCountDepth
 public import Inox.CountBridge
+public import Inox.CountsSame
+public import Inox.Typing
 import all Inox.Semantics
 
 @[expose] public section
@@ -208,13 +210,60 @@ theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
     rw [hu]
     exact KeyCount.bounded_count_finKey hfk hc
 
+theorem countIs_congr {P : Program} {t t' : Ty} (h : erase t = erase t') {N : Option Int} :
+    CountIs P t N ↔ CountIs P t' N := by
+  cases N with
+  | none => simp only [CountIs, keysInf_erase (P := P) h]
+  | some n => simp only [CountIs, h]
+
+/-- The keys of a map of type `kt` and shape `k`: of a type without sorts, which the program counts
+as the shape says. -/
+def KeyCnt (P : Program) (k : Shape) (kt : Ty) : Prop :=
+  CountsSame.inS (fun _ => false) (erase kt) = true ∧ CountIs P kt (keyN k)
+
+/-- Every program counts a type without sorts alike. -/
+theorem countIs_free {Ps P : Program} {t : Ty} {N : Option Int}
+    (ht : CountsSame.inS (fun _ => false) (erase t) = true) (h : CountIs Ps t N) : CountIs P t N := by
+  have H : CountsSame.SameOn (fun _ => false) (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) := fun _ hs => by cases hs
+  have C : CountsSame.Closed (fun _ => false) (CountsSame.progCtors Ps) := fun _ hs => by cases hs
+  cases N with
+  | none =>
+    simp only [CountIs] at h ⊢
+    rw [keysInf_erase (P := P) (erase_erase t).symm, CountsSame.keysInf_same H C ht,
+      ← keysInf_erase (P := Ps) (erase_erase t).symm]
+    exact h
+  | some n =>
+    intro c hc fs cs ss is fe ft hP
+    subst hP
+    cases Ps with
+    | Program fs' cs' ss' is' fe' ft' =>
+    simp only [CountsSame.progSorts, CountsSame.progCtors] at H C
+    rw [CountsSame.bounded_count_same H C c ht]
+    exact h c hc rfl
+
+theorem keyCnt_congr {P : Program} {k : Shape} {t t' : Ty} (h : erase t = erase t') :
+    KeyCnt P k t ↔ KeyCnt P k t' := by
+  simp only [KeyCnt, h, countIs_congr (P := P) (N := keyN k) h]
+
+theorem keyCnt_of_keysOk {P : Program} {k : Shape} {kt : Ty} (h : KeysOk k kt) : KeyCnt P k kt := by
+  refine ⟨?_, countIs_of_keysOk h⟩
+  unfold KeysOk keyOkS at h
+  cases hf : finShape k with
+  | none => simp only [hf] at h; exact CountsSame.inS_of_infKey _ h
+  | some u =>
+    have hu : erase kt = u := by
+      simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
+    rw [hu]
+    exact CountsSame.inS_of_finKey _ u (finShape_finKey hf)
+
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
   (Rep : Id → List Ty → Value → Prop)
 
 /-- The value has the shape: of a kind of data; a tuple, set, bag or map of values of shapes, the
-elements of a bag distinct, the keys of a map of a type that the program counts as infinite or
-values of the type of their shape that every program counts alike (`KeysOk`); a value of a sort without an equivalence, whose constructor `c` has
+elements of a bag distinct, the keys of a map of a type that the program counts as the shape says
+(`CountIs`: as infinite where the shape is not of `finShape`); a value of a sort without an equivalence, whose constructor `c` has
 the fields of shapes `F c tps`, or a value of a quotient of equivalence `f`, whose representation
 is of `Rep f tps`. -/
 inductive HasS : Shape → Value → Prop where
@@ -227,7 +276,7 @@ inductive HasS : Shape → Value → Prop where
       HasS (.bag s) (.BagV b xs)
   | map {k w : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS k x) → (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS w v) →
-      HasS w d → KeysOk k kt → HasS (.map k w) (.MapV kt vt xs d)
+      HasS w d → KeyCnt P k kt → HasS (.map k w) (.MapV kt vt xs d)
   | adt {s c : Id} {tps : List Ty} {ss : List Shape} {vs : List Value} : ctorSort P c = some s →
       sort_equality P c = none → F c tps = some ss → vs.length = ss.length →
       (∀ p ∈ vs.zip ss, HasS p.2 p.1) → HasS (.adt s tps) (.ADTV c tps vs)
@@ -938,7 +987,8 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
     (wy : ∀ x v, MapEntry.MapEntry x v ∈ ys → HasS O P F Rep W v ∧ sizeOf v < N)
     (wz : ∀ x v, MapEntry.MapEntry x v ∈ zs → HasS O P F Rep W v ∧ sizeOf v < N)
     (h1 : HasS O P F Rep W d1 ∧ sizeOf d1 < N) (h2 : HasS O P F Rep W d2 ∧ sizeOf d2 < N)
-    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) (i1 : KeysOk K kt1) (i2 : KeysOk K kt2) :
+    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) (i1 : KeyCnt P K kt1)
+    (i2 : KeyCnt P K kt2) :
     Tri O P (.MapV kt1 vt1 xs d1) (.MapV kt2 vt2 ys d2) (.MapV kt3 vt3 zs d3) := by
   let CK := fun x => HasS O P F Rep K x ∧ sizeOf x < N
   let CV := fun x => HasS O P F Rep W x ∧ sizeOf x < N
@@ -981,8 +1031,8 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
         (ck y _ hy).1 (ck x _ hx).1).veq)
       (fun a b ha hb => (ih W a b a (cw a ha).2 (cw b hb).2 (cw a ha).2 (cw a ha).1 (cw b hb).1
         (cw a ha).1).veq)
-  have c1 := countIs_of_keysOk (P := P) i1
-  have c2 := countIs_of_keysOk (P := P) i2
+  have c1 := i1.2
+  have c2 := i2.2
   exact tri_of (v cx cy h1 h2 c1) (v cx cx h1 h1 c1) (v cy cx h2 h1 c2) (v cx cz h1 h3 c1)
     (v cy cz h2 h3 c2)
     (mapEqC_refl hV cx h1) (mapEqC_symm hK hV hB cx cy h1 h2) (mapEqC_eucl hK hV hB cx cy cz h1 h2 h3)

@@ -212,7 +212,7 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1))
+      (Quotient.keyCnt_of_keysOk (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1)))
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -450,7 +450,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
       obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) fun _ h => h
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) rfl
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h

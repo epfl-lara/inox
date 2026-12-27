@@ -317,8 +317,8 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
       · rcases g2 with rfl | g2
         · exact eqs _ d2
         · exact .inr g2
-      · have ik : KeysOk (shapeT u) kt := by
-          subst h4; exact keysOk_shapeT (by rw [← keyT_erase]; exact hk.1.2)
+      · have ik : KeyCnt P (shapeT u) kt := by
+          subst h4; exact keyCnt_of_keysOk (keysOk_shapeT (by rw [← keyT_erase]; exact hk.1.2))
         exact (r_map ik ik).2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
           fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, .inl d3, ⟨_, d3⟩, ⟨_, d3⟩, fun k _ =>
             mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩

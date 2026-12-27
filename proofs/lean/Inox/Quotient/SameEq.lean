@@ -225,7 +225,7 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : 
       · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
       · exact h2
       · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-    refine veq_map hR (eqB O P) (countIs_of_keysOk i1) (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
+    refine veq_map hR (eqB O P) i1.2 (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
       fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
     · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
     · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)

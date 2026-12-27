@@ -429,6 +429,81 @@ theorem fold_real_plus_zero (cs : List Constructor) (ss : List ADTSort) (Fs : Li
   refine ⟨?_, ?_⟩ <;> apply fold_of_foldId <;>
     simp [FoldId.foldId, FoldId.foldIdCore, FoldId.isRealZero, exprEq_self, hx]
 
+/-- R4, R5: `x - x = 0`, `x / 1 = x`, and `-(-x) = x` for integers (`arith`). -/
+theorem arith_of_intArith {cs : List Constructor} {ss : List ADTSort} {Fs : List Fact}
+    {t t' : Expr} (h : Arith.intArith Fs t t' = true) : rootCheck cs ss "arith" Fs t t' = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩)
+    (by simp [table, List.lookup]) h)
+
+theorem arith_minus_self (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : Arith.intShaped Fs x = true) :
+    rootCheck cs ss "arith" Fs (.Minus x x) (.IntegerLiteral 0) = true :=
+  arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self])
+
+theorem arith_div_one (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Expr) :
+    rootCheck cs ss "arith" Fs (.Division x (.IntegerLiteral 1)) x = true :=
+  arith_of_intArith (by simp [Arith.intArith, exprEq_self])
+
+theorem arith_uminus_uminus (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : Arith.intShaped Fs x = true) :
+    rootCheck cs ss "arith" Fs (.UMinus (.UMinus x)) x = true :=
+  arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self])
+
+/-- R3–R6: `x - 0 = x`, `0 - x = -x`, `x / 1 = x` for integers (`fold`). -/
+theorem fold_int_ids (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (x : Expr) :
+    rootCheck cs ss "fold" Fs (.Minus x (.IntegerLiteral 0)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Minus (.IntegerLiteral 0) x) (.UMinus x) = true ∧
+    rootCheck cs ss "fold" Fs (.Division x (.IntegerLiteral 1)) x = true := by
+  refine ⟨?_, ?_, ?_⟩ <;> apply fold_of_foldId <;>
+    simp [FoldId.foldId, FoldId.foldIdMore, FoldId.isIntVal, exprEq_self]
+
+/-- R4: `x - x = 0` for integer-shaped expressions (`fold`). -/
+theorem fold_int_minus_self (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : Arith.intShaped Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Minus x x) (.IntegerLiteral 0) = true :=
+  fold_of_foldId (by simp [FoldId.foldId, FoldId.foldIdMore, hx, exprEq_self])
+
+/-- R4, R5: `0 - x = -x`, `-(-x) = x`, and `x / 1 = x` (unsigned or width ≥ 2) for bit vectors
+(`fold`). -/
+theorem fold_bv_more_ids (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    (s : Bool) (w : Int) {x : Expr} (hx : FoldId.cbv Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Minus (.BVLiteral s w 0) x) (.UMinus x) = true ∧
+    rootCheck cs ss "fold" Fs (.UMinus (.UMinus x)) x = true ∧
+    ((!s || decide (2 ≤ w)) = true →
+      rootCheck cs ss "fold" Fs (.Division x (.BVLiteral s w 1)) x = true) :=
+  ⟨fold_of_foldId (by simp [FoldId.foldId, FoldId.foldIdExt, FoldId.isBV, exprEq_self]),
+   fold_of_foldId (by simp [FoldId.foldId, FoldId.foldIdExt, hx, exprEq_self]),
+   fun hsw => fold_of_foldId
+     (by simp [FoldId.foldId, FoldId.foldIdMore, FoldId.isBVDivOne, hsw, hx, exprEq_self])⟩
+
+/-- R4: `x - x = 0` for bit-vector expressions of signedness `s` and width `w` (`fold`). -/
+theorem fold_bv_minus_self (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    (s : Bool) (w : Int) {x : Expr} (hx : FoldId.bvOf Fs s w x = true) :
+    rootCheck cs ss "fold" Fs (.Minus x x) (.BVLiteral s w 0) = true :=
+  fold_of_foldId (by simp [FoldId.foldId, FoldId.foldIdMore, hx, exprEq_self])
+
+/-- R3–R6: the identities of `minus`, `times`, `division`, and `uminus` on reals (`fold`). -/
+theorem fold_real_ids (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : FoldId.cr Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Minus x (.FractionLiteral 0 1)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Minus (.FractionLiteral 0 1) x) (.UMinus x) = true ∧
+    rootCheck cs ss "fold" Fs (.Times x (.FractionLiteral 1 1)) x = true ∧
+    rootCheck cs ss "fold" Fs (.Times (.FractionLiteral 1 1) x) x = true ∧
+    rootCheck cs ss "fold" Fs (.Times x (.FractionLiteral 0 1)) (.FractionLiteral 0 1) = true ∧
+    rootCheck cs ss "fold" Fs (.Times (.FractionLiteral 0 1) x) (.FractionLiteral 0 1) = true ∧
+    rootCheck cs ss "fold" Fs (.Division x (.FractionLiteral 1 1)) x = true ∧
+    rootCheck cs ss "fold" Fs (.UMinus (.FractionLiteral 0 1)) (.FractionLiteral 0 1) = true ∧
+    rootCheck cs ss "fold" Fs (.UMinus (.UMinus x)) x = true := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> apply fold_of_foldId <;>
+    simp [FoldId.foldId, FoldId.foldIdExt, FoldId.isRealZero, FoldId.isRealOne, exprEq_self, hx]
+
+/-- R4: `x - x = 0/1` for real-shaped expressions (`fold`). -/
+theorem fold_real_minus_self (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {x : Expr}
+    (hx : FoldId.realShaped Fs x = true) :
+    rootCheck cs ss "fold" Fs (.Minus x x) (.FractionLiteral 0 1) = true :=
+  fold_of_foldId (by simp [FoldId.foldId, FoldId.foldIdMore, hx, exprEq_self])
+
 /-- R1: `a == a` becomes `true` for a literal, and for a variable that the facts say has a value of
 a primitive type. -/
 theorem arith_refl (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) {a : Expr}

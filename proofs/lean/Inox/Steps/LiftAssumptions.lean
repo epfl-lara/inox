@@ -1093,4 +1093,532 @@ theorem liftPropAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : parti
             exact propAssume_of hO hqK hF'
   · cases h
 
+/-! ## Nested universal quantifiers and lifting from under connectives -/
+
+/-- A chain of nested universal quantifiers over `pss` on `b`. -/
+def forallChain : List (List Param) → Expr → Expr
+  | [], b => b
+  | ps :: pss, b => .Forall ps (forallChain pss b)
+
+/-- Match equal quantifier prefixes of `t` and `f'`, returning the shared parameter lists and the
+corresponding inner bodies. -/
+def matchForallPrefix : Expr → Expr → Option (List (List Param) × Expr × Expr)
+  | .Forall ps t', .Forall ps' f' =>
+    if exprEq 1000 (.Forall ps (.BooleanLiteral true)) (.Forall ps' (.BooleanLiteral true)) then
+      match matchForallPrefix t' f' with
+      | some (pss, B, b) => some (ps :: pss, B, b)
+      | none => some ([ps], t', f')
+    else none
+  | _, _ => none
+
+theorem matchForallPrefix_eq {t f' : Expr} {pss : List (List Param)} {B b : Expr}
+    (h : matchForallPrefix t f' = some (pss, B, b)) :
+    t = forallChain pss B ∧ f' = forallChain pss b := by
+  unfold matchForallPrefix at h
+  split at h
+  · next ps t' ps' f' =>
+    by_cases hps :
+        exprEq 1000 (.Forall ps (.BooleanLiteral true)) (.Forall ps' (.BooleanLiteral true)) = true
+    · have he := exprEq_eq _ _ _ hps
+      simp only [Expr.Forall.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      simp only [hps, ↓reduceIte] at h
+      cases hm : matchForallPrefix t' f' with
+      | some r =>
+        obtain ⟨pss', B', b'⟩ := r
+        simp only [hm, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        obtain ⟨h1, h2⟩ := matchForallPrefix_eq hm
+        exact ⟨by simp [forallChain, h1], by simp [forallChain, h2]⟩
+      | none =>
+        simp only [hm, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        exact ⟨rfl, rfl⟩
+    · simp [hps] at h
+  · cases h
+termination_by t
+
+theorem forallChain_lift_core {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false)
+    (hTW : O.Answered) : ∀ (pss : List (List Param)) {pqs : List (Bool × Expr)} {b : Expr}
+      {tys : List TypeBinding} {vars : List Binding} {n : Int} {r : Bool},
+    (∀ ps ∈ pss, pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true) →
+    (∀ ps ∈ pss, inhab ps = true) →
+    ftruth noGraph O P n (.Env tys vars) (forallChain pss (pAsmChain pqs b)) = .Ok r →
+    (∃ K, ∀ pq ∈ pqs, ftruth noGraph O P K (.Env tys vars) pq.2 = .Ok true ∧
+        (pq.1 = false → feval_bool noGraph O P K (.Env tys vars) pq.2 = .Ok true)) ∧
+      ∃ m, ftruth noGraph O P m (.Env tys vars) (forallChain pss b) = .Ok r
+  | [], pqs, _, _, _, _, _, _, _, ht => by
+    obtain ⟨hpqs, m, hm⟩ := pChain_inv hO ht
+    exact ⟨common_truth_fuel hO pqs hpqs, m, hm⟩
+  | ps :: pss, pqs, b, tys, vars, _, r, hav, hin, ht => by
+    have hav_ps := List.all_eq_true.mp (hav ps List.mem_cons_self)
+    have hin_ps := hin ps List.mem_cons_self
+    have hav_rest : ∀ ps' ∈ pss,
+        pqs.all (fun pq => avoids (param_ids ps') pq.2 || offX (param_ids ps') pq.2) = true :=
+      fun ps' hps' => hav ps' (List.mem_cons_of_mem _ hps')
+    have hin_rest : ∀ ps' ∈ pss, inhab ps' = true :=
+      fun ps' hps' => hin ps' (List.mem_cons_of_mem _ hps')
+    have hF : asmC noGraph O P (.Env tys vars) ps (forallChain pss (pAsmChain pqs b)) = some r :=
+      (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 ht
+    have hagree : ∀ vs, (O.WFC (.params_have_types P
+          (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+        O.params_have_types P
+          (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        ∃ bs, (∀ m e, ftinstance noGraph O P m (.Env tys vars) ps vs e =
+            ftruth noGraph O P m (.Env tys (append_env bs vars)) e) ∧
+          ∀ pq ∈ pqs, ∀ m,
+            ftruth noGraph O P m (.Env tys (append_env bs vars)) pq.2 =
+              ftruth noGraph O P m (.Env tys vars) pq.2 ∧
+            feval_bool noGraph O P m (.Env tys (append_env bs vars)) pq.2 =
+              feval_bool noGraph O P m (.Env tys vars) pq.2 := by
+      intro vs hvs
+      obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
+        (by rw [param_ids_length]; exact hTW.length_of_open hvs)
+      refine ⟨bs, fun m e => by simp only [ftinstanceA, hbs], fun pq hpq m => ?_⟩
+      rcases Bool.or_eq_true_iff.mp (hav_ps pq hpq) with hq' | hq'
+      · have hlk : ∀ x, x ∉ param_ids ps →
+            lookup_var (append_env bs vars) x = lookup_var vars x := fun x hx =>
+          lookup_append_out bs vars x (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)
+        refine ⟨ftruth_avoids hlk hq', ?_⟩
+        unfold feval_boolA
+        rw [feval_avoids hlk pq.2 hq']
+      · have hagr := agree_off hq' bs vars
+          (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx)
+        refine ⟨(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 pq.2 (Nat.lt_succ_self _)
+          m tys _ _ hagr, ?_⟩
+        unfold feval_boolA
+        rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 pq.2 (Nat.lt_succ_self _)
+          m tys _ _ hagr]
+    obtain ⟨K, hK⟩ : ∃ K, ∀ pq ∈ pqs, ftruth noGraph O P K (.Env tys vars) pq.2 = .Ok true ∧
+        (pq.1 = false → feval_bool noGraph O P K (.Env tys vars) pq.2 = .Ok true) := by
+      obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P
+            (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+          O.params_have_types P
+            (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ∧
+          ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs
+            (forallChain pss (pAsmChain pqs b)) = .Ok r := by
+        cases r with
+        | false =>
+          obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
+          exact ⟨vs, fun _ => hvs, m, hm⟩
+        | true =>
+          have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
+          obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin_ps
+            (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))
+          exact ⟨vs, fun _ => hvs, hall vs fun _ => hvs⟩
+      obtain ⟨bs, hi, heq⟩ := hagree vs hvs
+      rw [hi] at hm
+      obtain ⟨⟨K, hK⟩, _⟩ := forallChain_lift_core hO hpf hTW pss hav_rest hin_rest hm
+      refine ⟨K, fun pq hpq => ?_⟩
+      obtain ⟨hkt, hkb⟩ := hK pq hpq
+      exact ⟨by rw [← (heq pq hpq K).1]; exact hkt,
+        fun h0 => by rw [← (heq pq hpq K).2]; exact hkb h0⟩
+    have trans : ∀ vs c, (O.WFC (.params_have_types P
+          (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+        O.params_have_types P
+          (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+        (∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs
+          (forallChain pss (pAsmChain pqs b)) = .Ok c) →
+          ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (forallChain pss b) = .Ok c := by
+      intro vs c hvs ⟨m, hm⟩
+      obtain ⟨bs, hi, _⟩ := hagree vs hvs
+      rw [hi] at hm
+      obtain ⟨_, m', hm'⟩ := forallChain_lift_core hO hpf hTW pss hav_rest hin_rest hm
+      exact ⟨m', by rw [hi]; exact hm'⟩
+    have hFb : asmC noGraph O P (.Env tys vars) ps (forallChain pss b) = some r := by
+      cases r with
+      | false =>
+        obtain ⟨vs, hwv, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
+        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hwv, hvs, trans vs false (fun _ => hvs) ⟨m, hm⟩⟩
+      | true =>
+        have hall := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hF
+        exact (Inox.FLocal.asmC_true_iff_total hO hpf).2 fun vs hvs =>
+          trans vs true hvs (hall vs hvs)
+    exact ⟨⟨K, hK⟩, 0, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hFb⟩
+
+/-- `lift-assumptions` for lifting assumptions out of nested universal quantifiers
+`(forall ps1 ... (forall psn (assume qs b)))` (with `n ≥ 1`). -/
+def liftForallChain (_ : List Fact) (t t' : Expr) : Bool :=
+  match t' with
+  | .PropAssume q' f' =>
+    match matchForallPrefix t f' with
+    | some (pss, B, b) =>
+      (match q' with
+      | .PropAnd cs =>
+        !cs.isEmpty &&
+        match peelP cs.length B with
+        | some (pqs, b') =>
+          exprEq 1000 b b' &&
+          propMatchStep false [] pqs cs &&
+          pss.all (fun ps => pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2)) &&
+          pss.all inhab
+        | none => false
+      | _ => false) ||
+      (match peelP 1 B with
+      | some ([pq], b') =>
+        exprEq 1000 b b' && exprEq 1000 pq.2 q' &&
+        pss.all (fun ps => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) &&
+        pss.all inhab
+      | _ => false)
+    | none => false
+  | .Assume q' f' =>
+    match matchForallPrefix t f' with
+    | some (pss, B, b) =>
+      (match q' with
+      | .And cs =>
+        !cs.isEmpty &&
+        match peel cs.length B with
+        | some (qs, b') =>
+          exprEq 1000 b b' &&
+          (exprEq 1000 (.And (lifts [] qs)) (.And cs) || exprEq 1000 (.And qs) (.And cs)) &&
+          pss.all (fun ps => qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q)) &&
+          pss.all inhab
+        | none => false
+      | _ => false) ||
+      (match peel 1 B with
+      | some ([q], b') =>
+        exprEq 1000 b b' && exprEq 1000 q q' &&
+        pss.all (fun ps => avoids (param_ids ps) q || offX (param_ids ps) q) &&
+        pss.all inhab
+      | _ => false)
+    | none => false
+  | _ => false
+
+theorem liftForallChain_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partialFns P = false)
+    (hTW : O.Answered) {Fs : List Fact} {t t' : Expr} (h : liftForallChain Fs t t' = true) :
+    ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+  intro fuel env r _ ht
+  rcases env with ⟨tys, vars⟩
+  unfold liftForallChain at h
+  split at h
+  · next q' f' =>
+    cases hm : matchForallPrefix t f' with
+    | none => simp [hm] at h
+    | some r0 =>
+      rcases r0 with ⟨pss, B, b⟩
+      obtain ⟨ht_eq, hf_eq⟩ := matchForallPrefix_eq hm
+      simp only [hm] at h
+      rw [ht_eq] at ht
+      rw [hf_eq]
+      rcases Bool.or_eq_true_iff.mp h with h1 | h2
+      · split at h1
+        · next cs =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+          rcases h1 with ⟨_, h1⟩
+          cases hp : peelP cs.length B with
+          | none => simp [hp] at h1
+          | some r1 =>
+            rcases r1 with ⟨pqs, b'⟩
+            simp only [hp, Bool.and_eq_true] at h1
+            rcases h1 with ⟨⟨⟨hbb, hpm⟩, hav⟩, hin⟩
+            rw [peelP_eq hp, ← exprEq_eq _ _ _ hbb] at ht
+            have hav' : ∀ ps ∈ pss,
+                pqs.all (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+              List.all_eq_true.mp hav
+            have hin' : ∀ ps ∈ pss, inhab ps = true := List.all_eq_true.mp hin
+            obtain ⟨⟨K, hK⟩, _, hF'⟩ := forallChain_lift_core hO hpf hTW pss hav' hin' ht
+            have hand : ftruth noGraph O P K (.Env tys vars) (.PropAnd cs) = .Ok true :=
+              propAnd_true fun c hc => (propMatchStep_true [] pqs cs hpm
+                (fun x hx => by simp only [List.nil_append] at hx; exact hK x hx) c hc).1
+            exact propAssume_of hO hand hF'
+        · cases h1
+      · cases hp : peelP 1 B with
+        | none => simp [hp] at h2
+        | some r1 =>
+          rcases r1 with ⟨pqs, b'⟩
+          cases pqs with
+          | nil => simp [hp] at h2
+          | cons pq pqs1 =>
+            cases pqs1 with
+            | cons _ _ => simp [hp] at h2
+            | nil =>
+              simp only [hp, Bool.and_eq_true] at h2
+              rcases h2 with ⟨⟨⟨hbb, hq⟩, hav⟩, hin⟩
+              rw [← exprEq_eq _ _ _ hq]
+              rw [peelP_eq hp, ← exprEq_eq _ _ _ hbb] at ht
+              have hav' : ∀ ps ∈ pss,
+                  [pq].all (fun x => avoids (param_ids ps) x.2 || offX (param_ids ps) x.2) = true :=
+                fun ps hps => by simpa using List.all_eq_true.mp hav ps hps
+              have hin' : ∀ ps ∈ pss, inhab ps = true := List.all_eq_true.mp hin
+              obtain ⟨⟨K, hK⟩, _, hF'⟩ := forallChain_lift_core hO hpf hTW pss hav' hin' ht
+              exact propAssume_of hO (hK pq List.mem_cons_self).1 hF'
+  · next q' f' =>
+    cases hm : matchForallPrefix t f' with
+    | none => simp [hm] at h
+    | some r0 =>
+      rcases r0 with ⟨pss, B, b⟩
+      obtain ⟨ht_eq, hf_eq⟩ := matchForallPrefix_eq hm
+      simp only [hm] at h
+      rw [ht_eq] at ht
+      rw [hf_eq]
+      rcases Bool.or_eq_true_iff.mp h with h1 | h2
+      · split at h1
+        · next cs =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+          rcases h1 with ⟨_, h1⟩
+          cases hp : peel cs.length B with
+          | none => simp [hp] at h1
+          | some r1 =>
+            rcases r1 with ⟨qs, b'⟩
+            simp only [hp, Bool.and_eq_true, Bool.or_eq_true] at h1
+            rcases h1 with ⟨⟨⟨hbb, heq⟩, hav⟩, hin⟩
+            rw [peel_eq hp, ← exprEq_eq _ _ _ hbb, ← pAsmChain_false] at ht
+            have hav' : ∀ ps ∈ pss, (qs.map (false, ·)).all
+                (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+              fun ps hps => by simpa [List.all_map] using List.all_eq_true.mp hav ps hps
+            have hin' : ∀ ps ∈ pss, inhab ps = true := List.all_eq_true.mp hin
+            obtain ⟨⟨K, hK⟩, _, hF'⟩ := forallChain_lift_core hO hpf hTW pss hav' hin' ht
+            have hKb : ∀ q ∈ qs, feval_bool noGraph O P K (.Env tys vars) q = .Ok true :=
+              fun q hq => (hK (false, q) (List.mem_map_of_mem hq)).2 rfl
+            have hand : feval_bool noGraph O P K (.Env tys vars) (.And cs) = .Ok true := by
+              rcases heq with heq | heq
+              · rw [← exprEq_eq _ _ _ heq]
+                exact and_true fun c hc =>
+                  lifts_true [] qs (fun q hq => hKb q (by simpa using hq)) c hc
+              · rw [← exprEq_eq _ _ _ heq]
+                exact and_true hKb
+            exact assume_of hO Inox.FLocal.asmC_local hand hF'
+        · cases h1
+      · cases hp : peel 1 B with
+        | none => simp [hp] at h2
+        | some r1 =>
+          rcases r1 with ⟨qs, b'⟩
+          cases qs with
+          | nil => simp [hp] at h2
+          | cons q qs1 =>
+            cases qs1 with
+            | cons _ _ => simp [hp] at h2
+            | nil =>
+              simp only [hp, Bool.and_eq_true] at h2
+              rcases h2 with ⟨⟨⟨hbb, hq⟩, hav⟩, hin⟩
+              rw [← exprEq_eq _ _ _ hq]
+              rw [peel_eq hp, ← exprEq_eq _ _ _ hbb, ← pAsmChain_false] at ht
+              have hav' : ∀ ps ∈ pss, [(false, q)].all
+                  (fun pq => avoids (param_ids ps) pq.2 || offX (param_ids ps) pq.2) = true :=
+                fun ps hps => by simpa using List.all_eq_true.mp hav ps hps
+              have hin' : ∀ ps ∈ pss, inhab ps = true := List.all_eq_true.mp hin
+              obtain ⟨⟨K, hK⟩, _, hF'⟩ := forallChain_lift_core hO hpf hTW pss hav' hin' ht
+              exact assume_of hO Inox.FLocal.asmC_local
+                ((hK (false, q) List.mem_cons_self).2 rfl) hF'
+  · cases h
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem propImplies_of_false {n : Int} {E : Env} {a b : Expr}
+    (ha : ftruth noGraph O P n E a = .Ok false) :
+    ftruth noGraph O P n E (.PropImplies a b) = .Ok true := by
+  rw [ftruthA]; simp [ha]
+
+theorem propImplies_of_true {n : Int} {E : Env} {a b : Expr} {c : Bool}
+    (ha : ftruth noGraph O P n E a = .Ok true) (hb : ftruth noGraph O P n E b = .Ok c) :
+    ftruth noGraph O P n E (.PropImplies a b) = .Ok c := by
+  rw [ftruthA]; simp [ha, hb]
+
+theorem propAnd2_of_false {n : Int} {E : Env} {a b : Expr}
+    (ha : ftruth noGraph O P n E a = .Ok false) :
+    ftruth noGraph O P n E (.PropAnd [a, b]) = .Ok false := by
+  rw [ftruthA, ftruth_allA]; simp [ha]
+
+theorem propAnd2_of_true {n : Int} {E : Env} {a b : Expr} {c : Bool}
+    (ha : ftruth noGraph O P n E a = .Ok true) (hb : ftruth noGraph O P n E b = .Ok c) :
+    ftruth noGraph O P n E (.PropAnd [a, b]) = .Ok c := by
+  rw [ftruthA, ftruth_allA, ha]; simp only [↓reduceDIte]
+  rw [ftruth_allA, hb]
+  cases c with
+  | false => simp
+  | true => simp [ftruth_allA]
+
+theorem bool_implies_of_false {n : Int} {E : Env} {a b : Expr}
+    (ha : feval_bool noGraph O P n E a = .Ok false) :
+    feval_bool noGraph O P n E (.Implies a b) = .Ok true := by
+  unfold feval_boolA; rw [fevalA, ha]; simp
+
+theorem bool_implies_of_true {n : Int} {E : Env} {a b : Expr} {c : Bool}
+    (ha : feval_bool noGraph O P n E a = .Ok true) (hb : feval_bool noGraph O P n E b = .Ok c) :
+    feval_bool noGraph O P n E (.Implies a b) = .Ok c := by
+  unfold feval_boolA; rw [fevalA, ha]; simp [hb]
+
+theorem bool_and2_of_false {n : Int} {E : Env} {a b : Expr}
+    (ha : feval_bool noGraph O P n E a = .Ok false) :
+    feval_bool noGraph O P n E (.And [a, b]) = .Ok false := by
+  unfold feval_boolA; rw [fevalA, feval_andA, ha]; simp
+
+theorem bool_and2_of_true {n : Int} {E : Env} {a b : Expr} {c : Bool}
+    (ha : feval_bool noGraph O P n E a = .Ok true) (hb : feval_bool noGraph O P n E b = .Ok c) :
+    feval_bool noGraph O P n E (.And [a, b]) = .Ok c := by
+  unfold feval_boolA; rw [fevalA, feval_andA, ha]; simp only [↓reduceDIte]
+  rw [feval_andA, hb]
+  cases c with
+  | false => simp
+  | true => simp [feval_andA]
+
+theorem feval_bool_assume_inv {n : Int} {env : Env} {q b : Expr} {c : Bool}
+    (h : feval_bool noGraph O P n env (.Assume q b) = .Ok c) :
+    feval_bool noGraph O P n env q = .Ok true ∧ feval_bool noGraph O P n env b = .Ok c := by
+  cases hq : feval_bool noGraph O P n env q with
+  | Stuck => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
+  | OutOfFuel => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
+  | Ok qb =>
+    cases qb with
+    | false => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
+    | true =>
+      unfold feval_boolA at h
+      rw [fevalA, hq] at h
+      dsimp only at h
+      rw [dite_eq_left rfl] at h
+      exact ⟨rfl, by unfold feval_boolA; exact h⟩
+
+end
+
+/-- `lift-assumptions` for lifting an assumption out from under the right operand of a
+two-element conjunction or the conclusion of an implication, guarding the lifted assumption with
+the left operand or antecedent. Sound without assuming total functions. -/
+def liftConn (_ : List Fact) (t t' : Expr) : Bool :=
+  match t, t' with
+  | .PropImplies a (.PropAssume q b), .PropAssume (.PropImplies a1 q') (.PropImplies a2 b') =>
+    exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
+  | .Implies a (.Assume q b), .Assume (.Implies a1 q') (.Implies a2 b') =>
+    exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
+  | .PropAnd [a, .PropAssume q b], .PropAssume (.PropImplies a1 q') (.PropAnd [a2, b']) =>
+    exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
+  | .And [a, .Assume q b], .Assume (.Implies a1 q') (.And [a2, b']) =>
+    exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
+  | _, _ => false
+
+theorem liftConn_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : liftConn Fs t t' = true) :
+    ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+  intro fuel env r _ ht
+  unfold liftConn at h
+  split at h
+  · next a q b a1 q' a2 b' =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
+    rw [ftruthA] at ht
+    cases ha : ftruth noGraph O P fuel env a with
+    | Stuck => rw [ha] at ht; cases ht
+    | OutOfFuel => rw [ha] at ht; cases ht
+    | Ok ba =>
+      rw [ha] at ht
+      cases ba with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht
+        subst ht
+        exact propAssume_of hO (propImplies_of_false ha) (propImplies_of_false ha)
+      | true =>
+        simp only [↓reduceDIte] at ht
+        obtain ⟨⟨k, hq⟩, m, hb⟩ := propAssume_inv hO ht
+        have ha1 := truth_mono hO (show fuel ≤ max fuel k by omega) ha
+        have hq1 := truth_mono hO (show k ≤ max fuel k by omega) hq
+        have ha2 := truth_mono hO (show fuel ≤ max fuel m by omega) ha
+        have hb2 := truth_mono hO (show m ≤ max fuel m by omega) hb
+        exact propAssume_of hO (propImplies_of_true ha1 hq1) (propImplies_of_true ha2 hb2)
+  · next a q b a1 q' a2 b' =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _
+      (rfl : Inox.FMono.propForm (.Implies a (.Assume q b)) = false)] at ht
+    rw [fevalA] at ht
+    cases ha : feval_bool noGraph O P fuel env a with
+    | Stuck => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+    | OutOfFuel => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+    | Ok ba =>
+      rw [ha] at ht
+      cases ba with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceDIte, Inox.FMono.leafT, Result.Ok.injEq] at ht
+        subst ht
+        exact assume_of hO Inox.FLocal.asmC_local (bool_implies_of_false ha)
+          (ftruth_of_feval_bool (bool_implies_of_false ha))
+      | true =>
+        simp only [↓reduceDIte] at ht
+        cases hr : feval_bool noGraph O P fuel env (.Assume q b) with
+        | Stuck => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+        | OutOfFuel => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+        | Ok br =>
+          rw [hr] at ht
+          simp only [Inox.FMono.leafT, Result.Ok.injEq] at ht
+          subst ht
+          obtain ⟨hq, hb⟩ := feval_bool_assume_inv hr
+          exact assume_of hO Inox.FLocal.asmC_local (bool_implies_of_true ha hq)
+            (ftruth_of_feval_bool (bool_implies_of_true ha hb))
+  · next a q b a1 q' a2 b' =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
+    rw [ftruthA, ftruth_allA] at ht
+    cases ha : ftruth noGraph O P fuel env a with
+    | Stuck => rw [ha] at ht; cases ht
+    | OutOfFuel => rw [ha] at ht; cases ht
+    | Ok ba =>
+      rw [ha] at ht
+      cases ba with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht
+        subst ht
+        exact propAssume_of hO (propImplies_of_false ha) (propAnd2_of_false ha)
+      | true =>
+        simp only [↓reduceDIte] at ht
+        rw [ftruth_allA] at ht
+        cases hr : ftruth noGraph O P fuel env (.PropAssume q b) with
+        | Stuck => rw [hr] at ht; cases ht
+        | OutOfFuel => rw [hr] at ht; cases ht
+        | Ok br =>
+          rw [hr] at ht
+          have hbr : br = r := by
+            cases br with
+            | false => simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht; exact ht
+            | true => simp only [↓reduceDIte, ftruth_allA, Result.Ok.injEq] at ht; exact ht
+          subst hbr
+          obtain ⟨⟨k, hq⟩, m, hb⟩ := propAssume_inv hO hr
+          have ha1 := truth_mono hO (show fuel ≤ max fuel k by omega) ha
+          have hq1 := truth_mono hO (show k ≤ max fuel k by omega) hq
+          have ha2 := truth_mono hO (show fuel ≤ max fuel m by omega) ha
+          have hb2 := truth_mono hO (show m ≤ max fuel m by omega) hb
+          exact propAssume_of hO (propImplies_of_true ha1 hq1) (propAnd2_of_true ha2 hb2)
+  · next a q b a1 q' a2 b' =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _
+      (rfl : Inox.FMono.propForm (.And [a, .Assume q b]) = false)] at ht
+    rw [fevalA, feval_andA] at ht
+    cases ha : feval_bool noGraph O P fuel env a with
+    | Stuck => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+    | OutOfFuel => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+    | Ok ba =>
+      rw [ha] at ht
+      cases ba with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceDIte, Inox.FMono.leafT, Result.Ok.injEq] at ht
+        subst ht
+        exact assume_of hO Inox.FLocal.asmC_local (bool_implies_of_false ha)
+          (ftruth_of_feval_bool (bool_and2_of_false ha))
+      | true =>
+        simp only [↓reduceDIte] at ht
+        rw [feval_andA] at ht
+        cases hr : feval_bool noGraph O P fuel env (.Assume q b) with
+        | Stuck => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+        | OutOfFuel => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+        | Ok br =>
+          rw [hr] at ht
+          have hbr : br = r := by
+            cases br with
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceDIte, Inox.FMono.leafT, Result.Ok.injEq] at ht
+              exact ht
+            | true =>
+              simp only [↓reduceDIte, feval_andA, Inox.FMono.leafT, Result.Ok.injEq] at ht
+              exact ht
+          subst hbr
+          obtain ⟨hq, hb⟩ := feval_bool_assume_inv hr
+          exact assume_of hO Inox.FLocal.asmC_local (bool_implies_of_true ha hq)
+            (ftruth_of_feval_bool (bool_and2_of_true ha hb))
+  · cases h
+
 end Inox.Steps.LiftAsm

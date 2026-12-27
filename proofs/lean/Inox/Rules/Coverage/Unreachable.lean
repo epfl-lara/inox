@@ -116,4 +116,204 @@ theorem refuted_of_failPath {C : List SmtTerm} {S : List Lit} {ψ x : SmtTerm}
     (hnf : SmtTerm.not ψ ∈ C) (hp : FailPath C S ψ x) : Refuted C S x :=
   .leaf (hp.derives (.notE (v := true) (.clause hnf)))
 
+/-- `clausesIT` covers `(=> b (not fails))` whenever unit propagation derives some disjunct `a` of
+a query failure `ψ` (with `(not ψ) ∈ X`) from `b` true and `(not fails)` false. This covers
+chains of `Step.define`, `Step.defineGuarded`, and `Step.defineGuardedR` steps. -/
+theorem clausesIT_unreachable_of_uderives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term} {a ψ : SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X)
+    (ha : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (a, true))
+    (hp : FailPath (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] ψ a)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hψ : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (ψ, false) :=
+    .notE (v := true) (.clause (mem_clausesOfIT_X hX))
+  have hu := unitFact_of_derives hb hf ha (hp.derives hψ)
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-- `clausesIT` covers `(=> b (not fails))` where `fails` is defined under a guard `g` (implied by
+`b` along a `StepChain`) as a disjunct `a` of a query failure `ψ`. -/
+theorem clausesIT_unreachable_guarded_path {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b g fails a : Term} {ψ : SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X) (hdef : Step.defineGuarded fails g a ∈ r.fresh)
+    (hg : StepChain r b g)
+    (hp : FailPath (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] ψ (__eo_to_smt a))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hd : SmtTerm.imp (__eo_to_smt g) (.eq (__eo_to_smt fails) (__eo_to_smt a)) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkImp g (Inox.Extend.mkEq fails a)) rfl
+  have ha : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (__eo_to_smt a, true) :=
+    .eqT_L (.impT (.clause hd) (hg.uderives (.base (by simp)))) (.notE (v := false) (.base (by simp)))
+  exact clausesIT_unreachable_of_uderives hX ha hp hb hf
+
+/-- Symmetric variant of `clausesIT_unreachable_guarded_path` for `Step.defineGuardedR`. -/
+theorem clausesIT_unreachable_guardedR_path {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b g fails a : Term} {ψ : SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X) (hdef : Step.defineGuardedR fails g a ∈ r.fresh)
+    (hg : StepChain r b g)
+    (hp : FailPath (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] ψ (__eo_to_smt a))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hd : SmtTerm.imp (__eo_to_smt g) (.eq (__eo_to_smt a) (__eo_to_smt fails)) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkImp g (Inox.Extend.mkEq a fails)) rfl
+  have ha : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (__eo_to_smt a, true) :=
+    .eqT_R (.impT (.clause hd) (hg.uderives (.base (by simp)))) (.notE (v := false) (.base (by simp)))
+  exact clausesIT_unreachable_of_uderives hX ha hp hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `fails` is defined as `false`. -/
+theorem clausesIT_unreachable_def_false {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hdef : Step.define fails (.Boolean false) ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hd : SmtTerm.eq (__eo_to_smt fails) (.Boolean false) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    have hfalse : __eo_to_smt (Term.Boolean false) = .Boolean false := rfl
+    simpa only [eo_to_smt_mkEq, hfalse] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkEq fails (.Boolean false)) rfl
+  have hfls : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (.Boolean false, true) :=
+    .eqT_L (.clause hd) (.notE (v := false) (.base (by simp)))
+  have hu := unitFact_of_false hb hf hfls
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-- `clausesIT` covers `(=> b (not fails))` directly when `(not fails)` is in `clausesOfIT`. -/
+theorem clausesIT_unreachable_of_clause_not {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hnotC : SmtTerm.not (__eo_to_smt fails) ∈ Inox.Rules.clausesOfIT r Rf typed X)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hu := unitFact_of_derives hb hf (.clause hnotC) (.base (by simp))
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-- `clausesIT` covers `(=> b (not fails))` directly when `(not fails)` is in `X`. -/
+theorem clausesIT_unreachable_of_clause_not_X {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hX : SmtTerm.not (__eo_to_smt fails) ∈ X)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_of_clause_not (mem_clausesOfIT_X hX) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `b` true and `(not fails)` false derive a
+contradiction (in particular, when the blocker of a call with failing ground arguments clashes). -/
+theorem clausesIT_unreachable_of_blocker_clash {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term} {x : SmtTerm}
+    (ht : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (x, true))
+    (hf' : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (x, false))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hu := unitFact_of_derives hb hf ht hf'
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `b` derives `false` by unit propagation. -/
+theorem clausesIT_unreachable_of_blocker_false {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hfls : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (.Boolean false, true))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hu := unitFact_of_false hb hf hfls
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `b` derives some term `g` whose negation is in
+`clausesOfIT` (such as a ground-argument failure clause). -/
+theorem clausesIT_unreachable_of_blocker_not {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term} {g : SmtTerm}
+    (hg : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (g, true))
+    (hnotC : SmtTerm.not g ∈ Inox.Rules.clausesOfIT r Rf typed X)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_of_blocker_clash hg (.notE (v := true) (.clause hnotC)) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `b` derives some term `g` whose negation is in
+`X`. -/
+theorem clausesIT_unreachable_of_blocker_not_X {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term} {g : SmtTerm}
+    (hg : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (g, true))
+    (hX : SmtTerm.not g ∈ X)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_of_blocker_not hg (mem_clausesOfIT_X hX) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever the blocker `b` derives a disjunct `g` of a
+query failure `ψ` (with `(not ψ) ∈ X`) along a `FailPath`. -/
+theorem clausesIT_unreachable_of_blocker_failPath {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term} {g ψ : SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X)
+    (hg : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] (g, true))
+    (hp : FailPath (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] ψ g)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_of_uderives hX hg hp hb hf
+
+/-- Ground-argument call failure path: if a call's blocker `b` implies a failure literal `g` along
+a `StepChain`, and `g` is a disjunct of a query failure `ψ` (with `(not ψ) ∈ X`) along a `FailPath`,
+then `clausesIT` covers `(=> b (not fails))`. -/
+theorem clausesIT_unreachable_ground_call {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b g fails : Term} {ψ : SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X) (hchain : StepChain r b g)
+    (hp : FailPath (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (.not (__eo_to_smt fails), false)] ψ (__eo_to_smt g))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_of_blocker_failPath hX (hchain.uderives (.base (by simp))) hp hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `fails` itself is refuted by cases where `b`
+holds, without needing `fails` to be an uninterpreted constant. -/
+theorem clausesIT_unreachable_split_direct {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hf' : Refuted (Inox.Rules.clausesOfIT r Rf typed X) [(__eo_to_smt b, true)]
+      (__eo_to_smt fails))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt fails) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hu : splitFact (Inox.Rules.clausesOfIT r Rf typed X)
+      (.imp (__eo_to_smt b) (.not (__eo_to_smt fails))) = true := by
+    simp only [splitFact, hb, hf, decide_true, Bool.true_and, refute_complete hf']
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true, Bool.true_or]
+
 end Inox.Rules.Coverage

@@ -180,7 +180,7 @@ theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)
     exact ih x n hx e
   | map _ _ _ ik ih1 ih2 ih3 =>
     obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd) ((keysOk_congr ek).1 ik)
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd) ((keyCnt_congr ek).1 ik)
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
       exact ih1 k' v' m e1
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
