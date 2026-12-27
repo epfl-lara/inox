@@ -122,7 +122,7 @@ trait Constructors { self: Trees =>
     if (a.isInstanceOf[Terminal] && a == b ) {
       BooleanLiteral(true)
     } else if (a.isInstanceOf[Literal[?]] && b.isInstanceOf[Literal[?]]) {
-      BooleanLiteral(a == b)
+      BooleanLiteral(exprOps.normalizeLiteral(a.asInstanceOf[Literal[?]]) == exprOps.normalizeLiteral(b.asInstanceOf[Literal[?]]))
     } else {
       Equals(a, b)
     }

@@ -465,6 +465,27 @@ class EvaluatorSuite extends AnyFunSuite {
     ) === Int32Literal(3)
   }
 
+  test("Equality of NaN and fraction literals") {
+    val e = evaluator(ctx)
+    val negativeNaN = FPLiteral(8, 24, FPLiteral.NaN(8, 24).value + 32)
+    val otherNaN = FPLiteral(8, 24, scala.collection.immutable.BitSet((24 to 31) :+ 1*))
+
+    eval(e, Equals(negativeNaN, otherNaN)) === BooleanLiteral(true)
+    eval(e, Equals(FPLiteral.plusZero(8, 24), FPLiteral.minusZero(8, 24))) === BooleanLiteral(false)
+    eval(e, Equals(FractionLiteral(2, 4), FractionLiteral(1, 2))) === BooleanLiteral(true)
+    eval(e, ElementOfSet(otherNaN, FiniteSet(Seq(negativeNaN), FPType(8, 24)))) === BooleanLiteral(true)
+    eval(e, MapApply(
+      FiniteMap(Seq(FractionLiteral(2, 4) -> Int32Literal(1)), Int32Literal(0), RealType(), Int32Type()),
+      FractionLiteral(1, 2))
+    ) === Int32Literal(1)
+
+    val fpVar = ValDef.fresh("f", FPType(8, 24))
+    val realVar = ValDef.fresh("r", RealType())
+    val env = Map(fpVar -> negativeNaN, realVar -> FractionLiteral(2, 4))
+    eval(e, Equals(fpVar.toVariable, FPLiteral.NaN(8, 24)), env) === BooleanLiteral(true)
+    eval(e, Equals(realVar.toVariable, FractionLiteral(1, 2)), env) === BooleanLiteral(true)
+  }
+
   test("Set Operations") {
     val e = evaluator(ctx)
 
