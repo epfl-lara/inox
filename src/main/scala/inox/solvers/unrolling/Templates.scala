@@ -1221,8 +1221,9 @@ trait Templates
     * Fresh witness arguments `ws` are introduced such that `f1` and `f2` differ on `ws` whenever
     * `guard` holds and `f1 != f2`: one of `f1(ws)` and `f2(ws)` fails and the other doesn't, or
     * neither fails and `f1(ws) != f2(ws)`. The applications on `ws` are the only ones whose failure
-    * the witness doesn't exclude. Under `none` function equality, a fresh literal, which only the
-    * model checks assume, states that neither fails (see [[UnfoldingModes.definedWitnesses]]). The
+    * the witness doesn't exclude. Where functions are partial and have distinguishing inputs, a
+    * fresh literal, which model checks assume on demand when extracted models need a non-failing
+    * distinguishing input, states that neither fails (see [[UnfoldingModes.definedWitnesses]]). The
     * witnesses are typed as free variables, so function-typed witnesses are themselves registered as
     * free functions (and will in turn receive witnesses).
     *
@@ -1278,7 +1279,7 @@ trait Templates
     // (see [[UnfoldingModes.definedWitnesses]]), once the failures are defined
     val defined = failures.filter(_ => modes.definedWitnesses).toSeq.flatMap { (err1, err2) =>
       val literal = encodeSymbol(Variable.fresh("b_def", BooleanType(), true))
-      recordDefinedWitness(literal)
+      recordDefinedWitness(f1, f2, literal)
       Rule.Hypothesis(literal, witnessStart.get, mkAnd(mkNot(err1), mkNot(err2))).clauses
     }
 

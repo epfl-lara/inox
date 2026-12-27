@@ -155,10 +155,11 @@ for "`f(a)` fails", which the encoding builds as follows:
   before it that may fail, and the assumptions of the body stay in it.
 - The distinguishing input `w` of two functions `f` and `g` (see `function-witnesses.md`) is the one
   place where an application may fail: if `f != g`, either exactly one of `f(w)` and `g(w)` fails, or
-  neither fails and `f(w) != g(w)`. Under `none`, the extracted models can't tell apart functions
-  that only differ in where they fail (their tests apply them, and fail where they do), so the model
-  checks first assume, under a literal of each input that refutations never assume, that neither
-  fails (`UnfoldingModes.definedWitnesses`).
+  neither fails and `f(w) != g(w)`. Under both `none` and `extensional`, extracted models prefer
+  inputs where neither fails so tests don't have to compare functions, so when extraction needs to
+  separate such a pair, the model checks assume its per-pair literal on demand (prioritized ahead
+  of pending equalities and dropped via unsat cores only when unsatisfiable on their own), and
+  refutations never assume them (`UnfoldingModes.definedWitnesses`).
 
 The evaluator compares functions the same way (`RecursiveEvaluator.valuesEqual`).
 

@@ -137,13 +137,17 @@ distinguishing input otherwise (§9).
   `f(w̄)` and `h(w̄)` fails, or neither fails and their results differ (see
   `partial-execution.md` §4), under `none` as well as under `extensional`,
 - the free typing of `w̄` under `s_p`, and
-- under `none`, where functions are partial, a fresh literal `d_p` and the clause
+- where functions are partial (under both `none` and `extensional`), a fresh literal `d_p` and the
+  clause
 
       (def_p)  d_p ∧ s_p ⇒ ¬fails(f(w̄)) ∧ ¬fails(h(w̄))
 
-  Extracted models can't tell apart two functions that only differ in where they fail, as their
-  tests apply the functions, and applying a function where it fails fails the test. So the model
-  checks first look for inputs on which neither fails (`UnfoldingModes.definedWitnesses`).
+  Extracted models can't tell apart two functions that only differ in where they fail without
+  comparing functions: their tests apply the functions, and applying a function where it fails fails
+  the test (under `none`, function comparisons are forbidden; under `extensional` with propositional
+  typing, they can't appear in non-proposition branches either). So when extraction needs to separate
+  a pair whose witness fails on one side, the model checks assume that pair's `d_p` on demand
+  (`UnfoldingModes.definedWitnesses`).
 
 When `w̄` has function type, it is registered as free, so it gets pairs of its own.
 
@@ -161,23 +165,26 @@ Everything created while instantiating `p`, or later unfolded from it, inherits 
 **Level.** `L` is 0 until the first model is found, then grows by one with each unrolling. `E_i` is
 the set of `e_p` for pairs not instantiated yet. It is assumed only while `L > 0`.
 
-**Rules.** `Di` is the set of `d_p` of the instantiated pairs. The model check runs on `Φi ∪ Ψi`
-under `U ∪ Bi ∪ Ei ∪ Di`.
-
-- **RD.** If it is UNSAT and `Di` is not empty, check again under `U ∪ Bi ∪ Ei`, and continue with
-  that check.
+**Rules.** `Di` is the set of `d_p` requested by model extraction for pairs that must be told apart
+without comparing functions (and not already refuted). The model check runs on `Φi ∪ Ψi` under
+`U ∪ Bi ∪ Ei ∪ Di`.
 
 If the check is UNSAT and `Ei` is not empty:
 
 - **R1.** Let `N` be the set of literals `e_p` in the unsat core, or all of `Ei` when the solver gives
   no core. If some pairs of `N` have depth at most `L`, instantiate them and check again.
-- **R2.** Otherwise, check again without `Ei`. If that check is SAT, the equalities are to blame even
-  though the core doesn't show it. Solvers don't reliably report every assumption they use: Z3 often
-  leaves the equality literals out. In that case, instantiate every pending pair of depth at most `L`,
-  or go to the proof check if there is none. If the check without `Ei` is UNSAT, continue with its
-  result.
+- **R2.** Otherwise, check again under `U ∪ Bi ∪ Di` (without `Ei` or direct ties). If that check is
+  SAT, the equalities are to blame even though the core doesn't show it. Solvers don't reliably report
+  every assumption they use: Z3 often leaves the equality literals out. In that case, instantiate every
+  pending pair of depth at most `L`, or go to the proof check if there is none. If the check without
+  `Ei` is UNSAT, continue with its result.
 
-All further decisions are therefore based on a check that didn't assume `Ei`.
+- **RD.** When a check without `Ei` (or direct ties) is UNSAT and `Di` is not empty, drop the `d_p`
+  in the unsat core (or all remaining `Di` when the solver gives no core or none appear in it) and
+  check again, so that unrelated pairs keep their `d_p` preference and no UNSAT answer assumes any
+  `d_p`.
+
+All further decisions are therefore based on a check that assumed neither `Ei` nor `Di`.
 
 - **R0.** SAT, `L = 0`, and some pair is pending. Set `L := 1` and check again.
 - **Otherwise**, the loop proceeds as without witnesses. SAT goes to validation, or to the finite

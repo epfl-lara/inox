@@ -24,17 +24,6 @@ class UnfoldingModes(options: Options) {
     * `optAssumeChecked`, functions are total and failures make their paths infeasible. */
   val partialFunctions: Boolean = !assumeChecked
 
-  /** Whether the model checks prefer distinguishing inputs on which neither function fails.
-    *
-    * Where functions are partial, two functions may only differ in where they fail, and their
-    * distinguishing input is then one where exactly one of them fails (see `function-witnesses.md`).
-    * Without function equality, extracted models can't tell such functions apart: their tests apply
-    * functions, and applying a function where it fails fails the test. So the model checks first look
-    * for inputs on which neither fails, as the checks under the pending equalities do (see
-    * [[WitnessTemplates.definedWitnesses]]), and refutations never assume it. Under extensional
-    * equality, the evaluator compares functions by their results, failures included. */
-  val definedWitnesses: Boolean = partialFunctions && functionEquality == FunctionEquality.None
-
   /** Whether distinct functions have a distinguishing input, that is whether function equality is
     * extensional or unobservable (see [[optFunctionEquality]]).
     *
@@ -45,6 +34,19 @@ class UnfoldingModes(options: Options) {
     * intensional equality, distinct functions may agree on every input, and models compare them
     * structurally instead. */
   val functionWitnesses: Boolean = functionEquality != FunctionEquality.Intensional
+
+  /** Whether the model checks prefer distinguishing inputs on which neither function fails.
+    *
+    * Where functions are partial, two functions may only differ in where they fail, and their
+    * distinguishing input is then one where exactly one of them fails (see `function-witnesses.md`).
+    * Extracted models can't tell such functions apart without comparing functions: their tests apply
+    * functions, and applying a function where it fails fails the test. Under `none`, function
+    * comparisons are forbidden; under `extensional` with propositional typing, they can't appear in
+    * non-proposition branches either. So when extraction needs to separate a pair of functions that
+    * only differ in where they fail, the model checks assume that pair's literal on demand (see
+    * [[WitnessTemplates.definedWitness]]), prioritized ahead of pending equalities and dropping only
+    * literals blamed by unsat cores when unsatisfiable on their own, so refutations never assume them. */
+  val definedWitnesses: Boolean = partialFunctions && functionWitnesses
 
   /** Without function equality, the equality of two lambdas can't be observed, and their distinguishing
     * input is only needed when model extraction must tell them apart (see

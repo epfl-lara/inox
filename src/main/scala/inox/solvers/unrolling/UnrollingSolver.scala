@@ -320,6 +320,10 @@ abstract class AbstractUnrollingSolver private
     * which then join the regular unfolding (see [[LambdaTemplates.promoteWitnesses]]). */
   private var exposedWitnesses: Set[Encoded] = OrderedSet.empty
 
+  /** The defined-witness literals of the distinguishing inputs that the last model extraction
+    * needed to be non-failing (see [[WitnessTemplates.definedWitness]]). */
+  private var requestedDefined: Set[Encoded] = OrderedSet.empty
+
   protected var failures: ListBuffer[Throwable] = new ListBuffer
   protected var abort: Boolean = false
 
@@ -1202,9 +1206,14 @@ abstract class AbstractUnrollingSolver private
               val others = arguments.map(_(i)).foldLeft(Seq.empty[Encoded]) { (acc, other) =>
                 if (modelEq(other, arg) || acc.exists(modelEq(_, other))) acc else acc :+ other
               }
-              val conds = others.map(other => other -> separate(v.toVariable, v.getType, arg, other))
               def interchangeable(other: Encoded): Boolean =
                 arguments.forall(as => !modelEq(as(i), other) || sameResult(as, args))
+              val conds = others.map { other =>
+                var failingDefined = OrderedSet.empty[Encoded]
+                val cond = separate(v.toVariable, v.getType, arg, other, failingDefined += _)
+                if (cond.isEmpty && !interchangeable(other)) requestedDefined ++= failingDefined
+                other -> cond
+              }
               if (conds.forall((other, cond) => cond.isDefined || interchangeable(other))) andJoin(conds.flatMap(_._2))
               else Equals(v.toVariable, exArg)
             }
@@ -1212,37 +1221,48 @@ abstract class AbstractUnrollingSolver private
           /* A test that holds when `x` is the model value `a`, and fails when it is `b`, if the model
            * has one that doesn't need comparing functions. `a` and `b` differ in the model. Functions
            * are tested on their distinguishing inputs, and datatypes on their constructors and fields. */
-          def separate(x: Expr, tpe: Type, a: Encoded, b: Encoded): Option[Expr] = {
+          def separate(x: Expr, tpe: Type, a: Encoded, b: Encoded, onFailingDefined: Encoded => Unit): Option[Expr] = {
             // the first test among `parts` (lazily), trying those without functions first
             def firstOf(parts: Seq[(Type, Expr, Encoded, Encoded)]): Option[Expr] =
               parts.filterNot(p => modelEq(p._3, p._4)).sortBy(p => hasFunctions(p._1))
-                .iterator.flatMap((tpe, x, a, b) => separate(x, tpe, a, b)).nextOption()
+                .iterator.flatMap((tpe, x, a, b) => separate(x, tpe, a, b, onFailingDefined)).nextOption()
 
             tpe match {
               case _ if !hasFunctions(tpe) => Some(Equals(x, extractValue(a, tpe, nextSeen)))
 
               case ft: FunctionType =>
                 // a distinguishing input may be one where only one of `a` and `b` fails
-                val inputs = templates.witnesses.distinguishingInputs.collectFirst {
-                  case ((f1, f2), (tpe, ws)) if tpe == ft &&
+                val matching = templates.witnesses.distinguishingInputs.collect {
+                  case (pair @ (f1, f2), (tpe, ws)) if tpe == ft &&
                     ((modelEq(f1, a) && modelEq(f2, b)) || (modelEq(f1, b) && modelEq(f2, a))) &&
                     (failsAt(a, ft, ws) || failsAt(b, ft, ws) ||
-                      !modelEq(templates.mkApp(a, ft, ws), templates.mkApp(b, ft, ws))) => ws
+                      !modelEq(templates.mkApp(a, ft, ws), templates.mkApp(b, ft, ws))) => (pair, ws)
                 }
 
-                // the pair may only have an on-demand distinguishing input, which we then request
-                if (inputs.isEmpty) {
+                val nonFailing = matching.collect {
+                  case (_, ws) if !failsAt(a, ft, ws) && !failsAt(b, ft, ws) => ws
+                }
+
+                if (nonFailing.isEmpty) {
+                  // the pair may only have an on-demand distinguishing input, which we then request
                   for ((tpe, ws) <- onDemandWitnesses if tpe == ft; (f1, f2, equality, depth) <- ws
                        if (modelEq(f1, a) && modelEq(f2, b)) || (modelEq(f1, b) && modelEq(f2, a))) {
                     requestedWitnesses += equality -> depth
                   }
-                }
-
-                // Applying `x` to an input where `a` or `b` fails would fail as well, so functions that
-                // are told apart by where they fail are compared as such.
-                inputs.filterNot(ws => failsAt(a, ft, ws) || failsAt(b, ft, ws)).flatMap { ws =>
-                  val app = Application(x, (ws zip ft.from).map((w, tpe) => extractValue(w, tpe, nextSeen)))
-                  separate(app, ft.to, templates.mkApp(a, ft, ws), templates.mkApp(b, ft, ws))
+                  // record defined-witness literals so model checks can ask for a non-failing witness
+                  val direct = matching.collect {
+                    case (pair @ (f1, f2), _) if (f1 == a && f2 == b) || (f1 == b && f2 == a) => pair
+                  }
+                  val pairs = if (direct.nonEmpty) direct else matching.map(_._1)
+                  for ((f1, f2) <- pairs; d <- templates.witnesses.definedLiteral(f1, f2)) {
+                    onFailingDefined(d)
+                  }
+                  None
+                } else {
+                  nonFailing.iterator.flatMap { ws =>
+                    val app = Application(x, (ws zip ft.from).map((w, tpe) => extractValue(w, tpe, nextSeen)))
+                    separate(app, ft.to, templates.mkApp(a, ft, ws), templates.mkApp(b, ft, ws), onFailingDefined)
+                  }.nextOption()
                 }
 
               case TupleType(tps) =>
@@ -1535,6 +1555,11 @@ abstract class AbstractUnrollingSolver private
     // which are tied with clauses instead (see [[tieQuotients]])
     private var directTies: Seq[(Encoded, Encoded)] = Seq.empty
     private var refutedTies: Set[Encoded] = ListSet.empty
+    // The literals under which the distinguishing inputs needed by extracted functions are ones
+    // where neither function fails (see [[WitnessTemplates.definedWitness]]), and those a check
+    // refuted, which are no longer requested
+    private var requiredDefined: Set[Encoded] = OrderedSet.empty
+    private var refutedDefined: Set[Encoded] = OrderedSet.empty
 
     def run(): config.Response[Model, Assumptions] =
       try runStates() finally unrollCounts :+= unrollCount
@@ -1611,11 +1636,27 @@ abstract class AbstractUnrollingSolver private
       * made on a check without either. */
     private def lambdaDistinctions: Set[Encoded] = templates.witnesses.distinctions
 
-    /** The literals under which the distinguishing inputs are ones where neither function fails, which
-      * the model checks assume first (see [[WitnessTemplates.definedWitnesses]]). A check that is
-      * unsatisfiable under them is run again without them, so that the decisions are made on a check
-      * that doesn't assume them. */
-    private def definedWitnesses: Set[Encoded] = templates.witnesses.defined
+    /* When `res` is unsatisfiable while `requiredDefined` is non-empty, drops the `d_p` blamed by
+     * its unsat core (or all remaining if no core was returned or none appeared in it) into
+     * `refutedDefined` and returns `true`, so that an UNSAT answer never assumes any `d_p` while
+     * unrelated required witnesses keep the preference. */
+    private def dropBlamedDefined(res: Response): Boolean =
+      if (res.isInstanceOf[Unsatisfiable] && requiredDefined.nonEmpty && !abort) {
+        def atom(e: Encoded): Encoded = templates.extractNot(e).getOrElse(e)
+        val inCore = res match {
+          case UnsatWithAssumptions(core) =>
+            val atoms = core.map(atom)
+            requiredDefined.filter(d => atoms(atom(d)))
+          case _ => requiredDefined
+        }
+        val toDrop = if (inCore.nonEmpty) inCore else requiredDefined
+        requiredDefined --= toDrop
+        refutedDefined ++= toDrop
+        reporter.debug(" - Checking again with distinguishing inputs where functions may fail")
+        true
+      } else {
+        false
+      }
 
     /* The equalities between functions without distinguishing inputs that appear in the unsat core
      * of `res`, or all of them if the solver gave no core. Cores aren't necessarily reported as
@@ -1698,21 +1739,16 @@ abstract class AbstractUnrollingSolver private
           )
         }
 
-      // a check that is unsatisfiable with the distinguishing inputs where neither function fails
-      // is run again with any distinguishing inputs, so that an UNSAT answer doesn't assume them
-      val defined = definedWitnesses
-      var resWithEqualities = check(equalities.keySet ++ distinctions ++ defined)
-      if (resWithEqualities.isInstanceOf[Unsatisfiable] && defined.nonEmpty) {
-        reporter.debug(" - Checking again with distinguishing inputs where functions may fail")
-        resWithEqualities = check(equalities.keySet ++ distinctions)
-      }
+      // assume the non-failing distinguishing inputs requested by extracted functions; blamed ones
+      // are dropped only once pending equalities and ties have been ruled out
+      var resWithEqualities = check(equalities.keySet ++ distinctions ++ requiredDefined)
 
       // a check that the ties refute is run again without those it blames, so that an UNSAT
       // answer assumes none of them
       if (resWithEqualities.isInstanceOf[Unsatisfiable] && directTies.nonEmpty) {
         val assumed = directTies
         directTies = Seq.empty
-        val resWithoutTies = check(equalities.keySet ++ distinctions)
+        val resWithoutTies = check(equalities.keySet ++ distinctions ++ requiredDefined)
         if (resWithoutTies.isInstanceOf[Unsatisfiable]) {
           // the ties are not to blame, and are assumed again by the next model check
           directTies = assumed
@@ -1735,11 +1771,21 @@ abstract class AbstractUnrollingSolver private
       reporter.debug(" - Finished search with blocked literals")
 
       // the equalities are only assumed in `resWithEqualities`, so that every UNSAT answer below
-      // comes from a check without them
+      // comes from a check without them; requiredDefined is dropped only if unsatisfiable on its own
       val next: Either[CheckState, Response] = resWithEqualities match {
         case Abort() => Right(resWithEqualities)
         case _: Unsatisfiable if equalities.nonEmpty || distinctions.nonEmpty =>
-          blamedEqualities(coreEqualities(resWithEqualities, equalities), equalities, check(Seq.empty))
+          def withoutEqualities: Response = {
+            val assumed = directTies
+            directTies = Seq.empty
+            try check(requiredDefined) finally directTies = assumed
+          }
+          blamedEqualities(coreEqualities(resWithEqualities, equalities), equalities, withoutEqualities) match {
+            case Right(res) if dropBlamedDefined(res) => Left(ModelCheck)
+            case other => other
+          }
+        case _: Unsatisfiable if dropBlamedDefined(resWithEqualities) =>
+          Left(ModelCheck)
         case _ => Right(resWithEqualities)
       }
 
@@ -1829,25 +1875,25 @@ abstract class AbstractUnrollingSolver private
               equalities.toOrderedSet
             )
           }
-          // with the distinguishing inputs where neither function fails first (see [[modelCheck]])
-          val defined = definedWitnesses
-          val res = check(equalities.keySet ++ distinctions ++ defined) match {
-            case _: Unsatisfiable if defined.nonEmpty && !abort => check(equalities.keySet ++ distinctions)
-            case res => res
-          }
-          val next = res match {
+          // with the requested non-failing distinguishing inputs first (see [[modelCheck]])
+          val res = check(equalities.keySet ++ distinctions ++ requiredDefined)
+          val next: Either[Option[Map[Encoded, Int]], Response] = res match {
             case _: Unsatisfiable if (equalities.nonEmpty || distinctions.nonEmpty) && !abort =>
               val inCore = coreEqualities(res, equalities).filter(_._2 <= witnessLevel)
-              if (inCore.nonEmpty) Left(inCore)
-              else check(Seq.empty) match {
-                case _: Satisfiable => Left(equalities.filter(_._2 <= witnessLevel))
-                case _ => Right(res)
+              if (inCore.nonEmpty) Left(Some(inCore))
+              else check(requiredDefined) match {
+                case _: Satisfiable => Left(Some(equalities.filter(_._2 <= witnessLevel)))
+                case r if dropBlamedDefined(r) => Left(None)
+                case r => Right(r)
               }
+            case _: Unsatisfiable if dropBlamedDefined(res) =>
+              Left(None)
             case _ => Right(res)
           }
           popUnderlying()
-          next.left.map { needed =>
-            if (needed.nonEmpty) instantiateWitnesses(needed) else InstantiateQuantifiers
+          next.left.map {
+            case Some(needed) => if (needed.nonEmpty) instantiateWitnesses(needed) else InstantiateQuantifiers
+            case None => FiniteRangeCheck
           }
         }
 
@@ -2111,6 +2157,7 @@ abstract class AbstractUnrollingSolver private
       } else {
         requestedWitnesses = OrderedMap.empty
         exposedWitnesses = OrderedSet.empty
+        requestedDefined = OrderedSet.empty
         (try { Some(withEmptyTypes(extractTotalModel(umodel), umodel)) } catch {
           case NoSimpleValue(tpe) =>
             if (!silentErrors) {
@@ -2133,6 +2180,7 @@ abstract class AbstractUnrollingSolver private
       // the extracted functions need these distinguishing inputs to tell their arguments apart,
       // and they are unfolded fairly, like the others (see [[LambdaTemplates.witnessEqualities]])
       val requested = requestedWitnesses.filter(_._2 <= (witnessLevel max 1)).keySet
+      val newDefined = requestedDefined -- requiredDefined -- refutedDefined
       if (requested.nonEmpty && !abort) {
         reporter.debug(" - Instantiating requested distinguishing function inputs")
         for (cl <- templates.witnesses.instantiate(requested)) {
@@ -2150,6 +2198,10 @@ abstract class AbstractUnrollingSolver private
         for (cl <- templates.witnesses.promote(exposedWitnesses)) {
           assertClause(cl)
         }
+        ModelCheck
+      } else if (newDefined.nonEmpty && !abort) {
+        reporter.debug(" - Requiring non-failing distinguishing function inputs")
+        requiredDefined ++= newDefined
         ModelCheck
       } else if (checkModels && valid) {
         sat

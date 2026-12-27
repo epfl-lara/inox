@@ -245,19 +245,21 @@ trait WitnessTemplates { self: Templates =>
   private[unrolling] def registerWitnessedFunction(ft: FunctionType, guard: Encoded, f: Encoded): Unit =
     witnessFunctions += ft -> (witnessFunctions(ft) + (guard -> f))
 
-  /** The literals under which the instantiated distinguishing inputs are ones where neither function
-    * fails (see [[UnfoldingModes.definedWitnesses]]).
+  /** The literal under which the instantiated distinguishing input of `(f1, f2)` is one where
+    * neither function fails (see [[UnfoldingModes.definedWitnesses]]).
     *
     * Where functions are partial, two distinct functions may only differ in where they fail, so a
-    * distinguishing input may be one where exactly one of them fails. Without function equality,
-    * extracted models can't tell such functions apart, so the model checks first assume these
-    * literals, and only check again without them when that is unsatisfiable. Like the equalities,
-    * they only occur in antecedents and are never assumed by refutations. */
-  protected def definedWitnesses: Set[Encoded] = definedLiterals.toOrderedSet
+    * distinguishing input may be one where exactly one of them fails. Under both `none` and
+    * `extensional`, extracted models prefer inputs where neither fails so tests don't have to compare
+    * functions, so the model checks assume these literals on demand for pairs that extraction needs
+    * to separate, and drop only those blamed by unsat cores when unsatisfiable on their own. Like
+    * the equalities, they only occur in antecedents and are never assumed by refutations. */
+  protected def definedWitness(f1: Encoded, f2: Encoded): Option[Encoded] = definedLiterals.get(f1 -> f2)
 
-  /** Records the literal under which an instantiated distinguishing input is one where neither
-    * function fails (see [[definedWitnesses]]). */
-  private[unrolling] def recordDefinedWitness(literal: Encoded): Unit = definedLiterals += literal
+  /** Records the literal under which the instantiated distinguishing input of `(f1, f2)` is one
+    * where neither function fails (see [[definedWitness]]). */
+  private[unrolling] def recordDefinedWitness(f1: Encoded, f2: Encoded, literal: Encoded): Unit =
+    definedLiterals += (f1 -> f2) -> literal
 
   /** Records the distinguishing input `ws` of type `tpe` of the functions `f1` and `f2`. */
   private[unrolling] def recordDistinguishingInput(f1: Encoded, f2: Encoded, tpe: FunctionType, ws: Seq[Encoded]): Unit = {
@@ -293,7 +295,7 @@ trait WitnessTemplates { self: Templates =>
     private[WitnessTemplates] val witnessInputs = new IncrementalMap[(Encoded, Encoded), (FunctionType, Seq[Encoded])]
 
     /** The literals under which the distinguishing inputs are ones where neither function fails. */
-    private[WitnessTemplates] val definedLiterals = new IncrementalSet[Encoded]
+    private[WitnessTemplates] val definedLiterals = new IncrementalMap[(Encoded, Encoded), Encoded]
 
     /** The distinguishing inputs that haven't been instantiated yet. */
     private[WitnessTemplates] val pendingWitnesses = new IncrementalSet[PendingWitness]
