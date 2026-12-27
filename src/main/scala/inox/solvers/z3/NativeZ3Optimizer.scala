@@ -34,8 +34,17 @@ trait NativeZ3Optimizer extends Z3Unrolling with AbstractUnrollingOptimizer  { s
 
     val name = "z3-opt"
 
-    private val optimizer: ScalaZ3Optimizer = z3.mkOptimizer()
-    rlimit.foreach(optimizer.setRlimit)
+    private val optimizer: ScalaZ3Optimizer = {
+      var initialized = false
+      try {
+        val o = z3.mkOptimizer()
+        rlimit.foreach(o.setRlimit)
+        initialized = true
+        o
+      } finally {
+        if (!initialized) free()
+      }
+    }
     private val defaultGroup = "inox$default"
 
     def assertCnstr(ast: Z3AST): Unit = tryZ3(optimizer.assertCnstr(ast))
@@ -84,6 +93,4 @@ trait NativeZ3Optimizer extends Z3Unrolling with AbstractUnrollingOptimizer  { s
       if (pushed) tryZ3(optimizer.pop())
     }
   }
-
-  override def free(): Unit = Z3Native.lock.synchronized(super.free())
 }

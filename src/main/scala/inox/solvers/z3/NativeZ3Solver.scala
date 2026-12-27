@@ -22,8 +22,6 @@ class NativeZ3Solver(override val program: Program)
   protected val underlying =
     Z3Native.lock.synchronized(new Underlying(targetProgram, self.context)(using targetSemantics))
 
-  override def free(): Unit = Z3Native.lock.synchronized(super.free())
-
   private class Underlying(override val program: targetProgram.type,
                            override val context: Context)
                           (using override val semantics: targetSemantics.type)

@@ -35,7 +35,8 @@ class UninterpretedZ3Solver(override val program: Program, override val context:
   val name = "z3-u"
   val description = "Uninterpreted Z3 Solver"
 
-  private val underlying = new Underlying(program, context)
+  // Z3 contexts are created and deleted one at a time, see `Z3Native.lock`
+  private val underlying = Z3Native.lock.synchronized(new Underlying(program, context))
 
   private val freeVars = new IncrementalSet[Variable]
 
