@@ -236,6 +236,84 @@ MATRIX_CASES = [
 (assert (not (= (@ (compose (mkAdd 1) (mkAdd 2)) z) (+ z 3))))""",
         FUNCTION_EQUALITIES,
     ),
+    (
+        "let-bound-refinements",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("Let", "Variable", "IntegerLiteral", "Plus", "GreaterThan",
+         "FunctionInvocation", "Equals"),
+        """(define-fun incPos ((x (! Int :var v :restrict (let ((a!0 (+ v 1)) (b!0 1)) (> a!0 b!0)))))
+  (! Int :var r :restrict (let ((z!0 (+ r 1))) (> z!0 1)))
+  (+ x 1))
+(declare-const n Int)
+(assert (and (> n 0) (not (= (incPos n) (+ n 1)))))""",
+        ("none",),
+    ),
+    (
+        "finite-key-maps",
+        "maps",
+        ("MapType", "BooleanType", "IntegerType", "BVType"),
+        ("FiniteMap", "MapApply", "MapUpdated", "Equals",
+         "BooleanLiteral", "IntegerLiteral", "BVLiteral"),
+        """(declare-const m1 (Array Bool Int))
+(declare-const m2 (Array Bool Int))
+(declare-const mb (Array (_ BitVec 2) Int))
+(assert (or (not (= (store (store m1 true 1) false 2) (store (store m2 false 2) true 1)))
+            (and (= (select mb #b00) 0) (= (select mb #b01) 0)
+                 (= (select mb #b10) 0) (= (select mb #b11) 0)
+                 (not (= mb ((as const (Array (_ BitVec 2) Int)) 0))))))""",
+        ("none",),
+    ),
+    (
+        "quotients-lambda-captures",
+        "quotients",
+        ("ADTType", "RefinementType", "FunctionType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "Lambda", "Application", "FunctionInvocation",
+         "Equals", "Plus", "Times", "GreaterThan"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(define-fun scale ((k Int) (q Frac)) (-> Int Int)
+  (lambda ((x Int)) (+ (* k x) (num (rep q)))))
+(declare-const a Frac)
+(declare-const b Frac)
+(declare-const k Int)
+(declare-const x Int)
+(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2)
+             (= (num (rep b)) 2) (= (den (rep b)) 4)
+             (= a b)
+             (not (= (@ (scale k a) x) (+ (* k x) (num (rep a)))))))""",
+        FUNCTION_EQUALITIES,
+    ),
+    (
+        "refined-uninterpreted-calls",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("UninterpretedCall", "FunctionInvocation", "GreaterThan", "GreaterEquals", "Equals"),
+        """(declare-fun g ((! Int :var x :restrict (> x 0))) (! Int :var r :restrict (>= r 0)))
+(define-fun h ((x (! Int :var v :restrict (> (g v) 0)))) Int (g x))
+(declare-const a Int)
+(assert (and (> a 0) (> (g a) 0) (not (= (h a) (g a)))))""",
+        ("none",),
+    ),
+    (
+        "scalar-refinement-literals",
+        "refinements",
+        ("RefinementType", "UnitType", "CharType", "RealType", "BVType",
+         "FPType", "RoundingModeType", "StringType", "BooleanType"),
+        ("UnitLiteral", "CharLiteral", "FractionLiteral", "BVLiteral", "FPLiteral",
+         "RoundNearestTiesToEven", "StringLiteral", "Equals", "FPEquals", "StringLength"),
+        """(declare-const u (! UnitTuple :var v :restrict (= v tuple.unit)))
+(declare-const c (! Char :var v :restrict (= v (! #x0041 :char))))
+(declare-const r (! Real :var v :restrict (= v (/ 1 2))))
+(declare-const b (! (_ BitVec 4) :var v :restrict (= v #b0101)))
+(declare-const f (! Float32 :var v :restrict (fp.eq v (fp #b0 #b01111111 #b00000000000000000000000))))
+(declare-const m (! RoundingMode :var v :restrict (= v roundNearestTiesToEven)))
+(declare-const s (! String :var v :restrict (= (str.len v) 1)))
+(assert (not (= u tuple.unit)))""",
+        ("none",),
+    ),
 ]
 
 

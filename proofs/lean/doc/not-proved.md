@@ -392,7 +392,17 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Quotient/Bound.lean`), of the resolved key types of map literals (`J.mapLit`,
 `Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps (`repKind`, `keyKindInf`,
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
-of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry it.
+of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it: that the key type has no
+sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of `CountIs`), which
+`keysOk` gives (`keyCnt_of_keysOk`). A type without sorts is counted alike by every program
+(`countIs_free`, from `CountsSame.keysInf_same` and `bounded_count_same`), so the lowering keeps the
+comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
+erasure (`Lows.map`).
+
+Keys of datatypes, even of finite ones such as enumerations, stay refused next to quotients: the
+lowered program declares the datatypes of the query, one per instance and with constructors named
+by position, so the count of a key type with sorts carries over only at its image under the types of
+the link, which `Lows.map` doesn't relate yet.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it

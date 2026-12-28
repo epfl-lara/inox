@@ -334,7 +334,7 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
           obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
           obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
       subst hq
-      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' fun _ h => h⟩
+      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' rfl⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by

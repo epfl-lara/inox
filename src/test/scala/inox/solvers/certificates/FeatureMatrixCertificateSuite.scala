@@ -61,7 +61,12 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     ("functions", "functions-and-pi", Seq("FunctionType", "PiType", "RefinementType")),
     ("functions", "higher-order-functions", Seq("FunctionType", "IntegerType", "BooleanType")),
     ("quantifiers", "quantifiers-and-propositions", Seq("PropType", "IntegerType", "BooleanType")),
-    ("quotients", "quotient-sorts", Seq("ADTType", "RefinementType", "IntegerType", "BooleanType"))
+    ("quotients", "quotient-sorts", Seq("ADTType", "RefinementType", "IntegerType", "BooleanType")),
+    ("refinements", "let-bound-refinements", Seq("RefinementType", "IntegerType", "BooleanType")),
+    ("maps", "finite-key-maps", Seq("MapType", "BooleanType", "IntegerType", "BVType(unsigned)")),
+    ("quotients", "quotients-lambda-captures", Seq("ADTType", "RefinementType", "FunctionType", "IntegerType", "BooleanType")),
+    ("refinements", "refined-uninterpreted-calls", Seq("RefinementType", "IntegerType", "BooleanType")),
+    ("refinements", "scalar-refinement-literals", Seq("RefinementType", "UnitType", "CharType", "RealType", "BVType(unsigned)", "FPType", "RoundingModeType", "StringType", "BooleanType"))
   )
 
   private val functionEqualities: Seq[String] = Seq("none", "intensional", "extensional")
@@ -123,7 +128,9 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     assert(missing.isEmpty, s"theory matrix missing types: ${missing.mkString(", ")}")
 
     for ((theory, caseName, tyNames) <- theoryCases; totalFunctions <- functionTypesModes) {
-      val eqModes = if (theory == "functions") functionEqualities else Seq("none")
+      val eqModes =
+        if (theory == "functions" || caseName == "quotients-lambda-captures") functionEqualities
+        else Seq("none")
       for (eqMode <- eqModes) {
         val ftLabel = if (totalFunctions) "total" else "partial"
         val headType = featureTypes.find(_._1 == tyNames.head).get._2

@@ -211,19 +211,30 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. 39 / 114 `Expr` constructors are accepted in refinement predicates (75 not accepted).
+Informational table computed from `def readPure` (and its helpers `readScalar`, `scalarLit`, `roundingMode`, `scalarOp1`, `scalarOp2`, `scalarOp3`) in `proofs/lean/Inox/Reading.lean`. 101 / 114 `Expr` constructors are accepted in refinement predicates (13 not accepted).
 
 | Name | Accepted |
 | --- | --- |
 | `Assume` | yes |
 | `Variable` | yes |
+| `Let` | yes |
 | `Application` | yes |
 | `UninterpretedCall` | yes |
 | `FunctionInvocation` | yes |
 | `IfExpr` | yes |
+| `CharLiteral` | yes |
+| `BVLiteral` | yes |
 | `IntegerLiteral` | yes |
+| `FractionLiteral` | yes |
+| `FPLiteral` | yes |
 | `BooleanLiteral` | yes |
 | `StringLiteral` | yes |
+| `UnitLiteral` | yes |
+| `RoundNearestTiesToEven` | yes |
+| `RoundNearestTiesToAway` | yes |
+| `RoundTowardPositive` | yes |
+| `RoundTowardNegative` | yes |
+| `RoundTowardZero` | yes |
 | `ADT` | yes |
 | `IsConstructor` | yes |
 | `ADTSelector` | yes |
@@ -232,28 +243,79 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.le
 | `Or` | yes |
 | `Implies` | yes |
 | `Not` | yes |
+| `StringConcat` | yes |
+| `SubString` | yes |
+| `StringLength` | yes |
 | `Plus` | yes |
 | `Minus` | yes |
 | `UMinus` | yes |
 | `Times` | yes |
+| `Division` | yes |
+| `Remainder` | yes |
+| `Modulo` | yes |
 | `LessThan` | yes |
 | `GreaterThan` | yes |
 | `LessEquals` | yes |
 | `GreaterEquals` | yes |
+| `BVNot` | yes |
+| `BVAnd` | yes |
+| `BVOr` | yes |
+| `BVXor` | yes |
+| `BVShiftLeft` | yes |
+| `BVAShiftRight` | yes |
+| `BVLShiftRight` | yes |
 | `BVNarrowingCast` | yes |
 | `BVWideningCast` | yes |
+| `BVUnsignedToSigned` | yes |
+| `BVSignedToUnsigned` | yes |
 | `BVToInt` | yes |
 | `IntToBV` | yes |
+| `FPEquals` | yes |
+| `FPAdd` | yes |
+| `FPSub` | yes |
+| `FPUMinus` | yes |
 | `FPFMA` | yes |
+| `FPMul` | yes |
+| `FPDiv` | yes |
+| `FPAbs` | yes |
+| `FPMax` | yes |
+| `FPMin` | yes |
+| `FPRound` | yes |
+| `Sqrt` | yes |
 | `FPCast` | yes |
 | `FPFromBinary` | yes |
 | `FPToBV` | yes |
+| `FPToReal` | yes |
+| `FPLessThan` | yes |
+| `FPGreaterThan` | yes |
+| `FPLessEquals` | yes |
+| `FPGreaterEquals` | yes |
+| `FPIsZero` | yes |
+| `FPIsInfinite` | yes |
+| `FPIsNaN` | yes |
+| `FPIsNegative` | yes |
+| `FPIsPositive` | yes |
+| `FPIsNormal` | yes |
+| `FPIsSubnormal` | yes |
 | `Tuple` | yes |
 | `TupleSelect` | yes |
 | `FiniteSet` | yes |
 | `SetAdd` | yes |
+| `ElementOfSet` | yes |
+| `SubsetOf` | yes |
+| `SetIntersection` | yes |
+| `SetUnion` | yes |
+| `SetDifference` | yes |
 | `FiniteBag` | yes |
+| `BagAdd` | yes |
+| `MultiplicityInBag` | yes |
+| `BagIntersection` | yes |
+| `BagUnion` | yes |
+| `BagDifference` | yes |
 | `FiniteMap` | yes |
+| `MapApply` | yes |
+| `MapUpdated` | yes |
+| `MapMerge` | yes |
 
 ## `Lower.lower` executable coverage
 

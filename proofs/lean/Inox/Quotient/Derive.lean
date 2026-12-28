@@ -201,7 +201,7 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
     intro hp
     cases hp with | map _ hp =>
     exact .lookups (HasS O P D.F Rep K) (cmp_shape hO hL K).equiv (fun x a m => (hx x a m).1)
-      (fun x a m => (hy x a m).1) (countIs_of_keysOk i1) (fun hc => ihd hc hp)
+      (fun x a m => (hy x a m).1) i1.2 (fun hc => ihd hc hp)
       fun x hx => ihg x hx hp
   | clo Γ τ _ _ ht hk hc _ _ ih _ =>
     intro _

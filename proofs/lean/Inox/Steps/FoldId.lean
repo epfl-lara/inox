@@ -2,6 +2,7 @@
 module
 
 public import Inox.Steps.Drop
+public import Inox.Steps.Arith
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -9,7 +10,7 @@ import all Inox.Semantics
 
 
 /-!
-# Steps of the rule `fold`: identities of bit vectors and reals
+# Steps of the rule `fold`: identities of bit vectors, reals, and integers
 
 The constructors of arithmetic make `a + 0`, `0 + a` and `a - 0` of bit vectors and `a * 1` and
 `1 * a` into `a`, `a * 0` and `0 * a` into `0`, and `-0` into `0`, and `a + 0` and `0 + a` of reals
@@ -17,6 +18,9 @@ into `a` (`foldId`). Arithmetic of bit vectors takes the remainder of its result
 two of their width, and arithmetic of reals makes its result a fraction in lowest terms, so the
 value of `a` must already be so (`CanonBV`, `CanonR`): that of a variable that the facts say is of
 the type, that of a literal that is, and, for bit vectors, that of arithmetic (`cbv`, `cr`).
+`foldIdMore` also accepts `x - x = 0` (for typed/shaped bit vectors, reals, and integers),
+`x - 0 = x` and `0 - x = -x` for integers, and `a / 1 = a` for integers and canonical bit vectors
+(where `1` denotes `+1`, i.e. unsigned or width at least `2`).
 -/
 
 namespace Inox.Steps.FoldId
@@ -63,6 +67,34 @@ def isBV (k : Int) : Expr → Bool
   | .BVLiteral _ _ x => x == k
   | _ => false
 
+def isIntVal (k : Int) : Expr → Bool
+  | .IntegerLiteral i => i == k
+  | _ => false
+
+/-- A bit-vector literal `1` whose signed/unsigned interpretation is `+1` (unsigned, or signed of
+width at least `2`, since signed 1-bit `1` denotes `-1`). -/
+def isBVDivOne : Expr → Bool
+  | .BVLiteral s w 1 => !s || decide (2 ≤ w)
+  | _ => false
+
+/-- Expressions whose successful evaluations are bit vectors of signedness `s` and width `w`. -/
+def bvOf (Fs : List Fact) (s : Bool) (w : Int) : Expr → Bool
+  | .Variable x => Fs.any fun f => match f with
+    | .typed y (.BVType s' w') => y == x && s' == s && w' == w
+    | _ => false
+  | .BVLiteral s' w' _ => s' == s && w' == w
+  | .Plus a b | .Minus a b | .Times a b | .Division a b => bvOf Fs s w a || bvOf Fs s w b
+  | .UMinus a => bvOf Fs s w a
+  | _ => false
+
+/-- Expressions whose successful evaluations are real values with positive denominator. -/
+def realShaped (Fs : List Fact) : Expr → Bool
+  | .Variable x => realTyped Fs x
+  | .FractionLiteral _ _ => true
+  | .Plus a b | .Minus a b | .Times a b | .Division a b => realShaped Fs a || realShaped Fs b
+  | .UMinus a => realShaped Fs a
+  | _ => false
+
 def isRealZero : Expr → Bool
   | .FractionLiteral 0 1 => true
   | _ => false
@@ -91,6 +123,23 @@ def foldIdExt (Fs : List Fact) (t t' : Expr) : Bool :=
     (match a with | .UMinus x => (cbv Fs x || cr Fs x) && exprEq 1000 x t' | _ => false)
   | _ => false
 
+/-- Additional arithmetic identities for `fold`: `x - x = 0` (BV, Real, Int), Int `x - 0 = x`,
+`0 - x = -x`, and `a / 1 = a` (Int, canonical BV). -/
+def foldIdMore (Fs : List Fact) (t t' : Expr) : Bool :=
+  match t with
+  | .Minus a b =>
+    (match t' with
+      | .BVLiteral s w 0 => bvOf Fs s w a && exprEq 1000 a b
+      | .FractionLiteral 0 1 => realShaped Fs a && exprEq 1000 a b
+      | .IntegerLiteral 0 => Arith.intShaped Fs a && exprEq 1000 a b
+      | _ => false) ||
+    (isIntVal 0 b && exprEq 1000 a t') ||
+    (isIntVal 0 a && exprEq 1000 (.UMinus b) t')
+  | .Division a b =>
+    (isIntVal 1 b && exprEq 1000 a t') ||
+    (isBVDivOne b && cbv Fs a && exprEq 1000 a t')
+  | _ => false
+
 def foldIdCore (Fs : List Fact) (t t' : Expr) : Bool :=
   match t with
   | .Plus a b =>
@@ -103,9 +152,9 @@ def foldIdCore (Fs : List Fact) (t t' : Expr) : Bool :=
   | .UMinus a => isBV 0 a && exprEq 1000 a t'
   | _ => false
 
-/-- `fold` of an identity of bit vectors or reals. -/
+/-- `fold` of an identity of bit vectors, reals, or integers. -/
 def foldId (Fs : List Fact) (t t' : Expr) : Bool :=
-  foldIdCore Fs t t' || foldIdExt Fs t t'
+  foldIdCore Fs t t' || foldIdExt Fs t t' || foldIdMore Fs t t'
 
 theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → 0 ≤ w → pow2 w = 2 ^ k
   | 0, w, hk, hw => by
@@ -987,10 +1036,487 @@ theorem foldIdExt_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact}
       · cases hnn
   · cases h
 
+theorem isIntVal_eq {k : Int} {e : Expr} (h : isIntVal k e = true) : e = .IntegerLiteral k := by
+  unfold isIntVal at h
+  split at h
+  · next i => simp at h; subst h; rfl
+  · cases h
+
+theorem isBVDivOne_eq {e : Expr} (h : isBVDivOne e = true) :
+    ∃ s w, (!s || decide (2 ≤ w)) = true ∧ e = .BVLiteral s w 1 := by
+  unfold isBVDivOne at h
+  split at h
+  · next s w => exact ⟨s, w, h, rfl⟩
+  · cases h
+
+theorem tdiv_one (i : Int) : tdiv i 1 = i := by
+  unfold tdiv
+  split <;> omega
+
+theorem bv_int_one {s : Bool} {w : Int} (h : (!s || decide (2 ≤ w)) = true) :
+    bv_int s w 1 = 1 := by
+  unfold bv_int
+  by_cases hs : s = true
+  · subst hs
+    simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at h
+    simp only [↓reduceDIte, twos]
+    have hw : (1 : Nat) ≤ (w - 1).toNat := by omega
+    have h1 : (2 : Nat) ^ 1 ≤ 2 ^ (w - 1).toNat := Nat.pow_le_pow_right (by omega) hw
+    have hp : (2 : Int) ≤ pow2 (w - 1) := by
+      rw [pow2_toNat (w - 1).toNat (w - 1) rfl (by omega)]
+      simpa [Int.natCast_pow] using Int.ofNat_le.mpr h1
+    have hn : ¬ pow2 (w - 1) ≤ 1 := by omega
+    simp [hn]
+  · simp [hs]
+
+theorem bv_bv_int {s : Bool} {w x : Int} (hx : 0 ≤ x ∧ x < pow2 w) :
+    bv s w (bv_int s w x) = .BVV s w x := by
+  unfold bv_int
+  by_cases hs : s = true
+  · subst hs
+    simp only [↓reduceDIte, twos]
+    split
+    · rw [bv, Int.sub_emod, Int.emod_self, Int.sub_zero, Int.emod_emod,
+        Int.emod_eq_of_lt hx.1 hx.2]
+    · exact bv_canon hx
+  · simp only [hs]
+    exact bv_canon hx
+
+theorem real_ok_shape {n d : Int} {v : Value} (h : real n d = .Ok v) :
+    ∃ a b, v = .RealV a b ∧ 0 < b := by
+  have hc := real_isCanon h
+  unfold real at h
+  split at h
+  · cases h
+  · cases h; exact ⟨_, _, rfl, hc.1⟩
+
+private theorem arith_div_bv_left {s : Bool} {w x : Int} {vb v : Value}
+    (h : arith_div (.BVV s w x) vb = .Ok v) : ∃ z, v = .BVV s w z := by
+  cases vb with
+  | BVV t u y =>
+    simp only [arith_div] at h
+    split at h
+    · split at h
+      · split at h <;> (cases h; exact ⟨_, rfl⟩)
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+  | _ => simp [arith_div] at h
+
+private theorem arith_div_bv_right {s : Bool} {w y : Int} {va v : Value}
+    (h : arith_div va (.BVV s w y) = .Ok v) : ∃ z, v = .BVV s w z := by
+  cases va with
+  | BVV t u x =>
+    simp only [arith_div] at h
+    split at h
+    · next hs =>
+      simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+      obtain ⟨rfl, rfl⟩ := hs
+      split at h
+      · split at h <;> (cases h; exact ⟨_, rfl⟩)
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+  | _ => simp [arith_div] at h
+
+theorem bvOf_bv {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int} {env : Env}
+    (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) {s : Bool} {w : Int} :
+    ∀ {a : Expr} {v : Value}, bvOf Fs s w a = true →
+      fevalA As noGraph O P fuel env a = .Ok v → ∃ x : Int, v = .BVV s w x
+  | a, _, ha, hv => by
+    cases a with
+    | Variable x =>
+      simp only [bvOf] at ha
+      obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp ha
+      split at hfx
+      · next y s' w' =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hfx
+        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hfx
+        obtain ⟨w'', hl, ho⟩ := hFs _ hf
+        simp only [fevalA] at hv
+        rw [hl] at hv
+        cases hv
+        cases ho with
+        | bv _ => exact ⟨_, rfl⟩
+      · cases hfx
+    | BVLiteral s' w' _ =>
+      simp only [bvOf, Bool.and_eq_true, beq_iff_eq] at ha
+      obtain ⟨rfl, rfl⟩ := ha
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, rfl⟩
+    | Plus a b =>
+      simp only [bvOf, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hva
+            cases vb with
+            | BVV t u yb =>
+              simp only [arith_plus] at hv
+              split at hv
+              · cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_plus] at hv
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hvb
+            cases va with
+            | BVV t u ya =>
+              simp only [arith_plus] at hv
+              split at hv
+              · next hs =>
+                simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+                obtain ⟨rfl, rfl⟩ := hs
+                cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_plus] at hv
+    | Minus a b =>
+      simp only [bvOf, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hva
+            cases vb with
+            | BVV t u yb =>
+              simp only [arith_minus] at hv
+              split at hv
+              · cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_minus] at hv
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hvb
+            cases va with
+            | BVV t u ya =>
+              simp only [arith_minus] at hv
+              split at hv
+              · next hs =>
+                simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+                obtain ⟨rfl, rfl⟩ := hs
+                cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_minus] at hv
+    | Times a b =>
+      simp only [bvOf, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hva
+            cases vb with
+            | BVV t u yb =>
+              simp only [arith_times] at hv
+              split at hv
+              · cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_times] at hv
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hvb
+            cases va with
+            | BVV t u ya =>
+              simp only [arith_times] at hv
+              split at hv
+              · next hs =>
+                simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+                obtain ⟨rfl, rfl⟩ := hs
+                cases hv; exact ⟨_, rfl⟩
+              · cases hv
+            | _ => simp [arith_times] at hv
+    | Division a b =>
+      simp only [bvOf, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hva
+            exact arith_div_bv_left hv
+          · obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hvb
+            exact arith_div_bv_right hv
+    | UMinus a =>
+      simp only [bvOf] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        obtain ⟨_, rfl⟩ := bvOf_bv hFs ha hva
+        simp only [arith_neg, Result.Ok.injEq] at hv
+        cases hv; exact ⟨_, rfl⟩
+    | _ => simp [bvOf] at ha
+
+theorem realShaped_real {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {fuel : Int}
+    {env : Env} (hFs : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
+    ∀ {a : Expr} {v : Value}, realShaped Fs a = true →
+      fevalA As noGraph O P fuel env a = .Ok v → ∃ n d : Int, v = .RealV n d ∧ 0 < d
+  | a, _, ha, hv => by
+    cases a with
+    | Variable x =>
+      simp only [realShaped] at ha
+      obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp ha
+      split at hfx
+      · next y =>
+        have hyx : y = x := by simpa using hfx
+        subst hyx
+        obtain ⟨w', hl, ho⟩ := hFs _ hf
+        simp only [fevalA] at hv
+        rw [hl] at hv
+        cases hv
+        cases ho with
+        | real h =>
+          obtain ⟨q, rfl, rfl⟩ := h
+          exact ⟨q.num, q.den, rfl, by exact_mod_cast q.den_pos⟩
+      · cases hfx
+    | FractionLiteral _ _ =>
+      simp only [fevalA] at hv
+      exact real_ok_shape hv
+    | Plus a b =>
+      simp only [realShaped, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hva
+            cases vb with
+            | RealV _ _ => simp only [arith_plus] at hv; exact real_ok_shape hv
+            | _ => simp [arith_plus] at hv
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hvb
+            cases va with
+            | RealV _ _ => simp only [arith_plus] at hv; exact real_ok_shape hv
+            | _ => simp [arith_plus] at hv
+    | Minus a b =>
+      simp only [realShaped, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hva
+            cases vb with
+            | RealV _ _ => simp only [arith_minus] at hv; exact real_ok_shape hv
+            | _ => simp [arith_minus] at hv
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hvb
+            cases va with
+            | RealV _ _ => simp only [arith_minus] at hv; exact real_ok_shape hv
+            | _ => simp [arith_minus] at hv
+    | Times a b =>
+      simp only [realShaped, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hva
+            cases vb with
+            | RealV _ _ => simp only [arith_times] at hv; exact real_ok_shape hv
+            | _ => simp [arith_times] at hv
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hvb
+            cases va with
+            | RealV _ _ => simp only [arith_times] at hv; exact real_ok_shape hv
+            | _ => simp [arith_times] at hv
+    | Division a b =>
+      simp only [realShaped, Bool.or_eq_true] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : fevalA As noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          rcases ha with ha | ha
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hva
+            cases vb with
+            | RealV _ _ =>
+              simp only [arith_div] at hv
+              split at hv
+              · cases hv
+              · exact real_ok_shape hv
+            | _ => simp [arith_div] at hv
+          · obtain ⟨_, _, rfl, -⟩ := realShaped_real hFs ha hvb
+            cases va with
+            | RealV _ _ =>
+              simp only [arith_div] at hv
+              split at hv
+              · cases hv
+              · exact real_ok_shape hv
+            | _ => simp [arith_div] at hv
+    | UMinus a =>
+      simp only [realShaped] at ha
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        obtain ⟨n, d, rfl, hd⟩ := realShaped_real hFs ha hva
+        simp only [arith_neg, Result.Ok.injEq] at hv
+        subst hv
+        exact ⟨0 - n, d, rfl, hd⟩
+    | _ => simp [realShaped] at ha
+
+theorem foldIdMore_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdMore Fs t t' = true) : Refines (A := As) O P Fs t t' := by
+  intro fuel env v hFs hv
+  unfold foldIdMore at h
+  split at h
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with (hm | ⟨hb, he⟩) | ⟨ha, he⟩
+    · split at hm
+      · next s w =>
+        simp only [Bool.and_eq_true] at hm
+        have hab := exprEq_eq _ _ _ hm.2; subst hab
+        simp only [fevalA] at hv ⊢
+        cases hva : fevalA As noGraph O P fuel env a with
+        | Stuck => rw [hva] at hv; cases hv
+        | OutOfFuel => rw [hva] at hv; cases hv
+        | Ok va =>
+          rw [hva] at hv
+          obtain ⟨_, rfl⟩ := bvOf_bv hFs hm.1 hva
+          simp [arith_minus, bv, same_bv] at hv
+          cases hv; rfl
+      · simp only [Bool.and_eq_true] at hm
+        have hab := exprEq_eq _ _ _ hm.2; subst hab
+        simp only [fevalA] at hv ⊢
+        cases hva : fevalA As noGraph O P fuel env a with
+        | Stuck => rw [hva] at hv; cases hv
+        | OutOfFuel => rw [hva] at hv; cases hv
+        | Ok va =>
+          rw [hva] at hv
+          obtain ⟨_, d, rfl, hd⟩ := realShaped_real hFs hm.1 hva
+          simp only [arith_minus, Int.sub_self] at hv
+          rw [real_zero_mul (Int.mul_ne_zero (by omega) (by omega))] at hv
+          cases hv
+          exact real_zero
+      · simp only [Bool.and_eq_true] at hm
+        have hab := exprEq_eq _ _ _ hm.2; subst hab
+        simp only [fevalA] at hv ⊢
+        cases hva : fevalA As noGraph O P fuel env a with
+        | Stuck => rw [hva] at hv; cases hv
+        | OutOfFuel => rw [hva] at hv; cases hv
+        | Ok va =>
+          rw [hva] at hv
+          obtain ⟨_, rfl⟩ := Arith.intShaped_int hFs hm.1 hva
+          simp [arith_minus] at hv
+          cases hv; rfl
+      · cases hm
+    · have hb' := isIntVal_eq hb; subst hb'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases va <;> simp [arith_minus] at hv
+        cases hv; rfl
+    · have ha' := isIntVal_eq ha; subst ha'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA] at hv ⊢
+      cases hbv : fevalA As noGraph O P fuel env b with
+      | Stuck => rw [hbv] at hv; cases hv
+      | OutOfFuel => rw [hbv] at hv; cases hv
+      | Ok vb =>
+        rw [hbv] at hv
+        cases vb <;> simp [arith_minus, arith_neg] at hv ⊢
+        exact hv
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨hb, he⟩ | ⟨⟨hb, ha⟩, he⟩
+    · have hb' := isIntVal_eq hb; subst hb'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases va <;> simp [arith_div] at hv
+        cases hv; rfl
+    · obtain ⟨s, w, hsw, rfl⟩ := isBVDivOne_eq hb
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA] at hv
+      cases hva : fevalA As noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        have hc := cbv_canon hFs ha hva
+        cases va with
+        | BVV t u x =>
+          simp only [arith_div] at hv
+          split at hv
+          · next hs =>
+            simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+            obtain ⟨rfl, rfl⟩ := hs
+            simp only [CanonBV] at hc
+            rw [bv_int_one hsw] at hv
+            simp only [show (1 : Int) ≠ 0 by decide, ↓reduceDIte, tdiv_one, bv_bv_int hc] at hv
+            cases hv; rfl
+          · cases hv
+        | _ => simp [arith_div] at hv
+  · cases h
+
 theorem foldId_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     (h : foldId Fs t t' = true) : Refines (A := As) O P Fs t t' := by
-  rcases Bool.or_eq_true_iff.mp h with h | h
+  simp only [foldId, Bool.or_eq_true] at h
+  rcases h with (h | h) | h
   · exact foldIdCore_refines h
   · exact foldIdExt_refines h
+  · exact foldIdMore_refines h
 
 end Inox.Steps.FoldId
