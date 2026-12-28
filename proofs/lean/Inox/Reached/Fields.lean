@@ -404,7 +404,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := [])
     (wit : Bool := false) (X : List SmtTerm := []) : Term → Bool :=
   let covered := reachedCovered0T r R Rr typed Ra Ls Lc
-  let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
+  let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst ++ typInsts r).filter covered).map __eo_to_smt ++
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
     lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
     closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
@@ -577,7 +577,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let c0 := cover0T r R Rr typed Ra Ls Lc
   { c0
     e := entailCache []
-      ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
+      ((extend r.base r.fresh ++ (r.facts ++ r.cxInst ++ typInsts r).filter c0.covers).map __eo_to_smt ++
       guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
       lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
       closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++

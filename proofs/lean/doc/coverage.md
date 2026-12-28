@@ -211,7 +211,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` (and its helpers `readScalar`, `scalarLit`, `roundingMode`, `scalarOp1`, `scalarOp2`, `scalarOp3`) in `proofs/lean/Inox/Reading.lean`. 101 / 114 `Expr` constructors are accepted in refinement predicates (13 not accepted).
+Informational table computed from `def readPure` (and its helpers `readScalar`, `scalarLit`, `roundingMode`, `scalarOp1`, `scalarOp2`, `scalarOp3`) in `proofs/lean/Inox/Reading.lean`. 102 / 114 `Expr` constructors are accepted in refinement predicates (12 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -220,6 +220,7 @@ Informational table computed from `def readPure` (and its helpers `readScalar`, 
 | `Let` | yes |
 | `Application` | yes |
 | `UninterpretedCall` | yes |
+| `Error` | yes |
 | `FunctionInvocation` | yes |
 | `IfExpr` | yes |
 | `CharLiteral` | yes |

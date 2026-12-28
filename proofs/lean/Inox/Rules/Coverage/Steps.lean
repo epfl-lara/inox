@@ -3,6 +3,7 @@ module
 
 public import Inox.Rules.Coverage.Typed
 public import Inox.Rules.Coverage.UnitPaths
+public import Inox.RuleSteps
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -383,5 +384,187 @@ theorem clausesIT_enables_of_blocker {r : TermSteps} {Rf : List Inox.Bridge.Refi
     (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b c) = true :=
   clausesIT_enables_cyclic (.enables hs hb0 h) hb hc
+
+/-! ## Freshness monotonicity and `stepsFreshB` composition -/
+
+theorem contains_addClauseNames_left {acc : Std.HashSet native_String} {ts : List Term}
+    {x : native_String} (h : acc.contains x = true) :
+    (addClauseNames acc ts).contains x = true := by
+  rw [Inox.contains_addClauseNames, h, Bool.true_or]
+
+theorem contains_foldl_addClauseNames_left :
+    ∀ (sts : List Step) (acc : Std.HashSet native_String) {x : native_String},
+      acc.contains x = true →
+      (sts.foldl (fun a st => addClauseNames a st.clauses) acc).contains x = true
+  | [], _, _, h => h
+  | st :: sts, acc, _, h =>
+    contains_foldl_addClauseNames_left sts (addClauseNames acc st.clauses)
+      (contains_addClauseNames_left h)
+
+theorem freshB_mono {st : Step} {n1 n2 : Std.HashSet native_String}
+    (hsub : ∀ s, n1.contains s = true → n2.contains s = true)
+    (h : freshB st n2 = true) : freshB st n1 = true := by
+  obtain ⟨s, T, hc, hfact, hU, hn2, hparts, hbool, hwf⟩ := (freshB_iff st n2).mp h
+  refine (freshB_iff st n1).mpr ⟨s, T, hc, hfact, hU, ?_, hparts, hbool, hwf⟩
+  cases hn1 : n1.contains s with
+  | false => rfl
+  | true =>
+    rw [hsub s hn1] at hn2
+    cases hn2
+
+theorem stepsFreshB_singleton (names : Std.HashSet native_String) (st : Step) :
+    stepsFreshB names [st] = true ↔ freshB st names = true := by
+  rw [stepsFreshB_cons, stepsFreshB_nil]
+  exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
+
+theorem stepsFreshB_append_left {names : Std.HashSet native_String} {xs ys : List Step}
+    (h : stepsFreshB names (xs ++ ys) = true) : stepsFreshB names xs = true :=
+  ((stepsFreshB_append names xs ys).mp h).1
+
+theorem stepsFreshB_append_right {names : Std.HashSet native_String} {xs ys : List Step}
+    (h : stepsFreshB names (xs ++ ys) = true) :
+    stepsFreshB (xs.foldl (fun acc st => addClauseNames acc st.clauses) names) ys = true :=
+  ((stepsFreshB_append names xs ys).mp h).2
+
+theorem stepsFreshB_snoc (names : Std.HashSet native_String) (xs : List Step) (st : Step) :
+    stepsFreshB names (xs ++ [st]) = true ↔
+      stepsFreshB names xs = true ∧
+        freshB st (xs.foldl (fun acc s => addClauseNames acc s.clauses) names) = true := by
+  rw [stepsFreshB_append, stepsFreshB_singleton]
+
+theorem stepsFreshB_freshB_mem :
+    ∀ {names : Std.HashSet native_String} {sts : List Step} {st : Step},
+      stepsFreshB names sts = true → st ∈ sts → freshB st names = true
+  | _, [], _, _, hmem => absurd hmem List.not_mem_nil
+  | names, s :: sts, st, hf, hmem => by
+    obtain ⟨hs, hrest⟩ := (stepsFreshB_cons names s sts).mp hf
+    rcases List.mem_cons.mp hmem with rfl | hmem'
+    · exact hs
+    · exact freshB_mono (fun _ => contains_addClauseNames_left)
+        (stepsFreshB_freshB_mem hrest hmem')
+
+theorem stepsFreshB_isFact_false {names : Std.HashSet native_String} {sts : List Step} {st : Step}
+    (hf : stepsFreshB names sts = true) (hmem : st ∈ sts) : st.isFact = false := by
+  obtain ⟨_, _, _, hfact, _⟩ := (freshB_iff st names).mp (stepsFreshB_freshB_mem hf hmem)
+  exact hfact
+
+theorem stepsFreshB_clauses_bool {names : Std.HashSet native_String} {sts : List Step} {st : Step}
+    {t : Term} (hf : stepsFreshB names sts = true) (hmem : st ∈ sts) (ht : t ∈ st.clauses) :
+    __smtx_typeof (__eo_to_smt t) = .Bool := by
+  obtain ⟨_, _, _, _, _, _, _, hbool, _⟩ := (freshB_iff st names).mp (stepsFreshB_freshB_mem hf hmem)
+  exact hbool t ht
+
+theorem stepsFreshB_wf {names : Std.HashSet native_String} {sts : List Step} {st : Step}
+    (hf : stepsFreshB names sts = true) (hmem : st ∈ sts) : st.wf = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, hwf⟩ := (freshB_iff st names).mp (stepsFreshB_freshB_mem hf hmem)
+  exact hwf
+
+theorem stepsFreshB_cons_define {c rhs : Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hrhs : mentions s T (__eo_to_smt rhs) = false)
+    (hbool : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq c rhs)) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.define c rhs).clauses) sts = true) :
+    stepsFreshB names (Step.define c rhs :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_define hc hs hn hrhs hbool, hrest⟩
+
+theorem stepsFreshB_cons_defineGuarded {c g rhs : Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hg : mentions s T (__eo_to_smt g) = false)
+    (hrhs : mentions s T (__eo_to_smt rhs) = false)
+    (hbool : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp g (Inox.Extend.mkEq c rhs))) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.defineGuarded c g rhs).clauses) sts = true) :
+    stepsFreshB names (Step.defineGuarded c g rhs :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_defineGuarded hc hs hn hg hrhs hbool, hrest⟩
+
+theorem stepsFreshB_cons_hypothesis {c a f : Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (ha : mentions s T (__eo_to_smt a) = false)
+    (hf : mentions s T (__eo_to_smt f) = false)
+    (hbool : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp (Inox.Extend.mkAnd c a) f)) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.hypothesis c a f).clauses) sts = true) :
+    stepsFreshB names (Step.hypothesis c a f :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_hypothesis hc hs hn ha hf hbool, hrest⟩
+
+theorem stepsFreshB_cons_root {c : Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hbool : __smtx_typeof (__eo_to_smt c) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.root c).clauses) sts = true) :
+    stepsFreshB names (Step.root c :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_root hc hs hn hbool, hrest⟩
+
+theorem stepsFreshB_cons_enables {c : Term} {bs : List Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hbs : ∀ b ∈ bs, mentions s T (__eo_to_smt b) = false)
+    (hbool : ∀ b ∈ bs, __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp b c)) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.enables c bs).clauses) sts = true) :
+    stepsFreshB names (Step.enables c bs :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_enables hc hs hn hbs hbool, hrest⟩
+
+/-! ## Additional `Enables` and `Derived` chain helpers -/
+
+theorem clausesIT_enables_all {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {c : Term} {bs : List Term}
+    (hs : Step.enables c bs ∈ r.fresh)
+    (hbs : ∀ b ∈ bs, __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
+    ∀ φ ∈ (Step.enables c bs).clauses, Inox.Rules.clausesIT r Rf typed X φ = true := by
+  intro φ hφ
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hφ
+  exact clausesIT_enables_step hs hb (hbs b hb) hc
+
+theorem clausesIT_enables_of_root {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c : Term}
+    (hs : Step.root c ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b c) = true :=
+  clausesIT_root_imp hs hb hc
+
+theorem clausesIT_enables_of_define {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c : Term}
+    (hs : Step.define c b ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b c) = true :=
+  clausesIT_define_imp_symm hs hb hc
+
+theorem clausesIT_enables_of_define_symm {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c : Term}
+    (hs : Step.define b c ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b c) = true :=
+  clausesIT_define_imp hs hb hc
+
+theorem clausesIT_define_of_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c rhs : Term}
+    (hs : Step.define c rhs ∈ r.fresh) (h : StepChain r b rhs)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hc : __smtx_typeof (__eo_to_smt c) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b c) = true :=
+  clausesIT_of_derives ((StepChain.define hs h).derives (Rf := Rf) (typed := typed) (X := X)) hb hc
+
+theorem clausesIT_derived_of_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b : Term} {d : Derived}
+    (hchain : StepChain r b d.blocker)
+    (hdef : Step.define d.blocker d.rhs ∈ r.fresh)
+    (hin : inConj d.target d.rhs = true)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (ht : __smtx_typeof (__eo_to_smt d.target) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d.target) = true :=
+  clausesIT_of_derives
+    (Derives.trans (hchain.derives (Rf := Rf) (typed := typed) (X := X))
+      (.clause (by simpa only [eo_to_smt_mkEq] using mem_clausesOfIT_define hdef)
+        (.eqL (inConj_yields hin) .refl))) hb ht
 
 end Inox.Rules.Coverage

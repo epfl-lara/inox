@@ -98,4 +98,84 @@ theorem outside_sets_read (s e : Logos.Sexp) (sets : List Logos.Sexp)
   have h := ruleClauses_kernel (.outside s e sets []) ⟨hs, rfl⟩ hm
   simpa only [KRule.kind, KRule.clauses, List.map_nil, List.append_nil] using h
 
+/-! ## Exact characterization and chain corollaries for `Outside` -/
+
+theorem outsideB_iff (c : Term) :
+    outsideB c = true ↔ ∃ s T, __eo_to_smt c = .UConst s T ∧
+      (T = .Int ∨ T = .Real ∨ T = .Seq .Char) := by
+  unfold outsideB
+  cases h : __eo_to_smt c <;> simp
+
+theorem freshB_outside_spec {c g : Term} {sets : List Term} {names : Std.HashSet native_String}
+    (hf : freshB (Step.outside c g sets) names = true) :
+    ∃ s T, __eo_to_smt c = .UConst s T ∧
+      (T = .Int ∨ T = .Real ∨ T = .Seq .Char) ∧
+      Unreserved s ∧
+      names.contains s = false ∧
+      mentions s T (__eo_to_smt g) = false ∧
+      (∀ S ∈ sets, mentions s T (__eo_to_smt S) = false) ∧
+      (∀ S ∈ sets, __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp g (mkNotMember c S))) = .Bool) := by
+  obtain ⟨s, T, hc, _, hU, hn, hparts, hbool, hwf⟩ := (freshB_iff _ _).mp hf
+  have hce : __eo_to_smt c = .UConst s T := by
+    unfold asConst at hc
+    split at hc
+    · next s' T' heq => cases hc; exact heq
+    · cases hc
+  obtain ⟨s', T', hc', hT⟩ := (outsideB_iff c).mp hwf
+  rw [hce] at hc'
+  cases hc'
+  refine ⟨s, T, hce, hT, hU, hn, hparts g (List.mem_cons_self), ?_, ?_⟩
+  · intro S hS
+    exact hparts S (List.mem_cons_of_mem _ hS)
+  · intro S hS
+    exact hbool _ (by simp only [Step.clauses]; exact List.mem_map.mpr ⟨S, hS, rfl⟩)
+
+theorem stepsFreshB_cons_outside {c g : Term} {sets : List Term}
+    {names : Std.HashSet native_String} {sts : List Step}
+    {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hT : outsideB c = true) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hg : mentions s T (__eo_to_smt g) = false)
+    (hsets : ∀ S ∈ sets, mentions s T (__eo_to_smt S) = false)
+    (hbool : ∀ S ∈ sets,
+      __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp g (mkNotMember c S))) = .Bool)
+    (hrest : stepsFreshB (addClauseNames names (Step.outside c g sets).clauses) sts = true) :
+    stepsFreshB names (Step.outside c g sets :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_outside hc hT hs hn hg hsets hbool, hrest⟩
+
+/-- `clausesIT` accepts `(=> b (not (set.member c S)))` whenever `b` derives the `Outside` guard
+`g` in `clausesOfIT`. -/
+theorem clausesIT_outside_of_derives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c g S : Term} {sets : List Term}
+    (hs : Step.outside c g sets ∈ r.fresh) (hS : S ∈ sets)
+    (hd : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b) (__eo_to_smt g))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (mkNotMember c S)) = true :=
+  clausesIT_of_derives
+    (.clause (by simpa only [eo_to_smt_mkImp] using mem_clausesOfIT_outside hs hS) (.imp .self hd))
+    hb hm
+
+/-- `clausesIT` accepts `(=> b (not (set.member c S)))` whenever a `StepChain` reaches the
+`Outside` guard `g` from `b`. -/
+theorem clausesIT_outside_of_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c g S : Term} {sets : List Term}
+    (hs : Step.outside c g sets ∈ r.fresh) (hS : S ∈ sets)
+    (hchain : StepChain r b g)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (mkNotMember c S)) = true :=
+  clausesIT_outside_of_derives hs hS (hchain.derives (Rf := Rf) (typed := typed) (X := X)) hb hm
+
+/-- `clausesIT` accepts `(=> p (not (set.member c S)))` whenever the `Outside` guard `g` is a
+conjunct of `p`. -/
+theorem clausesIT_outside_of_inConj {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {p c g S : Term} {sets : List Term}
+    (hs : Step.outside c g sets ∈ r.fresh) (hS : S ∈ sets)
+    (hin : inConj g p = true)
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp p (mkNotMember c S)) = true :=
+  clausesIT_outside_of_stepChain hs hS (StepChain.of_inConj hin) hp hm
+
 end Inox.Rules.Coverage

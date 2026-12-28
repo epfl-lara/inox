@@ -39,4 +39,29 @@ def TysGraph (opn : Id → Inox.Joined.Mng) (G : Graph) (D : List Data) (O : Ora
   ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
     G g = some (typingGB (opn g) D O Ps K (C T) (.Env [] []) k T)
 
+/-- The call of a typing symbol of `S` whose only parameter is an integer, on an integer literal,
+holds in the models where the calls agree, where the graph interprets the symbol by `typingGB` of
+a type that the integer is the lowering of a value of. -/
+theorem typLitClause_hold {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {opn : Id → Inox.Joined.Mng} {Ps : Program} {K : CMap} {C : Ty → Codes}
+    {tys : List (Id × LK × Ty)} {M : SmtModel} {s : Sig} {g0 : Id} {k : LK} {T : Ty} {n : Int}
+    (hG : TysGraph opn G D O Ps K C tys) (hcalls : CallsOk G O P D S 1 M) (hs : s ∈ S)
+    (hprop : s.prop = false) (hB : s.params.map Prod.snd = [.IntegerType])
+    (hT : tys.find? (·.1 == s.name) = some (g0, k, T))
+    (hty : TypingAtC O Ps K (C T) (opn s.name).ct (.Env [] []) k T (.IntV n)) :
+    __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef D).ty) (.Numeral n)) =
+      .Boolean true := by
+  have hGg := hG _ _ _ _ hT
+  have hcall : fcall G O P 1 s.name [] [] [.IntV n] = .Ok (.BoolV true) := by
+    rw [fcall_graph hGg (by decide)]
+    exact typingGB_of hty
+  have hF : List.Forall₂ (HasV D) [.IntV n] (s.params.map Prod.snd) := by
+    rw [hB]; exact .cons trivial .nil
+  have happ := hcalls.1 s hs hprop [] [.IntV n] _ hF hcall
+  rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef D).ty) (.Numeral n))
+      = spine (.UConst (nm s.name) (s.toDef D).ty) [.Numeral n] from rfl,
+    eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil] at happ ⊢
+  exact happ
+
 end Inox.Rules
