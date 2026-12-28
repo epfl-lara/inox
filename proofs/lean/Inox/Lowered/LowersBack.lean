@@ -1972,9 +1972,10 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
     exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-  case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h iha ih =>
+  case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h hts hgn hgl hgt iha ih _ =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)] at hv
+    simp only [fevalA] at hv
     repeat' (split at hv <;> try cases hv)
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok

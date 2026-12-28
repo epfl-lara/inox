@@ -152,9 +152,40 @@ def foldIdCore (Fs : List Fact) (t t' : Expr) : Bool :=
   | .UMinus a => isBV 0 a && exprEq 1000 a t'
   | _ => false
 
+/-- Whether `e` is a fraction literal `0/d` (`d ≠ 0`) denoting real zero. -/
+def isRealZeroLit : Expr → Bool
+  | .FractionLiteral n d => n == 0 && d != 0
+  | _ => false
+
+/-- Whether `e` is a fraction literal `n/d` (`n = d`, `d ≠ 0`) denoting real one. -/
+def isRealOneLit : Expr → Bool
+  | .FractionLiteral n d => n == d && d != 0
+  | _ => false
+
+/-- Real identities with unreduced zero (`0/d`, `d ≠ 0`) or one (`d/d`, `d ≠ 0`) fraction
+literals. -/
+def foldIdFrac (Fs : List Fact) (t t' : Expr) : Bool :=
+  match t with
+  | .Plus a b =>
+    (isRealZeroLit b && cr Fs a && exprEq 1000 a t') ||
+    (isRealZeroLit a && cr Fs b && exprEq 1000 b t')
+  | .Minus a b =>
+    (isRealZeroLit b && cr Fs a && exprEq 1000 a t') ||
+    (isRealZeroLit a && cr Fs b && exprEq 1000 (.UMinus b) t')
+  | .Times a b =>
+    (isRealOneLit b && cr Fs a && exprEq 1000 a t') ||
+    (isRealOneLit a && cr Fs b && exprEq 1000 b t') ||
+    (isRealZeroLit b && exprEq 1000 (.FractionLiteral 0 1) t') ||
+    (isRealZeroLit a && exprEq 1000 (.FractionLiteral 0 1) t')
+  | .Division a b =>
+    isRealOneLit b && cr Fs a && exprEq 1000 a t'
+  | .UMinus a =>
+    isRealZeroLit a && exprEq 1000 (.FractionLiteral 0 1) t'
+  | _ => false
+
 /-- `fold` of an identity of bit vectors, reals, or integers. -/
 def foldId (Fs : List Fact) (t t' : Expr) : Bool :=
-  foldIdCore Fs t t' || foldIdExt Fs t t' || foldIdMore Fs t t'
+  foldIdCore Fs t t' || foldIdExt Fs t t' || foldIdMore Fs t t' || foldIdFrac Fs t t'
 
 theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → 0 ≤ w → pow2 w = 2 ^ k
   | 0, w, hk, hw => by
@@ -225,6 +256,25 @@ theorem real_zero_mul {d : Int} (hd : d ≠ 0) : real 0 d = .Ok (.RealV 0 1) := 
       rw [Int.ediv_self (by omega), Int.one_mul]
   have hz : (0 : Int) / (d.natAbs : Int) = 0 := Int.zero_ediv _
   simp [hs, hz]
+
+theorem real_self {d : Int} (hd : d ≠ 0) : real d d = .Ok (.RealV 1 1) := by
+  have hg : gcd (abs d) (abs d) = (d.natAbs : Int) := by
+    rw [abs_nat, gcd_nat]; simp
+  unfold real
+  simp only [hd, ↓reduceDIte, hg]
+  have hd_pos : 0 < d.natAbs := Int.natAbs_pos.mpr hd
+  have hs : (if d < 0 then (-1 : Int) else 1) * (d / (d.natAbs : Int)) = 1 := by
+    by_cases hneg : d < 0
+    · simp only [hneg, ↓reduceIte]
+      have hdn : d = -(d.natAbs : Int) := by omega
+      rw [hdn]; simp only [Int.natAbs_neg, Int.natAbs_natCast]
+      rw [Int.neg_ediv_of_dvd (Int.dvd_refl _), Int.ediv_self (by omega)]
+      omega
+    · simp only [hneg, ↓reduceIte]
+      have hdn : d = (d.natAbs : Int) := by omega
+      rw [hdn]; simp only [Int.natAbs_natCast]
+      rw [Int.ediv_self (by omega), Int.one_mul]
+  simp [hs]
 
 theorem real_isCanon {n d : Int} {v : Value} (h : real n d = .Ok v) : CanonR v := by
   unfold real at h
@@ -1511,12 +1561,112 @@ theorem foldIdMore_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact
         | _ => simp [arith_div] at hv
   · cases h
 
+private theorem eq1000_refl (e : Expr) : exprEq 1000 e e = true := Inox.exprBeq_refl e
+
+theorem isRealZeroLit_eq {e : Expr} (h : isRealZeroLit e = true) :
+    ∃ d, e = .FractionLiteral 0 d ∧ real 0 d = .Ok (.RealV 0 1) := by
+  unfold isRealZeroLit at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
+    obtain ⟨rfl, hd⟩ := h
+    exact ⟨_, rfl, real_zero_mul hd⟩
+  · cases h
+
+theorem isRealOneLit_eq {e : Expr} (h : isRealOneLit e = true) :
+    ∃ d, e = .FractionLiteral d d ∧ real d d = .Ok (.RealV 1 1) := by
+  unfold isRealOneLit at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
+    obtain ⟨rfl, hd⟩ := h
+    exact ⟨_, rfl, real_self hd⟩
+  · cases h
+
+theorem foldIdFrac_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdFrac Fs t t' = true) : Refines (A := As) O P Fs t t' := by
+  intro fuel env v hFs hv
+  have h0r : ∀ d, real 0 d = .Ok (.RealV 0 1) → real 0 d = real 0 1 := fun d hd => by
+    rw [hd, real_zero]
+  have h1r : ∀ d, real d d = .Ok (.RealV 1 1) → real d d = real 1 1 := fun d hd => by
+    rw [hd, real_one]
+  unfold foldIdFrac at h
+  split at h
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨⟨hb, ha⟩, he⟩ | ⟨⟨ha, hb⟩, he⟩
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq hb
+      have hv' : fevalA As noGraph O P fuel env (.Plus a (.FractionLiteral 0 1)) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdCore_refines (t := .Plus a (.FractionLiteral 0 1))
+        (by simp [foldIdCore, isRealZero, ha, he]) fuel env v hFs hv'
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq ha
+      have hv' : fevalA As noGraph O P fuel env (.Plus (.FractionLiteral 0 1) b) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdCore_refines (t := .Plus (.FractionLiteral 0 1) b)
+        (by simp [foldIdCore, isRealZero, hb, he]) fuel env v hFs hv'
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨⟨hb, ha⟩, he⟩ | ⟨⟨ha, hb⟩, he⟩
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq hb
+      have hv' : fevalA As noGraph O P fuel env (.Minus a (.FractionLiteral 0 1)) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdExt_refines (t := .Minus a (.FractionLiteral 0 1))
+        (by simp [foldIdExt, isRealZero, ha, he]) fuel env v hFs hv'
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq ha
+      have hv' : fevalA As noGraph O P fuel env (.Minus (.FractionLiteral 0 1) b) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdExt_refines (t := .Minus (.FractionLiteral 0 1) b)
+        (by simp [foldIdExt, isRealZero, hb, he]) fuel env v hFs hv'
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ((⟨⟨hb, ha⟩, he⟩ | ⟨⟨ha, hb⟩, he⟩) | ⟨hb, he⟩) | ⟨ha, he⟩
+    · obtain ⟨d, rfl, hd⟩ := isRealOneLit_eq hb
+      have hv' : fevalA As noGraph O P fuel env (.Times a (.FractionLiteral 1 1)) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h1r d hd]
+      exact foldIdExt_refines (t := .Times a (.FractionLiteral 1 1))
+        (by simp [foldIdExt, isRealOne, ha, he]) fuel env v hFs hv'
+    · obtain ⟨d, rfl, hd⟩ := isRealOneLit_eq ha
+      have hv' : fevalA As noGraph O P fuel env (.Times (.FractionLiteral 1 1) b) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h1r d hd]
+      exact foldIdExt_refines (t := .Times (.FractionLiteral 1 1) b)
+        (by simp [foldIdExt, isRealOne, hb, he]) fuel env v hFs hv'
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq hb
+      rw [← exprEq_eq _ _ _ he]
+      have hv' : fevalA As noGraph O P fuel env (.Times a (.FractionLiteral 0 1)) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdExt_refines (t := .Times a (.FractionLiteral 0 1)) (t' := .FractionLiteral 0 1)
+        (by simp [foldIdExt, isRealZero, eq1000_refl]) fuel env v hFs hv'
+    · obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq ha
+      rw [← exprEq_eq _ _ _ he]
+      have hv' : fevalA As noGraph O P fuel env (.Times (.FractionLiteral 0 1) b) = .Ok v := by
+        simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+      exact foldIdExt_refines (t := .Times (.FractionLiteral 0 1) b) (t' := .FractionLiteral 0 1)
+        (by simp [foldIdExt, isRealZero, eq1000_refl]) fuel env v hFs hv'
+  · next a b =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hb, ha⟩, he⟩ := h
+    obtain ⟨d, rfl, hd⟩ := isRealOneLit_eq hb
+    have hv' : fevalA As noGraph O P fuel env (.Division a (.FractionLiteral 1 1)) = .Ok v := by
+      simp only [fevalA] at hv ⊢; rwa [← h1r d hd]
+    exact foldIdExt_refines (t := .Division a (.FractionLiteral 1 1))
+      (by simp [foldIdExt, isRealOne, ha, he]) fuel env v hFs hv'
+  · next a =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨ha, he⟩ := h
+    obtain ⟨d, rfl, hd⟩ := isRealZeroLit_eq ha
+    rw [← exprEq_eq _ _ _ he]
+    have hv' : fevalA As noGraph O P fuel env (.UMinus (.FractionLiteral 0 1)) = .Ok v := by
+      simp only [fevalA] at hv ⊢; rwa [← h0r d hd]
+    exact foldIdExt_refines (t := .UMinus (.FractionLiteral 0 1)) (t' := .FractionLiteral 0 1)
+      (by simp [foldIdExt, isRealZero, eq1000_refl]) fuel env v hFs hv'
+  · cases h
+
 theorem foldId_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     (h : foldId Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   simp only [foldId, Bool.or_eq_true] at h
-  rcases h with (h | h) | h
+  rcases h with ((h | h) | h) | h
   · exact foldIdCore_refines h
   · exact foldIdExt_refines h
   · exact foldIdMore_refines h
+  · exact foldIdFrac_refines h
 
 end Inox.Steps.FoldId

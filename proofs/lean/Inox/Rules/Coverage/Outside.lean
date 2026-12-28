@@ -22,7 +22,13 @@ one set and no bags (`outside_sets_read`), and refuses every `Outside` rule with
 
 This module gives the `outsideB` sort lemmas, the `freshB` characterization for `Step.outside`,
 and proves that `clausesIT` accepts every clause of a `Step.outside` step in `r.fresh`
-(`clausesIT_outside`, `clausesIT_outside_all`).
+(`clausesIT_outside`, `clausesIT_outside_all`, and the `Derives`/`StepChain`/`inConj`/
+`UDerives`/`Step.root` corollaries).
+
+Blocker for `Outside` with bags: `Inox/Checker.lean:138-144` only accepts
+`["start", "element", "sets"]` and requires nonempty `sets` (see `Read.outside_bags_refused` and
+`Read.outside_empty_sets_refused`), and `Step.outside` in `Inox/Terms.lean` / `Inox/Extend.lean`
+only carries `sets`, not `bags`. Supporting bags requires modifying those unowned files.
 -/
 
 namespace Inox.Rules.Coverage
@@ -177,5 +183,33 @@ theorem clausesIT_outside_of_inConj {r : TermSteps} {Rf : List Inox.Bridge.Refin
     (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp p (mkNotMember c S)) = true :=
   clausesIT_outside_of_stepChain hs hS (StepChain.of_inConj hin) hp hm
+
+/-- `clausesIT` accepts `(=> b (not (set.member c S)))` whenever unit propagation derives the
+`Outside` guard `g` from `b` true and `(not (set.member c S))` false. -/
+theorem clausesIT_outside_of_uderives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c g S : Term} {sets : List Term}
+    (hs : Step.outside c g sets ∈ r.fresh) (hS : S ∈ sets)
+    (hg : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt b, true), (__eo_to_smt (mkNotMember c S), false)] (__eo_to_smt g, true))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (mkNotMember c S)) = true := by
+  have hcl : SmtTerm.imp (__eo_to_smt g) (__eo_to_smt (mkNotMember c S)) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkImp] using mem_clausesOfIT_outside hs hS
+  exact clausesIT_of_unitFact (by
+    rw [eo_to_smt_mkImp]
+    exact unitFact_of_derives hb hm (.impT (.clause hcl) hg) (.base (by simp)))
+
+/-- `clausesIT` accepts `(=> b (not (set.member c S)))` whenever the `Outside` guard `g` is a
+`Step.root` in `r.fresh`. -/
+theorem clausesIT_outside_of_root {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c g S : Term} {sets : List Term}
+    (hs : Step.outside c g sets ∈ r.fresh) (hS : S ∈ sets)
+    (hr : Step.root g ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hm : __smtx_typeof (__eo_to_smt (mkNotMember c S)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (mkNotMember c S)) = true :=
+  clausesIT_outside_of_uderives hs hS (.clause (mem_clausesOfIT_root hr)) hb hm
 
 end Inox.Rules.Coverage

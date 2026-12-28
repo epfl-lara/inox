@@ -466,4 +466,190 @@ theorem coveredITX_definition {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
   rw [hcl, subst2_imp, subst2_definition hv hst]
   exact .definitionGuarded hbool.1 hbool.2
 
+/-! ## Refined uninterpreted calls and `Define`-unrolled ADT field typings
+
+The two remaining clause kinds noted in the header (`refinement` / `result-typing` /
+`assumed-refinement` of an uninterpreted call, and `type-adttype guarded` where a `Define` rule
+unrolls field typings) are not handled by `Role` alone, but are accepted by `clausesIT` and
+`coveredITX` via `typedFn`, `unitFact`, `hornSubst`, and `splitB`. -/
+
+private theorem splitB_succ_eq {base : Term → Bool} {n : Nat} {g a b : Term}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (ha : __smtx_typeof (__eo_to_smt a) = .Bool)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (h1 : splitB base n (Inox.Extend.mkImp g a) = true)
+    (h2 : splitB base n (Inox.Extend.mkImp g b) = true) :
+    splitB base (n + 1) (Inox.Extend.mkImp g (Inox.Extend.mkEq a b)) = true := by
+  change (base _ || (decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt a) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt b) = .Bool) &&
+    splitB base n (Inox.Extend.mkImp g a) &&
+    splitB base n (Inox.Extend.mkImp g b))) = true
+  simp [hg, ha, hb, h1, h2]
+
+private theorem splitB_succ_and {base : Term → Bool} {n : Nat} {g a b : Term}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (ha : __smtx_typeof (__eo_to_smt a) = .Bool)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (h1 : splitB base n (Inox.Extend.mkImp g a) = true)
+    (h2 : splitB base n (Inox.Extend.mkImp g b) = true) :
+    splitB base (n + 1) (Inox.Extend.mkImp g (Inox.Extend.mkAnd a b)) = true := by
+  change (base _ || (decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt a) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt b) = .Bool) &&
+    splitB base n (Inox.Extend.mkImp g a) &&
+    splitB base n (Inox.Extend.mkImp g b))) = true
+  simp [hg, ha, hb, h1, h2]
+
+/-- `clausesBaseIT` accepts every fact accepted by `typedFn`. -/
+theorem clausesBaseIT_of_typedFn {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term}
+    (h : Inox.Bridge.typedFn r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+      (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits) t = true) :
+    Inox.Rules.clausesBaseIT r Rf typed X t = true := by
+  simp only [Inox.Rules.clausesBaseIT, h, Bool.true_or, Bool.or_true]
+
+/-- `coveredITX` accepts every fact accepted by `typedFn`. -/
+theorem coveredITX_typedFn {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term}
+    (h : Inox.Bridge.typedFn r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+      (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits) t = true) :
+    Inox.Rules.coveredITX r Rf typed X t = true := by
+  have hcl := Inox.Rules.clausesIT_of_base (clausesBaseIT_of_typedFn h)
+  simp [Inox.Rules.coveredITX, hcl]
+
+/-- `coveredITX` accepts a guarded field-typing `(=> s tp)` whenever `Step.defineGuarded tp s rhs`
+is in `r.fresh` and `typedChain` accepts `__eo_to_smt rhs`. -/
+theorem coveredITX_typedFn_of_step {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {s tp rhs : Term}
+    (hs : Step.defineGuarded tp s rhs ∈ r.fresh)
+    (hch : Inox.Bridge.typedChain r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+      (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits)
+      ((Inox.Rules.pathsI r).defs.length + 2) (__eo_to_smt rhs) = true)
+    (hbool_s : __smtx_typeof (__eo_to_smt s) = .Bool)
+    (hbool_tp : __smtx_typeof (__eo_to_smt tp) = .Bool) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp s tp) = true := by
+  refine coveredITX_typedFn ?_
+  change (decide (__smtx_typeof (__eo_to_smt s) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt tp) = .Bool) &&
+    r.fresh.any fun st => match st with
+      | .defineGuarded c g rhs' => c == tp && g == s &&
+        Inox.Bridge.typedChain r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+          (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits)
+          ((Inox.Rules.pathsI r).defs.length + 2) (__eo_to_smt rhs')
+      | _ => false) = true
+  simp only [hbool_s, hbool_tp, decide_true, Bool.true_and, List.any_eq_true]
+  refine ⟨.defineGuarded tp s rhs, hs, ?_⟩
+  simp only [Bool.and_eq_true, beq_iff_eq]
+  exact ⟨⟨trivial, trivial⟩, hch⟩
+
+/-- **`type-adttype guarded`**: `clausesIT` accepts `(=> b (= e (and tp0 tp1)))` via `splitB`
+whenever `clausesBaseIT` accepts `(=> b e)`, `(=> b tp0)`, and `(=> b tp1)`. -/
+theorem clausesIT_adt_guarded_eq_and {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b e tp0 tp1 : Term}
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (ht0 : __smtx_typeof (__eo_to_smt tp0) = .Bool)
+    (ht1 : __smtx_typeof (__eo_to_smt tp1) = .Bool)
+    (hand : __smtx_typeof (__eo_to_smt (Inox.Extend.mkAnd tp0 tp1)) = .Bool)
+    (hbe : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b e) = true)
+    (hbt0 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b tp0) = true)
+    (hbt1 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b tp1) = true) :
+    Inox.Rules.clausesIT r Rf typed X
+      (Inox.Extend.mkImp b (Inox.Extend.mkEq e (Inox.Extend.mkAnd tp0 tp1))) = true := by
+  have h1 : splitB (Inox.Rules.clausesBaseIT r Rf typed X) 1 (Inox.Extend.mkImp b e) = true := by
+    change (Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b e) || _) = true
+    simp [hbe]
+  have h2 : splitB (Inox.Rules.clausesBaseIT r Rf typed X) 1
+      (Inox.Extend.mkImp b (Inox.Extend.mkAnd tp0 tp1)) = true :=
+    splitB_succ_and hb ht0 ht1 hbt0 hbt1
+  exact splitB_succ_eq hb he hand h1 h2
+
+/-- **`type-adttype guarded`**: `coveredITX` accepts `(=> b (= e (and tp0 tp1)))` whenever
+`clausesBaseIT` accepts `(=> b e)`, `(=> b tp0)`, and `(=> b tp1)`. -/
+theorem coveredITX_adt_guarded_eq_and {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b e tp0 tp1 : Term}
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (ht0 : __smtx_typeof (__eo_to_smt tp0) = .Bool)
+    (ht1 : __smtx_typeof (__eo_to_smt tp1) = .Bool)
+    (hand : __smtx_typeof (__eo_to_smt (Inox.Extend.mkAnd tp0 tp1)) = .Bool)
+    (hbe : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b e) = true)
+    (hbt0 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b tp0) = true)
+    (hbt1 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b tp1) = true) :
+    Inox.Rules.coveredITX r Rf typed X
+      (Inox.Extend.mkImp b (Inox.Extend.mkEq e (Inox.Extend.mkAnd tp0 tp1))) = true := by
+  have hcl := clausesIT_adt_guarded_eq_and hb he ht0 ht1 hand hbe hbt0 hbt1
+  simp [Inox.Rules.coveredITX, hcl]
+
+/-- **`type-adttype guarded`** with `typedFn`: `coveredITX` accepts `(=> b (= e (and tp0 tp1)))`
+when `clausesBaseIT` accepts `(=> b e)` and `typedFn` accepts both field typings `(=> b tp0)` and
+`(=> b tp1)`. -/
+theorem coveredITX_adt_guarded_of_typedFn {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b e tp0 tp1 : Term}
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (ht0 : __smtx_typeof (__eo_to_smt tp0) = .Bool)
+    (ht1 : __smtx_typeof (__eo_to_smt tp1) = .Bool)
+    (hand : __smtx_typeof (__eo_to_smt (Inox.Extend.mkAnd tp0 tp1)) = .Bool)
+    (hbe : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b e) = true)
+    (htp0 : Inox.Bridge.typedFn r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+      (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits)
+      (Inox.Extend.mkImp b tp0) = true)
+    (htp1 : Inox.Bridge.typedFn r.fresh (Inox.Rules.pathsI r).defs r.baseLits
+      (Inox.Bridge.guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits)
+      (Inox.Extend.mkImp b tp1) = true) :
+    Inox.Rules.coveredITX r Rf typed X
+      (Inox.Extend.mkImp b (Inox.Extend.mkEq e (Inox.Extend.mkAnd tp0 tp1))) = true :=
+  coveredITX_adt_guarded_eq_and hb he ht0 ht1 hand hbe
+    (clausesBaseIT_of_typedFn htp0) (clausesBaseIT_of_typedFn htp1)
+
+/-- **`refinement` / `result-typing` / `assumed-refinement`**: `coveredITX` accepts `(=> b φ)`
+whenever that implication is in `clausesOfIT` (e.g. via the refinements `Rf` or `X`). -/
+theorem coveredITX_refinement_of_clause {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b φ : Term}
+    (hmem : SmtTerm.imp (__eo_to_smt b) (__eo_to_smt φ) ∈ Inox.Rules.clausesOfIT r Rf typed X)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp b φ) = true := by
+  have hu : unitFact (Inox.Rules.clausesOfIT r Rf typed X)
+      (.imp (__eo_to_smt b) (__eo_to_smt φ)) = true :=
+    unitFact_of_derives hb hφ (.impT (.clause hmem) (.base (by simp))) (.base (by simp))
+  have hcl : Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b φ) = true :=
+    Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hu])
+  simp [Inox.Rules.coveredITX, hcl]
+
+/-- **`refinement` / `result-typing` / `assumed-refinement`** via `hornSubst`: `coveredITX`
+accepts `(=> b φ)` whenever `hornSubst` accepts it against `clausesOfIT` after substituting the
+definitions holding under `b`. -/
+theorem coveredITX_refinement_of_hornSubst {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b φ : Term}
+    (hh : hornSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) (Inox.Extend.mkImp b φ) = true) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp b φ) = true := by
+  have hcl : Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b φ) = true :=
+    Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hh])
+  simp [Inox.Rules.coveredITX, hcl]
+
+/-- **`refinement` conjunction** (e.g. `(=> rp!0 (and uc!0 (not (= lt!1 0))))`): `coveredITX`
+accepts `(=> b (and φ1 φ2))` via `splitB` whenever `clausesBaseIT` accepts both `(=> b φ1)` and
+`(=> b φ2)`. -/
+theorem coveredITX_refinement_and {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b φ1 φ2 : Term}
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (h1 : __smtx_typeof (__eo_to_smt φ1) = .Bool)
+    (h2 : __smtx_typeof (__eo_to_smt φ2) = .Bool)
+    (hb1 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b φ1) = true)
+    (hb2 : Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b φ2) = true) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkAnd φ1 φ2)) = true := by
+  have hcl : Inox.Rules.clausesIT r Rf typed X
+      (Inox.Extend.mkImp b (Inox.Extend.mkAnd φ1 φ2)) = true := by
+    have h1' : splitB (Inox.Rules.clausesBaseIT r Rf typed X) 1 (Inox.Extend.mkImp b φ1) = true := by
+      change (Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b φ1) || _) = true
+      simp [hb1]
+    have h2' : splitB (Inox.Rules.clausesBaseIT r Rf typed X) 1 (Inox.Extend.mkImp b φ2) = true := by
+      change (Inox.Rules.clausesBaseIT r Rf typed X (Inox.Extend.mkImp b φ2) || _) = true
+      simp [hb2]
+    exact splitB_succ_and hb h1 h2 h1' h2'
+  simp [Inox.Rules.coveredITX, hcl]
+
 end Inox.Rules.Coverage

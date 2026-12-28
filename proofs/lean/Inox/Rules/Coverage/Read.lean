@@ -19,9 +19,13 @@ of `Inox/Sexp.lean` in the place of those of the solver.
 arguments and gives the clauses of the rule. It takes two conditions, each a gap of the checker:
 
 - `Outside` rules with bags (`GapOutsideBags`): `Rule.arguments` prints `(bags …)`, which
-  `ruleClauses` doesn't read, and leaves out `(sets)` when there are no sets.
+  `ruleClauses` doesn't read (`Inox/Checker.lean:138-144` only accepts `["start", "element",
+  "sets"]` and requires nonempty `sets`), and `Step.outside` (`Inox/Terms.lean`,
+  `Inox/Extend.lean`) only models sets, not bags. See `outside_bags_refused` and
+  `outside_empty_sets_refused`.
 - `Outside` rules whose sets mention the element (`GapOutsideMentions`): Inox builds none
-  (its sets don't depend on the fresh element), and the checker refuses them.
+  (its sets don't depend on the fresh element), and the checker refuses them
+  (`outside_mentions_refused`).
 
 The rules that instantiate a template (`Unfold`, `Instance`) are read by `checkRule` from the
 template and the values of its symbols instead.
@@ -180,5 +184,28 @@ theorem outside_bags_refused (s e : Sexp) (sets : List Sexp) (b : Sexp) (bs : Li
     ((do ruleClauses "Outside" (← Arguments.make "Outside" (KRule.outside s e sets (b :: bs)).args)) :
       Check (List Sexp)).toOption = none := by
   cases sets <;> rfl
+
+/-- The checker refuses every `Outside` rule with no sets (and no bags). -/
+theorem outside_empty_sets_refused (s e : Sexp) :
+    ((do ruleClauses "Outside" (← Arguments.make "Outside" (KRule.outside s e [] []).args)) :
+      Check (List Sexp)).toOption = none := rfl
+
+/-- The gap `GapOutsideMentions` is one: the checker refuses every `Outside` rule where some set
+mentions its fresh element. -/
+theorem outside_mentions_refused (s e c : Sexp) (cs : List Sexp)
+    (hm : (c :: cs).any (mentionsSexp e) = true) :
+    ((do ruleClauses "Outside" (← Arguments.make "Outside" (KRule.outside s e (c :: cs) []).args)) :
+      Check (List Sexp)).toOption = none := by
+  have hmk : Arguments.make "Outside" (KRule.outside s e (c :: cs) []).args =
+      .ok ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩ := rfl
+  have ho : Arguments.only ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
+      ["start", "element", "sets"] = .ok () := rfl
+  have he : Arguments.one ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
+      "element" = .ok e := rfl
+  have hs : Arguments.several ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
+      "sets" none = .ok (c :: cs) := rfl
+  simp only [hmk, bind, Except.bind, ruleClauses, ho, he, hs]
+  rw [ite_eq_left hm]
+  rfl
 
 end Inox.Rules.Coverage

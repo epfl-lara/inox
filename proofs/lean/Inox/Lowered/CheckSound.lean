@@ -1337,13 +1337,34 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .unintTyp hu htt hte ht (ih _ _ _ _ he)
           · cases h
         · split at h
-          · next hu =>
+          · next θ c g' hu =>
             obtain ⟨hu, htt, hte⟩ := unintOf_spec hu
             split at h
-            · simp only [Bool.and_eq_true, beq_iff_eq] at h
-              obtain ⟨⟨⟨⟨ht, rfl⟩, hn⟩, ha⟩, he⟩ := h
-              obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
-              exact .unintRes hu htt hte ‹_› ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
+            · next t tpt g tps' c' es2 heq =>
+              split at h
+              · next ks _ _ hg hq =>
+                have hpg := underGuard_guarded hq
+                rw [underGuard_eq_body hq, heq] at hpg
+                simp only [Bool.and_eq_true, beq_iff_eq] at h
+                obtain ⟨⟨⟨⟨⟨hguard, ht⟩, rfl⟩, hn⟩, ha⟩, he⟩ := h
+                obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+                rw [hpg]
+                refine .unintRes hu htt hte hg ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
+                  (fun ts hug u hu' => ?_) (fun ts hug hp => ?_)
+                  (fun ts hug hp p hp' => ?_) (fun ts hug hp p hp' => ?_)
+                · dsimp only [LSig.at] at hug
+                  rw [hug] at hguard
+                  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hguard).1 (some u) hu'
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
+                  exact (chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).1
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
+                  exact ih _ _ _ _ ((chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).2 p hp').1
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
+                  exact totalB_sound ((chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).2 p hp').2
+              · cases h
             · cases h
           · cases h
       · split at h

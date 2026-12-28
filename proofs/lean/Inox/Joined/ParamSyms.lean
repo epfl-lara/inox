@@ -110,6 +110,28 @@ theorem uguard_total {O : Oracle} {R : InputRead} {L : Link} {G : Graph} {P : Pr
   classical
   exact ⟨_, hg, fun v => ⟨_, rfl⟩⟩
 
+/-- An uninterpreted function whose result type is not a refinement has no parameter domain
+guard (`Link.uguardOf`), matching #827. -/
+theorem uguardOf_of_unrefined {L : Link} {R : InputRead} {f : Id} {ps : List Param} {U : Ty}
+    (hfd : L.unintTyOf R f = some (.PiType ps U))
+    (hU : ∀ r B pred, U ≠ .RefinementType r B pred) :
+    L.uguardOf R f = none := by
+  unfold Link.uguardOf
+  rw [hfd]
+  cases U <;> first | rfl | exact absurd rfl (hU _ _ _)
+
+/-- A refined-result uninterpreted function has no parameter domain guard in total mode or when all
+of its parameters are free (`Link.freePar`). -/
+theorem uguardOf_ref_none {L : Link} {R : InputRead} {f : Id} {ps : List Param}
+    {r : Id} {B : Ty} {pred : Expr}
+    (hfd : L.unintTyOf R f = some (.PiType ps (.RefinementType r B pred)))
+    (h : R.total = true ∨ ∀ T ∈ param_types ps, L.freePar R T = true) :
+    L.uguardOf R f = none := by
+  simp only [Link.uguardOf, hfd]
+  rcases h with ht | hf
+  · simp [ht]
+  · simp [List.all_eq_true.mpr hf]
+
 /-- A parameter of `Link.refPar` is of a type of arguments of function values, without its
 contracts. -/
 theorem refPar_arg {L : Link} {R : InputRead} {T : Ty} (h : L.refPar R T = true) :

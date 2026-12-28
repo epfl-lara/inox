@@ -30,6 +30,17 @@ This module also proves membership lemmas for `codeFailClauses` (`mem_codeFailCl
 `codeFailClauses`: `clausesIT_dispatchFailure_of_orAll`,
 `clausesIT_dispatchFailure_of_codeFail_orAll`, `clausesIT_dispatchFailure_of_codeFail_direct`,
 `clausesIT_dispatchFailure_of_codeFail_subst`, and `clausesIT_dispatchFailure_of_codeFail_called`.
+It also proves `Yields.of_orAll_false`, `clausesIT_dispatchFailure_of_subst_orAll_false`,
+`clausesIT_dispatchFailure_of_subst_orAll_false_imp`,
+`clausesIT_dispatchFailure_of_codeFail_subst_orAll_false`,
+`clausesIT_dispatchFailure_of_guardedSubst`, `clausesIT_dispatchFailure_of_guardedSubst_selAll`,
+and `clausesIT_dispatchFailure_of_codeFail_called_stepChain`.
+
+Named boundary: `hornFact` in `Horn.lean` only peels disjunctions `or (.Boolean false) y` and
+`or x (.Boolean false)` (not arbitrary negated guards `or g y` where `g ≠ .Boolean false`), so
+combining arbitrary non-`false` guards directly with `hornSubst` cannot be proved without extending
+`give`/`Yields` in `Horn.lean`; instead, arbitrary non-empty guards are handled via `unitFact`
+(without definition substitution) or via `guardedSubst` / `entailedBy`.
 -/
 
 namespace Inox.Rules.Coverage
@@ -309,5 +320,162 @@ theorem clausesIT_dispatchFailure_of_codeFail_called [ByResults]
   simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp]
   rw [hu]
   simp
+
+/-! ## Combining guards with `hornSubst` (false guards) and `guardedSubst` (arbitrary guards) -/
+
+/-- `Yields` peels any (possibly non-empty) list of `.Boolean false` guards from
+`Inox.TypedTerms.orAll A c`. -/
+theorem Yields.of_orAll_false {C : List SmtTerm} {b c : SmtTerm} :
+    ∀ {A : List SmtTerm}, (∀ g ∈ A, g = .Boolean false) →
+      Yields C b (Inox.TypedTerms.orAll A c) c
+  | [], _ => .self
+  | a :: _, hA => by
+    have ha : a = .Boolean false := hA a List.mem_cons_self
+    change Yields C b (.or a (Inox.TypedTerms.orAll _ c)) c
+    rw [ha]
+    exact .orR (Yields.of_orAll_false fun g hg => hA g (List.mem_cons_of_mem _ hg))
+
+/-- `hornSubst` covers `(=> e (mkEq fa fb))` when `X` contains a guarded clause
+`orAll A (substituted r.fresh e (mkEq fa fb))` whose (possibly non-empty) guards are all
+`.Boolean false`. -/
+theorem clausesIT_dispatchFailure_of_subst_orAll_false {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {e fa fb : Term} {A : List SmtTerm}
+    (hX : Inox.TypedTerms.orAll A (substituted r.fresh e (Inox.Extend.mkEq fa fb)) ∈ X)
+    (hA : ∀ g ∈ A, g = .Boolean false)
+    (hs : GapSubstOk r.fresh e (Inox.Extend.mkEq fa fb))
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh e (Inox.Extend.mkEq fa fb)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true :=
+  clausesIT_of_chain hs he hφ hφ' (.clause (mem_clausesOfIT_X hX) (Yields.of_orAll_false hA))
+
+/-- `hornSubst` covers `(=> e (mkEq fa fb))` when `X` contains an implication
+`(=> k (orAll A (substituted r.fresh e (mkEq fa fb))))`, `StepChain` derives `k` from `e`, and all
+guards in `A` are `.Boolean false`. -/
+theorem clausesIT_dispatchFailure_of_subst_orAll_false_imp {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {e k fa fb : Term} {A : List SmtTerm}
+    (hk : StepChain r e k)
+    (hX : SmtTerm.imp (__eo_to_smt k)
+      (Inox.TypedTerms.orAll A (substituted r.fresh e (Inox.Extend.mkEq fa fb))) ∈ X)
+    (hA : ∀ g ∈ A, g = .Boolean false)
+    (hs : GapSubstOk r.fresh e (Inox.Extend.mkEq fa fb))
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh e (Inox.Extend.mkEq fa fb)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true :=
+  clausesIT_of_chain hs he hφ hφ'
+    (.clause (mem_clausesOfIT_X hX)
+      (.imp (Yields.of_orAll_false hA) (hk.derives (Rf := Rf) (typed := typed) (X := X))))
+
+/-- `codeFailClauses` specialization of `clausesIT_dispatchFailure_of_subst_orAll_false`: combines
+`hornSubst` definition substitution with a possibly non-empty list of `.Boolean false` guards
+`notLam q u ++ A`. -/
+theorem clausesIT_dispatchFailure_of_codeFail_subst_orAll_false [ByResults]
+    {R : InputRead} {r : TermSteps} {L : Link} {V : ValSig}
+    {J : List (SmtTerm × SmtTerm)} {run : List Inox.Rules.LamCode}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {e fa fb : Term} {p : Sig × Sig} {u : SmtTerm} {us : List SmtTerm} {A : List SmtTerm}
+    {q : Inox.Rules.LamCode} {ft : SmtTerm}
+    (hsub : codeFailClauses R r L V J run ⊆ X)
+    (hp : p ∈ failPairsOf (sigsR r) L.nf)
+    (hus : u :: us ∈ withCodes ((run ++ lamCodeFailsOf true R r L).map (·.code))
+      (failArgsIn (dataOf r) (scriptTerms r ++ choiceFails r (failPairsOf (sigsR r) L.nf)) p.1))
+    (hval : valArgs V.vals (p.2.params.map Prod.snd) (u :: us) = some A)
+    (hq : q ∈ lamCodeFailsOf true R r L)
+    (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
+    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+      (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
+      (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
+    (hnb : Inox.Fresh.noBinder ft = true)
+    (hsubst : substituted r.fresh e (Inox.Extend.mkEq fa fb) =
+      .eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))
+    (hA : ∀ g ∈ notLam q u ++ A, g = .Boolean false)
+    (hs : GapSubstOk r.fresh e (Inox.Extend.mkEq fa fb))
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh e (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hty : __smtx_typeof (Inox.TypedTerms.orAll (notLam q u ++ A)
+      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+  have hmem := hsub (mem_codeFailClauses_lam (J := J) (run := run) hp hus hval hq hlam hft hnb hty)
+  exact clausesIT_dispatchFailure_of_subst_orAll_false (by rw [hsubst]; exact hmem) hA hs he hφ hφ'
+
+/-- `clausesIT` covers `(=> e (mkEq fa fb))` via `guardedSubst` (`entailedBy`) once the
+definitions guarded by `e` are in place. -/
+theorem clausesIT_dispatchFailure_of_guardedSubst {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {e fa fb : Term}
+    (hne : guardedBindings r.fresh e ≠ [])
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hnb : substNB (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+      (__eo_to_smt (Inox.Extend.mkEq fa fb)) = true)
+    (hent : entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (.imp (__eo_to_smt e)
+        (substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+          (__eo_to_smt (Inox.Extend.mkEq fa fb)))) = true) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+  have hne' : (guardedBindings r.fresh e).isEmpty = false := by
+    cases h : guardedBindings r.fresh e with
+    | nil => exact absurd h hne
+    | cons _ _ => rfl
+  have hgs : guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+    simp only [guardedSubst, Inox.Extend.mkImp, hne', Bool.not_false, he, hφ, decide_true, hnb,
+      Bool.true_and, hent, Bool.true_or]
+  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hgs])
+
+/-- `selAll` variant of `clausesIT_dispatchFailure_of_guardedSubst`. -/
+theorem clausesIT_dispatchFailure_of_guardedSubst_selAll {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {e fa fb : Term}
+    (hne : guardedBindings r.fresh e ≠ [])
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
+    (hnb : substNB (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+      (__eo_to_smt (Inox.Extend.mkEq fa fb)) = true)
+    (hchg : selAll (substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+        (__eo_to_smt (Inox.Extend.mkEq fa fb))) ≠
+      substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+        (__eo_to_smt (Inox.Extend.mkEq fa fb)))
+    (hent : entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (.imp (__eo_to_smt e)
+        (selAll (substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
+          (__eo_to_smt (Inox.Extend.mkEq fa fb))))) = true) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+  have hne' : (guardedBindings r.fresh e).isEmpty = false := by
+    cases h : guardedBindings r.fresh e with
+    | nil => exact absurd h hne
+    | cons _ _ => rfl
+  have hgs : guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+    simp only [guardedSubst, Inox.Extend.mkImp, hne', Bool.not_false, he, hφ, decide_true, hnb,
+      Bool.true_and, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    exact .inr ⟨hchg, hent⟩
+  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hgs])
+
+/-- `StepChain` specialization of `clausesIT_dispatchFailure_of_codeFail_called`. -/
+theorem clausesIT_dispatchFailure_of_codeFail_called_stepChain [ByResults]
+    {R : InputRead} {r : TermSteps} {L : Link} {V : ValSig}
+    {J : List (SmtTerm × SmtTerm)} {run : List Inox.Rules.LamCode}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {e fails jTerm : Term} {j : SmtTerm × SmtTerm} {p : Sig × Sig}
+    (hsub : codeFailClauses R r L V J run ⊆ X)
+    (hj : j ∈ J) (hp : p ∈ failPairsOf (sigsR r) L.nf)
+    (heq : j.2 = callT (dataOf r) p.2 (Inox.smtArgs j.2))
+    (hj1 : __smtx_typeof j.1 = .Bool)
+    (hjTerm : __eo_to_smt jTerm = j.1)
+    (hchain : StepChain r e jTerm)
+    (hfails : __eo_to_smt fails = callT (dataOf r) p.1 (Inox.smtArgs j.2))
+    (he : __smtx_typeof (__eo_to_smt e) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt (Term.Apply (.UOp .not) fails)) = .Bool)
+    (hty : __smtx_typeof (Inox.TypedTerms.orAll [.not j.1]
+      (.not (callT (dataOf r) p.1 (Inox.smtArgs j.2)))) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (.Apply (.UOp .not) fails)) = true := by
+  have hgj : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
+      [(__eo_to_smt e, true), (__eo_to_smt (Term.Apply (.UOp .not) fails), false)] (j.1, true) := by
+    rw [← hjTerm]
+    exact hchain.uderives (Rf := Rf) (typed := typed) (X := X) (.base (by simp))
+  exact clausesIT_dispatchFailure_of_codeFail_called hsub hj hp heq hj1 hfails hgj he hf hty
 
 end Inox.Rules.Coverage

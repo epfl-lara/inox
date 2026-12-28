@@ -40,6 +40,14 @@ Named gaps:
 * `GapSubstOk g φ`: the definitions that hold where `g` does are some, and `φ` has no binder once
   they are in place.
 * The blocker and the conclusion, also with the definitions in place, are Boolean terms.
+
+This module also provides `clausesIT_witness_of_derives`, `clausesIT_witness_of_witFsC_derives`,
+`clausesIT_witness_of_witFsC_stepChain`, `gapClause_of_witClause`, `clausesIT_witness_of_witClause`,
+`clausesIT_witness_of_witClauseT_plain`, `clausesIT_witness_of_witClauseT_guarded`, and
+`clausesIT_witness_appOk_unreachable_guarded`. Non-`witFsC` witnesses (quantifier counterexamples
+and `witFsOf` entries filtered out by `!(w.1.fail || !w.2.1.app)`) are not emitted into
+`witClausesV`, so they require `X` to independently supply `witClause`, `witClauseT`, or a
+corresponding witness clause.
 -/
 
 namespace Inox.Rules.Coverage
@@ -243,6 +251,200 @@ theorem clausesIT_witness_appOk_unreachable {r : TermSteps} {Rf : List Inox.Brid
       have hcl : SmtTerm.not (__eo_to_smt fails) ∈ Inox.Rules.clausesOfIT r Rf typed X := by
         rw [heq]; exact hmem
       exact unitFact_of_derives hb hf (.clause hcl) (.base (by simp))
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+
+/-! ## Additional witness clause families (`witClause`, `witClauseT`, and generalized starts) -/
+
+/-- `clausesIT` covers `(=> start φ)` for a `Witness` rule whenever `X` contains the clause of the
+two compared functions and `Derives` proves `(not (= f1 f2))` under `start` (generalizing
+`clausesIT_witness` beyond direct `Step.define start (witnessStart g f1 f2)`). -/
+theorem clausesIT_witness_of_derives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {start f1 f2 φ : Term}
+    (hk : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt start)
+      (.not (.eq (__eo_to_smt f1) (__eo_to_smt f2))))
+    (hX : GapClause X (.not (.eq (__eo_to_smt f1) (__eo_to_smt f2))) (substituted r.fresh start φ))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true :=
+  clausesIT_of_chain hs hg hφ hφ' (.clause (mem_clausesOfIT_X hX) (.imp .self hk))
+
+/-- `clausesIT` covers `(=> start φ)` from `witClausesV r D S Γ true ⊆ X` and `w ∈ witFsC r D S Γ`
+whenever `Derives` proves `(not (= f1 f2))` under `start`. -/
+theorem clausesIT_witness_of_witFsC_derives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {X : List SmtTerm} {start f1 f2 φ : Term} {w : WitF}
+    (hk : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt start)
+      (.not (.eq (__eo_to_smt f1) (__eo_to_smt f2))))
+    (hsub : witClausesV r D S Γ true ⊆ X) (hw : w ∈ witFsC r D S Γ)
+    (hf1 : __eo_to_smt f1 = gconst D w.2.2.1)
+    (hf2 : __eo_to_smt f2 = gconst D w.2.2.2.1)
+    (hφsub : substituted r.fresh start φ =
+      let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
+      let T := SmtTerm.UConst (nm w.2.1.name) (w.2.1.toDef D).ty
+      let args := w.2.2.2.2.map (gconst D)
+      let FA := spine F (gconst D w.2.2.1 :: args)
+      let FB := spine F (gconst D w.2.2.2.1 :: args)
+      let A := spine T (gconst D w.2.2.1 :: args)
+      let B := spine T (gconst D w.2.2.2.1 :: args)
+      .or (.not (.eq FA FB))
+        (.or (.and (.not FA) (.and (.not FB) (.and (.not (.eq A B)) (.Boolean true))))
+          (.Boolean false)))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true := by
+  refine clausesIT_witness_of_derives hk ?_ hs hg hφ hφ'
+  rw [hf1, hf2, hφsub]
+  exact gapClause_of_witFsC hsub hw
+
+/-- Variant of `clausesIT_witness_of_witFsC_derives` using `StepChain` from `start` to
+`(not (= f1 f2))`. -/
+theorem clausesIT_witness_of_witFsC_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {X : List SmtTerm} {start f1 f2 φ : Term} {w : WitF}
+    (hk : StepChain r start (.Apply (.UOp .not) (Inox.Extend.mkEq f1 f2)))
+    (hsub : witClausesV r D S Γ true ⊆ X) (hw : w ∈ witFsC r D S Γ)
+    (hf1 : __eo_to_smt f1 = gconst D w.2.2.1)
+    (hf2 : __eo_to_smt f2 = gconst D w.2.2.2.1)
+    (hφsub : substituted r.fresh start φ =
+      let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
+      let T := SmtTerm.UConst (nm w.2.1.name) (w.2.1.toDef D).ty
+      let args := w.2.2.2.2.map (gconst D)
+      let FA := spine F (gconst D w.2.2.1 :: args)
+      let FB := spine F (gconst D w.2.2.2.1 :: args)
+      let A := spine T (gconst D w.2.2.1 :: args)
+      let B := spine T (gconst D w.2.2.2.1 :: args)
+      .or (.not (.eq FA FB))
+        (.or (.and (.not FA) (.and (.not FB) (.and (.not (.eq A B)) (.Boolean true))))
+          (.Boolean false)))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true := by
+  have hd : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt start)
+      (.not (.eq (__eo_to_smt f1) (__eo_to_smt f2))) := by
+    have h1 := hk.derives (Rf := Rf) (typed := typed) (X := X)
+    change Derives _ _ (SmtTerm.not (__eo_to_smt (Inox.Extend.mkEq f1 f2))) at h1
+    rwa [eo_to_smt_mkEq] at h1
+  exact clausesIT_witness_of_witFsC_derives hd hsub hw hf1 hf2 hφsub hs hg hφ hφ'
+
+/-- `witClause D w ∈ X` directly provides the `GapClause` premise for a `witsOf` witness whose
+differing flag is a query variable `w.2.2.2.2`. -/
+theorem gapClause_of_witClause {D : List Data} {X : List SmtTerm} {w : Wit}
+    (hmem : witClause D w ∈ X) :
+    GapClause X (.not (.eq (gconst D w.2.1) (gconst D w.2.2.1)))
+      (let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
+       let A := spine F (gconst D w.2.1 :: w.2.2.2.1.map (gconst D))
+       let B := spine F (gconst D w.2.2.1 :: w.2.2.2.1.map (gconst D))
+       .or (.not (.eq A B))
+         (.or (.and (.not A) (.and (.not B) (.and (gconst D w.2.2.2.2) (.Boolean true))))
+           (.Boolean false))) :=
+  hmem
+
+/-- `clausesIT` covers a `Witness` rule from `witClause D w ∈ X`, eliminating the `GapClause`
+premise for variable-`d` witnesses (non-`witFsC`). -/
+theorem clausesIT_witness_of_witClause {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {D : List Data} {X : List SmtTerm} {start g f1 f2 φ : Term} {w : Wit}
+    (hdef : Step.define start (witnessStart g f1 f2) ∈ r.fresh)
+    (hmem : witClause D w ∈ X)
+    (hf1 : __eo_to_smt f1 = gconst D w.2.1)
+    (hf2 : __eo_to_smt f2 = gconst D w.2.2.1)
+    (hφsub : substituted r.fresh start φ =
+      let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
+      let A := spine F (gconst D w.2.1 :: w.2.2.2.1.map (gconst D))
+      let B := spine F (gconst D w.2.2.1 :: w.2.2.2.1.map (gconst D))
+      .or (.not (.eq A B))
+        (.or (.and (.not A) (.and (.not B) (.and (gconst D w.2.2.2.2) (.Boolean true))))
+          (.Boolean false)))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true := by
+  refine clausesIT_witness hdef ?_ hs hg hφ hφ'
+  rw [hf1, hf2, hφsub]
+  exact gapClause_of_witClause hmem
+
+/-- `clausesIT` covers a total-function witness `witClauseT D S Γ w ∈ X` when its guard holds
+trivially (`sideT D S Γ .BooleanType (witGuard D w) = .Boolean true`). -/
+theorem clausesIT_witness_of_witClauseT_plain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {X : List SmtTerm} {start g f1 f2 φ : Term} {w : WitT}
+    (hdef : Step.define start (witnessStart g f1 f2) ∈ r.fresh)
+    (hmem : witClauseT D S Γ w ∈ X)
+    (hguard : sideT D S Γ .BooleanType (witGuard D w) = .Boolean true)
+    (hf1 : __eo_to_smt f1 = sideT D S Γ w.ty w.a)
+    (hf2 : __eo_to_smt f2 = sideT D S Γ w.ty w.b)
+    (hφsub : substituted r.fresh start φ =
+      let T := SmtTerm.UConst (nm w.app.name) (w.app.toDef D).ty
+      let args := w.ws.map (gconst D)
+      .not (.eq (spine T (sideT D S Γ w.ty w.a :: args)) (spine T (sideT D S Γ w.ty w.b :: args))))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true := by
+  refine clausesIT_witness hdef ?_ hs hg hφ hφ'
+  unfold witClauseT underGuard at hmem
+  rw [hguard, ite_eq_left rfl] at hmem
+  rw [hf1, hf2, hφsub]
+  exact hmem
+
+/-- `clausesIT` covers a total-function witness `witClauseT D S Γ w ∈ X` when its guard is non-trivial
+but derived under `start` by `Derives`. -/
+theorem clausesIT_witness_of_witClauseT_guarded {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {X : List SmtTerm} {start g f1 f2 φ : Term} {w : WitT}
+    (hdef : Step.define start (witnessStart g f1 f2) ∈ r.fresh)
+    (hmem : witClauseT D S Γ w ∈ X)
+    (hne : sideT D S Γ .BooleanType (witGuard D w) ≠ .Boolean true)
+    (hgd : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt start)
+      (sideT D S Γ .BooleanType (witGuard D w)))
+    (hct : __smtx_typeof (.imp (.not (.eq (sideT D S Γ w.ty w.a) (sideT D S Γ w.ty w.b)))
+      (.not (.eq (spine (.UConst (nm w.app.name) (w.app.toDef D).ty)
+          (sideT D S Γ w.ty w.a :: w.ws.map (gconst D)))
+        (spine (.UConst (nm w.app.name) (w.app.toDef D).ty)
+          (sideT D S Γ w.ty w.b :: w.ws.map (gconst D)))))) = .Bool)
+    (hf1 : __eo_to_smt f1 = sideT D S Γ w.ty w.a)
+    (hf2 : __eo_to_smt f2 = sideT D S Γ w.ty w.b)
+    (hφsub : substituted r.fresh start φ =
+      let T := SmtTerm.UConst (nm w.app.name) (w.app.toDef D).ty
+      let args := w.ws.map (gconst D)
+      .not (.eq (spine T (sideT D S Γ w.ty w.a :: args)) (spine T (sideT D S Γ w.ty w.b :: args))))
+    (hs : GapSubstOk r.fresh start φ)
+    (hg : __smtx_typeof (__eo_to_smt start) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hφ' : __smtx_typeof (substituted r.fresh start φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp start φ) = true := by
+  unfold witClauseT underGuard at hmem
+  rw [ite_eq_right hne, ite_eq_left hct] at hmem
+  have hneq : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt start)
+      (.not (.eq (sideT D S Γ w.ty w.a) (sideT D S Γ w.ty w.b))) := by
+    rw [← hf1, ← hf2]
+    exact .clause (mem_clausesOfIT_one hdef (φ := Inox.Extend.mkEq start (witnessStart g f1 f2)) rfl)
+      (.eqL (.andR (.andL .self)) .refl)
+  refine clausesIT_of_chain hs hg hφ hφ' ?_
+  rw [hφsub]
+  exact .clause (mem_clausesOfIT_X hmem) (.imp (.imp .self hneq) hgd)
+
+/-- `clausesIT` covers `(=> b (not fails))` for a witness application in `appOksOf` when
+`Step.defineGuarded fails b (Term.Boolean false)` holds in `r.fresh`. -/
+theorem clausesIT_witness_appOk_unreachable_guarded {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hdef : Step.defineGuarded fails b (Term.Boolean false) ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (SmtTerm.not (__eo_to_smt fails)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hfalse : __eo_to_smt (Term.Boolean false) = .Boolean false := rfl
+  have hcl : SmtTerm.imp (__eo_to_smt b) (.eq (__eo_to_smt fails) (.Boolean false)) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq, hfalse] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkImp b (Inox.Extend.mkEq fails (.Boolean false))) rfl
+  have hu : unitFact (Inox.Rules.clausesOfIT r Rf typed X)
+      (.imp (__eo_to_smt b) (.not (__eo_to_smt fails))) = true :=
+    unitFact_of_false hb hf
+      (.eqT_L (.impT (.clause hcl) (.base (by simp))) (.notE (v := false) (.base (by simp))))
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
   refine Inox.Rules.clausesIT_of_base ?_
   simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]

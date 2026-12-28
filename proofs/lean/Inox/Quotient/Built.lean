@@ -132,6 +132,21 @@ theorem look_bind {x : Id} {T : ST} {v : Value} : ∀ {ids : List Id} {Ts : List
 
 /-! ## Two evaluations with the reads of the chosen members -/
 
+/-- Values of the same class satisfy the same invariants. -/
+theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
+    Pos O P v ↔ Pos O P w := by
+  induction h with
+  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
+  | symm _ ih => exact ih.symm
+  | trans _ _ i1 i2 => exact i1.trans i2
+
+/-- Values of the same class are good alike. -/
+theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+    {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
+    {S : Shape} {v w : Value} (h : Classes.Same v w) :
+    Good O P F Rep S v ↔ Good O P F Rep S w :=
+  and_congr (hasS_class hR hs h) (pos_class h)
+
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
   {Te : List TypeBinding → List TypeBinding → Prop} {A : Id → Option (List Ty)}
@@ -233,7 +248,8 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     rw [e2]; exact readRep_of hs hd'
 
 /-- `BuiltChosen` holds of bodies that are checked where the variables of the reads are
-representations, on values related to themselves, or of the classes of such values. -/
+representations and the read expressions themselves type-check over the parameters, on values
+related to themselves, or of the classes of such values. -/
 theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : List Built}
     (hT : ∀ a b, Te a b → SameTys O a b)
     (hF : ∀ c θ Ts, D.FT c θ = some Ts → ∀ T ∈ Ts, T.Plain) (hC : ∀ T, D.Cap T → T.Plain)
@@ -241,20 +257,18 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
         tparams.length = B.targs.length ∧
         List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-          (∃ y, r.2.1 = .Variable y ∧ look (params.zip Ts) y = some (.sh (.adt s θ))) ∧ ReadSel P r.2.2 sel ∧
-            RepSel P s sel g) B.reads Rs ∧
+          J D O P (bind_types tparams B.targs B.tenv) (params.zip Ts) r.2.1 (.sh (.adt s θ)) ∧
+            ReadSel P r.2.2 sel ∧ RepSel P s sel g) B.reads Rs ∧
         J D O P (bind_types tparams B.targs B.tenv) ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts))
           B.body U ∧ U.Plain ∧
         ∀ vs, TypedArgs O P B.fn B.targs B.tenv vs → (∀ v ∈ vs, Within I v) →
-          Near D O P Rep Te Ts vs ∧ ∀ (i : Nat) s θ v, Ts[i]? = some (.sh (.adt s θ)) →
-            vs[i]? = some v → Good O P D.F Rep (.adt s θ) v) :
+          Near D O P Rep Te Ts vs) :
     BuiltChosen O P Rep ch A Bs F I := by
   have cc := calls_class hO hL h hch
   intro B hm
   obtain ⟨g, tparams, params, ptypes, r, body, Rs, Ts, U, hf, hl, hR, hj, hU, hv⟩ := hB B hm
   refine ⟨g, tparams, params, ptypes, r, body, hf, hl, fun vs bs ht hI hbs rs hrs bl bm hl hm => ?_⟩
-  obtain ⟨⟨us, hs, hu, hr⟩, hgood⟩ := hv vs ht hI
-  have hlen : vs.length = Ts.length := sames_length hs ▸ hr.length.1
+  obtain ⟨us, hs, hu, hr⟩ := hv vs ht hI
   -- the representations of the variables of the reads are related
   have hrep : RL D O P Rep Te Rs (rs.map (·.1)) (rs.map (·.2)) ∧
       RL D O P Rep Te Rs (rs.map (·.2)) (rs.map (·.1)) := by
@@ -266,15 +280,28 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       cases hrs with
       | cons h2 h3 =>
       obtain ⟨r1, r2⟩ := ih _ h3
-      obtain ⟨s, θ, sel, g, rfl, ⟨y, e0, e1⟩, e2, e3⟩ := h1
+      obtain ⟨s, θ, sel, g, rfl, hj_a, e2, e3⟩ := h1
       obtain ⟨n0, c, θ', x, g', sel', e4', e5, e6, e7, e8⟩ := h2
-      rw [e0] at e4'
-      have e4 : lookup_var bs y = .Ok (.ADTV c θ' [x]) := by
-        rw [fevalA] at e4'
-        simpa [env_vars] using e4'
       cases readSel_unique e2 e6
-      obtain ⟨i, e9, e10⟩ := look_bind hlen e1 hbs e4
-      have ha := alike_chosen hch e3 (hgood i s θ _ e9 e10)
+      have hgood_a : Good O P D.F Rep (.adt s θ) (.ADTV c θ' [x]) := by
+        rcases hu with rfl | hc
+        · obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
+            hr hbs
+          rw [hbs] at h4; cases h4
+          rw [append_env_nil, List.append_nil] at he
+          obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
+          exact (r_sh.1 hrw).1
+        · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+          obtain ⟨bu, hbu, eu⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _ hs).1
+            bs hbs
+          obtain ⟨vu, hvu, hsv⟩ := (eu n0 _).1 _ e4'
+          obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
+            hr hbu
+          rw [hbu] at h4; cases h4
+          rw [append_env_nil, List.append_nil] at he
+          obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
+          exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
+      have ha := alike_chosen hch e3 hgood_a
       obtain ⟨c', d', x', y, e11, e12, e13, e14, r⟩ := r_rep_of hO e3
         (.sh ha : R D O P Rep Te _ _ _)
       cases e11
@@ -337,23 +364,20 @@ theorem stT_adt {E : Bool → Id → Bool} {T : Ty} {s : Id} {θ : List Ty}
 section
 variable (P : Program) (dc : Decls)
 
-/-- The type of the variable that stands for a read of a parameter, by the types `Γ` of these. The check
-takes no reads of other expressions, such as fields of parameters. -/
-def readType (Γ : List (Id × ST)) (r : Id × Expr × Id) : Option ST :=
-  match r.2.1 with
-  | .Variable y =>
-    match look Γ y, readSelB P r.2.2 with
-    | some (.sh (.adt s θ)), some sel =>
-      match Decls.rep P s with
-      | some (sel', g) => if sel' = sel then some (.rep g θ) else none
-      | none => none
-    | _, _ => none
-  | _ => none
+/-- The type of the variable that stands for a read of an expression over the parameters, checked
+with `K` in the types `Γ` of these. -/
+def readType (K : Table) (Γ : List (Id × ST)) (r : Id × Expr × Id) : Option ST :=
+  match infer K Γ false r.2.1, readSelB P r.2.2 with
+  | some (.sh (.adt s θ)), some sel =>
+    match Decls.rep P s with
+    | some (sel', g) => if sel' = sel then some (.rep g θ) else none
+    | none => none
+  | _, _ => none
 
 /-- The types of the variables of the reads. -/
-def readTypes (Γ : List (Id × ST)) : List (Id × Expr × Id) → Option (List ST)
+def readTypes (K : Table) (Γ : List (Id × ST)) : List (Id × Expr × Id) → Option (List ST)
   | [] => some []
-  | r :: rs => match readType P Γ r, readTypes Γ rs with
+  | r :: rs => match readType P K Γ r, readTypes K Γ rs with
     | some R, some Rs => some (R :: Rs)
     | _, _ => none
 
@@ -364,10 +388,10 @@ def Decls.builtOk (B : Built) : Bool :=
   | .Ok (.FunDef _ xs params ptypes _ _) =>
     let ts := erase_all (subst_types (zip_params xs B.targs) ptypes)
     let Ts := stA dc.E ts
+    let K := dc.table P (zip_params xs B.targs)
     B.tenv.isEmpty && xs.length == B.targs.length && ts.all (okB dc.E dc.data) &&
-      match readTypes P (params.zip Ts) B.reads with
-      | some Rs => match infer (dc.table P (zip_params xs B.targs))
-          ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts)) false B.body with
+      match readTypes P K (params.zip Ts) B.reads with
+      | some Rs => match infer K ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts)) false B.body with
         | some U => U.plain
         | none => false
       | none => false
@@ -375,27 +399,25 @@ def Decls.builtOk (B : Built) : Bool :=
 
 variable {P} {dc}
 
-theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × Expr × Id)} {Rs : List ST},
-    readTypes P Γ rs = some Rs → List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-      (∃ y, r.2.1 = .Variable y ∧ look Γ y = some (.sh (.adt s θ))) ∧ ReadSel P r.2.2 sel ∧ RepSel P s sel g) rs Rs
+theorem readTs_ok {K : Table} {D : Rules} {O : Oracle} {tys : List TypeBinding}
+    (hK : K.Sound D O P tys) {Γ : List (Id × ST)} :
+    ∀ {rs : List (Id × Expr × Id)} {Rs : List ST},
+    readTypes P K Γ rs = some Rs → List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
+      J D O P tys Γ r.2.1 (.sh (.adt s θ)) ∧ ReadSel P r.2.2 sel ∧ RepSel P s sel g) rs Rs
   | [], _, h => by cases h; exact .nil
   | r :: rs, _, h => by
     simp only [readTypes] at h
     split at h <;> cases h
     next R Rs h1 h2 =>
-    refine .cons ?_ (readTs_ok h2)
+    refine .cons ?_ (readTs_ok hK h2)
     unfold readType at h1
-    split at h1
-    swap
-    · cases h1
-    next y h0 =>
     split at h1 <;> try cases h1
     next s θ sel e1 e2 =>
     split at h1 <;> try cases h1
     next sel' g e3 =>
     split at h1 <;> cases h1
     next e =>
-    exact ⟨s, θ, sel, g, rfl, ⟨y, h0, e1⟩, readSelB_iff.mp e2, e ▸ rep_ok e3⟩
+    exact ⟨s, θ, sel, g, rfl, infer_sound hK _ _ _ e1, readSelB_iff.mp e2, e ▸ rep_ok e3⟩
 
 end
 
@@ -442,10 +464,11 @@ theorem built_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
     have e : erase_all (resolveA (bind_types xs B.targs []) ptypes) =
         erase_all (subst_types (zip_params xs B.targs) ptypes) := by
       rw [← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
+    have hK := table_sound (P := P) (dc := dc) (xs := xs) (θ := B.targs)
+      (tys := bind_types xs B.targs []) hO (.refl _)
     refine ⟨g, xs, params, ptypes, r, body, Rs,
-      stA dc.E (erase_all (subst_types (zip_params xs B.targs) ptypes)), U, hf, h1, readTs_ok hRs,
-      infer_sound (table_sound (P := P) (dc := dc) hO (.refl _)) _ _ _ hU, ST.plain_ok h3,
-      fun vs ht hI => ?_⟩
+      stA dc.E (erase_all (subst_types (zip_params xs B.targs) ptypes)), U, hf, h1,
+      readTs_ok hK hRs, infer_sound hK _ _ _ hU, ST.plain_ok h3, fun vs ht hI => ?_⟩
     have ht' : ∃ bs, O.have_types P (.Env (bind_types xs B.targs []) bs) vs ptypes = true := by
       cases P with
       | Program fs cs ss is eqm ft =>
@@ -458,18 +481,7 @@ theorem built_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
         (dc.rules P O).FT c θ = some (stA dc.E ts) := fun c s θ ts hs hm h => by
       simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]
     rw [← e] at h2 ⊢
-    refine ⟨rl_near_types hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl hW hQ hR hT
-      (env := .Env (bind_types xs B.targs []) bs) (fun t ht => okB_ok (h2 t ht)) ht' hI,
-      fun i s θ v e1 e2 => ?_⟩
-    obtain ⟨-, h4⟩ := erased_types (H := HasE O P) hT hO rfl (fun w _ env T he h => he ▸
-      hasE_of_type hT hO _ w (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) ht'
-    obtain ⟨t, e3, e4⟩ := stA_get e1
-    have hv := h4 (v, t) (mem_zip_iff.2 ⟨i, e2, e3⟩)
-    have hcmp := stT_adt e4.symm
-    rw [stT_cmp hcmp] at e4
-    have e5 := ST.sh.inj e4
-    rw [e5]
-    exact ⟨hasS_of_hasE (sortsCmp_ok c1 c2) hO hL hS hv hcmp,
-      pos_of_hasE (sortsCmp_ok c1 c2) hv hcmp⟩
+    exact rl_near_types hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl hW hQ hR hT
+      (env := .Env (bind_types xs B.targs []) bs) (fun t ht => okB_ok (h2 t ht)) ht' hI
 
 end Inox.Quotient
