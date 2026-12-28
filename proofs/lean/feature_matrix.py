@@ -314,6 +314,96 @@ MATRIX_CASES = [
 (assert (not (= u tuple.unit)))""",
         ("none",),
     ),
+    (
+        "polymorphic-bags-and-functions",
+        "bags",
+        ("BagType", "ADTType", "TypeParameter", "IntegerType", "BooleanType"),
+        ("FiniteBag", "BagAdd", "BagUnion", "ADT", "ADTSelector",
+         "IsConstructor", "FunctionInvocation", "IfExpr", "Equals"),
+        """(declare-datatypes (T) ((L (Nil) (Cons (hd T) (tl (L T))))))
+(define-fun (par (T) (emptyBag () (Bag T) (as bag.empty T))))
+(define-fun-rec (par (T) (toBag ((xs (L T))) (Bag T)
+  (ite (is-Nil xs) (as emptyBag (Bag T)) (bag.insert (toBag (tl xs)) (hd xs))))))
+(declare-const xs (L Int))
+(assert (not (= (toBag xs) (bag.union (toBag xs) (as emptyBag (Bag Int))))))""",
+        ("none",),
+    ),
+    (
+        "abstract-sort-unused-variable",
+        "adt",
+        ("TypeParameter", "FunctionType", "ADTType", "BooleanType"),
+        ("Variable", "UninterpretedCall", "ADT", "Equals"),
+        """(declare-sort Abs 0)
+(declare-fun idAbs (Abs) Abs)
+(declare-const a Abs)
+(declare-const unusedPred (-> Abs Bool))
+(assert (not (= (idAbs a) (idAbs a))))""",
+        ("none",),
+    ),
+    (
+        "error-in-refinement",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("Error", "IfExpr", "GreaterThan", "IntegerLiteral", "FunctionInvocation", "Equals"),
+        """(define-fun checked ((x (! Int :var v :restrict (ite (> v 0) true (error "neg" Bool))))) Int x)
+(declare-const n Int)
+(assert (and (> n 0) (not (= (checked n) n))))""",
+        ("none",),
+    ),
+    (
+        "bv-signed-unsigned-conversions",
+        "bitvectors",
+        ("BVType", "IntegerType", "BooleanType"),
+        ("BVLiteral", "BVUnsignedToSigned", "BVSignedToUnsigned", "BVToInt",
+         "IntToBV", "BVWideningCast", "BVNarrowingCast", "Division",
+         "Remainder", "Modulo", "LessThan", "Equals"),
+        """(declare-const x (_ BitVec 8))
+(declare-const y (! (_ BitVec 8) :unsigned))
+(assert (not (= ((_ extract 7 0) ((_ sign_extend 8) ((_ int2bv 8) (bv2nat y))))
+                ((_ int2bv 8) (bv2nat y)))))""",
+        ("none",),
+    ),
+    (
+        "quotients-in-maps-and-sets",
+        "quotients",
+        ("ADTType", "RefinementType", "MapType", "SetType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "FiniteMap", "MapApply", "MapUpdated",
+         "FiniteSet", "SetAdd", "ElementOfSet", "FunctionInvocation",
+         "Equals", "Times", "GreaterThan"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(declare-const a Frac)
+(declare-const b Frac)
+(declare-const m (Array Frac Int))
+(declare-const s (Set Frac))
+(assert (and (= a b)
+             (member a (insert s b))
+             (not (= (select (store m a 1) b) 1))))""",
+        ("none",),
+    ),
+    (
+        "nested-tuples-sigma-and-pi",
+        "tuples",
+        ("TupleType", "SigmaType", "PiType", "RefinementType", "IntegerType", "BooleanType"),
+        ("Tuple", "TupleSelect", "Let", "Variable", "Plus", "GreaterThan", "Equals"),
+        """(declare-const s (Tuple (! Int :var k :restrict (let ((m!0 (+ k 1))) (> m!0 1)))
+                                (Tuple Int Bool)))
+(assert (not (> ((_ tuple.select 0) s) 0)))""",
+        ("none",),
+    ),
+    (
+        "bag-refined-elements",
+        "bags",
+        ("BagType", "RefinementType", "IntegerType", "BooleanType"),
+        ("FiniteBag", "BagAdd", "MultiplicityInBag", "BagIntersection",
+         "BagUnion", "BagDifference", "GreaterEquals", "Plus", "Equals"),
+        """(declare-const b (Bag (! Int :var e :restrict (>= e 0))))
+(declare-const x (! Int :var v :restrict (>= v 0)))
+(assert (not (= (bag.multiplicity x (bag.difference (bag.insert b x) b)) 1)))""",
+        ("none",),
+    ),
 ]
 
 

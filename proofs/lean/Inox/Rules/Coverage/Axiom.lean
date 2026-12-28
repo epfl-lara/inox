@@ -358,4 +358,313 @@ theorem coveredITX_query_var {r : TermSteps} {Rf : List Inox.Bridge.Refinement} 
     Inox.Rules.coveredITX r Rf true X (Inox.Extend.mkImp g ψ) = true :=
   coveredITX_of_queryIT (queryIT_of_var hg hψ hQ hi hq ha hs)
 
+/-! ## Additional `substIter`, `axiomB`, `orFailQuery`, and monotonicity theorems -/
+
+theorem substIter_boolean (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (b : Bool), Inox.Sources.substIter σ n (.Boolean b) = .Boolean b
+  | 0, _ => rfl
+  | n + 1, b => substIter_boolean σ n b
+
+theorem substIter_imp (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (x y : SmtTerm),
+      Inox.Sources.substIter σ n (.imp x y) =
+        .imp (Inox.Sources.substIter σ n x) (Inox.Sources.substIter σ n y)
+  | 0, _, _ => rfl
+  | n + 1, x, y => substIter_imp σ n (substSmt σ x) (substSmt σ y)
+
+theorem substIter_eq (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (x y : SmtTerm),
+      Inox.Sources.substIter σ n (.eq x y) =
+        .eq (Inox.Sources.substIter σ n x) (Inox.Sources.substIter σ n y)
+  | 0, _, _ => rfl
+  | n + 1, x, y => substIter_eq σ n (substSmt σ x) (substSmt σ y)
+
+private theorem verifyUnder_match_ax (k : List (SmtTerm × Bool) → Bool)
+    (K : List (SmtTerm × Bool)) (p : SmtTerm) :
+    verifyUnder k K p = match p with
+      | .or p1 p2 => verifyUnder k K p1 && verifyUnder k K p2
+      | p => (decide (red K p = .Boolean false) ||
+          k (withUnits (lits (red K p) true ++ lits p true ++ K))) := by
+  cases p <;> rfl
+
+private theorem verify_nonimp_of_red (eqs : List Equation) {K : List (SmtTerm × Bool)} {φ : SmtTerm}
+    (hφ : ∀ a b, φ ≠ .imp a b) (h : red K φ = .Boolean true) :
+    verify eqs K φ = true := by
+  unfold verify
+  split
+  · next a b => exact absurd rfl (hφ a b)
+  · simp only [h, decide_true, Bool.true_or]
+
+private theorem verify_nonimp_of_setSplit (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {φ : SmtTerm} (hφ : ∀ a b, φ ≠ .imp a b) (h : Inox.setSplit K φ = true) :
+    verify eqs K φ = true := by
+  unfold verify
+  split
+  · next a b => exact absurd rfl (hφ a b)
+  · simp only [h, Bool.or_true, Bool.true_or]
+
+private theorem verify_nonimp_of_clash (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {φ : SmtTerm} (hφ : ∀ a b, φ ≠ .imp a b) (h : Inox.clash K = true) :
+    verify eqs K φ = true := by
+  unfold verify
+  split
+  · next a b => exact absurd rfl (hφ a b)
+  · simp only [h, Bool.or_true]
+
+private theorem verifyUnder_nonor {k : List (SmtTerm × Bool) → Bool}
+    {K : List (SmtTerm × Bool)} {p : SmtTerm} (hnor : ∀ a b, p ≠ .or a b)
+    (hk : k (withUnits (lits (red K p) true ++ lits p true ++ K)) = true) :
+    verifyUnder k K p = true := by
+  rw [verifyUnder_match_ax]
+  split
+  · next p1 p2 => exact absurd rfl (hnor p1 p2)
+  · simp only [hk, Bool.or_true]
+
+theorem axiomB_of_skolem_red {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ Inox.Justified.skolemsJ r)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hred : red (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Boolean true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true := by
+  refine axiomB_of_skolem hmem htb hi hb ?_
+  rw [substIter_imp]
+  rw [show verify [] r.baseLits (.imp (Inox.Sources.substIter σ 3 (__eo_to_smt e))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ))) =
+      (decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool) &&
+        decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool) &&
+        verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+          r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
+  simp only [he, hψ, decide_true, Bool.true_and]
+  exact verifyUnder_nonor hnor (verify_nonimp_of_red [] hnimp hred)
+
+theorem axiomB_of_skolem_setSplit {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ Inox.Justified.skolemsJ r)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hsp : Inox.setSplit
+      (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true := by
+  refine axiomB_of_skolem hmem htb hi hb ?_
+  rw [substIter_imp]
+  rw [show verify [] r.baseLits (.imp (Inox.Sources.substIter σ 3 (__eo_to_smt e))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ))) =
+      (decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool) &&
+        decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool) &&
+        verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+          r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
+  simp only [he, hψ, decide_true, Bool.true_and]
+  exact verifyUnder_nonor hnor (verify_nonimp_of_setSplit [] hnimp hsp)
+
+theorem axiomB_of_skolem_clash {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ Inox.Justified.skolemsJ r)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hclash : Inox.clash
+      (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits)) = true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true := by
+  refine axiomB_of_skolem hmem htb hi hb ?_
+  rw [substIter_imp]
+  rw [show verify [] r.baseLits (.imp (Inox.Sources.substIter σ 3 (__eo_to_smt e))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ))) =
+      (decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool) &&
+        decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool) &&
+        verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+          r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
+  simp only [he, hψ, decide_true, Bool.true_and]
+  exact verifyUnder_nonor hnor (verify_nonimp_of_clash [] hnimp hclash)
+
+theorem axiomB_of_skolem_query_true {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term} {e' : SmtTerm}
+    (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hs : Inox.Sources.substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) =
+      .imp e' (.Boolean true))
+    (he' : __smtx_typeof e' = .Bool) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_true (mem_skolemsJ_of_query hmem) htb hi hb hs he'
+
+theorem axiomB_of_skolem_query_congEq {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term} {p x y : SmtTerm}
+    (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hs : Inox.Sources.substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = .imp p (.eq x y))
+    (hp : __smtx_typeof p = .Bool) (hxy : __smtx_typeof (.eq x y) = .Bool)
+    (hnor : ∀ a b, p ≠ .or a b)
+    (hcong : congB (withUnits (lits (red r.baseLits p) true ++ lits p true ++ r.baseLits)) x y =
+      true) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_congEq (mem_skolemsJ_of_query hmem) htb hi hb hs hp hxy hnor hcong
+
+theorem axiomB_of_skolem_body_defineGuarded_true {r : TermSteps}
+    {σ : List (native_String × SmtType × SmtTerm)} {c k g q ψ rhs e φ : Term} {e' : SmtTerm}
+    (hsk : Step.skolem k q ψ ∈ r.fresh)
+    (hd : Step.defineGuarded c g rhs ∈ r.fresh)
+    (hrhs : rhs = ψ ∨ rhs = Inox.Extend.mkImp (.Boolean true) ψ)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hs : Inox.Sources.substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) =
+      .imp e' (.Boolean true))
+    (he' : __smtx_typeof e' = .Bool) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_true (mem_skolemsJ_of_body_defineGuarded hsk hd hrhs) htb hi hb hs he'
+
+theorem axiomB_of_skolem_body_define_true {r : TermSteps}
+    {σ : List (native_String × SmtType × SmtTerm)} {c k g q ψ rhs e φ : Term} {e' : SmtTerm}
+    (hsk : Step.skolem k q ψ ∈ r.fresh)
+    (hd : Step.define c (Inox.Extend.mkAnd g rhs) ∈ r.fresh)
+    (hrhs : rhs = ψ ∨ rhs = Inox.Extend.mkImp (.Boolean true) ψ)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hs : Inox.Sources.substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) =
+      .imp e' (.Boolean true))
+    (he' : __smtx_typeof e' = .Bool) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_true (mem_skolemsJ_of_body_define hsk hd hrhs) htb hi hb hs he'
+
+theorem queryIT_of_substitutedE_orFail {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.substitutedE r)
+    (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).orFailQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) u = true) :
+    Inox.Rules.queryIT r Rf true t = true := by
+  unfold Inox.Rules.queryIT
+  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
+    decide_eq_true_eq, Bool.true_and]
+  exact .inl (.inr ⟨(t, s, u), ⟨List.mem_append_left _ hmem, hsu, .inr hu⟩, rfl⟩)
+
+theorem queryIT_of_foldedE_orFail {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.foldedE r)
+    (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).orFailQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) u = true) :
+    Inox.Rules.queryIT r Rf true t = true := by
+  unfold Inox.Rules.queryIT
+  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
+    decide_eq_true_eq, Bool.true_and]
+  exact .inl (.inr ⟨(t, s, u), ⟨List.mem_append_right _ hmem, hsu, .inr hu⟩, rfl⟩)
+
+theorem coveredITX_query_orFailQuery {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {t : Term}
+    (h : (Inox.Rules.pathsI r).orFailQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) t = true) :
+    Inox.Rules.coveredITX r Rf true X t = true :=
+  coveredITX_of_queryIT (queryIT_of_orFailQuery h)
+
+theorem coveredITX_query_assumedQuery {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {t : Term}
+    (h : (Inox.Rules.pathsI r).assumedQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) Rf.isEmpty (__eo_to_smt t) = true) :
+    Inox.Rules.coveredITX r Rf typed X t = true :=
+  coveredITX_of_queryIT (queryIT_of_assumedQuery h)
+
+theorem coveredITX_query_substitutedE {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.substitutedE r) (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).instQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query) Rf typed u = true) :
+    Inox.Rules.coveredITX r Rf typed X t = true :=
+  coveredITX_of_queryIT (queryIT_of_substitutedE hmem hsu hu)
+
+theorem coveredITX_query_foldedE {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.foldedE r) (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).instQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query) Rf typed u = true) :
+    Inox.Rules.coveredITX r Rf typed X t = true :=
+  coveredITX_of_queryIT (queryIT_of_foldedE hmem hsu hu)
+
+theorem coveredITX_query_substitutedE_orFail {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.substitutedE r) (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).orFailQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) u = true) :
+    Inox.Rules.coveredITX r Rf true X t = true :=
+  coveredITX_of_queryIT (queryIT_of_substitutedE_orFail hmem hsu hu)
+
+theorem coveredITX_query_foldedE_orFail {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {t u : Term} {s : SmtTerm}
+    (hmem : (t, s, u) ∈ Inox.Bridge.foldedE r) (hsu : __eo_to_smt u = s)
+    (hu : (Inox.Rules.pathsI r).orFailQuery (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (Inox.Bridge.queryEv r) (Inox.Instantiate.quantifiers r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt) u = true) :
+    Inox.Rules.coveredITX r Rf true X t = true :=
+  coveredITX_of_queryIT (queryIT_of_foldedE_orFail hmem hsu hu)
+
+theorem instQuery_typed_mono {p : Inox.Bridge.Paths} {D : List Inox.Bridge.Data}
+    {S : List Inox.Bridge.Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {qs : List Inox.Semantics.Expr} {Qs : List Term} {Rf : List Inox.Bridge.Refinement}
+    {t : Term} (h : p.instQuery D S Γ qs Qs Rf false t = true) :
+    p.instQuery D S Γ qs Qs Rf true t = true := by
+  unfold Inox.Bridge.Paths.instQuery at h ⊢
+  split at h
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true,
+      Bool.false_and, Bool.or_false, Bool.true_and] at h ⊢
+    obtain ⟨ht, Q, hQ, hinst, hq⟩ := h
+    exact ⟨ht, Q, hQ, .inl hinst, hq⟩
+  · cases h
+
+theorem queryIT_typed_mono {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {t : Term}
+    (h : Inox.Rules.queryIT r Rf false t = true) :
+    Inox.Rules.queryIT r Rf true t = true := by
+  unfold Inox.Rules.queryIT at h ⊢
+  simp only [Bool.or_eq_true, Bool.false_and, Bool.or_false, Bool.true_and,
+    List.any_eq_true, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+  rcases h with (hi | ⟨q, ⟨hqm, hqs, hqi⟩, hqt⟩) | ha
+  · exact .inl (.inl (.inl (instQuery_typed_mono hi)))
+  · exact .inl (.inr ⟨q, ⟨hqm, hqs, .inl (instQuery_typed_mono hqi)⟩, hqt⟩)
+  · exact .inr ha
+
 end Inox.Rules.Coverage

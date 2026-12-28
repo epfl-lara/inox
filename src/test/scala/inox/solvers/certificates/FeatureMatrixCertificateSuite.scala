@@ -66,7 +66,14 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     ("maps", "finite-key-maps", Seq("MapType", "BooleanType", "IntegerType", "BVType(unsigned)")),
     ("quotients", "quotients-lambda-captures", Seq("ADTType", "RefinementType", "FunctionType", "IntegerType", "BooleanType")),
     ("refinements", "refined-uninterpreted-calls", Seq("RefinementType", "IntegerType", "BooleanType")),
-    ("refinements", "scalar-refinement-literals", Seq("RefinementType", "UnitType", "CharType", "RealType", "BVType(unsigned)", "FPType", "RoundingModeType", "StringType", "BooleanType"))
+    ("refinements", "scalar-refinement-literals", Seq("RefinementType", "UnitType", "CharType", "RealType", "BVType(unsigned)", "FPType", "RoundingModeType", "StringType", "BooleanType")),
+    ("bags", "polymorphic-bags-and-functions", Seq("BagType", "ADTType", "TypeParameter", "IntegerType", "BooleanType")),
+    ("adt", "abstract-sort-unused-variable", Seq("TypeParameter", "FunctionType", "ADTType", "BooleanType")),
+    ("refinements", "error-in-refinement", Seq("RefinementType", "IntegerType", "BooleanType")),
+    ("bitvectors", "bv-signed-unsigned-conversions", Seq("BVType(signed)", "BVType(unsigned)", "IntegerType", "BooleanType")),
+    ("quotients", "quotients-in-maps-and-sets", Seq("ADTType", "RefinementType", "MapType", "SetType", "IntegerType", "BooleanType")),
+    ("tuples", "nested-tuples-sigma-and-pi", Seq("TupleType", "SigmaType", "PiType", "RefinementType", "IntegerType", "BooleanType")),
+    ("bags", "bag-refined-elements", Seq("BagType", "RefinementType", "IntegerType", "BooleanType"))
   )
 
   private val functionEqualities: Seq[String] = Seq("none", "intensional", "extensional")

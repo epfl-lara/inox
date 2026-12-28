@@ -1046,17 +1046,44 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let tout := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
   let made := encoderSymbols certificate
   let N := names.getD (namesOf tout made)
+  let dts := (datasOf ⟨tin, [], none, fun _ => none⟩ definitions).map (·.name)
+  -- treat undeclared sort symbols as uninterpreted sorts (`usort`), matching `Inox.Joined.readInput`
+  let tin : Table := { tin with rows := tin.rows.map fun (a, k, d) =>
+    if k == "sort" && !dts.contains (tin.id a) && tin.id a != N.wbag && tin.id a != N.bag
+    then (a, "usort", d) else (a, k, d) }
   let bound := definitions.flatMap fun
     | .expr [_, .expr (.atom "par" :: .expr tps :: _)] => tps
     | _ => []
   let sorts := symbols.filterMap fun
     | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
     | _ => none
+  -- abstract sorts mentioned in top-level constant/function signatures, excluding each
+  -- declaration's own `par`-bound type parameters
+  let defOpen (d : Sexp) : List String :=
+    let (tps, ss) : List String × List Sexp := match d with
+      | .expr [.atom "declare-const", _, s] => ([], [s])
+      | .expr [.atom "declare-fun", _, .expr ps, ret] => ([], ret :: ps)
+      | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [_, .expr ps, ret]]] =>
+        (tps.filterMap fun | .atom a => some a | _ => none, ret :: ps)
+      | .expr [.atom def_, _, .expr ps, ret, _] =>
+        if def_ == "define-fun" || def_ == "define-fun-rec" then
+          ([], ret :: ps.filterMap fun | .expr [_, s] => some s | _ => none)
+        else ([], [])
+      | .expr [.atom def_, .expr [.atom "par", .expr tps, .expr [_, .expr ps, ret, _]]] =>
+        if def_ == "define-fun" || def_ == "define-fun-rec" then
+          (tps.filterMap fun | .atom a => some a | _ => none,
+           ret :: ps.filterMap fun | .expr [_, s] => some s | _ => none)
+        else ([], [])
+      | _ => ([], [])
+    (openAtoms tin (eraseSort (.expr ss))).filter (!tps.contains ·)
   -- the type parameters of the input: the symbols of its sorts that it doesn't declare, where
   -- the definitions don't bind them
   let used := openAtoms tin (eraseSort (.expr (sorts.map (·.2) ++ constraints.flatMap (sortsIn ·.1))))
   let used := (openAtoms tin (eraseSort (.expr (definitions.flatMap sortsIn)))).foldl
     (fun l a => if bound.contains (.atom a) then l else l.insert a) used
+  let used := (definitions.flatMap defOpen).foldl (fun l a => l.insert a) used
+  let used := (tin.rows.filterMap fun (a, k, _) => if k == "usort" then some a else none).foldl
+    (fun l a => l.insert a) used
   let cin : Ctx := ⟨tin, used, none, fun _ => none⟩
   let cout : Ctx := ⟨tout.unints same, used, none, fun _ => none⟩
   let datas := datasOf cin definitions
@@ -1129,9 +1156,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
         | none => tin.id sort ++ "$inv"
     (tin.id sort, { f with name := g }, out)
   let invFuns := invs.filterMap fun (_, f, out) => out.bind fun f' => readFun f f'.body
-  let funs := invFuns ++ (funsOf cin definitions).filterMap fun f => do
-    let (a, _, _) ← tin.rows.find? fun (_, k, ds) => k == "function" && ds.head? == some f.name
-    readFun f (← bodies.lookup a)
+  let funs := invFuns ++ (funsOf cin definitions).filterMap fun f =>
+    (tin.rows.findSome? fun (a, k, ds) =>
+      if k == "function" && ds.head? == some f.name then bodies.lookup a else none).bind (readFun f)
   let vars := sorts.filterMap fun (x, s) => (erasedTy cin s).map (x, ·)
   let pairs := constraints.map fun (i, e) => (ann i e, e)
   -- the sorts of the variables with those after the encoders, their types without the refinements of

@@ -436,6 +436,24 @@ theorem substitutedE_sub {r : TermSteps} {q : Term × SmtTerm × Term} (hq : q �
   simp only [substituted, List.mem_flatMap, List.mem_map]
   exact ⟨dc, hdc, c, hc, rfl⟩
 
+/-- The instances of the quantifiers `Q` of the query over a domain of a typing symbol `t`,
+`(forall (w) (=> (t w) B))`, whose clauses Logos states with the typing `(t u)` replaced by its
+definition, `(=> g (=> τ B[u]))` with the definitions of their local symbols in place
+(`substitutedE`): each as `(=> g (=> (t u) B[u]))`, an instance of `Q` as Logos would state it
+without the definition. The clauses of the check read them where they are instances that the
+query assumes (`Paths.instQuery`), and an extra clause may state that `τ` implies `(t u)`. -/
+def typInsts (r : TermSteps) : List Term :=
+  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  (substitutedE r).flatMap fun q => match q.2.2 with
+    | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .imp) _) φ) =>
+      Qs.filterMap fun Q => match Q with
+        | .Apply (.Apply (.UOp .forall) xs)
+            (.Apply (.Apply (.UOp .imp) (.Apply t (.Var _ _))) B) =>
+          (Inox.Instantiate.instTerm (.Apply (.Apply (.UOp .forall) xs) B) φ).map fun u =>
+            .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .imp) (.Apply t u)) φ)
+        | _ => none
+    | _ => []
+
 /-- The definitions that the clauses of every instance may mention, among the clauses of the
 fresh-symbol steps, as bindings. -/
 def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) :=

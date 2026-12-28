@@ -491,7 +491,7 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | _ => none
 
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives, lets,
-assumptions, calls, constructions, applications and selections, as the refinements of parameters
+assumptions, errors, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
 types that it mentions. -/
 def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
@@ -565,6 +565,7 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c ty n)))
     | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "error", _, _] => some .Error
     | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← ty t))
     | .expr [.atom "as", .atom "bag.empty", t] => do pure (.FiniteBag [] (← ty t))
     | .expr [.atom "bag.singleton", e, k] => do

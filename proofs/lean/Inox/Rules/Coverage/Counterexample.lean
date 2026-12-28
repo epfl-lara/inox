@@ -159,4 +159,103 @@ theorem cxsOk_of_vac_all {R : Inox.Joined.InputRead} {r : TermSteps} {L : Inox.J
     Inox.Certify.cxsOk R r L = true :=
   cxsOk_of_cxVacCheck (cxVacCheck_of_all h)
 
+/-! ## Exact characterizations and composition helpers -/
+
+theorem skolemB_forall1_iff (s : native_String) (T F c ψ : Term) :
+    skolemB c (Inox.Skolem.forall1 s T F) ψ = true ↔
+      Inox.Instantiate.instanceOf (Inox.Skolem.forall1 s T F) ψ = true ∧
+      Inox.Instantiate.instTerm (Inox.Skolem.forall1 s T F) ψ = some c ∧
+      ψ = Inox.Instantiate.unguard ψ ∧
+      ∃ sc, __eo_to_smt c = .UConst sc (__eo_to_smt_type T) := by
+  change (Inox.Instantiate.instanceOf (Inox.Skolem.forall1 s T F) ψ &&
+    decide (Inox.Instantiate.instTerm (Inox.Skolem.forall1 s T F) ψ = some c) &&
+    decide (ψ = Inox.Instantiate.unguard ψ) &&
+    (match __eo_to_smt c with
+     | .UConst _ T' => decide (T' = __eo_to_smt_type T)
+     | _ => false)) = true ↔ _
+  cases hc : __eo_to_smt c <;> simp [and_assoc]
+
+theorem freshB_skolem_spec {c q ψ : Term} {names : Std.HashSet native_String}
+    (hf : freshB (Step.skolem c q ψ) names = true) :
+    ∃ s T, __eo_to_smt c = .UConst s T ∧
+      Unreserved s ∧
+      names.contains s = false ∧
+      mentions s T (__eo_to_smt q) = false ∧
+      __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp ψ q)) = .Bool ∧
+      skolemB c q ψ = true := by
+  obtain ⟨s, T, hc, _, hU, hn, hparts, hbool, hwf⟩ := (freshB_iff _ _).mp hf
+  have hce : __eo_to_smt c = .UConst s T := by
+    unfold asConst at hc
+    split at hc
+    · next s' T' heq => cases hc; exact heq
+    · cases hc
+  exact ⟨s, T, hce, hU, hn, hparts q List.mem_cons_self, hbool _ List.mem_cons_self, hwf⟩
+
+theorem stepsFreshB_cons_skolem {c q ψ : Term} {names : Std.HashSet native_String}
+    {sts : List Step} {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt c = .UConst s T) (hs : Unreserved s)
+    (hn : names.contains s = false)
+    (hq : mentions s T (__eo_to_smt q) = false)
+    (hbool : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp ψ q)) = .Bool)
+    (hwf : skolemB c q ψ = true)
+    (hrest : stepsFreshB (addClauseNames names (Step.skolem c q ψ).clauses) sts = true) :
+    stepsFreshB names (Step.skolem c q ψ :: sts) = true :=
+  (stepsFreshB_cons names _ sts).mpr ⟨freshB_skolem hc hs hn hq hbool hwf, hrest⟩
+
+/-- `clausesIT` accepts `(=> b q)` whenever `Step.skolem c q ψ ∈ r.fresh` and `b` derives `ψ`
+in `clausesOfIT`. -/
+theorem clausesIT_skolem_of_derives {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c q ψ : Term}
+    (hs : Step.skolem c q ψ ∈ r.fresh)
+    (hd : Derives (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b) (__eo_to_smt ψ))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hq : __smtx_typeof (__eo_to_smt q) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b q) = true :=
+  clausesIT_of_derives
+    (.clause (by simpa only [eo_to_smt_mkImp] using mem_clausesOfIT_skolem hs) (.imp .self hd))
+    hb hq
+
+/-- `clausesIT` accepts `(=> b q)` whenever `Step.skolem c q ψ ∈ r.fresh` and a `StepChain`
+reaches `ψ` from `b`. -/
+theorem clausesIT_skolem_of_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b c q ψ : Term}
+    (hs : Step.skolem c q ψ ∈ r.fresh)
+    (hchain : StepChain r b ψ)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hq : __smtx_typeof (__eo_to_smt q) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b q) = true :=
+  clausesIT_skolem_of_derives hs (hchain.derives (Rf := Rf) (typed := typed) (X := X)) hb hq
+
+theorem cxsOk_iff (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link) :
+    Inox.Certify.cxsOk R r L = true ↔
+      r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true ∨
+        Inox.Justified.cxVacCheck r = true := by
+  simp only [Inox.Certify.cxsOk, Bool.or_eq_true, List.isEmpty_iff, or_assoc]
+
+theorem cxVacCheck_iff (r : TermSteps) :
+    Inox.Justified.cxVacCheck r = true ↔
+      ∀ p ∈ r.skolems,
+        Inox.Justified.vacSkolemB (r.base.map __eo_to_smt)
+          (__eo_to_smt p.2.2.1) (__eo_to_smt p.2.2.2) = true := by
+  unfold Inox.Justified.cxVacCheck
+  simp only [List.all_eq_true]
+
+theorem cxVacCheck_of_not_inst_all {r : TermSteps}
+    (h : ∀ p ∈ r.skolems,
+      Inox.entailedBy [] (r.base.map __eo_to_smt) [] (.not (__eo_to_smt p.2.2.2)) = true) :
+    Inox.Justified.cxVacCheck r = true :=
+  cxVacCheck_of_all fun p hp => vacSkolemB_of_not_inst (h p hp)
+
+theorem cxVacCheck_of_ant_all {r : TermSteps}
+    (h : ∀ p ∈ r.skolems,
+      ∃ s T A B, Inox.Justified.vacForm (__eo_to_smt p.2.2.1) = some (s, T, A, B) ∧
+        Inox.Fresh.noVarB A = true ∧
+        __smtx_typeof B = .Bool ∧
+        Inox.entailedBy [] (r.base.map __eo_to_smt) []
+          (.or (.not A) (.not (__eo_to_smt p.2.2.2))) = true) :
+    Inox.Justified.cxVacCheck r = true :=
+  cxVacCheck_of_all fun p hp => by
+    obtain ⟨_, _, _, _, hf, hA, hB, hent⟩ := h p hp
+    exact vacSkolemB_of_ant hf hA hB hent
+
 end Inox.Rules.Coverage

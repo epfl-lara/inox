@@ -257,4 +257,102 @@ theorem coverAllLast_coveredITX {r : TermSteps} {cx : Bool} {X X' : List SmtTerm
   · exact lift (coveredITX_of_disjunct (.inr (.inr (.inr (.inr (.inr h6))))))
   · exact .inr (.inr (.inr (.inr hf)))
 
+/-! ## Monotonicity, append, and `clausesIT` specializations -/
+
+theorem follows_mono_cx {r : TermSteps} {c : Thunk Refute.RCache} {t : Term}
+    (h : follows r false c t = true) : follows r true c t = true := by
+  simp only [follows, Bool.false_and, Bool.or_false] at h
+  exact follows_of_entailedFrom h
+
+theorem coverFrom_mono_cx {r : TermSteps} {N : Inox.Rules.NearTab} {cov : Term → Bool} :
+    ∀ (ts : List Term) (c : Thunk Refute.RCache),
+      coverFrom r false N cov c ts = true → coverFrom r true N cov c ts = true
+  | [], _, _ => rfl
+  | t :: ts, c, hc => by
+    simp only [coverFrom, Bool.and_eq_true, Bool.or_eq_true] at hc ⊢
+    exact ⟨hc.1.imp_right fun hc => hc.imp_right follows_mono_cx,
+      coverFrom_mono_cx ts _ hc.2⟩
+
+theorem coverAll_mono_cx {r : TermSteps} {X : List SmtTerm} {cov : Term → Bool}
+    (h : coverAll r false X cov = true) : coverAll r true X cov = true :=
+  coverFrom_mono_cx r.facts _ h
+
+theorem coverAllLast_mono_cx {r : TermSteps} {X : List SmtTerm} {cov mid last : Term → Bool}
+    (h : coverAllLast r false X cov mid last = true) :
+    coverAllLast r true X cov mid last = true := by
+  rw [coverAllLast_eq] at h ⊢
+  exact coverAll_mono_cx h
+
+theorem coverFrom_mono_cov {r : TermSteps} {cx : Bool} {N : Inox.Rules.NearTab}
+    {cov cov' : Term → Bool} (h : ∀ t, cov t = true → cov' t = true)
+    {ts : List Term} {c : Thunk Refute.RCache}
+    (hc : coverFrom r cx N cov c ts = true) : coverFrom r cx N cov' c ts = true :=
+  coverFrom_mono h ts c hc
+
+theorem coverAll_mono_cov {r : TermSteps} {cx : Bool} {X : List SmtTerm}
+    {cov cov' : Term → Bool} (h : ∀ t, cov t = true → cov' t = true)
+    (hc : coverAll r cx X cov = true) : coverAll r cx X cov' = true :=
+  coverFrom_mono h r.facts _ hc
+
+theorem coverAll_append {r : TermSteps} {cx : Bool} {X : List SmtTerm} {cov : Term → Bool}
+    {xs ys : List Term} (hfacts : r.facts = xs ++ ys) :
+    coverAll r cx X cov = true ↔
+      coverFrom r cx (nearOf r X) cov (Thunk.mk fun _ => clauseCache r X) xs = true ∧
+        coverFrom r cx (nearOf r X) cov
+          (xs.foldl (fun acc t => Thunk.mk fun _ => Inox.Justified.addFact acc.get t)
+            (Thunk.mk fun _ => clauseCache r X)) ys = true := by
+  unfold coverAll
+  rw [hfacts]
+  exact coverFrom_append xs ys _
+
+theorem coverAll_of_entailedQuick {r : TermSteps} {cx : Bool} {X : List SmtTerm}
+    {cov : Term → Bool}
+    (h : ∀ t ∈ r.facts, ∀ c : Thunk Refute.RCache, entailedQuick c t = true) :
+    coverAll r cx X cov = true :=
+  coverAll_of_all fun t ht => .inr (.inr fun c => follows_of_entailedQuick (h t ht c))
+
+theorem coverAll_of_near_or_cov {r : TermSteps} {cx : Bool} {X : List SmtTerm}
+    {cov : Term → Bool}
+    (h : ∀ t ∈ r.facts, (nearOf r X).follows (__eo_to_smt t) = true ∨ cov t = true) :
+    coverAll r cx X cov = true :=
+  coverAll_of_all fun t ht => (h t ht).imp_right .inl
+
+theorem coverAll_of_clausesIT {r : TermSteps} {cx : Bool} {X X' : List SmtTerm}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    (h : ∀ t ∈ r.facts, Inox.Rules.clausesIT r Rf typed X' t = true) :
+    coverAll r cx X (Inox.Rules.coveredITX r Rf typed X') = true :=
+  coverAll_of_cov fun t ht => coveredITX_of_disjunct (.inr (.inr (.inr (.inr (.inr (h t ht))))))
+
+theorem coverAll_of_near_or_clausesIT {r : TermSteps} {cx : Bool} {X X' : List SmtTerm}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    (h : ∀ t ∈ r.facts, (nearOf r X).follows (__eo_to_smt t) = true ∨
+      Inox.Rules.clausesIT r Rf typed X' t = true) :
+    coverAll r cx X (Inox.Rules.coveredITX r Rf typed X') = true :=
+  coverAll_of_near_or_cov fun t ht =>
+    (h t ht).imp_right fun hc => coveredITX_of_disjunct (.inr (.inr (.inr (.inr (.inr hc)))))
+
+theorem coverAllLast_of_clausesIT {r : TermSteps} {cx : Bool} {X X' : List SmtTerm}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {cov mid last : Term → Bool}
+    (hcov : ∀ t, Inox.Rules.coveredITX r Rf typed X' t = true →
+      cov t = true ∨ mid t = true ∨ last t = true)
+    (h : ∀ t ∈ r.facts, Inox.Rules.clausesIT r Rf typed X' t = true) :
+    coverAllLast r cx X cov mid last = true :=
+  coverAllLast_of_parts fun t ht =>
+    hcov t (coveredITX_of_disjunct (.inr (.inr (.inr (.inr (.inr (h t ht)))))))
+
+theorem coverAllLast_of_near_or_clausesIT {r : TermSteps} {cx : Bool} {X X' : List SmtTerm}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {cov mid last : Term → Bool}
+    (hcov : ∀ t, Inox.Rules.coveredITX r Rf typed X' t = true →
+      cov t = true ∨ mid t = true ∨ last t = true)
+    (h : ∀ t ∈ r.facts, (nearOf r X).follows (__eo_to_smt t) = true ∨
+      Inox.Rules.clausesIT r Rf typed X' t = true) :
+    coverAllLast r cx X cov mid last = true :=
+  coverAllLast_of_all fun t ht => by
+    rcases h t ht with hN | hc
+    · exact .inl hN
+    · rcases hcov t (coveredITX_of_disjunct (.inr (.inr (.inr (.inr (.inr hc)))))) with h1 | h2 | h3
+      · exact .inr (.inl h1)
+      · exact .inr (.inr (.inl h2))
+      · exact .inr (.inr (.inr (.inl h3)))
+
 end Inox.Rules.Coverage
