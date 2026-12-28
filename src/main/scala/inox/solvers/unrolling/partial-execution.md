@@ -116,8 +116,9 @@ that the clauses rule out: `loop(k) == 0` is `Unknown` when models are checked, 
 
 Only the body's own paths are ranked: the calls in lambdas and quantifiers that the body contains
 belong to their own templates, and the calls in type checks aren't evaluated by the evaluator. One
-exception: the refinements of an uninterpreted call's result type are assumed on the body's paths,
-though the evaluator never evaluates them, so a call in such a refinement is also ranked.
+exception: the refinements of an uninterpreted call's result type are assumed on the body's paths
+where the arguments lie in the types of the parameters, though the evaluator never evaluates them,
+so a call in such a refinement is also ranked.
 
 ## 4. Where functions fail
 

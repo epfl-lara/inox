@@ -362,24 +362,28 @@ trait TemplateGenerator { self: Templates =>
       case Operator(es, recons) => recons(es.map(named(_, seen)))
     }
     exprOps.postMap {
-      // under partial functions, the arguments are evaluated once, before the call, whose result
-      // is then named: the refinement is about that result, and the call is stuck where an
-      // argument is
-      case uc @ UninterpretedCall(id, tps, args, _)
-          if uninterpretedFunctions.contains(id -> tps) && modes.partialFunctions &&
-            !uninterpretedConstants(id -> tps) && refinedResult(uc, args) =>
-        val f = uninterpretedFunctions(id -> tps)._1
-        val ys = args.map(a => sourceVariable(a.getType))
-        val (app, resTpe) = uninterpretedApplication(uc, f, ys)
-        val r = sourceVariable(app.getType)
-        val (baseTpe, preds) = typeOps.refinements(resTpe, r)
-        Some(Assume(freeTyping(f.tpe, f), sourceLets(ys, args,
-          Let(r.toVal, app, Assume(andJoin(freeTyping(baseTpe, r) +: preds), r)))))
       case uc @ UninterpretedCall(id, tps, args, _) if uninterpretedFunctions.contains(id -> tps) =>
         val f = uninterpretedFunctions(id -> tps)._1
-        val (app, resTpe) = uninterpretedApplication(uc, f, args)
-        val (baseTpe, preds) = typeOps.refinements(resTpe, app)
-        Some(Assume(freeTyping(f.tpe, f), Assume(andJoin(freeTyping(baseTpe, app) +: preds), app)))
+        def guarded(argExprs: Seq[Expr], result: Expr, resTpe: Type): Expr = {
+          val (baseTpe, preds) = typeOps.refinements(resTpe, result)
+          val domain = uninterpretedDomain(uc, argExprs).map { case (tpe, arg, _) => membershipTyping(tpe, arg) }
+          val typing = andJoin(freeTyping(baseTpe, result) +: preds)
+          Assume(if (domain.isEmpty) typing else Implies(andJoin(domain), typing), result)
+        }
+        val body =
+          if (modes.partialFunctions && !uninterpretedConstants(id -> tps) && refinedResult(uc, args)) {
+            // under partial functions, the arguments are evaluated once, before the call, whose result
+            // is then named: the refinement is about that result, and the call is stuck where an
+            // argument is
+            val ys = args.map(a => sourceVariable(a.getType))
+            val (app, resTpe) = uninterpretedApplication(uc, f, ys)
+            val r = sourceVariable(app.getType)
+            sourceLets(ys, args, Let(r.toVal, app, guarded(ys, r, resTpe)))
+          } else {
+            val (app, resTpe) = uninterpretedApplication(uc, f, args)
+            guarded(args, app, resTpe)
+          }
+        Some(Assume(freeTyping(f.tpe, f), body))
       // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]]),
       // which holds of the values of its arguments: they are evaluated once, before it
       case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
@@ -451,6 +455,38 @@ trait TemplateGenerator { self: Templates =>
       case tpe => throw new IllegalArgumentException(s"Uninterpreted call with type $tpe: $uc")
     })
   }
+
+  /** Whether the uninterpreted call `uc` has a result contract and some parameter type with
+    * contracts that must be checked before assuming the result type (never under
+    * `optAssumeChecked`, where the front-end has checked the arguments). */
+  private def hasUninterpretedDomain(uc: UninterpretedCall): Boolean =
+    !modes.assumeChecked && (ContractUnrolling `unroll` uc.tpe) && (uc.tpe match {
+      case PiType(params, _) => params.exists(vd => MembershipGenerator `unroll` vd.tpe)
+      case FunctionType(from, _) => from.exists(MembershipGenerator `unroll` _)
+      case _ => false
+    })
+
+  /** The parameter types that the arguments `args` of the uninterpreted call `uc` must lie in for its
+    * result to lie in the result type of its function, with the arguments and whether each parameter
+    * type mentions an earlier checked parameter. A function of type `Pi(x: A). B` only maps
+    * arguments in `A` to results in `B`. Only parameter types with contracts are included, and only
+    * when the result type itself has contracts. As for the applications of functions (see
+    * `registerApplication`), there are none under `optAssumeChecked`, where the front-end has
+    * checked the arguments. */
+  private def uninterpretedDomain(uc: UninterpretedCall, args: Seq[Expr]): Seq[(Type, Expr, Boolean)] =
+    if (modes.assumeChecked || !(ContractUnrolling `unroll` uc.tpe)) Seq.empty else uc.tpe match {
+      case PiType(params, _) =>
+        val subst = (params zip args).toOrderedMap
+        var checked = OrderedSet.empty[Variable]
+        (params zip args).collect { case (vd, arg) if MembershipGenerator `unroll` vd.tpe =>
+          val depends = typeOps.variablesOf(vd.tpe).exists(checked)
+          checked += vd.toVariable
+          (typeOps.replaceFromSymbols(subst, vd.tpe), arg, depends)
+        }
+      case FunctionType(from, _) =>
+        (from zip args).collect { case (tpe, arg) if MembershipGenerator `unroll` tpe => (tpe, arg, false) }
+      case _ => Seq.empty
+    }
 
   /** Whether the encoding of `expr` depends on its polarity: it has a quantifier, an equality of a
     * quotient, or a call whose result type refines `Boolean` (see
@@ -1084,20 +1120,56 @@ trait TemplateGenerator { self: Templates =>
         storeGuarded(pathVar, fExpr, "function-typing")
         builder ++= fClauses
 
-        val (app, resTpe) = uninterpretedApplication(uc, f, args.map(rec(pathVar, _, None)))
+        // Typings are instantiated before the lambdas and quantifiers of their template (see
+        // [[Templates.Instantiation]]), so the arguments that have these are named to be typed
+        val typed = hasUninterpretedDomain(uc)
+        val recArgs = args.map { arg =>
+          val e = rec(pathVar, arg, None)
+          if (!typed || exprOps.variablesOf(e).forall(v =>
+            substMap.contains(v) || uninterpretedSubst.contains(v) || condVars.contains(v) || exprVars.contains(v))) e
+          else {
+            val argVar: Variable = Variable.fresh("arg", e.getType, true)
+            storeExpr(argVar)
+            storeDefinition(pathVar, argVar, e)
+            argVar
+          }
+        }
+        val (app, resTpe) = uninterpretedApplication(uc, f, recArgs)
         val newExpr = Variable.fresh("uc", resTpe.getType, true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, app)
 
-        // The refinements of the result are assumed under the path, and the type that they refine
+        // The result only lies in its type where the arguments lie in the types of the parameters.
+        // Membership checks use their own templates, so they stay out of a function body's own
+        // failure literals and match the membership markers of sources. A parameter whose type
+        // mentions an earlier checked parameter is checked under that parameter's blocker, so its
+        // predicate doesn't fail on out-of-domain arguments.
+        def flush(guard: Variable, checks: Seq[Expr]): Variable =
+          if (checks.isEmpty) guard else {
+            val inDomain: Variable = Variable.fresh("dom", BooleanType(), true)
+            storeCond(guard, inDomain)
+            defineBlocker(andJoin(guard +: checks), inDomain)
+            pathFacts(inDomain) = factsOf(guard)
+            inDomain
+          }
+        val (finalGuard, pending) = uninterpretedDomain(uc, recArgs).foldLeft((pathVar, Seq.empty[Expr])) {
+          case ((guard, pending), (tpe, arg, depends)) =>
+            val nextGuard = if (depends) flush(guard, pending) else guard
+            val nextPending = if (depends) Seq.empty else pending
+            val res = storeType(nextGuard, tpe, arg)(using MembershipGenerator).result
+            (nextGuard, nextPending :+ res)
+        }
+        val domainVar = flush(finalGuard, pending)
+
+        // The refinements of the result are assumed under that path, and the type that they refine
         // is the type of the result
         val (baseTpe, preds) = typeOps.refinements(resTpe, newExpr)
 
-        val (tpeExpr, tmplClauses) = mkTypeClauses(pathVar, baseTpe, newExpr, localSubst)(using FreeGenerator)
-        storeGuarded(pathVar, tpeExpr, "result-typing")
+        val (tpeExpr, tmplClauses) = mkTypeClauses(domainVar, baseTpe, newExpr, localSubst)(using FreeGenerator)
+        storeGuarded(domainVar, tpeExpr, "result-typing")
         builder ++= tmplClauses
 
-        for (pred <- preds) storeGuarded(pathVar, rec(pathVar, pred, Some(true)), "refinement")
+        for (pred <- preds) storeGuarded(domainVar, rec(domainVar, pred, Some(true)), "refinement")
         newExpr
 
       case Error(tpe, _) =>
@@ -1998,6 +2070,9 @@ trait TemplateGenerator { self: Templates =>
 
   /** That `arg` lies in `tpe` as a free variable does (see [[TemplateGenerator]]). */
   def freeTyping(tpe: Type, arg: Expr): Expr = typingMarker(typingMode(FreeGenerator, false, false), tpe, arg)
+
+  /** That `arg` is a member of `tpe` (see [[Membership]] and [[TemplateGenerator]]). */
+  private def membershipTyping(tpe: Type, arg: Expr): Expr = typingMarker(typingMode(MembershipGenerator, true, false), tpe, arg)
 
   /** A marker that a source names, about the type `tpe` (see [[TemplateGenerator]]). The type is the
     * marker's type argument, which sources print as its sort. */
