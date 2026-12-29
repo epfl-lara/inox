@@ -781,6 +781,22 @@ theorem underGuard_spec {g : Option (List (Option Id))} {es : List Expr} {q p : 
     · cases h
   · cases h
 
+/-- The predicate inside a possibly guarded assumption: strips `.Implies` when `g` is `some`. -/
+def unGuardBody (g : Option (List (Option Id))) (p' : Expr) : Expr :=
+  match g, p' with
+  | some _, .Implies _ q => q
+  | _, q => q
+
+theorem underGuard_eq_body {g : Option (List (Option Id))} {es : List Expr} {q p : Expr}
+    (h : underGuard g es q = some p) : p = unGuardBody g q := by
+  unfold underGuard unGuardBody at *
+  split at h
+  · cases h; rfl
+  · split at h
+    · cases h; rfl
+    · cases h
+  · cases h
+
 /-- `underGuard` of a proposition `q`. -/
 def underGuardP (g : Option (List (Option Id))) (es : List Expr) (q : Expr) : Option Expr :=
   match g, q with
@@ -1335,13 +1351,23 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         S.utyp f θ == some t && nullaryOf c' == some c &&
           lowersCheck S n Γ (.UninterpretedCall f tps es) e0 k
       | _, _ => false) ||
-      (match p', S.unintOf f tps with
-      | .FunctionInvocation t _ [.FunctionInvocation g _ (c' :: es2)], some (θ, c, g') =>
-        match S.apps g with
-        | some (ks, _) => S.restyp f θ t && g' == g && nullaryOf c' == some c &&
-          lowersArgs S n Γ es es2 ks && lowersCheck S n Γ (.UninterpretedCall f tps es) e0 k
-        | none => false
-      | _, _ => false)
+      (match S.unintOf f tps with
+      | some (θ, c, g') =>
+        match unGuardBody (S.uguard f θ) p' with
+        | .FunctionInvocation t _ [.FunctionInvocation g _ (c' :: es2)] =>
+          match S.apps g, underGuard (S.uguard f θ) es2 p' with
+          | some (ks, _), some _ =>
+            (match S.uguard f θ with
+             | some ts => ts.all (fun | some u => S.typs u | none => true) &&
+               (!S.isPartial || (es.length == es2.length &&
+                 (guardFree ts es es2).all fun p =>
+                   lowersCheck S n Γ p.1 p.2 .any && totalB 1000 Γ p.1 .any))
+             | none => true) &&
+            S.restyp f θ t && g' == g && nullaryOf c' == some c &&
+            lowersArgs S n Γ es es2 ks && lowersCheck S n Γ (.UninterpretedCall f tps es) e0 k
+          | _, _ => false
+        | _ => false
+      | none => false)
     | .UninterpretedCall f tps es, .PropAssume p' (.FunctionInvocation g tps' (c' :: es')) =>
       match S.unintOf f tps, S.apps g with
       | some (θ, c, g'), some (ks, k0) => (match S.uref f θ with
@@ -2359,16 +2385,25 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
           (.PropAssume (guardedProp (S.uguard f θ) (ys.map .Variable) p') (.Variable r')))) k
   /-- A call of an uninterpreted function under the assumption that its
   result, the call of `unint` (whose arguments are lowered again), has its typing: the call
-  lowered as without it. -/
+  lowered as without it. Where the parameters have refinements (`S.uguard`), this typing is only
+  assumed if the typing symbols of the parameters hold of the lowered arguments. Under partial
+  functions, the arguments that these pass over have values, so that a call that gets stuck doesn't
+  diverge on them instead. -/
   | unintRes {Γ : Id → Option (Expr × LK)} {f c g t : Id} {ks : List LK} {k k' : LK}
       {tps θ tpt tps' tpc : List Ty} {es es2 : List Expr} {e' : Expr}
       (hu : S.UnintAt f θ c g) (htt : TysAt Θ tps θ) (hte : erase_all θ = θ)
       (hg : S.apps g = some (ks, k')) (ht : S.restyp f θ t = true)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es2) (.tuple ks))
-      (h : LowersAt S Θ Γ (.UninterpretedCall f tps es) e' k) :
+      (h : LowersAt S Θ Γ (.UninterpretedCall f tps es) e' k)
+      (hts : ∀ ts, S.uguard f θ = some ts → ∀ u, some u ∈ ts → S.typs u = true)
+      (hgn : ∀ ts, S.uguard f θ = some ts → S.isPartial = true → es.length = es2.length)
+      (hgl : ∀ ts, S.uguard f θ = some ts → S.isPartial = true →
+        ∀ p ∈ guardFree ts es es2, LowersAt S Θ Γ p.1 p.2 .any)
+      (hgt : ∀ ts, S.uguard f θ = some ts → S.isPartial = true →
+        ∀ p ∈ guardFree ts es es2, TotalK Γ p.1 .any) :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
-        (.Assume (.FunctionInvocation t tpt
-          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) e') k
+        (.Assume (guardedRef (S.uguard f θ) es2 (.FunctionInvocation t tpt
+          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)])) e') k
   /-- An expression under the assumption that its value, what `x'` gives, has the typing `t`, which
   holds of every value of the kind (`ValTypOk`): the expression lowered as without it. -/
   | valTyp {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {e x' e' : Expr}

@@ -73,7 +73,15 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     ("bitvectors", "bv-signed-unsigned-conversions", Seq("BVType(signed)", "BVType(unsigned)", "IntegerType", "BooleanType")),
     ("quotients", "quotients-in-maps-and-sets", Seq("ADTType", "RefinementType", "MapType", "SetType", "IntegerType", "BooleanType")),
     ("tuples", "nested-tuples-sigma-and-pi", Seq("TupleType", "SigmaType", "PiType", "RefinementType", "IntegerType", "BooleanType")),
-    ("bags", "bag-refined-elements", Seq("BagType", "RefinementType", "IntegerType", "BooleanType"))
+    ("bags", "bag-refined-elements", Seq("BagType", "RefinementType", "IntegerType", "BooleanType")),
+    ("quotients", "quotient-key-counts-maps", Seq("ADTType", "RefinementType", "MapType", "IntegerType", "BooleanType")),
+    ("maps", "finite-key-map-unit-and-bool", Seq("MapType", "UnitType", "BooleanType", "TupleType", "IntegerType")),
+    ("refinements", "refined-uninterpreted-domain-and-result", Seq("RefinementType", "IntegerType", "BooleanType")),
+    ("refinements", "error-in-nested-refinements", Seq("RefinementType", "IntegerType", "BooleanType")),
+    ("floating-point", "fraction-and-nan-literal-eq", Seq("RealType", "FPType", "BooleanType")),
+    ("quantifiers", "prop-quantifiers-nested", Seq("PropType", "IntegerType", "BooleanType")),
+    ("sets", "outside-sets-extensional", Seq("SetType", "FunctionType", "IntegerType", "BooleanType")),
+    ("quotients", "quotient-lambda-capture-tuple-hof", Seq("ADTType", "RefinementType", "FunctionType", "TupleType", "IntegerType", "BooleanType"))
   )
 
   private val functionEqualities: Seq[String] = Seq("none", "intensional", "extensional")
@@ -136,7 +144,10 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
 
     for ((theory, caseName, tyNames) <- theoryCases; totalFunctions <- functionTypesModes) {
       val eqModes =
-        if (theory == "functions" || caseName == "quotients-lambda-captures") functionEqualities
+        if (theory == "functions" ||
+            caseName == "quotients-lambda-captures" ||
+            caseName == "outside-sets-extensional" ||
+            caseName == "quotient-lambda-capture-tuple-hof") functionEqualities
         else Seq("none")
       for (eqMode <- eqModes) {
         val ftLabel = if (totalFunctions) "total" else "partial"

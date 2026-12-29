@@ -11,7 +11,8 @@ import all Inox.FEval
 /-!
 # Evaluation at type arguments that differ only in their refinements
 
-An expression that builds no lambda and no quantifier (`erFree`), of the evaluator of the proofs (`fevalA`), gives
+An expression that builds no lambda and no quantifier (`erFree`), or whose lambda/forall/proposition/extensional
+subexpression mentions no `TypeParameter` (`tpFreeE`), of the evaluator of the proofs (`fevalA`), gives
 equivalent results (`equiv_value`) in two environments whose type parameters are the same without their refinements
 (`ErasedAlike`) and whose variables have equivalent values (`VarsEV`): `feval_erased`. Its type arguments go to the
 calls of functions, whose bodies are such expressions again (`CallsEV`), to the constructors, whose values keep
@@ -19,6 +20,12 @@ their erasure, to the uninterpreted functions, whose interpretations are looked 
 types of the literal sets, bags and maps that it builds, which the values keep, refinements included, and which the
 equivalence of values compares erased. The closures that it applies are equivalent, and so give equivalent results
 (`fapply_rl`).
+
+The remaining boundary is: (1) `Lambda`/`Forall`/`Prop*`/`Ext*` that syntactically mention a `TypeParameter`
+(since `ErasedAlike` does not preserve refinements when `pair_type` compares bound type parameters, which would
+require a refinement-erasing closure/prop relation instead of `equiv_value`), (2) `PropAssume` (which queries
+`A.as`, requiring `AsmRespects A A`), and (3) `Application` / non-nullary `UninterpretedCall` under `ap = false`
+(handled by `erasedOf_calls_resp` when `ap = true`).
 
 So a function whose body, and those of the functions that it calls, are such expressions gives equivalent results at
 type arguments that are the same without their refinements (`calls_ev`), and at their erasure in particular
@@ -69,16 +76,206 @@ theorem VarsEV.binds {ids : List Id} {vs ws : List Value} {bs bs' : List Binding
     (h1 : bind_all ids vs = .Ok bs) (h2 : bind_all ids ws = .Ok bs') (hv : EVs vs ws) : VarsEV bs bs' :=
   same_binds ids vs ws bs bs' h1 h2 hv
 
+theorem VarsEV.rel_nil {v1 v2 : List Binding} (h : VarsEV v1 v2) {ps : List IdPair} (hd : Diag ps) :
+    Rel [] ps v1 v2 := by
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  have hxy : x = y := hd x y (hm _ List.mem_cons_self)
+  subst hxy
+  exact h x
+
+/-! ## Expressions and types without type parameters -/
+
+mutual
+/-- The expression mentions no `TypeParameter` in any of its syntactic types or subexpressions. -/
+def tpFreeE : Expr → Bool
+  | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _ | .FractionLiteral _ _
+  | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven
+  | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
+  | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
+  | .FPIsSubnormal a | .TupleSelect a _ | .PropNot a => tpFreeE a
+  | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b | .Minus a b
+  | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
+  | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
+  | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b | .FPRound a b
+  | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b | .FPLessThan a b | .FPGreaterThan a b
+  | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+  | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b
+  | .BagIntersection a b | .BagUnion a b | .BagDifference a b | .MapApply a b
+  | .PropImplies a b | .PropEquals a b | .PropAssume a b | .ExtEquals a b
+  | .ExtElementOfSet a b | .ExtSubsetOf a b => tpFreeE a && tpFreeE b
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c | .PropIf a b c => tpFreeE a && tpFreeE b && tpFreeE c
+  | .FPFMA a b c d => tpFreeE a && tpFreeE b && tpFreeE c && tpFreeE d
+  | .And es | .Or es | .Tuple es | .PropAnd es | .PropOr es => tpFreeEs es
+  | .Application f es => tpFreeE f && tpFreeEs es
+  | .FunctionInvocation _ tps es | .UninterpretedCall _ tps es | .ADT _ tps es =>
+    tpFreeTs tps && tpFreeEs es
+  | .Lambda ps b | .Forall ps b => tpFreePs ps && tpFreeE b
+  | .FiniteSet es t => tpFreeEs es && tpFreeT t
+  | .FiniteBag es t => tpFreePairs es && tpFreeT t
+  | .FiniteMap es d t u => tpFreePairs es && tpFreeE d && tpFreeT t && tpFreeT u
+def tpFreeEs : List Expr → Bool
+  | [] => true
+  | e :: es => tpFreeE e && tpFreeEs es
+def tpFreePairs : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: es => tpFreeE a && tpFreeE b && tpFreePairs es
+def tpFreeT : Ty → Bool
+  | .TypeParameter _ => false
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => true
+  | .TupleType ts | .ADTType _ ts => tpFreeTs ts
+  | .SetType t | .BagType t => tpFreeT t
+  | .MapType a b => tpFreeT a && tpFreeT b
+  | .FunctionType ts t => tpFreeTs ts && tpFreeT t
+  | .RefinementType _ t p => tpFreeT t && tpFreeE p
+  | .PiType ps t | .SigmaType ps t => tpFreePs ps && tpFreeT t
+def tpFreeTs : List Ty → Bool
+  | [] => true
+  | t :: ts => tpFreeT t && tpFreeTs ts
+def tpFreePs : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => tpFreeT t && tpFreePs ps
+end
+
+theorem tpFreeEs_mem : ∀ {es : List Expr}, tpFreeEs es = true → ∀ {e}, e ∈ es → tpFreeE e = true
+  | [], _, _, he => by cases he
+  | _ :: _, h, _, ha => by
+    simp only [tpFreeEs, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact h.1
+    · exact tpFreeEs_mem h.2 ha
+
+theorem tpFreePairs_mem : ∀ {es : List ExprPair}, tpFreePairs es = true →
+    ∀ {a b}, ExprPair.ExprPair a b ∈ es → tpFreeE a = true ∧ tpFreeE b = true
+  | [], _, _, _, he => by cases he
+  | .ExprPair _ _ :: _, h, _, _, ha => by
+    simp only [tpFreePairs, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 ha with ha | ha
+    · cases ha; exact h.1
+    · exact tpFreePairs_mem h.2 ha
+
+theorem tpFreeTs_mem : ∀ {ts : List Ty}, tpFreeTs ts = true → ∀ {t}, t ∈ ts → tpFreeT t = true
+  | [], _, _, ht => by cases ht
+  | _ :: _, h, _, ha => by
+    simp only [tpFreeTs, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact h.1
+    · exact tpFreeTs_mem h.2 ha
+
+theorem tpFreePs_mem : ∀ {ps : List Param}, tpFreePs ps = true →
+    ∀ {x t}, Param.Param x t ∈ ps → tpFreeT t = true
+  | [], _, _, _, hp => by cases hp
+  | .Param _ _ :: _, h, _, _, ha => by
+    simp only [tpFreePs, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 ha with ha | ha
+    · cases ha; exact h.1
+    · exact tpFreePs_mem h.2 ha
+
+set_option hygiene false in
+/-- One step of the expression part of `tpFree_refl_all`. -/
+macro "tpf_e_auto" : tactic => `(tactic| repeat' (first
+  | exact Refl.nil
+  | exact Refl.pairs_if _
+  | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
+  | exact Refl.var hd _
+  | (apply ihE <;> first | omega | assumption | exact Diag.cons _ hd | exact Diag.bind hd _)
+  | (apply ihT <;> first | omega | assumption)
+  | (refine refl_exprs _ _ hd fun a ha rho' hd' => ?_
+     apply ihE <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeEs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeTs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := param_size ha; omega)
+       | exact tpFreePs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_entries _ _ hd fun a b ha => ⟨fun rho' hd' => ?_, fun rho' hd' => ?_⟩ <;>
+     apply ihE <;> first
+       | (have := pair_size_left ha; omega)
+       | exact (tpFreePairs_mem (by assumption) ha).1
+       | exact (tpFreePairs_mem (by assumption) ha).2
+       | exact hd')
+  | apply Refl.join))
+
+set_option hygiene false in
+/-- One step of the type part of `tpFree_refl_all`. -/
+macro "tpf_t_auto" : tactic => `(tactic| repeat' (first
+  | exact Refl.nil
+  | exact Refl.pairs_if _
+  | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
+  | (apply ihE <;> first | omega | assumption | exact Diag.cons _ hd)
+  | (apply ihT <;> first | omega | assumption | exact Diag.bind hd _ | exact Diag.seq _ hd)
+  | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeTs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := param_size ha; omega)
+       | exact tpFreePs_mem (by assumption) ha
+       | exact hd')
+  | apply Refl.join))
+
+set_option maxHeartbeats 8000000 in
+theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
+    (∀ e : Expr, sizeOf e < s → tpFreeE e = true → ∀ rho, Diag rho →
+      Refl (pair_expr ta tb rho e e)) ∧
+    (∀ t : Ty, sizeOf t < s → tpFreeT t = true → ∀ rho, Diag rho →
+      Refl (pair_type ta tb rho t t))
+  | 0 => ⟨fun _ hs => by omega, fun _ hs => by omega⟩
+  | s + 1 => by
+    obtain ⟨ihE, ihT⟩ := tpFree_refl_all (ta := ta) (tb := tb) s
+    constructor
+    · intro e hs hf rho hd
+      cases e <;> (simp at hs) <;> simp only [tpFreeE, Bool.and_eq_true] at hf <;>
+        try casesm* _ ∧ _
+      all_goals
+        unfold pair_expr
+        dsimp only
+        tpf_e_auto
+    · intro t hs hf rho hd
+      have hnt : ∀ x, t ≠ .TypeParameter x := fun x hx => by subst hx; simp [tpFreeT] at hf
+      rw [pair_type_shape hnt (not_bound hnt)]
+      cases t <;> (simp at hs) <;> simp only [tpFreeT, Bool.and_eq_true] at hf <;>
+        try casesm* _ ∧ _
+      all_goals
+        unfold pair_shape
+        dsimp only
+        tpf_t_auto
+
+theorem tpFree_refl_expr {ta tb : List TypeBinding} {e : Expr} (hf : tpFreeE e = true)
+    {rho : List IdPair} (hd : Diag rho) : Refl (pair_expr ta tb rho e e) :=
+  (tpFree_refl_all (ta := ta) (tb := tb) _).1 e (Nat.lt_succ_self _) hf rho hd
+
 /-! ## Expressions without lambdas and quantifiers -/
 
 mutual
-/-- The expression builds no lambda, quantifier or other proposition, calls functions of `F` and constructs values
-with constructors of `C`, as `tyFree` asks, with literal sets, bags and maps of any types. Without `ap`, it applies
-no closure and calls uninterpreted functions only without arguments: the closures and the interpretations that it
-evaluates are then given the same arguments in both environments. -/
+/-- The expression builds no `TypeParameter`-mentioning lambda, quantifier or other proposition,
+excludes `PropAssume`, calls functions of `F` and constructs values with constructors of `C`,
+as `tyFree` asks, with literal sets, bags and maps of any types. Without `ap`, it applies no
+closure and calls uninterpreted functions only without arguments: the closures and the
+interpretations that it evaluates are then given the same arguments in both environments. -/
 def erFree (ap : Bool) (F C : Id → Bool) : Expr → Bool
-  | .Lambda _ _ | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
+  | .PropAssume _ _ => false
+  | .Lambda ps b | .Forall ps b => tpFreePs ps && tpFreeE b
+  | .PropAnd es | .PropOr es => tpFreeEs es
+  | .PropImplies a b | .PropEquals a b | .ExtEquals a b
+  | .ExtElementOfSet a b | .ExtSubsetOf a b => tpFreeE a && tpFreeE b
+  | .PropNot a => tpFreeE a
+  | .PropIf a b c => tpFreeE a && tpFreeE b && tpFreeE c
   | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _ | .FractionLiteral _ _
   | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven
   | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
@@ -360,18 +557,73 @@ theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → e
       rl_step eih_sub with g hg
       rl_step (el_list _ eih_list) with ws hws
       exact fapply_rl (hpred (by assumption)) hG hg hws
-    case Lambda ps b => simp [erFree] at hf
-    case Forall ps b => simp [erFree] at hf
-    case PropAnd es => simp [erFree] at hf
-    case PropOr es => simp [erFree] at hf
-    case PropImplies a b => simp [erFree] at hf
-    case PropNot a => simp [erFree] at hf
-    case PropEquals a b => simp [erFree] at hf
-    case PropIf a b c => simp [erFree] at hf
+    case Lambda ps b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .Lambda ps b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (closure_ev ⟨xs, by unfold pair_expr at hx; exact hx, hv.rel_nil hd⟩)
+    case Forall ps b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .Forall ps b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropAnd es =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropAnd es)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropOr es =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropOr es)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropImplies a b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropImplies a b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropNot a =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropNot a)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropEquals a b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropEquals a b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case PropIf a b c =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .PropIf a b c)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
     case PropAssume a b => simp [erFree] at hf
-    case ExtEquals a b => simp [erFree] at hf
-    case ExtElementOfSet a b => simp [erFree] at hf
-    case ExtSubsetOf a b => simp [erFree] at hf
+    case ExtEquals a b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .ExtEquals a b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case ExtElementOfSet a b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .ExtElementOfSet a b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
+    case ExtSubsetOf a b =>
+      simp only [erFree] at hf
+      rw [fevalA, fevalA]
+      obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .ExtSubsetOf a b)
+        (by simpa [tpFreeE] using hf) Diag.nil
+      exact Or.inr (prop_ev ⟨xs, hx, hv.rel_nil hd⟩)
     case UninterpretedCall g tps args =>
       simp only [erFree, Bool.and_eq_true] at hf
       obtain ⟨hap, hf⟩ := hf

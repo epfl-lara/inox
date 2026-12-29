@@ -3327,10 +3327,11 @@ def Link.paramSyms (L : Link) (R : InputRead) (Ts : List Ty) : Option (List (Opt
   symsBy (L.paramSym R) Ts
 
 /-- The typing symbols of the parameters of the uninterpreted function that `f` names
-(`Link.unintTyOf`), where some of these have refinements (`LSig.uguard`). -/
+(`Link.unintTyOf`), where its result is a refinement and some of its parameters have refinements
+(`LSig.uguard`). Unrefined results are not guarded by parameter domain checks (#827). -/
 def Link.uguardOf (L : Link) (R : InputRead) (f : Id) : Option (List (Option Id)) :=
   match L.unintTyOf R f with
-  | some (.PiType ps _) =>
+  | some (.PiType ps (.RefinementType _ _ _)) =>
     if R.total || (param_types ps).all (L.freePar R) then none
     else L.paramSyms R (param_types ps)
   | _ => none

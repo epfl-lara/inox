@@ -28,8 +28,9 @@ This module proves:
 * `verify_congEq`, `verify_imp_congEq`, `verify_imp_congEq_apps_of`, and
   `verify_imp_congEq_apps_same` showing `verify` accepts the resulting congruence clause.
 
-What remains unproved is that the literals of two quantifier instances also carry the definitions
-needed to connect their arguments.
+What remains unproved inside `Inox.congB` / `verify` is transitivity across `(= q1 d1)`,
+`(= q2 d2)`, and `(= d1 d2)` (which requires modifying `Inox/Terms.lean`); `CongruenceDefs.lean`
+proves transitivity across those definitions for `clausesIT`.
 -/
 
 namespace Inox.Rules.Coverage
@@ -431,5 +432,33 @@ theorem verify_imp_congEq_quant_eq (eqs : List Equation) {K : List (SmtTerm × B
     verify eqs K (.imp (__eo_to_smt p)
       (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2)))) = true :=
   verify_imp_congEq eqs hp hxy hnor (congB_app_same (congB_under_of_inConj hin hcons hn hr))
+
+/-- Symmetric form of `verify_imp_congEq_of_inConj`: `verify` accepts `(=> p (= x y))` when
+`(= y x)` appears as a conjunct of the non-`or` antecedent `p`. -/
+theorem verify_imp_congEq_of_inConj_symm (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p x y : Term}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hxy : __smtx_typeof (.eq (__eo_to_smt x) (__eo_to_smt y)) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (hin : inConj (Inox.Extend.mkEq y x) p = true)
+    (hcons : ∀ q ∈ withUnits (lits (red K (__eo_to_smt p)) true ++ lits (__eo_to_smt p) true ++ K),
+      q.1 = .eq (__eo_to_smt y) (__eo_to_smt x) → q.2 = true)
+    (hn : __smtx_typeof (__eo_to_smt x) ≠ .None) (hr : __smtx_typeof (__eo_to_smt x) ≠ .RegLan) :
+    verify eqs K (.imp (__eo_to_smt p) (.eq (__eo_to_smt x) (__eo_to_smt y))) = true :=
+  verify_imp_congEq eqs hp hxy hnor (congB_under_of_inConj_symm hin hcons hn hr)
+
+/-- Symmetric form of `verify_imp_congEq_quant_eq`. -/
+theorem verify_imp_congEq_quant_eq_symm (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p q1 q2 : Term} {f : SmtTerm}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hxy : __smtx_typeof (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2))) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (hin : inConj (Inox.Extend.mkEq q2 q1) p = true)
+    (hcons : ∀ q ∈ withUnits (lits (red K (__eo_to_smt p)) true ++ lits (__eo_to_smt p) true ++ K),
+      q.1 = .eq (__eo_to_smt q2) (__eo_to_smt q1) → q.2 = true)
+    (hn : __smtx_typeof (__eo_to_smt q1) ≠ .None) (hr : __smtx_typeof (__eo_to_smt q1) ≠ .RegLan) :
+    verify eqs K (.imp (__eo_to_smt p)
+      (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2)))) = true :=
+  verify_imp_congEq eqs hp hxy hnor (congB_app_same (congB_under_of_inConj_symm hin hcons hn hr))
 
 end Inox.Rules.Coverage

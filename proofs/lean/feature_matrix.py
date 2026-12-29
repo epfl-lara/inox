@@ -404,6 +404,121 @@ MATRIX_CASES = [
 (assert (not (= (bag.multiplicity x (bag.difference (bag.insert b x) b)) 1)))""",
         ("none",),
     ),
+    (
+        "quotient-key-counts-maps",
+        "quotients",
+        ("ADTType", "RefinementType", "MapType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "FiniteMap", "MapApply", "MapUpdated",
+         "FunctionInvocation", "Equals", "Times", "GreaterThan", "IntegerLiteral"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(declare-const a Frac)
+(declare-const b Frac)
+(declare-const m (Array Frac Bool))
+(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2)
+             (= (num (rep b)) 2) (= (den (rep b)) 4)
+             (= a b)
+             (not (= (select (store (store m a true) b false) a) false))))""",
+        ("none",),
+    ),
+    (
+        "finite-key-map-unit-and-bool",
+        "maps",
+        ("MapType", "UnitType", "BooleanType", "TupleType", "IntegerType"),
+        ("FiniteMap", "MapApply", "MapUpdated", "UnitLiteral", "Tuple",
+         "BooleanLiteral", "IntegerLiteral", "Equals"),
+        """(declare-const mu1 (Array UnitTuple Int))
+(declare-const mu2 (Array UnitTuple Int))
+(declare-const mt (Array (Tuple Bool Bool) Int))
+(assert (or (and (= (select mu1 tuple.unit) (select mu2 tuple.unit)) (not (= mu1 mu2)))
+            (and (= (select mt (tuple true true)) 0) (= (select mt (tuple true false)) 0)
+                 (= (select mt (tuple false true)) 0) (= (select mt (tuple false false)) 0)
+                 (not (= mt ((as const (Array (Tuple Bool Bool) Int)) 0))))))""",
+        ("none",),
+    ),
+    (
+        "refined-uninterpreted-domain-and-result",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("UninterpretedCall", "GreaterThan", "GreaterEquals", "LessEquals",
+         "IntegerLiteral", "Equals", "Implies"),
+        """(declare-fun rf ((! Int :var x :restrict (> x 0))) (! Int :var r :restrict (>= r 0)))
+(declare-const a Int)
+(declare-const b Int)
+(assert (or (and (> a 0) (not (>= (rf a) 0)))
+            (and (<= b 0) (not (=> (>= (rf b) 0) (>= (rf b) 0))))))""",
+        ("none",),
+    ),
+    (
+        "error-in-nested-refinements",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("Error", "Let", "Assume", "IfExpr", "GreaterThan", "Plus",
+         "IntegerLiteral", "BooleanLiteral", "FunctionInvocation", "Equals"),
+        """(define-fun guardPos ((x (! Int :var v :restrict
+  (let ((w!0 (+ v 1))) (ite (> w!0 1) true (error "non-pos" Bool)))))) Int
+  (assume (> x 0) x))
+(declare-const n Int)
+(assert (and (> n 0) (not (= (guardPos n) n))))""",
+        ("none",),
+    ),
+    (
+        "fraction-and-nan-literal-eq",
+        "floating-point",
+        ("RealType", "FPType", "BooleanType"),
+        ("FractionLiteral", "FPLiteral", "FPIsNaN", "Equals"),
+        """(assert (or (not (= (/ 1 2) (/ 2 4)))
+            (not (and (fp.isNaN (fp #b0 #b11111111 #b10000000000000000000000))
+                      (fp.isNaN (fp #b1 #b11111111 #b01000000000000000000000))
+                      (= (fp #b0 #b11111111 #b10000000000000000000000)
+                         (fp #b1 #b11111111 #b01000000000000000000000))))))""",
+        ("none",),
+    ),
+    (
+        "prop-quantifiers-nested",
+        "quantifiers",
+        ("PropType", "IntegerType", "BooleanType"),
+        ("Forall", "PropAnd", "PropOr", "PropImplies", "PropNot",
+         "PropEquals", "PropIf", "PropAssume", "GreaterEquals", "Plus", "IntegerLiteral"),
+        """(declare-const x Int)
+(declare-const y Int)
+(assert (and (forall ((n Int))
+               (forall ((m Int))
+                 (=> (and (>= n 0) (>= m 0)) (>= (+ n m) 0))))
+             (not (=> (and (>= x 0) (>= y 0)) (>= (+ x y) 0)))))""",
+        ("none",),
+    ),
+    (
+        "outside-sets-extensional",
+        "sets",
+        ("SetType", "FunctionType", "IntegerType", "BooleanType"),
+        ("FiniteSet", "SetAdd", "ElementOfSet", "SubsetOf", "SetIntersection",
+         "SetUnion", "SetDifference", "Lambda", "ExtElementOfSet", "ExtSubsetOf"),
+        """(declare-const s (Set (-> Int Int)))
+(declare-const f (-> Int Int))
+(assert (and (not (member f s))
+             (member f (setminus s (insert (as emptyset (-> Int Int)) (lambda ((x Int)) x))))))""",
+        FUNCTION_EQUALITIES,
+    ),
+    (
+        "quotient-lambda-capture-tuple-hof",
+        "quotients",
+        ("ADTType", "RefinementType", "FunctionType", "TupleType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "Tuple", "TupleSelect", "Lambda", "Application",
+         "FunctionInvocation", "Equals", "Plus", "Times", "GreaterThan"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(define-fun pack ((q Frac)) (Tuple Frac (-> Int Int))
+  (tuple q (lambda ((x Int)) (+ x (num (rep q))))))
+(declare-const a Frac)
+(declare-const x Int)
+(assert (not (= (@ ((_ tuple.select 1) (pack a)) x) (+ x (num (rep a))))))""",
+        FUNCTION_EQUALITIES,
+    ),
 ]
 
 

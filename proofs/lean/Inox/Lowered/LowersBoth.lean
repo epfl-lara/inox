@@ -5257,7 +5257,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
     · cases hv
     · cases hv
-  | @unintRes Θ _ f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht _ _ iha ih =>
+  | @unintRes Θ _ f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht _ _ hts _ _ _ iha ih _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     replace ih := ih.1
@@ -5298,7 +5298,19 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         simp only [fevalA, feval_listA, ecall]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
         exact hgtv
-      simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+      have hgd' : feval G O P f' env' (guardedRef ((S.at []).uguard f θ) es2
+          (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)])) =
+          .Ok (.BoolV true) := by
+        cases hug : (S.at []).uguard f θ with
+        | none => exact ecnd
+        | some ts =>
+          obtain ⟨b, hb'⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+            (fun u hu' => hLamC.bool u (hts ts hug u hu')) es
+          simp only [guardedRef]
+          exact implies_eval hb' fun _ => ecnd
+      rw [fevalA, feval_boolA, hgd']
+      exact e1 f' (by omega)
     · cases hv
     · cases hv
   | @inline Θ Γ f tps es e' k ps body hf hl _ _ ihb =>

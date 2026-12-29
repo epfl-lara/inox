@@ -22,6 +22,16 @@ namespace Inox.Steps.Fold
 
 open Inox.Semantics Inox.Simplified Inox.Lowered
 
+def rmEq : RoundingMode → RoundingMode → Bool
+  | .RNE, .RNE | .RNA, .RNA | .RTP, .RTP | .RTN, .RTN | .RTZ, .RTZ => true
+  | _, _ => false
+
+theorem rmEq_eq : ∀ {a b : RoundingMode}, rmEq a b = true → a = b
+  | .RNE, .RNE, _ | .RNA, .RNA, _ | .RTP, .RTP, _ | .RTN, .RTN, _ | .RTZ, .RTZ, _ => rfl
+
+theorem rmEq_iff {a b : RoundingMode} : rmEq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [rmEq]
+
 /-- Whether two values of a primitive type are the same, as the equality of the semantics compares
 them, or `none` for other values. -/
 def primEq : Value → Value → Option Bool
@@ -31,6 +41,9 @@ def primEq : Value → Value → Option Bool
   | .StringV a, .StringV b => some (a == b)
   | .RealV a b, .RealV c d => some (a == c && b == d)
   | .BVV s w x, .BVV t v y => some (s == t && w == v && x == y)
+  | .FPV e s x, .FPV e' s' x' => some (e == e' && s == s' && x == x')
+  | .UnitV, .UnitV => some true
+  | .RoundingModeV a, .RoundingModeV b => some (rmEq a b)
   | _, _ => none
 
 /-- The value of a literal, which it has in every environment. -/
@@ -39,6 +52,29 @@ def litVal (e : Expr) : Option Value :=
   | .CharLiteral c => some (.CharV c)
   | .FractionLiteral n d => okOf (real n d)
   | e => geval 100 e
+
+theorem litVal_fp (e s x : Int) :
+    litVal (.FPLiteral e s x) = some (.FPV e s (fp_canonical e s x)) := rfl
+
+theorem litVal_unit : litVal .UnitLiteral = some .UnitV := rfl
+
+theorem litVal_rm_rne : litVal .RoundNearestTiesToEven = some (.RoundingModeV .RNE) := rfl
+theorem litVal_rm_rna : litVal .RoundNearestTiesToAway = some (.RoundingModeV .RNA) := rfl
+theorem litVal_rm_rtp : litVal .RoundTowardPositive = some (.RoundingModeV .RTP) := rfl
+theorem litVal_rm_rtn : litVal .RoundTowardNegative = some (.RoundingModeV .RTN) := rfl
+theorem litVal_rm_rtz : litVal .RoundTowardZero = some (.RoundingModeV .RTZ) := rfl
+
+theorem fp_canonical_nan {e s x : Int} (h : fp_nan e s x = true) :
+    fp_canonical e s x = fp_nan_bits e s := by
+  simp [fp_canonical, h]
+
+theorem fp_canonical_not_nan {e s x : Int} (h : fp_nan e s x = false) :
+    fp_canonical e s x = x := by
+  simp [fp_canonical, h]
+
+theorem fp_nan_eq {e s x y : Int} (hx : fp_nan e s x = true) (hy : fp_nan e s y = true) :
+    fp_canonical e s x = fp_canonical e s y := by
+  rw [fp_canonical_nan hx, fp_canonical_nan hy]
 
 /-- `fold` of an equality of literals: its value. -/
 def foldEq (_ : List Fact) (t t' : Expr) : Bool :=
@@ -52,7 +88,7 @@ def foldEq (_ : List Fact) (t t' : Expr) : Bool :=
 theorem primEq_spec : ∀ {a b : Value} {r : Bool}, primEq a b = some r → (r = true ↔ a = b) := by
   intro a b r h
   cases a <;> cases b <;> simp only [primEq, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    simp [and_assoc]
+    simp [and_assoc, rmEq_iff]
 
 open Classical in
 theorem primEq_value_eq {O : Oracle} (hO : O.Sound) (P : Program) (fuel : Int) {a b : Value}
@@ -97,13 +133,6 @@ def okRes {α : Type} : Result α → Option α
 
 private theorem okRes_eq {α : Type} {r : Result α} {x : α} (h : okRes r = some x) : r = .Ok x := by
   cases r <;> simp [okRes] at h ⊢; exact h
-
-def rmEq : RoundingMode → RoundingMode → Bool
-  | .RNE, .RNE | .RNA, .RNA | .RTP, .RTP | .RTN, .RTN | .RTZ, .RTZ => true
-  | _, _ => false
-
-theorem rmEq_eq : ∀ {a b : RoundingMode}, rmEq a b = true → a = b
-  | .RNE, .RNE, _ | .RNA, .RNA, _ | .RTP, .RTP, _ | .RTN, .RTN, _ | .RTZ, .RTZ, _ => rfl
 
 /-- Computable equality check on literal values used by constant folding. -/
 def foldLitEq : Value → Value → Bool

@@ -50,6 +50,7 @@ def setPairs (ts : List SmtTerm) : List (SmtTerm × SmtTerm × SmtType) := ts.fl
 /-- The elements that the terms `ts` name. -/
 def setElems (ts : List SmtTerm) : List SmtTerm := ts.filterMap fun
   | .set_singleton x | .set_member x _ => some x
+  | t@(.map_diff _ _) => some t
   | _ => none
 
 /-- The laws of the sets of the terms `ts`, for the elements that these name. -/

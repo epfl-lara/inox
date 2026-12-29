@@ -34,8 +34,11 @@ This module proves:
   `coveredITX_query_*` corollaries.
 
 What remains unproved is that Inox satisfies these instantiation, typing, and verification
-premises for every axiom instance on arbitrary terms of the quantifier's types (in particular
-quantifiers over reals or failing call-result instantiations).
+premises for every axiom instance on arbitrary terms of the quantifier's types. Note that
+`groundInstW`, `varInstW`, and `orFailQuery` do **not** check `qNoReal`, so quantifiers over reals
+and failing call-result instantiations (`orFailInst`, `orFailInstW`, `fsafeB`, `failAt` +
+`entailedBy`) are accepted via those branches when their premises hold; only the unrefined
+`instanceOfW` branch requires `qNoReal`, and `varInstW`/`orFailQuery` require `typed = true`.
 -/
 
 namespace Inox.Rules.Coverage
@@ -666,5 +669,444 @@ theorem queryIT_typed_mono {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {t
   · exact .inl (.inl (.inl (instQuery_typed_mono hi)))
   · exact .inl (.inr ⟨q, ⟨hqm, hqs, .inl (instQuery_typed_mono hqi)⟩, hqt⟩)
   · exact .inr ha
+
+/-! ## Wider `substIter`, `qNoReal`, `groundInstW`/`varInstW`, and `orFailQuery` theorems -/
+
+theorem substIter_not (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (x : SmtTerm),
+      Inox.Sources.substIter σ n (.not x) = .not (Inox.Sources.substIter σ n x)
+  | 0, _ => rfl
+  | n + 1, x => substIter_not σ n (substSmt σ x)
+
+theorem substIter_and (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (x y : SmtTerm),
+      Inox.Sources.substIter σ n (.and x y) =
+        .and (Inox.Sources.substIter σ n x) (Inox.Sources.substIter σ n y)
+  | 0, _, _ => rfl
+  | n + 1, x, y => substIter_and σ n (substSmt σ x) (substSmt σ y)
+
+theorem substIter_or (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (x y : SmtTerm),
+      Inox.Sources.substIter σ n (.or x y) =
+        .or (Inox.Sources.substIter σ n x) (Inox.Sources.substIter σ n y)
+  | 0, _, _ => rfl
+  | n + 1, x, y => substIter_or σ n (substSmt σ x) (substSmt σ y)
+
+theorem substIter_ite (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (n : Nat) (k x y : SmtTerm),
+      Inox.Sources.substIter σ n (.ite k x y) =
+        .ite (Inox.Sources.substIter σ n k) (Inox.Sources.substIter σ n x)
+          (Inox.Sources.substIter σ n y)
+  | 0, _, _, _ => rfl
+  | n + 1, k, x, y => substIter_ite σ n (substSmt σ k) (substSmt σ x) (substSmt σ y)
+
+theorem qNoReal_of_non_not {t : SmtTerm} (h : ∀ u, t ≠ .not u) :
+    Inox.Bridge.qNoReal t = true := by
+  unfold Inox.Bridge.qNoReal
+  split
+  · next u => exact absurd rfl (h u)
+  · rfl
+
+theorem qNoReal_not_eq (t : SmtTerm) :
+    Inox.Bridge.qNoReal (.not t) = Inox.Bridge.exsNoReal t := rfl
+
+theorem exsNoReal_of_non_exists {t : SmtTerm} (h : ∀ s T u, t ≠ .exists s T u) :
+    Inox.Bridge.exsNoReal t = true := by
+  unfold Inox.Bridge.exsNoReal
+  split
+  · next s T u => exact absurd rfl (h s T u)
+  · rfl
+
+theorem qNoReal_not_exists (s : native_String) (T : SmtType) (u : SmtTerm) :
+    Inox.Bridge.qNoReal (.not (.exists s T u)) =
+      (Inox.Bridge.smtNoReal T && Inox.Bridge.exsNoReal u) := rfl
+
+theorem groundInstW_of_groundInst {D : List Inox.Bridge.Data} {Rf : List Inox.Bridge.Refinement}
+    {Q ψ : Term} (h : Inox.Bridge.groundInst D Rf Q ψ = true) :
+    Inox.Bridge.groundInstW D Rf Q ψ = true := by
+  simp only [Inox.Bridge.groundInstW, h, Bool.true_or]
+
+theorem groundInstW_of_imp {D : List Inox.Bridge.Data} {Rf : List Inox.Bridge.Refinement}
+    {Q τ φ : Term} (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hφ : Inox.Bridge.groundInst D Rf Q φ = true) :
+    Inox.Bridge.groundInstW D Rf Q (Inox.Extend.mkImp τ φ) = true := by
+  simp only [Inox.Bridge.groundInstW, Inox.Extend.mkImp, Inox.Bridge.impOf, hτ, decide_true, hφ,
+    Bool.and_self, Bool.or_true]
+
+theorem varInstW_of_varInst {D : List Inox.Bridge.Data}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {Q ψ : Term}
+    (h : Inox.Bridge.varInst D Γ Q ψ = true) :
+    Inox.Bridge.varInstW D Γ Q ψ = true := by
+  simp only [Inox.Bridge.varInstW, h, Bool.true_or]
+
+theorem varInstW_of_imp {D : List Inox.Bridge.Data}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {Q τ φ : Term}
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hφ : Inox.Bridge.varInst D Γ Q φ = true) :
+    Inox.Bridge.varInstW D Γ Q (Inox.Extend.mkImp τ φ) = true := by
+  simp only [Inox.Bridge.varInstW, Inox.Extend.mkImp, Inox.Bridge.impOf, hτ, decide_true, hφ,
+    Bool.and_self, Bool.or_true]
+
+/-- `queryIT` accepts an unrefined implication-wrapped instance `(=> g (=> τ φ))` via
+`instanceOfW_of_imp` when `Q` has no real binders. -/
+theorem queryIT_of_plain_imp {r : TermSteps} {typed : Bool} {g τ φ Q : Term}
+    {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hnr : Inox.Bridge.qNoReal (__eo_to_smt Q) = true)
+    (hφ : Inox.Instantiate.instanceOf Q φ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.queryIT r [] typed (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true :=
+  queryIT_of_plain hg hψ hQ hnr (instanceOfW_of_imp hτ hφ) hq ha hs
+
+/-- `queryIT` accepts an implication-wrapped ground instance `(=> g (=> τ φ))` for any `Rf` and
+`typed`, including quantifiers over reals (since `groundInstW` does not require `qNoReal`). -/
+theorem queryIT_of_ground_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {g τ φ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hφ : Inox.Bridge.groundInst (Inox.Bridge.dataOf r) Rf Q φ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.queryIT r Rf typed (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true :=
+  queryIT_of_ground hg hψ hQ (groundInstW_of_imp hτ hφ) hq ha hs
+
+/-- `queryIT` accepts an implication-wrapped variable instance `(=> g (=> τ φ))` when
+`typed = true`, including quantifiers over reals (since `varInstW` does not require `qNoReal`). -/
+theorem queryIT_of_var_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {g τ φ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hφ : Inox.Bridge.varInst (Inox.Bridge.dataOf r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      Q φ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.queryIT r Rf true (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true :=
+  queryIT_of_var hg hψ hQ (varInstW_of_imp hτ hφ) hq ha hs
+
+theorem coveredITX_query_ground_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {g τ φ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hφ : Inox.Bridge.groundInst (Inox.Bridge.dataOf r) Rf Q φ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true :=
+  coveredITX_of_queryIT (queryIT_of_ground_imp hg hψ hτ hQ hφ hq ha hs)
+
+theorem coveredITX_query_var_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {g τ φ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hφ : Inox.Bridge.varInst (Inox.Bridge.dataOf r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      Q φ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.coveredITX r Rf true X (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true :=
+  coveredITX_of_queryIT (queryIT_of_var_imp hg hψ hτ hQ hφ hq ha hs)
+
+theorem orFailInstW_of_orFailInst {D : List Inox.Bridge.Data} {S : List Inox.Bridge.Sig}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {B : List (Inox.Bridge.Sig × Inox.Semantics.Expr)} {C : List SmtTerm}
+    {K : List (SmtTerm × Bool)} {q : Inox.Semantics.Expr} {Q ψ : Term}
+    (h : Inox.Bridge.orFailInst D S Γ B C K q Q ψ = true) :
+    Inox.Bridge.orFailInstW D S Γ B C K q Q ψ = true := by
+  simp only [Inox.Bridge.orFailInstW, h, Bool.true_or]
+
+theorem orFailInstW_of_imp {D : List Inox.Bridge.Data} {S : List Inox.Bridge.Sig}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {B : List (Inox.Bridge.Sig × Inox.Semantics.Expr)} {C : List SmtTerm}
+    {K : List (SmtTerm × Bool)} {q : Inox.Semantics.Expr} {Q τ φ : Term}
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hφ : Inox.Bridge.orFailInst D S Γ B C K q Q φ = true) :
+    Inox.Bridge.orFailInstW D S Γ B C K q Q (Inox.Extend.mkImp τ φ) = true := by
+  simp only [Inox.Bridge.orFailInstW, Inox.Extend.mkImp, Inox.Bridge.impOf, hτ, decide_true, hφ,
+    Bool.and_self, Bool.or_true]
+
+/-- Direct constructor for `orFailInst` on a failing call-result disjunction `(or φ l)`. -/
+theorem orFailInst_of_varInst {D : List Inox.Bridge.Data} {S : List Inox.Bridge.Sig}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
+    {B : List (Inox.Bridge.Sig × Inox.Semantics.Expr)} {C : List SmtTerm}
+    {K : List (SmtTerm × Bool)} {q : Inox.Semantics.Expr} {Q φ l u : Term}
+    (hφt : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hlt : __smtx_typeof (__eo_to_smt l) = .Bool)
+    (hvar : Inox.Bridge.varInst D Γ Q φ = true)
+    (hinst : Inox.Instantiate.instTerm Q φ = some u)
+    (hall : ∀ p ∈ Inox.Bridge.qForalls q,
+      Inox.Bridge.tr D S Γ p = __eo_to_smt Q →
+        Inox.Bridge.fsafeB D S Γ p = true ∨
+          ∃ f, Inox.Bridge.failAt D S B Γ p (__eo_to_smt u) = some f ∧
+            entailedBy [] C K (.imp f (__eo_to_smt l)) = true) :
+    Inox.Bridge.orFailInst D S Γ B C K q Q (.Apply (.Apply (.UOp .or) φ) l) = true := by
+  simp only [Inox.Bridge.orFailInst, hφt, hlt, decide_true, hvar, hinst, Bool.true_and,
+    List.all_eq_true]
+  intro p hp
+  by_cases heq : Inox.Bridge.tr D S Γ p = __eo_to_smt Q
+  · rcases hall p hp heq with hs | ⟨f, hf, hent⟩
+    · simp only [hs, Bool.true_or, Bool.or_true]
+    · simp only [hf, hent, Bool.or_true]
+  · simp only [heq, decide_false, Bool.not_false, Bool.true_or]
+
+/-- `queryIT` accepts a failing call-result instantiation `(=> g (or φ l))` when `typed = true`,
+via `orFailInst` (including quantifiers over reals, since `orFailQuery` does not check `qNoReal`). -/
+theorem queryIT_of_orFailInst {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {g ψ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt ψ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hor : Inox.Bridge.orFailInst (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt)
+      ((Inox.Rules.pathsI r).under (__eo_to_smt g)) q Q ψ = true) :
+    Inox.Rules.queryIT r Rf true (Inox.Extend.mkImp g ψ) = true := by
+  refine queryIT_of_orFailQuery ?_
+  simp only [Inox.Bridge.Paths.orFailQuery, Inox.Extend.mkImp, Bool.and_eq_true, decide_eq_true_eq,
+    List.any_eq_true]
+  exact ⟨⟨hg, hψ⟩, Q, hQ, q, hq, ha, orFailInstW_of_orFailInst hor⟩
+
+/-- `queryIT` accepts an implication-wrapped failing call-result instantiation `(=> g (=> τ φ))`
+when `typed = true`, via `orFailInstW_of_imp`. -/
+theorem queryIT_of_orFailInst_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {g τ φ Q : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp τ φ)) = .Bool)
+    (hτ : __smtx_typeof (__eo_to_smt τ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hor : Inox.Bridge.orFailInst (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+        (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+      ((extend r.base r.fresh).map __eo_to_smt)
+      ((Inox.Rules.pathsI r).under (__eo_to_smt g)) q Q φ = true) :
+    Inox.Rules.queryIT r Rf true (Inox.Extend.mkImp g (Inox.Extend.mkImp τ φ)) = true := by
+  refine queryIT_of_orFailQuery ?_
+  simp only [Inox.Bridge.Paths.orFailQuery, Inox.Extend.mkImp, Bool.and_eq_true, decide_eq_true_eq,
+    List.any_eq_true]
+  exact ⟨⟨hg, hψ⟩, Q, hQ, q, hq, ha, orFailInstW_of_imp hτ hor⟩
+
+theorem coveredITX_query_orFailInst {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {g φ l Q u : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .or) φ) l)) = .Bool)
+    (hφt : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hlt : __smtx_typeof (__eo_to_smt l) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hvar : Inox.Bridge.varInst (Inox.Bridge.dataOf r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      Q φ = true)
+    (hinst : Inox.Instantiate.instTerm Q φ = some u)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hall : ∀ p ∈ Inox.Bridge.qForalls q,
+      Inox.Bridge.tr (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+        (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+        p = __eo_to_smt Q →
+        Inox.Bridge.fsafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+          (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+          p = true ∨
+          ∃ f, Inox.Bridge.failAt (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+            (((Inox.Bridge.funEqs r).filter fun e => e.unfolds).map fun e =>
+              (Inox.Bridge.sigOf e, Inox.Bridge.bodyOf e))
+            (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+            p (__eo_to_smt u) = some f ∧
+            entailedBy [] ((extend r.base r.fresh).map __eo_to_smt)
+              ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (.imp f (__eo_to_smt l)) = true) :
+    Inox.Rules.coveredITX r Rf true X (Inox.Extend.mkImp g (.Apply (.Apply (.UOp .or) φ) l)) =
+      true :=
+  coveredITX_of_queryIT
+    (queryIT_of_orFailInst hg hψ hQ hq ha (orFailInst_of_varInst hφt hlt hvar hinst hall))
+
+theorem coveredITX_query_orFail_fsafeB {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {X : List SmtTerm} {g φ l Q u : Term} {q : Inox.Semantics.Expr}
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool)
+    (hψ : __smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .or) φ) l)) = .Bool)
+    (hφt : __smtx_typeof (__eo_to_smt φ) = .Bool)
+    (hlt : __smtx_typeof (__eo_to_smt l) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hvar : Inox.Bridge.varInst (Inox.Bridge.dataOf r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      Q φ = true)
+    (hinst : Inox.Instantiate.instTerm Q φ = some u)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hsafe : ∀ p ∈ Inox.Bridge.qForalls q,
+      Inox.Bridge.tr (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+        (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+        p = __eo_to_smt Q →
+        Inox.Bridge.fsafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+          (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+          p = true) :
+    Inox.Rules.coveredITX r Rf true X (Inox.Extend.mkImp g (.Apply (.Apply (.UOp .or) φ) l)) =
+      true :=
+  coveredITX_query_orFailInst hg hψ hφt hlt hQ hvar hinst hq ha fun p hp heq =>
+    .inl (hsafe p hp heq)
+
+theorem queryIT_of_substitutedE_ground {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {t g ψ Q : Term} {s : SmtTerm} {q : Inox.Semantics.Expr}
+    (hmem : (t, s, Inox.Extend.mkImp g ψ) ∈ Inox.Bridge.substitutedE r)
+    (hsu : __eo_to_smt (Inox.Extend.mkImp g ψ) = s)
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool) (hψ : __smtx_typeof (__eo_to_smt ψ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hi : Inox.Bridge.groundInstW (Inox.Bridge.dataOf r) Rf Q ψ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.queryIT r Rf typed t = true :=
+  queryIT_of_substitutedE hmem hsu (by
+    simp only [Inox.Bridge.Paths.instQuery, Inox.Extend.mkImp, Bool.and_eq_true, decide_eq_true_eq,
+      List.any_eq_true, Bool.or_eq_true]
+    exact ⟨⟨hg, hψ⟩, Q, hQ, .inl (.inr hi), q, hq, ha, hs⟩)
+
+theorem queryIT_of_foldedE_ground {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {t g ψ Q : Term} {s : SmtTerm} {q : Inox.Semantics.Expr}
+    (hmem : (t, s, Inox.Extend.mkImp g ψ) ∈ Inox.Bridge.foldedE r)
+    (hsu : __eo_to_smt (Inox.Extend.mkImp g ψ) = s)
+    (hg : __smtx_typeof (__eo_to_smt g) = .Bool) (hψ : __smtx_typeof (__eo_to_smt ψ) = .Bool)
+    (hQ : Q ∈ Inox.Instantiate.quantifiers r.query)
+    (hi : Inox.Bridge.groundInstW (Inox.Bridge.dataOf r) Rf Q ψ = true)
+    (hq : q ∈ Inox.Bridge.queryEv r)
+    (ha : Inox.Bridge.assumesW (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      (fun t => t) ((Inox.Rules.pathsI r).under (__eo_to_smt g)) (__eo_to_smt Q) q = true)
+    (hs : Inox.Bridge.qSafeB (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
+      (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
+      q (__eo_to_smt Q) = true) :
+    Inox.Rules.queryIT r Rf typed t = true :=
+  queryIT_of_foldedE hmem hsu (by
+    simp only [Inox.Bridge.Paths.instQuery, Inox.Extend.mkImp, Bool.and_eq_true, decide_eq_true_eq,
+      List.any_eq_true, Bool.or_eq_true]
+    exact ⟨⟨hg, hψ⟩, Q, hQ, .inl (.inr hi), q, hq, ha, hs⟩)
+
+/-- `axiomB` accepts `(=> e φ)` when the substituted antecedent is a disjunction `(or p1 p2)` and
+both branches verify under `verify`. -/
+theorem axiomB_of_skolem_or {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term} {p1 p2 : SmtTerm}
+    (hmem : (c, k, q, ψ) ∈ Inox.Justified.skolemsJ r)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (he : Inox.Sources.substIter σ 3 (__eo_to_smt e) = .or p1 p2)
+    (hpt : __smtx_typeof (.or p1 p2) = .Bool)
+    (hψt : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hv1 : verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+      r.baseLits p1 = true)
+    (hv2 : verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+      r.baseLits p2 = true) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true := by
+  refine axiomB_of_skolem hmem htb hi hb ?_
+  rw [substIter_imp, he]
+  rw [show verify [] r.baseLits (.imp (.or p1 p2)
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ))) =
+      (decide (__smtx_typeof (.or p1 p2) = .Bool) &&
+        decide (__smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool) &&
+        verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
+          r.baseLits (.or p1 p2)) from rfl]
+  rw [verifyUnder_match_ax]
+  simp only [hpt, hψt, decide_true, hv1, hv2, Bool.and_self]
+
+theorem axiomB_of_skolem_query_red {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hred : red (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Boolean true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_red (mem_skolemsJ_of_query hmem) htb hi hb hred he hψ hnor hnimp
+
+theorem axiomB_of_skolem_query_setSplit {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hsp : Inox.setSplit
+      (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits))
+      (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_setSplit (mem_skolemsJ_of_query hmem) htb hi hb hsp he hψ hnor hnimp
+
+theorem axiomB_of_skolem_query_clash {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
+    {c k q ψ e φ : Term}
+    (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (htb : __smtx_typeof (__eo_to_smt (Inox.Extend.mkImp e φ)) = .Bool)
+    (hi : Inox.Instantiate.instanceOf q φ = true)
+    (hb : Inox.Sources.substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) = true)
+    (hclash : Inox.clash
+      (withUnits (lits (red r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) true ++
+        lits (Inox.Sources.substIter σ 3 (__eo_to_smt e)) true ++ r.baseLits)) = true)
+    (he : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt e)) = .Bool)
+    (hψ : __smtx_typeof (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)) = .Bool)
+    (hnor : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt e) ≠ .or a b)
+    (hnimp : ∀ a b, Inox.Sources.substIter σ 3 (__eo_to_smt ψ) ≠ .imp a b) :
+    Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true :=
+  axiomB_of_skolem_clash (mem_skolemsJ_of_query hmem) htb hi hb hclash he hψ hnor hnimp
 
 end Inox.Rules.Coverage
