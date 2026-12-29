@@ -18,7 +18,8 @@ failure that is a disjunction of the failures of several calls, `(or a1 (or a2 f
 by cases instead: each disjunct is refuted on its own (`refute`). Conjunctions are refuted by either
 side, and a term defined by a clause `(= t a)` of `C` by its definition `a`, up to `C.length`
 definitions deep. `refute_sound` proves that a refuted term is not true in the models of `C` where
-the literals hold, and `splitFact` uses it for the facts `(=> b (not f))`.
+the literals hold, and `splitFact` uses `refuteUnder` to check facts `(=> b (not f))`, including
+case-splitting on disjunctive blockers `b = b1 ∨ b2`.
 -/
 
 namespace Inox.Rules.Coverage
@@ -49,17 +50,26 @@ def refute (C : List SmtTerm) (S : List Lit) : Nat → SmtTerm → Bool
     | .eq p a => decide (p = t) && refute C S n a
     | _ => false
 
-/-- The fact `(=> b (not f))`: `f` is refuted where `b` is true. -/
+/-- `f` is refuted under `b` (and `S`), trying `refute` directly and splitting on disjunctive
+blockers `b = b1 ∨ b2`. -/
+def refuteUnder (C : List SmtTerm) (f : SmtTerm) (S : List Lit) : SmtTerm → Bool
+  | .Boolean false => true
+  | b@(.or b1 b2) => refute C ((b, true) :: S) C.length f ||
+      (refuteUnder C f S b1 && refuteUnder C f S b2)
+  | b => refute C ((b, true) :: S) C.length f
+
+/-- The fact `(=> b (not f))`: `f` is refuted where `b` is true, splitting on disjunctive blockers
+`b = b1 ∨ b2`. -/
 def splitFact (C : List SmtTerm) : SmtTerm → Bool
   | .imp b (.not f) => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof f = .Bool) &&
-      refute C [(b, true)] C.length f
+      refuteUnder C f [] b
   | _ => false
 
 /-! ## The refutation, from one propagation
 
-Every try of `refute` propagates from the clauses anew. `splitFactM` propagates once from `b`, and
-each try goes on from there with the term that it refutes. The compiler uses it for `splitFact`
-(`splitFact_eq_M`). -/
+Every try of `refute` propagates from the clauses anew. `splitFactM` propagates once from each
+blocker branch `b`, and each try goes on from there with the term that it refutes. The compiler
+uses it for `splitFact` (`splitFact_eq_M`). -/
 
 /-- `refuteWith`, where `cl` says whether `t` being true clashes. -/
 def refuteWithM (cl k : SmtTerm → Bool) : SmtTerm → Bool
@@ -102,17 +112,30 @@ theorem clashFrom_eq (C : List SmtTerm) (S : List Lit) (t : SmtTerm) :
     exact ((propagateM_prop h0).extend h1).clash_eq
   · rfl
 
-/-- `splitFact`, from one propagation. -/
+/-- `refuteUnder`, propagating once per blocker branch. -/
+def refuteUnderM (C : List SmtTerm) (f : SmtTerm) (S : List Lit) : SmtTerm → Bool
+  | .Boolean false => true
+  | b@(.or b1 b2) =>
+    refuteM C (clashFrom C ((b, true) :: S) (propagateM C ((b, true) :: S))) C.length f ||
+      (refuteUnderM C f S b1 && refuteUnderM C f S b2)
+  | b =>
+    refuteM C (clashFrom C ((b, true) :: S) (propagateM C ((b, true) :: S))) C.length f
+
+theorem refuteUnderM_eq (C : List SmtTerm) (f : SmtTerm) (S : List Lit) (b : SmtTerm) :
+    refuteUnderM C f S b = refuteUnder C f S b := by
+  fun_induction refuteUnderM C f S b <;>
+    simp only [refuteUnder, refuteM_eq (clashFrom_eq C _), *]
+
+/-- `splitFact`, from one propagation per blocker branch. -/
 def splitFactM (C : List SmtTerm) : SmtTerm → Bool
   | .imp b (.not f) => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof f = .Bool) &&
-      let s := propagateM C [(b, true)]
-      refuteM C (clashFrom C [(b, true)] s) C.length f
+      refuteUnderM C f [] b
   | _ => false
 
 @[csimp] theorem splitFact_eq_M : @splitFact = @splitFactM := by
   funext C t
   fun_cases splitFact C t
-  · simp only [splitFactM, refuteM_eq (clashFrom_eq C _)]
+  · simp only [splitFactM, refuteUnderM_eq]
   · next h => unfold splitFactM; split <;> simp_all
 
 section
@@ -187,6 +210,40 @@ theorem refute_sound {S : List Lit} (hS : LitsHold M S) :
       exact refute_sound hS n a ha (eval_eq_true_left (hC _ hc) hut)
     · cases hcu
 
+theorem refuteUnder_sound {S : List Lit} (hS : LitsHold M S) {f : SmtTerm} :
+    ∀ b, refuteUnder C f S b = true → __smtx_model_eval M b = .Boolean true →
+      __smtx_model_eval M f ≠ .Boolean true := by
+  intro b
+  fun_induction refuteUnder C f S b with
+  | case1 =>
+    intro _ hb
+    simp [__smtx_model_eval] at hb
+  | case2 b1 b2 ih1 ih2 =>
+    intro h hb
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨h1, h2⟩
+    · have hS' : LitsHold M ((.or b1 b2, true) :: S) := by
+        intro l hl
+        rcases List.mem_cons.mp hl with rfl | hl
+        · exact hb
+        · exact hS l hl
+      exact refute_sound hty hwf hC hS' _ f h
+    · obtain ⟨v1, v2, hv1, hv2, hv⟩ := ev_or hb
+      cases v1 with
+      | true => exact ih1 h1 hv1
+      | false =>
+        cases v2 with
+        | true => exact ih2 h2 hv2
+        | false => cases hv
+  | case3 b _ _ =>
+    intro h hb
+    have hS' : LitsHold M ((b, true) :: S) := by
+      intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact hb
+      · exact hS l hl
+    exact refute_sound hty hwf hC hS' _ f h
+
 theorem splitFact_sound {t : SmtTerm} (h : splitFact C t = true) :
     __smtx_model_eval M t = .Boolean true := by
   match t, h with
@@ -201,11 +258,7 @@ theorem splitFact_sound {t : SmtTerm} (h : splitFact C t = true) :
         __smtx_model_eval_or, native_not, native_or]
       cases vf <;> rfl
     | true =>
-      have hS : LitsHold M [(b, true)] := by
-        intro l hl
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-        subst hl; exact hvb
-      have hn := refute_sound hty hwf hC hS _ f hr
+      have hn := refuteUnder_sound hty hwf hC (fun _ hl => by cases hl) b hr hvb
       rw [hvf] at hn
       cases vf with
       | true => exact absurd rfl hn
@@ -274,20 +327,71 @@ theorem refute_complete {C : List SmtTerm} {S : List Lit} {t : SmtTerm} (h : Ref
   | 0 => refuteWith_complete h
   | _ + 1 => refuteWith_complete h
 
-/-- `splitFact` accepts `(=> b (not f))` wherever `f` is defined by a clause `(= f a)` of `C` and `a`
-is refuted by cases where `b` holds. -/
-theorem splitFact_of_def {C : List SmtTerm} {b f a : SmtTerm} (hdef : SmtTerm.eq f a ∈ C)
-    (ha : Refuted C [(b, true)] a) (hb : __smtx_typeof b = .Bool)
-    (hf : __smtx_typeof f = .Bool)
-    (hfo : ∀ x y, f ≠ .or x y) (hfa : ∀ x y, f ≠ .and x y) (hff : f ≠ .Boolean false) :
+theorem refuteUnder_of_refute {C : List SmtTerm} {f : SmtTerm} {S : List Lit} {b : SmtTerm}
+    (h : refute C ((b, true) :: S) C.length f = true) :
+    refuteUnder C f S b = true := by
+  cases b with
+  | Boolean v =>
+    cases v with
+    | false => rfl
+    | true => simp [refuteUnder, h]
+  | or b1 b2 => simp [refuteUnder, h]
+  | _ => simp [refuteUnder, h]
+
+theorem refuteUnder_of_refuted {C : List SmtTerm} {f : SmtTerm} {S : List Lit} {b : SmtTerm}
+    (h : Refuted C ((b, true) :: S) f) : refuteUnder C f S b = true :=
+  refuteUnder_of_refute (refute_complete h C.length)
+
+theorem refuteUnder_false (C : List SmtTerm) (f : SmtTerm) (S : List Lit) :
+    refuteUnder C f S (.Boolean false) = true := rfl
+
+theorem refuteUnder_or {C : List SmtTerm} {f : SmtTerm} {S : List Lit} {b1 b2 : SmtTerm}
+    (h1 : refuteUnder C f S b1 = true) (h2 : refuteUnder C f S b2 = true) :
+    refuteUnder C f S (.or b1 b2) = true := by
+  simp [refuteUnder, h1, h2]
+
+/-- A blocker `b` under which `f` is refuted by `refuteUnder` (splitting on `or` and `false`). -/
+inductive BlockerRefuted (C : List SmtTerm) (S : List Lit) (f : SmtTerm) : SmtTerm → Prop
+  | fls : BlockerRefuted C S f (.Boolean false)
+  | direct {b : SmtTerm} : refute C ((b, true) :: S) C.length f = true → BlockerRefuted C S f b
+  | leaf {b : SmtTerm} : Refuted C ((b, true) :: S) f → BlockerRefuted C S f b
+  | or {b1 b2 : SmtTerm} : BlockerRefuted C S f b1 → BlockerRefuted C S f b2 →
+      BlockerRefuted C S f (.or b1 b2)
+
+theorem refuteUnder_complete {C : List SmtTerm} {S : List Lit} {f b : SmtTerm}
+    (h : BlockerRefuted C S f b) : refuteUnder C f S b = true := by
+  induction h with
+  | fls => exact refuteUnder_false C f S
+  | direct hd => exact refuteUnder_of_refute hd
+  | leaf hr => exact refuteUnder_of_refuted hr
+  | or _ _ ih1 ih2 => exact refuteUnder_or ih1 ih2
+
+theorem splitFact_of_blocker {C : List SmtTerm} {b f : SmtTerm}
+    (h : BlockerRefuted C [] f b) (hb : __smtx_typeof b = .Bool)
+    (hf : __smtx_typeof f = .Bool) :
     splitFact C (.imp b (.not f)) = true := by
+  simp only [splitFact, hb, hf, decide_true, Bool.true_and, refuteUnder_complete h]
+
+theorem splitFact_of_or {C : List SmtTerm} {b1 b2 f : SmtTerm}
+    (h1 : splitFact C (.imp b1 (.not f)) = true)
+    (h2 : splitFact C (.imp b2 (.not f)) = true)
+    (hb : __smtx_typeof (.or b1 b2) = .Bool) :
+    splitFact C (.imp (.or b1 b2) (.not f)) = true := by
+  simp only [splitFact, Bool.and_eq_true, decide_eq_true_eq] at h1 h2 ⊢
+  exact ⟨⟨hb, h1.1.2⟩, refuteUnder_or h1.2 h2.2⟩
+
+/-- `refute` accepts `f` under `S` wherever `f` is defined by a clause `(= f a)` of `C` and `a` is
+refuted by cases under `S`. -/
+theorem refute_of_def {C : List SmtTerm} {S : List Lit} {f a : SmtTerm} (hdef : SmtTerm.eq f a ∈ C)
+    (ha : Refuted C S a)
+    (hfo : ∀ x y, f ≠ .or x y) (hfa : ∀ x y, f ≠ .and x y) (hff : f ≠ .Boolean false) :
+    refute C S C.length f = true := by
   have hk : (C.any fun c => match c with
-      | .eq p a => decide (p = f) && refute C [(b, true)] (C.length - 1) a
+      | .eq p a => decide (p = f) && refute C S (C.length - 1) a
       | _ => false) = true :=
     List.any_eq_true.mpr ⟨_, hdef, by simp [refute_complete ha]⟩
   have hlen : C.length = (C.length - 1) + 1 := by
     have := List.length_pos_of_mem hdef; omega
-  simp only [splitFact, hb, hf, decide_true, Bool.true_and]
   rw [hlen]
   simp only [refute]
   cases f with
@@ -298,5 +402,15 @@ theorem splitFact_of_def {C : List SmtTerm} {b f a : SmtTerm} (hdef : SmtTerm.eq
   | or x y => exact absurd rfl (hfo x y)
   | and x y => exact absurd rfl (hfa x y)
   | _ => simp only [refuteWith]; rw [Bool.or_eq_true]; exact Or.inr hk
+
+/-- `splitFact` accepts `(=> b (not f))` wherever `f` is defined by a clause `(= f a)` of `C` and `a`
+is refuted by cases where `b` holds. -/
+theorem splitFact_of_def {C : List SmtTerm} {b f a : SmtTerm} (hdef : SmtTerm.eq f a ∈ C)
+    (ha : Refuted C [(b, true)] a) (hb : __smtx_typeof b = .Bool)
+    (hf : __smtx_typeof f = .Bool)
+    (hfo : ∀ x y, f ≠ .or x y) (hfa : ∀ x y, f ≠ .and x y) (hff : f ≠ .Boolean false) :
+    splitFact C (.imp b (.not f)) = true := by
+  simp only [splitFact, hb, hf, decide_true, Bool.true_and,
+    refuteUnder_of_refute (refute_of_def hdef ha hfo hfa hff)]
 
 end Inox.Rules.Coverage

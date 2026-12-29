@@ -929,15 +929,7 @@ theorem lowSound_of_eval [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] (hO
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S DCodes.all)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -958,7 +950,7 @@ theorem lowSound_of_eval [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] (hO
   intro e e' h fuel b hv
   obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval (CT := DCodes.all) hO hTW hF hC hG hSrc
     (by simpa only [codesAt_all] using hApp)
-    (by simpa only [codesAt_all] using hUn)
+    hUn
     (by simpa only [codesAt_all] using hUnT)
     hGF hLamC hInl hRef hMerge hBase hPS fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
   have : v' = .BoolV b := any_prim hvk rfl
@@ -976,15 +968,7 @@ theorem truthSound_of_truth [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] 
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -1021,15 +1005,7 @@ theorem truthSound_at [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] {CT : 
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧

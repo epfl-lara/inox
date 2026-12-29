@@ -1401,15 +1401,7 @@ theorem gcheck_eval {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progr
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -1986,15 +1978,7 @@ theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -2150,15 +2134,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -4096,11 +4072,20 @@ the query (`parSort`), whose values their typing symbols decide, or are function
 applies, or sets or maps of `collTy`, or hold function values (`deepParOk`). -/
 def guardSortsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   R.total || (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
-    L.ur.all fun (f, _) => match L.unintTyOf R f with
-    | some (.PiType ps _) => (param_types ps).all fun T => deepParOk R r L T &&
-        (L.freePar R T || L.fnPar R T || collTy R.stepGt R.ctors R.sorts T || L.decDeep R T ||
-          (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome)
-    | _ => true
+    L.ur.all (fun (f, _) => match L.unintTyOf R f with
+      | some (.PiType ps _) => (param_types ps).all fun T => deepParOk R r L T &&
+          (L.freePar R T || L.fnPar R T || collTy R.stepGt R.ctors R.sorts T || L.decDeep R T ||
+            (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome)
+      | _ => true) &&
+    L.υ.all fun (f, _) => match L.uguardOf R f, L.unintTyOf R f with
+      | some _, some (.PiType ps _) =>
+        if !(param_types ps).all (argAsIs (L.argTyped R) R.ctors R.sorts) &&
+            L.tys.any (fun t => L.restypOf R f t.1) then
+          (param_types ps).all fun T => deepParOk R r L T &&
+            (L.freePar R T || L.fnPar R T || collTy R.stepGt R.ctors R.sorts T || L.decDeep R T ||
+              (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome)
+        else true
+      | _, _ => true
 
 /-- The uninterpreted functions that definitions call and the query calls, without type
 parameters, have the functions of no parameters `υ` gives, distinct, which give integers, which

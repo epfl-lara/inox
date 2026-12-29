@@ -4426,17 +4426,63 @@ def eqKnown (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
   (known K (.eq x y) == some true || known K (.eq y x) == some true) &&
     decide (__smtx_typeof x ≠ .None) && decide (__smtx_typeof x ≠ .RegLan)
 
+/-- Single-step equality neighbors of `x` from true equality literals in `K`, when `x` is of a
+sort that has values and is not that of regular languages. -/
+def eqNeighbors (K : List (SmtTerm × Bool)) (x : SmtTerm) : List SmtTerm :=
+  if __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan then
+    K.filterMap fun p => match p.2, p.1 with
+      | true, .eq a b =>
+        if a = x then some b else if b = x then some a else none
+      | _, _ => none
+  else []
+
+/-- Bounded DFS over undirected true equality literals in `K` with a visited list. -/
+def eqReachAux (K : List (SmtTerm × Bool)) : Nat → List SmtTerm → SmtTerm → SmtTerm → Bool
+  | 0, _, x, y => decide (x = y)
+  | n + 1, seen, x, y =>
+    decide (x = y) ||
+    if x ∈ seen then false
+    else (eqNeighbors K x).any fun z => eqReachAux K n (x :: seen) z y
+
+/-- Transitive reachability between `x` and `y` along true equality literals in `K`. -/
+def eqReach (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
+  eqReachAux K K.length [] x y
+
+theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : y ∈ eqNeighbors K x) :
+    __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan ∧
+      ((SmtTerm.eq x y, true) ∈ K ∨ (SmtTerm.eq y x, true) ∈ K) := by
+  unfold eqNeighbors at h
+  by_cases ht : __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan
+  · rw [ite_eq_left ht] at h
+    obtain ⟨⟨t, b⟩, hp, hpy⟩ := List.mem_filterMap.mp h
+    refine ⟨ht.1, ht.2, ?_⟩
+    cases b
+    · cases hpy
+    · cases t
+      case eq a c =>
+        dsimp only at hpy
+        by_cases ha : a = x
+        · rw [ite_eq_left ha] at hpy; injection hpy with hcy; rw [ha, hcy] at hp; exact Or.inl hp
+        · rw [ite_eq_right ha] at hpy
+          by_cases hb : c = x
+          · rw [ite_eq_left hb] at hpy; injection hpy with hay; rw [hb, hay] at hp; exact Or.inr hp
+          · rw [ite_eq_right hb] at hpy; cases hpy
+      all_goals cases hpy
+  · rw [ite_eq_right ht] at h; cases h
+
 /-- `x` and `y` have the same value in each model where the literals `K` have their values: they
-are the same term, or `K` makes their equality known, or they are applications of the same
-function, or of functions that have the same value and are not selectors or testers, to arguments
-that have the same value. -/
+are the same term, or `eqReach` connects them along true equality literals of `K` (at a sort that
+has values and is not that of regular languages), or they are applications of the same function, or
+of functions that have the same value and are not selectors or testers, to arguments that have the
+same value. -/
 def congB (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Bool
   | .Apply f a, y =>
-    decide (SmtTerm.Apply f a = y) || eqKnown K (.Apply f a) y ||
+    decide (SmtTerm.Apply f a = y) || eqReach K (.Apply f a) y ||
       match y with
       | .Apply g b => (decide (f = g) || (plainHead f && plainHead g && congB K f g)) && congB K a b
       | _ => false
-  | x, y => decide (x = y) || eqKnown K x y
+  | x, y => decide (x = y) || eqReach K x y
 
 /-- `φ` is an equality of terms that have the same value under the literals `K`, by congruence. -/
 def congEq (K : List (SmtTerm × Bool)) : SmtTerm → Bool

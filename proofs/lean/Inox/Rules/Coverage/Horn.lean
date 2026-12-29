@@ -17,15 +17,22 @@ import all Cpc.SmtModelDefs
 where `b` is true: `b` itself, a conjunct of `b`, `true`, or what a clause of `C` gives (`Yields`):
 the clause itself, a conjunct of it, the conclusion of an implication whose premise holds where `b`
 does, the branch of a conditional whose condition does, one side of an equality whose other side
-does, or the disjunct of a disjunction with `false`, as the targets of `Enables` rules with one
-blocker mean (`Inox.Certify.blockClauses`). These are the chains along which Inox defines its
-typings and blockers (see `Inox/Rules/Coverage/Typed.lean`).
+does, or the disjunct of a disjunction whose other side is `false` or refuted (`isFalseP`: either
+`.not y` holds, or `y = .not k` and `k` holds), as the targets of `Enables` rules with one
+blocker mean (`Inox.Certify.blockClauses`) and guarded `DispatchFailure` clauses (`orAll`).
+These are the chains along which Inox defines its typings and blockers
+(see `Inox/Rules/Coverage/Typed.lean`).
+
+`Derives`/`Yields` retain the original `.Boolean false` disjunction rules for backwards
+compatibility; `DerivesG`/`YieldsG` extend them with `orNotL`, `orNotR`, `orNegL`, and `orNegR`
+for arbitrary non-`false` guards refuted in `saturate`.
 
 `saturate C b` computes the terms that such chains make true under `b`, round after round of what
 the clauses give (`give`), until a round adds nothing. Each round that adds something adds a
 subterm of a clause that it did not have (`subs`), so that the number of these subterms bounds the
 rounds and the check needs no bound on the length of the chains. `saturate_sound` proves its terms
-true, and `saturate_complete` that it has every term that a chain makes true, however long.
+true, and `saturate_complete` / `saturate_completeG` that it has every term that a chain makes
+true, however long.
 `hornFact` checks a fact `(=> b c)` with it; `Inox.Rules.clausesIT` tries it on the clauses of
 `clausesOfIT` once its other checks fail.
 -/
@@ -62,17 +69,40 @@ theorem eval_and_true {M : SmtModel} {a b : SmtTerm}
   cases ha : __smtx_model_eval M a <;> cases hb : __smtx_model_eval M b <;>
     simp_all [__smtx_model_eval_and, native_and]
 
+theorem eval_not_true_eq_false {M : SmtModel} {a : SmtTerm}
+    (h : __smtx_model_eval M (.not a) = .Boolean true) :
+    __smtx_model_eval M a = .Boolean false := by
+  simp only [__smtx_model_eval] at h
+  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_not, native_not]
+
+theorem eval_not_true_of_false {M : SmtModel} {a : SmtTerm}
+    (h : __smtx_model_eval M a = .Boolean true) :
+    __smtx_model_eval M (.not a) = .Boolean false := by
+  simp [__smtx_model_eval, h, __smtx_model_eval_not, native_not]
+
+theorem eval_or_false_right_of {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M (.or a b) = .Boolean true)
+    (hb : __smtx_model_eval M b = .Boolean false) :
+    __smtx_model_eval M a = .Boolean true := by
+  simp only [__smtx_model_eval, hb] at h
+  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_or, native_or]
+
+theorem eval_or_false_left_of {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M (.or a b) = .Boolean true)
+    (ha : __smtx_model_eval M a = .Boolean false) :
+    __smtx_model_eval M b = .Boolean true := by
+  simp only [__smtx_model_eval, ha] at h
+  cases hb : __smtx_model_eval M b <;> simp_all [__smtx_model_eval_or, native_or]
+
 theorem eval_or_false_right {M : SmtModel} {a : SmtTerm}
     (h : __smtx_model_eval M (.or a (.Boolean false)) = .Boolean true) :
-    __smtx_model_eval M a = .Boolean true := by
-  simp only [__smtx_model_eval] at h
-  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_or, native_or]
+    __smtx_model_eval M a = .Boolean true :=
+  eval_or_false_right_of h rfl
 
 theorem eval_or_false_left {M : SmtModel} {a : SmtTerm}
     (h : __smtx_model_eval M (.or (.Boolean false) a) = .Boolean true) :
-    __smtx_model_eval M a = .Boolean true := by
-  simp only [__smtx_model_eval] at h
-  cases ha : __smtx_model_eval M a <;> simp_all [__smtx_model_eval_or, native_or]
+    __smtx_model_eval M a = .Boolean true :=
+  eval_or_false_left_of h rfl
 
 theorem eval_imp_mp {M : SmtModel} {a b : SmtTerm}
     (himp : __smtx_model_eval M (.imp a b) = .Boolean true)
@@ -113,7 +143,175 @@ inductive Yields (C : List SmtTerm) : SmtTerm → SmtTerm → SmtTerm → Prop
   | orR {b y c : SmtTerm} : Yields C b y c → Yields C b (.or (.Boolean false) y) c
 end
 
+mutual
+/-- Extended chains of the clauses `C` along which `c` is true where `b` is, allowing
+disjunctions to peel arbitrary non-`false` guards refuted by `DerivesG` (`orNotL`, `orNotR`,
+`orNegL`, `orNegR`). -/
+inductive DerivesG (C : List SmtTerm) : SmtTerm → SmtTerm → Prop
+  | tru {b : SmtTerm} : DerivesG C b (.Boolean true)
+  | refl {b : SmtTerm} : DerivesG C b b
+  | andL {x y c : SmtTerm} : DerivesG C x c → DerivesG C (.and x y) c
+  | andR {x y c : SmtTerm} : DerivesG C y c → DerivesG C (.and x y) c
+  | clause {b φ c : SmtTerm} : φ ∈ C → YieldsG C b φ c → DerivesG C b c
+
+/-- Where `b` is true, the clause `φ` makes `c` true (including peeling arbitrary non-`false`
+guards refuted by `DerivesG`). -/
+inductive YieldsG (C : List SmtTerm) : SmtTerm → SmtTerm → SmtTerm → Prop
+  | self {b c : SmtTerm} : YieldsG C b c c
+  | andL {b x y c : SmtTerm} : YieldsG C b x c → YieldsG C b (.and x y) c
+  | andR {b x y c : SmtTerm} : YieldsG C b y c → YieldsG C b (.and x y) c
+  | imp {b k ψ c : SmtTerm} : YieldsG C b ψ c → DerivesG C b k → YieldsG C b (.imp k ψ) c
+  | ite {b k ψ χ c : SmtTerm} : YieldsG C b ψ c → DerivesG C b k → YieldsG C b (.ite k ψ χ) c
+  | eqL {b p ψ c : SmtTerm} : YieldsG C b ψ c → DerivesG C b p → YieldsG C b (.eq p ψ) c
+  | eqR {b p ψ c : SmtTerm} : YieldsG C b p c → DerivesG C b ψ → YieldsG C b (.eq p ψ) c
+  | orL {b x c : SmtTerm} : YieldsG C b x c → YieldsG C b (.or x (.Boolean false)) c
+  | orR {b y c : SmtTerm} : YieldsG C b y c → YieldsG C b (.or (.Boolean false) y) c
+  | orNotL {b x y c : SmtTerm} : YieldsG C b x c → DerivesG C b (.not y) →
+      YieldsG C b (.or x y) c
+  | orNotR {b x y c : SmtTerm} : YieldsG C b y c → DerivesG C b (.not x) →
+      YieldsG C b (.or x y) c
+  | orNegL {b x k c : SmtTerm} : YieldsG C b x c → DerivesG C b k →
+      YieldsG C b (.or x (.not k)) c
+  | orNegR {b k y c : SmtTerm} : YieldsG C b y c → DerivesG C b k →
+      YieldsG C b (.or (.not k) y) c
+end
+
+mutual
+theorem Derives.toG {C : List SmtTerm} : ∀ {b c : SmtTerm}, Derives C b c → DerivesG C b c
+  | _, _, .tru => .tru
+  | _, _, .refl => .refl
+  | _, _, .andL h => .andL (Derives.toG h)
+  | _, _, .andR h => .andR (Derives.toG h)
+  | _, _, .clause hφ hy => .clause hφ (Yields.toG hy)
+
+theorem Yields.toG {C : List SmtTerm} : ∀ {b φ c : SmtTerm}, Yields C b φ c → YieldsG C b φ c
+  | _, _, _, .self => .self
+  | _, _, _, .andL h => .andL (Yields.toG h)
+  | _, _, _, .andR h => .andR (Yields.toG h)
+  | _, _, _, .imp h hk => .imp (Yields.toG h) (Derives.toG hk)
+  | _, _, _, .ite h hk => .ite (Yields.toG h) (Derives.toG hk)
+  | _, _, _, .eqL h hp => .eqL (Yields.toG h) (Derives.toG hp)
+  | _, _, _, .eqR h hψ => .eqR (Yields.toG h) (Derives.toG hψ)
+  | _, _, _, .orL h => .orL (Yields.toG h)
+  | _, _, _, .orR h => .orR (Yields.toG h)
+end
+
+mutual
+theorem YieldsG.projL {C : List SmtTerm} :
+    ∀ {b φ x y : SmtTerm}, YieldsG C b φ (.and x y) → YieldsG C b φ x
+  | _, _, _, _, .self => .andL .self
+  | _, _, _, _, .andL h => .andL (YieldsG.projL h)
+  | _, _, _, _, .andR h => .andR (YieldsG.projL h)
+  | _, _, _, _, .imp h hk => .imp (YieldsG.projL h) hk
+  | _, _, _, _, .ite h hk => .ite (YieldsG.projL h) hk
+  | _, _, _, _, .eqL h hp => .eqL (YieldsG.projL h) hp
+  | _, _, _, _, .eqR h hψ => .eqR (YieldsG.projL h) hψ
+  | _, _, _, _, .orL h => .orL (YieldsG.projL h)
+  | _, _, _, _, .orR h => .orR (YieldsG.projL h)
+  | _, _, _, _, .orNotL h hk => .orNotL (YieldsG.projL h) hk
+  | _, _, _, _, .orNotR h hk => .orNotR (YieldsG.projL h) hk
+  | _, _, _, _, .orNegL h hk => .orNegL (YieldsG.projL h) hk
+  | _, _, _, _, .orNegR h hk => .orNegR (YieldsG.projL h) hk
+
+theorem YieldsG.projR {C : List SmtTerm} :
+    ∀ {b φ x y : SmtTerm}, YieldsG C b φ (.and x y) → YieldsG C b φ y
+  | _, _, _, _, .self => .andR .self
+  | _, _, _, _, .andL h => .andL (YieldsG.projR h)
+  | _, _, _, _, .andR h => .andR (YieldsG.projR h)
+  | _, _, _, _, .imp h hk => .imp (YieldsG.projR h) hk
+  | _, _, _, _, .ite h hk => .ite (YieldsG.projR h) hk
+  | _, _, _, _, .eqL h hp => .eqL (YieldsG.projR h) hp
+  | _, _, _, _, .eqR h hψ => .eqR (YieldsG.projR h) hψ
+  | _, _, _, _, .orL h => .orL (YieldsG.projR h)
+  | _, _, _, _, .orR h => .orR (YieldsG.projR h)
+  | _, _, _, _, .orNotL h hk => .orNotL (YieldsG.projR h) hk
+  | _, _, _, _, .orNotR h hk => .orNotR (YieldsG.projR h) hk
+  | _, _, _, _, .orNegL h hk => .orNegL (YieldsG.projR h) hk
+  | _, _, _, _, .orNegR h hk => .orNegR (YieldsG.projR h) hk
+
+theorem DerivesG.projL {C : List SmtTerm} :
+    ∀ {b x y : SmtTerm}, DerivesG C b (.and x y) → DerivesG C b x
+  | _, _, _, .refl => .andL .refl
+  | _, _, _, .andL h => .andL (DerivesG.projL h)
+  | _, _, _, .andR h => .andR (DerivesG.projL h)
+  | _, _, _, .clause hφ hy => .clause hφ (YieldsG.projL hy)
+
+theorem DerivesG.projR {C : List SmtTerm} :
+    ∀ {b x y : SmtTerm}, DerivesG C b (.and x y) → DerivesG C b y
+  | _, _, _, .refl => .andR .refl
+  | _, _, _, .andL h => .andL (DerivesG.projR h)
+  | _, _, _, .andR h => .andR (DerivesG.projR h)
+  | _, _, _, .clause hφ hy => .clause hφ (YieldsG.projR hy)
+end
+
+mutual
+theorem DerivesG.trans {C : List SmtTerm} {a : SmtTerm} :
+    ∀ {b c : SmtTerm}, DerivesG C a b → DerivesG C b c → DerivesG C a c
+  | _, _, _, .tru => .tru
+  | _, _, hab, .refl => hab
+  | _, _, hab, .andL h => DerivesG.trans (DerivesG.projL hab) h
+  | _, _, hab, .andR h => DerivesG.trans (DerivesG.projR hab) h
+  | _, _, hab, .clause hφ hy => .clause hφ (YieldsG.trans hab hy)
+
+theorem YieldsG.trans {C : List SmtTerm} {a : SmtTerm} :
+    ∀ {b φ c : SmtTerm}, DerivesG C a b → YieldsG C b φ c → YieldsG C a φ c
+  | _, _, _, _, .self => .self
+  | _, _, _, hab, .andL h => .andL (YieldsG.trans hab h)
+  | _, _, _, hab, .andR h => .andR (YieldsG.trans hab h)
+  | _, _, _, hab, .imp h hk => .imp (YieldsG.trans hab h) (DerivesG.trans hab hk)
+  | _, _, _, hab, .ite h hk => .ite (YieldsG.trans hab h) (DerivesG.trans hab hk)
+  | _, _, _, hab, .eqL h hp => .eqL (YieldsG.trans hab h) (DerivesG.trans hab hp)
+  | _, _, _, hab, .eqR h hψ => .eqR (YieldsG.trans hab h) (DerivesG.trans hab hψ)
+  | _, _, _, hab, .orL h => .orL (YieldsG.trans hab h)
+  | _, _, _, hab, .orR h => .orR (YieldsG.trans hab h)
+  | _, _, _, hab, .orNotL h hk => .orNotL (YieldsG.trans hab h) (DerivesG.trans hab hk)
+  | _, _, _, hab, .orNotR h hk => .orNotR (YieldsG.trans hab h) (DerivesG.trans hab hk)
+  | _, _, _, hab, .orNegL h hk => .orNegL (YieldsG.trans hab h) (DerivesG.trans hab hk)
+  | _, _, _, hab, .orNegR h hk => .orNegR (YieldsG.trans hab h) (DerivesG.trans hab hk)
+end
+
 /-! ## Saturation -/
+
+/-- Whether `t` is syntactically `false`, or refuted by `p` (`p (.not t)`, or `p k` when
+`t = .not k`). -/
+def isFalseP (p : SmtTerm → Bool) : SmtTerm → Bool
+  | .Boolean false => true
+  | .not k => p k || p (.not (.not k))
+  | t => p (.not t)
+
+theorem isFalseP_sound {M : SmtModel} {S : List SmtTerm}
+    (hS : ∀ s ∈ S, __smtx_model_eval M s = .Boolean true) {t : SmtTerm}
+    (h : isFalseP S.contains t = true) :
+    __smtx_model_eval M t = .Boolean false := by
+  cases t with
+  | Boolean v =>
+    cases v with
+    | false => rfl
+    | true =>
+      simp only [isFalseP] at h
+      exact eval_not_true_eq_false (hS _ (by simpa using h))
+  | not k =>
+    simp only [isFalseP, Bool.or_eq_true] at h
+    rcases h with hk | hk
+    · exact eval_not_true_of_false (hS k (by simpa using hk))
+    · exact eval_not_true_eq_false (hS _ (by simpa using hk))
+  | _ =>
+    simp only [isFalseP] at h
+    exact eval_not_true_eq_false (hS _ (by simpa using h))
+
+theorem isFalseP_of_not_mem {S : List SmtTerm} {t : SmtTerm} (h : SmtTerm.not t ∈ S) :
+    isFalseP S.contains t = true := by
+  cases t with
+  | Boolean v =>
+    cases v with
+    | false => rfl
+    | true => simp [isFalseP, h]
+  | not k => simp [isFalseP, h]
+  | _ => simp [isFalseP, h]
+
+theorem isFalseP_not_of_mem {S : List SmtTerm} {k : SmtTerm} (h : k ∈ S) :
+    isFalseP S.contains (.not k) = true := by
+  simp [isFalseP, h]
 
 /-- The terms that the clause `φ` gives where the terms of `S` hold. -/
 def give (S : List SmtTerm) : SmtTerm → List SmtTerm
@@ -122,8 +320,8 @@ def give (S : List SmtTerm) : SmtTerm → List SmtTerm
   | φ@(.ite k ψ _) => φ :: (if S.contains k then give S ψ else [])
   | φ@(.eq p ψ) => φ :: ((if S.contains p then give S ψ else []) ++
       (if S.contains ψ then give S p else []))
-  | φ@(.or x y) => φ :: ((if y == .Boolean false then give S x else []) ++
-      (if x == .Boolean false then give S y else []))
+  | φ@(.or x y) => φ :: ((if isFalseP S.contains y then give S x else []) ++
+      (if isFalseP S.contains x then give S y else []))
   | φ => [φ]
 
 /-- The subterms of `φ` that `give` can give. -/
@@ -213,16 +411,10 @@ theorem give_sound {M : SmtModel} {S : List SmtTerm}
     rcases ht with rfl | ht | ht
     · exact hφ
     · split at ht
-      · next hy =>
-        have : y = .Boolean false := by simpa using hy
-        subst this
-        exact ihx (eval_or_false_right hφ) t ht
+      · next hy => exact ihx (eval_or_false_right_of hφ (isFalseP_sound hS hy)) t ht
       · cases ht
     · split at ht
-      · next hx =>
-        have : x = .Boolean false := by simpa using hx
-        subst this
-        exact ihy (eval_or_false_left hφ) t ht
+      · next hx => exact ihy (eval_or_false_left_of hφ (isFalseP_sound hS hx)) t ht
       · cases ht
   | _ =>
     intro hφ t ht
@@ -432,8 +624,46 @@ theorem yields_mem {C R : List SmtTerm} (hR : Closed C R) (htrue : SmtTerm.Boole
     simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
   | _, _, _, .eqR h hk, hs => by
     simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
-  | _, _, _, .orL h, hs => by simp [give, yields_mem hR htrue h hs]
-  | _, _, _, .orR h, hs => by simp [give, yields_mem hR htrue h hs]
+  | _, _, _, .orL h, hs => by simp [give, isFalseP, yields_mem hR htrue h hs]
+  | _, _, _, .orR h, hs => by simp [give, isFalseP, yields_mem hR htrue h hs]
+end
+
+mutual
+theorem derivesG_mem {C R : List SmtTerm} (hR : Closed C R) (htrue : SmtTerm.Boolean true ∈ R) :
+    ∀ {b c : SmtTerm}, DerivesG C b c → (∀ s ∈ seeds b, s ∈ R) → c ∈ R
+  | _, _, .tru, _ => htrue
+  | _, _, .refl, hs => hs _ (seeds_self _)
+  | _, _, .andL h, hs => derivesG_mem hR htrue h fun s h' => hs s (by simp [seeds, h'])
+  | _, _, .andR h, hs => derivesG_mem hR htrue h fun s h' => hs s (by simp [seeds, h'])
+  | _, _, .clause hφ hy, hs => hR _ hφ _ (yieldsG_mem hR htrue hy hs)
+
+theorem yieldsG_mem {C R : List SmtTerm} (hR : Closed C R) (htrue : SmtTerm.Boolean true ∈ R) :
+    ∀ {b φ c : SmtTerm}, YieldsG C b φ c → (∀ s ∈ seeds b, s ∈ R) → c ∈ give R φ
+  | _, _, _, .self, _ => self_mem_give _ _
+  | _, _, _, .andL h, hs => by simp [give, yieldsG_mem hR htrue h hs]
+  | _, _, _, .andR h, hs => by simp [give, yieldsG_mem hR htrue h hs]
+  | _, _, _, .imp h hk, hs => by
+    simp [give, derivesG_mem hR htrue hk hs, yieldsG_mem hR htrue h hs]
+  | _, _, _, .ite h hk, hs => by
+    simp [give, derivesG_mem hR htrue hk hs, yieldsG_mem hR htrue h hs]
+  | _, _, _, .eqL h hk, hs => by
+    simp [give, derivesG_mem hR htrue hk hs, yieldsG_mem hR htrue h hs]
+  | _, _, _, .eqR h hk, hs => by
+    simp [give, derivesG_mem hR htrue hk hs, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orL h, hs => by simp [give, isFalseP, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orR h, hs => by simp [give, isFalseP, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orNotL h hk, hs => by
+    have hF := isFalseP_of_not_mem (derivesG_mem hR htrue hk hs)
+    simp [give, hF, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orNotR h hk, hs => by
+    have hF := isFalseP_of_not_mem (derivesG_mem hR htrue hk hs)
+    simp [give, hF, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orNegL h hk, hs => by
+    have hF := isFalseP_not_of_mem (derivesG_mem hR htrue hk hs)
+    simp [give, hF, yieldsG_mem hR htrue h hs]
+  | _, _, _, .orNegR h hk, hs => by
+    have hF := isFalseP_not_of_mem (derivesG_mem hR htrue hk hs)
+    simp [give, hF, yieldsG_mem hR htrue h hs]
 end
 
 /-- `saturate C b` has every term that a chain of `C` makes true where `b` is, however long. -/
@@ -442,6 +672,15 @@ theorem saturate_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
   obtain ⟨hcl, hsub⟩ := sat_closed C (C.flatMap subs).length (.Boolean true :: seeds b)
     (List.countP_le_length)
   exact derives_mem hcl (hsub (List.mem_cons_self)) h
+    fun s hs => hsub (List.mem_cons_of_mem _ hs)
+
+/-- `saturate C b` has every term that an extended chain (`DerivesG`, peeling arbitrary refuted
+non-`false` guards in disjunctions) makes true where `b` is. -/
+theorem saturate_completeG {C : List SmtTerm} {b c : SmtTerm} (h : DerivesG C b c) :
+    c ∈ saturate C b := by
+  obtain ⟨hcl, hsub⟩ := sat_closed C (C.flatMap subs).length (.Boolean true :: seeds b)
+    (List.countP_le_length)
+  exact derivesG_mem hcl (hsub (List.mem_cons_self)) h
     fun s hs => hsub (List.mem_cons_of_mem _ hs)
 
 /-! ## Facts -/
@@ -474,8 +713,8 @@ def giveP (p : SmtTerm → Bool) : SmtTerm → List SmtTerm
   | φ@(.imp k ψ) => φ :: (if p k then giveP p ψ else [])
   | φ@(.ite k ψ _) => φ :: (if p k then giveP p ψ else [])
   | φ@(.eq q ψ) => φ :: ((if p q then giveP p ψ else []) ++ (if p ψ then giveP p q else []))
-  | φ@(.or x y) => φ :: ((if y == .Boolean false then giveP p x else []) ++
-      (if x == .Boolean false then giveP p y else []))
+  | φ@(.or x y) => φ :: ((if isFalseP p y then giveP p x else []) ++
+      (if isFalseP p x then giveP p y else []))
   | φ => [φ]
 
 theorem giveP_eq (S : List SmtTerm) (φ : SmtTerm) : giveP S.contains φ = give S φ := by
@@ -621,5 +860,20 @@ theorem hornFact_refl {C : List SmtTerm} {b x : SmtTerm} (hb : __smtx_typeof b =
     obtain ⟨rfl, rfl⟩ := heq
     simp [hx]
   · next hn => exact absurd rfl (hn x x)
+
+/-- `hornFact` accepts `(=> b φ)` for every extended chain `DerivesG C b φ` (including peeling
+arbitrary non-`false` guards refuted by `isFalseP`). -/
+theorem hornFact_of_derivesG {C : List SmtTerm} {b φ : SmtTerm} (h : DerivesG C b φ)
+    (hb : __smtx_typeof b = .Bool) (hφ : __smtx_typeof φ = .Bool) :
+    hornFact C (.imp b φ) = true := by
+  have hm := saturate_completeG h
+  simp [hornFact, hb, hφ, hm]
+
+/-- `hornFact` accepts `(=> b (= c true))` for every extended chain `DerivesG C b c`. -/
+theorem hornFact_completeG {C : List SmtTerm} {b c : SmtTerm} (h : DerivesG C b c)
+    (hb : __smtx_typeof b = .Bool) (hc : __smtx_typeof (.eq c (.Boolean true)) = .Bool) :
+    hornFact C (.imp b (.eq c (.Boolean true))) = true := by
+  have hm := saturate_completeG h
+  simp [hornFact, hb, hc, hm]
 
 end Inox.Rules.Coverage

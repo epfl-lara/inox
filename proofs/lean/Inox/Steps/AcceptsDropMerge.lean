@@ -42,9 +42,9 @@ theorem inhabTyExt_fn_bool (Ts : List Ty) : inhabTyExt (.FunctionType Ts .Boolea
 
 theorem inhabTyExt_fn_unit (Ts : List Ty) : inhabTyExt (.FunctionType Ts .UnitType) = true := rfl
 
-theorem inhabTyExt_fn_inert (Ts : List Ty) {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+theorem inhabTyExt_fn_inert (Ts : List Ty) {U : Ty} {wu : Expr} (h : Drop.inertWit U = some wu) :
     inhabTyExt (.FunctionType Ts U) = true := by
-  simp [inhabTyExt, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_pi_int (ps : List Param) : inhabTyExt (.PiType ps .IntegerType) = true := rfl
 
@@ -52,77 +52,61 @@ theorem inhabTyExt_pi_bool (ps : List Param) : inhabTyExt (.PiType ps .BooleanTy
 
 theorem inhabTyExt_pi_unit (ps : List Param) : inhabTyExt (.PiType ps .UnitType) = true := rfl
 
-theorem inhabTyExt_pi_inert (ps : List Param) {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+theorem inhabTyExt_pi_inert (ps : List Param) {U : Ty} {wu : Expr} (h : Drop.inertWit U = some wu) :
     inhabTyExt (.PiType ps U) = true := by
-  simp [inhabTyExt, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_refinement_true (x : Id) {u : Ty} (h : inhabTyExt u = true) :
     inhabTyExt (.RefinementType x u (.BooleanLiteral true)) = true := by
-  simpa [inhabTyExt] using h
+  simp [Drop.inhabTy, Drop.trivTrue, Drop.trivBool, h]
+
+theorem inhabTy_refinement_trivTrue (x : Id) {u : Ty} {p : Expr}
+    (hp : Drop.trivTrue p = true) (h : inhabTy u = true) :
+    inhabTy (.RefinementType x u p) = true := by
+  simp [Drop.inhabTy, hp, h]
+
+theorem inertWit_refinement_trivTrue (x : Id) {u : Ty} {p : Expr} {wu : Expr}
+    (hp : Drop.trivTrue p = true) (hu : Drop.inertWit u = some wu) :
+    Drop.inertWit (.RefinementType x u p) = some wu := by
+  simp [Drop.inertWit, hp, hu]
 
 theorem inhabTyExt_map (u : Ty) {w : Ty} (h : inhabTyExt w = true) :
     inhabTyExt (.MapType u w) = true := by
-  simpa [inhabTyExt] using h
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_tuple {ts : List Ty} (h : inhabTysExt ts = true) :
     inhabTyExt (.TupleType ts) = true := by
-  simpa [inhabTyExt] using h
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_sigma {ps : List Param} {tb : Ty} (hp : inhabExt ps = true)
     (ht : inhabTyExt tb = true) : inhabTyExt (.SigmaType ps tb) = true := by
-  simp [inhabTyExt, hp, ht]
+  simp [Drop.inhabTy, hp, ht]
 
-mutual
-theorem inhabTyExt_of_inhabTy : ∀ (T : Ty), inhabTy T = true → inhabTyExt T = true
-  | .PropType, _ => rfl
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .RoundingModeType, h | .BVType _ _, h | .FPType _ _, h
-  | .SetType _, h | .BagType _, h | .TypeParameter _, h | .ADTType _ _, h => h
-  | .MapType _ w, h => by
-    simp only [inhabTy] at h
-    exact inhabTyExt_of_inhabTy w h
-  | .TupleType ts, h => by
-    simp only [inhabTy] at h
-    exact inhabTysExt_of_inhabTys ts h
-  | .SigmaType ps tb, h => by
-    simp only [inhabTy, Bool.and_eq_true] at h
-    simp [inhabTyExt, inhabExt_of_inhab ps h.1, inhabTyExt_of_inhabTy tb h.2]
-  | .FunctionType Ts U, h => by
-    simp only [inhabTy, witness, Option.isSome_map] at h
-    cases U <;> simp [baseWitness] at h <;> rfl
-  | .PiType _ _, h => by simp [inhabTy, witness, baseWitness] at h
-  | .RefinementType _ _ p, h => by
-    cases p with
-    | BooleanLiteral b =>
-      cases b with
-      | true => simp [inhabTy, witness, baseWitness] at h
-      | false => exact h
-    | _ => exact h
-termination_by T => sizeOf T
-decreasing_by
-  all_goals simp_wf
-  omega
+theorem inhabTyExt_of_inhabTy (T : Ty) (h : inhabTy T = true) : inhabTyExt T = true := h
 
-theorem inhabTysExt_of_inhabTys : ∀ (ts : List Ty), inhabTys ts = true → inhabTysExt ts = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [inhabTys, Bool.and_eq_true] at h
-    simp [inhabTysExt, inhabTyExt_of_inhabTy t h.1, inhabTysExt_of_inhabTys ts h.2]
-termination_by ts => sizeOf ts
-decreasing_by
-  all_goals simp_wf
-  omega
+theorem inhabTysExt_of_inhabTys (ts : List Ty) (h : inhabTys ts = true) : inhabTysExt ts = true := h
 
-theorem inhabExt_of_inhab : ∀ (ps : List Param), inhab ps = true → inhabExt ps = true
-  | [], _ => rfl
-  | .Param _ T :: ps, h => by
-    simp only [inhab, Bool.and_eq_true] at h
-    simp [inhabExt, inhabTyExt_of_inhabTy T h.1, inhabExt_of_inhab ps h.2]
-termination_by ps => sizeOf ps
-decreasing_by
-  all_goals simp_wf
-  omega
-end
+theorem inhabExt_of_inhab (ps : List Param) (h : inhab ps = true) : inhabExt ps = true := h
+
+/-! ## `trivTrue` helper facts -/
+
+theorem trivTrue_true : Drop.trivTrue (.BooleanLiteral true) = true := rfl
+
+theorem trivTrue_not_false : Drop.trivTrue (.Not (.BooleanLiteral false)) = true := rfl
+
+theorem trivTrue_and_nil : Drop.trivTrue (.And []) = true := rfl
+
+theorem trivTrue_or_true (es : List Expr) :
+    Drop.trivTrue (.Or (.BooleanLiteral true :: es)) = true := rfl
+
+theorem trivTrue_implies_false (b : Expr) :
+    Drop.trivTrue (.Implies (.BooleanLiteral false) b) = true := rfl
+
+theorem trivTrue_ite_true (b : Expr) :
+    Drop.trivTrue (.IfExpr (.BooleanLiteral true) (.BooleanLiteral true) b) = true := rfl
+
+theorem trivTrue_assume_true :
+    Drop.trivTrue (.Assume (.BooleanLiteral true) (.BooleanLiteral true)) = true := rfl
 
 /-! ## `drop-variables` / `unused`: `Drop.dropCheck` -/
 
@@ -158,9 +142,28 @@ theorem dropCheck_fn_int_bool {rule : String} (hr : DropRule rule) (Fs : List Fa
     truthCheck true rule Fs (.Forall [.Param x (.FunctionType Ts .IntegerType)] b) b = true ∧
     truthCheck true rule Fs (.Forall [.Param x (.FunctionType Ts .BooleanType)] b) b = true :=
   ⟨dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff)
-      (by simp [inhab, inhabTy, witness, baseWitness]),
+      (by simp [inhab, inhabTy, Drop.inertWit]),
    dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff)
-      (by simp [inhab, inhabTy, witness, baseWitness])⟩
+      (by simp [inhab, inhabTy, Drop.inertWit])⟩
+
+/-- `Drop.dropCheck` accepts `PropType`, `FunctionType _ Unit`, `PiType _ U` (for any `inertWit U`),
+and `trivTrue`-refined parameters directly. -/
+theorem dropCheck_ext_types {rule : String} (hr : DropRule rule) (Fs : List Fact)
+    (x : Id) (Ts : List Ty) (qs : List Param) {U : Ty} {wu : Expr}
+    (hu : Drop.inertWit U = some wu) {u : Ty} {p : Expr}
+    (hp : Drop.trivTrue p = true) (hin : inhabTy u = true) (b : Expr)
+    (hoff : offX [x] b = true) :
+    truthCheck true rule Fs (.Forall [.Param x .PropType] b) b = true ∧
+    truthCheck true rule Fs (.Forall [.Param x (.FunctionType Ts .UnitType)] b) b = true ∧
+    truthCheck true rule Fs (.Forall [.Param x (.PiType qs U)] b) b = true ∧
+    truthCheck true rule Fs (.Forall [.Param x (.RefinementType x u p)] b) b = true :=
+  ⟨dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff) (by simp [inhab, inhabTy]),
+   dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff)
+      (by simp [inhab, inhabTy, Drop.inertWit]),
+   dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff)
+      (by simp [inhab, inhabTy, hu]),
+   dropCheck_truthCheck_offX hr Fs _ b (by simpa [param_ids] using hoff)
+      (by simp [inhab, inhabTy_refinement_trivTrue x hp hin])⟩
 
 /-! ## `drop-variables` / `unused`: `DropPart.trueBody` -/
 
@@ -333,6 +336,24 @@ theorem dropSome_drop_ext_types (tot : Bool) {rule : String} (hr : DropRule rule
       (inhabTyExt_pi_unit qs) (by simp [hoff]),
    dropSome_truthCheck_one tot hr Fs [] x (.RefinementType x .UnitType (.BooleanLiteral true)) [] b rfl
       (inhabTyExt_refinement_true x rfl) (by simp [hoff])⟩
+
+/-- Dropping a `trivTrue`-refined parameter or a `FunctionType`/`PiType` returning any
+`Drop.inertWit` type (including `trivTrue` refinements of `Int`, `Bool`, `Unit`) is accepted by
+`truthCheck` for both `"unused"` and `"drop-variables"`. -/
+theorem dropSome_drop_trivTrue_and_pi_inert (tot : Bool) {rule : String} (hr : DropRule rule)
+    (Fs : List Fact) (x : Id) (Ts : List Ty) (qs : List Param) {U : Ty} {wu : Expr}
+    (hu : Drop.inertWit U = some wu) {u : Ty} {p : Expr}
+    (hp : Drop.trivTrue p = true) (hin : inhabTy u = true) (b : Expr)
+    (hoff : offX [x] b = true) :
+    truthCheck tot rule Fs (.Forall [.Param x (.RefinementType x u p)] b) (.Forall [] b) = true ∧
+    truthCheck tot rule Fs (.Forall [.Param x (.FunctionType Ts U)] b) (.Forall [] b) = true ∧
+    truthCheck tot rule Fs (.Forall [.Param x (.PiType qs U)] b) (.Forall [] b) = true :=
+  ⟨dropSome_truthCheck_one tot hr Fs [] x (.RefinementType x u p) [] b rfl
+      (inhabTy_refinement_trivTrue x hp hin) (by simp [hoff]),
+   dropSome_truthCheck_one tot hr Fs [] x (.FunctionType Ts U) [] b rfl
+      (inhabTyExt_fn_inert Ts hu) (by simp [hoff]),
+   dropSome_truthCheck_one tot hr Fs [] x (.PiType qs U) [] b rfl
+      (inhabTyExt_pi_inert qs hu) (by simp [hoff])⟩
 
 /-! ## `merge`: `Merge.mergeCheck` and `Merge.mergeChain` -/
 

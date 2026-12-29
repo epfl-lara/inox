@@ -34,7 +34,9 @@ propagation accepts all 32 facts that the checker covers, since it reads `(not x
 
 `clausesIT_unreachable_split` allows a failure that is a disjunction of the failures of several
 calls, each refuted on its own where `b` holds, as a disjunct of a failure of the query
-(`FailPath`) or by any other propagation (`Refuted`), by cases (`splitFact`). The gaps are then that `(not ψ)` is a clause of `X`, which
+(`FailPath`) or by any other propagation (`Refuted`), by cases (`splitFact`), and
+`clausesIT_unreachable_split_blocker*` allow case-splitting on a disjunctive *blocker* `b = b1 ∨ b2`
+(`refuteUnder` / `BlockerRefuted`). The gaps are then that `(not ψ)` is a clause of `X`, which
 `noFailClauses` gives, and the path.
 
 * `GapFailLink fresh b fails φ`: `fails`, with the definitions in place, is `φ`, the term `failO`
@@ -311,7 +313,7 @@ theorem clausesIT_unreachable_split_direct {r : TermSteps} {Rf : List Inox.Bridg
     Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
   have hu : splitFact (Inox.Rules.clausesOfIT r Rf typed X)
       (.imp (__eo_to_smt b) (.not (__eo_to_smt fails))) = true := by
-    simp only [splitFact, hb, hf, decide_true, Bool.true_and, refute_complete hf']
+    simp only [splitFact, hb, hf, decide_true, Bool.true_and, refuteUnder_of_refuted hf']
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
   refine Inox.Rules.clausesIT_of_base ?_
   simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true, Bool.true_or]
@@ -346,8 +348,7 @@ theorem clausesIT_unreachable_split_or {r : TermSteps} {Rf : List Inox.Bridge.Re
 
 /-- `clausesIT` covers `(=> b (not fails))` where `fails` is defined as a right-nested
 `false`-terminated disjunction whose disjuncts are each refuted under `b` (e.g. failing ground-arg
-calls). Note: splitting on a disjunctive *blocker* `b = b1 ∨ b2` inside `splitFact`/`refute`
-requires modifying unowned `Inox/Rules/Coverage/Refute.lean`. -/
+calls). -/
 theorem clausesIT_unreachable_split_orAll {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
     {typed : Bool} {X : List SmtTerm} {b fails a : Term} {xs : List SmtTerm}
     (hdef : Step.define fails a ∈ r.fresh) (ha : __eo_to_smt a = xs.foldr .or (.Boolean false))
@@ -422,17 +423,18 @@ theorem splitFact_of_def2 {C : List SmtTerm} {b f mid a : SmtTerm}
       | .eq p a' => decide (p = f) && refute C [(b, true)] (k + 1) a'
       | _ => false) = true :=
     List.any_eq_true.mpr ⟨_, hdef1, by simp [hmid]⟩
-  simp only [splitFact, hb, hf, decide_true, Bool.true_and]
-  rw [hk]
-  simp only [refute]
-  cases f with
-  | Boolean v =>
-    cases v
-    · exact absurd rfl hff
-    · simp only [refuteWith]; rw [Bool.or_eq_true]; exact Or.inr hany1
-  | or x y => exact absurd rfl (hfo x y)
-  | and x y => exact absurd rfl (hfa x y)
-  | _ => simp only [refuteWith]; rw [Bool.or_eq_true]; exact Or.inr hany1
+  have hrf : refute C [(b, true)] C.length f = true := by
+    rw [hk]
+    simp only [refute]
+    cases f with
+    | Boolean v =>
+      cases v
+      · exact absurd rfl hff
+      · simp only [refuteWith]; rw [Bool.or_eq_true]; exact Or.inr hany1
+    | or x y => exact absurd rfl (hfo x y)
+    | and x y => exact absurd rfl (hfa x y)
+    | _ => simp only [refuteWith]; rw [Bool.or_eq_true]; exact Or.inr hany1
+  simp only [splitFact, hb, hf, decide_true, Bool.true_and, refuteUnder_of_refute hrf]
 
 /-- `clausesIT` covers `(=> b (not fails))` across a two-step `Step.define` chain
 `fails = mid = a` where `fails` and `mid` are distinct uninterpreted constants and `a` is refuted
@@ -464,5 +466,134 @@ theorem clausesIT_unreachable_split_def2 {r : TermSteps} {Rf : List Inox.Bridge.
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
   refine Inox.Rules.clausesIT_of_base ?_
   simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true, Bool.true_or]
+
+/-! ## Case-splitting on disjunctive blockers (`refuteUnder` / `BlockerRefuted`) -/
+
+/-- A right-nested `false`-terminated disjunctive blocker is refuted when every branch refutes `f`. -/
+theorem blockerRefuted_orAll {C : List SmtTerm} {S : List Lit} {f : SmtTerm} :
+    ∀ {bs : List SmtTerm}, (∀ b ∈ bs, BlockerRefuted C S f b) →
+      BlockerRefuted C S f (bs.foldr .or (.Boolean false))
+  | [], _ => .fls
+  | b :: _, h =>
+    .or (h b List.mem_cons_self)
+      (blockerRefuted_orAll fun b' hb' => h b' (List.mem_cons_of_mem _ hb'))
+
+/-- `clausesIT` covers `(=> b (not fails))` whenever `BlockerRefuted` refutes `fails` under every
+disjunctive branch of `b`. -/
+theorem clausesIT_unreachable_split_blocker {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hb_ref : BlockerRefuted (Inox.Rules.clausesOfIT r Rf typed X) []
+      (__eo_to_smt fails) (__eo_to_smt b))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt fails) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hu := splitFact_of_blocker hb_ref hb hf
+  have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true, Bool.true_or]
+
+/-- `clausesIT` covers `(=> false (not fails))` directly via `splitFact`. -/
+theorem clausesIT_unreachable_split_blocker_false {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {b fails : Term}
+    (hbf : __eo_to_smt b = .Boolean false)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt fails) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_split_blocker (by rw [hbf]; exact .fls) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `b` is a binary disjunction `b1 ∨ b2` and
+`fails` is refuted under each branch independently. -/
+theorem clausesIT_unreachable_split_blocker_or {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b fails : Term} {b1 b2 : SmtTerm}
+    (hbor : __eo_to_smt b = .or b1 b2)
+    (h1 : BlockerRefuted (Inox.Rules.clausesOfIT r Rf typed X) [] (__eo_to_smt fails) b1)
+    (h2 : BlockerRefuted (Inox.Rules.clausesOfIT r Rf typed X) [] (__eo_to_smt fails) b2)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt fails) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_split_blocker (by rw [hbor]; exact .or h1 h2) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `b` is a right-nested `false`-terminated
+disjunction `bs.foldr .or (.Boolean false)` and `fails` is refuted under each branch `b' ∈ bs`. -/
+theorem clausesIT_unreachable_split_blocker_orAll {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b fails : Term} {bs : List SmtTerm}
+    (hbor : __eo_to_smt b = bs.foldr .or (.Boolean false))
+    (hbs : ∀ b' ∈ bs,
+      BlockerRefuted (Inox.Rules.clausesOfIT r Rf typed X) [] (__eo_to_smt fails) b')
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hf : __smtx_typeof (__eo_to_smt fails) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_split_blocker (by rw [hbor]; exact blockerRefuted_orAll hbs) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `b` is a binary disjunction `b1 ∨ b2`, `fails`
+(a constant) is defined by `Step.define fails a ∈ r.fresh`, and `a` is refuted by cases under `b1`
+and under `b2` separately. -/
+theorem clausesIT_unreachable_split_def_blocker_or {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b fails a : Term} {b1 b2 : SmtTerm}
+    (hdef : Step.define fails a ∈ r.fresh)
+    (hbor : __eo_to_smt b = .or b1 b2)
+    (h1 : Refuted (Inox.Rules.clausesOfIT r Rf typed X) [(b1, true)] (__eo_to_smt a))
+    (h2 : Refuted (Inox.Rules.clausesOfIT r Rf typed X) [(b2, true)] (__eo_to_smt a))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool) (hf : __smtx_typeof (__eo_to_smt fails) = .Bool)
+    (hc : ∃ s T, __eo_to_smt fails = .UConst s T) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hd : SmtTerm.eq (__eo_to_smt fails) (__eo_to_smt a) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkEq] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkEq fails a) rfl
+  obtain ⟨s, T, hcs⟩ := hc
+  have hfo : ∀ x y, __eo_to_smt fails ≠ .or x y := by intro x y; rw [hcs]; simp
+  have hfa : ∀ x y, __eo_to_smt fails ≠ .and x y := by intro x y; rw [hcs]; simp
+  have hff : __eo_to_smt fails ≠ .Boolean false := by rw [hcs]; simp
+  exact clausesIT_unreachable_split_blocker_or hbor
+    (.direct (refute_of_def hd h1 hfo hfa hff))
+    (.direct (refute_of_def hd h2 hfo hfa hff)) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `b` is a right-nested `false`-terminated
+disjunction `bs.foldr .or (.Boolean false)`, `fails` (a constant) is defined by
+`Step.define fails a ∈ r.fresh`, and `a` is refuted by cases under every `b' ∈ bs`. -/
+theorem clausesIT_unreachable_split_def_blocker_orAll {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b fails a : Term} {bs : List SmtTerm}
+    (hdef : Step.define fails a ∈ r.fresh)
+    (hbor : __eo_to_smt b = bs.foldr .or (.Boolean false))
+    (hbs : ∀ b' ∈ bs,
+      Refuted (Inox.Rules.clausesOfIT r Rf typed X) [(b', true)] (__eo_to_smt a))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool) (hf : __smtx_typeof (__eo_to_smt fails) = .Bool)
+    (hc : ∃ s T, __eo_to_smt fails = .UConst s T) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
+  have hd : SmtTerm.eq (__eo_to_smt fails) (__eo_to_smt a) ∈
+      Inox.Rules.clausesOfIT r Rf typed X := by
+    simpa only [eo_to_smt_mkEq] using
+      mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
+        (φ := Inox.Extend.mkEq fails a) rfl
+  obtain ⟨s, T, hcs⟩ := hc
+  have hfo : ∀ x y, __eo_to_smt fails ≠ .or x y := by intro x y; rw [hcs]; simp
+  have hfa : ∀ x y, __eo_to_smt fails ≠ .and x y := by intro x y; rw [hcs]; simp
+  have hff : __eo_to_smt fails ≠ .Boolean false := by rw [hcs]; simp
+  exact clausesIT_unreachable_split_blocker_orAll hbor
+    (fun b' hb' => .direct (refute_of_def hd (hbs b' hb') hfo hfa hff)) hb hf
+
+/-- `clausesIT` covers `(=> b (not fails))` where `b` is a right-nested `false`-terminated
+disjunction `bs.foldr .or (.Boolean false)`, `fails` (a constant) is defined by
+`Step.define fails a ∈ r.fresh`, and under each branch `b' ∈ bs`, `a` lies on a `FailPath` of a
+query failure `ψ` with `(not ψ) ∈ X`. -/
+theorem clausesIT_unreachable_split_def_blocker_failPath {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b fails a : Term} {ψ : SmtTerm} {bs : List SmtTerm}
+    (hX : SmtTerm.not ψ ∈ X)
+    (hdef : Step.define fails a ∈ r.fresh)
+    (hbor : __eo_to_smt b = bs.foldr .or (.Boolean false))
+    (hbs : ∀ b' ∈ bs,
+      FailPath (Inox.Rules.clausesOfIT r Rf typed X) [(b', true)] ψ (__eo_to_smt a))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool) (hf : __smtx_typeof (__eo_to_smt fails) = .Bool)
+    (hc : ∃ s T, __eo_to_smt fails = .UConst s T) :
+    Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true :=
+  clausesIT_unreachable_split_def_blocker_orAll hdef hbor
+    (fun b' hb' => refuted_of_failPath (mem_clausesOfIT_X hX) (hbs b' hb')) hb hf hc
 
 end Inox.Rules.Coverage

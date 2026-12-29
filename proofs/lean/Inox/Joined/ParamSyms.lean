@@ -80,6 +80,31 @@ theorem paramSyms_mem {L : Link} {R : InputRead} : ∀ {Ts : List Ty} {ts : List
       · exact paramSyms_mem h2 t ht
     · cases h
 
+/-- `Link.paramSyms` returns one entry per parameter type. -/
+theorem paramSyms_length {L : Link} {R : InputRead} : ∀ {Ts : List Ty} {ts : List (Option Id)},
+    L.paramSyms R Ts = some ts → ts.length = Ts.length
+  | [], ts, h => by simp only [Link.paramSyms, symsBy, Option.some.injEq] at h; subst h; rfl
+  | T :: Ts, ts, h => by
+    simp only [Link.paramSyms, symsBy] at h
+    split at h
+    · next t1 ts' _ h2 =>
+      cases h
+      simp only [List.length_cons, paramSyms_length h2]
+    · cases h
+
+/-- `Link.uguardOf` returns one entry per parameter of `f`. -/
+theorem uguardOf_length {L : Link} {R : InputRead} {f : Id} {ps : List Param} {U : Ty}
+    {ts : List (Option Id)} (hfd : L.unintTyOf R f = some (.PiType ps U))
+    (hts : L.uguardOf R f = some ts) : ts.length = (param_types ps).length := by
+  unfold Link.uguardOf at hts
+  rw [hfd] at hts
+  cases U <;> dsimp only at hts
+  case RefinementType =>
+    split at hts
+    · cases hts
+    · exact paramSyms_length hts
+  all_goals cases hts
+
 /-- No dispatcher applies the codes of the values of a type of no function values. -/
 theorem fnTyGraph_noFn {R : InputRead} {L : Link} {T : Ty} (h : isFnTy T = false) :
     (fnTyGraph (L.cg R) T).isNone = true := by

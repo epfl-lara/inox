@@ -590,6 +590,97 @@ theorem keepsEq_lowQ (hO : O.Sound) (hL : Laws O Ps Rep) (low : Value → Value)
     rw [(canon_eq_iff hO hL ha hb).2 hr]
     exact hself _ _ _ cb
 
+/-- Lowering two maps preserves comparison for **any** key types `a, a'` related by a
+`CountsSame.CountBisim` (supporting renamed/monomorphized/recursive ADTs, finite or infinite,
+tuples, sets, maps, and all primitives) and **any** program-level count `N` (`CountIs Ps a N`). -/
+theorem lows_map_agree_bisim (hO : O.SoundRest) {RK : Ty → Ty → Prop}
+    (H : CountsSame.CountBisim (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) RK)
+    {a b a' b' a2 b2 a2' b2' : Ty} {N : Option Int}
+    {ps qs : List ((Value × Value) × (Value × Value))} {d d' f f' : Value}
+    (hN : CountIs Ps a N) (hR : RK (erase a) (erase a'))
+    (hka : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2)
+    (hva : ∀ v w, (v = (d, d') ∨ v = (f, f') ∨ ∃ p ∈ ps ++ qs, v = p.2) →
+      (w = (d, d') ∨ w = (f, f') ∨ ∃ q ∈ ps ++ qs, w = q.2) →
+      Agree O Ps P v.1 v.2 w.1 w.2) :
+    Agree O Ps P (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
+      (.MapV a2 b2 (mapL qs) f) (.MapV a2' b2' (mapR qs) f') := by
+  let W : Value × Value → Prop := fun w => w = (d, d') ∨ w = (f, f') ∨ ∃ p ∈ ps ++ qs, w = p.2
+  have gL : ∀ x, MapVal (mapL ps ++ mapL qs) d x ∨ MapVal (mapL ps ++ mapL qs) f x →
+      ∃ w, W w ∧ w.1 = x := by
+    rintro x ((rfl | ⟨k, hk⟩) | (rfl | ⟨k, hk⟩))
+    · exact ⟨_, .inl rfl, rfl⟩
+    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
+      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
+    · exact ⟨_, .inr (.inl rfl), rfl⟩
+    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
+      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
+  have gR : ∀ x, MapVal (mapR ps ++ mapR qs) d' x ∨ MapVal (mapR ps ++ mapR qs) f' x →
+      ∃ w, W w ∧ w.2 = x := by
+    rintro x ((rfl | ⟨k, hk⟩) | (rfl | ⟨k, hk⟩))
+    · exact ⟨_, .inl rfl, rfl⟩
+    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
+      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
+    · exact ⟨_, .inr (.inl rfl), rfl⟩
+    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
+      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
+  refine ⟨_, veq_map hO (eqB O Ps) hN ?_ ?_, ?_⟩
+  · intro x _ hx y _ hy
+    rw [← List.map_append] at hx hy
+    obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
+    obtain ⟨q, hq, e⟩ := List.mem_map.1 hy; cases e
+    exact (hka p hp q hq).left
+  · intro x y hx hy
+    obtain ⟨v, hv, rfl⟩ := gL x hx
+    obtain ⟨w, hw, rfl⟩ := gL y hy
+    exact (hva v w hv hw).left
+  · have hv : ∀ v w, (v = (d, d') ∨ ∃ p ∈ ps, v = p.2) → (w = (f, f') ∨ ∃ q ∈ qs, w = q.2) →
+        eqB O Ps v.1 w.1 = eqB O P v.2 w.2 := fun v w h h' =>
+      (hva v w (h.imp id fun ⟨p, hp, e⟩ => .inr ⟨p, List.mem_append_left _ hp, e⟩)
+        (.inr (h'.imp id fun ⟨p, hp, e⟩ => ⟨p, List.mem_append_right _ hp, e⟩))).eq
+    have hk : ∀ k ∈ ps ++ qs,
+        (∀ p ∈ ps, eqB O Ps p.1.1 k.1.1 = eqB O P p.1.2 k.1.2) ∧
+          ∀ q ∈ qs, eqB O Ps q.1.1 k.1.1 = eqB O P q.1.2 k.1.2 := fun k hk =>
+      ⟨fun p hp => (hka p (List.mem_append_left _ hp) k hk).eq,
+        fun q hq => (hka q (List.mem_append_right _ hq) k hk).eq⟩
+    have hc : countB (eqB O Ps) (mapL ps ++ mapL qs) = countB (eqB O P) (mapR ps ++ mapR qs) := by
+      rw [← List.map_append, ← List.map_append]
+      exact countB_map fun p hp q hq => (hka p hp q hq).eq
+    have e : mapEqC (eqB O Ps) N (mapL ps) d (mapL qs) f =
+        mapEqC (eqB O P) N (mapR ps) d' (mapR qs) f' := by
+      unfold mapEqC coverB
+      rw [sameEntriesB_map hv fun k h => hk k (List.mem_append_left _ h),
+        sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
+        hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
+    rw [e]
+    refine veq_map hO (eqB O P) (countIs_of_bisim H hR hN) ?_ ?_
+    · intro x _ hx y _ hy
+      rw [← List.map_append] at hx hy
+      obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
+      obtain ⟨q, hq, e⟩ := List.mem_map.1 hy; cases e
+      exact (hka p hp q hq).right
+    · intro x y hx hy
+      obtain ⟨v, hv, rfl⟩ := gR x hx
+      obtain ⟨w, hw, rfl⟩ := gR y hy
+      exact (hva v w hv hw).right
+
+/-- `lows_map_agree_bisim` specialized to sort renaming `ρ` via `CountsSame.SameOnBy`. -/
+theorem lows_map_agree_sameOnBy (hO : O.SoundRest) {ρ : Id → Id} {S : Id → Bool}
+    (H : CountsSame.SameOnBy ρ S (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P))
+    (C : CountsSame.Closed S (CountsSame.progCtors Ps))
+    {a b b' a2 b2 a2' b2' : Ty} {N : Option Int}
+    {ps qs : List ((Value × Value) × (Value × Value))} {d d' f f' : Value}
+    (ha : CountsSame.inS S (erase a) = true) (hN : CountIs Ps a N)
+    (hka : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2)
+    (hva : ∀ v w, (v = (d, d') ∨ v = (f, f') ∨ ∃ p ∈ ps ++ qs, v = p.2) →
+      (w = (d, d') ∨ w = (f, f') ∨ ∃ q ∈ ps ++ qs, w = q.2) →
+      Agree O Ps P v.1 v.2 w.1 w.2) :
+    Agree O Ps P (.MapV a b (mapL ps) d) (.MapV (CountsSame.renameTy ρ a) b' (mapR ps) d')
+      (.MapV a2 b2 (mapL qs) f) (.MapV a2' b2' (mapR qs) f') :=
+  lows_map_agree_bisim hO (CountsSame.sameOnBy_countBisim H C) hN
+    ⟨ha, (CountsSame.renameTy_erase ρ a).symm⟩ hka hva
+
 end Main
 
 end Inox.Quotient
