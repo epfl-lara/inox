@@ -495,6 +495,12 @@ every pair of lambdas a distinguishing input when it is created makes some queri
 (TIP's `Lang` hangs Z3). So lambda/lambda pairs are registered without an equality literal
 (`WitnessTemplates.onDemandWitnesses`), and are only instantiated when extraction needs to tell two
 lambda arguments of a free function apart. The solver then instantiates them and checks again.
+As their equality is left open, a model may give two lambdas with different bodies the same value
+before the applications of that value are dispatched to both bodies, and the results of these
+applications are then those of one body only. So extraction only uses the distinguishing input of
+another pair for a lambda when the pair's function is that same lambda (or a free function): the
+input of `(λx. ite(kb(λy. x + y), 1, 0), λx. ite(kb(λy. y + x), 1, 0))` doesn't tell apart the
+inner lambdas that the model makes equal to them, and taking it made `k(λx. ...) ≠ k(λx. ...)` SAT.
 
 **`extensional`.** Comparisons are allowed and mean extensional equality. Witnesses hold
 unconditionally, so `f ≄ h ⇒ f(w̄) ≄ h(w̄)` is an extensionality axiom. Refutations rely on it:
