@@ -1342,15 +1342,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel : Int, fuel ≤ n → ∀ r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
@@ -1398,10 +1390,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
         (∀ t, S.utyp f θ = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f θ t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true) := by
+        RestypOk G C Cd S CT f θ g vs r := by
     rintro f θ c g (⟨rfl, hu⟩ | hu) fuel vs r hr
     · exact hUn f c g hu fuel vs r hr
     · obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv⟩ := hUnT f θ c g hu fuel vs r hr
@@ -5279,7 +5268,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨-, r', rr, gg, hgg, hggv⟩ :=
         hAppI g ks k' hg _ hcd j _ hc hb vs vs' hHas hvrs fuel hfn v hfa
-      obtain ⟨gt, hgt, hgtv⟩ := hty t ht ks k' hg hHas r' rr
+      have hty := hty t ht ks k' hg hHas r' rr
       refine ⟨hk, v', rv, max (max Bf Ne1) Ne2, fun hu => by
         have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
       have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
@@ -5292,9 +5281,10 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         simp only [fevalA, feval_listA, ey, es]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
         exact hggv
-      have ecnd : feval G O P f' env' (.FunctionInvocation t tpt
-          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) =
-          .Ok (.BoolV true) := by
+      have ecnd_of : (∃ gt, G t = some gt ∧ gt [r'] = .Ok (.BoolV true)) →
+          feval G O P f' env' (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) =
+            .Ok (.BoolV true) := fun ⟨gt, hgt, hgtv⟩ => by
         simp only [fevalA, feval_listA, ecall]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
         exact hgtv
@@ -5303,12 +5293,18 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
             [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)])) =
           .Ok (.BoolV true) := by
         cases hug : (S.at []).uguard f θ with
-        | none => exact ecnd
+        | none => exact ecnd_of (hty.1 hug)
         | some ts =>
-          obtain ⟨b, hb'⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
-            (fun u hu' => hLamC.bool u (hts ts hug u hu')) es
           simp only [guardedRef]
-          exact implies_eval hb' fun _ => ecnd
+          by_cases hlen : ts.length = vs'.length
+          · obtain ⟨gs, hgs⟩ := guardVals_of_len hlen fun u hu' =>
+              hLamC.bool u (hts ts hug u hu')
+            exact implies_eval (andE_eval (guardCalls_eval (P := P) (O := O)
+              (fuel := f') (by omega) es hgs)) fun hall =>
+                ecnd_of ((hty.2 ts hug vs' hvrs).1 hlen gs hgs hall)
+          · obtain ⟨b, hb'⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+              (fun u hu' => hLamC.bool u (hts ts hug u hu')) es
+            exact implies_eval hb' fun _ => ecnd_of ((hty.2 ts hug vs' hvrs).2 hlen)
       rw [fevalA, feval_boolA, hgd']
       exact e1 f' (by omega)
     · cases hv
@@ -6140,15 +6136,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O Ps C Cd S CT)
     (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧

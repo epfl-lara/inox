@@ -568,6 +568,42 @@ theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
     (fun x v m => ⟨(hx x v m).1.1, (hx x v m).2.1⟩) fun x v m => ⟨(hy x v m).1.1, (hy x v m).2.1⟩]
   exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
 
+/-- Two maps of comparable values with **any** key type counted by `CountIs P t N` (infinite or
+finite, including ADTs/enums, recursive ADTs, tuples, sets, maps, type parameters, floating-point
+types) are equal when they give each class of keys equal values, and their defaults are equal or
+their keys cover `N`. -/
+theorem veq_map_iff_typed
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
+    {t u t' u' : Ty} {N : Option Int} {xs ys : List MapEntry} {d d' : Value}
+    (hN : CountIs P t N)
+    (hT : ∀ v, HasS O P F Rep K v →
+      ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase t) v)
+    (hx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs)
+    (hy : MapIn (Good O P F Rep K) (Good O P F Rep W) ys) (hd : Good O P F Rep W d)
+    (hd' : Good O P F Rep W d') :
+    Veq O P (.MapV t u xs d) (.MapV t' u' ys d') true ↔
+      (eqB O P d d' = true ∨ Cov (eqB O P) N xs ys) ∧ ∀ k, HasS O P F Rep K k →
+        eqB O P (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true := by
+  have hK := cmp_shape (F := F) hO hL K
+  have hW := cmp_shape (F := F) hO hL W
+  have val : ∀ a, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a → HasS O P F Rep W a := by
+    have m : ∀ a k, MapEntry.MapEntry k a ∈ xs ++ ys → HasS O P F Rep W a := fun a k h =>
+      (List.mem_append.1 h).elim (fun h => (hx k a h).2.1) fun h => (hy k a h).2.1
+    rintro a ((rfl | ⟨k, h⟩) | (rfl | ⟨k, h⟩))
+    · exact hd.1
+    · exact m a k h
+    · exact hd'.1
+    · exact m a k h
+  have ky : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → HasS O P F Rep K x := fun x v h =>
+    (List.mem_append.1 h).elim (fun h => (hx x v h).1.1) fun h => (hy x v h).1.1
+  have h1 := veq_map hO.toSoundRest (eqB O P) hN (kt := t) (vt := u)
+    (kt' := t') (vt' := u') (xs := xs) (ys := ys) (d := d) (d' := d')
+    (fun x v hx' y w hy' => hK.ev x y (ky x v hx') (ky y w hy'))
+    fun a b ha hb => hW.ev a b (val a ha) (val b hb)
+  rw [← mapEqC_iff_of_typed hO hS hK.equiv hN hT
+    (fun x v m => ⟨(hx x v m).1.1, (hx x v m).2.1⟩) fun x v m => ⟨(hy x v m).1.1, (hy x v m).2.1⟩]
+  exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
+
 /-- Maps of comparable values are alike when they give each class of keys alike values, and
 alike defaults unless their keys cover the count of the keys. -/
 theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}

@@ -123,16 +123,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
         VKs (L.sig R).cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
           ∃ r', VK (L.sig R).cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
-      unintEval Gs O R.program fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, (L.sig R).utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, (L.sig R).restyp f [] t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
-          Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK (L.sig R).cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O R.program C Cd (L.sig R) CT)
     (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
@@ -260,16 +251,7 @@ theorem invLow_sound {G Gs : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {R : Inpu
         VKs (L.sig R).cmap C ks vs vs' CT →
         ∀ fuel r, fapply Gs O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
           ∃ r', VK (L.sig R).cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
-      unintEval Gs O R.program fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, (L.sig R).utyp f [] = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, (L.sig R).restyp f [] t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
-          Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK (L.sig R).cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUn : UnintsOk Gs G O R.program C Cd (L.sig R) CT)
     (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧

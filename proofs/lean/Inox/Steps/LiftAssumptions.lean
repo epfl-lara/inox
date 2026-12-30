@@ -1475,7 +1475,7 @@ end
 /-- `lift-assumptions` for lifting an assumption out from under the right operand of a
 two-element conjunction or the conclusion of an implication, guarding the lifted assumption with
 the left operand or antecedent. Sound without assuming total functions. -/
-def liftConn (_ : List Fact) (t t' : Expr) : Bool :=
+def liftConnRight (_ : List Fact) (t t' : Expr) : Bool :=
   match t, t' with
   | .PropImplies a (.PropAssume q b), .PropAssume (.PropImplies a1 q') (.PropImplies a2 b') =>
     exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
@@ -1487,12 +1487,29 @@ def liftConn (_ : List Fact) (t t' : Expr) : Bool :=
     exprEq 1000 a a1 && exprEq 1000 a a2 && exprEq 1000 q q' && exprEq 1000 b b'
   | _, _ => false
 
-theorem liftConn_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
-    (h : liftConn Fs t t' = true) :
+/-- `lift-assumptions` for lifting an assumption out from under the left operand of a
+two-element conjunction. Sound without assuming total functions. -/
+def liftConnLeft (_ : List Fact) (t t' : Expr) : Bool :=
+  match t, t' with
+  | .PropAnd [.PropAssume q b, a], .PropAssume q' (.PropAnd [b', a']) =>
+    exprEq 1000 q q' && exprEq 1000 b b' && exprEq 1000 a a'
+  | .And [.Assume q b, a], .Assume q' (.And [b', a']) =>
+    exprEq 1000 q q' && exprEq 1000 b b' && exprEq 1000 a a'
+  | _, _ => false
+
+/-- `lift-assumptions` for lifting an assumption out from under either operand of a
+two-element conjunction or the conclusion of an implication, guarding the lifted assumption with
+the left operand or antecedent when lifted from the right. Sound without assuming total
+functions. -/
+def liftConn (Fs : List Fact) (t t' : Expr) : Bool :=
+  liftConnRight Fs t t' || liftConnLeft Fs t t'
+
+theorem liftConnRight_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : liftConnRight Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
   intro fuel env r _ ht
-  unfold liftConn at h
+  unfold liftConnRight at h
   split at h
   · next a q b a1 q' a2 b' =>
     simp only [Bool.and_eq_true] at h
@@ -1620,5 +1637,151 @@ theorem liftConn_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
           exact assume_of hO Inox.FLocal.asmC_local (bool_implies_of_true ha hq)
             (ftruth_of_feval_bool (bool_and2_of_true ha hb))
   · cases h
+
+theorem liftConnLeft_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : liftConnLeft Fs t t' = true) :
+    ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+  intro fuel env r _ ht
+  cases t with
+  | PropAnd es =>
+    cases es with
+    | nil => simp [liftConnLeft] at h
+    | cons lhs rest =>
+      cases lhs with
+      | PropAssume q b =>
+        cases rest with
+        | nil => simp [liftConnLeft] at h
+        | cons a rest' =>
+          cases rest' with
+          | cons _ _ => simp [liftConnLeft] at h
+          | nil =>
+            cases t' with
+            | PropAssume q' body' =>
+              cases body' with
+              | PropAnd es' =>
+                cases es' with
+                | nil => simp [liftConnLeft] at h
+                | cons b' r' =>
+                  cases r' with
+                  | nil => simp [liftConnLeft] at h
+                  | cons a' r'' =>
+                    cases r'' with
+                    | cons _ _ => simp [liftConnLeft] at h
+                    | nil =>
+                      simp only [liftConnLeft, Bool.and_eq_true] at h
+                      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+                      rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3]
+                      rw [ftruthA, ftruth_allA] at ht
+                      cases hr : ftruth noGraph O P fuel env (.PropAssume q b) with
+                      | Stuck => rw [hr] at ht; cases ht
+                      | OutOfFuel => rw [hr] at ht; cases ht
+                      | Ok br =>
+                        rw [hr] at ht
+                        obtain ⟨⟨k, hq⟩, m, hb⟩ := propAssume_inv hO hr
+                        cases br with
+                        | false =>
+                          simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht
+                          subst ht
+                          exact propAssume_of hO hq (propAnd2_of_false hb)
+                        | true =>
+                          simp only [↓reduceDIte, ftruth_allA] at ht
+                          cases ha : ftruth noGraph O P fuel env a with
+                          | Stuck => rw [ha] at ht; cases ht
+                          | OutOfFuel => rw [ha] at ht; cases ht
+                          | Ok ba =>
+                            rw [ha] at ht
+                            have hba : ba = r := by
+                              cases ba with
+                              | false =>
+                                simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht
+                                exact ht
+                              | true =>
+                                simp only [↓reduceDIte, Result.Ok.injEq] at ht
+                                exact ht
+                            subst hba
+                            have hb1 := truth_mono hO (show m ≤ max m fuel by omega) hb
+                            have ha1 := truth_mono hO (show fuel ≤ max m fuel by omega) ha
+                            exact propAssume_of hO hq (propAnd2_of_true hb1 ha1)
+              | _ => simp [liftConnLeft] at h
+            | _ => simp [liftConnLeft] at h
+      | _ => simp [liftConnLeft] at h
+  | And es =>
+    cases es with
+    | nil => simp [liftConnLeft] at h
+    | cons lhs rest =>
+      cases lhs with
+      | Assume q b =>
+        cases rest with
+        | nil => simp [liftConnLeft] at h
+        | cons a rest' =>
+          cases rest' with
+          | cons _ _ => simp [liftConnLeft] at h
+          | nil =>
+            cases t' with
+            | Assume q' body' =>
+              cases body' with
+              | And es' =>
+                cases es' with
+                | nil => simp [liftConnLeft] at h
+                | cons b' r' =>
+                  cases r' with
+                  | nil => simp [liftConnLeft] at h
+                  | cons a' r'' =>
+                    cases r'' with
+                    | cons _ _ => simp [liftConnLeft] at h
+                    | nil =>
+                      simp only [liftConnLeft, Bool.and_eq_true] at h
+                      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+                      rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3]
+                      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _
+                        (rfl : Inox.FMono.propForm (.And [.Assume q b, a]) = false)] at ht
+                      rw [fevalA, feval_andA] at ht
+                      cases hr : feval_bool noGraph O P fuel env (.Assume q b) with
+                      | Stuck => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+                      | OutOfFuel => rw [hr] at ht; simp [Inox.FMono.leafT] at ht
+                      | Ok br =>
+                        rw [hr] at ht
+                        obtain ⟨hq, hb⟩ := feval_bool_assume_inv hr
+                        cases br with
+                        | false =>
+                          simp only [Bool.false_eq_true, ↓reduceDIte, Inox.FMono.leafT,
+                            Result.Ok.injEq] at ht
+                          subst ht
+                          exact assume_of hO Inox.FLocal.asmC_local hq
+                            (ftruth_of_feval_bool (bool_and2_of_false hb))
+                        | true =>
+                          simp only [↓reduceDIte, feval_andA] at ht
+                          cases ha : feval_bool noGraph O P fuel env a with
+                          | Stuck => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+                          | OutOfFuel => rw [ha] at ht; simp [Inox.FMono.leafT] at ht
+                          | Ok ba =>
+                            rw [ha] at ht
+                            have hba : ba = r := by
+                              cases ba with
+                              | false =>
+                                simp only [Bool.false_eq_true, ↓reduceDIte, Inox.FMono.leafT,
+                                  Result.Ok.injEq] at ht
+                                exact ht
+                              | true =>
+                                simp only [↓reduceDIte, Inox.FMono.leafT,
+                                  Result.Ok.injEq] at ht
+                                exact ht
+                            subst hba
+                            exact assume_of hO Inox.FLocal.asmC_local hq
+                              (ftruth_of_feval_bool (bool_and2_of_true hb ha))
+              | _ => simp [liftConnLeft] at h
+            | _ => simp [liftConnLeft] at h
+      | _ => simp [liftConnLeft] at h
+  | _ => simp [liftConnLeft] at h
+
+theorem liftConn_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : liftConn Fs t t' = true) :
+    ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+  unfold liftConn at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact liftConnRight_sound hO h
+  · exact liftConnLeft_sound hO h
 
 end Inox.Steps.LiftAsm

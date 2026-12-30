@@ -772,8 +772,74 @@ theorem eval_of_eqKnown (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at this
       exact this.symm
 
+private theorem eval_eq_of_non_reglan {M : SmtModel} {x y : SmtTerm}
+    (hnr : ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r)
+    (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · next r1 _ h1 _ => exact absurd h1 (hnr r1)
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h
+
+private theorem eval_eq_of_non_reglan_symm {M : SmtModel} {x y : SmtTerm}
+    (hnr : ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r)
+    (h : __smtx_model_eval M (.eq y x) = SmtValue.Boolean true) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · next _ r2 _ h2 => exact absurd h2 (hnr r2)
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h.symm
+
+/-- Every neighbor returned by `eqNeighbors K x` has the same value as `x` in each well-formed
+model where the literals `K` have their values. -/
+theorem eqNeighbors_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x y : SmtTerm}
+    (h : y ∈ eqNeighbors K x) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  obtain ⟨hnone, hreg, hmem⟩ := eqNeighbors_mem h
+  have htv := (hty.1 M x hwf hnone).1
+  have hnr : ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r := by
+    intro r hr
+    rw [hr, typeof_value_reglan] at htv
+    exact hreg htv.symm
+  rcases hmem with hxy | hyx
+  · exact eval_eq_of_non_reglan hnr (hK _ hxy)
+  · exact eval_eq_of_non_reglan_symm hnr (hK _ hyx)
+
+/-- `eqReachAux` is sound for every fuel and visited list. -/
+theorem eqReachAux_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    ∀ (n : Nat) (seen : List SmtTerm) (x y : SmtTerm),
+      eqReachAux K n seen x y = true → __smtx_model_eval M x = __smtx_model_eval M y
+  | 0, _, _, _, h => by
+    simp only [eqReachAux, decide_eq_true_eq] at h
+    rw [h]
+  | n + 1, seen, x, y, h => by
+    simp only [eqReachAux, Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with rfl | h
+    · rfl
+    · by_cases hs : x ∈ seen
+      · rw [ite_eq_left hs] at h; cases h
+      · rw [ite_eq_right hs] at h
+        obtain ⟨z, hz, hzy⟩ := List.any_eq_true.mp h
+        exact (eqNeighbors_sound hty hwf hK hz).trans
+          (eqReachAux_sound hty hwf hK n (x :: seen) z y hzy)
+
+/-- Transitive equality reachability (`eqReach`) is sound in each well-formed model where the
+literals `K` have their values. -/
+theorem eqReach_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x y : SmtTerm}
+    (h : eqReach K x y = true) :
+    __smtx_model_eval M x = __smtx_model_eval M y :=
+  eqReachAux_sound hty hwf hK K.length [] x y h
+
 /-- What `congB` accepts has the same value in each well-formed model where the literals `K` have
-their values: congruence, which holds in every model, given the equalities of `K`. -/
+their values: congruence with transitive equality reachability (`eqReach`), which holds in every
+model given the equalities of `K`. -/
 theorem congB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) (x : SmtTerm) :
     ∀ y, congB K x y = true → __smtx_model_eval M x = __smtx_model_eval M y := by
@@ -783,7 +849,7 @@ theorem congB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     simp only [congB, Bool.or_eq_true, decide_eq_true_eq] at h
     rcases h with (h | h) | h
     · rw [h]
-    · exact eval_of_eqKnown hty hwf hK h
+    · exact eqReach_sound hty hwf hK h
     · split at h
       · next g b =>
         simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
@@ -798,7 +864,7 @@ theorem congB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     simp only [congB, Bool.or_eq_true, decide_eq_true_eq] at h
     rcases h with h | h
     · rw [h]
-    · exact eval_of_eqKnown hty hwf hK h
+    · exact eqReach_sound hty hwf hK h
 termination_by structural x
 
 /-- The conclusion of an instance of a defining equation `(=> A q)` whose premise reduces to true

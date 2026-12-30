@@ -1039,19 +1039,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [interpAt, hl, interpTy]
         rw [hw]
         exact appGraph_stuckV hO hTW hCC.1 hgT hdT (hoff (by simp [hl])) vs'
-    have hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs res,
-        unintEval noGraph O R.program fuel f vs = .Ok res →
-        ∃ w j B, CodeTy O R L g w ∧ codesAt (linkCT O cd R L) g (codesT O R.program cd) j = some B ∧ B w ∧
-          fapply noGraph O R.program fuel w vs = .Ok res ∧
-          ∃ gc, appGraph cd O R L (codesT O R.program cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-          (∀ t, (L.sig R).utyp f [] = some t →
-            ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
-              gt [.IntV j] = .Ok (.BoolV true)) ∧
-          ∀ t, (L.sig R).restyp f [] t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
-            Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
-            ∀ v', VK (L.sig R).cmap (codesT O R.program cd) k res v' (linkCT O cd R L) →
-            ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
-              gt [v'] = .Ok (.BoolV true) := by
+    have hDc0 : dataCheck (dataOf r) = true := by
+      have hsrc2 := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc2
+      exact hsrc2.1.1.1.1
+    have hUn : Inox.Lowered.UnintsOk noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r))
+        O R.program (codesT O R.program cd) (CodeTy O R L) (L.sig R) (linkCT O cd R L) := by
       intro f c g h fuel vs res hr
       simp only [Link.sig] at h
       split at h
@@ -1065,14 +1058,19 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hk0 := ukey_plain hp
         obtain ⟨hk1, hk2⟩ := ukey_spec hk0
         refine ⟨w, j, B, h1, h2, h3, h4, gc, h5, h6, fun t ht => ?_,
-          fun t ht ks k hk hHas v' hv' => restyp_graph hO hTW hit hgtc hψ hυ htys hnq hc hg
+          fun t ht ks k hk hHas v' hv' => ?_⟩
+        · rw [hj]
+          simp only [Link.sig, hk0, Option.bind_some] at ht
+          obtain ⟨i, hl⟩ := interp_plain hit hυ hc hp
+          have := utyp_graph (cd := cd) (D := dataOf r) hO hTW hit htys ht hl
+          rwa [hk2] at this
+        · have hgu : (L.sig R).uguard f [] = L.uguardOf R f := by
+            simp only [Link.sig, hk0, Option.bind_some]
+          rw [hgu]
+          exact restyp_graph hO hTW hCC.1 hit hgtc hψ hυ (dataOk_of_check hDc0) (foData_of_check hDc0)
+            hdm hC.ctorInj htys hnq hc hg
             (by simpa only [Link.sig, hk0, Option.any_some] using ht) hk hHas
-            (by rw [hk1, hk2, unintEval_at]; exact hr) hv'⟩
-        rw [hj]
-        simp only [Link.sig, hk0, Option.bind_some] at ht
-        obtain ⟨i, hl⟩ := interp_plain hit hυ hc hp
-        have := utyp_graph (cd := cd) (D := dataOf r) hO hTW hit htys ht hl
-        rwa [hk2] at this
+            (by rw [hk1, hk2, unintEval_at]; exact hr) hv'
       · cases h
     have hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs res,
         unintEvalAt noGraph O R.program fuel f θ vs = .Ok res →
@@ -1098,18 +1096,22 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         R.program (codesT O R.program cd) (CodeTy O R L) (L.sig R) (linkCT O cd R L) := by
       intro f θ c g h fuel vs res hr
       obtain ⟨n, hn, rfl, rfl, hc, hg⟩ := unintAt_key (.inr h)
-      refine ⟨fun t ht gc j hgc hj => ?_, fun t ht ks k hk hHas v' hv' =>
-        restyp_graph hO hTW hit hgtc hψ hυ htys hnq hc hg
-          (by simpa only [Link.sig, hn, Option.any_some] using ht) hk hHas hr hv'⟩
-      simp only [Link.sig, hn, Option.bind_some] at ht
-      obtain ⟨i, hl⟩ := unintEvalAt_interp hr
-      obtain ⟨gt, h1, h2⟩ := utyp_graph (cd := cd) (D := dataOf r) hO hTW hit htys ht hl
-      obtain ⟨_, _, _, _, _, _, _, gc', h5, h6, hj'⟩ := hUnG n c g _ hc hg rfl fuel vs res hr
-      rw [h5] at hgc
-      cases hgc
-      rw [h6] at hj
-      cases hj
-      exact ⟨gt, h1, hj' ▸ h2⟩
+      refine ⟨fun t ht gc j hgc hj => ?_, fun t ht ks k hk hHas v' hv' => ?_⟩
+      · simp only [Link.sig, hn, Option.bind_some] at ht
+        obtain ⟨i, hl⟩ := unintEvalAt_interp hr
+        obtain ⟨gt, h1, h2⟩ := utyp_graph (cd := cd) (D := dataOf r) hO hTW hit htys ht hl
+        obtain ⟨_, _, _, _, _, _, _, gc', h5, h6, hj'⟩ := hUnG n c g _ hc hg rfl fuel vs res hr
+        rw [h5] at hgc
+        cases hgc
+        rw [h6] at hj
+        cases hj
+        exact ⟨gt, h1, hj' ▸ h2⟩
+      · have hgu : (L.sig R).uguard (L.fn n) (L.unintTargs n) = L.uguardOf R n := by
+          simp only [Link.sig, hn, Option.bind_some]
+        rw [hgu]
+        exact restyp_graph hO hTW hCC.1 hit hgtc hψ hυ (dataOk_of_check hDc0) (foData_of_check hDc0)
+          hdm hC.ctorInj htys hnq hc hg
+          (by simpa only [Link.sig, hn, Option.any_some] using ht) hk hHas hr hv'
     -- the functions of the input whose calls the graph answers by the values of the
     -- uninterpreted functions that their bodies call
     have hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,

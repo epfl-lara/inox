@@ -856,9 +856,36 @@ theorem guardSortsOk_spec {R : InputRead} {r : TermSteps} {L : Link} (h : unints
   have hg := h.1.2
   unfold guardSortsOk at hg
   simp only [ht, Bool.false_or, Bool.and_eq_true] at hg
-  have h2 := List.all_eq_true.mp hg.2 _ hf
+  have h2 := List.all_eq_true.mp hg.1.2 _ hf
   simp only [hfd, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
-  exact ⟨hg.1, fun T hT => (h2 T hT).symm⟩
+  exact ⟨hg.1.1, fun T hT => (h2 T hT).symm⟩
+
+/-- What `guardSortsOk` checks of the parameters of a guarded uninterpreted function accepted by
+`Link.restypOf` via its refined-result branch (not only `L.ur`). -/
+theorem guardSortsOk_restyp {R : InputRead} {r : TermSteps} {L : Link}
+    (h : unintsCheck R r L = true) (ht : R.total = false) {f c t : Id} {ps : List Param}
+    {U : Ty} {ts : List (Option Id)} (hf : (f, c) ∈ L.υ)
+    (hfd : L.unintTyOf R f = some (.PiType ps U)) (hts : L.uguardOf R f = some ts)
+    (hna : (param_types ps).all (argAsIs (L.argTyped R) R.ctors R.sorts) = false)
+    (htr : L.restypOf R f t = true) {t' : Id} {k' : LK} {U' : Ty}
+    (hmt : (t', k', U') ∈ L.tys) (hte : t' = t) :
+    (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+      ∀ T ∈ param_types ps, ((((L.freePar R T = true ∨ L.fnPar R T = true) ∨
+        collTy R.stepGt R.ctors R.sorts T = true) ∨ L.decDeep R T = true) ∨
+          ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A) ∧
+        deepParOk R r L T = true := by
+  unfold unintsCheck at h
+  simp only [Bool.and_eq_true] at h
+  have hg := h.1.2
+  unfold guardSortsOk at hg
+  simp only [ht, Bool.false_or, Bool.and_eq_true] at hg
+  have h2 := List.all_eq_true.mp hg.2 _ hf
+  have hany : L.tys.any (fun q => L.restypOf R f q.1) = true :=
+    List.any_eq_true.mpr ⟨(t', k', U'), hmt, by rwa [hte]⟩
+  simp only [hts, hfd] at h2
+  rw [ite_eq_left (by simp [hna, hany])] at h2
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
+  exact ⟨hg.1.1, fun T hT => (h2 T hT).symm⟩
 
 theorem mergeKeyCheck_spec {D : List Data} {cs : List Constructor} {K : Ty}
     (h : mergeKeyCheck D cs K = true) :
@@ -1526,22 +1553,40 @@ theorem params_have_types_argAsIs {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact ⟨has_type_argAsIs hO hTW hT.1 h, params_have_types_argAsIs hO hTW hT.2 hr⟩
 
 /-- The typing symbol of the results of an uninterpreted function (`Link.restypOf`) holds of what
-they are lowered to: Inox gives the arguments the types of the parameters, so that it gives the
-results the type of the results of the interpretation. -/
-theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+they are lowered to: unconditionally when all parameters pass `argAsIs` or `Link.uguardOf R f = none`,
+and otherwise on arguments where the domain guards of `Link.uguardOf` evaluate to `true` (#827). -/
+theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    [InterpsOk O R] (hTW : O.TypingWF R.program) (hCC : ClassCodes O R.program cd)
     (hit : R.InterpsTyped O) {r : TermSteps} {L : Link} [PerLink O R L]
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hυ : unintsCheck R r L = true)
-    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) (hnq : L.quots = none) {f c g t : Id} (hu : L.υ.lookup f = some c)
-    (hg : L.ψ.lookup f = some g)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r))
+    (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d)
+    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) (hnq : L.quots = none) {f c g t : Id}
+    (hu : L.υ.lookup f = some c) (hg : L.ψ.lookup f = some g)
     (ht : L.restypOf R f t = true) {ks : List LK} {k : LK}
     (hk : (L.sig R).apps g = some (ks, k)) {vs : List Value}
     (hHas : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs)) {fuel : Int} {v : Value}
     (hv : unintEvalAt noGraph O R.program fuel (L.fn f) (L.unintTargs f) vs = .Ok v) {v' : Value}
     (hvk : VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L)) :
-    ∃ gt, appGraph cd O R L (codesT O R.program cd) D t = some gt ∧ gt [v'] = .Ok (.BoolV true) := by
-  unfold Link.restypOf at ht
+    (L.uguardOf R f = none →
+      ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+        gt [v'] = .Ok (.BoolV true)) ∧
+    ∀ ts, L.uguardOf R f = some ts → ∀ vs', VKs (L.sig R).cmap (codesT O R.program cd) ks vs vs'
+      (linkCT O cd R L) →
+      (ts.length = vs'.length → ∀ gs, GuardVals (appGraph cd O R L (codesT O R.program cd) (dataOf r))
+        ts vs' gs → gs.all id = true →
+        ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+          gt [v'] = .Ok (.BoolV true)) ∧
+      (ts.length ≠ vs'.length →
+        ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+          gt [v'] = .Ok (.BoolV true)) := by
+  have ht0 := ht
+  rw [restypOf_eq] at ht
+  unfold Link.restypOfAux at ht
   split at ht
   · next T g' t' k' U' hfd hg' hft =>
     rw [hg] at hg'
@@ -1549,7 +1594,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     split at ht
     · next Ts U _ k0 hst hks =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at ht
-      obtain ⟨⟨⟨⟨hcl, hTs⟩, hkk⟩, hkT⟩, hU'⟩ := ht
+      obtain ⟨⟨⟨⟨hcl, hcond⟩, hkk⟩, hkT⟩, hU'⟩ := ht
       -- the kinds of the applications are those of the plain type of `f`
       obtain ⟨hna, hk⟩ := sig_apps_inv hk
       obtain ⟨Ts0, U0, hxT, hgT, -, -, -, hL⟩ :=
@@ -1567,33 +1612,125 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         Option.some.injEq, Prod.mk.injEq] at hk hks
       obtain ⟨rfl, rfl⟩ := hk
       obtain ⟨-, rfl⟩ := hks
-      have hargs := argTs_of_erase (H := L.argTyped R) (fun _ => argTyped_erase)
-        (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs
-          (argTys_per (O := O) hgT) hHas).2
-      -- the result is typed
-      have hvT : O.has_type R.program (.Env [] []) v U = true := by
-        obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
-        have hft := (interps_at hit hfd hmi).1
-        unfold FunTyped at hft
-        cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq,
-          Prod.mk.injEq] at hst
-        · obtain ⟨rfl, rfl⟩ := hst
-          exact ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
-            (have_types_argAsIs hO hTW hTs hargs)
-        · obtain ⟨rfl, rfl⟩ := hst
-          obtain ⟨bs, -, h⟩ := ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
-            (params_have_types_argAsIs hO hTW hTs hargs)
-          exact has_type_closedC hTW hcl h
-      have hvT' : O.has_type R.program (.Env [] []) v U' = true := by
-        rcases hU' with h | h
-        · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact hvT
-        · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact has_type_base hO hTW U hvT
-      have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT O R.program cd) htys
-        _ _ _ _ hft
-      refine ⟨_, hG, ?_⟩
-      obtain ⟨a, hl, ha⟩ := vk_of_symKind hkk ((codesAtTy_link hO hTW).vk hkT hvT' hvk)
-      simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
-      exact holds_self (holdsC_of ⟨a, hl, v, hvT', ha⟩)
+      have hargE := (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs
+        (argTys_per (O := O) hgT) hHas).2
+      have hargs := argTs_of_erase (H := L.argTyped R) (fun _ => argTyped_erase) hargE
+      have hfin : O.has_type R.program (.Env [] []) v U = true →
+          ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+            gt [v'] = .Ok (.BoolV true) := fun hvT => by
+        have hvT' : O.has_type R.program (.Env [] []) v U' = true := by
+          rcases hU' with h | h
+          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact hvT
+          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact has_type_base hO hTW U hvT
+        have hG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd)
+          htys _ _ _ _ hft
+        refine ⟨_, hG, ?_⟩
+        obtain ⟨a, hl, ha⟩ := vk_of_symKind hkk ((codesAtTy_link hO hTW).vk hkT hvT' hvk)
+        simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+        exact holds_self (holdsC_of ⟨a, hl, v, hvT', ha⟩)
+      by_cases hTs : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = true
+      · have hvT : O.has_type R.program (.Env [] []) v U = true := by
+          obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
+          have hft := (interps_at hit hfd hmi).1
+          unfold FunTyped at hft
+          cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq,
+            Prod.mk.injEq] at hst
+          · obtain ⟨rfl, rfl⟩ := hst
+            exact ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
+              (have_types_argAsIs hO hTW hTs hargs)
+          · obtain ⟨rfl, rfl⟩ := hst
+            obtain ⟨bs, -, h⟩ := ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
+              (params_have_types_argAsIs hO hTW hTs hargs)
+            exact has_type_closedC hTW hcl h
+        have hr0 := hfin hvT
+        exact ⟨fun _ => hr0, fun _ _ _ _ => ⟨fun _ _ _ _ => hr0, fun _ => hr0⟩⟩
+      · have hTsF : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = false :=
+          Bool.eq_false_iff.mpr hTs
+        rcases hcond with hbad | ⟨⟨hTref, _⟩, hdom⟩
+        · exact absurd hbad hTs
+        obtain ⟨ps, y, B, pred, rfl⟩ : ∃ ps y B pred, T = .PiType ps (.RefinementType y B pred) := by
+          cases T
+          case «PiType» ps U0 =>
+            cases U0
+            case RefinementType y B pred => exact ⟨ps, y, B, pred, rfl⟩
+            all_goals (change false = true at hTref; cases hTref)
+          all_goals (change false = true at hTref; cases hTref)
+        simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq] at hst
+        obtain ⟨rfl, rfl⟩ := hst
+        have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
+        have htyped : (R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
+            O.has_type R.program (.Env [] []) v (.RefinementType y B pred) = true := by
+          intro hpt
+          obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW _ hv
+          have hit0 := interps_at hit hfd hmi
+          rcases hpt with htot | hpt
+          · have hrr := hit0.2.2 htot
+            obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
+              rw [hargO.length_eq, param_types_len, Inox.Simplified.param_ids_length])
+            exact has_type_closedC hTW hcl (hrr vs hargO fuel v happ bs hbs)
+          · have hft := hit0.1
+            unfold FunTyped at hft
+            obtain ⟨bs, -, h⟩ := ((hft.2.2 vs hargO).answer hTW fuel v happ).2 hpt
+            exact has_type_closedC hTW hcl h
+        have hargP : List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
+            L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
+              vs (param_types ps) := by
+          rw [erase_all_eq_map] at hargE
+          exact (List.forall₂_map_right_iff.mp hargE).imp fun v T h =>
+            ⟨h.1, fun hf ha E => by
+              rw [← erase_erase T]; exact h.2.1 (by rw [isFnTy_erase_eq]; exact hf) ha E⟩
+        refine ⟨fun hug => ?_, fun ts hts vs' hvs' => ?_⟩
+        · rcases hdom with (htot | hfree) | hsome
+          · exact hfin (htyped (.inl htot))
+          · exact hfin (htyped (.inr (params_free (L := L) hO hTW hargP (List.all_eq_true.mp hfree))))
+          · rw [hug] at hsome; cases hsome
+        · obtain ⟨htot, hts'⟩ : R.total = false ∧ L.paramSyms R (param_types ps) = some ts := by
+            have := hts
+            simp only [Link.uguardOf, hfd] at this
+            split at this
+            · cases this
+            · next hn => exact ⟨by revert hn; cases R.total <;> simp, this⟩
+          have hlen : ts.length = vs'.length := by
+            obtain ⟨hvl, hkl⟩ := Inox.Lowered.vks_length hvs'
+            rw [uguardOf_length hfd hts, ← hvl, ← hkl, List.length_map,
+              erase_all_eq_map, List.length_map]
+          refine ⟨fun _ gs hgs hall => ?_, fun hne => absurd hlen hne⟩
+          obtain ⟨hQ, hsorts⟩ := guardSortsOk_restyp hυ htot (Inox.Lowered.mem_of_lookup hu)
+            hfd hts hTsF ht0 (List.mem_of_find?_eq_some hft) (by simpa using List.find?_some hft)
+          have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
+              collTy R.stepGt R.ctors R.sorts T = true ∨
+                ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A :=
+            fun T hT h1 h2 => by
+              rcases (hsorts T hT).1 with (((h | h) | h) | h) | h
+              · rw [h] at h2; cases h2
+              · simp only [Link.decTy, Bool.and_eq_true] at h1
+                have := argL_isFnTy h1.1
+                rw [fnPar_isFnTy h] at this; cases this
+              · exact .inl h
+              · simp only [Link.decDeep, h1, Bool.not_true, Bool.false_and,
+                  Bool.false_eq_true] at h
+              · exact .inr h
+          have : NotByResults := ⟨fun on => by rw [PerLink.tot (O := O) (L := L) on] at htot; cases htot⟩
+          have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
+            rkFix_ok (P := R.program) (fun h => by
+              obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
+              exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
+          have hks' : (erase_all (param_types ps)).map (paramKind L.τ (L.ds R) L.fg (L.cg R)) =
+              (param_types ps).map (L.parKind R) := by
+            rw [erase_all_eq_map, List.map_map]; rfl
+          obtain ⟨gs0, hgs0, hgt0⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk (keysCDatas_all _)
+            hts' hsorts' (fun T hT hdd t A hs hty => by
+              have h := (hsorts T hT).2
+              simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some,
+                deepSort, Bool.and_eq_true] at h
+              exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
+                fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩)
+            hargP (hks' ▸ hvs')
+            fun t ht g k T hf => ⟨fun hT => opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hu))
+              hts ht hf hT, tysGraph_appGraph htys t g k T hf⟩
+          have heq : gs = gs0 := GuardVals.unique hgs hgs0
+          rw [heq] at hall
+          exact hfin (htyped (.inr (hgt0 hall [])))
     · cases ht
   · cases ht
 

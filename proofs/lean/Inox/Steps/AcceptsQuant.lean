@@ -1261,24 +1261,24 @@ open Inox.Steps.LiftAsm in
 theorem lift_conn_prop_implies (tot : Bool) (Fs : List Fact) (a q b : Expr) :
     truthCheck tot "lift-assumptions" Fs (.PropImplies a (.PropAssume q b))
       (.PropAssume (.PropImplies a q) (.PropImplies a b)) = true := by
-  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+  rw [truthCheck_liftAssumptions]; simp [liftConn, liftConnRight, Accepts.exprEq_self]
 
 open Inox.Steps.LiftAsm in
 theorem lift_conn_bool_implies (tot : Bool) (Fs : List Fact) (a q b : Expr) :
     truthCheck tot "lift-assumptions" Fs (.Implies a (.Assume q b))
       (.Assume (.Implies a q) (.Implies a b)) = true := by
-  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+  rw [truthCheck_liftAssumptions]; simp [liftConn, liftConnRight, Accepts.exprEq_self]
 
 open Inox.Steps.LiftAsm in
 theorem lift_conn_prop_and (tot : Bool) (Fs : List Fact) (a q b : Expr) :
     truthCheck tot "lift-assumptions" Fs (.PropAnd [a, .PropAssume q b])
       (.PropAssume (.PropImplies a q) (.PropAnd [a, b])) = true := by
-  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+  rw [truthCheck_liftAssumptions]; simp [liftConn, liftConnRight, Accepts.exprEq_self]
 
 open Inox.Steps.LiftAsm in
 theorem lift_conn_bool_and (tot : Bool) (Fs : List Fact) (a q b : Expr) :
     truthCheck tot "lift-assumptions" Fs (.And [a, .Assume q b])
       (.Assume (.Implies a q) (.And [a, b])) = true := by
-  rw [truthCheck_liftAssumptions]; simp [liftConn, Accepts.exprEq_self]
+  rw [truthCheck_liftAssumptions]; simp [liftConn, liftConnRight, Accepts.exprEq_self]
 
 end Inox.Steps.AcceptsQuant

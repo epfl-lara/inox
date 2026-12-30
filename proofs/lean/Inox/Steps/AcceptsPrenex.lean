@@ -535,4 +535,79 @@ theorem prenex_and_bshF (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param) (op
   rw [truthCheck_prenex, hc]
   simp
 
+/-! ## Extended inhabited parameter types in `prenex` -/
+
+/-- `prenexCheck` lifts a quantifier over any single `Drop.inhabTy` parameter (such as `PropType`,
+`FunctionType _ Unit`, `PiType _ U` with `inertWit U`, or a `trivTrue`-refined type) past a
+non-inhabited prefix in a conjunction. -/
+theorem prenex_and_skip_inhabTy (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (pre post : List Expr) (z : Id) (U : Ty) (y : Id) (b b' : Expr)
+    (hR : Renamed [.Param z U] [y] b b') (hin : inhabTy U = true)
+    (hnd : (param_ids (.Param x T :: xr) ++ [y]).Nodup)
+    (hpre : NoInhabForall pre) (hpost : NoInhabForall post)
+    (hpp : ∀ e ∈ pre ++ post, offX [y] e = true) :
+    truthCheck true "prenex" Fs
+      (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z U] b :: post)))
+      (.Forall (.Param x T :: (xr ++ rn [.Param z U] [y])) (.PropAnd (pre ++ b' :: post))) = true :=
+  prenex_and_skip Fs x T xr pre post [.Param z U] [y] b b' hR (by simp [inhab, hin])
+    hnd hpre hpost hpp
+
+/-- `prenexBare` lifts a quantifier over any single `Drop.inhabTy` parameter past a non-inhabited
+prefix in a bare conjunction. -/
+theorem prenex_bare_and_skip_inhabTy (Fs : List Fact) (pre post : List Expr) (z : Id) (U : Ty)
+    (y : Id) (b b' : Expr) (hR : Renamed [.Param z U] [y] b b') (hin : inhabTy U = true)
+    (hpre : NoInhabForall pre) (hpost : NoInhabForall post)
+    (hpp : ∀ e ∈ pre ++ post, offX [y] e = true) :
+    truthCheck true "prenex" Fs (.PropAnd (pre ++ .Forall [.Param z U] b :: post))
+      (.Forall (rn [.Param z U] [y]) (.PropAnd (pre ++ b' :: post))) = true :=
+  prenex_bare_and_skip Fs pre post [.Param z U] [y] b b' hR (by simp [inhab, hin])
+    hpre hpost hpp
+
+/-- `prenexPart` lifts a propositional-body quantifier over any `Drop.inhabTy` parameter out of a
+conjunction while keeping `PropAnd` under partial functions. -/
+theorem prenex_and_prop_part_inhabTy (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty)
+    (xr : List Param) (pre post : List Expr) (z : Id) (U : Ty) (y : Id) (b b' : Expr)
+    (hp : Inox.FMono.propForm b = true) (hR : Renamed [.Param z U] [y] b b')
+    (hin : inhabTy U = true) (hnd : (param_ids (.Param x T :: xr) ++ [y]).Nodup)
+    (hpre : NoInhabForall pre) (hpost : NoInhabForall post)
+    (hpp : ∀ e ∈ pre ++ post, offX [y] e = true) (hnf : NotForall b') :
+    truthCheck tot "prenex" Fs
+      (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z U] b :: post)))
+      (.Forall (.Param x T :: (xr ++ rn [.Param z U] [y])) (.PropAnd (pre ++ b' :: post))) = true :=
+  prenex_and_prop_part tot Fs x T xr pre post [.Param z U] [y] b b' hp hR (by simp [inhab, hin])
+    hnd hpre hpost hpp hnf
+
+/-- Specialization of `prenex_and_skip_inhabTy` to `PropType`, `FunctionType _ Unit`,
+`PiType _ U` (`inertWit U = some wu`), and `trivTrue`-refined types. -/
+theorem prenex_and_skip_ext (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
+    (pre post : List Expr) (z y : Id) (Ts : List Ty) (qs : List Param) {U : Ty} {wu : Expr}
+    (hu : inertWit U = some wu) {u : Ty} {p : Expr} (hpt : trivTrue p = true)
+    (hinu : inhabTy u = true) (b b' : Expr)
+    (hnd : (param_ids (.Param x T :: xr) ++ [y]).Nodup)
+    (hpre : NoInhabForall pre) (hpost : NoInhabForall post)
+    (hpp : ∀ e ∈ pre ++ post, offX [y] e = true) :
+    (Renamed [.Param z .PropType] [y] b b' →
+      truthCheck true "prenex" Fs
+        (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z .PropType] b :: post)))
+        (.Forall (.Param x T :: (xr ++ rn [.Param z .PropType] [y])) (.PropAnd (pre ++ b' :: post))) = true) ∧
+    (Renamed [.Param z (.FunctionType Ts .UnitType)] [y] b b' →
+      truthCheck true "prenex" Fs
+        (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z (.FunctionType Ts .UnitType)] b :: post)))
+        (.Forall (.Param x T :: (xr ++ rn [.Param z (.FunctionType Ts .UnitType)] [y])) (.PropAnd (pre ++ b' :: post))) = true) ∧
+    (Renamed [.Param z (.PiType qs U)] [y] b b' →
+      truthCheck true "prenex" Fs
+        (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z (.PiType qs U)] b :: post)))
+        (.Forall (.Param x T :: (xr ++ rn [.Param z (.PiType qs U)] [y])) (.PropAnd (pre ++ b' :: post))) = true) ∧
+    (Renamed [.Param z (.RefinementType z u p)] [y] b b' →
+      truthCheck true "prenex" Fs
+        (.Forall (.Param x T :: xr) (.PropAnd (pre ++ .Forall [.Param z (.RefinementType z u p)] b :: post)))
+        (.Forall (.Param x T :: (xr ++ rn [.Param z (.RefinementType z u p)] [y])) (.PropAnd (pre ++ b' :: post))) = true) :=
+  ⟨fun hR => prenex_and_skip_inhabTy Fs x T xr pre post z .PropType y b b' hR rfl hnd hpre hpost hpp,
+   fun hR => prenex_and_skip_inhabTy Fs x T xr pre post z (.FunctionType Ts .UnitType) y b b' hR
+     (by simp [inhabTy, inertWit]) hnd hpre hpost hpp,
+   fun hR => prenex_and_skip_inhabTy Fs x T xr pre post z (.PiType qs U) y b b' hR
+     (by simp [inhabTy, hu]) hnd hpre hpost hpp,
+   fun hR => prenex_and_skip_inhabTy Fs x T xr pre post z (.RefinementType z u p) y b b' hR
+     (by simp [inhabTy, hpt, hinu]) hnd hpre hpost hpp⟩
+
 end Inox.Steps.AcceptsPrenex

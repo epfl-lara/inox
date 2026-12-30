@@ -6,6 +6,7 @@ public import Inox.KeysInf
 public import Inox.KeyCountDepth
 public import Inox.CountBridge
 public import Inox.CountsSame
+public import Inox.ValueCount
 public import Inox.Typing
 import all Inox.Semantics
 
@@ -241,6 +242,185 @@ theorem countIs_free {Ps P : Program} {t : Ty} {N : Option Int}
     simp only [CountsSame.progSorts, CountsSame.progCtors] at H C
     rw [CountsSame.bounded_count_same H C c ht]
     exact h c hc rfl
+
+/-- A type has at most one count in a given program (`none` for infinite, `some n` for finite). -/
+theorem countIs_unique {P : Program} {kt : Ty} {N1 N2 : Option Int}
+    (h1 : CountIs P kt N1) (h2 : CountIs P kt N2) : N1 = N2 := by
+  cases P with | Program fs cs ss is fe ft =>
+  cases N1 with
+  | none =>
+    cases N2 with
+    | none => rfl
+    | some n2 =>
+      simp only [CountIs, keysInf] at h1
+      have := h2 1 (by omega) rfl
+      rw [this] at h1; cases h1
+  | some n1 =>
+    cases N2 with
+    | none =>
+      simp only [CountIs, keysInf] at h2
+      have := h1 1 (by omega) rfl
+      rw [this] at h2; cases h2
+    | some n2 =>
+      let c : Int := max (max n1 n2) 1
+      have hc : 0 < c := by omega
+      have e1 := h1 c hc rfl
+      have e2 := h2 c hc rfl
+      rw [e1] at e2
+      simp only [Option.some.injEq] at e2
+      have m1 : Semantics.min n1 c = n1 := by unfold Semantics.min; split <;> omega
+      have m2 : Semantics.min n2 c = n2 := by unfold Semantics.min; split <;> omega
+      rw [m1, m2] at e2
+      rw [e2]
+
+/-- Transfer `CountIs` between any two programs related by an all-types `CountsSame.CountBisim`
+(including renamed/monomorphized/recursive ADTs, tuples, sets, maps, and all primitives). -/
+theorem countIs_of_bisim {Ps P : Program} {R : Ty → Ty → Prop}
+    (H : CountsSame.CountBisim (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) R)
+    {t t' : Ty} {N : Option Int} (hR : R (erase t) (erase t')) (h : CountIs Ps t N) :
+    CountIs P t' N := by
+  cases N with
+  | none =>
+    simp only [CountIs] at h ⊢
+    rw [CountsSame.countBisim_keysInf H hR]
+    exact h
+  | some n =>
+    intro c hc fs cs ss is fe ft hP
+    subst hP
+    cases Ps with | Program fs' cs' ss' is' fe' ft' =>
+    simp only [CountsSame.progSorts, CountsSame.progCtors] at H
+    rw [CountsSame.countBisim_bounded H (by omega) hR]
+    exact h c hc rfl
+
+/-- Transfer `CountIs` across sort renaming `ρ` when `CountsSame.SameOnBy` holds. -/
+theorem countIs_of_sameOnBy {ρ : Id → Id} {S : Id → Bool} {Ps P : Program}
+    (H : CountsSame.SameOnBy ρ S (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P))
+    (C : CountsSame.Closed S (CountsSame.progCtors Ps))
+    {t : Ty} {N : Option Int} (ht : CountsSame.inS S (erase t) = true) (h : CountIs Ps t N) :
+    CountIs P (CountsSame.renameTy ρ t) N := by
+  cases N with
+  | none =>
+    simp only [CountIs] at h ⊢
+    rw [keysInf_erase (P := P) (t' := CountsSame.renameTy ρ (erase t))
+        (by rw [CountsSame.renameTy_erase, erase_erase]),
+      CountsSame.keysInf_sameBy H C ht,
+      keysInf_erase (P := Ps) (erase_erase t)]
+    exact h
+  | some n =>
+    intro c hc fs cs ss is fe ft hP
+    subst hP
+    cases Ps with | Program fs' cs' ss' is' fe' ft' =>
+    simp only [CountsSame.progSorts, CountsSame.progCtors] at H C
+    rw [← CountsSame.renameTy_erase, CountsSame.bounded_count_sameBy H C c ht]
+    exact h c hc rfl
+
+/-- Transfer `CountIs` between any two programs satisfying `CountsSame.sameCountsP`. -/
+theorem countIs_of_sameCounts {Ps P : Program} (h : CountsSame.sameCountsP Ps P = true)
+    {t : Ty} {N : Option Int} (ht : CountIs Ps t N) : CountIs P t N := by
+  cases N with
+  | none =>
+    simp only [CountIs] at ht ⊢
+    rw [CountsSame.sameCounts_keysInf h t]
+    exact ht
+  | some n =>
+    intro c hc fs cs ss is fe ft hP
+    subst hP
+    cases Ps with | Program fs' cs' ss' is' fe' ft' =>
+    have := CountsSame.sameCounts_keys h (erase t) c
+    rw [this]
+    exact ht c hc rfl
+
+open Classical in
+/-- The program-level count of a key type `kt` in `P`: `none` when `keysInf P kt = true`
+(or uncounted), and `some n` when `bounded_count` counts `min n c` for all `c > 0`.
+Covers all types uniformly (infinite, finite primitives, ADTs/enums, recursive ADTs, tuples,
+sets, maps, type parameters, floating-point types). -/
+noncomputable def progKeyN (P : Program) (kt : Ty) : Option Int :=
+  match P with
+  | .Program _ cs ss _ _ _ =>
+    if (bounded_count ss cs 1 (erase kt)).isNone then none
+    else if h : ∃ n : Int, ∀ c, 0 < c → bounded_count ss cs c (erase kt) = some (Semantics.min n c)
+      then some h.choose
+      else none
+
+/-- Every type satisfies `CountIs P kt (progKeyN P kt)` in any program whose sorts are inhabited,
+reusing `ValueCount.typed_count`. -/
+theorem countIs_progKeyN {O : Oracle} {P : Program} (hO : O.Sound)
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P)) (kt : Ty) :
+    CountIs P kt (progKeyN P kt) := by
+  cases P with | Program fs cs ss is fe ft =>
+  simp only [CountsSame.progSorts, CountsSame.progCtors] at hS
+  unfold progKeyN
+  cases hb : bounded_count ss cs 1 (erase kt) with
+  | none => simp [CountIs, keysInf, hb]
+  | some m =>
+    obtain ⟨n, -, hc, -, -⟩ := ValueCount.typed_count (fs := fs) (is := is) (fe := fe) (ft := ft) hO hS hb
+    have hex : ∃ n : Int, ∀ c, 0 < c → bounded_count ss cs c (erase kt) = some (Semantics.min n c) :=
+      ⟨n, hc⟩
+    simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hex, ↓reduceDIte]
+    intro c hc0 _ _ _ _ _ _ hP
+    cases hP
+    exact hex.choose_spec c hc0
+
+theorem progKeyN_eq_of_countIs {P : Program} {kt : Ty} {N : Option Int} (h : CountIs P kt N) :
+    progKeyN P kt = N := by
+  cases P with | Program fs cs ss is fe ft =>
+  unfold progKeyN
+  cases N with
+  | none =>
+    simp only [CountIs, keysInf] at h
+    simp [h]
+  | some n =>
+    have hb : bounded_count ss cs 1 (erase kt) = some (Semantics.min n 1) := h 1 (by omega) rfl
+    have hex : ∃ m : Int, ∀ c, 0 < c → bounded_count ss cs c (erase kt) = some (Semantics.min m c) :=
+      ⟨n, fun c hc => h c hc rfl⟩
+    simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hex, ↓reduceDIte]
+    exact countIs_unique
+      (fun c hc _ _ _ _ _ _ hP => by cases hP; exact hex.choose_spec c hc) h
+
+theorem progKeyN_of_keysOk {P : Program} {k : Shape} {kt : Ty} (h : KeysOk k kt) :
+    progKeyN P kt = keyN k :=
+  progKeyN_eq_of_countIs (countIs_of_keysOk h)
+
+theorem progKeyN_congr {P : Program} {t t' : Ty} (h : erase t = erase t') :
+    progKeyN P t = progKeyN P t' := by
+  cases P with | Program fs cs ss is fe ft =>
+  simp only [progKeyN]
+  rw [h]
+
+theorem progKeyN_of_bisim {O : Oracle} {Ps P : Program} {R : Ty → Ty → Prop}
+    (hO : O.Sound) (hS : ValueCount.SortsInhabited (CountsSame.progSorts Ps) (CountsSame.progCtors Ps))
+    (H : CountsSame.CountBisim (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) R)
+    {t t' : Ty} (hR : R (erase t) (erase t')) : progKeyN P t' = progKeyN Ps t :=
+  progKeyN_eq_of_countIs (countIs_of_bisim H hR (countIs_progKeyN hO hS t))
+
+theorem progKeyN_of_sameOnBy {O : Oracle} {ρ : Id → Id} {S : Id → Bool} {Ps P : Program}
+    (hO : O.Sound) (hS : ValueCount.SortsInhabited (CountsSame.progSorts Ps) (CountsSame.progCtors Ps))
+    (H : CountsSame.SameOnBy ρ S (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P))
+    (C : CountsSame.Closed S (CountsSame.progCtors Ps))
+    {t : Ty} (ht : CountsSame.inS S (erase t) = true) :
+    progKeyN P (CountsSame.renameTy ρ t) = progKeyN Ps t :=
+  progKeyN_eq_of_countIs (countIs_of_sameOnBy H C ht (countIs_progKeyN hO hS t))
+
+/-- Every key type is either infinite (`keysInf P kt = true`) or has a finite program-level count
+`some n` with `Encoded.KeyBound`, reusing `ValueCount.keysInf_or_keyBound`. -/
+theorem countIs_or_keysInf {O : Oracle} {P : Program} (hO : O.Sound)
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
+    {K : Value → Prop} {kt : Ty}
+    (hK : ∀ v, K v → ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase kt) v) :
+    keysInf P kt = true ∨ (∃ n, CountIs P kt (some n) ∧ Encoded.KeyBound O P K kt) := by
+  cases P with | Program fs cs ss is fe ft =>
+  simp only [CountsSame.progSorts, CountsSame.progCtors] at hS hK
+  cases hb : bounded_count ss cs 1 (erase kt) with
+  | none => exact .inl (by simp [keysInf, hb])
+  | some m =>
+    obtain ⟨n, -, hc, -, hlen⟩ := ValueCount.typed_count hO hS hb
+    exact .inr ⟨n, fun c hc0 _ _ _ _ _ _ hP => by cases hP; exact hc c hc0,
+      ⟨n, hc, fun L hL hp => hlen L (fun x hx => hK x (hL x hx)) hp⟩⟩
 
 theorem keyCnt_congr {P : Program} {k : Shape} {t t' : Ty} (h : erase t = erase t') :
     KeyCnt P k t ↔ KeyCnt P k t' := by
@@ -1154,6 +1334,46 @@ theorem bound_hasS {K : Shape} : Bound (HasS O P F Rep K) (eqB O P) (keyN K) := 
     refine KeyCount.length_le_keyCard (finShape_finKey hf)
       (hd.imp_of_mem fun ha _ hab he => ?_) hp
     subst he; rw [eqB_of_veq (veq_refl hO hL (hLs _ ha))] at hab; cases hab
+
+omit hL in
+/-- For **every** key type whose count is given by `CountIs P kt N` (infinite or finite,
+including ADTs/enums, recursive ADTs, tuples, sets, maps, type parameters, floating-point types),
+no list of pairwise distinct `ValueCount.Typed` keys is longer than `N`. -/
+theorem bound_of_countIs_typed
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
+    {CK : Value → Prop} {kt : Ty} {N : Option Int}
+    (hN : CountIs P kt N)
+    (hT : ∀ v, CK v → ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase kt) v) :
+    Bound CK (eqB O P) N := by
+  cases P with | Program fs cs ss is fe ft =>
+  simp only [CountsSame.progSorts, CountsSame.progCtors] at hS hT
+  intro n hn L hL hd
+  subst hn
+  have hbc : bounded_count ss cs (max n 1) (erase kt) = some (Semantics.min n (max n 1)) :=
+    hN (max n 1) (by omega) rfl
+  have hm : Semantics.min n (max n 1) = n := by unfold Semantics.min; split <;> omega
+  rw [hm] at hbc
+  obtain ⟨n', -, hc', -, hb⟩ := ValueCount.typed_count hO hS hbc
+  have heq : (some n' : Option Int) = some n :=
+    countIs_unique (fun c hc _ _ _ _ _ _ hP => by cases hP; exact hc' c hc) hN
+  cases heq
+  exact hb L (fun x hx => hT x (hL x hx)) (hd.imp fun h => by
+    rintro ⟨fuel, hf⟩
+    have hv : Veq O (.Program fs cs ss is fe ft) _ _ true := (veq_iff hO).2 ⟨fuel, hf⟩
+    rw [eqB_of_veq hv] at h; cases h)
+
+omit hL in
+/-- `mapEqC_iff` for **every** key type using program-level `CountIs` and `ValueCount.Typed`. -/
+theorem mapEqC_iff_of_typed
+    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
+    {CK CV : Value → Prop} {kt : Ty} {N : Option Int}
+    (hK : EquivOn CK (eqB O P)) (hN : CountIs P kt N)
+    (hT : ∀ v, CK v → ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase kt) v)
+    {xs ys : List MapEntry} {d d' : Value} (hxs : MapIn CK CV xs) (hys : MapIn CK CV ys) :
+    mapEqC (eqB O P) N xs d ys d' = true ↔
+      (eqB O P d d' = true ∨ Cov (eqB O P) N xs ys) ∧
+        ∀ k, CK k → eqB O P (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true :=
+  mapEqC_iff hK (bound_of_countIs_typed hO hS hN hT) hxs hys
 
 theorem veq_symm (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (h : Veq O P a b r) :
     Veq O P b a r :=

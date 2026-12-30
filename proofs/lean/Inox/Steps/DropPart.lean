@@ -21,12 +21,14 @@ type where the parameters before it have their values, and the body has the same
 it doesn't read it: it is of the fragment of `Drop.avoids`, or of any form where the parameter is
 not free in it (`Drop.ftruth_off_mid`), or shadowed by an earlier parameter (`ftruth_shadow_mid`).
 
-`inhabTyExt` extends `Drop.inhabTy` with `PropType`, trivial refinements
-(`RefinementType _ u (.BooleanLiteral true)`), functions and dependent functions (`FunctionType`,
-`PiType`) returning any `inertWit` type (`Int`, `Bool`, `Unit`, and trivial refinements thereof),
-and `MapType`/`TupleType`/`SigmaType` built recursively over `inhabTyExt`. Arbitrary `ADTType`
-cannot be checked inhabited without the program's constructors and invariants, which
-`TruthCheck.check` does not receive.
+`Drop.inhabTy` includes `PropType`, trivially-true refinements (`Drop.trivTrue`), functions and
+dependent functions (`FunctionType`, `PiType`) returning any `Drop.inertWit` type (`Int`, `Bool`,
+`Unit`, and `trivTrue` refinements thereof), `SetType`/`BagType`/`MapType`/`TupleType`/`SigmaType`,
+and all primitive/base types. The aliases `inhabTyExt`, `inhabTysExt`, `inhabExt`, and `inertWit`
+delegate directly to `Drop` for backward compatibility. Arbitrary `ADTType`, `TypeParameter`, and
+non-trivial `RefinementType` cannot be checked inhabited without the program's constructors, sorts,
+and invariants, which `TruthCheck.check` (`Steps/Table.lean`) and `Simplified.Fact` do not receive;
+non-`inert_expr` closures require `O.admits` (`Semantics.inert_expr`).
 
 A quantifier of the body `true` is `true` (`trueBody`), whatever its parameters, and a quantifier
 of the body `false` over `inhabExt` parameters is `false` even under partial functions
@@ -39,390 +41,105 @@ open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged Ino
 
 variable {Gs : Graph}
 
-/-- A type whose witness is an `inert_expr` literal (`IntegerLiteral 0`, `BooleanLiteral true`,
-`UnitLiteral`), extended through trivial refinements. -/
-def inertWit : Ty → Option Expr
-  | .IntegerType => some (.IntegerLiteral 0)
-  | .BooleanType => some (.BooleanLiteral true)
-  | .UnitType => some .UnitLiteral
-  | .RefinementType _ u (.BooleanLiteral true) => inertWit u
-  | _ => none
+/-- Backward-compatible alias for `Drop.inertWit`. -/
+abbrev inertWit : Ty → Option Expr := Drop.inertWit
 
 theorem inertWit_mem {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
     (wu = .IntegerLiteral 0 ∧ erase U = .IntegerType) ∨
     (wu = .BooleanLiteral true ∧ erase U = .BooleanType) ∨
-    (wu = .UnitLiteral ∧ erase U = .UnitType) := by
-  cases hU : U with
-  | IntegerType => rw [hU] at h; cases h; exact .inl ⟨rfl, rfl⟩
-  | BooleanType => rw [hU] at h; cases h; exact .inr (.inl ⟨rfl, rfl⟩)
-  | UnitType => rw [hU] at h; cases h; exact .inr (.inr ⟨rfl, rfl⟩)
-  | RefinementType x u p =>
-    rw [hU] at h
-    cases p with
-    | BooleanLiteral b =>
-      cases b with
-      | true =>
-        simp only [inertWit] at h
-        exact inertWit_mem (U := u) h
-      | false => simp [inertWit] at h
-    | _ => simp [inertWit] at h
-  | _ => rw [hU] at h; simp [inertWit] at h
-termination_by sizeOf U
-decreasing_by rw [hU]; simp_wf; omega
+    (wu = .UnitLiteral ∧ erase U = .UnitType) :=
+  Drop.inertWit_mem h
 
 theorem inertWit_inert {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
-    inert_expr wu = true := by
-  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+    inert_expr wu = true :=
+  Drop.inertWit_inert h
 
 theorem inertWit_pure {U : Ty} {wu : Expr} (h : inertWit U = some wu) (ss : List ADTSort) :
-    pure_expr ss wu = true := by
-  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+    pure_expr ss wu = true :=
+  Drop.inertWit_pure h ss
 
 theorem inertWit_closed {U : Ty} {wu : Expr} (h : inertWit U = some wu) (x : Id) :
-    occurs_free x wu = false := by
-  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+    occurs_free x wu = false :=
+  Drop.inertWit_closed h x
 
 theorem inertWit_type_of {U : Ty} {wu : Expr} (h : inertWit U = some wu)
     (P : Program) (sub ctx : List Param) :
-    type_of P [] sub ctx wu = some (erase U) := by
-  cases P
-  rcases inertWit_mem h with ⟨rfl, hU⟩ | ⟨rfl, hU⟩ | ⟨rfl, hU⟩ <;>
-    (rw [hU]; unfold type_of; rfl)
+    type_of P [] sub ctx wu = some (erase U) :=
+  Drop.inertWit_type_of h P sub ctx
 
 theorem is_type_erase_inert {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
-    is_type (erase U) (some (erase U)) = true := by
-  rcases inertWit_mem h with ⟨_, hU⟩ | ⟨_, hU⟩ | ⟨_, hU⟩ <;>
-    (rw [hU]; simp [is_type])
+    is_type (erase U) (some (erase U)) = true :=
+  Drop.is_type_erase_inert h
 
-mutual
-/-- Extended inhabitedness check for a single type: includes `Drop.inhabTy`, `PropType`, trivial
-refinements (`RefinementType _ u (.BooleanLiteral true)`), functions and dependent functions
-(`FunctionType`/`PiType`) returning any `inertWit` type, and `MapType`/`TupleType`/`SigmaType`
-built recursively over `inhabTyExt`. -/
-def inhabTyExt : Ty → Bool
-  | .PropType => true
-  | .RefinementType _ u (.BooleanLiteral true) => inhabTyExt u
-  | .FunctionType _ u => (inertWit u).isSome
-  | .PiType _ u => (inertWit u).isSome
-  | .MapType _ w => inhabTyExt w
-  | .TupleType ts => inhabTysExt ts
-  | .SigmaType ps tb => inhabExt ps && inhabTyExt tb
-  | T => inhabTy T
+/-- Backward-compatible alias for `Drop.inhabTy`. -/
+abbrev inhabTyExt : Ty → Bool := Drop.inhabTy
 
-def inhabTysExt : List Ty → Bool
-  | [] => true
-  | t :: ts => inhabTyExt t && inhabTysExt ts
+/-- Backward-compatible alias for `Drop.inhabTys`. -/
+abbrev inhabTysExt : List Ty → Bool := Drop.inhabTys
 
-/-- Extended inhabitedness check for a list of parameters. -/
-def inhabExt : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => inhabTyExt T && inhabExt ps
-end
+/-- Backward-compatible alias for `Drop.inhab`. -/
+abbrev inhabExt : List Param → Bool := Drop.inhab
 
 section
 variable {O : Oracle} {P : Program}
 
 theorem holds_true_det (hO : O.Sound) (env : Env) :
     O.Det (.holds P env (.BooleanLiteral true)) true :=
-  have _ := hO
-  Oracle.Det.step fun _ _ => by
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    exact ⟨0, .BoolV true, by simp [eval_with, value_holds_with]⟩
+  Drop.holds_true_det hO env
 
 theorem inertWit_typed (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
     ∃ v, (∀ fuel env, eval O P true fuel env wu = .Ok v) ∧
          (∀ qa fuel env, eval_with O qa P true fuel env wu = .Ok v) ∧
          (∀ env', O.Det (.has_type P env' v U) true) ∧
-         (∀ env', O.Det (.has_type P env' v (erase U)) true) := by
-  cases hU : U with
-  | IntegerType =>
-    rw [hU] at h; cases h
-    exact ⟨.IntV 0, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
-      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
-  | BooleanType =>
-    rw [hU] at h; cases h
-    exact ⟨.BoolV true, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
-      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
-  | UnitType =>
-    rw [hU] at h; cases h
-    exact ⟨.UnitV, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
-      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
-  | RefinementType x u p =>
-    rw [hU] at h
-    cases p with
-    | BooleanLiteral b =>
-      cases b with
-      | true =>
-        simp only [inertWit] at h
-        obtain ⟨v, hev, hevw, ht, hte⟩ := inertWit_typed hO (U := u) h
-        exact ⟨v, hev, hevw, fun env' => Oracle.Det.step fun qa hqa => by
-          simp only [Oracle.rhsWith, hqa _ _ (ht env'), hqa _ _ (holds_true_det hO _),
-            Bool.and_self], hte⟩
-      | false => simp [inertWit] at h
-    | _ => simp [inertWit] at h
-  | _ => rw [hU] at h; simp [inertWit] at h
-termination_by sizeOf U
-decreasing_by rw [hU]; simp_wf; omega
+         (∀ env', O.Det (.has_type P env' v (erase U)) true) :=
+  Drop.inertWit_typed hO h
 
 theorem inertWit_resolve (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = some wu)
-    (tys : List TypeBinding) : erase (O.resolve tys U) = erase U := by
-  cases hU : U with
-  | IntegerType => rw [hO.resolve]
-  | BooleanType => rw [hO.resolve]
-  | UnitType => rw [hO.resolve]
-  | RefinementType x u p =>
-    rw [hU] at h
-    cases p with
-    | BooleanLiteral b =>
-      cases b with
-      | true =>
-        rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type,
-          Inox.Semantics.erase_subst_resolve hO tys]
-        simp only [inertWit] at h
-        exact inertWit_resolve hO (U := u) h tys
-      | false => simp [inertWit] at h
-    | _ => simp [inertWit] at h
-  | _ => rw [hU] at h; simp [inertWit] at h
-termination_by sizeOf U
-decreasing_by rw [hU]; simp_wf; omega
+    (tys : List TypeBinding) : erase (O.resolve tys U) = erase U :=
+  Drop.inertWit_resolve hO h tys
 
-theorem resolve_params_length (hO : O.Sound) (tys : List TypeBinding) :
-    ∀ ps : List Param, (O.resolve_params tys ps).length = ps.length
-  | [] => by rw [hO.resolve_params]
-  | .Param _ _ :: ps => by rw [hO.resolve_params]; simp [resolve_params_length hO tys ps]
+theorem resolve_params_length (hO : O.Sound) (tys : List TypeBinding) (ps : List Param) :
+    (O.resolve_params tys ps).length = ps.length :=
+  Drop.resolve_params_length hO tys ps
 
-theorem erase_params_length : ∀ ps : List Param, (erase_params ps).length = ps.length
-  | [] => rfl
-  | .Param _ _ :: ps => by simp [erase_params, erase_params_length ps]
+theorem erase_params_length (ps : List Param) : (erase_params ps).length = ps.length :=
+  Drop.erase_params_length ps
 
-open Classical in
 theorem inertClosure_admitted (hO : O.Sound) {U : Ty} {wu : Expr} (hu : inertWit U = some wu)
     {Ts' : List Ty} {t : Ty} (heq : erase t = .FunctionType Ts' (erase U)) :
-    admitted O P t (.ClosureV (witParams Ts') wu (.Env [] [])) = true := by
-  have hadm0 : admissible O P (O.lambdas P) t (.ClosureV (witParams Ts') wu (.Env [] [])) = true := by
-    unfold admissible
-    refine decide_eq_true ⟨.ClosureV (witParams Ts') wu (.Env [] []), [], ?_⟩
-    rw [Inox.Equivalent.eqv_refl, Bool.true_and, heq]
-    have hwt : ∀ sub ctx, type_of P [] sub ctx wu = some (erase U) :=
-      fun sub ctx => inertWit_type_of hu P sub ctx
-    have hpu : ∀ ss, pure_expr ss wu = true := fun ss => inertWit_pure hu ss
-    have hrd : ∀ ss, reads_declared ss (witParams Ts') wu = true := fun ss =>
-      reads_declared_of_closed (inertWit_closed hu) _
-    simp only [instances_ok, value_checks, no_type_bindings, param_types_wit, hpu, hrd,
-      Bool.true_and, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
-    rw [Inox.Semantics.erase_subst_resolve_all hO [] Ts', Inox.Bridge.resolve_all_empty hO]
-    exact ⟨rfl, .inl ⟨[], by simp [ctx_bound, ctx_covers, captured_typed, declared_params, hwt,
-      Inox.Semantics.erase_erase, is_type]⟩⟩
-  exact admitted_of_inert hadm0 (inertWit_inert hu)
+    admitted O P t (.ClosureV (witParams Ts') wu (.Env [] [])) = true :=
+  Drop.inertClosure_admitted hO hu heq
 
-open Classical in
 theorem fn_inertWit_det (hO : O.Sound) (Ts : List Ty) {U : Ty} {wu : Expr}
     (hu : inertWit U = some wu) (env : Env) :
-    ∃ v, O.Det (.has_type P env v (.FunctionType Ts U)) true := by
-  cases env with
-  | Env tys vars =>
-  obtain ⟨r', _, hevw, hrt, hrte⟩ := inertWit_typed (P := P) hO hu
-  let Ts' := erase_all (O.resolve_all tys Ts)
-  have hlen : Ts'.length = Ts.length := by
-    have h1 : ∀ ts : List Ty, (erase_all ts).length = ts.length := fun ts => by
-      induction ts with
-      | nil => rfl
-      | cons _ ts ih => simp [erase_all, ih]
-    have h2 : ∀ ts : List Ty, (O.resolve_all tys ts).length = ts.length := fun ts => by
-      induction ts with
-      | nil => rw [hO.resolve_all]
-      | cons _ ts ih => rw [hO.resolve_all]; simp [ih]
-    simp only [Ts', h1, h2]
-  refine ⟨.ClosureV (witParams Ts') wu (.Env [] []), ?_⟩
-  have hft : O.Det (.function_terminates P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) Ts) true :=
-    Inox.Typing.function_terminates_of_body_det ((witParams_length Ts').trans hlen) fun qa env'' =>
-      ⟨0, Int.le_refl 0, r', hevw qa 0 env''⟩
-  have hU : erase (O.resolve tys U) = erase U := inertWit_resolve hO hu tys
-  have hfh : O.Det (.function_has_type P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) Ts U) true := by
-    apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith]
-    refine decide_eq_true (fun vs fuel' r => ?_)
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-    by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs = .Ok r
-    · right
-      simp only [apply_with, hevw] at ha
-      split at ha
-      · cases ha
-      · split at ha
-        · cases ha
-          simp only [env_types, env_vars, hU]
-          exact ⟨.inr (hqa _ _ (hrte (.Env [] vars))), .inr (hqa _ _ (hrt (.Env tys vars)))⟩
-        · cases ha
-        · cases ha
-    · left; exact ha
-  apply Oracle.Det.step; intro qa hqa
-  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
-      erase_all (O.resolve_all tys Ts) := by
-    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
-      Inox.Semantics.erase_all_erase_all]
-  have heq : erase (O.resolve tys (.FunctionType Ts U)) = .FunctionType Ts' (erase U) := by
-    rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
-    simp only [erase, Inox.Semantics.erase_subst_resolve_all hO tys Ts,
-      Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
-  have hadm := inertClosure_admitted (P := P) hO hu heq
-  have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
-    (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
-  simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,
-    hqa _ _ hfh, hqa _ _ hft, hcg, hadm]
+    ∃ v, O.Det (.has_type P env v (.FunctionType Ts U)) true :=
+  Drop.fn_inertWit_det hO Ts hu env
 
-open Classical in
 theorem pi_inertWit_det (hO : O.Sound) (ps : List Param) {U : Ty} {wu : Expr}
     (hu : inertWit U = some wu) (env : Env) :
-    ∃ v, O.Det (.has_type P env v (.PiType ps U)) true := by
-  cases env with
-  | Env tys vars =>
-  obtain ⟨r', _, hevw, hrt, hrte⟩ := inertWit_typed (P := P) hO hu
-  let Ts' := erase_params (O.resolve_params tys ps)
-  have hlen : Ts'.length = ps.length := by
-    simp only [Ts', erase_params_length, resolve_params_length hO tys ps]
-  refine ⟨.ClosureV (witParams Ts') wu (.Env [] []), ?_⟩
-  have hpt : O.Det (.pi_terminates P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) ps) true := by
-    apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith]
-    split
-    · rfl
-    · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
-      intro vs
-      by_cases hl : vs.length = ps.length
-      · obtain ⟨fuel, r, h⟩ := Inox.Typing.apply_ok_of_body (ps := witParams Ts') (cenv := .Env [] [])
-          (fun qa env'' => ⟨0, Int.le_refl 0, r', hevw qa 0 env''⟩) qa (vs := vs)
-          (by rw [hl, ← hlen, witParams_length])
-        exact .inr ⟨fuel, r, by simpa using h⟩
-      · exact .inl (hqa _ _ (Inox.Typing.params_have_types_len_det vs ps hl))
-  have hU : erase (O.resolve tys U) = erase U := inertWit_resolve hO hu tys
-  have hph : O.Det (.pi_has_type P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) ps U) true := by
-    apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith]
-    refine decide_eq_true (fun vs fuel' r bs => ?_)
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
-    by_cases ha : bind_all (param_ids ps) vs = .Ok bs ∧
-        apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs = .Ok r
-    · right
-      have h2 := ha.2
-      simp only [apply_with, hevw] at h2
-      split at h2
-      · cases h2
-      · split at h2
-        · cases h2
-          simp only [env_types, env_vars, hU]
-          exact ⟨.inr (hqa _ _ (hrte (.Env [] vars))),
-            .inr (hqa _ _ (hrt (.Env tys (append_env bs vars))))⟩
-        · cases h2
-        · cases h2
-    · left
-      by_cases hb : bind_all (param_ids ps) vs = .Ok bs
-      · have hne : apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs ≠ .Ok r :=
-          fun hf => ha ⟨hb, hf⟩
-        simp [hb, hne]
-      · simp [hb]
-  apply Oracle.Det.step; intro qa hqa
-  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
-      erase_params (O.resolve_params tys ps) := by
-    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
-      Inox.Semantics.erase_all_erase_params]
-  have heq : erase (O.resolve tys (.PiType ps U)) = .FunctionType Ts' (erase U) := by
-    rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
-    simp only [erase, Inox.Semantics.erase_subst_resolve_params hO tys ps,
-      Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
-  have hadm := inertClosure_admitted (P := P) hO hu heq
-  have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
-    (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
-  simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,
-    hqa _ _ hph, hqa _ _ hpt, hcg, hadm]
+    ∃ v, O.Det (.has_type P env v (.PiType ps U)) true :=
+  Drop.pi_inertWit_det hO ps hu env
 
-mutual
-theorem inhabTyExt_det (hO : O.Sound) : ∀ (T : Ty), inhabTyExt T = true →
-    ∀ env, ∃ v, O.Det (.has_type P env v T) true
-  | .PropType, _, _ => ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
-  | .RefinementType x u p, h, env => by
-    cases p with
-    | BooleanLiteral b =>
-      cases b with
-      | true =>
-        simp only [inhabTyExt] at h
-        obtain ⟨v, hv⟩ := inhabTyExt_det hO u h env
-        exact ⟨v, Oracle.Det.step fun qa hqa => by
-          simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ (holds_true_det hO _), Bool.and_self]⟩
-      | false => exact inhabTy_det hO _ h env
-    | _ => exact inhabTy_det hO _ h env
-  | .FunctionType Ts U, h, env => by
-    simp only [inhabTyExt, Option.isSome_iff_exists] at h
-    obtain ⟨wu, hwu⟩ := h
-    exact fn_inertWit_det hO Ts hwu env
-  | .PiType ps U, h, env => by
-    simp only [inhabTyExt, Option.isSome_iff_exists] at h
-    obtain ⟨wu, hwu⟩ := h
-    exact pi_inertWit_det hO ps hwu env
-  | .MapType u w, h, env => by
-    simp only [inhabTyExt] at h
-    obtain ⟨d, hd⟩ := inhabTyExt_det hO w h env
-    exact ⟨_, map_typed hO u w d env hd⟩
-  | .TupleType ts, h, env => by
-    simp only [inhabTyExt] at h
-    obtain ⟨vs, hvs⟩ := inhabTysExt_det hO ts h env
-    exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | .SigmaType ps tb, h, env => by
-    simp only [inhabTyExt, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := inhabSigmaExt_det hO ps tb h.1 h.2 env
-    exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | .IntegerType, h, env | .BooleanType, h, env | .UnitType, h, env | .CharType, h, env
-  | .RealType, h, env | .StringType, h, env | .RoundingModeType, h, env | .BVType _ _, h, env
-  | .FPType _ _, h, env | .SetType _, h, env | .BagType _, h, env | .TypeParameter _, h, env
-  | .ADTType _ _, h, env =>
-    inhabTy_det hO _ h env
-termination_by T _ _ => sizeOf T
-decreasing_by
-  all_goals simp_wf
-  all_goals omega
+theorem inhabTyExt_det (hO : O.Sound) (T : Ty) (h : inhabTyExt T = true) (env : Env) :
+    ∃ v, O.Det (.has_type P env v T) true :=
+  Drop.inhabTy_det hO T h env
 
-theorem inhabTysExt_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTysExt ts = true →
-    ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true
-  | [], _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
-  | t :: ts, h, env => by
-    simp only [inhabTysExt, Bool.and_eq_true] at h
-    obtain ⟨v, hv⟩ := inhabTyExt_det hO t h.1 env
-    obtain ⟨vs, hvs⟩ := inhabTysExt_det hO ts h.2 env
-    exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
-      simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by ts _ _ => sizeOf ts
-decreasing_by all_goals (simp_wf; omega)
+theorem inhabTysExt_det (hO : O.Sound) (ts : List Ty) (h : inhabTysExt ts = true) (env : Env) :
+    ∃ vs, O.Det (.have_types P env vs ts) true :=
+  Drop.inhabTys_det hO ts h env
 
-theorem inhabSigmaExt_det (hO : O.Sound) : ∀ (ps : List Param) (tb : Ty),
-    inhabExt ps = true → inhabTyExt tb = true → ∀ env,
-    ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true
-  | [], tb, _, hto, env => by
-    obtain ⟨v, hv⟩ := inhabTyExt_det hO tb hto env
-    exact ⟨[v], Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hv]⟩
-  | .Param x T :: ps, tb, hps, hto, env => by
-    simp only [inhabExt, Bool.and_eq_true] at hps
-    obtain ⟨v, hv⟩ := inhabTyExt_det hO T hps.1 env
-    obtain ⟨vs, hvs⟩ := inhabSigmaExt_det hO ps tb hps.2 hto (env_bind env x v)
-    exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
-      simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by ps tb _ _ _ => sizeOf ps + sizeOf tb
-decreasing_by
-  all_goals simp_wf
-  all_goals omega
-end
+theorem inhabSigmaExt_det (hO : O.Sound) (ps : List Param) (tb : Ty)
+    (hps : inhabExt ps = true) (hto : inhabTyExt tb = true) (env : Env) :
+    ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true :=
+  Drop.inhabSigma_det hO ps tb hps hto env
 
-theorem inhabExt_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabExt ps = true →
-    ∀ env, ∃ vs, O.Det (.params_have_types P env vs ps) true
-  | [], _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
-  | .Param x T :: ps, h, env => by
-    simp only [inhabExt, Bool.and_eq_true] at h
-    obtain ⟨v, hv⟩ := inhabTyExt_det (P := P) hO T h.1 env
-    obtain ⟨vs, hvs⟩ := inhabExt_vals_det hO ps h.2 (env_bind env x v)
-    exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
-      simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
+theorem inhabExt_vals_det (hO : O.Sound) (ps : List Param) (h : inhabExt ps = true) (env : Env) :
+    ∃ vs, O.Det (.params_have_types P env vs ps) true :=
+  Drop.inhab_vals_det hO ps h env
 
 theorem inhabExt_vals (hO : O.Sound) (ps : List Param) (h : inhabExt ps = true) (env : Env) :
     ∃ vs, O.params_have_types P env vs ps = true :=
-  let ⟨vs, hvs⟩ := inhabExt_vals_det (P := P) hO ps h env; ⟨vs, hO.det hvs⟩
+  Drop.inhab_vals hO ps h env
 
 end
 
@@ -795,7 +512,7 @@ theorem drop1_ext_sound (hO : O.Sound) (hTW : O.Answered) {pre post : List Param
     rw [← List.take_append_drop pre.length us] at hus hns ⊢
     have hl1 : (us.take pre.length).length = pre.length := by rw [List.length_take]; omega
     have hl2 : (us.drop pre.length).length = post.length := by rw [List.length_drop]; omega
-    obtain ⟨ws, hws⟩ := inhabExt_vals (P := P) hO [.Param z U] (by simp [inhabExt, hin])
+    obtain ⟨ws, hws⟩ := inhabExt_vals (P := P) hO [.Param z U] (by simp [inhab, hin])
       (.Env tys (bindSeq vars pre (us.take pre.length)))
     have hlw := params_length hO hws
     rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp at hlw

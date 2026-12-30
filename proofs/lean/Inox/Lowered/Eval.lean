@@ -2206,19 +2206,91 @@ def GuardVals (G : Graph) (ts : List (Option Id)) (vs : List Value) (bs : List B
     (∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV b)) ∧ GuardVals G ts vs bs
   | _, _, _ => False
 
+/-- `GuardVals` is deterministic because graph lookups and evaluations are functions. -/
+theorem GuardVals.unique {G : Graph} : ∀ {ts : List (Option Id)} {vs : List Value}
+    {bs cs : List Bool}, GuardVals G ts vs bs → GuardVals G ts vs cs → bs = cs
+  | [], [], [], [], _, _ => rfl
+  | none :: ts, _ :: vs, bs, cs, h1, h2 => GuardVals.unique (ts := ts) (vs := vs) h1 h2
+  | some _ :: ts, _ :: vs, _ :: bs, _ :: cs, ⟨⟨_, hg1, hv1⟩, h1⟩, ⟨⟨_, hg2, hv2⟩, h2⟩ => by
+    rw [hg1] at hg2; cases hg2
+    rw [hv1] at hv2; cases hv2
+    rw [GuardVals.unique (ts := ts) (vs := vs) h1 h2]
+  | [], [], [], _ :: _, _, h2 => by cases h2
+  | [], [], _ :: _, _, h1, _ => by cases h1
+  | [], _ :: _, _, _, h1, _ => by cases h1
+  | none :: _, [], _, _, h1, _ => by cases h1
+  | some _ :: _, [], _, _, h1, _ => by cases h1
+  | some _ :: _, _ :: _, [], _, h1, _ => by cases h1
+  | some _ :: _, _ :: _, _ :: _, [], _, h2 => by cases h2
+
+/-- `GuardVals` implies the guard list and value list have the same length. -/
+theorem GuardVals.length_eq {G : Graph} : ∀ {ts : List (Option Id)} {vs : List Value}
+    {bs : List Bool}, GuardVals G ts vs bs → ts.length = vs.length
+  | [], [], [], _ => rfl
+  | none :: ts, _ :: vs, bs, h => congrArg Nat.succ (GuardVals.length_eq (ts := ts) (vs := vs) h)
+  | some _ :: ts, _ :: vs, _ :: bs, ⟨_, h⟩ =>
+    congrArg Nat.succ (GuardVals.length_eq (ts := ts) (vs := vs) h)
+  | [], [], _ :: _, h => by cases h
+  | [], _ :: _, _, h => by cases h
+  | none :: _, [], _, h => by cases h
+  | some _ :: _, [], _, h => by cases h
+  | some _ :: _, _ :: _, [], h => by cases h
+
+/-- Total typing symbols yield `GuardVals` on any value list of the same length. -/
+theorem guardVals_of_len {G : Graph} : ∀ {ts : List (Option Id)} {vs : List Value},
+    ts.length = vs.length →
+    (∀ u, some u ∈ ts → ∃ gt, G u = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)) →
+    ∃ gs, GuardVals G ts vs gs
+  | [], [], _, _ => ⟨[], trivial⟩
+  | _ :: _, [], hl, _ => by simp at hl
+  | [], _ :: _, hl, _ => by simp at hl
+  | t :: ts, v :: vs, hl, hT => by
+    obtain ⟨gs, hgs⟩ := guardVals_of_len (Nat.succ.inj hl) fun u hu =>
+      hT u (List.mem_cons_of_mem _ hu)
+    cases t with
+    | none => exact ⟨gs, by simpa only [GuardVals] using hgs⟩
+    | some u =>
+      obtain ⟨gt, hgt, hgv⟩ := hT u List.mem_cons_self
+      obtain ⟨b, hb⟩ := hgv v
+      exact ⟨b :: gs, ⟨⟨gt, hgt, hb⟩, hgs⟩⟩
+
+/-- Guarded result typing for an uninterpreted function call at `(f, θ)`:
+- when `S.uguard f θ = none`, the typing symbol `t` holds of `v'` unconditionally;
+- when `S.uguard f θ = some ts` with matching argument length, `t` holds of `v'` whenever the
+  domain guards `ts` evaluate to `true` on the lowered arguments `vs'`;
+- when `ts.length ≠ vs'.length` (vacuous for every valid `Link`), `t` holds of `v'`. -/
+def RestypOk (G : Graph) (C : Codes) (Cd : Vals) (S : LSig) (CT : DCodes)
+    (f : Id) (θ : List Ty) (g : Id) (vs : List Value) (r : Value) : Prop :=
+  ∀ t, S.restyp f θ t = true → ∀ ks k, S.apps g = some (ks, k) →
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+    ∀ v', VK S.cmap C k r v' CT →
+    (S.uguard f θ = none → ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)) ∧
+    ∀ ts, S.uguard f θ = some ts → ∀ vs', VKs S.cmap C ks vs vs' CT →
+      (ts.length = vs'.length → ∀ gs, GuardVals G ts vs' gs → gs.all id = true →
+        ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)) ∧
+      (ts.length ≠ vs'.length → ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+
+/-- The interpretation assumption for uninterpreted functions without type arguments (`S.unints`),
+sharing the guarded result-typing shape `RestypOk` with `TypsOkT` (#827). -/
+def UnintsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Vals) (S : LSig)
+    (CT : DCodes := DCodes.all) : Prop :=
+  ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
+    ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+      ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+      (∀ t, S.utyp f [] = some t →
+        ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+      RestypOk G C Cd S CT f [] g vs r
+
 /-- The typing symbols that the lowering guards the calls of the uninterpreted functions at type
 arguments by hold: that of the function (`S.utyp`) of the code of its interpretation, and those of
-its results (`S.restyp`) of what these are lowered to. -/
+its results (`S.restyp`) of what these are lowered to, guarded via `RestypOk` (#827). -/
 def TypsOkT (Gs G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Vals) (S : LSig)
     (CT : DCodes := DCodes.all) : Prop :=
   ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
     unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
     (∀ t, S.utyp f θ = some t → ∀ gc j, G c = some gc → gc [] = .Ok (.IntV j) →
       ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-    ∀ t, S.restyp f θ t = true → ∀ ks k, S.apps g = some (ks, k) →
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      ∀ v', VK S.cmap C k r v' CT →
-      ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)
+    RestypOk G C Cd S CT f θ g vs r
 
 /-- The refinements of `S.urefs` hold of the results of the uninterpreted functions, with some
 fuel: at all arguments of the kinds of the parameters, or, for a function of `S.uguard`, at those

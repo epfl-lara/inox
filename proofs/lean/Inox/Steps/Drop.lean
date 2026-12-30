@@ -228,8 +228,238 @@ theorem ftruth_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Bind
 end
 
 mutual
-/-- Helper predicate checking whether a single type has a provably valid value under `O.Sound`. -/
+/-- Decides whether `e` is a trivially constant Boolean expression (`BooleanLiteral`, `Not`,
+`And`, `Or`, `Implies`, `IfExpr`, `Assume`) independent of the environment and oracle. -/
+def trivBool : Expr → Option Bool
+  | .BooleanLiteral b => some b
+  | .Not a => (trivBool a).map (!·)
+  | .And es => trivAnd es
+  | .Or es => trivOr es
+  | .Implies a b =>
+    match trivBool a with
+    | some false => some true
+    | some true => trivBool b
+    | none => none
+  | .IfExpr c a b =>
+    match trivBool c with
+    | some true => trivBool a
+    | some false => trivBool b
+    | none => none
+  | .Assume c a =>
+    match trivBool c with
+    | some true => trivBool a
+    | _ => none
+  | _ => none
+
+def trivAnd : List Expr → Option Bool
+  | [] => some true
+  | e :: es =>
+    match trivBool e with
+    | some false => some false
+    | some true => trivAnd es
+    | none => none
+
+def trivOr : List Expr → Option Bool
+  | [] => some false
+  | e :: es =>
+    match trivBool e with
+    | some true => some true
+    | some false => trivOr es
+    | none => none
+end
+
+/-- Whether `e` is trivially `true` in every environment and oracle. -/
+def trivTrue (e : Expr) : Bool := trivBool e == some true
+
+mutual
+theorem trivBool_eval_with {O : Oracle} {P : Program} :
+    ∀ (e : Expr) {b : Bool}, trivBool e = some b →
+      ∀ (qa : Question → Bool) (fuel : Int) (env : Env),
+        eval_with O qa P true fuel env e = .Ok (.BoolV b)
+  | e, b, h, qa, fuel, env => by
+    cases he : e with
+    | BooleanLiteral b0 =>
+      rw [he] at h; simp only [trivBool, Option.some.injEq] at h; subst h
+      simp only [eval_with]
+    | Not a =>
+      rw [he] at h; simp only [trivBool] at h
+      cases ha : trivBool a with
+      | none => simp [ha] at h
+      | some ba =>
+        simp only [ha, Option.map_some, Option.some.injEq] at h; subst h
+        simp only [eval_with, eval_bool_with, trivBool_eval_with a ha qa fuel env]
+    | And es =>
+      rw [he] at h; simp only [trivBool] at h
+      rw [eval_with]
+      exact trivAnd_eval_with (O := O) (P := P) es h qa fuel env
+    | Or es =>
+      rw [he] at h; simp only [trivBool] at h
+      rw [eval_with]
+      exact trivOr_eval_with (O := O) (P := P) es h qa fuel env
+    | Implies a c =>
+      rw [he] at h; simp only [trivBool] at h
+      cases ha : trivBool a with
+      | none => simp [ha] at h
+      | some ba =>
+        cases ba with
+        | false =>
+          simp only [ha, Option.some.injEq] at h; subst h
+          simp only [eval_with, eval_bool_with, trivBool_eval_with a ha qa fuel env,
+            Bool.false_eq_true, ↓reduceDIte]
+        | true =>
+          simp only [ha] at h
+          simp only [eval_with, eval_bool_with, trivBool_eval_with a ha qa fuel env,
+            ↓reduceDIte, trivBool_eval_with c h qa fuel env]
+    | IfExpr c a d =>
+      rw [he] at h; simp only [trivBool] at h
+      cases hc : trivBool c with
+      | none => simp [hc] at h
+      | some bc =>
+        cases bc with
+        | false =>
+          simp only [hc] at h
+          simp only [eval_with, eval_bool_with, trivBool_eval_with c hc qa fuel env,
+            Bool.false_eq_true, ↓reduceDIte, trivBool_eval_with d h qa fuel env]
+        | true =>
+          simp only [hc] at h
+          simp only [eval_with, eval_bool_with, trivBool_eval_with c hc qa fuel env,
+            ↓reduceDIte, trivBool_eval_with a h qa fuel env]
+    | Assume c a =>
+      rw [he] at h; simp only [trivBool] at h
+      cases hc : trivBool c with
+      | none => simp [hc] at h
+      | some bc =>
+        cases bc with
+        | false => simp [hc] at h
+        | true =>
+          simp only [hc] at h
+          simp only [eval_with, eval_bool_with, trivBool_eval_with c hc qa fuel env,
+            ↓reduceDIte, trivBool_eval_with a h qa fuel env]
+    | _ => rw [he] at h; simp [trivBool] at h
+termination_by e _ _ _ _ _ => sizeOf e
+decreasing_by
+  all_goals (rw [he]; simp_wf)
+  all_goals omega
+
+theorem trivAnd_eval_with {O : Oracle} {P : Program} :
+    ∀ (es : List Expr) {b : Bool}, trivAnd es = some b →
+      ∀ (qa : Question → Bool) (fuel : Int) (env : Env),
+        eval_and_with O qa P true fuel env es = .Ok (.BoolV b)
+  | [], _, h, _, _, _ => by
+    simp only [trivAnd, Option.some.injEq] at h; subst h
+    rw [eval_and_with]
+  | e :: es, b, h, qa, fuel, env => by
+    simp only [trivAnd] at h
+    cases he : trivBool e with
+    | none => simp [he] at h
+    | some be =>
+      cases be with
+      | false =>
+        simp only [he, Option.some.injEq] at h; subst h
+        rw [eval_and_with]
+        simp only [eval_bool_with, trivBool_eval_with e he qa fuel env,
+          Bool.false_eq_true, ↓reduceDIte]
+      | true =>
+        simp only [he] at h
+        rw [eval_and_with]
+        simp only [eval_bool_with, trivBool_eval_with e he qa fuel env, ↓reduceDIte]
+        exact trivAnd_eval_with es h qa fuel env
+termination_by es _ _ _ _ _ => sizeOf es
+decreasing_by
+  all_goals (simp_wf; omega)
+
+theorem trivOr_eval_with {O : Oracle} {P : Program} :
+    ∀ (es : List Expr) {b : Bool}, trivOr es = some b →
+      ∀ (qa : Question → Bool) (fuel : Int) (env : Env),
+        eval_or_with O qa P true fuel env es = .Ok (.BoolV b)
+  | [], _, h, _, _, _ => by
+    simp only [trivOr, Option.some.injEq] at h; subst h
+    rw [eval_or_with]
+  | e :: es, b, h, qa, fuel, env => by
+    simp only [trivOr] at h
+    cases he : trivBool e with
+    | none => simp [he] at h
+    | some be =>
+      cases be with
+      | true =>
+        simp only [he, Option.some.injEq] at h; subst h
+        rw [eval_or_with]
+        simp only [eval_bool_with, trivBool_eval_with e he qa fuel env, ↓reduceDIte]
+      | false =>
+        simp only [he] at h
+        rw [eval_or_with]
+        simp only [eval_bool_with, trivBool_eval_with e he qa fuel env,
+          Bool.false_eq_true, ↓reduceDIte]
+        exact trivOr_eval_with es h qa fuel env
+termination_by es _ _ _ _ _ => sizeOf es
+decreasing_by
+  all_goals (simp_wf; omega)
+end
+
+theorem holds_trivTrue_det {O : Oracle} {P : Program} (hO : O.Sound) (env : Env) {p : Expr}
+    (h : trivTrue p = true) : O.Det (.holds P env p) true :=
+  have _ := hO
+  Oracle.Det.step fun qa _ => by
+    simp only [Oracle.rhsWith, decide_eq_true_eq]
+    have hp : trivBool p = some true := by simp only [trivTrue, beq_iff_eq] at h; exact h
+    exact ⟨0, .BoolV true, by
+      simp [trivBool_eval_with (O := O) (P := P) p hp qa 0 env, value_holds_with]⟩
+
+/-- A type whose witness is an `inert_expr` literal (`IntegerLiteral 0`, `BooleanLiteral true`,
+`UnitLiteral`), extended through trivially-true refinements (`trivTrue`). -/
+def inertWit : Ty → Option Expr
+  | .IntegerType => some (.IntegerLiteral 0)
+  | .BooleanType => some (.BooleanLiteral true)
+  | .UnitType => some .UnitLiteral
+  | .RefinementType _ u p => if trivTrue p then inertWit u else none
+  | _ => none
+
+theorem inertWit_mem {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+    (wu = .IntegerLiteral 0 ∧ erase U = .IntegerType) ∨
+    (wu = .BooleanLiteral true ∧ erase U = .BooleanType) ∨
+    (wu = .UnitLiteral ∧ erase U = .UnitType) := by
+  cases hU : U with
+  | IntegerType => rw [hU] at h; cases h; exact .inl ⟨rfl, rfl⟩
+  | BooleanType => rw [hU] at h; cases h; exact .inr (.inl ⟨rfl, rfl⟩)
+  | UnitType => rw [hU] at h; cases h; exact .inr (.inr ⟨rfl, rfl⟩)
+  | RefinementType _ u p =>
+    rw [hU] at h; simp only [inertWit] at h
+    split at h
+    · exact inertWit_mem (U := u) h
+    · cases h
+  | _ => rw [hU] at h; simp [inertWit] at h
+termination_by sizeOf U
+decreasing_by rw [hU]; simp_wf; omega
+
+theorem inertWit_inert {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+    inert_expr wu = true := by
+  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+
+theorem inertWit_pure {U : Ty} {wu : Expr} (h : inertWit U = some wu) (ss : List ADTSort) :
+    pure_expr ss wu = true := by
+  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+
+theorem inertWit_closed {U : Ty} {wu : Expr} (h : inertWit U = some wu) (x : Id) :
+    occurs_free x wu = false := by
+  rcases inertWit_mem h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
+
+theorem inertWit_type_of {U : Ty} {wu : Expr} (h : inertWit U = some wu)
+    (P : Program) (sub ctx : List Param) :
+    type_of P [] sub ctx wu = some (erase U) := by
+  cases P
+  rcases inertWit_mem h with ⟨rfl, hU⟩ | ⟨rfl, hU⟩ | ⟨rfl, hU⟩ <;>
+    (rw [hU]; unfold type_of; rfl)
+
+theorem is_type_erase_inert {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+    is_type (erase U) (some (erase U)) = true := by
+  rcases inertWit_mem h with ⟨_, hU⟩ | ⟨_, hU⟩ | ⟨_, hU⟩ <;>
+    (rw [hU]; simp [is_type])
+
+mutual
+/-- Helper predicate checking whether a single type has a provably valid value under `O.Sound`
+without program-level constructor/invariant/admissibility information. -/
 def inhabTy : Ty → Bool
+  | .PropType => true
   | .UnitType => true
   | .CharType => true
   | .RealType => true
@@ -239,6 +469,9 @@ def inhabTy : Ty → Bool
   | .FPType _ _ => true
   | .SetType _ => true
   | .BagType _ => true
+  | .RefinementType _ u p => if trivTrue p then inhabTy u else false
+  | .FunctionType _ u => (inertWit u).isSome
+  | .PiType _ u => (inertWit u).isSome
   | .MapType _ w => inhabTy w
   | .TupleType ts => inhabTys ts
   | .SigmaType ps tb => inhab ps && inhabTy tb
@@ -248,9 +481,11 @@ def inhabTys : List Ty → Bool
   | [] => true
   | t :: ts => inhabTy t && inhabTys ts
 
-/-- The types of the parameters have values: those of `Simplified.inhabited`, floating-point
-numbers, primitive types (`Unit`, `Char`, `Real`, `String`, `BV`, `RoundingMode`), empty sets and
-bags, maps with inhabited codomain, tuples, and sigmas. -/
+/-- The types of the parameters have values: those of `Simplified.inhabited`, propositions,
+floating-point numbers, primitive types (`Unit`, `Char`, `Real`, `String`, `BV`, `RoundingMode`),
+empty sets and bags, trivially-true refinements (`trivTrue`), functions and dependent functions
+(`FunctionType`/`PiType`) returning any `inertWit` type, maps with inhabited codomain, tuples, and
+sigmas. -/
 def inhab : List Param → Bool
   | [] => true
   | .Param _ T :: ps => inhabTy T && inhab ps
@@ -315,9 +550,211 @@ theorem map_typed (hO : O.Sound) (u w : Ty) (d : Value) (env : Env)
     simp only [Oracle.rhsWith, hqa _ _ hd, hqa _ _ h0, decide_eq_true hdis, decide_true,
       Bool.and_self]
 
+theorem holds_true_det (hO : O.Sound) (env : Env) :
+    O.Det (.holds P env (.BooleanLiteral true)) true :=
+  holds_trivTrue_det hO env rfl
+
+theorem inertWit_typed (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
+    ∃ v, (∀ fuel env, eval O P true fuel env wu = .Ok v) ∧
+         (∀ qa fuel env, eval_with O qa P true fuel env wu = .Ok v) ∧
+         (∀ env', O.Det (.has_type P env' v U) true) ∧
+         (∀ env', O.Det (.has_type P env' v (erase U)) true) := by
+  cases hU : U with
+  | IntegerType =>
+    rw [hU] at h; cases h
+    exact ⟨.IntV 0, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
+      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  | BooleanType =>
+    rw [hU] at h; cases h
+    exact ⟨.BoolV true, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
+      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  | UnitType =>
+    rw [hU] at h; cases h
+    exact ⟨.UnitV, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
+      fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  | RefinementType _ u p =>
+    rw [hU] at h; simp only [inertWit] at h
+    split at h
+    · next hp =>
+      obtain ⟨v, hev, hevw, ht, hte⟩ := inertWit_typed hO (U := u) h
+      exact ⟨v, hev, hevw, fun env' => Oracle.Det.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa _ _ (ht env'), hqa _ _ (holds_trivTrue_det hO _ hp),
+          Bool.and_self], hte⟩
+    · cases h
+  | _ => rw [hU] at h; simp [inertWit] at h
+termination_by sizeOf U
+decreasing_by rw [hU]; simp_wf; omega
+
+theorem inertWit_resolve (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = some wu)
+    (tys : List TypeBinding) : erase (O.resolve tys U) = erase U := by
+  cases hU : U with
+  | IntegerType => rw [hO.resolve]
+  | BooleanType => rw [hO.resolve]
+  | UnitType => rw [hO.resolve]
+  | RefinementType _ u p =>
+    rw [hU] at h; simp only [inertWit] at h
+    split at h
+    · rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type,
+        Inox.Semantics.erase_subst_resolve hO tys]
+      exact inertWit_resolve hO (U := u) h tys
+    · cases h
+  | _ => rw [hU] at h; simp [inertWit] at h
+termination_by sizeOf U
+decreasing_by rw [hU]; simp_wf; omega
+
+theorem resolve_params_length (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ ps : List Param, (O.resolve_params tys ps).length = ps.length
+  | [] => by rw [hO.resolve_params]
+  | .Param _ _ :: ps => by rw [hO.resolve_params]; simp [resolve_params_length hO tys ps]
+
+theorem erase_params_length : ∀ ps : List Param, (erase_params ps).length = ps.length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [erase_params, erase_params_length ps]
+
+open Classical in
+theorem inertClosure_admitted (hO : O.Sound) {U : Ty} {wu : Expr} (hu : inertWit U = some wu)
+    {Ts' : List Ty} {t : Ty} (heq : erase t = .FunctionType Ts' (erase U)) :
+    admitted O P t (.ClosureV (witParams Ts') wu (.Env [] [])) = true := by
+  have hadm0 : admissible O P (O.lambdas P) t (.ClosureV (witParams Ts') wu (.Env [] [])) = true := by
+    unfold admissible
+    refine decide_eq_true ⟨.ClosureV (witParams Ts') wu (.Env [] []), [], ?_⟩
+    rw [Inox.Equivalent.eqv_refl, Bool.true_and, heq]
+    have hwt : ∀ sub ctx, type_of P [] sub ctx wu = some (erase U) :=
+      fun sub ctx => inertWit_type_of hu P sub ctx
+    have hpu : ∀ ss, pure_expr ss wu = true := fun ss => inertWit_pure hu ss
+    have hrd : ∀ ss, reads_declared ss (witParams Ts') wu = true := fun ss =>
+      reads_declared_of_closed (inertWit_closed hu) _
+    simp only [instances_ok, value_checks, no_type_bindings, param_types_wit, hpu, hrd,
+      Bool.true_and, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+    rw [Inox.Semantics.erase_subst_resolve_all hO [] Ts', Inox.Bridge.resolve_all_empty hO]
+    exact ⟨rfl, .inl ⟨[], by simp [ctx_bound, ctx_covers, captured_typed, declared_params, hwt,
+      Inox.Semantics.erase_erase, is_type]⟩⟩
+  exact admitted_of_inert hadm0 (inertWit_inert hu)
+
+open Classical in
+theorem fn_inertWit_det (hO : O.Sound) (Ts : List Ty) {U : Ty} {wu : Expr}
+    (hu : inertWit U = some wu) (env : Env) :
+    ∃ v, O.Det (.has_type P env v (.FunctionType Ts U)) true := by
+  cases env with
+  | Env tys vars =>
+  obtain ⟨r', _, hevw, hrt, hrte⟩ := inertWit_typed (P := P) hO hu
+  let Ts' := erase_all (O.resolve_all tys Ts)
+  have hlen : Ts'.length = Ts.length := by
+    have h1 : ∀ ts : List Ty, (erase_all ts).length = ts.length := fun ts => by
+      induction ts with
+      | nil => rfl
+      | cons _ ts ih => simp [erase_all, ih]
+    have h2 : ∀ ts : List Ty, (O.resolve_all tys ts).length = ts.length := fun ts => by
+      induction ts with
+      | nil => rw [hO.resolve_all]
+      | cons _ ts ih => rw [hO.resolve_all]; simp [ih]
+    simp only [Ts', h1, h2]
+  refine ⟨.ClosureV (witParams Ts') wu (.Env [] []), ?_⟩
+  have hft : O.Det (.function_terminates P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) Ts) true :=
+    Inox.Typing.function_terminates_of_body_det ((witParams_length Ts').trans hlen) fun qa env'' =>
+      ⟨0, Int.le_refl 0, r', hevw qa 0 env''⟩
+  have hU : erase (O.resolve tys U) = erase U := inertWit_resolve hO hu tys
+  have hfh : O.Det (.function_has_type P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) Ts U) true := by
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith]
+    refine decide_eq_true (fun vs fuel' r => ?_)
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+    by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs = .Ok r
+    · right
+      simp only [apply_with, hevw] at ha
+      split at ha
+      · cases ha
+      · split at ha
+        · cases ha
+          simp only [env_types, env_vars, hU]
+          exact ⟨.inr (hqa _ _ (hrte (.Env [] vars))), .inr (hqa _ _ (hrt (.Env tys vars)))⟩
+        · cases ha
+        · cases ha
+    · left; exact ha
+  apply Oracle.Det.step; intro qa hqa
+  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
+      erase_all (O.resolve_all tys Ts) := by
+    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
+      Inox.Semantics.erase_all_erase_all]
+  have heq : erase (O.resolve tys (.FunctionType Ts U)) = .FunctionType Ts' (erase U) := by
+    rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
+    simp only [erase, Inox.Semantics.erase_subst_resolve_all hO tys Ts,
+      Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
+  have hadm := inertClosure_admitted (P := P) hO hu heq
+  have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
+    (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
+  simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,
+    hqa _ _ hfh, hqa _ _ hft, hcg, hadm]
+
+open Classical in
+theorem pi_inertWit_det (hO : O.Sound) (ps : List Param) {U : Ty} {wu : Expr}
+    (hu : inertWit U = some wu) (env : Env) :
+    ∃ v, O.Det (.has_type P env v (.PiType ps U)) true := by
+  cases env with
+  | Env tys vars =>
+  obtain ⟨r', _, hevw, hrt, hrte⟩ := inertWit_typed (P := P) hO hu
+  let Ts' := erase_params (O.resolve_params tys ps)
+  have hlen : Ts'.length = ps.length := by
+    simp only [Ts', erase_params_length, resolve_params_length hO tys ps]
+  refine ⟨.ClosureV (witParams Ts') wu (.Env [] []), ?_⟩
+  have hpt : O.Det (.pi_terminates P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) ps) true := by
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith]
+    split
+    · rfl
+    · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
+      intro vs
+      by_cases hl : vs.length = ps.length
+      · obtain ⟨fuel, r, h⟩ := Inox.Typing.apply_ok_of_body (ps := witParams Ts') (cenv := .Env [] [])
+          (fun qa env'' => ⟨0, Int.le_refl 0, r', hevw qa 0 env''⟩) qa (vs := vs)
+          (by rw [hl, ← hlen, witParams_length])
+        exact .inr ⟨fuel, r, by simpa using h⟩
+      · exact .inl (hqa _ _ (Inox.Typing.params_have_types_len_det vs ps hl))
+  have hU : erase (O.resolve tys U) = erase U := inertWit_resolve hO hu tys
+  have hph : O.Det (.pi_has_type P (.Env tys vars) (.ClosureV (witParams Ts') wu (.Env [] [])) ps U) true := by
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith]
+    refine decide_eq_true (fun vs fuel' r bs => ?_)
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+    by_cases ha : bind_all (param_ids ps) vs = .Ok bs ∧
+        apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs = .Ok r
+    · right
+      have h2 := ha.2
+      simp only [apply_with, hevw] at h2
+      split at h2
+      · cases h2
+      · split at h2
+        · cases h2
+          simp only [env_types, env_vars, hU]
+          exact ⟨.inr (hqa _ _ (hrte (.Env [] vars))),
+            .inr (hqa _ _ (hrt (.Env tys (append_env bs vars))))⟩
+        · cases h2
+        · cases h2
+    · left
+      by_cases hb : bind_all (param_ids ps) vs = .Ok bs
+      · have hne : apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs ≠ .Ok r :=
+          fun hf => ha ⟨hb, hf⟩
+        simp [hb, hne]
+      · simp [hb]
+  apply Oracle.Det.step; intro qa hqa
+  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
+      erase_params (O.resolve_params tys ps) := by
+    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
+      Inox.Semantics.erase_all_erase_params]
+  have heq : erase (O.resolve tys (.PiType ps U)) = .FunctionType Ts' (erase U) := by
+    rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
+    simp only [erase, Inox.Semantics.erase_subst_resolve_params hO tys ps,
+      Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
+  have hadm := inertClosure_admitted (P := P) hO hu heq
+  have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
+    (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
+  simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,
+    hqa _ _ hph, hqa _ _ hpt, hcg, hadm]
+
 mutual
 theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     ∀ env, ∃ v, O.Det (.has_type P env v T) true
+  | .PropType, _, _ => ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
   | .UnitType, _, _ => ⟨.UnitV, Oracle.Det.leaf fun _ _ => rfl⟩
   | .CharType, _, _ => ⟨.CharV 0, Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]⟩
   | .RealType, _, env => ⟨.RealV 0 1, real_typed hO env⟩
@@ -327,6 +764,23 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
   | .FPType e s, _, env => ⟨.FPV e s 0, fp_typed hO e s env⟩
   | .SetType u, _, env => ⟨_, set_typed hO u env⟩
   | .BagType u, _, env => ⟨_, bag_typed hO u env⟩
+  | .RefinementType _ u p, h, env => by
+    simp only [inhabTy] at h
+    split at h
+    · next hp =>
+      obtain ⟨v, hv⟩ := inhabTy_det hO u h env
+      exact ⟨v, Oracle.Det.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ (holds_trivTrue_det hO _ hp),
+          Bool.and_self]⟩
+    · cases h
+  | .FunctionType Ts U, h, env => by
+    simp only [inhabTy, Option.isSome_iff_exists] at h
+    obtain ⟨wu, hu⟩ := h
+    exact fn_inertWit_det hO Ts hu env
+  | .PiType ps U, h, env => by
+    simp only [inhabTy, Option.isSome_iff_exists] at h
+    obtain ⟨wu, hu⟩ := h
+    exact pi_inertWit_det hO ps hu env
   | .MapType u w, h, env => by
     simp only [inhabTy] at h
     obtain ⟨d, hd⟩ := inhabTy_det hO w h env
@@ -340,8 +794,7 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps tb h.1 h.2 env
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
   | .IntegerType, h, env | .BooleanType, h, env | .TypeParameter _, h, env
-  | .FunctionType _ _, h, env | .ADTType _ _, h, env | .RefinementType _ _ _, h, env
-  | .PropType, h, env | .PiType _ _, h, env => by
+  | .ADTType _ _, h, env => by
     simp only [inhabTy] at h
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
@@ -349,7 +802,7 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
 termination_by T _ _ => sizeOf T
 decreasing_by
   all_goals simp_wf
-  omega
+  all_goals omega
 
 theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
     ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true

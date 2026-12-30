@@ -1835,6 +1835,224 @@ def failQs : Nat → Option Bool → Expr → List Expr
     | .PropAssume _ a | .Assume _ a => failQs n p a
     | _ => []
 
+/-- Removes `x` from `σ`, failing if any remaining substituted expression has `x` free (which would
+be captured under a binder for `x`). -/
+def dropBind (x : Id) (σ : List (Id × Expr)) : Option (List (Id × Expr)) :=
+  let σ' := σ.filter fun p => p.1 != x
+  if σ'.any fun p => occurs_free x p.2 then none else some σ'
+
+mutual
+/-- Simultaneous capture-avoiding substitution of expressions for free variables in `e` and its
+embedded types (returning `none` if a binder would capture a free variable of a substituted term). -/
+def substExE (σ : List (Id × Expr)) : Expr → Option Expr
+  | .Assume x0 x1 => do
+    let a ← substExE σ x0
+    let b ← substExE σ x1
+    some (.Assume a b)
+  | .Variable x0 => some ((σ.lookup x0).getD (.Variable x0))
+  | .Let x0 x1 x2 => do
+    let a ← substExE σ x1
+    let σ' ← dropBind x0 σ
+    let b ← substExE σ' x2
+    some (.Let x0 a b)
+  | .Application x0 x1 => do
+    let f ← substExE σ x0
+    let es ← substExEs σ x1
+    some (.Application f es)
+  | .Lambda x0 x1 => do
+    let (ps, σ') ← substExPs σ x0
+    let b ← substExE σ' x1
+    some (.Lambda ps b)
+  | .Forall x0 x1 => do
+    let (ps, σ') ← substExPs σ x0
+    let b ← substExE σ' x1
+    some (.Forall ps b)
+  | .UninterpretedCall x0 x1 x2 => do
+    let ts ← substExTs σ x1
+    let es ← substExEs σ x2
+    some (.UninterpretedCall x0 ts es)
+  | .Error => some .Error
+  | .FunctionInvocation x0 x1 x2 => do
+    let ts ← substExTs σ x1
+    let es ← substExEs σ x2
+    some (.FunctionInvocation x0 ts es)
+  | .IfExpr x0 x1 x2 => do
+    let c ← substExE σ x0
+    let a ← substExE σ x1
+    let b ← substExE σ x2
+    some (.IfExpr c a b)
+  | .CharLiteral x0 => some (.CharLiteral x0)
+  | .BVLiteral x0 x1 x2 => some (.BVLiteral x0 x1 x2)
+  | .IntegerLiteral x0 => some (.IntegerLiteral x0)
+  | .FractionLiteral x0 x1 => some (.FractionLiteral x0 x1)
+  | .FPLiteral x0 x1 x2 => some (.FPLiteral x0 x1 x2)
+  | .BooleanLiteral x0 => some (.BooleanLiteral x0)
+  | .StringLiteral x0 => some (.StringLiteral x0)
+  | .UnitLiteral => some .UnitLiteral
+  | .RoundNearestTiesToEven => some .RoundNearestTiesToEven
+  | .RoundNearestTiesToAway => some .RoundNearestTiesToAway
+  | .RoundTowardPositive => some .RoundTowardPositive
+  | .RoundTowardNegative => some .RoundTowardNegative
+  | .RoundTowardZero => some .RoundTowardZero
+  | .ADT x0 x1 x2 => do
+    let ts ← substExTs σ x1
+    let es ← substExEs σ x2
+    some (.ADT x0 ts es)
+  | .IsConstructor x0 x1 => (substExE σ x0).map (.IsConstructor · x1)
+  | .ADTSelector x0 x1 => (substExE σ x0).map (.ADTSelector · x1)
+  | .Equals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Equals a b)
+  | .And x0 => (substExEs σ x0).map .And
+  | .Or x0 => (substExEs σ x0).map .Or
+  | .Implies x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Implies a b)
+  | .Not x0 => (substExE σ x0).map .Not
+  | .StringConcat x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.StringConcat a b)
+  | .SubString x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.SubString a b c)
+  | .StringLength x0 => (substExE σ x0).map .StringLength
+  | .Plus x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Plus a b)
+  | .Minus x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Minus a b)
+  | .UMinus x0 => (substExE σ x0).map .UMinus
+  | .Times x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Times a b)
+  | .Division x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Division a b)
+  | .Remainder x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Remainder a b)
+  | .Modulo x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Modulo a b)
+  | .LessThan x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.LessThan a b)
+  | .GreaterThan x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.GreaterThan a b)
+  | .LessEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.LessEquals a b)
+  | .GreaterEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.GreaterEquals a b)
+  | .BVNot x0 => (substExE σ x0).map .BVNot
+  | .BVAnd x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVAnd a b)
+  | .BVOr x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVOr a b)
+  | .BVXor x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVXor a b)
+  | .BVShiftLeft x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVShiftLeft a b)
+  | .BVAShiftRight x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVAShiftRight a b)
+  | .BVLShiftRight x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BVLShiftRight a b)
+  | .BVNarrowingCast x0 x1 => (substExE σ x0).map (.BVNarrowingCast · x1)
+  | .BVWideningCast x0 x1 => (substExE σ x0).map (.BVWideningCast · x1)
+  | .BVUnsignedToSigned x0 => (substExE σ x0).map .BVUnsignedToSigned
+  | .BVSignedToUnsigned x0 => (substExE σ x0).map .BVSignedToUnsigned
+  | .BVToInt x0 => (substExE σ x0).map .BVToInt
+  | .IntToBV x0 x1 x2 => (substExE σ x2).map (.IntToBV x0 x1)
+  | .FPEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPEquals a b)
+  | .FPAdd x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.FPAdd a b c)
+  | .FPSub x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.FPSub a b c)
+  | .FPUMinus x0 => (substExE σ x0).map .FPUMinus
+  | .FPFMA x0 x1 x2 x3 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; let d ← substExE σ x3
+    some (.FPFMA a b c d)
+  | .FPMul x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.FPMul a b c)
+  | .FPDiv x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.FPDiv a b c)
+  | .FPAbs x0 => (substExE σ x0).map .FPAbs
+  | .FPMax x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPMax a b)
+  | .FPMin x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPMin a b)
+  | .FPRound x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPRound a b)
+  | .Sqrt x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.Sqrt a b)
+  | .FPCast x0 x1 x2 x3 => do
+    let a ← substExE σ x2; let b ← substExE σ x3; some (.FPCast x0 x1 a b)
+  | .FPFromBinary x0 x1 x2 => (substExE σ x2).map (.FPFromBinary x0 x1)
+  | .FPToBV x0 x1 x2 x3 => do
+    let a ← substExE σ x2; let b ← substExE σ x3; some (.FPToBV x0 x1 a b)
+  | .FPToReal x0 => (substExE σ x0).map .FPToReal
+  | .FPLessThan x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPLessThan a b)
+  | .FPGreaterThan x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPGreaterThan a b)
+  | .FPLessEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPLessEquals a b)
+  | .FPGreaterEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.FPGreaterEquals a b)
+  | .FPIsZero x0 => (substExE σ x0).map .FPIsZero
+  | .FPIsInfinite x0 => (substExE σ x0).map .FPIsInfinite
+  | .FPIsNaN x0 => (substExE σ x0).map .FPIsNaN
+  | .FPIsNegative x0 => (substExE σ x0).map .FPIsNegative
+  | .FPIsPositive x0 => (substExE σ x0).map .FPIsPositive
+  | .FPIsNormal x0 => (substExE σ x0).map .FPIsNormal
+  | .FPIsSubnormal x0 => (substExE σ x0).map .FPIsSubnormal
+  | .Tuple x0 => (substExEs σ x0).map .Tuple
+  | .TupleSelect x0 x1 => (substExE σ x0).map (.TupleSelect · x1)
+  | .FiniteSet x0 x1 => do let es ← substExEs σ x0; let t ← substExT σ x1; some (.FiniteSet es t)
+  | .SetAdd x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.SetAdd a b)
+  | .ElementOfSet x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.ElementOfSet a b)
+  | .SubsetOf x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.SubsetOf a b)
+  | .SetIntersection x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.SetIntersection a b)
+  | .SetUnion x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.SetUnion a b)
+  | .SetDifference x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.SetDifference a b)
+  | .FiniteBag x0 x1 => do let es ← substExPairs σ x0; let t ← substExT σ x1; some (.FiniteBag es t)
+  | .BagAdd x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BagAdd a b)
+  | .MultiplicityInBag x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.MultiplicityInBag a b)
+  | .BagIntersection x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BagIntersection a b)
+  | .BagUnion x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BagUnion a b)
+  | .BagDifference x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.BagDifference a b)
+  | .FiniteMap x0 x1 x2 x3 => do
+    let es ← substExPairs σ x0; let d ← substExE σ x1; let t ← substExT σ x2; let u ← substExT σ x3
+    some (.FiniteMap es d t u)
+  | .MapApply x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.MapApply a b)
+  | .MapUpdated x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.MapUpdated a b c)
+  | .MapMerge x0 x1 x2 => do
+    let a ← substExE σ x0; let b ← substExE σ x1; let c ← substExE σ x2; some (.MapMerge a b c)
+  | .PropAnd x0 => (substExEs σ x0).map .PropAnd
+  | .PropOr x0 => (substExEs σ x0).map .PropOr
+  | .PropImplies x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.PropImplies a b)
+  | .PropNot x0 => (substExE σ x0).map .PropNot
+  | .PropEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.PropEquals a b)
+  | .PropIf x0 x1 x2 => do
+    let c ← substExE σ x0; let a ← substExE σ x1; let b ← substExE σ x2; some (.PropIf c a b)
+  | .PropAssume x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.PropAssume a b)
+  | .ExtEquals x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.ExtEquals a b)
+  | .ExtElementOfSet x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.ExtElementOfSet a b)
+  | .ExtSubsetOf x0 x1 => do let a ← substExE σ x0; let b ← substExE σ x1; some (.ExtSubsetOf a b)
+/-- `substExE` of each expression. -/
+def substExEs (σ : List (Id × Expr)) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => do let e' ← substExE σ e; let es' ← substExEs σ es; some (e' :: es')
+/-- `substExE` of each key/value expression pair. -/
+def substExPairs (σ : List (Id × Expr)) : List ExprPair → Option (List ExprPair)
+  | [] => some []
+  | .ExprPair a b :: es => do
+    let a' ← substExE σ a; let b' ← substExE σ b; let es' ← substExPairs σ es
+    some (.ExprPair a' b' :: es')
+/-- `substExE` in a dependent parameter list, returning the narrowed substitution. -/
+def substExPs (σ : List (Id × Expr)) : List Param → Option (List Param × List (Id × Expr))
+  | [] => some ([], σ)
+  | .Param x t :: ps => do
+    let t' ← substExT σ t
+    let σ' ← dropBind x σ
+    let (ps', σ'') ← substExPs σ' ps
+    some (.Param x t' :: ps', σ'')
+/-- `substExE` in the refinements and dependent types inside `T`. -/
+def substExT (σ : List (Id × Expr)) : Ty → Option Ty
+  | .TypeParameter x => some (.TypeParameter x)
+  | .TupleType ts => (substExTs σ ts).map .TupleType
+  | .SetType t => (substExT σ t).map .SetType
+  | .BagType t => (substExT σ t).map .BagType
+  | .MapType a b => do let a' ← substExT σ a; let b' ← substExT σ b; some (.MapType a' b')
+  | .FunctionType ts t => do let ts' ← substExTs σ ts; let t' ← substExT σ t; some (.FunctionType ts' t')
+  | .ADTType s ts => (substExTs σ ts).map (.ADTType s)
+  | .RefinementType x b p => do
+    let b' ← substExT σ b; let σ' ← dropBind x σ; let p' ← substExE σ' p; some (.RefinementType x b' p')
+  | .PiType ps t => do let (ps', σ') ← substExPs σ ps; let t' ← substExT σ' t; some (.PiType ps' t')
+  | .SigmaType ps t => do let (ps', σ') ← substExPs σ ps; let t' ← substExT σ' t; some (.SigmaType ps' t')
+  | .IntegerType => some .IntegerType
+  | .BooleanType => some .BooleanType
+  | .UnitType => some .UnitType
+  | .CharType => some .CharType
+  | .RealType => some .RealType
+  | .StringType => some .StringType
+  | .BVType s w => some (.BVType s w)
+  | .FPType e s => some (.FPType e s)
+  | .RoundingModeType => some .RoundingModeType
+  | .PropType => some .PropType
+/-- `substExT` of each type. -/
+def substExTs (σ : List (Id × Expr)) : List Ty → Option (List Ty)
+  | [] => some []
+  | t :: ts => do let t' ← substExT σ t; let ts' ← substExTs σ ts; some (t' :: ts')
+end
+
+/-- `substExE` with a fast path when `σ` is empty. -/
+def substExOpt (σ : List (Id × Expr)) (e : Expr) : Option Expr :=
+  if σ.isEmpty then some e else substExE σ e
+
 /-- The quantifiers `e` and `f` have a parameter in common, or are calls of one function, so that
 the variables of the query that witness the parameters of one witness those of the other. -/
 def sharesWits : Expr → Expr → Bool
@@ -1842,21 +2060,146 @@ def sharesWits : Expr → Expr → Bool
   | .FunctionInvocation f _ _, .FunctionInvocation g _ _ => f == g
   | _, _ => false
 
+/-- The quantifier parameter ids that `witKeys` extracts from `e`. -/
+def negParamIds : Expr → List Id
+  | .Forall ps body => param_ids ps ++ negParamIds body
+  | .Not (.Not e) => negParamIds e
+  | .PropImplies _ r => negParamIds r
+  | .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => negParamIds p
+  | .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => negParamIds p
+  | _ => []
+
+/-- The quantifier parameter ids that `witKeysC fns` extracts from `e`. -/
+def exParamIds (fns : List FunDef) : Expr → List Id
+  | .FunctionInvocation f _ _ => match lookup_fun fns f with
+    | .Ok (.FunDef _ _ _ _ _ body) => negParamIds body
+    | _ => []
+  | e => negParamIds e
+
+/-- Whether `e` and `f` share any quantifier witness parameter (including inside called bodies). -/
+@[irreducible] def sharesCallWits (fns : List FunDef) (e f : Expr) : Bool :=
+  sharesWits e f || (exParamIds fns e).any (exParamIds fns f).contains
+
 /-- The quantifiers of `X`, and those of `es` whose witnesses are of no quantifier before them. -/
 def addQuants (X es : List Expr) : List Expr :=
   X ++ es.foldl (fun acc e => if (X ++ acc).any (sharesWits e) then acc else acc ++ [e]) []
 
+/-- The quantifiers of `X`, and those of `es` whose witness parameters do not overlap any already
+in `X` or earlier in `es` (including inside called function bodies). -/
+def addCallQuants (fns : List FunDef) (X es : List Expr) : List Expr :=
+  X ++ es.foldl (fun acc e => if (X ++ acc).any (sharesCallWits fns e) then acc else acc ++ [e]) []
+
+/-- Existential (negated universal) quantifiers appearing in the bodies of functions called from `e`,
+instantiated at their call arguments and type arguments (for all types, capture-avoiding). `d` bounds
+call unfolding depth (with `seen` blocking cycles) and `n` bounds expression traversal per body. -/
+def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × Expr))
+    (p : Option Bool) (e : Expr) : List Expr :=
+  match n with
+  | 0 => []
+  | n' + 1 => match e with
+    | .Forall ps b =>
+      if p = some true then []
+      else match substExOpt σ (.Forall ps b) with
+        | some e' => [e']
+        | none => []
+    | .FunctionInvocation f tps es =>
+      let fromArgs := es.flatMap (callExs fns d n' seen σ none)
+      let fromBody := match d with
+        | 0 => []
+        | d' + 1 =>
+          if seen.contains f then []
+          else match lookup_fun fns f with
+            | .Ok (.FunDef _ tparams ps _ _ body) =>
+              if tparams.length == tps.length && ps.length == es.length then
+                match es.mapM (substExOpt σ) with
+                | some args =>
+                  let bodyT := if tparams.isEmpty then body
+                    else Inox.TypeSubst.esubst (fun x => (tparams.zip tps).lookup x) body
+                  callExs fns d' 1000 (f :: seen) (ps.zip args) p bodyT
+                | none => []
+              else []
+            | _ => []
+      fromArgs ++ fromBody
+    | .PropNot a | .Not a => callExs fns d n' seen σ (p.map (!·)) a
+    | .And es | .PropAnd es =>
+      let p' := if p = some true then some true else none
+      es.flatMap (callExs fns d n' seen σ p')
+    | .Or es | .PropOr es =>
+      let p' := if p = some false then some false else none
+      es.flatMap (callExs fns d n' seen σ p')
+    | .Implies a b | .PropImplies a b =>
+      if p = some false then callExs fns d n' seen σ (some true) a ++ callExs fns d n' seen σ (some false) b
+      else callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b
+    | .PropEquals a b | .Equals a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b
+    | .StringConcat a b | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b
+    | .Modulo a b | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b
+    | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+    | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b | .FPRound a b
+    | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b | .FPLessThan a b | .FPGreaterThan a b
+    | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+    | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b
+    | .BagIntersection a b | .BagUnion a b | .BagDifference a b | .MapApply a b =>
+      callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b
+    | .IfExpr c a b | .PropIf c a b =>
+      callExs fns d n' seen σ none c ++ callExs fns d n' seen σ p a ++ callExs fns d n' seen σ p b
+    | .Assume g a | .PropAssume g a =>
+      callExs fns d n' seen σ (some true) g ++ callExs fns d n' seen σ p a
+    | .Let x a b =>
+      let fromA := callExs fns d n' seen σ none a
+      let rest := σ.filter (fun q => q.1 != x)
+      let σ' := if σ.length < 32 then
+          match substExOpt σ a with
+          | some a' => (x, a') :: rest
+          | none => rest
+        else rest
+      fromA ++ callExs fns d n' seen σ' p b
+    | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+    | .MapUpdated a b c | .MapMerge a b c =>
+      callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b ++ callExs fns d n' seen σ none c
+    | .FPFMA a b c e0 =>
+      callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b ++
+        callExs fns d n' seen σ none c ++ callExs fns d n' seen σ none e0
+    | .Application f es =>
+      callExs fns d n' seen σ none f ++ es.flatMap (callExs fns d n' seen σ none)
+    | .UninterpretedCall _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ =>
+      es.flatMap (callExs fns d n' seen σ none)
+    | .FiniteBag es _ =>
+      es.flatMap fun | .ExprPair a b => callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b
+    | .FiniteMap es df _ _ =>
+      es.flatMap (fun | .ExprPair a b => callExs fns d n' seen σ none a ++ callExs fns d n' seen σ none b) ++
+        callExs fns d n' seen σ none df
+    | .IsConstructor a _ | .ADTSelector a _ | .StringLength a | .UMinus a | .BVNot a
+    | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+    | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+    | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+    | .FPIsNormal a | .FPIsSubnormal a | .TupleSelect a _ =>
+      callExs fns d n' seen σ none a
+    | .Lambda _ _ | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _
+    | .FractionLiteral _ _ | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral
+    | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+    | .RoundTowardNegative | .RoundTowardZero => []
+termination_by (d, n)
+
+/-- `Link.exs` factored over the fields it reads (`funs` and `final`) and marked irreducible so
+definitional equality under `{ R with interps := is }` finishes without unfolding `callExs`. -/
+@[irreducible] def Link.exsOf (funs : List FunDef) (final : List Expr) : List Expr :=
+  addCallQuants funs
+    (addQuants (final.flatMap (topEx 1000))
+      ((final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true))))
+    (final.flatMap (callExs funs 16 1000 [] [] (some true)))
+
 /-- The quantifiers of the constraints of the input that may fail: those whose negations
-`holdsCheck` may find, and the others of its propositions that may fail (`failQs`), which the query
-may have a variable for the truth of. -/
+`holdsCheck` may find, the others of its propositions that may fail (`failQs`), which the query
+may have a variable for the truth of, and the existentials in the bodies of predicates called by
+the constraints instantiated at their call arguments (`callExs`). -/
 def Link.exs (R : InputRead) : List Expr :=
-  addQuants (R.final.flatMap (topEx 1000))
-    ((R.final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true)))
+  Link.exsOf R.funs R.final
 
 /-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
 theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
-    e ∈ Link.exs R :=
-  List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩)
+    e ∈ Link.exs R := by
+  unfold Link.exs Link.exsOf addCallQuants addQuants
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩))
 
 /-- The type, without its refinements, of the parameter `x` of a function type of a quantifier of
 one parameter whose negation may hold: its witness is a function value that the input applies. -/
@@ -3004,23 +3347,6 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     | none => none
   | _, _ => none
 
-/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
-names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
-this type refines, its kind is the kind of the results of the applications of `f` (`symKind`),
-and the arguments of the applications are of the types of the parameters of `f` (`argAsIs`). The
-lowering of the calls of `f` assumes it of their results (`LSig.restyp`), as Inox does. -/
-def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
-  match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
-  | some T, some g, some (_, k', U') =>
-    match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
-    | some (Ts, U), some (_, k) =>
-      closedIn 100 [] U && Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) &&
-        symKind k' (((L.resCode g).map LK.code).getD k) &&
-        L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
-        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
-    | _, _ => false
-  | _, _, _ => false
-
 /-- The types of the elements of the sets, and of the keys and the values of the maps, of
 arguments of function values: those whose values the lowering keeps as they are. -/
 def primElTy : Ty → Bool
@@ -3374,6 +3700,157 @@ theorem openTys_find {L : Link} {R : InputRead} {g g0 : Id} {k : LK} {T : Ty}
 
 /-- A type of an argument of a function value that is no function value: a type of `argN`. -/
 def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool := !isFnTy T && L.argN R T
+
+/-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
+assumes: without its contracts (`plainTy`), one of the types of arguments of function values
+(`Link.argC`), or of function values that the link applies (`Link.fnPar`). -/
+def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  L.argC R (erase T) || L.fnPar R T
+
+/-- Body of `Link.restypOf`. -/
+def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
+  match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
+  | some T, some g, some (_, k', U') =>
+    match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
+    | some (Ts, U), some (_, k) =>
+      closedIn 100 [] U &&
+        (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
+          (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
+            (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
+        symKind k' (((L.resCode g).map LK.code).getD k) &&
+        L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
+        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
+    | _, _ => false
+  | _, _, _ => false
+
+/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
+names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
+this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
+either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
+`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827).
+Stripping `L.inBs`, `L.ur`, `L.rf`, and `R.interps` keeps definitional equality on `Link.sig` and
+`guardSortsOk` fast without unfolding `Link.argN`. -/
+def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
+  Link.restypOfAux { L with inBs := [], ur := [], rf := [] } { R with interps := [] } f t
+
+mutual
+private theorem argN_inBs' (L : Link) (R : InputRead) : ∀ T : Ty,
+    Link.argN { L with inBs := [], ur := [], rf := [] } R T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_inBs' L R T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_inBs' L R Ts]
+  | .SetType E => by simp only [Link.argN, argN_inBs' L R E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_inBs' L R B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+private theorem argNs_inBs' (L : Link) (R : InputRead) : ∀ Ts : List Ty,
+    Link.argNs { L with inBs := [], ur := [], rf := [] } R Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_inBs' L R T, argNs_inBs' L R Ts]
+end
+
+mutual
+private theorem argN_interps' (L : Link) (R : InputRead) : ∀ T : Ty,
+    L.argN { R with interps := [] } T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_interps' L R T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_interps' L R Ts]
+  | .SetType E => by simp only [Link.argN, argN_interps' L R E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_interps' L R B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+private theorem argNs_interps' (L : Link) (R : InputRead) : ∀ Ts : List Ty,
+    L.argNs { R with interps := [] } Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_interps' L R T, argNs_interps' L R Ts]
+end
+
+private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
+    Link.restypOfAux { L with inBs := [], ur := [], rf := [] } R f t = L.restypOfAux R f t := by
+  have hu : Link.unintTyOf { L with inBs := [], ur := [], rf := [] } R f = L.unintTyOf R f := rfl
+  have ha : ∀ g, Link.appTy { L with inBs := [], ur := [], rf := [] } R g = L.appTy R g := fun _ => rfl
+  have hd : Link.ds { L with inBs := [], ur := [], rf := [] } R = L.ds R := rfl
+  have hcg : Link.cg { L with inBs := [], ur := [], rf := [] } R = L.cg R := rfl
+  have hrd : Link.resData { L with inBs := [], ur := [], rf := [] } R = L.resData R := rfl
+  have hat : Link.argTyped { L with inBs := [], ur := [], rf := [] } R = L.argTyped R := rfl
+  have hfk : ∀ U k, Link.fnKindOk { L with inBs := [], ur := [], rf := [] } R U k = L.fnKindOk R U k := fun _ _ => rfl
+  have hrc : ∀ g, Link.resCode { L with inBs := [], ur := [], rf := [] } g = L.resCode g := fun _ => rfl
+  have hfg : ({ L with inBs := [], ur := [], rf := [] } : Link).fg = L.fg := rfl
+  have hjf : Link.jfTy { L with inBs := [], ur := [], rf := [] } = L.jfTy := rfl
+  have hfnP : Link.fnPar { L with inBs := [], ur := [], rf := [] } R = L.fnPar R := by
+    funext T; simp only [Link.fnPar, hcg, hfg]
+  have hfp : Link.freePar { L with inBs := [], ur := [], rf := [] } R = L.freePar R := by
+    funext T; simp only [Link.freePar, hfnP, hat]
+  have hps : Link.plainSorts { L with inBs := [], ur := [], rf := [] } R = L.plainSorts R := rfl
+  have hins : Link.ins { L with inBs := [], ur := [], rf := [] } R = L.ins R := rfl
+  have hdt : Link.decTy { L with inBs := [], ur := [], rf := [] } R = L.decTy R := by
+    funext T; simp only [Link.decTy, hps, hins, hd]
+  have hpk : Link.parKind { L with inBs := [], ur := [], rf := [] } R = L.parKind R := by
+    funext T; simp only [Link.parKind, hd, hcg, hfg]
+  have hdfn : Link.decFn { L with inBs := [], ur := [], rf := [] } R = L.decFn R := by
+    funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk]
+  have hdd : Link.decDeep { L with inBs := [], ur := [], rf := [] } R = L.decDeep R := by
+    funext T; simp only [Link.decDeep, hdt, hcg, hd, hjf]
+  have hst : Link.symTy { L with inBs := [], ur := [], rf := [] } R = L.symTy R := by
+    funext T; simp only [Link.symTy, hd]
+  have hpsy : Link.paramSym { L with inBs := [], ur := [], rf := [] } R = L.paramSym R := by
+    funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst]
+  have hpsyms : Link.paramSyms { L with inBs := [], ur := [], rf := [] } R = L.paramSyms R := by
+    funext Ts; simp only [Link.paramSyms, hpsy]
+  have hug : Link.uguardOf { L with inBs := [], ur := [], rf := [] } R f = L.uguardOf R f := by
+    simp only [Link.uguardOf, hu, hfp, hpsyms]
+  have hRef : Link.refPar { L with inBs := [], ur := [], rf := [] } R = L.refPar R := by
+    funext T; simp only [Link.refPar, Link.argC, argN_inBs' L R, hfnP]
+  unfold Link.restypOfAux
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hfg]
+
+private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
+    L.restypOfAux { R with interps := [] } f t = L.restypOfAux R f t := by
+  have hu : L.unintTyOf { R with interps := [] } f = L.unintTyOf R f := rfl
+  have ha : ∀ g, L.appTy { R with interps := [] } g = L.appTy R g := fun _ => rfl
+  have hd : L.ds { R with interps := [] } = L.ds R := rfl
+  have hcg : L.cg { R with interps := [] } = L.cg R := rfl
+  have hrd : L.resData { R with interps := [] } = L.resData R := rfl
+  have hat : L.argTyped { R with interps := [] } = L.argTyped R := rfl
+  have hfk : ∀ U k, L.fnKindOk { R with interps := [] } U k = L.fnKindOk R U k := fun _ _ => rfl
+  have hhtf : hasTyFieldsB ({ R with interps := [] } : InputRead).program =
+      hasTyFieldsB R.program := rfl
+  have hfnP : L.fnPar { R with interps := [] } = L.fnPar R := by
+    funext T; simp only [Link.fnPar, hcg]
+  have hfp : L.freePar { R with interps := [] } = L.freePar R := by
+    funext T; simp only [Link.freePar, hfnP, hat]
+  have hps : L.plainSorts { R with interps := [] } = L.plainSorts R := rfl
+  have hins : L.ins { R with interps := [] } = L.ins R := rfl
+  have hsg : InputRead.stepGt { R with interps := [] } = R.stepGt := rfl
+  have hfo : InputRead.fo { R with interps := [] } = R.fo := rfl
+  have hdt : L.decTy { R with interps := [] } = L.decTy R := by
+    funext T; simp only [Link.decTy, hps, hins, hd, hsg, hfo]
+  have hpk : L.parKind { R with interps := [] } = L.parKind R := by
+    funext T; simp only [Link.parKind, hd, hcg]
+  have hgtu : ∀ T, tyGtU { R with interps := [] } T = tyGtU R T := fun _ => rfl
+  have hdfn : L.decFn { R with interps := [] } = L.decFn R := by
+    funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk, hgtu]
+  have heqc : ∀ T, eqCovB ({ R with interps := [] } : InputRead).program T =
+      eqCovB R.program T := fun T => eqCovB_interps T
+  have hdd : L.decDeep { R with interps := [] } = L.decDeep R := by
+    funext T; simp only [Link.decDeep, hdt, hcg, hd, hgtu, hhtf, heqc]
+  have hst : L.symTy { R with interps := [] } = L.symTy R := by
+    funext T; simp only [Link.symTy, hd]
+  have hpsy : L.paramSym { R with interps := [] } = L.paramSym R := by
+    funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst]
+  have hpsyms : L.paramSyms { R with interps := [] } = L.paramSyms R := by
+    funext Ts; simp only [Link.paramSyms, hpsy]
+  have hug : L.uguardOf { R with interps := [] } f = L.uguardOf R f := by
+    simp only [Link.uguardOf, hu, hfp, hpsyms]
+  have hRef : L.refPar { R with interps := [] } = L.refPar R := by
+    funext T; simp only [Link.refPar, Link.argC, argN_interps' L R, hfnP]
+  unfold Link.restypOfAux
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk]
+
+theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
+    L.restypOf R f t = L.restypOfAux R f t := by
+  unfold Link.restypOf
+  rw [restypOfAux_interps', restypOfAux_inBs']
 
 /-- The primitive types are of `argL`. -/
 theorem argL_basicTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
@@ -3739,12 +4216,6 @@ theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) 
   change L.elemData R s = true at h
   simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
   exact ⟨⟨h.1.1.1, h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩, h.1.2, h.2⟩
-
-/-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
-assumes: without its contracts (`plainTy`), one of the types of arguments of function values
-(`Link.argC`), or of function values that the link applies (`Link.fnPar`). -/
-def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  L.argC R (erase T) || L.fnPar R T
 
 /-- The uninterpreted functions of the input, and their instances, whose results are refined,
 of parameters of types of `Link.refPar`, whose refinements, if any, have
