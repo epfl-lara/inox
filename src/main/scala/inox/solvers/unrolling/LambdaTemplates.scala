@@ -560,8 +560,6 @@ trait LambdaTemplates { self: Templates =>
         clauses ++= Rule.LambdaEquality(blocker, template.ids._2, that.ids._2, closuresEqual, intensional).clauses
         if (!intensional) {
           clauses ++= registerWitness(blocker, template.tpe, template.ids._2, that.ids._2, onDemand = modes.onDemandLambdaWitnesses)
-        }
-        if (modes.functionEquality == FunctionEquality.Extensional) {
           registerLambdaPair(blocker, template, that, closuresEqual)
         }
       }

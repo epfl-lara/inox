@@ -1266,20 +1266,10 @@ abstract class AbstractUnrollingSolver private
               case _ if !hasFunctions(tpe) => Some(Equals(x, extractValue(a, tpe, nextSeen)))
 
               case ft: FunctionType =>
-                // A pair stands for `a` when its function has the same value in the model, unless
-                // both are lambdas of the program with different bodies: the model may then make
-                // them equal without their bodies agreeing, as the applications of one aren't yet
-                // dispatched to the body of the other, and the results on the pair's input are
-                // those of the other lambda's body.
-                def standsFor(f: Encoded, a: Encoded): Boolean = modelEq(f, a) &&
-                  ((templates.lambdaTemplate(f), templates.lambdaTemplate(a)) match {
-                    case (Some(t1), Some(t2)) => t1.ids._2 == t2.ids._2
-                    case _ => true
-                  })
                 // a distinguishing input may be one where only one of `a` and `b` fails
                 val matching = templates.witnesses.distinguishingInputs.collect {
                   case (pair @ (f1, f2), (tpe, ws)) if tpe == ft &&
-                    ((standsFor(f1, a) && standsFor(f2, b)) || (standsFor(f1, b) && standsFor(f2, a))) &&
+                    ((modelEq(f1, a) && modelEq(f2, b)) || (modelEq(f1, b) && modelEq(f2, a))) &&
                     (failsAt(a, ft, ws) || failsAt(b, ft, ws) ||
                       !modelEq(templates.mkApp(a, ft, ws), templates.mkApp(b, ft, ws))) => (pair, ws)
                 }
@@ -1291,7 +1281,7 @@ abstract class AbstractUnrollingSolver private
                 if (nonFailing.isEmpty) {
                   // the pair may only have an on-demand distinguishing input, which we then request
                   for ((tpe, ws) <- onDemandWitnesses if tpe == ft; (f1, f2, equality, depth) <- ws
-                       if (standsFor(f1, a) && standsFor(f2, b)) || (standsFor(f1, b) && standsFor(f2, a))) {
+                       if (modelEq(f1, a) && modelEq(f2, b)) || (modelEq(f1, b) && modelEq(f2, a))) {
                     requestedWitnesses += equality -> depth
                   }
                   // record defined-witness literals so model checks can ask for a non-failing witness
@@ -2187,7 +2177,7 @@ abstract class AbstractUnrollingSolver private
         // Extracting and validating a large model takes time: skip them once interrupted
         CheckResult.cast(Unknown)
       } else if (templates.witnesses.hasLambdaPairs && decideEquatedLambdas(umodel)) {
-        // under extensional equality, the model made lambdas equal whose bodies we had to compare
+        // unless equality is intensional, the model made lambdas equal whose bodies we had to compare
         // (see [[WitnessTemplates.lambdaDistinctions]]), so we look for a model again
         ModelCheck
       } else if (equalCaptures(umodel).nonEmpty) {

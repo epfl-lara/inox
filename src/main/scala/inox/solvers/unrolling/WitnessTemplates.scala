@@ -58,7 +58,7 @@ trait WitnessTemplates { self: Templates =>
   }
 
   /** Registers the lambdas of `t1` and `t2`, which are both defined when `cond` holds, as only equal
-    * under extensional equality when they agree on every input (see [[lambdaDistinctions]]).
+    * when they agree on every input, unless function equality is intensional (see [[lambdaDistinctions]]).
     * `closuresEqual` is the equality of their closures when they have the same body, under which
     * they are equal (see [[Rule.LambdaEquality]]). */
   private[unrolling] def registerLambdaPair(cond: Encoded, t1: LambdaTemplate, t2: LambdaTemplate, closuresEqual: Option[Encoded]): Unit =

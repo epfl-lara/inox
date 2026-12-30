@@ -48,9 +48,11 @@ class UnfoldingModes(options: Options) {
     * literals blamed by unsat cores when unsatisfiable on their own, so refutations never assume them. */
   val definedWitnesses: Boolean = partialFunctions && functionWitnesses
 
-  /** Without function equality, the equality of two lambdas can't be observed, and their distinguishing
-    * input is only needed when model extraction must tell them apart (see
-    * [[WitnessTemplates.onDemandWitnesses]]). Under extensional equality, the distinguishing input
+  /** Without function equality, the distinguishing input of two lambdas is only needed when model
+    * extraction must tell them apart (see [[WitnessTemplates.onDemandWitnesses]]). Their equality is
+    * still observed through their applications, so a model that keeps them equal is only accepted
+    * once their bodies are shown to agree on every input, as under extensional equality (see
+    * [[WitnessTemplates.lambdaDistinctions]]). Under extensional equality, the distinguishing input
     * of lambdas that differ structurally is what refutes their being distinct when they agree on
     * every input. It is then unfolded like those of free functions (see
     * [[WitnessTemplates.witnessEqualities]]): the lambdas are assumed equal when looking for a model,

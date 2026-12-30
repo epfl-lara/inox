@@ -1,0 +1,12 @@
+; The model gave an inner lambda the value of an outer one (and of the free function `g`), although
+; their bodies differ, and extraction then told the inner lambdas apart on inputs whose results are
+; those of the outer bodies: the query was SAT. The inner lambdas of each side agree on every input,
+; and so do the outer ones.
+(set-option :function-equality none)
+(declare-datatypes ((Bx 0)) (((MkB (fb (-> Int Int)) (nb Int)))))
+(declare-const k (-> (-> Int Int) Int))
+(declare-const g (-> Int Int))
+(set-info :status unsat)
+(assert (not (= (@ k (lambda ((x Int)) (@ k (lambda ((y Int)) (+ x (nb (MkB g y)))))))
+                (@ k (lambda ((x Int)) (@ k (lambda ((y Int)) (+ y x))))))))
+(check-sat)
