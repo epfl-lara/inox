@@ -51,7 +51,7 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
-  private val indices: scala.collection.mutable.Map[Identifier, Int] = scala.collection.mutable.LinkedHashMap.empty
+  private val indices: MutableMap[Identifier, Int] = MutableOrderedMap.empty
   def getId(index: Int): Identifier = synchronized {
     for (i <- identifiers.size to index) {
       val id = FreshIdentifier("x", true)
@@ -621,7 +621,7 @@ trait SymbolOps extends TypeOps { self =>
           // quantifier, it would make the quantifier fail instead. One that may only diverge, such
           // as a recursive call, is lifted as before, and so is one that only fails where the
           // `facts` that hold at the quantifier don't, such as `t.left` where `t` is a `Node`.
-          lazy val isCalled = !inFunction && (opts.assumeChecked || isPartiallyPureIn(e, Path.empty.withConds(facts) merge path)) &&
+          lazy val isCalled = !inFunction && (opts.assumeChecked || isPartiallyPureIn(e, Path.empty.withConds(facts).merge(path))) &&
             args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
