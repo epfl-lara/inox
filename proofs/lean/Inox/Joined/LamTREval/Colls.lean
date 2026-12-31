@@ -583,7 +583,7 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
               intro m2' hmm2
               split at hv
               · rename_i kt1 vt1 xs d1
-                by_cases hfo : foI P (.MapType (erase K2) (erase V2))
+                by_cases hfo : fkI P (.MapType (erase K2) (erase V2))
                 · split at hv
                   · rename_i kt2 vt2 ys d2
                     obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=

@@ -102,10 +102,10 @@ def totS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
           (underS S (.Lambda ps b) (param_ids ps) (es.mapM (hasTyE fs cs ss GT n σ S F Γ)))
           (F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)) ((param_ids ps).zip As ++ Γ) b Ts
       | none => false
-    | .FunctionInvocation f [] es => match tcL cs ss GT σ Γ es with
+    | .FunctionInvocation f tps es => match tcL cs ss GT σ Γ es with
       | some As => match lookup_fun fs f with
-        | .Ok (.FunDef _ [] xs _ _ b) => xs.length == As.length &&
-          totS fs cs ss GT n [] (underS [] (.Lambda [] b) xs (es.mapM (hasTyE fs cs ss GT n σ S F Γ)))
+        | .Ok (.FunDef _ tparams xs _ _ b) => xs.length == As.length &&
+          totS fs cs ss GT n (tparams.zip (erase_all (tps.map (esubst fun x => σ.lookup x)))) (underS [] (.Lambda [] b) xs (es.mapM (hasTyE fs cs ss GT n σ S F Γ)))
             {} (xs.zip As) b Ts
         | _ => false
       | none => false
@@ -372,7 +372,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
             simp [Inox.Canon.mem_id_iff.mpr hm] at hx]
           exact Inox.Canon.lookup_sort_trim hx.1 vs)
         (tysV_under hS hP (fun x hx => Inox.Canon.lookup_sort_trim hx vs) hbs hxt) hk
-    · next f es =>
+    · next f tps es =>
       split at h
       rotate_left
       · cases h
@@ -380,7 +380,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       split at h
       rotate_left
       · cases h
-      next g ids ptys res b hg =>
+      next g tparams ids ptys res b hg =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨hl, h⟩ := h
       rw [eval] at hev
@@ -392,17 +392,17 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       obtain ⟨hx, hxt⟩ := args (fun a ha x hx => hB x (by
         simp [occurs_free, occurs_free_exprs_of_mem hx ha])) hAs hxs
       obtain ⟨bs, k, hbs, hk⟩ : ∃ bs k, bind_all ids xs = .Ok bs ∧
-          eval O P true k (.Env [] bs) b = .Ok v := by
+          eval O P true k (.Env (bind_types tparams tps tys) bs) b = .Ok v := by
         obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
         simp only [pFs] at hg
-        simp only [call, hg, bind_types] at hev
+        simp only [call, hg, env_types] at hev
         split at hev
         · cases hev
         split at hev
         · next bs hbs => exact ⟨bs, _, hbs, hev⟩
         all_goals cases hev
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      refine totS_sound hO hSo hTW hft hGT hTs n tyAgree_nil _ _ _ b bs h ?_ ?_
+      refine totS_sound hO hSo hTW hft hGT hTs n (tyAgree_bind hag tparams tps) _ _ _ b bs h ?_ ?_
         knownV_nil ?_ hk
       · have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
           (by rw [tcL_erased' hAs]; exact hx) hbs

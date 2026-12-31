@@ -383,20 +383,20 @@ end
 
 section
 variable {D : Rules} {Te : List TypeBinding → List TypeBinding → Prop}
-  (hF : D.F = fieldShapes P) (hL : Laws O P Rep) (hR : ∀ θ x, Rep eq θ x ↔ Trees O P N Rep θ x)
+  (hF : D.F = fieldShapes P) (hL : Laws O P Rep) (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x)
 include hF hL hR
 
 local notation "Rl" => Inox.Quotient.R D O P Rep Te
 local notation "RLl" => Inox.Quotient.RL D O P Rep Te
 
 omit hF in
-/-- Two trees of one bag. -/
+/-- Two representations of one bag, which are trees. -/
 theorem rep_iff {θ : List Ty} {x y : Value} : Rl (.rep eq θ) x y ↔
-    Trees O P N Rep θ x ∧ Trees O P N Rep θ y ∧
+    Rep eq θ x ∧ Rep eq θ y ∧
       ∀ w, HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)) w →
         mul N (eqB O P) w x = mul N (eqB O P) w y := by
-  rw [r_rep, RepR, hR, hR]
-  exact and_congr_right fun hx => and_congr_right fun hy => eq_iff T hO hL hx hy θ
+  rw [r_rep, RepR]
+  exact and_congr_right fun hx => and_congr_right fun hy => eq_iff T hO hL (hR _ _ hx) (hR _ _ hy) θ
 
 omit T hO hL hR in
 /-- Two elements that are related are equal values of their shape. -/
@@ -416,6 +416,8 @@ theorem get_law {θ : List Ty} {vs vs' : List Value}
   cases h with | cons h2 h =>
   cases h
   obtain ⟨hx, hy, e⟩ := (rep_iff T hO hL hR).1 h2
+  have hx := hR _ _ hx
+  have hy := hR _ _ hy
   obtain ⟨hv, hw, e'⟩ := key_of hF h1
   have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (argTy N.T θ))
   refine ⟨_, fun tps tys => ⟨get_ev hO T.names T.bags hK hx hv tps tys, ?_⟩⟩
@@ -439,7 +441,7 @@ theorem inv_law {θ : List Ty} {vs vs' : List Value} (h : RLl [.rep eq θ] vs vs
     | leaf => exact inv_other T _ _ (by omega) T.names.elem_leaf.symm _ _ _ _
     | elem _ _ h => rw [inv_elem T _ _ (by omega), decide_eq_true h]
     | node => exact inv_other T _ _ (by omega) T.names.node_elem _ _ _ _
-  exact fun tps tys => ⟨key hx tps tys, key hy tps tys⟩
+  exact fun tps tys => ⟨key (hR _ _ hx) tps tys, key (hR _ _ hy) tps tys⟩
 
 omit hO hF hL hR in
 /-- The invariant of a tree, where it is known. -/
@@ -468,9 +470,13 @@ theorem inv_holds {c : Id} (hc : c ≠ N.elem) {θ : List Ty} (hθ : ∃ tps tys
   exact ⟨tps, tys, 1, _, h, by rw [fcall_noGraph]; exact inv_other T _ _ (by omega) hc _ _ _ _, .inl rfl⟩
 
 omit hF in
-/-- The nodes of an operation on two bags are trees of one bag. -/
+/-- The nodes of an operation on two bags are trees of one bag, where the nodes of representations are
+representations (`hN`). -/
 theorem node_law {θ : List Ty} {xs ys : List Value}
-    (h : RLl [.int, .rep eq θ, .rep eq θ] xs ys) :
+    (hN : ∀ {op : Int} {l r : Value}, Rep eq θ l → Rep eq θ r →
+      InvHolds O P N.node θ [.IntV op, l, r] → Rep eq θ (.ADTV N.node θ [.IntV op, l, r]))
+    (h : RLl [.int, .rep eq θ, .rep eq θ] xs ys) (hi : InvHolds O P N.node θ xs)
+    (hi' : InvHolds O P N.node θ ys) :
     RepR O P Rep eq θ (.ADTV N.node θ xs) (.ADTV N.node θ ys) := by
   cases h with | cons h1 h =>
   cases h with | cons h2 h =>
@@ -480,12 +486,14 @@ theorem node_law {θ : List Ty} {xs ys : List Value}
   obtain ⟨hx, hy, e⟩ := (rep_iff T hO hL hR).1 h2
   obtain ⟨hx', hy', e'⟩ := (rep_iff T hO hL hR).1 h3
   refine r_rep.1 ((rep_iff (D := D) (Te := Te) T hO hL hR).2
-    ⟨.node _ _ hx hx', .node _ _ hy hy', fun w hw => ?_⟩)
+    ⟨hN hx hx' hi, hN hy hy' hi', fun w hw => ?_⟩)
   rw [mul_node, mul_node, e w hw, e' w hw]
 
 /-- The trees of equal elements with the same multiplicity, that the invariant holds of, are of one
-bag. The invariant holds of both or of none. -/
+bag, where these trees are representations (`hE`). The invariant holds of both or of none. -/
 theorem elem_law {θ : List Ty} {xs ys : List Value}
+    (hE : ∀ {k : Value} {n : Int}, HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)) k → 0 ≤ n →
+      InvHolds O P N.elem θ [k, .IntV n] → Rep eq θ (.ADTV N.elem θ [k, .IntV n]))
     (h : RLl [.sh (shapeT (argTy N.T θ)), .int] xs ys) (hi : InvHolds O P N.elem θ xs) :
     InvHolds O P N.elem θ ys ∧
       RepR O P Rep eq θ (.ADTV N.elem θ xs) (.ADTV N.elem θ ys) := by
@@ -500,8 +508,12 @@ theorem elem_law {θ : List Ty} {xs ys : List Value}
     rw [fcall_noGraph, inv_elem T _ _ hm] at h1
     cases h1
     simpa using h2
-  refine ⟨fun k s fs f tparams inv' eq' hc hs => ?_, ?_⟩
-  · obtain ⟨tps, tys, m, r, ht, h1, h2⟩ := hi k s fs f tparams inv' eq' hc hs
+  refine (fun (hi' : InvHolds O P N.elem θ _) => ⟨hi', r_rep.1 ((rep_iff (D := D) (Te := Te) T hO hL hR).2
+    ⟨hE hv hn hi, hE hw hn hi', fun w hw' => ?_⟩)⟩) ?_
+  rotate_left
+  · rw [mul_elem, mul_elem, hK.equiv.eucl _ _ _ hv hw hw' e]
+  · intro k s fs f tparams inv' eq' hc hs
+    obtain ⟨tps, tys, m, r, ht, h1, h2⟩ := hi k s fs f tparams inv' eq' hc hs
     have h4 : lookup_sort (sorts P) N.bag = .Ok (.Sort N.bag [N.T] (some inv) none) := by
       have := T.sort; cases P; exact this.2.1
     obtain ⟨k', fs', h3⟩ := ctorSort_ok T.elem_sort
@@ -509,16 +521,15 @@ theorem elem_law {θ : List Ty} {xs ys : List Value}
     rw [h4] at hs; cases hs
     exact ⟨tps, tys, 1, _, ht, by rw [fcall_noGraph, inv_elem T _ _ (by omega)],
       .inl (by rw [decide_eq_true hn])⟩
-  · refine r_rep.1 ((rep_iff (D := D) (Te := Te) T hO hL hR).2
-      ⟨.elem _ hv hn, .elem _ hw hn, fun w hw' => ?_⟩)
-    rw [mul_elem, mul_elem, hK.equiv.eucl _ _ _ hv hw hw' e]
 
 omit hF in
-/-- The empty trees are of one bag. -/
-theorem leaf_law {θ : List Ty} {xs ys : List Value} (h : RLl [] xs ys) :
+/-- The empty trees are of one bag, where the empty tree is a representation (`hE`). -/
+theorem leaf_law {θ : List Ty} {xs ys : List Value}
+    (hE : InvHolds O P N.leaf θ [] → Rep eq θ (.ADTV N.leaf θ [])) (h : RLl [] xs ys)
+    (hi : InvHolds O P N.leaf θ xs) :
     RepR O P Rep eq θ (.ADTV N.leaf θ xs) (.ADTV N.leaf θ ys) := by
   cases h
-  exact r_rep.1 ((rep_iff (D := D) (Te := Te) T hO hL hR).2 ⟨.leaf _, .leaf _, fun _ _ => rfl⟩)
+  exact r_rep.1 ((rep_iff (D := D) (Te := Te) T hO hL hR).2 ⟨hE hi, hE hi, fun _ _ => rfl⟩)
 
 end
 
@@ -538,11 +549,13 @@ def claws (N : Names) (eq : Id) (t : Ty) (S : Shape) : List (Id × List Ty × Id
 section
 variable {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi : Id} {dc : Decls}
   {Rep : Id → List Ty → Value → Prop} (T : Theory N eq b1 b2 inv bi P) (hO : O.Sound)
-  (hL : Laws O P Rep) (hR : ∀ θ x, Rep eq θ x ↔ Trees O P N Rep θ x) {t : Ty} (ht : erase t = t)
-include T hO hL hR ht
+  (hL : Laws O P Rep) {t : Ty} (ht : erase t = t)
+include T hO hL ht
 
-/-- The laws of the functions of bags hold, at every type of elements. -/
-theorem sigs_law : ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s := by
+/-- The laws of the functions of bags hold, at every type of elements, where the representations of bags
+are trees. -/
+theorem sigs_law_of (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x) :
+    ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s := by
   have e : argTy N.T [t] = t := by rw [argTy_one, ht]
   intro s hs
   simp only [sigs, List.mem_cons, List.not_mem_nil, or_false] at hs
@@ -557,25 +570,58 @@ theorem sigs_law : ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s := b
     cases (hm tps tys).1.det (fun _ h => FMono.fcall_mono_all hO h _ _ _ _) hv
     exact ⟨_, (hm tps' tys').2, r_boolV hO _⟩
 
-/-- The laws of the constructors of trees hold, at every type of elements. -/
-theorem claws_law : ∀ p ∈ claws N eq t (shapeT t), CLawAt dc P O Rep p := by
+omit hO hL ht in
+theorem tag_of {c : Id} {xs : List Value} (hc : ctorSort P c = some N.bag)
+    (h : InvHolds O P c [t] xs) : ∃ tps tys, tag O tys tps = [t] := by
+  obtain ⟨k, fs, hk⟩ := ctorSort_ok hc
+  obtain ⟨tps, tys, -, -, h, -⟩ := h k N.bag fs N.bag [N.T] inv none hk
+    (by have := T.sort; cases P; exact this.2.1)
+  exact ⟨tps, tys, h⟩
+
+omit ht in
+/-- The law of the constructor of nodes, where the nodes of representations are representations. -/
+theorem node_claw (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x)
+    (hN : ∀ {op : Int} {l r : Value}, Rep eq [t] l → Rep eq [t] r →
+      InvHolds O P N.node [t] [.IntV op, l, r] → Rep eq [t] (.ADTV N.node [t] [.IntV op, l, r])) :
+    CLawAt dc P O Rep (N.node, [t], eq, [.int, .rep eq [t], .rep eq [t]]) := by
+  intro xs ys h hi
+  have hi' := inv_holds (xs := ys) T T.names.node_elem (tag_of T T.node_sort hi) T.node_sort
+  exact ⟨hi', node_law T hO hL hR hN h hi hi'⟩
+
+omit ht in
+/-- The law of the constructor of empty trees, where the empty tree is a representation. -/
+theorem leaf_claw (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x)
+    (hE : InvHolds O P N.leaf [t] [] → Rep eq [t] (.ADTV N.leaf [t] [])) :
+    CLawAt dc P O Rep (N.leaf, [t], eq, []) := by
+  intro xs ys h hi
+  cases h
+  exact ⟨hi, leaf_law (D := dc.rules P O) (Te := SameTys O) T hO hL hR hE .nil hi⟩
+
+/-- The law of the constructor of the trees of one element, where these are representations. -/
+theorem elem_claw (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x)
+    (hE : ∀ {k : Value} {n : Int}, HasS O P (fieldShapes P) Rep (shapeT t) k → 0 ≤ n →
+      InvHolds O P N.elem [t] [k, .IntV n] → Rep eq [t] (.ADTV N.elem [t] [k, .IntV n])) :
+    CLawAt dc P O Rep (N.elem, [t], eq, [.sh (shapeT t), .int]) := by
   have e : argTy N.T [t] = t := by rw [argTy_one, ht]
-  have tag_of : ∀ {c xs}, ctorSort P c = some N.bag → InvHolds O P c [t] xs →
-      ∃ tps tys, tag O tys tps = [t] := fun hc h => by
-    obtain ⟨k, fs, hk⟩ := ctorSort_ok hc
-    obtain ⟨tps, tys, -, -, h, -⟩ := h k N.bag fs N.bag [N.T] inv none hk
-      (by have := T.sort; cases P; exact this.2.1)
-    exact ⟨tps, tys, h⟩
+  intro xs ys h hi
+  exact elem_law (θ := [t]) T hO rfl hL hR (by rw [e]; exact hE) (by rw [e]; exact h) hi
+
+/-- The laws of the functions of bags hold, at every type of elements. -/
+theorem sigs_law (hR : ∀ θ x, Rep eq θ x ↔ Trees O P N Rep θ x) :
+    ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s :=
+  sigs_law_of T hO hL ht fun θ x => (hR θ x).1
+
+/-- The laws of the constructors of trees hold, at every type of elements. -/
+theorem claws_law (hR : ∀ θ x, Rep eq θ x ↔ Trees O P N Rep θ x) :
+    ∀ p ∈ claws N eq t (shapeT t), CLawAt dc P O Rep p := by
+  have hR' := fun θ x => (hR θ x).1
   intro p hp
   simp only [claws, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl
-  · intro xs ys h hi
-    exact ⟨inv_holds T T.names.node_elem (tag_of T.node_sort hi) T.node_sort, node_law T hO hL hR h⟩
-  · intro xs ys h hi
-    exact elem_law (θ := [t]) T hO rfl hL hR (by rw [e]; exact h) hi
-  · intro xs ys h hi
-    exact ⟨inv_holds T T.names.elem_leaf.symm (tag_of T.leaf_sort hi) T.leaf_sort,
-      leaf_law T hO hL hR h⟩
+  · exact node_claw T hO hL hR' fun hl hr _ => (hR _ _).2 (.node _ _ ((hR _ _).1 hl) ((hR _ _).1 hr))
+  · refine elem_claw T hO hL ht hR' fun hk hn _ => (hR _ _).2 (.elem _ ?_ hn)
+    rw [argTy_one, ht]; exact hk
+  · exact leaf_claw T hO hL hR' fun _ => (hR _ _).2 (.leaf _)
 
 end
 

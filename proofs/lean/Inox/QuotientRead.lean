@@ -46,6 +46,16 @@ class of a construction, and the sorts, by the certificate's table of the symbol
 structure QuotientSyms where
   ctors : List (String × String) := []
   sorts : List Sexp := []
+  /-- the sorts, each with the function of the script that gives the class of a value of it -/
+  classes : List (Sexp × String) := []
+  /-- the datatypes of the script, with their constructors and the fields of these -/
+  datas : List (Sexp × List (String × List (String × Sexp))) := []
+  /-- the datatypes whose values are of quotients or hold such values, but for those that only representations hold -/
+  holders : List Sexp := []
+  /-- the datatypes of tuples, with their fields -/
+  tuples : List (Sexp × List (String × Sexp)) := []
+  /-- the sorts of collections of values of `holders` -/
+  collections : List Sexp := []
   /-- the functions with results of quotients, each with the one of the representation of its result -/
   calls : List (String × String) := []
   /-- the variables of the input -/
@@ -65,6 +75,9 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
       | _ => none
     sorts := rows.filterMap fun
       | .expr [.atom s, .atom "sort", _, T] => (classes.lookup T).map fun _ => .atom s
+      | _ => none
+    classes := rows.filterMap fun
+      | .expr [.atom s, .atom "sort", _, T] => (classes.lookup T).map (.atom s, ·)
       | _ => none
     calls :=
       let functions := rows.filterMap fun
@@ -86,10 +99,92 @@ def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
   | .expr [.atom "as", .atom c, _] => Q.ctors.lookup c
   | _ => none
 
+/-- The name of the function of the checker that says that a value of the sort `S` of the script is one of the input
+where `S` holds quotients: that its values of quotients are their own classes. -/
+def ownName (S : Sexp) : String := "inox.own." ++ hexOf (text S)
+
+/-- The conjunction of `es`. -/
+def ownAnd : List Sexp → Sexp
+  | [] => .atom "true"
+  | [e] => e
+  | es => .expr (.atom "and" :: es)
+
+/-- What says of the value of `e`, of the sort `S`, that its values of quotients are their own classes: `true` for a
+sort that holds none, the calls of these functions (`ownName`) for quotients and for datatypes that hold them, and those for the
+components of tuples. -/
+def QuotientSyms.ownOf (Q : QuotientSyms) : Nat → Sexp → Sexp → Option Sexp
+  | 0, _, _ => none
+  | n + 1, S, e =>
+    if !Q.holders.contains S then if Q.collections.contains S then none else some (.atom "true") else
+    match Q.tuples.lookup S with
+    | some fs => (fs.mapM fun (f, T) => Q.ownOf n T (.expr [.atom f, e])).map ownAnd
+    | none => some (.expr [.atom (ownName S), e])
+
+/-- The guards of the variables `bs` of a quantifier: a variable of the sort of a quotient ranges over the values
+of the quotient, which are their own classes, and not over all those of its datatype, and likewise for the sorts that hold
+quotients. -/
+def QuotientSyms.ownGuards (Q : QuotientSyms) (bs : List Sexp) : List Sexp :=
+  bs.filterMap fun
+    | .expr [x, S] => if Q.holders.contains S then Q.ownOf 100 S x else none
+    | _ => none
+
+/-- The definition of the function `ownName` of the sort `S`, with its declaration and that of its parameter: a value of a quotient
+is what the class function of the quotient gives for it, and the fields of a value of another datatype are such. -/
+def QuotientSyms.ownEquation (Q : QuotientSyms) (S : Sexp) : Option (Sexp × List Sexp) := do
+  let x := Sexp.atom ("quotarg.own." ++ hexOf (text S))
+  let body ← match Q.classes.lookup S with
+    | some g => some (.expr [.atom "=", x, .expr [.atom g, x]])
+    | none => do
+      let cases ← (← Q.datas.lookup S).mapM fun (c, fs) => do
+        let gs ← fs.mapM fun (f, T) => Q.ownOf 100 T (.expr [.atom f, x])
+        pure (c, ownAnd gs)
+      pure (cases.foldr (fun (c, g) e => .expr [.atom "ite", .expr [.atom "is", .atom c, x], g, e]) (.atom "true"))
+  pure (.expr [.atom "=", .expr [.atom (ownName S), x], body],
+    [.expr [.atom "declare-fun", .atom (ownName S), .expr [S], .atom "Bool"], .expr [.atom "declare-fun", x, .expr [], S]])
+
+/-- `Q` with the datatypes of the script, and those of them that hold values of quotients outside of the
+representations of others. -/
+def QuotientSyms.withDatas (Q : QuotientSyms) (certificate : Sexp) (script : List Sexp) : QuotientSyms :=
+  let datas := script.flatMap fun
+    | .expr [.atom "declare-datatypes", .expr ss, .expr ds] => (ss.zip ds).filterMap fun
+      | (.expr [s, _], .expr cs) => some (s, cs.filterMap fun
+        | .expr (.atom c :: fs) => some (c, fs.filterMap fun
+          | .expr [.atom f, T] => some (f, T)
+          | _ => none)
+        | .atom c => some (c, [])
+        | _ => none)
+      | _ => none
+    | _ => []
+  let tuples := (Input.sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom s, .atom "sort", _, .expr (.atom "Tuple" :: _)] => some (Sexp.atom s)
+    | _ => none
+  let step := fun (H : List Sexp) => H ++ (datas.filter fun (s, cs) => !H.contains s &&
+    cs.any fun (_, fs) => fs.any fun (_, T) => H.contains T).map Prod.fst
+  let holders := (List.range (datas.length + 1)).foldl (fun H _ => step H) Q.sorts
+  let within : Nat → Sexp → Bool := fun n => n.rec (fun _ => false) fun _ ih T => holders.contains T || match T with
+    | .expr (_ :: as) => as.any ih
+    | _ => false
+  let fields := datas.flatMap fun (_, cs) => cs.flatMap fun (_, fs) => fs.map Prod.snd
+  { Q with
+    datas
+    holders
+    tuples := datas.filterMap fun (s, cs) => match cs with
+      | [(_, fs)] => if tuples.contains s then some (s, fs) else none
+      | _ => none
+    collections := fields.filter fun T => !holders.contains T && within 100 T }
+
+/-- The body `b` of a quantifier over the variables `bs` where these are values of quotients (`ownGuards`). -/
+def QuotientSyms.guarded (Q : QuotientSyms) (bs : List Sexp) (b : Sexp) : Sexp :=
+  match Q.ownGuards bs with
+  | [] => b
+  | gs => .expr [.atom "=>", ownAnd gs, b]
+
 mutual
 /-- `e` with the classes of the constructions of quotients in their place, but for those that a class
-is already taken of (`inClass`), and for those that a symbol of `Q.ties` is compared with. -/
+is already taken of (`inClass`), and for those that a symbol of `Q.ties` is compared with, and with the guards of
+the variables of its quantifiers (`guarded`). -/
 def QuotientSyms.wrap (Q : QuotientSyms) (inClass : Bool) : Sexp → Sexp
+  | .expr [.atom "forall", .expr bs, b] => .expr [.atom "forall", .expr bs, Q.guarded bs (Q.wrap false b)]
   | .expr (h :: as) =>
     -- the head of the bindings of a `let` is the first of them
     let e := .expr (Q.wrap false h :: Q.wrapAll (match h with
@@ -265,11 +360,20 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
 
 /-- `quotientReadWith` of the quotients of the certificate, with the equations of their equivalences. -/
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=
-  let Q := quotientSyms certificate
+  let Q := (quotientSyms certificate).withDatas certificate checked.script
   if Q.ctors.isEmpty then checked else
   let eqs := quotientEquations certificate checked
-  quotientReadWith Q { checked with
+  let read := quotientReadWith Q { checked with
     sources := checked.sources ++ eqs.map (·.1)
     templateScript := checked.templateScript ++ eqs.flatMap (·.2) }
+  -- the functions that say that values are their own classes, which guard the quantifiers
+  let called := (read.expressions ++ read.sources ++ read.lambdaSources).flatMap atomsS
+  let all := Q.holders.filterMap fun S => (Q.ownEquation S).map (ownName S, ·)
+  let used := (List.range all.length).foldl (fun (U : List String) _ => U ++ (all.filter fun (f, _) => !U.contains f &&
+    all.any fun (g, e, _) => U.contains g && (atomsS e).contains f).map Prod.fst) (all.map Prod.fst |>.filter called.contains)
+  let owns := (all.filter fun p => used.contains p.1).map Prod.snd
+  { read with
+    sources := read.sources ++ owns.map (·.1)
+    script := read.script ++ owns.flatMap (·.2) }
 
 end Inox

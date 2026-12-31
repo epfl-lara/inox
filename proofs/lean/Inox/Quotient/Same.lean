@@ -152,7 +152,7 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | uninterp h1 h2 _ i1 =>
     rw [ht] at *; exact .uninterp h1 h2 i1
   | exp h1 h2 h3 h4 _ i1 => exact .exp h1 h2 (h3.tag ht) h4 i1
-  | setLit _ i1 => exact .setLit i1
+  | setLit _ ik i1 => exact .setLit i1 (by rw [← ht]; exact ik)
   | setAdd _ _ i1 i2 => exact .setAdd i1 i2
   | setMem _ _ i1 i2 => exact .setMem i1 i2
   | setSub _ _ i1 i2 => exact .setSub i1 i2
@@ -345,13 +345,11 @@ theorem good_mono (h : SameData O O')
     cases hp with
     | base hk => cases hk
     | tuple hp =>
-      refine .tuple fun x hx => ?_
-      obtain ⟨S, m⟩ := mem_zip_left h1 x hx
-      exact ih (x, S) m.2 (hp x hx)
+      exact .tuple fun p hx => ih p hx (hp p hx)
   | set _ ih =>
     cases hp with
     | base hk => cases hk
-    | set hp => exact .set fun x hx => ih x hx (hp x hx)
+    | set ht hd hp => exact .set ht (by simpa only [h.value_eq] using hd) fun x hx => ih x hx (hp x hx)
   | bag _ _ ih =>
     cases hp with
     | base hk => cases hk
@@ -366,9 +364,9 @@ theorem good_mono (h : SameData O O')
     | base hk => cases hk
     | quot hk => exact .quot hk
     | adt hv hp =>
-      refine .adt (hV (.adt h1 h2 h3 h4 h5) hv) fun x hx => ?_
-      obtain ⟨S, m⟩ := mem_zip_left h4 x hx
-      exact ih (x, S) m.2 (hp x hx)
+      refine .adt (hV (.adt h1 h2 h3 h4 h5) hv) fun ss' hs p hx => ?_
+      rw [h3] at hs; cases hs
+      exact ih p hx (hp _ h3 p hx)
   | quot h1 h2 h3 => exact .quot h2
 
 theorem r_mono (h : SameData O O')

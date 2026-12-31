@@ -31,7 +31,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 variable {O : Oracle} {P : Program}
 
 theorem ext_rhs (hEC : O.ExtCoherent) (a b : Value) :
-    O.ext_equal P a b = O.rhsWith O.answer (.ext_equal P a b) := hEC P a b
+    O.ext_equal P a b = O.rhsWith O.answer (.ext_equal P a b) := hEC.out P a b
 
 theorem ext_tuple (hEC : O.ExtCoherent) {xs ys : List Value} :
     O.ext_equal P (.TupleV xs) (.TupleV ys) = all_ext_equal O P xs ys := by

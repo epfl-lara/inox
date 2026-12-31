@@ -869,14 +869,14 @@ theorem ev_lt0 {e : Expr} (h : feval_boolA A G O P fuel env (.LessThan (.Integer
   | Stuck => simp
   | OutOfFuel => simp
 
-theorem ev_ucall {f : Id} {tps : List Ty} {args : List Expr} {fs : List FunDef} {cs : List Constructor}
+theorem ev_ucall [hG : G.Unfolds] {f : Id} {tps : List Ty} {args : List Expr} {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {fts : FunctionTypes}
     (h : fevalA A G O (.Program fs cs ss is eqs fts) fuel env (.UninterpretedCall f tps args) = .Ok r) :
     ∃ vs i, feval_listA A G O (.Program fs cs ss is eqs fts) fuel env args = .Ok vs ∧ 0 < fuel ∧
       lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps)) = .Ok i ∧
       ∃ g us ps pts rt body bs, i = .Interpretation g us ps pts rt body ∧ bind_all ps vs = .Ok bs ∧
         fevalA A G O (.Program fs cs ss is eqs fts) (fuel - 1) (.Env [] bs) body = .Ok r := by
-  simp only [fevalA] at h
+  simp only [fevalA, hG.unint] at h
   split at h
   · rename_i vs hvs
     split at h

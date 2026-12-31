@@ -60,6 +60,40 @@ def inlineProp {α : Type} (pf : List Fact → List Param → List Fact) (gp : �
   (propLeaves e).foldl (fun e p => (rewriteH pf gp gl (fun _ _ => none)
     (fun _ Fs _ e => some (inlineFacts Fs e)) (fun _ Fs _ _ e => some (inlineFacts Fs e)) Γ Fs p e).getD e) e
 
+mutual
+/-- Whether the variable `x` is free in a quantifier under the connectives and lets of `e`. -/
+def inQuant (x : Id) : Expr → Bool
+  | .PropNot a => inQuant x a
+  | .Forall ps b => occurs_free x (.Forall ps b)
+  | .PropAnd es | .PropOr es => inQuantL x es
+  | .PropImplies a b | .PropEquals a b | .PropAssume a b => inQuant x a || inQuant x b
+  | .PropIf c a b => inQuant x c || inQuant x a || inQuant x b
+  | .Assume _ a => inQuant x a
+  | .Let y _ a => y != x && inQuant x a
+  | .IfExpr _ a b => inQuant x a || inQuant x b
+  | _ => false
+/-- `inQuant` of one of the operands. -/
+def inQuantL (x : Id) : List Expr → Bool
+  | [] => false
+  | e :: es => inQuant x e || inQuantL x es
+end
+
+mutual
+/-- The variables of the lets under the connectives and lets of `e` that are free in a quantifier of the
+let's body. The lowering names the quantifier, and what it names the value of the variable is free in. -/
+def quantLets : Expr → List Id
+  | .Let x _ b => (if inQuant x b then [x] else []) ++ quantLets b
+  | .PropNot a | .Assume _ a => quantLets a
+  | .PropAnd es | .PropOr es => quantLetsL es
+  | .PropImplies a b | .PropEquals a b | .PropAssume a b | .IfExpr _ a b => quantLets a ++ quantLets b
+  | .PropIf c a b => quantLets c ++ quantLets a ++ quantLets b
+  | _ => []
+/-- `quantLets` of the operands. -/
+def quantLetsL : List Expr → List Id
+  | [] => []
+  | e :: es => quantLets e ++ quantLetsL es
+end
+
 section
 variable {O : Oracle} {P : Program}
 

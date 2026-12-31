@@ -115,86 +115,499 @@ def semTargetsP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
       (cyc ++ (semOfBlock s p0 cands before cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
       (done ++ b) (assums ++ b.flatMap Step.clauses) bs
 
-/-- `semOfBlock`, where `σ` are the definitions of `done` that `Paths.norm` puts in place. -/
-def semOfBlockW (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (done : List Step)
-    (σ : List (native_String × SmtType × SmtTerm)) (cyc : List SmtTerm) :
-    Nat → List (Term × List Term) → List (Term × List Term)
+/-! ### The meanings, reading each step once
+
+`semTargetsP` and `blocksOkB` ask of each block what the steps and the clauses before it define and mention,
+and read them anew for each. `Before` is what they ask, and grows by a block at a time
+(`Before.push`). -/
+
+/-- The types of the constants of some terms, by their names. -/
+abbrev ConstTab := Std.HashMap native_String (List SmtType)
+
+/-- The table with the constants of `t` too. -/
+def ConstTab.add (m : ConstTab) (t : SmtTerm) : ConstTab :=
+  (addConsts [] t).foldl (fun m p => m.insert p.1 (p.2 :: m.getD p.1 [])) m
+
+/-- Whether the constant `p` is in the table. -/
+def ConstTab.has (m : ConstTab) (p : native_String × SmtType) : Bool := (m.getD p.1 []).contains p.2
+
+theorem mem_consts (s : native_String) (T : SmtType) (t : SmtTerm) :
+    ∀ acc : List (native_String × SmtType),
+      (s, T) ∈ addConsts acc t ↔ (s, T) ∈ acc ∨ mentions s T t = true := by
+  intro acc
+  cases t
+  case UConst s' T' =>
+    simp only [addConsts, mentions, List.mem_cons, Prod.mk.injEq, Bool.and_eq_true, beq_iff_eq]
+    constructor
+    · rintro (⟨rfl, rfl⟩ | h)
+      · exact Or.inr ⟨rfl, rfl⟩
+      · exact Or.inl h
+    · rintro (h | ⟨rfl, rfl⟩)
+      · exact Or.inr h
+      · exact Or.inl ⟨rfl, rfl⟩
+  all_goals
+    simp only [addConsts, mentions, Bool.or_eq_true, Bool.false_eq_true, or_false, or_assoc,
+      mem_consts]
+termination_by structural t
+
+theorem ConstTab.has_add (m : ConstTab) (t : SmtTerm) (p : native_String × SmtType) :
+    (m.add t).has p = (m.has p || mentions p.1 p.2 t) := by
+  have h : ∀ (l : List (native_String × SmtType)) (m : ConstTab),
+      ConstTab.has (l.foldl (fun m p => m.insert p.1 (p.2 :: m.getD p.1 [])) m) p = true ↔
+        m.has p = true ∨ p ∈ l := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons q l ih =>
+      intro m
+      rw [List.foldl_cons, ih, List.mem_cons]
+      have : ConstTab.has (m.insert q.1 (q.2 :: m.getD q.1 [])) p = true ↔ m.has p = true ∨ p = q := by
+        obtain ⟨s, T⟩ := p
+        obtain ⟨s', T'⟩ := q
+        simp only [ConstTab.has, Std.HashMap.getD_insert, beq_iff_eq]
+        split
+        · next h => subst h; simp [or_comm]
+        · next h => simp [Ne.symm h]
+      rw [this, or_assoc]
+  rw [Bool.eq_iff_iff, ConstTab.add, h, Bool.or_eq_true]
+  simp [mem_consts p.1 p.2 t []]
+
+/-- The terms of constants, by these. -/
+abbrev DefTab := @Std.HashMap SmtTerm SmtTerm smtBEq _
+
+/-- The term of the constant `s` of the sort `T` in `m`. -/
+def DefTab.find (m : DefTab) (s : native_String) (T : SmtType) : SmtTerm :=
+  (m[SmtTerm.UConst s T]?).getD (.UConst s T)
+
+/-- The table with the terms of the constants that `σ` binds and it has none of. -/
+def DefTab.addAll (m : DefTab) (σ : List (native_String × SmtType × SmtTerm)) : DefTab :=
+  σ.foldl (fun m e => m.insertIfNew (.UConst e.1 e.2.1) e.2.2) m
+
+theorem DefTab.getElem_addAll (s : native_String) (T : SmtType) :
+    ∀ (σ : List (native_String × SmtType × SmtTerm)) (m : DefTab), (m.addAll σ)[SmtTerm.UConst s T]? =
+      m[SmtTerm.UConst s T]?.or ((σ.find? fun e => e.1 == s && e.2.1 == T).map (·.2.2))
+  | [], m => by simp [DefTab.addAll]
+  | e :: σ, m => by
+    have := @instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful
+    have := @instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful
+    show (DefTab.addAll (m.insertIfNew (.UConst e.1 e.2.1) e.2.2) σ)[SmtTerm.UConst s T]? = _
+    rw [DefTab.getElem_addAll s T σ, @Std.HashMap.getElem?_insertIfNew _ _ smtBEq, List.find?_cons]
+    by_cases h : e.1 = s ∧ e.2.1 = T
+    · obtain ⟨rfl, rfl⟩ := h
+      by_cases hm : SmtTerm.UConst e.1 e.2.1 ∈ m <;> simp [hm]
+    · have hb : ¬ @BEq.beq _ smtBEq (SmtTerm.UConst e.1 e.2.1) (.UConst s T) = true := fun hb =>
+        h (by simpa using (smtBEq_iff _ _).mp hb)
+      have hn : (e.1 == s && e.2.1 == T) = false := Bool.eq_false_iff.mpr fun h' => h (by simpa using h')
+      rw [ite_eq_right fun h' => hb h'.1, hn]
+
+/-- The second components of pairs, by the first, in their order. -/
+abbrev PairTab := @Std.HashMap SmtTerm (List SmtTerm) smtBEq _
+
+/-- The table with the pairs `l` too. -/
+def PairTab.addAll (m : PairTab) (l : List (SmtTerm × SmtTerm)) : PairTab :=
+  l.foldl (fun m q => m.insert q.1 (m.getD q.1 [] ++ [q.2])) m
+
+theorem PairTab.getD_addAll (t : SmtTerm) : ∀ (l : List (SmtTerm × SmtTerm)) (m : PairTab),
+    (m.addAll l).getD t [] = m.getD t [] ++ (l.filter fun q => decide (q.1 = t)).map (·.2)
+  | [], m => by simp [PairTab.addAll]
+  | q :: l, m => by
+    have := @instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful
+    have := @instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful
+    show (PairTab.addAll (m.insert q.1 (m.getD q.1 [] ++ [q.2])) l).getD t [] = _
+    rw [PairTab.getD_addAll t l, @Std.HashMap.getD_insert _ _ smtBEq, List.filter_cons]
+    by_cases h : q.1 = t
+    · subst h
+      rw [ite_eq_left ((smtBEq_iff _ _).mpr rfl)]
+      simp
+    · rw [ite_eq_right fun h' => h ((smtBEq_iff _ _).mp h')]
+      simp [h]
+
+/-- The targets of `done`, with their blockers. -/
+def allEnab (done : List Step) : List (SmtTerm × List SmtTerm) :=
+  done.filterMap fun st => match st with
+    | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
+    | _ => none
+
+/-- The targets of `es` that have one blocker, with it. -/
+def onesOf (es : List (SmtTerm × List SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  es.filterMap fun q => match q.2 with
+    | [b] => some (q.1, b)
+    | _ => none
+
+/-- What the check of a block asks of the steps `done` and the clauses `assums` before it: the definitions
+of `done` that aren't Boolean, also in a table, the number of the definitions and these by their constants,
+the targets of `done`, those with one blocker, and these blockers by their targets, and the constants of
+`assums`. -/
+structure Before where
+  σ : List (native_String × SmtType × SmtTerm)
+  tab : DefTab
+  size : Nat
+  defs : PairTab
+  targets : TermTab
+  ones : List SmtTerm
+  blockers : PairTab
+  consts : ConstTab
+
+/-- `d` is what the check asks of `done` and `assums`. -/
+structure Before.Of (d : Before) (done : List Step) (assums : List Term) : Prop where
+  σ : d.σ.reverse = bindsOf (doneDefs done)
+  tab : ∀ s T, d.tab[SmtTerm.UConst s T]? =
+    ((bindsOf (doneDefs done)).find? fun e => e.1 == s && e.2.1 == T).map (·.2.2)
+  size : d.size = (doneDefs done).length
+  defs : ∀ t, d.defs.getD t [] = ((doneDefs done).filter fun q => decide (q.1 = t)).map (·.2)
+  targets : ∀ t, d.targets.contains t = ((allEnab done).map (·.1)).contains t
+  ones : d.ones.reverse = (onesOf (allEnab done)).map (·.1)
+  blockers : ∀ t, d.blockers.getD t [] = ((onesOf (allEnab done)).filter fun q => decide (q.1 = t)).map (·.2)
+  consts : ∀ p, d.consts.has p = assums.any fun a => mentions p.1 p.2 (__eo_to_smt a)
+
+/-- The constants of `ts` too. -/
+def ConstTab.addTerms (m : ConstTab) (ts : List Term) : ConstTab := ts.foldl (fun m t => m.add (__eo_to_smt t)) m
+
+theorem ConstTab.has_addTerms (p : native_String × SmtType) : ∀ (ts : List Term) (m : ConstTab),
+    (m.addTerms ts).has p = (m.has p || ts.any fun a => mentions p.1 p.2 (__eo_to_smt a))
+  | [], m => by simp [ConstTab.addTerms]
+  | t :: ts, m => by
+    show (ConstTab.addTerms (m.add (__eo_to_smt t)) ts).has p = _
+    rw [ConstTab.has_addTerms p ts, ConstTab.has_add, List.any_cons, Bool.or_assoc]
+
+/-- `d` with the steps of the block `b` and their clauses. -/
+def Before.push : Before → List Step → Before
+  | ⟨σ, tab, size, defs, targets, ones, blockers, consts⟩, b =>
+    let ds := doneDefs b
+    let es := allEnab b
+    let os := onesOf es
+    let σ' := bindsOf ds
+    { σ := σ'.reverseAux σ, tab := tab.addAll σ', size := size + ds.length, defs := defs.addAll ds
+      targets := targets.addAll (es.map (·.1)), ones := (os.map (·.1)).reverseAux ones, blockers := blockers.addAll os
+      consts := consts.addTerms (b.flatMap Step.clauses) }
+
+theorem Before.Of.push {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
+    (b : List Step) : (d.push b).Of (done ++ b) (assums ++ b.flatMap Step.clauses) := by
+  have he : allEnab (done ++ b) = allEnab done ++ allEnab b := List.filterMap_append
+  have ho : ∀ xs ys, onesOf (xs ++ ys) = onesOf xs ++ onesOf ys := fun _ _ => List.filterMap_append
+  refine ⟨?_, fun s T => ?_, ?_, fun t => ?_, fun t => ?_, ?_, fun t => ?_, fun p => ?_⟩
+  · simp only [Before.push, List.reverseAux_eq, List.reverse_append, List.reverse_reverse, h.σ, doneDefs_append,
+      bindsOf_append]
+  · simp only [Before.push, DefTab.getElem_addAll, h.tab, doneDefs_append, bindsOf_append, List.find?_append]
+    cases (bindsOf (doneDefs done)).find? fun e => e.1 == s && e.2.1 == T <;> rfl
+  · simp only [Before.push, h.size, doneDefs_append, List.length_append]
+  · simp only [Before.push, PairTab.getD_addAll, h.defs, doneDefs_append, List.filter_append, List.map_append]
+  · simp only [Before.push, TermTab.contains_addAll, h.targets, he, List.map_append, List.contains_append]
+  · simp only [Before.push, List.reverseAux_eq, List.reverse_append, List.reverse_reverse, h.ones, he, ho,
+      List.map_append]
+  · simp only [Before.push, PairTab.getD_addAll, h.blockers, he, ho, List.filter_append, List.map_append]
+  · simp only [Before.push, ConstTab.has_addTerms, h.consts, List.any_append]
+
+/-- `Before` for the clauses `assums` and no steps. -/
+def Before.of (assums : List Term) : Before := ⟨[], ∅, 0, ∅, ∅, [], ∅, ConstTab.addTerms ∅ assums⟩
+
+theorem Before.of_spec (assums : List Term) : (Before.of assums).Of [] assums := by
+  refine ⟨rfl, fun s T => ?_, rfl, fun t => ?_, fun t => ?_, rfl, fun t => ?_, fun p => ?_⟩
+  · simp [Before.of, doneDefs, bindsOf]
+  · simp [Before.of, doneDefs]
+  · simp [Before.of, allEnab]
+  · simp [Before.of, allEnab, onesOf]
+  · simp only [Before.of, ConstTab.has_addTerms]
+    simp [ConstTab.has]
+
+/-- The term `t` with the definitions of the steps before in place (`Paths.norm`). -/
+def Before.nm (d : Before) (t : SmtTerm) : SmtTerm := flatT (normTL d.tab.find (Thunk.mk fun _ => d.σ.reverse) 8 t)
+
+theorem Before.Of.nm_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums) :
+    d.nm = fun t => flatT (normT (bindsOf (doneDefs done)) 8 t) := by
+  funext t
+  refine congrArg flatT ((normTL_eq (fun s T => ?_) 8 t).trans (by rw [Thunk.get, h.σ]))
+  rw [DefTab.find, h.tab, Thunk.get, h.σ, substConst]
+  cases (bindsOf (doneDefs done)).find? fun e => e.1 == s && e.2.1 == T <;> rfl
+
+/-- `closeK`, where `look` gives the definitions of a constant. -/
+def closeKBy (look : SmtTerm → List SmtTerm) : Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
+  | 0, K => K
+  | n + 1, K =>
+    if K.isEmpty then []
+    else K ++ closeKBy look n (K.flatMap fun p => if p.2 then (look p.1).flatMap fun d => lits d true else [])
+
+theorem closeKBy_eq {look : SmtTerm → List SmtTerm} {defs : List (SmtTerm × SmtTerm)}
+    (h : ∀ t, look t = (defs.filter fun d => decide (d.1 = t)).map (·.2)) :
+    ∀ (n : Nat) (K : List (SmtTerm × Bool)), closeKBy look n K = closeK defs n K
+  | 0, _ => rfl
+  | n + 1, [] => by rw [closeK_nil]; simp [closeKBy]
+  | n + 1, p :: K => by
+    simp only [closeK, closeKBy, List.isEmpty_cons, Bool.false_eq_true, ite_false, closeKBy_eq h n, h, List.flatMap_map]
+
+/-- The number of the definitions and of the targets that mean their only blocker, where `cs` are the
+targets with a semantic meaning. -/
+def Before.fuel (d : Before) (cs : TermTab) : Nat := d.size + d.ones.countP fun c => !cs.contains c
+
+/-- `Paths.under` for the paths of the steps before (`pathsSemP`), where `cs` are the targets with a semantic
+meaning and `n` is `Before.fuel`. -/
+def Before.under (d : Before) (cs : TermTab) (n : Nat) (g : SmtTerm) : List (SmtTerm × Bool) :=
+  let K := closeKBy (fun t => d.defs.getD t [] ++ if cs.contains t then [] else d.blockers.getD t []) n (lits g true)
+  K ++ testerUnits K
+
+theorem onesOf_filter (f : SmtTerm → Bool) : ∀ es : List (SmtTerm × List SmtTerm),
+    onesOf (es.filter fun q => f q.1) = (onesOf es).filter fun q => f q.1
+  | [] => rfl
+  | q :: es => by
+    have ih := onesOf_filter f es
+    unfold onesOf at ih ⊢
+    obtain ⟨c, bs⟩ := q
+    rw [List.filter_cons, List.filterMap_cons]
+    rcases bs with _ | ⟨b, _ | ⟨b', bs⟩⟩ <;> cases hf : f c <;> simp [hf, ih]
+
+theorem Before.Of.under_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
+    (p0 : Paths) {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) :
+    d.under cs (d.fuel cs) = (pathsSemP p0 cyc done).under := by
+  have he : doneEnab cyc done = (allEnab done).filter fun q => !cs.contains q.1 := by
+    simp only [allEnab, doneEnab, List.filter_filterMap, hc]
+    refine congrArg (List.filterMap · done) (funext fun st => ?_)
+    cases st <;> simp only [Option.filter_none]
+    simp only [isCyc, Option.filter_some]
+    simp
+  have ho : (pathsSemP p0 cyc done).ones = (onesOf (allEnab done)).filter fun q => !cs.contains q.1 := by
+    show onesOf (doneEnab cyc done) = _
+    rw [he, onesOf_filter fun t => !cs.contains t]
+  have hn : d.fuel cs = (doneDefs done).length + (pathsSemP p0 cyc done).ones.length := by
+    rw [Before.fuel, h.size, ← List.countP_reverse, h.ones, ho, List.countP_map, List.countP_eq_length_filter]
+    rfl
+  funext g
+  unfold Before.under Paths.under
+  rw [hn, closeKBy_eq (defs := doneDefs done ++ (pathsSemP p0 cyc done).ones) fun t => ?_]
+  · simp only [pathsSemP, List.append_nil]
+  · rw [h.defs, h.blockers, ho, List.filter_append, List.map_append, List.filter_filter]
+    refine congrArg _ ?_
+    cases ht : cs.contains t
+    · simp only [Bool.false_eq_true, ite_false]
+      refine congrArg (List.map _) (List.filter_congr fun q _ => ?_)
+      by_cases hq : q.1 = t
+      · simp [hq, ht]
+      · simp [hq]
+    · refine (List.map_eq_nil_iff.mpr (List.filter_eq_nil_iff.mpr fun q _ => ?_)).symm
+      by_cases hq : q.1 = t
+      · simp [hq, ht]
+      · simp [hq]
+
+/-- The calls that the targets of the steps before start whose guards the literals `K` make true, where `starts` are
+the calls by their targets, and `cs` are the targets with a semantic meaning. -/
+def Before.held (d : Before) (starts : PairTab) (cs : TermTab) (K : List (SmtTerm × Bool)) :
+    List (SmtTerm × SmtTerm) :=
+  K.flatMap fun k => if k.2 && (cs.contains k.1 && d.targets.contains k.1) && decide (known K k.1 = some true) then
+    (starts.getD k.1 []).map fun c => (k.1, c) else []
+
+theorem mem_of_known {g : SmtTerm} {b : Bool} : ∀ {K : List (SmtTerm × Bool)}, known K g = some b → (g, b) ∈ K
+  | [], h => by cases h
+  | p :: K, h => by
+    unfold known at h
+    split at h
+    · next hp =>
+      obtain rfl := Option.some.inj h
+      exact hp ▸ List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_known h)
+
+theorem Before.Of.mem_held {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
+    {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
+    {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) (K : List (SmtTerm × Bool))
+    (j : SmtTerm × SmtTerm) : j ∈ d.held starts cs K ↔ j ∈ heldCalls K (candsOf cands cyc done) := by
+  have ht : ∀ t, t ∈ doneTargets cyc done ↔ (cs.contains t && d.targets.contains t) = true := fun t => by
+    rw [hc, h.targets]
+    simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_map, allEnab, doneTargets, List.mem_filterMap]
+    constructor
+    · rintro ⟨st, hst, he⟩
+      cases st <;> simp only [reduceCtorEq] at he
+      next c bs =>
+        split at he
+        · next hc' =>
+          simp only [Option.some.injEq] at he
+          exact ⟨by rw [← he]; simpa [isCyc] using hc', (__eo_to_smt c, bs.map __eo_to_smt), ⟨_, hst, rfl⟩, he⟩
+        · cases he
+    · rintro ⟨h1, ⟨c, bs⟩, ⟨st, hst, he⟩, rfl⟩
+      refine ⟨st, hst, ?_⟩
+      cases st <;> simp_all [isCyc]
+  simp only [Before.held, heldCalls, candsOf, List.mem_flatMap, List.mem_filter, List.contains_iff_mem, ht]
+  constructor
+  · rintro ⟨k, -, hj⟩
+    split at hj
+    · next hk =>
+      simp only [Bool.and_eq_true] at hk
+      obtain ⟨c, hc', rfl⟩ := List.mem_map.mp hj
+      rw [hs] at hc'
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
+      obtain ⟨hq, he⟩ := List.mem_filter.mp hq
+      rw [show (k.1, q.2) = q by rw [← of_decide_eq_true he]]
+      rw [← of_decide_eq_true he] at hk
+      exact ⟨⟨hq, by simp [hk.1.2]⟩, hk.2⟩
+    · cases hj
+  · rintro ⟨⟨hq, hj⟩, hk⟩
+    refine ⟨(j.1, true), mem_of_known (of_decide_eq_true hk), ?_⟩
+    simp only [hj, hk, Bool.and_self, ite_true]
+    refine List.mem_map.mpr ⟨j.2, ?_, rfl⟩
+    rw [hs]
+    exact List.mem_map.mpr ⟨j, List.mem_filter.mpr ⟨hq, by simp⟩, rfl⟩
+
+/-- Whether the constants of `t` are in the table. -/
+def ConstTab.covers (m : ConstTab) (t : SmtTerm) : Bool := (addConsts [] t).all m.has
+
+theorem Before.Of.termsBefore_eq {d : Before} {done : List Step} {assums : List Term}
+    (h : d.Of done assums) (ts : List Term) :
+    (ts.all fun t => d.consts.covers (__eo_to_smt t)) = termsBefore ts assums := by
+  unfold termsBefore ConstTab.covers
+  simp only [← h.consts]
+
+/-- `callsBefore`, from the calls `cs` that the target starts and the table of the constants. -/
+def callsBeforeT (cs : List SmtTerm) (m : ConstTab) : Bool := cs.all m.covers
+
+theorem Before.Of.callsBefore_eq {d : Before} {done : List Step} {assums : List Term}
+    (h : d.Of done assums) (cands : List (SmtTerm × SmtTerm)) (c : Term) :
+    callsBeforeT ((cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2)) d.consts =
+      callsBefore cands c assums := by
+  unfold callsBeforeT callsBefore ConstTab.covers
+  simp only [← h.consts, List.all_map, List.all_filter]
+  rfl
+
+/-- `semOfBlock`, where `d` is what it asks of the steps before the block, and `starts` are the calls of
+`cands` by their targets. -/
+def semOfBlockW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p0 : Paths) (starts : PairTab) (d : Before)
+    (cs : TermTab) : Nat → List (Term × List Term) → List (Term × List Term)
   | 0, _ => []
   | n + 1, new =>
     if new.isEmpty then [] else
-    let cyc' := cyc ++ new.map fun q => __eo_to_smt q.1
-    let p := pathsSemP p0 cyc' done
-    let J := candsOf cands cyc' done
-    let nm := fun t => flatT (normT σ 8 t)
-    let J' := J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
-    let new' := new.filter fun q => enablesSemWith s p nm J J' cands q.1 q.2
-    if new'.length == new.length then new else semOfBlockW s p0 cands done σ cyc n new'
+    let cs' := cs.addAll (new.map fun q => __eo_to_smt q.1)
+    let fuel := d.fuel cs'
+    let new' := new.filter fun q =>
+      enablesSemHeld cr p0 (d.under cs' fuel) d.nm (d.held starts cs') (starts.getD (__eo_to_smt q.1) []) q.2
+    if new'.length == new.length then new else semOfBlockW cr p0 starts d cs n new'
 
-theorem semOfBlockW_eq (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (done : List Step) (cyc : List SmtTerm) : ∀ (n : Nat) (new : List (Term × List Term)),
-      semOfBlockW s p0 cands done (bindsOf (doneDefs done)) cyc n new =
-        semOfBlock s p0 cands done cyc n new
+/-- What the check of the meaning of a target asks of the steps before it is what `Before` has. -/
+theorem Before.Of.sem_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
+    (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls) {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
+    {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) (c : Term) (bs : List Term) :
+    enablesSemHeld (condReached s p.eqs) p (d.under cs (d.fuel cs)) d.nm (d.held starts cs) (starts.getD (__eo_to_smt c) []) bs =
+      enablesSemBP s p0 cands cyc done c bs := by
+  have hn : d.nm = (pathsSemP p0 cyc done).norm := h.nm_eq
+  rw [h.under_eq p0 hc, hn, hs, hp.1, enablesSemHeld_paths _ (p' := pathsSemP p0 cyc done) hp.1 hp.2.1 hp.2.2,
+    show condReached s p0.eqs = condReached s (pathsSemP p0 cyc done).eqs from rfl,
+    enablesSemHeld_eq s _ _ (h.mem_held hs hc)]
+  exact enablesSemWith_eq s (pathsSemP p0 cyc done) (candsOf cands cyc done) cands c bs
+
+theorem semOfBlockW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
+    {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
+    {d : Before} {done : List Step} {assums : List Term} (hd : d.Of done assums)
+    {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) :
+    ∀ (n : Nat) (new : List (Term × List Term)),
+      semOfBlockW (condReached s p.eqs) p starts d cs n new = semOfBlock s p0 cands done cyc n new
   | 0, _ => rfl
   | n + 1, new => by
     unfold semOfBlockW semOfBlock
     split
     · next h => simp [List.isEmpty_iff.mp h]
-    simp only [semOfBlockW_eq s p0 cands done cyc n]
-    have h : ∀ q : Term × List Term, enablesSemWith s
-        (pathsSemP p0 (cyc ++ new.map fun q => __eo_to_smt q.1) done)
-        (fun t => flatT (normT (bindsOf (doneDefs done)) 8 t))
-        (candsOf cands (cyc ++ new.map fun q => __eo_to_smt q.1) done)
-        (candsOf cands (cyc ++ new.map fun q => __eo_to_smt q.1) done ++
-          (candsOf cands (cyc ++ new.map fun q => __eo_to_smt q.1) done).map fun j =>
-            (j.1, spine (smtHead j.2) ((smtArgs j.2).map
-              fun t => flatT (normT (bindsOf (doneDefs done)) 8 t)))) cands q.1 q.2 =
-        enablesSemBP s p0 cands (cyc ++ new.map fun q => __eo_to_smt q.1) done q.1 q.2 :=
-      fun q => enablesSemWith_eq s (pathsSemP p0 _ done) (candsOf cands _ done) cands q.1 q.2
-    simp only [h]
+    have hc' : ∀ t, (cs.addAll (new.map fun q => __eo_to_smt q.1)).contains t =
+        (cyc ++ new.map fun q => __eo_to_smt q.1).contains t := fun t => by
+      rw [TermTab.contains_addAll, hc, List.contains_append]
+    simp only [semOfBlockW_eq s hp hs hd hc n, hd.sem_eq s hp hs hc']
 
-/-- `semTargetsP`, reading each definition once: `σ` are those of `done`. -/
-def semTargetsW (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
-    List (native_String × SmtType × SmtTerm) → List SmtTerm → List Step → List Term →
-      List (List Step) → List SmtTerm
-  | _, cyc, _, _, [] => cyc
-  | σ, cyc, done, assums, b :: bs =>
+/-- `semTargetsP`, where `d` is what it asks of the steps before the blocks, and `cs` are the targets
+`cyc`. -/
+def semTargetsW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p0 : Paths) (starts : PairTab) :
+    Before → TermTab → List SmtTerm → List (List Step) → List SmtTerm
+  | _, _, cyc, [] => cyc
+  | d, cs, cyc, b :: bs =>
     let new := b.filterMap fun st => match st with
       | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
+        let cs := starts.getD (__eo_to_smt c) []
+        if !cs.isEmpty && callsBeforeT cs d.consts then some (c, bs) else none
       | _ => none
-    let σ' := σ ++ bindsOf (doneDefs b)
-    let done' := done ++ b
-    let cyc' := match b with
-      | [_] => semOfBlockW s p0 cands done σ cyc (new.length + 1) new
-      | _ => semOfBlockW s p0 cands done' σ' cyc (new.length + 1) new
-    semTargetsW s p0 cands σ' (cyc ++ cyc'.map fun q => __eo_to_smt q.1) done'
-      (assums ++ b.flatMap Step.clauses) bs
+    -- the steps before are not kept for later where nothing asks of them, so that their tables are extended
+    -- in place
+    if new.isEmpty then semTargetsW cr p0 starts (d.push b) cs cyc bs else
+    match b with
+    | [_] =>
+      let more := (semOfBlockW cr p0 starts d cs (new.length + 1) new).map fun q => __eo_to_smt q.1
+      semTargetsW cr p0 starts (d.push b) (cs.addAll more) (more.reverse ++ cyc) bs
+    | _ =>
+      let d' := d.push b
+      let more := (semOfBlockW cr p0 starts d' cs (new.length + 1) new).map fun q => __eo_to_smt q.1
+      semTargetsW cr p0 starts d' (cs.addAll more) (more.reverse ++ cyc) bs
 
-theorem semTargetsW_eq (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
-    ∀ (blocks : List (List Step)) (cyc : List SmtTerm) (done : List Step) (assums : List Term),
-      semTargetsW s p0 cands (bindsOf (doneDefs done)) cyc done assums blocks =
-        semTargetsP s p0 cands cyc done assums blocks
-  | [], _, _, _ => rfl
-  | b :: bs, cyc, done, assums => by
+theorem semTargetsW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
+    {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2)) :
+    ∀ (blocks : List (List Step)) {d : Before} {cs : TermTab} {cyc : List SmtTerm} {done : List Step}
+      {assums : List Term}, d.Of done assums → (∀ t, cs.contains t = cyc.contains t) →
+        (semTargetsW (condReached s p.eqs) p starts d cs cyc.reverse blocks).reverse = semTargetsP s p0 cands cyc done assums blocks
+  | [], _, _, _, _, _, _, _ => List.reverse_reverse _
+  | b :: bs, d, cs, cyc, done, assums, hd, hc => by
+    have he : ∀ t, (!(starts.getD t []).isEmpty) = cands.any (·.1 == t) := fun t => by
+      rw [hs, Bool.eq_iff_iff]
+      simp [List.any_eq_true]
     unfold semTargetsW semTargetsP
-    simp only [← bindsOf_append, ← doneDefs_append, semTargetsW_eq s p0 cands bs]
-    split <;> simp only [semOfBlockW_eq]
+    simp only [he]
+    simp only [hs, hd.callsBefore_eq, ← List.reverse_append]
+    have next : ∀ more, (semTargetsW (condReached s p.eqs) p starts (d.push b) (cs.addAll more)
+        (cyc ++ more).reverse bs).reverse =
+          semTargetsP s p0 cands (cyc ++ more) (done ++ b) (assums ++ b.flatMap Step.clauses) bs := fun more =>
+      semTargetsW_eq s hp hs bs (hd.push b) fun t => by rw [TermTab.contains_addAll, hc, List.contains_append]
+    generalize List.filterMap _ b = new
+    split
+    · next h =>
+      rw [List.isEmpty_iff.1 h]
+      simp only [semOfBlock, List.filter_nil, beq_self_eq_true, ite_true, List.map_nil, List.append_nil]
+      exact semTargetsW_eq s hp hs bs (hd.push b) hc
+    · split <;> simp only [next, semOfBlockW_eq s hp hs hd hc, semOfBlockW_eq s hp hs (hd.push _) hc]
 
-/-- `semTargetsP`, reading each definition once. -/
-def semTargetsPOnce (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (cyc : List SmtTerm) (done : List Step) (assums : List Term) (blocks : List (List Step)) :
-    List SmtTerm :=
-  semTargetsW s p0 cands (bindsOf (doneDefs done)) cyc done assums blocks
+theorem startTab_eq (cands : List (SmtTerm × SmtTerm)) (t : SmtTerm) :
+    (PairTab.addAll ∅ cands).getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2) := by
+  simp [PairTab.getD_addAll]
 
-@[csimp] theorem semTargetsP_eq_once : @semTargetsP = @semTargetsPOnce := by
-  funext s p0 cands cyc done assums blocks
-  exact (semTargetsW_eq s p0 cands blocks cyc done assums).symm
+/-- `semTargetsP` of the blocks after the base clauses, reading each step once. -/
+def semTargetsOf (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (cands : List (SmtTerm × SmtTerm)) (base : List Term)
+    (blocks : List (List Step)) : List SmtTerm :=
+  (semTargetsW cr p (PairTab.addAll ∅ cands) (Before.of base) ∅ [] blocks).reverse
+
+theorem semTargetsOf_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
+    (cands : List (SmtTerm × SmtTerm)) (base : List Term) (blocks : List (List Step)) :
+    semTargetsOf (condReached s p.eqs) p cands base blocks = semTargetsP s p0 cands [] [] base blocks :=
+  semTargetsW_eq s hp (startTab_eq cands) blocks (Before.of_spec base) (cyc := []) fun t => by simp
+
+/-- The symbol that the call `t` applies. -/
+def headTerm : Term → Term
+  | .Apply f _ => headTerm f
+  | t => t
+
+/-- The equation of each function symbol with itself, for those of the calls that the targets of `r`
+start. -/
+def symEqs (r : TermSteps) : List Term :=
+  ((r.starts.map fun q => headTerm q.2).eraseDups.filter fun h => match __eo_to_smt h with
+    | .UConst _ _ => true
+    | _ => false).map fun h => Extend.mkEq h h
+
+/-- The clauses that the check of the intended model starts from: the base clauses, and trivial ones
+that mention the function symbols of the calls that the targets start (`symEqs`), which no step
+defines. A call can thus start before any clause is about its function, as that of a function which
+only the body of another one calls. -/
+def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r
 
 /-- The targets of the `Enables` steps of `r` that hold, in the intended model, exactly where the
 calls of the instances that they start give values. The others mean that one of their blockers
 holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
-  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] r.base (blocksOf r.fresh)
+  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] (modelBase r) (blocksOf r.fresh)
+
+/-- `semTargets`, reading each step once (`semTargetsOf`). -/
+def semTargetsOnce (r : TermSteps) : List SmtTerm :=
+  let p := pathsEv r
+  let t := CondTab.of (condSrcOf r) p.eqs
+  semTargetsOf (condReachedT t) p (startCands r) (modelBase r) (blocksOf r.fresh)
+
+@[csimp] theorem semTargets_eq_once : @semTargets = @semTargetsOnce :=
+  funext fun r => by
+    simp only [semTargetsOnce, condReachedT_eq]
+    exact (semTargetsOf_eq _ (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩ _ _ _).symm
 
 /-- What holds where the literal `b` does, going up from activation literals that have one blocker
 among `E` to it, and from conjunctions to their sides, at most `n` times. -/
@@ -225,11 +638,14 @@ def pathsI (r : TermSteps) : Paths :=
 
 /-- `pathsI`, reading the paths of the certificate once. -/
 def pathsIOnce (r : TermSteps) : Paths :=
-  let p0 := pathsOf r
-  let p := pathsSemP p0 (semTargetsP (condSrcOf r) p0 (startCands r) [] [] r.base (blocksOf r.fresh)) r.fresh
+  let p0 := pathsEv r
+  let p := pathsSemP p0 (semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 (startCands r) (modelBase r) (blocksOf r.fresh)) r.fresh
   { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
 
-@[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := rfl
+@[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := by
+  funext r
+  simp only [pathsIOnce, condReachedT_eq, semTargetsOf_eq (condSrcOf r) (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩]
+  rfl
 
 /-- The starts of the instances with the calls that they start, of the targets that mean that
 these calls give values. -/
@@ -244,13 +660,16 @@ def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
 
 /-- `callsI`, reading the paths of the certificate once. -/
 def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  let p0 := pathsOf r
+  let p0 := pathsEv r
   let cs := startCands r
-  let ts := semTargetsP (condSrcOf r) p0 cs [] [] r.base (blocksOf r.fresh)
+  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs (modelBase r) (blocksOf r.fresh)
   let p := pathsSemP p0 ts r.fresh
   guardedCallsOn r { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits } (candsOf cs ts r.fresh)
 
-@[csimp] theorem callsI_eq_once : @callsI = @callsIOnce := rfl
+@[csimp] theorem callsI_eq_once : @callsI = @callsIOnce := by
+  funext r
+  simp only [callsIOnce, condReachedT_eq, semTargetsOf_eq (condSrcOf r) (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩]
+  rfl
 
 /-! ## The check -/
 
@@ -283,83 +702,103 @@ def blocksOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cy
     blocksOkB s p0 cands cyc (addClauseNames names (b.flatMap Step.clauses)) (done ++ b)
       (assums ++ b.flatMap Step.clauses) bs
 
-/-- What `enablesOkB` reads of the steps `done`, where `σ` are the definitions that `Paths.norm` puts
-in place: their paths, the calls that their targets start, and these also with the definitions in
-place. -/
-def okPre (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
-    (σ : List (native_String × SmtType × SmtTerm)) (done : List Step) :
-    Paths × List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) :=
-  let J := candsOf cands cyc done
-  (pathsSemP p0 cyc done, J, J ++ J.map fun j =>
-    (j.1, spine (smtHead j.2) ((smtArgs j.2).map fun t => flatT (normT σ 8 t))))
-
-/-- `enablesOkB`, given what it reads of the steps before (`okPre`). -/
-def enablesOkW (s : CondSrc) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
-    (σ : List (native_String × SmtType × SmtTerm))
-    (pre : Thunk (Paths × List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)))
-    (assums : List Term) : Step → Bool
-  | .enables c bs => !bs.isEmpty && (!isCyc cyc c || (callsBefore cands c assums &&
-      enablesSemWith s pre.get.1 (fun t => flatT (normT σ 8 t)) pre.get.2.1 pre.get.2.2 cands c bs))
+/-- `enablesOkB`, where `d` is what it asks of the steps before, whose `Before.fuel` is `n`, and `m` are the
+constants of the clauses before the step. -/
+def enablesOkW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (starts : PairTab) (cs : TermTab) (d : Before) (n : Thunk Nat)
+    (m : ConstTab) : Step → Bool
+  | .enables c bs => !bs.isEmpty && (let c' := __eo_to_smt c
+      !cs.contains c' || (let us := starts.getD c' []
+        callsBeforeT us m && enablesSemHeld cr p (d.under cs n.get) d.nm (d.held starts cs) us bs))
   | _ => true
 
-theorem enablesOkW_eq (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (cyc : List SmtTerm) (done : List Step) (assums : List Term) :
-    enablesOkW s cands cyc (bindsOf (doneDefs done))
-      (Thunk.mk fun _ => okPre p0 cands cyc (bindsOf (doneDefs done)) done) assums =
+theorem enablesOkW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
+    {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
+    {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t)
+    {d d' : Before} {done done' : List Step} {assums assums' : List Term} (hd : d.Of done assums')
+    (hd' : d'.Of done' assums) :
+    enablesOkW (condReached s p.eqs) p starts cs d (Thunk.mk fun _ => d.fuel cs) d'.consts =
       enablesOkB s p0 cands cyc done assums := by
   funext st
   cases st
   case enables c bs =>
-    have h := enablesSemWith_eq s (pathsSemP p0 cyc done) (candsOf cands cyc done) cands c bs
-    simp only [enablesOkW, enablesOkB, enablesSemBP]
-    rw [← h]
-    rfl
+    simp only [enablesOkW, enablesOkB, Thunk.get, hd.sem_eq s hp hs hc, isCyc, hc]
+    rw [hs, hd'.callsBefore_eq]
   all_goals rfl
 
-/-- `blocksOkB`, reading each definition once: `σ` are those of `done`. -/
-def blocksOkW (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
-    List (native_String × SmtType × SmtTerm) → Std.HashSet native_String → List Step → List Term →
-      List (List Step) → Bool
-  | _, _, _, _, [] => true
-  | σ, names, done, assums, b :: bs =>
-    let σ' := σ ++ bindsOf (doneDefs b)
-    let done' := done ++ b
-    ((match b with
+/-- `blockersBefore`, from tables. -/
+def blockersBeforeT (cs : TermTab) (m : ConstTab) : Step → Bool
+  | .enables c bs => cs.contains (__eo_to_smt c) || bs.all fun t => m.covers (__eo_to_smt t)
+  | _ => true
+
+theorem blockersBeforeT_eq {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t)
+    {d : Before} {done : List Step} {assums : List Term} (hd : d.Of done assums) (st : Step) :
+    blockersBeforeT cs d.consts st = blockersBefore cyc assums st := by
+  cases st <;> simp only [blockersBeforeT, blockersBefore, hc, hd.termsBefore_eq, isCyc]
+
+/-- `blocksOkB`, where `d` is what it asks of the steps before the blocks. -/
+def blocksOkW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (starts : PairTab) (cs : TermTab) :
+    Before → Std.HashSet native_String → List (List Step) → Bool
+  | _, _, [] => true
+  | d, names, b :: bs =>
+    let one := match b with
       | [st] => freshB st names &&
-        enablesOkW s cands cyc σ (Thunk.mk fun _ => okPre p0 cands cyc σ done) assums st &&
-        blockersBefore cyc assums st
-      | _ => false) ||
-      (blockFreshB (isCyc cyc) b names && b.all (enablesOkW s cands cyc σ'
-        (Thunk.mk fun _ => okPre p0 cands cyc σ' done') assums))) &&
-    blocksOkW s p0 cands cyc σ' (addClauseNames names (b.flatMap Step.clauses)) done'
-      (assums ++ b.flatMap Step.clauses) bs
+        enablesOkW cr p starts cs d (Thunk.mk fun _ => d.fuel cs) d.consts st && blockersBeforeT cs d.consts st
+      | _ => false
+    if one then blocksOkW cr p starts cs (d.push b) (addClauseNames names (b.flatMap Step.clauses)) bs else
+    let m := d.consts
+    let d' := d.push b
+    (blockFreshB (fun c => cs.contains (__eo_to_smt c)) b names &&
+      b.all (enablesOkW cr p starts cs d' (Thunk.mk fun _ => d'.fuel cs) m)) &&
+    blocksOkW cr p starts cs d' (addClauseNames names (b.flatMap Step.clauses)) bs
 
-theorem blocksOkW_eq (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (cyc : List SmtTerm) : ∀ (blocks : List (List Step)) (names : Std.HashSet native_String)
-      (done : List Step) (assums : List Term),
-      blocksOkW s p0 cands cyc (bindsOf (doneDefs done)) names done assums blocks =
-        blocksOkB s p0 cands cyc names done assums blocks
-  | [], _, _, _ => rfl
-  | b :: bs, names, done, assums => by
+theorem blocksOkW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
+    {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
+    (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
+    {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) :
+    ∀ (blocks : List (List Step)) (names : Std.HashSet native_String) {d : Before} {done : List Step}
+      {assums : List Term}, d.Of done assums →
+        blocksOkW (condReached s p.eqs) p starts cs d names blocks = blocksOkB s p0 cands cyc names done assums blocks
+  | [], _, _, _, _, _ => rfl
+  | b :: bs, names, d, done, assums, hd => by
+    have hf : (fun c => cs.contains (__eo_to_smt c)) = isCyc cyc := funext fun c => hc _
     unfold blocksOkW blocksOkB
-    simp only [← bindsOf_append, ← doneDefs_append, blocksOkW_eq s p0 cands cyc bs, enablesOkW_eq]
-
-/-- `blocksOkB`, reading each definition once. -/
-def blocksOkBOnce (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
-    (names : Std.HashSet native_String) (done : List Step) (assums : List Term)
-    (blocks : List (List Step)) : Bool :=
-  blocksOkW s p0 cands cyc (bindsOf (doneDefs done)) names done assums blocks
-
-@[csimp] theorem blocksOkB_eq_once : @blocksOkB = @blocksOkBOnce := by
-  funext s p0 cands cyc names done assums blocks
-  exact (blocksOkW_eq s p0 cands cyc blocks names done assums).symm
+    simp only [hf, blocksOkW_eq s hp hs hc bs _ (hd.push b), enablesOkW_eq s hp hs hc hd hd,
+      enablesOkW_eq s hp hs hc (hd.push b) hd, blockersBeforeT_eq hc hd]
+    split
+    · split
+      · next h => rw [h, Bool.true_or, Bool.true_and]
+      · next h => rw [Bool.not_eq_true] at h; rw [h, Bool.false_or]
+    · simp only [Bool.false_eq_true, ite_false, Bool.false_or]
 
 /-- The check of the intended model: the targets of the `Enables` steps are distinct, and the steps
 can follow the base clauses, in blocks, with the meanings of their targets (`semTargets`). -/
 def intendedCheck (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
-    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} r.base) [] r.base
+    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} (modelBase r)) [] (modelBase r)
       (blocksOf r.fresh)
+
+/-- `intendedCheck`, reading each step once. -/
+def intendedCheckOnce (r : TermSteps) : Bool :=
+  decide (targetsOf r.fresh).Nodup &&
+    let s := condSrcOf r
+    let p := pathsEv r
+    let t := CondTab.of s p.eqs
+    let cands := startCands r
+    let base := modelBase r
+    let blocks := blocksOf r.fresh
+    blocksOkW (condReachedT t) p (PairTab.addAll ∅ cands) (TermTab.addAll ∅ (semTargetsOf (condReachedT t) p cands base blocks)) (Before.of base)
+      (addClauseNames {} base) blocks
+
+@[csimp] theorem intendedCheck_eq_once : @intendedCheck = @intendedCheckOnce := by
+  funext r
+  have hp : (pathsEv r).eqs = (pathsOf r).eqs ∧ (pathsEv r).base = (pathsOf r).base ∧
+      (pathsEv r).alls = (pathsOf r).alls := ⟨rfl, rfl, rfl⟩
+  simp only [intendedCheckOnce, condReachedT_eq, semTargetsOf_eq _ hp]
+  rw [blocksOkW_eq _ hp (startTab_eq _) (TermTab.contains_ofList _) _ _ (Before.of_spec (modelBase r))]
+  rfl
 
 /-- Whether each derived clause of `r` follows from a definition among its clauses, and every
 assumption of the proof is a clause or what a trusted step concludes: `TermSteps.check` but for
@@ -417,6 +856,73 @@ def stratifyBlock (sem : Term → Bool) (block : List Step) (names : Std.HashSet
     Option (List BlockStratum) :=
   stratifyFrom sem names block.length block []
 
+/-- The strata of `stratifyFrom` have the steps of the strata before and of the steps left. -/
+theorem mem_stratifyFrom {sem : Term → Bool} :
+    ∀ (n : Nat) (names : Std.HashSet native_String) (rem : List Step) (acc out : List BlockStratum),
+      stratifyFrom sem names n rem acc = some out → ∀ st,
+        st ∈ out.flatMap BlockStratum.steps ↔ st ∈ acc.reverse.flatMap BlockStratum.steps ∨ st ∈ rem
+  | 0, names, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | 0, _, _ :: _, _, _, h, _ => by simp [stratifyFrom] at h
+  | n + 1, _, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | n + 1, names, x :: xs, acc, out, h, st => by
+    unfold stratifyFrom at h
+    dsimp only at h
+    split at h
+    · next i hi =>
+      split at h
+      · next y hy =>
+        rw [mem_stratifyFrom n _ _ _ out h st]
+        have hm : ∀ z, z ∈ x :: xs ↔ z ∈ (x :: xs).eraseIdx i ∨ z = y := by
+          intro z
+          rw [List.mem_iff_getElem?, List.mem_eraseIdx_iff_getElem?]
+          constructor
+          · rintro ⟨j, hj⟩
+            by_cases hji : j = i
+            · subst hji; rw [hy] at hj; exact .inr (Option.some.inj hj).symm
+            · exact .inl ⟨j, hji, hj⟩
+          · rintro (⟨j, -, hj⟩ | rfl)
+            · exact ⟨j, hj⟩
+            · exact ⟨i, hy⟩
+        simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+          BlockStratum.steps, List.mem_append, List.mem_singleton, List.append_nil, hm st]
+        tauto
+      · cases h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        simp [BlockStratum.steps]
+      · split at h
+        · rw [mem_stratifyFrom n _ _ _ out h st]
+          simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+            BlockStratum.steps, List.mem_append, List.append_nil, List.mem_filter]
+          cases hc : cycleStepConst st <;>
+            simp only [Option.isSome_none, Option.isSome_some, Option.isNone_none, Option.isNone_some,
+              and_true, and_false, or_false, Bool.false_eq_true]
+        · cases h
+
+theorem mem_stratifyBlock {sem : Term → Bool} {block : List Step} {names : Std.HashSet native_String}
+    {strata : List BlockStratum} (h : stratifyBlock sem block names = some strata) (st : Step) :
+    st ∈ strata.flatMap BlockStratum.steps ↔ st ∈ block := by
+  rw [mem_stratifyFrom _ _ _ _ _ h st]
+  simp
+
+/-- Whether the `Enables` steps of each `.bool` stratum mean what the check asks, with the steps
+`done` and the clauses `assums` before the stratum, and the steps of the stratum done: the reach of a
+stratum's calls can't count on the values of the strata after it, which aren't given yet. -/
+def strataEnablesOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+    List Step → List Term → List BlockStratum → Bool
+  | _, _, [] => true
+  | done, assums, .val st :: rest => strataEnablesOkB s p0 cands cyc (done ++ [st]) (assums ++ st.clauses) rest
+  | done, assums, .bool sts :: rest =>
+    sts.all (enablesOkB s p0 cands cyc (done ++ sts) assums) &&
+      strataEnablesOkB s p0 cands cyc (done ++ sts) (assums ++ sts.flatMap Step.clauses) rest
+
 /-- Generalized `blocksOkB` that additionally accepts blocks decomposed by `stratifyBlock` into
 alternating strata of arbitrary-sort value definitions (`T ≠ .None ∧ T ≠ .RegLan`) and monotone
 Boolean cycles (including non-call `Enables` targets). -/
@@ -431,7 +937,7 @@ def valBlocksOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) 
       (blockFreshB (isCyc cyc) b names && b.all (enablesOkB s p0 cands cyc (done ++ b) assums))) ||
       match stratifyBlock (isCyc cyc) b names with
       | some strata => strataFreshB (isCyc cyc) strata names &&
-          b.all (enablesOkB s p0 cands cyc (done ++ b) assums)
+          strataEnablesOkB s p0 cands cyc done assums strata
       | none => false) &&
     valBlocksOkB s p0 cands cyc (addClauseNames names (b.flatMap Step.clauses)) (done ++ b)
       (assums ++ b.flatMap Step.clauses) bs
@@ -453,12 +959,23 @@ definitions interleaved with monotone Boolean cycles. -/
 def intendedCheckExt (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
     valBlocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r)
-      (addClauseNames {} r.base) [] r.base (blocksOf r.fresh)
+      (addClauseNames {} (modelBase r)) [] (modelBase r) (blocksOf r.fresh)
 
 /-- Every certificate accepted by `intendedCheck` is also accepted by `intendedCheckExt`. -/
 theorem intendedCheck_imp_intendedCheckExt {r : TermSteps} (h : intendedCheck r = true) :
     intendedCheckExt r = true := by
   simp only [intendedCheck, intendedCheckExt, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, blocksOkB_imp_valBlocksOkB _ _ _ _ _ _ _ _ h.2⟩
+
+/-- `intendedCheck`, and `intendedCheckExt` where it fails: the first reads each step once, and
+the second also accepts blocks of definitions of values and Booleans in strata. -/
+def intendedCheckAny (r : TermSteps) : Bool := intendedCheck r || intendedCheckExt r
+
+theorem intendedCheckExt_of_any {r : TermSteps} (h : intendedCheckAny r = true) :
+    intendedCheckExt r = true := by
+  unfold intendedCheckAny at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact intendedCheck_imp_intendedCheckExt h
+  · exact h
 
 end Inox.Rules

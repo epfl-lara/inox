@@ -545,7 +545,7 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
       simp only [Bool.and_eq_true] at ht ⊢
       refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-        exact ek_has_type (A := A) hok he' (h z hz) (all_have_type_mem hO hTW ht.2.1 z hz)
+        exact ek_has_type (A := A) (Bool.and_eq_true_iff.mp hok).1 he' (h z hz) (all_have_type_mem hO hTW ht.2.1 z hz)
       · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
@@ -638,6 +638,38 @@ termination_by ps => sizeOf ps + sizeOf U
 decreasing_by all_goals sigma_dec
 end
 
+/-- A map of a type of `tabK` is lowered to one of its lowered type in the program of Logos. -/
+theorem tab_has_type {A B : Ty} {e : LK} (hok : tabTyOk D τ τs M (.MapType A B) = true)
+    (he : tabK τ ds A B = some e) {vars : List Binding} {x : Value}
+    (hx : OfTy cs ss (.MapType A B) x) (ht : O.has_type P (.Env [] vars) x (.MapType A B) = true) :
+    O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowC cs ss cd K τ τs M (.MapType A B) x)
+      (lowTy τs M (.MapType A B)) = true := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, -⟩, -⟩, -⟩ := hok
+  obtain ⟨kk, ww, hka, hwb, -, -⟩ := tabK_spec he
+  cases hx with
+  | @map _ _ A' B' es d h1 h2 hd =>
+    simp only [lowC, lowTy]
+    (rw [(hTW.so hO).has_type] at ht <;> try twf); up_typing
+    simp only [Bool.and_eq_true] at ht ⊢
+    obtain ⟨_, htd, htm, htk⟩ := ht
+    refine ⟨⟨by simp [env_types, resolve_empty hO], by simp [env_types, resolve_empty hO]⟩,
+      ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hB hwb hd htd, map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
+    · obtain ⟨en, hab, he⟩ := List.mem_map.mp hm
+      cases en with
+      | MapEntry a' b' =>
+      simp only [entryKey, entryVal, MapEntry.MapEntry.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      have := map_has_type_mem hO hTW htm a' b' hab
+      exact ⟨ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hA hka (h1 a' b' hab) this.1, ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hB hwb (h2 a' b' hab) this.2⟩
+    · rw [map_keys_map]
+      simp only [decide_eq_true_eq] at htk ⊢
+      obtain ⟨f, hf⟩ := htk
+      exact ⟨f, distinct_map hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka)) _ (fun x hx => by
+        obtain ⟨b, hb⟩ := mem_map_keys_iff.mp hx
+        exact ⟨ek_has hD hka (h1 x b hb) (hHC hka (h1 x b hb) (map_has_type_mem hO hTW htm x b hb).1),
+          ek_vk hrp hD hE hK hka (rep_self (h1 x b hb))⟩) hf⟩
+
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query in the program of Logos. -/
 theorem sm_has_type {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs ds M T' T = true)
@@ -647,7 +679,13 @@ theorem sm_has_type {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs ds
       true := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
-  exact ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hok (smKind_ek hk) hv ht
+  rcases smKind_cases hk with he | ⟨A, B, rfl, he, ht'⟩
+  · rcases hok with ⟨-, hok⟩ | ⟨he', -⟩
+    · exact ek_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hok he hv ht
+    · rw [he] at he'; cases he'
+  · rcases hok with ⟨he', -⟩ | ⟨-, hok⟩
+    · rw [he] at he'; cases he'
+    · exact tab_has_type hO hTW hTQ hM hRC hR hD hE hK hDt hrp hQ hNC hdE hHC hok ht' hv ht
 
 end
 

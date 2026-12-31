@@ -29,7 +29,7 @@ other. -/
 def cutBy : List (Id × Expr) → Expr → Option Expr
   | [], e => some e
   | (x, l) :: H, e =>
-    let t := Naming.expr ⟨x, l⟩ e
+    let t := Naming.expr { x, lam := l } e
     if (substL x l 1000 t).any (Inox.Lowered.exprEq 1000 · e) then cutBy H t else none
 
 /-- The bindings `vs` with the variables `xs` bound to their values by `φ`. -/
@@ -50,9 +50,9 @@ section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- The value of a lambda. -/
-theorem feval_lam {n : Int} {env : Env} {ps : List Param} {b : Expr} :
+theorem feval_lam [G.Unfolds] {n : Int} {env : Env} {ps : List Param} {b : Expr} :
     fevalA A G O P n env (.Lambda ps b) = .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by
-  rw [fevalA]
+  rw [fevalA, Graph.clo_unfolds]
 
 /-- An expression has the value of the one with variables in the place of lambdas, where the variables
 have the values of these. -/
@@ -141,9 +141,9 @@ theorem cutBy_apply {P : Program} {ps : List Param} {H : List (Id × Expr)} {b t
         cases this
     | _ => rfl
 
-/-- **Closures with the results of equivalent closures are of one class** (`ResOk`). -/
+/-- **Closures with the results of equivalent closures are of one class** (`DeepTy`). -/
 theorem csame_of_apply (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
-    {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U) {f1 f2 g1 g2 : Value}
+    {Ts : List Ty} {U : Ty} (hU : DeepTy P U) {f1 f2 g1 g2 : Value}
     (h1 : SelfT O P (.FunctionType Ts U) f1) (h2 : SelfT O P (.FunctionType Ts U) f2)
     (e1 : ∀ {W : Oracle}, World O P W → ∀ xs, TCVL O P Ts xs → ∀ r,
       (∃ n, apply W P true n f1 xs = .Ok r) ↔ ∃ n, apply W P true n g1 xs = .Ok r)

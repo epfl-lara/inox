@@ -114,14 +114,30 @@ def missingCalls (R : InputRead) (L : Link) (all : Bool) : Nat → List (Id × L
         (calls.foldl (fun acc c => if (all || isRecursive R c.1) && !acc.any (same c) then acc ++ [c] else acc) acc)
     | _ => missingCalls R L all n todo seen acc
 
+/-- The equivalences of the quotients that the link `L` lowers, at the type arguments of these, that it lowers
+to no function: those that neither the constraints nor the steps call, as where the solver says of a variable of
+a quotient that it is its own class only. -/
+def missingEqvs (R : InputRead) (L : Link) : List (Id × List Ty) :=
+  L.κ.foldl (fun acc ((c, i), _) => match sort_equality R.program c with
+    | some f =>
+      let θ := match lookup_fun R.funs f with
+        | .Ok (.FunDef _ [] _ _ _ _) => []
+        | _ => L.instTargs R i
+      if ((L.nameAt f (if L.plainFn f then none else some θ)).bind (L.φ.lookup ·)).isSome ||
+          acc.any fun q => q.1 == f && Inox.Lowered.tysEqB q.2 θ then acc else acc ++ [(f, θ)]
+    | none => acc) []
+
 /-- The steps `r` and the link `L` with the recursive functions that the bodies of the free functions of
 the query call and that the certificate doesn't have, or with all of these functions if `all`, where the query has
-the sorts of their parameters and results. -/
-def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) : Option (TermSteps × Link) :=
+the sorts of their parameters and results; if `eqvs`, also with the equivalences of quotients that the link lowers
+to no function (`missingEqvs`) and the functions that these call. -/
+def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) (eqvs : Bool := false) :
+    Option (TermSteps × Link) :=
   let free := freeSigs r
   let start := (L.φ.filter fun (_, g) => free.any (·.name == g)).map fun (h, _) =>
     (L.fn h, (L.θs.lookup h).getD [])
-  let missing := missingCalls R L all 1000 start [] []
+  let eqs := if eqvs then missingEqvs R L else []
+  let missing := missingCalls R L all 1000 (start ++ eqs) [] eqs
   if missing.isEmpty then none else
   let sorts := smtSorts r
   let sortOf (T : Ty) : Option SmtType := sortOf r sorts 20 (lowTy L.τs L.μ T)
@@ -144,16 +160,17 @@ def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) : Opt
 /-- The functions that are added change neither what Logos reads of the certificate nor what the link says
 of the values of the variables and of the quotients. -/
 theorem Link.withCalls_same {R : InputRead} {r r' : TermSteps} {L L' : Link}
-    {all : Bool} (h : L.withCalls R r all = some (r', L')) :
+    {all eqvs : Bool} (h : L.withCalls R r all eqvs = some (r', L')) :
     (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ L'.dw = L.dw ∧
-      L'.parts = L.parts ∧ L'.outer = L.outer := by
+      L'.parts = L.parts ∧ L'.outer = L.outer ∧ L'.lets = L.lets := by
   unfold Link.withCalls at h
   dsimp only at h
+  generalize (if eqvs = true then missingEqvs R L else []) = eqs at h
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := Option.map_eq_some_iff.mp h
     cases h
-    exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+    exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 /-- The equivalences of the quotients of the certificate that its steps call and that neither its query nor its
 equations mention, with their sorts: the solver compares two values of a quotient by a call that it needn't

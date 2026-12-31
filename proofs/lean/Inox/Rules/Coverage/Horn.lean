@@ -700,97 +700,277 @@ def hornFact (C : List SmtTerm) : SmtTerm → Bool
 
 /-! ## The compiled check
 
-A fact that nothing else covers is asked of all the clauses. `hornFactM`, which `hornFact` is
-    compiled to,
-keeps the terms that the chains make true in a table. -/
+A fact that nothing else covers is asked of all the clauses. `hornFactM`, which `hornFact` is compiled to,
+keeps the terms that the chains make true in a table, and what the clauses still give once a term is
+true (`ifTrue`), so that a round reads what is left, and a clause only once. -/
 
 /-- A table of terms. -/
 abbrev TermSet := @Std.HashSet SmtTerm smtBEq _
 
-/-- `give`, where `p` says which terms hold. -/
-def giveP (p : SmtTerm → Bool) : SmtTerm → List SmtTerm
-  | φ@(.and x y) => φ :: (giveP p x ++ giveP p y)
-  | φ@(.imp k ψ) => φ :: (if p k then giveP p ψ else [])
-  | φ@(.ite k ψ _) => φ :: (if p k then giveP p ψ else [])
-  | φ@(.eq q ψ) => φ :: ((if p q then giveP p ψ else []) ++ (if p ψ then giveP p q else []))
-  | φ@(.or x y) => φ :: ((if isFalseP p y then giveP p x else []) ++
-      (if isFalseP p x then giveP p y else []))
-  | φ => [φ]
+theorem TermSet.contains_insert (s : TermSet) (t x : SmtTerm) :
+    (s.insert t).contains x = true ↔ x = t ∨ s.contains x = true := by
+  rw [@Std.HashSet.contains_insert _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+    (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), Bool.or_eq_true, smtBEq_iff, eq_comm]
 
-theorem giveP_eq (S : List SmtTerm) (φ : SmtTerm) : giveP S.contains φ = give S φ := by
-  fun_induction give S φ <;> simp only [giveP, *]
+/-- The table of the terms of the list. -/
+def TermSet.of (l : List SmtTerm) : TermSet := l.foldl (fun s t => s.insert t) ∅
 
-/-- The number of the terms `subs`. -/
-def subsN : SmtTerm → Nat
-  | .and x y => subsN x + subsN y + 1
-  | .imp _ ψ => subsN ψ + 1
-  | .ite _ ψ _ => subsN ψ + 1
-  | .eq p ψ => subsN ψ + subsN p + 1
-  | .or x y => subsN x + subsN y + 1
-  | _ => 1
-
-theorem subsN_eq (φ : SmtTerm) : subsN φ = (subs φ).length := by
-  fun_induction subs φ <;> simp only [subsN, List.length_cons, List.length_append, List.length_nil, *]
-
-/-- `sat`, with the terms that hold in a table. -/
-def satM (C : List SmtTerm) : Nat → TermSet → TermSet
-  | 0, s => s
-  | n + 1, s =>
-    let N := (C.flatMap (giveP s.contains)).filter fun t => !s.contains t
-    if N.isEmpty then s else satM C n (N.foldl (fun s t => s.insert t) s)
-
-theorem contains_foldl (x : SmtTerm) : ∀ (N : List SmtTerm) (s : TermSet),
-    (N.foldl (fun s t => s.insert t) s).contains x = (s.contains x || N.contains x)
-  | [], s => by simp
-  | t :: N, s => by
-    rw [List.foldl_cons, contains_foldl x N, @Std.HashSet.contains_insert _ smtBEq _ _
-      (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
-      (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), List.contains_cons]
-    have : (@BEq.beq _ smtBEq t x) = (@BEq.beq _ instBEqOfDecidableEq x t) :=
-      Bool.eq_iff_iff.mpr ((smtBEq_iff t x).trans (eq_comm.trans (decide_eq_true_iff (p := x =
-          t)).symm))
-    rw [this]
-    ac_rfl
-
-theorem satM_eq (C : List SmtTerm) : ∀ (n : Nat) (s : TermSet) (S : List SmtTerm),
-    s.contains = S.contains → (satM C n s).contains = (sat C n S).contains
-  | 0, _, _, h => h
-  | n + 1, s, S, h => by
-    have hN : ((C.flatMap (giveP s.contains)).filter fun t => !s.contains t) = round C S := by
-      rw [h, round, show giveP S.contains = give S from funext (giveP_eq S)]
-    simp only [satM, sat, hN]
-    by_cases hE : (round C S).isEmpty = true
-    · rw [ite_eq_left hE, ite_eq_left hE]
-      exact h
-    · rw [ite_eq_right hE, ite_eq_right hE]
-      refine satM_eq C n _ _ (funext fun x => ?_)
-      rw [contains_foldl, h, List.contains_append]
-
-/-- The table of `saturate`. -/
-def saturateM (C : List SmtTerm) (b : SmtTerm) : TermSet :=
-  satM C (C.foldl (fun n φ => n + subsN φ) 0) ((SmtTerm.Boolean true :: seeds b).foldl (fun s t =>
-      s.insert t) ∅)
-
-theorem saturateM_eq (C : List SmtTerm) (b : SmtTerm) :
-    (saturateM C b).contains = (saturate C b).contains := by
-  have hn : ∀ (C : List SmtTerm) (n : Nat),
-      C.foldl (fun n φ => n + subsN φ) n = n + (C.flatMap subs).length := by
-    intro C
-    induction C with
+theorem TermSet.contains_of (l : List SmtTerm) (x : SmtTerm) : (TermSet.of l).contains x = true ↔ x ∈ l := by
+  have : ∀ (l : List SmtTerm) (s : TermSet),
+      (l.foldl (fun s t => s.insert t) s).contains x = true ↔ s.contains x = true ∨ x ∈ l := by
+    intro l
+    induction l with
     | nil => simp
-    | cons φ C ih => intro n; rw [List.foldl_cons, ih, subsN_eq, List.flatMap_cons,
-        List.length_append]; omega
-  rw [saturateM, saturate, hn, Nat.zero_add]
-  refine satM_eq C _ _ _ (funext fun x => ?_)
-  rw [contains_foldl]
+    | cons t l ih => intro s; rw [List.foldl_cons, ih, TermSet.contains_insert, List.mem_cons]; tauto
+  rw [TermSet.of, this]
   simp
+
+/-- The terms of which each makes `t` false where it is true, as `isFalseP` asks. -/
+def refuters : SmtTerm → List SmtTerm
+  | .Boolean false => []
+  | .not k => [k, .not (.not k)]
+  | t => [.not t]
+
+theorem isFalseP_iff (p : SmtTerm → Bool) (t : SmtTerm) :
+    isFalseP p t = true ↔ t = .Boolean false ∨ ∃ k ∈ refuters t, p k = true := by
+  unfold isFalseP refuters
+  split <;> simp_all
+
+/-- The terms that a true `φ` gives in any case. -/
+def parts : SmtTerm → List SmtTerm
+  | .and x y => [x, y]
+  | .or x y => (if y == .Boolean false then [x] else []) ++ (if x == .Boolean false then [y] else [])
+  | _ => []
+
+/-- The terms that a true `φ` gives once another term is true, after that term. -/
+def ifTrue : SmtTerm → List (SmtTerm × SmtTerm)
+  | .imp k ψ => [(k, ψ)]
+  | .ite k ψ _ => [(k, ψ)]
+  | .eq p ψ => [(p, ψ), (ψ, p)]
+  | .or x y => (refuters y).map (·, x) ++ (refuters x).map (·, y)
+  | _ => []
+
+/-- Where `H` holds, `G` has what each of its terms gives in one step. -/
+def Gives (H G : SmtTerm → Prop) : Prop :=
+  ∀ t, G t → (∀ k ∈ parts t, G k) ∧ ∀ p ∈ ifTrue t, H p.1 → G p.2
+
+theorem Gives.or {S : List SmtTerm} {G : SmtTerm → Prop} (h : Gives (· ∈ S) G) {x y : SmtTerm}
+    (hG : G (.or x y)) : (isFalseP S.contains y = true → G x) ∧ (isFalseP S.contains x = true → G y) := by
+  obtain ⟨h1, h2⟩ := h _ hG
+  simp only [parts, ifTrue, List.mem_append, List.mem_map] at h1 h2
+  simp only [isFalseP_iff, List.contains_iff_mem]
+  constructor <;> rintro (rfl | ⟨k, hk, hS⟩)
+  · exact h1 _ (.inl (by simp))
+  · exact h2 (k, x) (.inl ⟨k, hk, rfl⟩) hS
+  · exact h1 _ (.inr (by simp))
+  · exact h2 (k, y) (.inr ⟨k, hk, rfl⟩) hS
+
+theorem Gives.give {S : List SmtTerm} {G : SmtTerm → Prop} (h : Gives (· ∈ S) G) (φ : SmtTerm) (hφ : G φ) :
+    ∀ t ∈ give S φ, G t := by
+  fun_induction Coverage.give S φ
+  case case5 x y ihx ihy =>
+    obtain ⟨hx, hy⟩ := h.or hφ
+    intro t ht
+    simp only [List.mem_cons, List.mem_append] at ht
+    grind
+  all_goals
+    have hl := h _ hφ
+    simp only [parts, ifTrue, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq] at hl
+    intro t ht
+    simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at ht
+    try simp only [List.contains_iff_mem] at *
+    grind
+
+theorem gives_give (S : List SmtTerm) (φ : SmtTerm) : Gives (· ∈ S) (· ∈ give S φ) := by
+  have hs := self_mem_give S
+  have hf := isFalseP_iff S.contains
+  intro t ht
+  fun_induction Coverage.give S φ <;>
+    simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at ht <;>
+    simp only [List.contains_iff_mem] at * <;> grind [parts, ifTrue]
+
+/-- The terms that the clauses give so far, and what is left of the clauses. -/
+structure Given where
+  G : TermSet := ∅
+  P : List (SmtTerm × SmtTerm) := []
+
+/-- `s` with the terms of the list and those that they give in any case. -/
+def Given.add : Nat → List SmtTerm → Given → Option Given
+  | _, [], s => some s
+  | 0, _ :: _, _ => none
+  | n + 1, t :: w, ⟨G, P⟩ =>
+    if G.contains t then Given.add n w ⟨G, P⟩
+    else Given.add n (parts t ++ w) ⟨G.insert t, ifTrue t ++ P⟩
+
+/-- Rounds over what is left, where the terms of `B` hold too, until none adds anything. -/
+def Given.rounds (B : TermSet) : Nat → Given → Option Given
+  | 0, _ => none
+  | n + 1, ⟨G, P⟩ =>
+    let F := P.filter fun p => B.contains p.1 || G.contains p.1
+    if F.isEmpty then some ⟨G, P⟩
+    else (Given.add 1000000000 (F.map (·.2))
+      ⟨G, P.filter fun p => !(B.contains p.1 || G.contains p.1)⟩).bind (Given.rounds B n)
+
+/-- `s` has terms of `R` only, it has those of `C` but for the ones that `w` gives, and so with what its
+terms give. -/
+structure Given.Inv (R : SmtTerm → Prop) (C w : List SmtTerm) (s : Given) : Prop where
+  part : ∀ t, s.G.contains t = true → ∀ k ∈ parts t, s.G.contains k = true ∨ k ∈ w
+  cond : ∀ t, s.G.contains t = true → ∀ p ∈ ifTrue t, p ∈ s.P ∨ s.G.contains p.2 = true ∨ p.2 ∈ w
+  left : ∀ p ∈ s.P, ∃ t, s.G.contains t = true ∧ p ∈ ifTrue t
+  sub : ∀ t, s.G.contains t = true → R t
+  subW : ∀ t ∈ w, R t
+  start : ∀ t ∈ C, s.G.contains t = true ∨ t ∈ w
+
+theorem Given.add_inv {H R : SmtTerm → Prop} {C : List SmtTerm} (hR : Gives H R) :
+    ∀ (n : Nat) (w : List SmtTerm) (s : Given) {s' : Given},
+      s.Inv R C w → Given.add n w s = some s' → s'.Inv R C []
+  | n, [], s, s', h, e => by
+    cases n <;> (simp only [Given.add, Option.some.injEq] at e; exact e ▸ h)
+  | 0, _ :: _, _, _, _, e => by simp [Given.add] at e
+  | n + 1, t :: w, ⟨G, P⟩, s', h, e => by
+    obtain ⟨part, cond, left, sub, subW, start⟩ := h
+    simp only at part cond left sub subW start
+    simp only [Given.add] at e
+    have hi := TermSet.contains_insert G t
+    split at e
+    · refine Given.add_inv hR n w _ ⟨?_, ?_, left, sub, ?_, ?_⟩ e <;> grind
+    · have hk := (hR t (subW t (List.mem_cons_self ..))).1
+      refine Given.add_inv hR n _ _ ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ e <;> grind
+
+theorem Given.rounds_inv {B : TermSet} {H R : SmtTerm → Prop} {C : List SmtTerm} (hR : Gives H R)
+    (hB : ∀ t, B.contains t = true → H t) (hH : ∀ t, R t → H t) : ∀ (n : Nat) (s : Given) {s' : Given},
+      s.Inv R C [] → Given.rounds B n s = some s' →
+        s'.Inv R C [] ∧ ∀ p ∈ s'.P, (B.contains p.1 || s'.G.contains p.1) = false
+  | 0, _, _, _, e => by simp [Given.rounds] at e
+  | n + 1, ⟨G, P⟩, s', h, e => by
+    simp only [Given.rounds] at e
+    split at e
+    · next hF =>
+      cases e
+      refine ⟨h, fun p hp => ?_⟩
+      rw [List.isEmpty_iff, List.filter_eq_nil_iff] at hF
+      simpa using hF p hp
+    · obtain ⟨s1, h1, h2⟩ := Option.bind_eq_some_iff.mp e
+      obtain ⟨part, cond, left, sub, subW, start⟩ := h
+      simp only at part cond left sub subW start
+      refine Given.rounds_inv hR hB hH n s1 (Given.add_inv hR _ _ _ ⟨?_, ?_, ?_, sub, ?_, ?_⟩ h1) h2
+      · exact fun t ht k hk => .inl ((part t ht k hk).resolve_right (by simp))
+      · intro t ht p hp
+        simp only [List.mem_filter, List.mem_map]
+        rcases cond t ht p hp with h | h | h
+        · cases hf : (B.contains p.1 || G.contains p.1)
+          · exact .inl ⟨h, rfl⟩
+          · exact .inr (.inr ⟨p, ⟨h, hf⟩, rfl⟩)
+        · exact .inr (.inl h)
+        · cases h
+      · exact fun p hp => left p (List.mem_filter.mp hp).1
+      · intro t ht
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
+        obtain ⟨hp, hf⟩ := List.mem_filter.mp hp
+        obtain ⟨t, ht, hpt⟩ := left p hp
+        refine (hR t (sub t ht)).2 p hpt ?_
+        rcases Bool.or_eq_true_iff.mp hf with hf | hf
+        · exact hB _ hf
+        · exact hH _ (sub _ hf)
+      · exact fun t ht => .inl ((start t ht).resolve_right (by simp))
+
+theorem isFalseP_mono {S R : List SmtTerm} (h : ∀ t ∈ S, t ∈ R) (t : SmtTerm)
+    (ht : isFalseP S.contains t = true) : isFalseP R.contains t = true := by
+  rw [isFalseP_iff] at ht ⊢
+  exact ht.imp_right fun ⟨k, hk, hS⟩ => ⟨k, hk, by simpa using h k (by simpa using hS)⟩
+
+theorem give_mono {S R : List SmtTerm} (h : ∀ t ∈ S, t ∈ R) (φ : SmtTerm) :
+    ∀ t ∈ give S φ, t ∈ give R φ := by
+  have hf := isFalseP_mono h
+  fun_induction give S φ <;> intro t ht <;> unfold give <;>
+    simp only [List.mem_cons, List.mem_append, List.contains_iff_mem] at * <;> grind
+
+/-- `saturate C b` has no more than any list that has its start and what the clauses give. -/
+theorem saturate_least {C T : List SmtTerm} {b : SmtTerm} (hT : Closed C T)
+    (hb : ∀ t ∈ .Boolean true :: seeds b, t ∈ T) : ∀ t ∈ saturate C b, t ∈ T := by
+  have : ∀ (n : Nat) (S : List SmtTerm), (∀ t ∈ S, t ∈ T) → ∀ t ∈ sat C n S, t ∈ T := by
+    intro n
+    induction n with
+    | zero => exact fun _ h => h
+    | succ n ih =>
+      intro S hS
+      simp only [sat]
+      split
+      · exact hS
+      · refine ih _ fun t ht => ?_
+        rcases List.mem_append.mp ht with ht | ht
+        · exact hS t ht
+        · obtain ⟨φ, hφ, hg⟩ := List.mem_flatMap.mp (List.mem_filter.mp ht).1
+          exact hT φ hφ t (give_mono hS φ t hg)
+  exact this _ _ hb
+
+/-- What the clauses of `C` give where the terms of `B` hold. -/
+def givenM (C : List SmtTerm) (B : TermSet) : Option Given :=
+  (Given.add 1000000000 C {}).bind (Given.rounds B 1000000000)
+
+/-- Whether the chains of `C` make a term true where `b` is. -/
+def saturateM (C : List SmtTerm) (b : SmtTerm) : SmtTerm → Bool :=
+  let B := TermSet.of (.Boolean true :: seeds b)
+  match givenM C B with
+  | some s => fun t => B.contains t || s.G.contains t
+  | none => (saturate C b).contains
+
+theorem saturateM_eq (C : List SmtTerm) (b : SmtTerm) : saturateM C b = (saturate C b).contains := by
+  unfold saturateM
+  simp only
+  split
+  · next s h =>
+    set R := saturate C b with hRdef
+    obtain ⟨hcl, hsub⟩ : Closed C R ∧ (SmtTerm.Boolean true :: seeds b) ⊆ R :=
+      sat_closed C _ (SmtTerm.Boolean true :: seeds b) List.countP_le_length
+    have hB := TermSet.contains_of (.Boolean true :: seeds b)
+    have hG : Gives (· ∈ R) fun t => ∃ φ ∈ C, t ∈ give R φ := by
+      rintro t ⟨φ, hφ, ht⟩
+      have := gives_give R φ t ht
+      exact ⟨fun k hk => ⟨φ, hφ, this.1 k hk⟩, fun p hp hp' => ⟨φ, hφ, this.2 p hp hp'⟩⟩
+    obtain ⟨s1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨hi, hf⟩ := Given.rounds_inv hG (fun t ht => hsub ((hB t).mp ht))
+      (fun t ⟨φ, hφ, ht⟩ => hcl φ hφ t ht) _ _ (Given.add_inv hG _ _ _
+        ⟨by simp, by simp, by simp, by simp, fun t ht => ⟨t, ht, self_mem_give _ _⟩,
+          fun t ht => .inr ht⟩ h1) h2
+    funext t
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, Bool.or_eq_true]
+    constructor
+    · rintro (h | h)
+      · exact hsub ((hB t).mp h)
+      · obtain ⟨φ, hφ, ht⟩ := hi.sub t h
+        exact hcl φ hφ t ht
+    · intro ht
+      -- the terms of `R` that the table has are closed
+      let T := R.filter fun t => (TermSet.of (.Boolean true :: seeds b)).contains t || s.G.contains t
+      have hT : ∀ t, t ∈ T ↔ t ∈ R ∧ ((TermSet.of (.Boolean true :: seeds b)).contains t = true ∨
+          s.G.contains t = true) := fun t => by simp [T, List.mem_filter]
+      have hin : ∀ t, s.G.contains t = true → t ∈ R := fun t h => by
+        obtain ⟨φ, hφ, ht⟩ := hi.sub t h
+        exact hcl φ hφ t ht
+      have hl : Gives (· ∈ T) fun t => s.G.contains t = true := fun t ht => by
+        refine ⟨fun k hk => (hi.part t ht k hk).resolve_right (by simp), fun p hp hp' => ?_⟩
+        rcases hi.cond t ht p hp with h | h | h
+        · have := hf p h
+          rw [Bool.or_eq_false_iff] at this
+          rcases ((hT _).mp hp').2 with h' | h'
+          · rw [this.1] at h'; cases h'
+          · rw [this.2] at h'; cases h'
+        · exact h
+        · cases h
+      refine ((hT t).mp (saturate_least (T := T) (fun φ hφ t ht => ?_) (fun t ht => ?_) t ht)).2
+      · have := hl.give φ ((hi.start φ hφ).resolve_right (by simp)) t ht
+        exact (hT t).mpr ⟨hin t this, .inr this⟩
+      · exact (hT t).mpr ⟨hsub ht, .inl ((hB t).mpr ht)⟩
+  · rfl
 
 /-- `hornFact`, with `saturateM`. -/
 def hornFactM (C : List SmtTerm) : SmtTerm → Bool
   | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
       let R := saturateM C b
-      (R.contains φ || match φ with
-        | .eq c (.Boolean true) => R.contains c
+      (R φ || match φ with
+        | .eq c (.Boolean true) => R c
         | .eq x y => decide (x = y) && decide (__smtx_typeof x = .Bool)
         | _ => false)
   | _ => false

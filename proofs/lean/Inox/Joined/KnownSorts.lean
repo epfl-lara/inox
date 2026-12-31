@@ -61,6 +61,15 @@ def fnDepthsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List (Id 
   | 0, ρ => ρ
   | k + 1, ρ => fnDepthsIter cs ss k (fnDepthStep cs ss ρ)
 
+/-- `fnDepthsIter`, which stops where a step changes nothing. -/
+def fnDepthsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (ρ : List (Id × Nat)) :
+    List (Id × Nat) :=
+  iterFix (fnDepthStep cs ss) (· == ·) k ρ
+
+@[csimp] theorem fnDepthsIter_eq_once : @fnDepthsIter = @fnDepthsIterOnce := by
+  funext cs ss k ρ
+  exact iterFix_eq (g := fnDepthsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) (fun _ h => eq_of_beq h) k ρ
+
 /-- The depths of the sorts: as many steps as there are sorts, and one more, from depth `0`. The
 sorts of `knRSorts` have fields of at most their depths, which a sort that comes back to itself through
 the result of a function, as a stream does, hasn't. -/
@@ -123,6 +132,28 @@ def knRSortOk (st : Bool) (cs : List Constructor) (ss : List ADTSort) (K : List 
 def knRSortsIter (st : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
   | 0, K => K
   | k + 1, K => knRSortsIter st cs ss k (K.filter (knRSortOk st cs ss K))
+
+/-- `knRSortOk`, given the sorts of `perSorts` and the depths `ρ` of the sorts. -/
+def knRSortOkW (st : Bool) (cs : List Constructor) (ss : List ADTSort) (P : List Id) (ρ : List (Id × Nat))
+    (K : List Id) (s : Id) : Bool :=
+  decide (s ∈ P) && match lookup_sort ss s with
+  | .Ok (.Sort _ tparams inv eqf) => inv.isNone && eqf.isNone && cs.all fun
+    | .Constructor _ s' fs => s' != s || (param_types fs).all fun F =>
+        knRF st cs ss K tparams F && decide (fnD ρ F ≤ rkS ρ s)
+  | _ => false
+
+/-- `knRSortsIter`, which reads the sorts and the depths that `knRSortOk` does once, and stops where a
+round removes nothing. -/
+def knRSortsIterOnce (st : Bool) (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) :
+    List Id :=
+  let P := perSorts cs ss
+  let ρ := fnDepths cs ss
+  filterIter (knRSortOkW st cs ss P ρ) k E
+
+@[csimp] theorem knRSortsIter_eq_once : @knRSortsIter = @knRSortsIterOnce := by
+  funext st cs ss k E
+  exact filterIter_eq (ok := knRSortOk st cs ss) (g := knRSortsIter st cs ss) (fun _ => rfl)
+    (fun _ _ => rfl) k E
 
 /-- The sorts whose datatypes `knR` takes: the greatest set of sorts that are `knRSortOk` given it,
 computed from `perSorts`, and checked. -/

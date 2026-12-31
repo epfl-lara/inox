@@ -7,6 +7,7 @@ public import Inox.ExactEq
 public import Inox.CountsEnc
 public import Inox.QuotsCheck
 public import Inox.BagInput.KeysCheck
+public import Inox.ErasedEval
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -744,6 +745,42 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true)
       (fun tps => Inox.Local.tsubst (fun a => ([A, B].zip tps).lookup a) r) _ htps
   · cases h
 
+/-- The functions of `erasedOfAt` don't depend on the interpretations of the program, nor on its
+equality of functions and the totality of these. -/
+theorem erasedFunsAt_program {ap : Bool} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is is' : List Interpretation} {eq eq' : FunctionEquality} {ft ft' : FunctionTypes} : ∀ (n : Nat) (F : List Id),
+    Inox.TypeFree.erasedFunsAt ap (.Program fs cs ss is eq ft) n F =
+      Inox.TypeFree.erasedFunsAt ap (.Program fs cs ss is' eq' ft') n F
+  | 0, _ => rfl
+  | n + 1, F => by
+    have hf : Inox.TypeFree.erasedFunsAt.free ap (.Program fs cs ss is eq ft) F =
+        Inox.TypeFree.erasedFunsAt.free ap (.Program fs cs ss is' eq' ft') F := rfl
+    rw [Inox.TypeFree.erasedFunsAt, Inox.TypeFree.erasedFunsAt, hf, erasedFunsAt_program n]
+
+theorem erasedOfAt_sorted (ap : Bool) (R : InputRead) :
+    Inox.TypeFree.erasedOfAt ap R.sorted = Inox.TypeFree.erasedOfAt ap R.program := by
+  simp only [Inox.TypeFree.erasedOfAt, InputRead.sorted, InputRead.program]
+  exact erasedFunsAt_program _ _
+
+/-- The functions of `Coverage.erased` give equivalent values at type arguments and at their erasures in both
+programs: their bodies, and those of the functions they call, may build, capture and apply closures, but
+don't read the type arguments otherwise (`Inox.TypeFree.erasedOfAt`, `erasedOfAt_calls`). -/
+def erasedCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
+  C.erased.isEmpty || (C.erased.all fun f =>
+    (Inox.TypeFree.erasedOfAt false R0.sorted).contains f && (Inox.TypeFree.erasedOfAt false Re.sorted).contains f)
+
+/-- The functions of `Coverage.erased` are of `erasedOfAt false` in both programs. -/
+theorem erasedCheck_sound {C : Coverage} {R0 Re : InputRead} (h : erasedCheck C R0 Re = true) {f : Id}
+    (hf : C.erased.contains f = true) :
+    (Inox.TypeFree.erasedOfAt false R0.program).contains f = true ∧
+      (Inox.TypeFree.erasedOfAt false Re.program).contains f = true := by
+  simp only [erasedCheck, Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true, Bool.and_eq_true] at h
+  have hm : f ∈ C.erased := by simpa using hf
+  rw [← erasedOfAt_sorted, ← erasedOfAt_sorted]
+  rcases h with h | h
+  · rw [h] at hm; cases hm
+  · exact h f hm
+
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the
 constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions where `foOf` says so (`foCtors`), and
 without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), the encoded program has the
@@ -753,7 +790,7 @@ decided formulas (`Inox.Encoded.quotsCheck`). -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
   quotsCheck C.sig R0.funs Re.funs && mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
     sortsIn C.sig R0 && (sortsIn C.sig Re && Inox.Encoded.countsCheckP C.names R0.program Re.program) &&
-    (funsCheck C T0 R0 Re && (dropKeysCheck C T0 Re && keysCheck C R0))
+    ((funsCheck C T0 R0 Re && erasedCheck C R0 Re) && (dropKeysCheck C T0 Re && keysCheck C R0))
 
 /-- The interpretations of merges are of the uninterpreted function of merges only. -/
 theorem mergeInterps_names {S : CSig} {R : InputRead} {g0 : Id} {us : List Ty} {ps : List Id} {pts : List Ty}

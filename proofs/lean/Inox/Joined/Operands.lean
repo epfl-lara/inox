@@ -481,6 +481,7 @@ theorem fkR_extDir [ByResults] {S : LSig} {R : InputRead} {L : Link} {all neg : 
     extDir R.program neg (erase (kindTy R L k)) = true := by
   rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_extDir h hk
 
+unseal Link.rtypSym in
 /-- `fkR` doesn't depend on the interpretations of the input. -/
 theorem fkR_interps [ByResults] {S : LSig} {R : InputRead} {is : List Interpretation} {L : Link} {all neg : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}

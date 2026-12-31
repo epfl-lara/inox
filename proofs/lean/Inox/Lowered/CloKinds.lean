@@ -141,8 +141,9 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
-    obtain ⟨-, hx⟩ := hx
-    obtain ⟨tg, hy⟩ := hy
+    replace hx := K.looks_inf hx hk.1.2
+    have tg := hy.1
+    replace hy := K.looks_inf hy hk.1.2
     cases tx with | mmap tk tw td _ _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
     have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1.1)
@@ -161,8 +162,9 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     have key : ∀ {a a'}, FoV a → R kk a a' → R w (mget xs d a) (mget ys' e' a') := fun fa r =>
       hR _ hk.2 (gx _) (gy _) (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := A.getD .UnitType) (B := .UnitType) (.inr fx) hx fa r)
         (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := .UnitType) (B := .UnitType) (.inr fy) hy fa r) (mget_canonD he _)
-    refine ⟨tg, hR _ hk.2 td ud hx.1 hy.1 (canonD_map_get.mp he).1, fun a ha hn => ?_, fun a' ha => ?_,
-      hy.2.2.2⟩
+    refine ⟨tg, (mapLooks_none (tabAt_countless hk.1.2 _)).mpr
+      ⟨hR _ hk.2 td ud hx.1 hy.1 (canonD_map_get.mp he).1, fun a ha hn => ?_, fun a' ha => ?_,
+        hy.2.2.2⟩⟩
     · obtain ⟨a', r, -⟩ := hx.2.1 a ha hn
       exact ⟨a', r, key (fx a ha) r⟩
     · obtain ⟨a, fa, r, -⟩ := hy.2.2.1 a' ha
@@ -359,8 +361,8 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → 
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
-    obtain ⟨-, hx⟩ := hx
-    obtain ⟨-, hy⟩ := hy
+    replace hx := K.looks_inf hx hk.1.2
+    replace hy := K.looks_inf hy hk.1.2
     cases tx with | mmap tk tw td tA _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
     obtain ⟨T0, hT0, hc0⟩ := (Option.any_eq_true _ _).mp hk.1.2

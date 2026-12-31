@@ -83,20 +83,25 @@ def GuardedDef.off (d : GuardedDef) : SmtTerm :=
   | some g => .imp g (.not d.sym)
   | none => .not d.sym
 
-/-- The definitions `ds` of codes: applications to constants. -/
+/-- Whether `t` is a constant. -/
+def isConst : SmtTerm → Bool
+  | .UConst _ _ => true
+  | _ => false
+
+/-- The definitions `ds` of codes: applications to constants, or constants, as those of lambdas that capture
+nothing are. -/
 def codeBinds (ds : List (SmtTerm × SmtTerm)) : List (native_String × SmtType × SmtTerm) :=
-  (bindsOf ds).filter fun e => isApp e.2.2 && (smtArgs e.2.2).all fun
-    | .UConst _ _ => true
-    | _ => false
+  (bindsOf ds).filter fun e => isConst e.2.2 || isApp e.2.2 && (smtArgs e.2.2).all isConst
 
 /-- The terms by which `failLevels` looks the clause `t` up: the symbol that it defines as an application, the symbol
-that it starts others from, or that it says an expression has a value under, and the applications that
-don't fail by a clause of few literals. -/
+that it starts others from, that it says an expression has a value under, or that it says is false, and the
+applications that don't fail by a clause of few literals. -/
 def clauseKeys (t : SmtTerm) : List SmtTerm :=
   (match t with
     | .eq c@(.UConst _ .Bool) d => if isApp d then [c] else []
     | .imp a (.UConst _ _) => [a]
     | .imp g@(.UConst _ _) (.not _) => [g]
+    | .not c@(.UConst _ _) => [c]
     | _ => []) ++
   let ls := clauseLits t []
   if ls.length > 3 then [] else ls.filterMap fun
@@ -259,8 +264,9 @@ theorem failLevels_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {Fs
     | nil => exact fun _ _ hN => hN
     | cons d ds ih =>
       intro N hds hN
-      exact ih _ (fun d' h => hds d' (List.mem_cons_of_mem _ h))
-        (failStep_hold hty hw hT hN (hE _ (mem_boolSymDefs (hds d List.mem_cons_self))))
+      have hd := hE _ (mem_boolSymDefs (hds d List.mem_cons_self))
+      rw [List.foldl_cons]
+      exact ih (failStep T N d) (fun d' h => hds d' (List.mem_cons_of_mem _ h)) (failStep_hold hty hw hT hN hd)
   exact fun q hq _ => key _ _ (fun _ h => List.mem_of_mem_filter h) (fun _ h => absurd h List.not_mem_nil) q hq
 
 end Inox.Rules

@@ -223,11 +223,11 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       simp only [FragTy] at hF
       simp only [retype, HasV]
       refine ⟨erase_frag hF.1, erase_frag hF.2.1, hF.1, hF.2.1, hF.2.2,
-        ih hr.2 hF.2.1 ofO_none h.1, hasEs_iff.mpr fun e he => ?_⟩
+        ih hr.2 hF.2.1 ofO_none (mapLooks_default_ex h).choose_spec, hasEs_iff.mpr fun e he => ?_⟩
       obtain ⟨a, b⟩ := e
       obtain ⟨a0, b0, hm, rfl, rfl⟩ := mem_retypeEs he
-      obtain ⟨b1, hb⟩ := h.2.2.2 a0 b0 hm
-      obtain ⟨a1, -, ha, -⟩ := h.2.2.1 a0 (mem_entryKeys hm)
+      obtain ⟨b1, hb⟩ := mapLooks_vals h a0 b0 hm
+      obtain ⟨a1, ha⟩ := mapLooks_keys h a0 (mem_entryKeys hm)
       exact ⟨ih hr.1 hF.1 ofO_none ha, ih hr.2 hF.2.1 ofO_none hb⟩
     · next T A =>
       simp only [VKF] at h
@@ -237,11 +237,10 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       have hp := isPrim_base hr.1 hb
       cases h with
       | prim _ => rw [retype_prim hp]; exact hasV_of_base hr.1 hF hb
-      | kind hk h =>
+      | @kind k' _ _ hk _ h =>
         cases n with
         | zero => exact h.elim
         | succ n =>
-          rename_i k'
           cases k' <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> cases v <;>
             simp only [IsPrim, Bool.false_eq_true] at hp <;> simp only [VKn, VKF] at h <;> cases h
       | _ => simp only [IsPrim, Bool.false_eq_true] at hp

@@ -30,7 +30,9 @@ theorem laws_of_scalars {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi 
     (hS : ∀ f ∈ fsQ, ∃ q : Id × Id × List Kind × EqForm, ScalarQuot P f q.1 q.2.1 q.2.2.1 q.2.2.2)
     (hcov : ∀ c f, sort_equality P c = some f → f = eq ∨ f ∈ fsQ) :
     ∃ Rep : Id → List Ty → Value → Prop, Laws O P Rep ∧
-      ∀ f θ x, TypedRep (CmpArgs E) O P f θ x → Rep f θ x := by
+      (∀ f θ x, TypedRep (CmpArgs E) O P f θ x → Rep f θ x) ∧
+      ∀ c f θ x y, sort_equality P c = some f → Rep f θ x → Rep f θ y → Veq O P x y true →
+        ∃ n, call O P false n f θ [] [x, y] = .Ok (.BoolV true) := by
   classical
   let qs : List (QuotientPart O P E) := fsQ.attach.map fun f =>
     (Classical.choose_spec (hS f.1 f.2)).part hO hT E
@@ -48,7 +50,8 @@ theorem laws_of_scalars {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi 
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ h
     simpa using this
-  exact ⟨RepOf ps, laws_of_parts ha hs, fun f θ x h => typed_of_parts ha hs h⟩
+  exact ⟨RepOf ps, laws_of_parts ha hs, fun f θ x h => typed_of_parts ha hs h,
+    fun c f θ x y hc hx hy h => equal_of_parts ha hs hc hx hy h⟩
 
 /-! ## The check -/
 
@@ -209,11 +212,38 @@ def quotLawsB (N : Names) (inv bi eq b1 b2 : Id) (P : Program) : Bool :=
       | some f => (f == eq && ctorId k == N.wrap) || (f != eq && (scalarDataB P f).isSome)
       | none => true
 
-theorem quotLawsB_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
+/-- The program that `quotLawsB` accepts has the encoder's bags. -/
+theorem quotLawsB_theory {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
+    (h : quotLawsB N inv bi eq b1 b2 P = true) : Bag.Theory N eq b1 b2 inv bi P := by
+  unfold quotLawsB at h
+  rw [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hb, hall⟩ := h
+  obtain ⟨hN, hP, hS, hE, -, -, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
+  exact {
+    names := hN, bags := hP, sort := hS, wrap := hW, equals := hE, params := h12
+    trees := fun {c} hc => by
+      obtain ⟨k, fs, h1⟩ := ctorSort_ok hc
+      cases P with
+      | Program fs' cs ss is eqm ft => exact hoT c k fs h1
+    unique := fun {c} hc => by
+      obtain ⟨k1, h1⟩ := lookup_of_sort_equality hc
+      obtain ⟨hm1, hid⟩ := lookup_ctor_spec h1
+      have := hall k1 hm1
+      rw [hid, hc] at this
+      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at this
+      rcases this with h | h
+      · exact h.2
+      · exact absurd h.1 (by simp) }
+
+/-- The laws of a program that `quotLawsB` accepts, at representations that hold those of the typed values,
+where equal representations are of one class. -/
+theorem quotLawsB_equal {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
     (h : quotLawsB N inv bi eq b1 b2 P = true) {O : Oracle} (hO : O.Sound) {P0 : Program}
     (hT : O.TypingWF P0) {E : Bool → Id → Bool} (hC : SortsCmp E P) :
     ∃ Rep : Id → List Ty → Value → Prop, Laws O P Rep ∧
-      ∀ f θ x, TypedRep (CmpArgs E) O P f θ x → Rep f θ x := by
+      (∀ f θ x, TypedRep (CmpArgs E) O P f θ x → Rep f θ x) ∧
+      ∀ c f θ x y, sort_equality P c = some f → Rep f θ x → Rep f θ y → Veq O P x y true →
+        ∃ n, call O P false n f θ [] [x, y] = .Ok (.BoolV true) := by
   unfold quotLawsB at h
   rw [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hb, hall⟩ := h
@@ -254,6 +284,14 @@ theorem quotLawsB_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
       obtain ⟨k1, h1⟩ := lookup_of_sort_equality hc
       obtain ⟨hm1, hid⟩ := lookup_ctor_spec h1
       exact List.mem_filterMap.2 ⟨k1, hm1, by rw [hid]; exact hc⟩
+
+theorem quotLawsB_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
+    (h : quotLawsB N inv bi eq b1 b2 P = true) {O : Oracle} (hO : O.Sound) {P0 : Program}
+    (hT : O.TypingWF P0) {E : Bool → Id → Bool} (hC : SortsCmp E P) :
+    ∃ Rep : Id → List Ty → Value → Prop, Laws O P Rep ∧
+      ∀ f θ x, TypedRep (CmpArgs E) O P f θ x → Rep f θ x :=
+  let ⟨Rep, h1, h2, _⟩ := quotLawsB_equal h hO hT hC
+  ⟨Rep, h1, h2⟩
 
 /-- `quotLawsB` reads the functions and the datatypes of the program only. -/
 theorem quotLawsB_congr {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : List Constructor}

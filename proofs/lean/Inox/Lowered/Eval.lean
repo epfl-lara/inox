@@ -22,10 +22,13 @@ variable {Gs : Graph}
 
 /-- The value of a call of the uninterpreted function `f` without type arguments with the
 arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
-are the arguments. -/
+are the arguments, unless the graph `Gs` answers it. -/
 noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
+  match Gs.unint f [] with
+  | some g => g vs
+  | none =>
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
@@ -34,6 +37,19 @@ noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
+
+/-- `unintEval` where the graph answers no uninterpreted functions. -/
+theorem unintEval_unfolds [h : Gs.Unfolds] (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    unintEval Gs O Ps fuel f vs = if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel := by
+  simp only [unintEval, h.unint]
 
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
@@ -44,6 +60,9 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
   by_cases hf : fuel ≤ 0
   · simp [hf]
   · simp only [hf, dite_false, ite_false]
+    cases Gs.unint f [] with
+    | some g => rfl
+    | none =>
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only
@@ -54,10 +73,13 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
 
 /-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
 arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
-its parameters are the arguments. -/
+its parameters are the arguments, unless the graph `Gs` answers it. -/
 noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
+  match Gs.unint f θ with
+  | some g => g vs
+  | none =>
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
@@ -66,6 +88,19 @@ noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : I
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
+
+/-- `unintEvalAt` where the graph answers no uninterpreted functions. -/
+theorem unintEvalAt_unfolds [h : Gs.Unfolds] (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty) (vs : List Value) :
+    unintEvalAt Gs O Ps fuel f θ vs = if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel := by
+  simp only [unintEvalAt, h.unint]
 
 theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     unintEvalAt Gs O Ps fuel f [] vs = unintEval Gs O Ps fuel f vs := rfl
@@ -80,6 +115,9 @@ theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
   by_cases hf : fuel ≤ 0
   · simp [hf]
   · simp only [hf, dite_false, ite_false]
+    cases Gs.unint f θ with
+    | some g => rfl
+    | none =>
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only
@@ -372,10 +410,111 @@ def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : O
     Has S.kinds Cd k v ∧
       ∃ v', VK S.cmap C k v v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
+/-- The integer of `intVal` is the value of the expression. -/
+theorem intVal_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f : Int}
+    {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
+    (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
+    (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
+      lookup_ctor cs c = .Ok (.Constructor c0 s fields))
+    (ha : feval_listA Am G O P f env2 args = .Ok vs)
+    (hs : ∀ f a, pick fields args f = some a → G.sel f = none) {e : Expr} {i : Int}
+    (h : intVal p fields args e = some i) : fevalA Am G O P f env1 e = .Ok (.IntV i) := by
+  unfold intVal at h
+  split at h
+  · cases h; simp only [fevalA]
+  · next q g =>
+    split at h
+    · next hq =>
+      subst hq
+      split at h
+      · next j hj =>
+        cases h
+        rw [instInv_eval hp hc ha rfl hs 1 (.ADTSelector (.Variable q) g) (.IntegerLiteral i)
+          (by simpa only [instInv, ite_true] using hj)]
+        simp only [fevalA]
+      · cases h
+    · cases h
+  · cases h
+
+theorem andVal_eval {Am : Asm} {f : Int} {env : Env} {r : Expr → Option Bool}
+    (hr : ∀ e b, r e = some b → fevalA Am G O P f env e = .Ok (.BoolV b)) : ∀ {es : List Expr} {b : Bool},
+    andVal r es = some b → fevalA Am G O P f env (.And es) = .Ok (.BoolV b)
+  | [], b, h => by cases h; simp only [fevalA, feval_andA]
+  | e :: es, b, h => by
+    simp only [andVal] at h
+    split at h
+    · next he =>
+      have ih := andVal_eval hr h
+      simp only [fevalA] at ih ⊢
+      simp only [feval_andA, feval_boolA, hr _ _ he, dite_true, ih]
+    · next he => cases h; simp [fevalA, feval_andA, feval_boolA, hr _ _ he]
+    · cases h
+
+theorem orVal_eval {Am : Asm} {f : Int} {env : Env} {r : Expr → Option Bool}
+    (hr : ∀ e b, r e = some b → fevalA Am G O P f env e = .Ok (.BoolV b)) : ∀ {es : List Expr} {b : Bool},
+    orVal r es = some b → fevalA Am G O P f env (.Or es) = .Ok (.BoolV b)
+  | [], b, h => by cases h; simp only [fevalA, feval_orA]
+  | e :: es, b, h => by
+    simp only [orVal] at h
+    split at h
+    · next he => cases h; simp [fevalA, feval_orA, feval_boolA, hr _ _ he]
+    · next he =>
+      have ih := orVal_eval hr h
+      simp only [fevalA] at ih ⊢
+      simp only [feval_orA, feval_boolA, hr _ _ he, Bool.false_eq_true, ↓reduceDIte, ih]
+    · cases h
+
+/-- Where `p` is a construction of `c` of the values of the arguments `args`, the body of an invariant has
+the value that `invVal` gives it. -/
+theorem invVal_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f : Int}
+    {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
+    (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
+    (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
+      lookup_ctor cs c = .Ok (.Constructor c0 s fields))
+    (ha : feval_listA Am G O P f env2 args = .Ok vs)
+    (hs : ∀ f a, pick fields args f = some a → G.sel f = none) :
+    ∀ n e b, invVal c p fields args n e = some b → fevalA Am G O P f env1 e = .Ok (.BoolV b)
+  | 0, _, _, h => by simp [invVal] at h
+  | n + 1, e, b, h => by
+    have ih := invVal_eval hp hc ha hs n
+    have ii := fun {e i} => intVal_eval (e := e) (i := i) hp hc ha hs
+    unfold invVal at h
+    simp only at h
+    split at h
+    · cases h; simp only [fevalA]
+    · obtain ⟨b', h1, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [fevalA, feval_boolA, ih _ _ h1]
+    · split at h
+      · next hq => subst hq; cases h; simp [fevalA, hp]
+      · cases h
+    iterate 4
+      · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+        obtain ⟨x, hx, y, hy, rfl⟩ := h
+        simp only [fevalA, ii hx, ii hy, arith_le, arith_lt]
+        first | done | (congr 2; simp only [← decide_not, decide_eq_decide]; omega)
+    · exact andVal_eval ih h
+    · exact orVal_eval ih h
+    · split at h
+      · next h1 => simp [fevalA, feval_boolA, ih _ _ h1, ih _ _ h]
+      · next h1 => cases h; simp [fevalA, feval_boolA, ih _ _ h1]
+      · cases h
+    · split at h
+      · next h1 => simp [fevalA, feval_boolA, ih _ _ h1, ih _ _ h]
+      · next h1 => simp [fevalA, feval_boolA, ih _ _ h1, ih _ _ h]
+      · cases h
+    · cases h
+
 /-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
 def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) : Prop :=
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
+
+/-- The typing symbols of `S.apptyp` hold of what the results of the applications of function values are
+lowered to: those of a code of `g`, at arguments of the kinds that `g` takes. -/
+def AppTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle) (Ps : Program) : Prop :=
+  ∀ g t, S.apptyp g t = true → ∀ ks k, S.apps g = some (ks, k) → ∃ gt, G t = some gt ∧
+    ∀ (w : Value) vs fuel v v', Cd g w → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      fapply Gs O Ps fuel w vs = .Ok v → VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
 /-- The calls of the typing symbols `S.typs` have a Boolean value at every value. -/
 def TypBoolOk (S : LSig) (G : Graph) : Prop :=
@@ -388,6 +527,7 @@ structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Grap
     (O : Oracle) (Ps : Program) : Prop where
   lam : LamOk CT S C Cd Gs G O Ps
   typ : ValTypOk CT S C Cd G
+  app : AppTypOk CT S C Cd Gs G O Ps
   bool : TypBoolOk S G
   pred : Inox.Simplified.Results S.tab Cd Gs O Ps
 

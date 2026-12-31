@@ -44,7 +44,7 @@ variable {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead} {is : List Interp
 theorem interpHyps_guard (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : Re.total = true → R0.total = true) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram { R0 with interps := is }) GT) :
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : GuardsRefined O C R0 Re is) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram { R0 with interps := is }) GT) :
     InterpHyps (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is }) (standInNil R0) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT := by
   have hEq := eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
     (pCs_standInProgram _) (pSs_standInProgram _) (pCs_program _) (pSs_program _)
@@ -73,7 +73,7 @@ their lambdas pure. -/
 theorem interpHyps_guard_back (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : Re.total = true → R0.total = true)
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : GuardsRefined O C R0 Re is)
     (hidG : InterpsDeclared { R0 with interps := guardInterps C R0 Re is }) (hitG : InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is })
     (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is }) (hIPG : InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram { R0 with interps := is }) GT) :
     InterpHyps (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is }) (standInNil R0) ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ({ R0 with interps := is } : InputRead).program GT := by
@@ -117,7 +117,7 @@ the semantics does. -/
 theorem paramsAgree_guard (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : Re.total = true → R0.total = true)
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : GuardsRefined O C R0 Re is)
     (hidG : InterpsDeclared { R0 with interps := guardInterps C R0 Re is }) (hitG : InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is })
     (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is }) (hIPG : InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
     [AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions))]
@@ -157,7 +157,7 @@ that the semantics captures and of bags what the semantics does (`admitsCaptured
 theorem paramsAgree_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : Re.total = true → R0.total = true)
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (htot : GuardsRefined O C R0 Re is)
     (hitG : InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is })
     (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is })
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
@@ -184,7 +184,7 @@ theorem interpsHyps_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
     (hsne : sortsNoEq R0 = true) (hid : InterpsDeclared { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hL : O.LamsPure { R0 with interps := is })
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
-    (htot : Re.total = true → R0.total = true) (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is })
+    (htot : GuardsRefined O C R0 Re is) (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is })
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
     (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
     (hadm : ∀ t v, Inox.Semantics.admitted O ({ R0 with interps := is } : InputRead).program t v = Inox.Semantics.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v)

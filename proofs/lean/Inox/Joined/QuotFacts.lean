@@ -25,7 +25,8 @@ import all Inox.Semantics
 # What the graph of a link says of the quotients of the query
 
 The values of the datatypes of the query that hold no quotient are the lowerings of the values of the
-input of the same shape (`up_ex`).
+input of the same shape (`up_stored`), as each of their constructors is that of a constructor of the kinds
+(`CtorsUp`).
 -/
 
 namespace Inox.Joined
@@ -51,257 +52,39 @@ section
 variable [FunTyping] {O : Oracle} {Ps : Program} {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
   {D : List Data} {E W : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id}
 
-/-- The elements `xs`, with one of the occurrences of each that equality compares as values. -/
-noncomputable def dedupPrims : List Value → List Value
-  | [] => []
-  | x :: xs => if eq_prim x && mem_value x xs then dedupPrims xs else x :: dedupPrims xs
-
-omit [FunTyping] in
-theorem mem_dedupPrims {a : Value} : ∀ {xs : List Value}, a ∈ dedupPrims xs ↔ a ∈ xs
-  | [] => Iff.rfl
-  | x :: xs => by
-    rw [dedupPrims]
-    split
-    · next h =>
-      simp only [Bool.and_eq_true, mem_value_iff] at h
-      rw [mem_dedupPrims, List.mem_cons]
-      exact ⟨.inr, fun hm => hm.elim (fun e => e ▸ h.2) id⟩
-    · rw [List.mem_cons, List.mem_cons, mem_dedupPrims]
-
-omit [FunTyping] in
-theorem dedupPrims_distinct : ∀ xs : List Value, prims_distinct (dedupPrims xs) = true
-  | [] => by simp [dedupPrims, prims_distinct]
-  | x :: xs => by
-    rw [dedupPrims]
-    split
-    · exact dedupPrims_distinct xs
-    · next h =>
-      simp only [Bool.and_eq_true, mem_value_iff, not_and] at h
-      exact prims_distinct_cons (fun hp hm => h hp (mem_dedupPrims.mp hm)) (dedupPrims_distinct xs)
-
 omit [FunTyping] in
 theorem repVs_of_mem {rep : Id → List Ty → List Value → List Value} : ∀ {vs : List Value},
     (∀ v ∈ vs, RepV rep v v) → RepVs rep vs vs
   | [], _ => .nil
   | v :: _, h => .cons (h v (.head _)) (repVs_of_mem fun w hw => h w (.tail _ hw))
 
-/-- A value of a type of the query whose datatypes are of `W`, which have no quotient, is the lowering
-of a value of the kind of that type. -/
-theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
-    (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hsort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, K.kinds c tps = some (s, ks) →
-      ctorSort Ps c = some (σ s))
-    (hUp : CtorsUp D K W T nm) (hWE : ∀ s, W s = true → E s = true)
-    (hW : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all (repKind W) = true)
-    (hrep : ∀ c θ s ks vs, K.kinds c θ = some (s, ks) → W s = true → C.rep c θ vs = vs)
-    (hd : ∀ v, TypedData O Ps K.kinds E v → Cd.data v)
-    (hty : ∀ c s ks vs, K.kinds c (T s) = some (s, ks) → W s = true → vs.length = ks.length →
-      (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) →
-        ∃ env args, O.has_type Ps env (.ADTV c (T s) vs) (.ADTType (σ s) args) = true) :
-    ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
-        WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
-          Own.VK K C k v v' CT ∧ RepV C.rep v v) ∧
-      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        ks.all (setTags σ T) = true → (∀ k ∈ ks, WrapsOk D nm k) → HasVs D vs' (ks.map (kindLowTy nm)) →
-        ∃ vs, vs.length = ks.length ∧
-          (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
-          Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
-  have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
-        WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
-          Own.VK K C k v v' CT ∧ RepV C.rep v v) →
-      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        ks.all (setTags σ T) = true → (∀ k ∈ ks, WrapsOk D nm k) → HasVs D vs' (ks.map (kindLowTy nm)) →
-        ∃ vs, vs.length = ks.length ∧
-          (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
-          Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
-    intro n h1 ks
-    induction ks with
-    | nil =>
-      intro vs' _ _ _ _ h
-      cases vs' with
-      | nil => exact ⟨[], rfl, by simp, .tupleNil, trivial, .nil⟩
-      | cons => simp [HasVs] at h
-    | cons k ks ih =>
-      intro vs' hn hk hg hwk h
-      cases vs' with
-      | nil => simp [HasVs] at h
-      | cons v' vs' =>
-      simp only [List.map_cons, HasVs] at h
-      simp only [List.all_cons, Bool.and_eq_true] at hk hg
-      obtain ⟨v, a1, a2, a3, a4⟩ := h1 k v' (hn _ (.head _)) hk.1 hg.1 (hwk _ (.head _)) h.1
-      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih vs' (fun w hw => hn w (.tail _ hw)) hk.2 hg.2
-        (fun k hk => hwk k (.tail _ hk)) h.2
-      refine ⟨v :: vs, by simp [b0], ?_, .tupleCons a2 b2, ⟨a3, b3⟩, .cons a4 b4⟩
-      intro p hp
-      simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
-      rcases hp with rfl | hp
-      · exact a1
-      · exact b1 p hp
-  intro n
-  induction n with
-  | zero => exact ⟨fun _ _ h => absurd h (Nat.not_lt_zero _),
-      hlist 0 fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
-  | succ n ih =>
-    refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk hg hwk h => ?_
-    cases k <;> simp only [repKind, Bool.false_eq_true] at hk <;> simp only [kindLowTy] at h
-    case int =>
-      cases v' <;> simp only [HasV] at h
-      exact ⟨_, .prim rfl, .int _, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
-    case bool =>
-      cases v' <;> simp only [HasV] at h
-      exact ⟨_, .prim rfl, .bool _, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
-    case str =>
-      cases v' <;> simp only [HasV] at h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type] using valid_chars_of h), .str h, ⟨⟨_, rfl, h⟩, rfl⟩, .leaf rfl⟩
-    case real =>
-      cases v' <;> simp only [HasV] at h
-      obtain ⟨q, rfl, rfl⟩ := h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type] using canon_of_rat q), .real (canon_of_rat q),
-        ⟨⟨_, _, rfl, canon_of_rat q⟩, rfl⟩, .leaf rfl⟩
-    case bv s w =>
-      cases v' <;> simp only [HasV] at h
-      obtain ⟨rfl, rfl, h⟩ := h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .bv h, ⟨⟨_, rfl, h⟩, rfl⟩, .leaf rfl⟩
-    case char =>
-      cases v' <;> simp only [HasV] at h
-      obtain ⟨rfl, rfl, h0, h1, h2⟩ := h
-      have h3 : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
-      have h4 := h2
-      rw [h3] at h4
-      refine ⟨.CharV _, .prim ?_, .char ⟨h1, h4⟩, ⟨_, rfl, rfl, h0, h1, h2⟩, .leaf rfl⟩
-      simp [Inox.Lowered.kindTy, prim_has_type, h1, h4]
-    case sbv w =>
-      cases v' <;> simp only [HasV] at h
-      obtain ⟨rfl, rfl, h⟩ := h
-      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .sbv h, ⟨_, rfl, rfl, h⟩, .leaf rfl⟩
-    case wrap w =>
-      obtain ⟨⟨d, j, f, hf, hd⟩, hu⟩ := hwk w.2 (by simp [wrapsIn])
-      obtain ⟨c', vs, d', i', fs', rfl, hf', hd', hvs⟩ := hasV_data h
-      cases hu _ _ _ _ hf' (hd'.trans hd.symm |>.trans hd)
-      rw [hf] at hf'
-      cases hf'
-      match vs, hvs with
-      | [x], .cons hx .nil =>
-        cases x <;> simp only [HasV] at hx
-        next i =>
-        exact ⟨.GenericV w.1 i, .generic, .wrap i, ⟨i, [], rfl, rfl⟩, .leaf rfl⟩
-    case tuple ks =>
-      cases v' <;> simp only [HasV] at h
-      next vs' =>
-      rw [kindLowTys_map] at h
-      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih.2 ks vs' (fun w hw => Nat.lt_of_lt_of_le
-        (Inox.Quotient.size_tuple hw) (Nat.le_of_lt_succ hn)) (repKind_tuple.symm.trans hk) ((setTagss_all _).symm.trans hg) (wrapsOk_tuple hwk) h.2
-      exact ⟨.TupleV vs, .tuple (by simpa [kindTys_map] using b0) (kindTys_map (σ := σ) (D := T) ks ▸ b1),
-        b2, b3, .tuple b4⟩
-    case mset A e =>
-      cases v' <;> simp only [HasV] at h
-      next B xs' =>
-      simp only [setTags, Bool.and_eq_true] at hg
-      have he : erase (Inox.Lowered.kindTy σ T e) = Inox.Lowered.kindTy σ T e :=
-        Option.some.inj (optTyEq_eq hg.1.2)
-      obtain ⟨xs, h1, h2⟩ := pm_ex (xs := xs') (R := fun v' v =>
-        HasE O Ps (Inox.Lowered.kindTy σ T e) v ∧ Has K.kinds Cd e v ∧ Own.VK K C e v v' CT ∧
-          RepV C.rep v v) fun x' hx' => ih.1 e x' (Nat.lt_of_lt_of_le (Inox.Quotient.size_set hx')
-            (Nat.le_of_lt_succ hn)) hk hg.2 (wrapsOk_set hwk) (hasVall_iff.mp h.2.2 x' hx')
-      have h2 : ∀ x ∈ dedupPrims xs, ∃ x' ∈ xs', _ := fun x hx => h2 x (mem_dedupPrims.mp hx)
-      refine ⟨.SetV (Inox.Lowered.kindTy σ T e) (dedupPrims xs),
-        .set he (dedupPrims_distinct xs) fun x hx => ?_,
-        .mset (fun x hx => ?_) (fun U hU => ?_) (dedupPrims_distinct xs) (hcl _),
-        ⟨fun x hx => ?_, fun x' hx' => ?_⟩, .set (repVs_of_mem fun x hx => ?_)⟩
-      · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
-      · obtain ⟨_, -, -, h, -⟩ := h2 x hx; exact h
-      · rw [optTyEq_eq hg.1.1] at hU; cases hU; exact he
-      · obtain ⟨x', hx', -, -, h, -⟩ := h2 x hx; exact ⟨x', hx', h⟩
-      · obtain ⟨x, hx, -, -, h, -⟩ := h1 x' hx'; exact ⟨x, mem_dedupPrims.mpr hx, h⟩
-      · obtain ⟨_, -, -, -, -, h⟩ := h2 x hx; exact h
-    case mmap A B k w =>
-      cases v' <;> simp only [HasV] at h
-      next A' B' es d' =>
-      simp only [Bool.and_eq_true] at hk
-      have hct : keyKindInf k = true := hk.2.2
-      replace hk := hk.1
-      simp only [setTags, Bool.and_eq_true] at hg
-      obtain ⟨⟨⟨⟨⟨gA, gB⟩, ek⟩, ew⟩, gk⟩, gw⟩ := hg
-      have ek : erase (Inox.Lowered.kindTy σ T k) = Inox.Lowered.kindTy σ T k := Option.some.inj (optTyEq_eq ek)
-      have ew : erase (Inox.Lowered.kindTy σ T w) = Inox.Lowered.kindTy σ T w := Option.some.inj (optTyEq_eq ew)
-      obtain ⟨hkt, -, -, -, -, hdT, hes⟩ := h
-      have hF : FoCtors W K.kinds := ⟨hKF, fun c s tps ks hc hs =>
-        repKinds_foKs (by rw [repKinds_all]; exact hW _ _ _ _ hc hs)⟩
-      have hfo := repKind_foK hk.1
-      have hs := fun a b (h : MapEntry.MapEntry a b ∈ es) => sizeOf_entries h
-      simp only [entKey, entVal] at hs
-      simp only [Value.MapV.sizeOf_spec] at hn
-      have hA := fun a b (m : MapEntry.MapEntry a b ∈ es) => ih.1 k a (by have := hs a b m; omega)
-        hk.1 gk (wrapsOk_map hwk).1 (hasEs_iff.mp hes _ m).1
-      have hB := fun a b (m : MapEntry.MapEntry a b ∈ es) => ih.1 w b (by have := hs a b m; omega)
-        hk.2 gw (wrapsOk_map hwk).2 (hasEs_iff.mp hes _ m).2
-      obtain ⟨dv, d1, d2, d3, d4⟩ := ih.1 w d' (by omega) hk.2 gw (wrapsOk_map hwk).2 hdT
-      classical
-      let P1 : LK → Value → Value → Prop := fun k v a => HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
-        Has K.kinds Cd k v ∧ Own.VK K C k v a CT ∧ RepV C.rep v v
-      let ua : Value → Value := fun a => if h : ∃ x, P1 k x a then h.choose else a
-      let ub : Value → Value := fun a => if h : ∃ x, P1 w x a then h.choose else a
-      have ha : ∀ a, (∃ x, P1 k x a) → P1 k (ua a) a := fun a h => by
-        simp only [ua, dite_eq_left h]; exact h.choose_spec
-      have hb : ∀ a, (∃ x, P1 w x a) → P1 w (ub a) a := fun a h => by
-        simp only [ub, dite_eq_left h]; exact h.choose_spec
-      have hdb : P1 w (ub d') d' := hb d' ⟨dv, d1, d2, d3, d4⟩
-      have hent : ∀ a b, MapEntry.MapEntry a b ∈ es → P1 k (ua a) a ∧ P1 w (ub b) b :=
-        fun a b m => ⟨ha a (hA a b m), hb b (hB a b m)⟩
-      have hmem : ∀ a b, MapEntry.MapEntry a b ∈
-          dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) →
-          ∃ a' b', MapEntry.MapEntry a' b' ∈ es ∧ a = ua a' ∧ b = ub b' := fun a b m => by
-        obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ m)
-        cases he; exact ⟨a0, b0, hab, rfl, rfl⟩
-      have hkeeps : KeepsD fun a b => Own.VK K C k a b CT := Own.vk_keepsD hI hF hfo
-      have hrel := lookRel_dedup_left (lookRel_unmap hkeeps (ua := ua) (ub := ub) (es := es)
-        (Rw := fun a b => Own.VK K C w a b CT)
-        (fun a b m => ⟨has_foV hF (hent a b m).1.2.1 hfo, (hent a b m).1.2.2.1, (hent a b m).2.2.2.1⟩)
-        hdb.2.2.1)
-      have hrv : ∀ xs : List MapEntry, (∀ a b, MapEntry.MapEntry a b ∈ xs → RepV C.rep a a ∧ RepV C.rep b b) →
-          RepVE C.rep xs xs := by
-        intro xs
-        induction xs with
-        | nil => exact fun _ => .nil
-        | cons e xs ih =>
-          obtain ⟨a, b⟩ := e
-          intro h
-          exact .cons (h a b (.head _)).1 (h a b (.head _)).2 (ih fun a b m => h a b (.tail _ m))
-      refine ⟨.MapV (Inox.Lowered.kindTy σ T k) (Inox.Lowered.kindTy σ T w)
-          (dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)))) (ub d'),
-        .map (fun x v m => ?_) (fun x v m => ?_) hdb.1 ek ew (prims_distinct_dedupE _),
-        .mmap (fun x v m => ?_) (fun x v m => ?_) hdb.2.1
-          (fun U hU => by rw [optTyEq_eq gA] at hU; cases hU; exact ek)
-          (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _) (hcl _),
-        ⟨K.keyTag_countless _ (hkt ▸ countless_kindLowTy hct), hrel⟩, .map (hrv _ fun x v m => ?_) hdb.2.2.2⟩
-      all_goals obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
-      · exact (hent a' b' m').1.1
-      · exact (hent a' b' m').2.1
-      · exact (hent a' b' m').1.2.1
-      · exact (hent a' b' m').2.2.1
-      · exact ⟨(hent a' b' m').1.2.2.2, (hent a' b' m').2.2.2.2⟩
-    case data s =>
-      cases v' <;> simp only [HasV] at h
-      next c' tps vs' =>
-      obtain ⟨rfl, d, i, fs, hf, hds, hvs⟩ := h
-      obtain ⟨c, ks, hc, hks⟩ := hUp s c' d i fs hk hf hds
-      obtain ⟨-, ⟨d2, i2, fs2, hf2, -, hfs⟩, hwks⟩ := hD c _ s ks c' hks (hWE s hk) hc
-      rw [hf] at hf2
-      cases hf2
-      rw [hfs] at hvs
-      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih.2 ks vs' (fun w hw => by
-        have := List.sizeOf_lt_of_mem hw
-        simp at hn
-        omega) (hW _ _ _ _ hks hk) (hK.tags hks (hWE s hk)) hwks hvs
-      obtain ⟨env, args, ht⟩ := hty c s ks vs hks hk b0 b1
-      refine ⟨.ADTV c (T s) vs, .adt (hsort hks) (hK.fields hks (hWE s hk)) (by simpa using b0) b1 ⟨env, args, ht⟩,
-        .data hks b2 (hd _ ?_), Own.vk_data.mpr (.mk hc hks (Own.vks_rels.mp b3)),
-        .adt (by rw [hrep _ _ _ _ _ hks hk]; exact b4)⟩
-      rintro c1 tps1 vs1 s1 ks1 e h1 -
-      cases e
-      cases hks.symm.trans h1
-      exact ⟨_, env, args, hsort hks, ht⟩
+end
 
+mutual
+/-- The SMT types of the kinds of the representations of quotients hold no map over Booleans or
+bit-vectors: their maps are of infinite keys (`repKind`). -/
+theorem finFree_kindLowTy {E : Id → Bool} {nm : Id → Id} : ∀ {k : LK}, repKind E k = true →
+    finFree true (kindLowTy nm k) = true
+  | .tuple ks, h => by
+    simp only [repKind] at h; simp only [kindLowTy, finFree]; exact finFrees_kindLowTys h
+  | .mset _ e, h => by
+    simp only [repKind] at h; simp only [kindLowTy, finFree]; exact finFree_kindLowTy h
+  | .mmap _ _ k w, h => by
+    simp only [repKind, Bool.and_eq_true] at h
+    simp only [kindLowTy, finFree, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true]
+    refine ⟨⟨?_, finFree_kindLowTy h.1.1⟩, finFree_kindLowTy h.1.2⟩
+    have hk := h.2.2
+    cases k <;> simp [keyKindInf] at hk <;> rfl
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ | .bv _ _, _ | .sbv _, _
+  | .data _, _ | .code _, _ | .prim, _ | .any, _ | .fn _ _, _ | .tupd _ _, _ | .unit, _
+  | .fp _ _, _ | .rm, _ | .truth, _ => by simp [kindLowTy, finFree]
+theorem finFrees_kindLowTys {E : Id → Bool} {nm : Id → Id} : ∀ {ks : List LK}, repKinds E ks = true →
+    finFrees true (kindLowTys nm ks) = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [repKinds, Bool.and_eq_true] at h
+    simp only [kindLowTys, finFrees, Bool.and_eq_true]
+    exact ⟨finFree_kindLowTy h.1, finFrees_kindLowTys h.2⟩
 end
 
 /-! ## The classes of the constructions -/
@@ -312,16 +95,18 @@ variable [FunTyping]
 /-- Values of a type of the query without function values have the same normal form where they are the
 same SMT value. -/
 theorem canonD_iff_trV {D : List Data} (hDO : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
-    {T : Ty} (hT : qArg S T = true) {v w : Value} (hv : HasV D v T) (hw : HasV D w T) :
-    canonD v = canonD w ↔ trV D v = trV D w :=
-  (trV_canonD hDO hv hw (foV_qArg hDO hS _ _ hT hv) (foV_qArg hDO hS _ _ hT hw)).symm
+    {T : Ty} (hT : qArg S T = true) (hfT : finFreeD D T = true) {v w : Value} (hv : HasV D v T)
+    (hw : HasV D w T) : canonD v = canonD w ↔ trV D v = trV D w :=
+  (trV_canonD hDO hv hw (foV_qArg hDO hS _ _ hT hv) (foV_qArg hDO hS _ _ hT hw) (noFin_hasV hfT hv)
+    (noFin_hasV hfT hw)).symm
 
 /-- Values of a plain type of the query with the same normal form are the same. -/
 theorem eq_of_canonD_plain {D : List Data} (hDO : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {T : Ty} (hT : plainQField S T = true) {v w : Value}
     (hv : HasV D v T) (hw : HasV D w T) (h : canonD v = canonD w) : v = w :=
   trV_inj_plain hDO hS _ _ _ hT hv hw
-    ((canonD_iff_trV hDO (foData_of_plain hS) (qArg_plain hT) hv hw).mp h)
+    (trV_eq_of_canonD hDO hv hw (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hv)
+      (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hw) h)
 
 end
 
@@ -375,6 +160,9 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
   data : KindData D K E nm
   dataOk : DataOk D
   fo : S.all (foData D S) = true
+  /-- No datatype of the query holds a map over Booleans or bit-vectors: until the lowering of the
+  quotients speaks of `canonK`, their classes are known from the SMT values only without them. -/
+  finFree : dataFinFree D = true
 
 variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
@@ -395,9 +183,9 @@ a type without function values, and only there. -/
 theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (comparedSorts E E'') k = true)
     {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
-    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    {U : Ty} (hU : qArg S U = true) (hfU : finFreeD D U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
     Veq O Ps v w true ↔ trV D v' = trV D w' := by
-  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  rw [← canonD_iff_trV H.dataOk H.fo hU hfU h1 h2]
   have hel := fun {n r} (h : O.value_eq Ps n v w = .Ok r) =>
     (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ h
   constructor
@@ -446,9 +234,9 @@ theorem ClassHyps.quot_iff {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equa
     (hc : K.kinds c tps = some (s, [k])) {x y v' w' : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hy : Has K.kinds Cd (.data s) (.ADTV c tps [y]))
     (hv : VK K C (.data s) (.ADTV c tps [x]) v' CT) (hw : VK K C (.data s) (.ADTV c tps [y]) w' CT)
-    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    {U : Ty} (hU : qArg S U = true) (hfU : finFreeD D U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
     EqvH O Ps f tps x y ↔ trV D v' = trV D w' := by
-  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  rw [← canonD_iff_trV H.dataOk H.fo hU hfU h1 h2]
   exact quot_low H.sound H.kinds H.reps H.laws H.rep H.keeps H.congr hf hc (H.clk hf hc) hx hy hv hw
 
 omit [FunTyping] in
@@ -510,7 +298,8 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   obtain ⟨w'', a1, a2⟩ := H.abs hf hc h2 h3 hvs.1
   have a1 := a1 _ tps2 hc'
   have hT' : HasV D w'' (.ADTType (nm s) []) := (absBy_some a1).1
-  refine ⟨w'', a1, hT', ((H.quot_iff hf hc hx e3 h a2 hp hT hT').1 ?_).symm⟩
+  refine ⟨w'', a1, hT', ((H.quot_iff hf hc hx e3 h a2 hp
+    (by simp only [finFreeD, finFree, H.finFree]) hT hT').1 ?_).symm⟩
   have mx := ((Inox.Quotient.choiceX_least H.sound H.laws).mem _ _ _
     (Inox.Quotient.hasX_of_hasS_quot (H.reps.shape hs hx) hf)).2
   rw [e1] at mx
@@ -529,10 +318,10 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     (hup : q.full = true → ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
     (hB : q.prop = false → ∀ x y, Rep f tps x → Rep f tps y → BoolOn O Ps f tps x y)
-    (hcall : q.prop = false → ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y →
+    (hcall : q.hasF = true → q.prop = false → ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y →
       VK K C k x x' CT → VK K C k y y' CT → call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) →
       ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b))
-    (hcallP : q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
+    (hcallP : q.hasF = true → q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
       Rep f tps y → VK K C k x x' CT → VK K C k y y' CT →
       ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y)) :
     Inox.Certify.ClassOk G O P D q := by
@@ -573,7 +362,7 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     intro x x' hx hdx hv
     obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
-  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun x' y' v w hx hy hv hw => ?_⟩
+  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_⟩
   · obtain ⟨x', rfl, hx'⟩ := hsh v hv
     obtain ⟨x, hx, hdx, hvx⟩ := hup hfull x' hx'
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
@@ -599,7 +388,9 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     rw [a1] at hv; cases hv
     rw [b1] at hw; cases hw
     have hiff : EqvH O Ps f tps x y ↔ trV D v = trV D w := by
-      rw [← hv', ← hw']; exact H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a3 b3 hp a2 b2
+      rw [← hv', ← hw']
+      exact H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a3 b3 hp
+        (by simp only [finFreeD, finFree, H.finFree]) a2 b2
     have rx := H.reps.rep H.kinds hf hc (hdat hx hdx)
     have ry := H.reps.rep H.kinds hf hc (hdat hy hdy)
     cases hq : q.prop
@@ -609,9 +400,9 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
         · exact hb
         · obtain ⟨b, hb⟩ := hB hq x y rx ry n _ ht; cases hb
       obtain ⟨b, hb⟩ := hb
-      obtain ⟨m, hm⟩ := hcall hq x y x' y' b n hx hy hvx hvy hb
+      obtain ⟨m, hm⟩ := hcall hqf hq x y x' y' b n hx hy hvx hvy hb
       exact ⟨m, b, .inl hm, ((eqvH_of_call H.sound hb).symm.trans hiff)⟩
-    · obtain ⟨n, β, hn, hβ⟩ := hcallP hq x y x' y' hx hy rx ry hvx hvy
+    · obtain ⟨n, β, hn, hβ⟩ := hcallP hqf hq x y x' y' hx hy rx ry hvx hvy
       exact ⟨n, β, .inr ⟨rfl, hn⟩, hβ.trans hiff⟩
 
 /-- The class function of a quotient answers with values of the datatype of the quotient, and with the
@@ -639,7 +430,8 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
         obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a1⟩ := a1
         obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a2⟩ := a2
         rw [h3] at a1 a2
-        refine (H.veq_iff (H.keysOf hf hc) hk hy hz hvy hvz (U := kindLowTy nm k) ?_ a1.1 a2.1).2 ?_
+        refine (H.veq_iff (H.keysOf hf hc) hk hy hz hvy hvz (U := kindLowTy nm k) ?_
+          (by rw [finFreeD, H.finFree]; exact finFree_kindLowTy hk) a1.1 a2.1).2 ?_
         · obtain ⟨hdm, hcm⟩ := findCtor_spec h1'
           simp only [kindLowTy, qArg, List.contains_iff_mem] at hp
           have hfo := List.all_eq_true.mp H.fo _ hp

@@ -5,6 +5,8 @@ public import Inox.Joined.AlwaysValued
 public import Inox.Joined.ExtFo
 public import Inox.Joined.KeptCalls
 public import Inox.Joined.LetVals
+public import Inox.Joined.PerRec
+public import Inox.Joined.SelfRes
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -29,6 +31,11 @@ largest set whose bodies call only functions of the set, and have only lambdas o
 its variables do (`valuedR`), which applies function values, and calls functions that have values by their
 contracts (`KeptFns`), at functions where the evaluation of both, by the level below, keeps the relation
 (`keepsIn`).
+
+A function that calls itself in a lambda of its body, as `col(t) = z => col(left(t))(z) + ...`, is of no level. The closures of
+such lambdas are related where all calls and lambdas are of one set (`recParts`, `per_of_rec`), if their function
+values needn't terminate, and if function values that aren't of these lambdas, which the variables have and
+uninterpreted functions give, take first-order arguments (`argTysL`).
 -/
 
 namespace Inox.Joined
@@ -139,13 +146,98 @@ def levelParts (k : Nat) : List (Id × Ty) → Parts := levelFns.partsAt P GT N 
 /-- The number of the lambdas, nested through calls, that `sameB` follows. -/
 def sameLevels : Nat := 10
 
+/-! ### Functions that call themselves in lambdas -/
+
+/-- Whether `T` is first-order, or is one of the types of `L` at `p`. -/
+def argTyIn (L : List (Bool × Ty)) (p : Bool) (T : Ty) : Bool := perFo P T || L.any fun q => q.1 == p && ebeq q.2 T
+
+/-- The types of the fields of the constructors of a datatype. -/
+def sortFields (s : Id) (tps : List Ty) : List Ty := (pCs P).flatMap fun
+  | .Constructor c _ _ => ((ctorTys (pCs P) (pSs P) s tps c).map erase_all).getD []
+
+/-- The types that a type of `argTysL` needs there: of the parts, and of the parameters and results of functions. Function values that take
+others that are no first-order values are of the types at `false` only. -/
+def argTyParts (p : Bool) : Ty → Option (List (Bool × Ty))
+  | .FunctionType Ts U => if p && !Ts.all (perFo P) then none else some ((p, U) :: Ts.map (true, ·))
+  | .TupleType Ts => some (Ts.map (p, ·))
+  | .SetType T => some [(p, T)]
+  | .MapType K V => if perFo P K then some [(p, V)] else none
+  | .ADTType s tps => some ((sortFields P s tps).map (p, ·))
+  | _ => none
+
+/-- The types of `L` whose needs are in `L`. -/
+def argTysStep (L : List (Bool × Ty)) : List (Bool × Ty) := L.filter fun q => match argTyParts P q.1 q.2 with
+  | some Ts => Ts.all fun q' => argTyIn P L q'.1 q'.2
+  | none => false
+
+/-- The largest part of `L` whose types have their needs in it; none after `n` steps. -/
+def argTysFix : Nat → List (Bool × Ty) → List (Bool × Ty)
+  | 0, _ => []
+  | n + 1, L => let L' := argTysStep P L
+    if L'.length = L.length then L else argTysFix n L'
+
+/-- `L` with what its types need, up to `n` steps. -/
+def argTysGrow : Nat → List (Bool × Ty) → List (Bool × Ty) → List (Bool × Ty)
+  | 0, L, _ => L
+  | n + 1, L, new =>
+    let next := (new.flatMap fun q => (argTyParts P q.1 q.2).getD []).foldl (fun acc q =>
+      if argTyIn P (L ++ acc) q.1 q.2 then acc else acc ++ [q]) []
+    if next.isEmpty then L else argTysGrow n (L ++ next) next
+
+/-- The types of the variables of `Γ` and of the uninterpreted functions, and the result type `U`, with those that they need. -/
+def argTysL (Γ : List (Id × Ty)) (U : Ty) : List (Bool × Ty) :=
+  let L := (false, U) :: (Γ.map (true, erase ·.2) ++
+    (GT.filter fun q => q.1 matches .UninterpretedFun _).map (true, erase ·.2.2.2))
+  let L := argTysGrow P 100 L L
+  argTysFix P (L.length + 1) L
+
+/-- The uninterpreted function `g` takes first-order arguments, and gives values of types of `L`. -/
+def unintFo (L : List (Bool × Ty)) (g : Id) : Bool := GT.all fun q => q.1 != .UninterpretedFun g ||
+  (erase_all q.2.2.1).all (perFo P) && argTyIn P L true (erase q.2.2.2)
+
+/-- The parts whose functions are `S`, and whose lambdas have function values that needn't terminate, and bodies of the parts, up to a
+depth `k`. -/
+def recParts (S : List Id) (L : List (Bool × Ty)) : Nat → List (Id × Ty) → Parts
+  | k, σ =>
+    let call g := callKept GT N S g && unintFo P GT L g
+    { call := call
+      ctor := fun c => match ctorInv P c with
+        | some g => call g
+        | none => true
+      lam := match k with
+        | 0 => fun _ _ _ => false
+        | k + 1 => fun Γ ps b =>
+          let Γ' := (param_ids ps).zip (lamTys σ ps) ++ Γ
+          match tcE (pCs P) (pSs P) GT σ Γ' b with
+          | some U => looseFn (.FunctionType (lamTys σ ps) (erase U)) &&
+              partsOk (recParts S L k σ) (tcE (pCs P) (pSs P) GT σ) Γ' b
+          | none => false
+      prop := false
+      unint := true }
+
+/-- The number of the lambdas, nested in each other, that `recB` follows. -/
+def recDepth : Nat := 10
+
+/-- The functions of `S` that are left once those whose bodies aren't of the parts that `S` gives
+are taken away, until there are none; no function after `n` steps. -/
+def recFix (L : List (Bool × Ty)) : Nat → List Id → List Id
+  | 0, _ => []
+  | n + 1, S => if S.all (bodiesOk P GT (recParts P GT N S L recDepth)) then S
+      else recFix L n (S.filter (bodiesOk P GT (recParts P GT N S L recDepth)))
+
+/-- `sameB` of an expression of the type `U` where functions may call themselves in lambdas. -/
+def recB (Γ : List (Id × Ty)) (e : Expr) (U : Ty) : Bool :=
+  let L := argTysL P GT Γ (erase U)
+  let S := recFix P GT N L (GT.length + 1) (definedFns GT)
+  argTyIn P L false (erase U) && Γ.all (fun q => argTyIn P L true (erase q.2)) &&
+    partsOk (recParts P GT N S L recDepth []) (tcE (pCs P) (pSs P) GT []) Γ e
+
 /-- `e` has the same results in environments that bind functions with the same results
 (`evalSame_of_check`). -/
 def sameB (Γ : List (Id × Ty)) (e : Expr) : Bool :=
-  partsOk (levelParts P GT N sameLevels []) (tcE (pCs P) (pSs P) GT []) Γ e &&
-    match tcE (pCs P) (pSs P) GT [] Γ e with
-    | some U => perTy P (erase U)
-    | none => false
+  match tcE (pCs P) (pSs P) GT [] Γ e with
+  | some U => perTy P (erase U) && (partsOk (levelParts P GT N sameLevels []) (tcE (pCs P) (pSs P) GT []) Γ e || recB P GT N Γ e U)
+  | none => false
 
 end
 
@@ -208,11 +300,60 @@ theorem levelFns_defs : ∀ k : Nat,
   | 0 => by simp only [levelFns, callsFix_defs]
   | k + 1 => by simp only [levelFns, callsFix_defs, levelFns_defs k, partsAt_defs]
 
+theorem recParts_defs (S : List Id) (L : List (Bool × Ty)) : ∀ k : Nat,
+    recParts (.Program fs cs ss is fe ft) GT N S L k = recParts (defsProg fs cs ss) GT N S L k
+  | 0 => by
+    funext σ
+    have h1 : unintFo (.Program fs cs ss is fe ft) GT = unintFo (defsProg fs cs ss) GT := rfl
+    simp only [recParts, h1]
+    rfl
+  | k + 1 => by
+    funext σ
+    have h1 : unintFo (.Program fs cs ss is fe ft) GT = unintFo (defsProg fs cs ss) GT := rfl
+    simp only [recParts, h1, recParts_defs S L k]
+    rfl
+
+theorem recFix_defs (L : List (Bool × Ty)) : ∀ (n : Nat) (S : List Id),
+    recFix (.Program fs cs ss is fe ft) GT N L n S = recFix (defsProg fs cs ss) GT N L n S
+  | 0, _ => rfl
+  | n + 1, S => by
+    have h : bodiesOk (.Program fs cs ss is fe ft) GT = bodiesOk (defsProg fs cs ss) GT := rfl
+    simp only [recFix, recParts_defs, h, recFix_defs L n]
+
+omit [ByResults] in
+theorem argTyParts_defs : argTyParts (.Program fs cs ss is fe ft) = argTyParts (defsProg fs cs ss) := by
+  funext p T
+  cases T <;> rfl
+
+omit [ByResults] in
+theorem argTysFix_defs : ∀ (n : Nat) (L : List (Bool × Ty)),
+    argTysFix (.Program fs cs ss is fe ft) n L = argTysFix (defsProg fs cs ss) n L
+  | 0, _ => rfl
+  | n + 1, L => by
+    have h : argTysStep (.Program fs cs ss is fe ft) = argTysStep (defsProg fs cs ss) := by
+      funext L; unfold argTysStep; rw [argTyParts_defs]; rfl
+    simp only [argTysFix, h, argTysFix_defs n]
+
+omit [ByResults] in
+theorem argTysGrow_defs : ∀ (n : Nat) (L new : List (Bool × Ty)),
+    argTysGrow (.Program fs cs ss is fe ft) n L new = argTysGrow (defsProg fs cs ss) n L new
+  | 0, _, _ => rfl
+  | n + 1, L, new => by
+    have h : argTyIn (.Program fs cs ss is fe ft) = argTyIn (defsProg fs cs ss) := rfl
+    simp only [argTysGrow, argTyParts_defs, h, argTysGrow_defs n]
+
+theorem recB_defs (Γ : List (Id × Ty)) (e : Expr) (U : Ty) :
+    recB (.Program fs cs ss is fe ft) GT N Γ e U = recB (defsProg fs cs ss) GT N Γ e U := by
+  have h : argTysL (.Program fs cs ss is fe ft) GT = argTysL (defsProg fs cs ss) GT := by
+    funext Γ U; simp only [argTysL, argTysFix_defs, argTysGrow_defs]
+  simp only [recB, h, recFix_defs, recParts_defs]
+  rfl
+
 theorem sameB_defs (Γ : List (Id × Ty)) (e : Expr) :
     sameB (.Program fs cs ss is fe ft) GT N Γ e = sameB (defsProg fs cs ss) GT N Γ e := by
   have h1 : perTy (.Program fs cs ss is fe ft) = perTy (defsProg fs cs ss) := funext perTy_defs
   unfold sameB
-  rw [h1, levelParts, levelParts, partsAt_defs, levelFns_defs]
+  simp only [h1, levelParts, partsAt_defs, levelFns_defs, recB_defs]
   rfl
 
 end
@@ -303,6 +444,7 @@ theorem trp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : T
     .setS hT hx hx (trep_left h e) (mem2_left hm) ⟨hok.1, hok.1⟩
   | _, _, _, _, _, .refine h, e => .refine (trp_left h e)
   | _, _, _, _, _, .perm hT hKc ha _ _, _ => .perm hT hKc ha ha rfl
+  | _, _, _, _, _, .permK hT hKc ha _ _, _ => .permK hT hKc ha ha rfl
 
 theorem trlp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value},
     TRLq Ws P l Ts xs ys → l = some (perLeaf S) → TRLq Ws P l Ts xs xs
@@ -432,6 +574,44 @@ def cutParts (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (N :
     List (Id × Ty) → Parts :=
   if k ≤ K then levelParts P GT N k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
 
+omit hGT [KeepsAdmitted O P] in
+/-- The interpretations of the uninterpreted functions of `N` keep the relation of functions. -/
+theorem unintIn_kept {f : Id} (hg : unintIn GT N f = true) {tps Ts : List Ty} {U : Ty} (hf : findInterp GT f tps = some (Ts, U)) :
+    perTys P (erase_all Ts) = true ∧
+      ∀ (n : Int) (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}, PerL (fnSpec O P) (erase_all Ts) xs ys →
+        erase_all (O.resolve_all tenv tps0) = tps →
+        ER (PerT (fnSpec O P) (erase U)) (callInterp O P true n f tps0 tenv xs)
+          (fun m => callInterp O P true m f tps0 tenv ys) := by
+  unfold findInterp findK at hf
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hf
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  have hu := List.all_eq_true.mp hg q (List.mem_of_find?_eq_some hq)
+  simp only [hqp.1, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at hu
+  obtain ⟨hθ, hu⟩ := hu
+  split at hu
+  swap
+  · cases hu
+  next Ts' U' hf' =>
+  obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.1 hu
+  rw [hqe] at e1 e2
+  obtain rfl := ebeqs_sound e1
+  obtain rfl := ebeq_sound e2
+  obtain ⟨hp, c, hcc, hi⟩ := hN.unint f _ _ hf'
+  simp only [perTy, Bool.and_eq_true] at hp
+  refine ⟨hp.1, fun n tps0 tenv xs ys hxy ht r hr => ?_⟩
+  have ht0 : erase_all (O.resolve_all tenv tps0) = erase_all (O.resolve_all [] []) := by
+    rw [ht, ← ebeqs_sound hqp.2, hθ, hO.toSoundRest.resolve_all]
+  have hci : ∀ n zs, callInterp O P true n f tps0 tenv zs = callInterp O P true n f [] [] zs := fun n zs => by
+    obtain ⟨_, _, _, _, _, _⟩ := P
+    unfold callInterp
+    rw [ht0]
+  rw [hci] at hr
+  obtain ⟨m, s, hs, hrs⟩ := ((perT_fn hcc).2.2 xs ys hxy).2.1 n r ((hi n xs r).2 hr)
+  refine ⟨m, s, hrs, fun m' hm => ?_⟩
+  simp only [hci]
+  exact callInterp_up (evalOk_of_sound hO) hm ((hi m ys s).1 hs)
+
 /-- The levels up to `K` are levels, if evaluation by those below keeps the relation. -/
 theorem levels_cut (hM : CallMono O P) {K : Nat}
     (hK : ∀ k < K, ∀ n, PerEval (fnSpec O P) GT (levelParts P GT N k) n) :
@@ -491,35 +671,7 @@ theorem levels_cut (hM : CallMono O P) {K : Nat}
     · cases hg
     obtain ⟨_, _, _, h⟩ := hform k
     rw [h] at hg
-    unfold findInterp findK at hf
-    obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hf
-    have hqp := List.find?_some hq
-    simp only [Bool.and_eq_true, beq_iff_eq] at hqp
-    have hu := List.all_eq_true.mp (Bool.and_eq_true_iff.1 hg).2 q (List.mem_of_find?_eq_some hq)
-    simp only [hqp.1, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at hu
-    obtain ⟨hθ, hu⟩ := hu
-    split at hu
-    swap
-    · cases hu
-    next Ts' U' hf' =>
-    obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.1 hu
-    rw [hqe] at e1 e2
-    obtain rfl := ebeqs_sound e1
-    obtain rfl := ebeq_sound e2
-    obtain ⟨hp, c, hcc, hi⟩ := hN.unint f _ _ hf'
-    simp only [perTy, Bool.and_eq_true] at hp
-    refine ⟨hp.1, fun n tps0 tenv xs ys hxy ht r hr => ?_⟩
-    have ht0 : erase_all (O.resolve_all tenv tps0) = erase_all (O.resolve_all [] []) := by
-      rw [ht, ← ebeqs_sound hqp.2, hθ, hO.toSoundRest.resolve_all]
-    have hci : ∀ n zs, callInterp O P true n f tps0 tenv zs = callInterp O P true n f [] [] zs := fun n zs => by
-      obtain ⟨_, _, _, _, _, _⟩ := P
-      unfold callInterp
-      rw [ht0]
-    rw [hci] at hr
-    obtain ⟨m, s, hs, hrs⟩ := ((perT_fn hcc).2.2 xs ys hxy).2.1 n r ((hi n xs r).2 hr)
-    refine ⟨m, s, hrs, fun m' hm => ?_⟩
-    simp only [hci]
-    exact callInterp_up (evalOk_of_sound hO) hm ((hi m ys s).1 hs)
+    exact unintIn_kept hO hN (Bool.and_eq_true_iff.1 hg).2 hf
   · rcases hc 0 with ⟨-, e⟩ | e <;> rw [e]
     rw [levelParts_zero]; rfl
   · obtain ⟨hk, h⟩ := hl h
@@ -547,6 +699,126 @@ theorem per_levels (hM : CallMono O P) : ∀ (K k : Nat), k ≤ K → ∀ n,
   induction K with
   | zero => exact step 0 fun k hk => by omega
   | succ K ih => exact step (K + 1) fun k hk => ih k (by omega)
+
+/-! ### Functions that call themselves in lambdas -/
+
+omit hO hGT hN [KeepsAdmitted O P] [ByResults] in
+theorem argTysFix_ok : ∀ (n : Nat) (L : List (Bool × Ty)), ∀ q ∈ argTysFix P n L, ∃ Ts, argTyParts P q.1 q.2 = some Ts ∧
+    ∀ q' ∈ Ts, argTyIn P (argTysFix P n L) q'.1 q'.2 = true
+  | 0, _, _, h => by cases h
+  | n + 1, L, q, h => by
+    unfold argTysFix at h ⊢
+    dsimp only at h ⊢
+    split at h
+    · next he =>
+      simp only [he, ite_true]
+      have hs : argTysStep P L = L := List.filter_eq_self.mpr (List.length_filter_eq_length_iff.mp he)
+      rw [← hs] at h
+      have h := (List.mem_filter.mp h).2
+      split at h
+      · next Ts hT => exact ⟨Ts, hT, List.all_eq_true.mp h⟩
+      · cases h
+    · next he =>
+      simp only [he, ite_false]
+      exact argTysFix_ok n _ q h
+
+omit hO hGT hN [KeepsAdmitted O P] [ByResults] in
+/-- The types of `argTysL` have their needs among them. -/
+theorem argTys_ok (n : Nat) (L : List (Bool × Ty)) : ArgTys P fun p T => argTyIn P (argTysFix P n L) p T = true := by
+  have key : ∀ {p T}, argTyIn P (argTysFix P n L) p T = true → perFo P T = true ∨ ∃ Ts, argTyParts P p T = some Ts ∧
+      ∀ q' ∈ Ts, argTyIn P (argTysFix P n L) q'.1 q'.2 = true := by
+    intro p T h
+    simp only [argTyIn, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with h | ⟨q, hq, rfl, h⟩
+    · exact .inl h
+    · rw [← ebeq_sound h]; exact .inr (argTysFix_ok n L q hq)
+  have fo : ∀ {p T}, perFo P T = true → argTyIn P (argTysFix P n L) p T = true := fun h => by simp only [argTyIn, h, Bool.true_or]
+  refine ⟨fun p => ⟨fun {Ts} h T hT => ?_, fun h hf => ?_, fun h hf => ?_, fun {s tps c Fs} h hf hF T hT => ?_, fun h hf => ?_, fun h hf => ?_⟩,
+    fun {Ts U} h => ?_, fun {Ts U} h => ?_⟩
+  · rcases key h with h | ⟨_, h1, h⟩
+    · have h1 := perFo_fo h
+      simp only [FoTy, foTy, foTys_all] at h1
+      exact fo (perFo_iff.2 ⟨h1 T hT, FoKeysB.tuple (perFo_keysB h) T hT⟩)
+    · cases h1; exact h _ (List.mem_map.mpr ⟨T, hT, rfl⟩)
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_foI h) hf
+    · cases h1; exact h _ (.head _)
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_foI h) hf
+    · simp only [argTyParts] at h1
+      split at h1 <;> cases h1
+      next hK => exact ⟨.inl (perFo_foI hK), h _ (.head _)⟩
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_foI h) hf
+    · cases h1
+      refine h _ (List.mem_map.mpr ⟨T, List.mem_flatMap.mpr ?_, rfl⟩)
+      have hl : ∃ s0 fs, lookup_ctor (pCs P) c = .Ok (.Constructor c s0 fs) := by
+        unfold ctorTys at hF
+        split at hF
+        · next c0 _ _ _ _ _ _ hl _ =>
+          obtain rfl : c0 = c := (Inox.ValueCount.lookup_ctor_name' hl).1
+          exact ⟨_, _, hl⟩
+        · cases hF
+      obtain ⟨s0, fs, hl⟩ := hl
+      exact ⟨_, (Inox.ValueCount.lookup_ctor_name' hl).2, by simp only [hF, Option.map_some, Option.getD_some]; exact hT⟩
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_foI h) hf
+    · cases h1
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_foI h) hf
+    · cases h1
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_fo h) (by simp [FoTy, foTy])
+    · simp only [argTyParts, Bool.true_and, Bool.not_eq_true'] at h1
+      split at h1 <;> cases h1
+      next hT => exact ⟨List.all_eq_true.mp (by simpa using hT), h _ (.head _)⟩
+  · rcases key h with h | ⟨_, h1, h⟩
+    · exact absurd (perFo_fo h) (by simp [FoTy, foTy])
+    · simp only [argTyParts, Bool.false_and, Bool.false_eq_true, ite_false] at h1
+      cases h1
+      exact ⟨fun T hT => h _ (.tail _ (List.mem_map.mpr ⟨T, hT, rfl⟩)), h _ (.head _)⟩
+
+omit hO hGT hN [KeepsAdmitted O P] in
+theorem recFix_ok {L : List (Bool × Ty)} : ∀ (n : Nat) (S : List Id),
+    (recFix P GT N L n S).all (bodiesOk P GT (recParts P GT N (recFix P GT N L n S) L recDepth)) = true
+  | 0, _ => rfl
+  | n + 1, S => by
+    unfold recFix
+    split
+    · assumption
+    · exact recFix_ok n _
+
+omit hGT [KeepsAdmitted O P] in
+/-- The parts of `recB` are those of evaluations that keep the relation. -/
+theorem recParts_ok {L : List (Bool × Ty)} {n : Nat} {S0 S : List Id} (hS : recFix P GT N L n S0 = S) :
+    RecParts (fnSpec O P) GT (fun T => argTyIn P L true T = true) (recParts P GT N S L) := by
+  have hcall : ∀ {k σ g}, (recParts P GT N S L k σ).call g = true → callKept GT N S g = true ∧ unintFo P GT L g = true := by
+    intro k σ g h
+    cases k <;> simpa only [recParts, Bool.and_eq_true] using h
+  refine ⟨fun k σ => by cases k <;> rfl, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
+    fun k σ f hg tps Ts U hf => ?_, fun k σ Γ ps b U h hU => ?_, fun {Ts U v} hp he hv => ⟨he, hp, hv⟩⟩
+  · cases k <;> simpa only [recParts, hg] using h
+  · subst hS
+    have := List.all_eq_true.mp (recFix_ok _ _) g
+      (List.contains_iff_mem.mp (((Bool.or_eq_true _ _).mp (Bool.and_eq_true_iff.1 (hcall hg).1).1).resolve_right fun h => by
+        have hm : g ∈ definedFns GT := List.mem_filterMap.mpr ⟨q, hq, by rw [he]⟩
+        simp [hm] at h))
+    have := List.all_eq_true.mp this q hq
+    exact ⟨recDepth, by simpa [he, hl] using this⟩
+  · obtain ⟨h1, h2⟩ := hcall hg
+    have h3 := unintIn_kept hO hN (Bool.and_eq_true_iff.1 h1).2 hf
+    unfold findInterp findK at hf
+    obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hf
+    have hqp := List.find?_some hq
+    simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+    have hu := List.all_eq_true.mp h2 q (List.mem_of_find?_eq_some hq)
+    simp only [hqp.1, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, hqe] at hu
+    exact ⟨List.all_eq_true.mp hu.1, hu.2, h3.2⟩
+  · cases k with
+    | zero => cases h
+    | succ k =>
+      simp only [recParts, hU, Bool.and_eq_true] at h
+      exact ⟨fun ht => by rw [looseFn, ht.2] at h; exact absurd h.1 Bool.false_ne_true, k, h.2⟩
 
 end
 
@@ -708,8 +980,8 @@ theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (T : Ty) {a a' b b' : Va
 theorem evalSame_of_check [KeepsAdmitted O P] (on : ByResults.on) (hO : O.Sound) (hTW : O.TypingWF P)
     (hGT : InstsIn P GT GT') (hN : KeptFnsOk O P N) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U) (hL : LamsOk (.admitted O P) P GT [] Γ e) (h : sameB P GT N Γ e = true) : EvalSame O P Γ e U := by
-  simp only [sameB, hT, Bool.and_eq_true] at h
-  obtain ⟨h, hU⟩ := h
+  simp only [sameB, hT, Bool.and_eq_true, Bool.or_eq_true] at h
+  obtain ⟨hU, h⟩ := h
   have hRuns := runs_of_sound (P := P) hO hTW
   have hB' : ∀ {vs e}, CtxBound Γ vs (.Lambda [] e) → CtxBound Γ vs e := fun h x hx =>
     h x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
@@ -745,12 +1017,23 @@ theorem evalSame_of_check [KeepsAdmitted O P] (on : ByResults.on) (hO : O.Sound)
       EnvRel (PerS O P) Γ vs1 vs2 → ∀ {n v}, eval O P true n (.Env [] vs1) e = .Ok v →
       ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧ PerS O P (erase U) v v' := by
     intro vs1 vs2 b1 b2 hP n v hv
-    obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hN hRuns.mono sameLevels sameLevels (Nat.le_refl _) n []
-      Γ e U [] vs1 vs2 hT (tenv_of_vals (hP.mono fun T a b h => trp_of_per h))
-      ⟨ctxV_left hP, ctxV_left (envRel_symm hP)⟩ (admitsAt_of_lams hL (.inr tysOk_nil)) (fun _ => rfl) tyAgree_nil
-      ⟨hB' b1, hB' b2⟩ h v hv
-    exact ⟨N, v1, hN N (Int.le_refl _), (trq_iff_per hO.toSoundRest _ hU
-      ⟨tc (ctxV_left hP) (hB' b1) hv, tc (ctxV_left (envRel_symm hP)) (hB' b2) (hN N (Int.le_refl _))⟩).1 hr⟩
+    have hV := And.intro (ctxV_left hP) (ctxV_left (envRel_symm hP))
+    have hE := tenv_of_vals (hP.mono fun T a b h => trp_of_per h)
+    rcases h with h | h
+    · obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hN hRuns.mono sameLevels sameLevels (Nat.le_refl _) n []
+        Γ e U [] vs1 vs2 hT hE hV (admitsAt_of_lams hL (.inr tysOk_nil)) (fun _ => rfl) tyAgree_nil
+        ⟨hB' b1, hB' b2⟩ h v hv
+      exact ⟨N, v1, hN N (Int.le_refl _), (trq_iff_per hO.toSoundRest _ hU
+        ⟨tc hV.1 (hB' b1) hv, tc hV.2 (hB' b2) (hN N (Int.le_refl _))⟩).1 hr⟩
+    · simp only [recB, Bool.and_eq_true] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      refine per_rec hO.toSoundRest hRuns.mono (applyMono_withAnswers (P := P) hO O.answer) hGT (argTys_ok _ _)
+        (recParts_ok hO hN rfl) hT hU h1 (fun x T hx => .inr (List.all_eq_true.mp h2 _ (ibVarTy_pair hx))) (fun x T a a' hx h1 h2 => ?_)
+        hE hV (admitsAt_of_lams hL (.inr tysOk_nil)) (fun _ => rfl) tyAgree_nil ⟨hB' b1, hB' b2⟩ h3
+        (fun h => h.elim (tc hV.1 (hB' b1)) (tc hV.2 (hB' b2))) hv
+      rcases hP x T hx with ⟨b, b', e1, e2, h⟩ | ⟨e1, _⟩
+      · cases e1.symm.trans h1; cases e2.symm.trans h2; exact h
+      · rw [e1] at h1; cases h1
   intro GT1 σ tys e1 vs1 vs2 hGT1 hag hT1 hc b0 b1 b2 hE
   have hP : EnvRel (PerS O P) Γ vs1 vs2 := hE.mono fun T a b h => (csame_iff_per on hO hTW).1 h
   refine ⟨fun n v hv => ?_, fun n v hv => ?_⟩

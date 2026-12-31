@@ -31,8 +31,7 @@ whose values have no function values and no values of quotients. Such a value of
 whatever the function values, collections and constructions that the kinds take (`Vals`), is one of its
 kind where sets and maps have elements and keys that the semantics finds distinct (`has_pd_mono`,
 `dist_scK`), as the decoding takes them: so it is a value of its type, of one class with the value that
-the decoding gives of its lowering (`dec_coll`), and of its erased type as the quotients read it
-(`CapV`).
+the decoding gives of its lowering (`dec_coll`), and of its erased type.
 -/
 
 namespace Inox.Joined
@@ -261,7 +260,8 @@ theorem dec_coll [KeepsAdmitted O R.program] (off : ¬ByResults.on) (hO : O.Soun
     (hw : Has (L.sig R).kinds Cd ((L.sig R).lamKind c x) w)
     (hv : VK (L.sig R).cmap C ((L.sig R).lamKind c x) w v (linkCT O (linkCd O R.program) R L)) :
     CSame O R.program (erase (L.ltTy c x)) w (L.dec O (linkCd O R.program) R c x v) ∧
-      CapV O R.program w := by
+      O.has_type R.program (.Env [] []) w (erase (L.ltTy c x)) = true ∧
+        Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase (L.ltTy c x)) = true ∧ FoV w := by
   simp only [Link.capCollQ, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨ha, hcc⟩, hown⟩, hcmp⟩, htot⟩ := hq
   rw [lamKind_plain hg] at hw hv
@@ -279,7 +279,7 @@ theorem dec_coll [KeepsAdmitted O R.program] (off : ¬ByResults.on) (hO : O.Soun
   have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) hty
   rw [show env_types (.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil, erase_erase] at hE
   have hvC := vk_codesT_of_own hrep hC hown hE hv
-  refine ⟨?_, .inr ⟨⟨_, hE, hcmp⟩, hfo⟩⟩
+  refine ⟨?_, hty, hcmp, hfo⟩
   have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L)
       (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))) u ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program))

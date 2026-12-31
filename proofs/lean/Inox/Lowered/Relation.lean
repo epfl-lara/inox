@@ -10,6 +10,7 @@ public import Inox.FLocal
 public import Inox.Lowered.FuelFree
 public import Inox.Levels
 public import Inox.ArgVals
+public import Inox.HeadEval
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -814,6 +815,38 @@ theorem underGuardP_guarded {g : Option (List (Option Id))} {es : List Expr} {q 
     · cases h
   · cases h
 
+/-- The refinement of a result that a let names `y` is assumed as `q`: that of `chk`, or the conjunction of it
+with the typing symbol of the type that the result refines (`LSig.rtyp`), applied to `y`. -/
+def typedRefB (S : LSig) (chk : Expr → Bool) (f : Id) (θ : List Ty) (y : Id) (q : Expr) : Bool :=
+  chk q || match q with
+    | .And (.FunctionInvocation t _ [.Variable y'] :: ps) => S.rtyp f θ == some t && y' == y &&
+      (chk (.And ps) || match ps with
+        | [q'] => chk q'
+        | _ => false)
+    | _ => false
+
+/-- The expression `q` that `typedRefB` accepts, where its check accepts `p`: `p`, or the conjunction of the
+typing of `y` with `p` or its conjuncts. -/
+def TypedRef (S : LSig) (f : Id) (θ : List Ty) (y : Id) (p q : Expr) : Prop :=
+  q = p ∨ ∃ t tps ps, S.rtyp f θ = some t ∧ q = .And (.FunctionInvocation t tps [.Variable y] :: ps) ∧
+    (p = .And ps ∨ ps = [p])
+
+theorem typedRefB_spec {S : LSig} {chk : Expr → Bool} {f : Id} {θ : List Ty} {y : Id} {q : Expr}
+    (h : typedRefB S chk f θ y q = true) : ∃ p, chk p = true ∧ TypedRef S f θ y p q := by
+  unfold typedRefB at h
+  simp only [Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact ⟨q, h, .inl rfl⟩
+  · split at h
+    · rename_i t tps y' ps
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨ht, rfl⟩, h | h⟩ := h
+      · exact ⟨_, h, .inr ⟨t, tps, ps, ht, rfl, .inl rfl⟩⟩
+      · split at h
+        · exact ⟨_, h, .inr ⟨t, tps, _, ht, rfl, .inr rfl⟩⟩
+        · cases h
+    · cases h
+
 /-- The check of an uninterpreted call with a refinement that is lowered to lets of its
 arguments and of the call (`unintRefLet`), with the check `chkB` of the refinement and `args` of
 the arguments. -/
@@ -831,7 +864,7 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
         args es res.reverse ks &&
         !Inox.FMono.propForm pred &&
         match underGuard (S.uguard f θ) (rys.reverse.map .Variable) p' with
-        | some q => chkB (refCtx xs ks (rys.reverse.map .Variable) r k0 (.Variable r')) pred q .any
+        | some q => typedRefB S (chkB (refCtx xs ks (rys.reverse.map .Variable) r k0 (.Variable r')) pred · .any) f θ r' q
         | none => false
     | none => false)
     | _, _ => false
@@ -857,7 +890,7 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a]) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
@@ -989,6 +1022,41 @@ def subExprs : Nat → Expr → List Expr
 def selTargets (n : Nat) (e : Expr) : List Expr :=
   (subExprs n e).filterMap fun | .ADTSelector a _ => some a | _ => none
 
+/-- What the lowering inlines for the variable `x` of a let around `b`, which is lowered to `e'` (`findVar`): where `b` is a
+lambda, under more lets or none, the argument of the function of its code that is for `x`. -/
+def letArg (S : LSig) (x : Id) (b e' : Expr) : Option Expr :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ args => (((S.lamArgs c).zip args).find? (·.1.1 == x)).map (·.2)
+    | _ => none
+  else findVar x 1000 b e'
+
+/-- The constructor that the lowered expression `e'` builds its value with, past conditions, lets
+and assumptions: in the first branch of a condition. -/
+def loweredCtor : Expr → Option Id
+  | .ADT c _ _ => some c
+  | .IfExpr _ a _ => loweredCtor a
+  | .Let _ _ b => loweredCtor b
+  | .Assume _ b => loweredCtor b
+  | _ => none
+
+/-- The kind `k` of a tuple that is lowered to `e'`, a value of a datatype of one constructor that
+Logos encodes tuples with (`LSig.tctors`): the kind of the construction of its components by it. -/
+def tupdKind (S : LSig) (k : Option LK) (e' : Expr) : Option LK :=
+  match k, loweredCtor e' with
+  | some (.tuple ks), some c => if (S.tctors c).isSome then some (.tupd c ks) else some (.tuple ks)
+  | k, _ => k
+
+/-- The kind of the value `a` of the let of `letArg`: that of the capture, where the body is a lambda,
+and of a tuple that is lowered to a value of a datatype of one constructor that Logos encodes tuples
+with (`LSig.tctors`), the kind of the construction of its components by it. -/
+def letKind (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (a b e' : Expr) : Option LK :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ _ => some (S.lamKind c x)
+    | _ => none
+  else match letArg S x b e' with
+    | some a' => tupdKind S (kindOf S Γ a) a'
+    | none => kindOf S Γ a
+
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
 def argsOf : Expr → List Expr
@@ -1027,6 +1095,40 @@ def guardArm (S : LSig) (chk : Expr → Expr → LK → Bool) (Γ : Id → Optio
         | _ => false)
   | none => false
 
+/-- Whether the refinement of the values of the constant `call` of the kind `k`, an uninterpreted
+function `f` without parameters at the type arguments `θ`, is lowered to `p'`, as `chk` checks with
+`S.base`. Under partial functions `p'` always evaluates the constant (`strictB`), as it needn't end
+where this gets stuck. -/
+def uconstRef (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (prop : Bool)
+    (f : Id) (θ : List Ty) (k : LK) (call p' : Expr) : Bool :=
+  match S.uref f θ with
+  | some (_, r, pred) => Inox.FMono.propForm pred == prop &&
+    (!S.isPartial || !prop && strictB (fun _ _ => false) 1000 (fun _ => none) call p') &&
+    chk (refCtx [] [] [] r k call) pred p' .any
+  | none => false
+
+/-- Whether `e` is a call of an uninterpreted function without parameters that is lowered to the
+constant `e'`, or to this constant under the assumption of the refinement of its type, as `chk`
+checks. -/
+def uconstArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (e e' : Expr)
+    (k : LK) : Bool :=
+  match e, e' with
+  | .UninterpretedCall f tps [], .FunctionInvocation c _ [] =>
+    match S.uconstAt f tps with
+    | some (c0, g) => c0 == c && match S.apps g with
+      | some ([], k0) => Sub k0 k
+      | _ => false
+    | none => false
+  | .UninterpretedCall f tps [], .Assume p' (.FunctionInvocation c tpc [])
+  | .UninterpretedCall f tps [], .PropAssume p' (.FunctionInvocation c tpc []) =>
+    match S.uconstAt f tps with
+    | some (c0, g) => c0 == c && match S.apps g with
+      | some ([], k0) => Sub k0 k && uconstRef S chk (e' matches .PropAssume _ _) f
+        (tps.map (tyAt S.tenv)) k0 (.FunctionInvocation c tpc []) p'
+      | _ => false
+    | none => false
+  | _, _ => false
+
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
@@ -1036,13 +1138,19 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     -- has its typing, which holds of every value of the kind
     (match e' with
     | .Assume (.FunctionInvocation t _ [x']) e0 => !Inox.FMono.propForm e &&
-      ((S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
+      (((S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
         | .Application f _ => lowersCheck S n Γ f x' kk
         | _ => false) ||
         -- or of what a variable of `e` is lowered to
         (Inox.Joined.fvE e).any fun y => match Γ y with
           | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
-          | none => false) && lowersCheck S n Γ e e0 k
+          | none => false) ||
+        -- or the typing of the result of the application of a function value
+        match e, x' with
+        | .Application f es, .FunctionInvocation g _ (f' :: es') => (match S.apps g with
+          | some (ks, _) => S.apptyp g t && lowersCheck S n Γ f f' (.code g) && lowersArgs S n Γ es es' ks
+          | none => false)
+        | _, _ => false) && lowersCheck S n Γ e e0 k
     -- under an assumption that holds, or only where typing symbols of arguments do
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
@@ -1051,7 +1159,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e with
         | .Not (.Not a) => Sub .prim k && boolHead a && lowersCheck S n Γ a e' .any
         | _ => false) ||
-      ctorArm S (lowersCheck S n) Γ e e' k ||
+      ctorArm S (lowersCheck S n) Γ e e' k || uconstArm S (lowersCheck S.base n) e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1079,7 +1187,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       else a matches .Lambda _ _ && match Inox.Simplified.substL x a 1000 b with
         | some b' => lowersCheck S n Γ b' e' k
         | none => false) ||
-      (!S.strict || totalB 1000 Γ a .any) && ((match findVar x 1000 b e' with
+      (!S.strict || totalB 1000 Γ a .any) && ((match letArg S x b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
         (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
@@ -1088,7 +1196,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k) ||
-        match kindOf S Γ a with
+        match letKind S Γ x a b e' with
           | some ka => lowersCheck S n Γ a a' ka &&
             lowersCheck S n (bindCtx Γ x (some (a', ka))) b e' k
           | none => false
@@ -1398,7 +1506,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .UninterpretedCall f tps es, .Let x a b =>
       unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
-      S.ctorAtB c tps c' && (!S.isPartial || (S.invs c).isNone) &&
+      S.ctorAtB c tps c' && (!S.isPartial || S.invTrue c es) &&
         ((match S.kindsAt c tps with
           | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
@@ -1464,7 +1572,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false
         | _ => false)
     | .TupleSelect a i, .ADTSelector a' f' =>
-      match kindOf S Γ a with
+      match tupdKind S (kindOf S Γ a) a' with
       | some (.tupd c ks) => match S.tctors c, nthK ks i with
         | some fs, some k0 => nthI fs i == some f' && Sub k0 k && lowersCheck S n Γ a a' (.tupd c ks)
         | _, _ => false
@@ -1566,7 +1674,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (.mmap A B kk w) =>
         S.merges g kk && Sub (.mmap A B kk w) k && lowersCheck S n Γ t t' (.mset none kk) &&
           lowersCheck S n Γ a a' (.mmap none none kk w) && lowersCheck S n Γ b b' (.mmap A B kk w) &&
-          kk.key && w.key
+          kk.key && w.key && !tabAtB A kk
       | _ => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match collKind S Γ k (.FiniteMap [] d K V) with
@@ -2244,6 +2352,32 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
+  /-- A call of an uninterpreted function without parameters, at type arguments of their types at
+  an instance: the call of the function of no parameters that has its value (`LSig.uconst`). -/
+  | uconst {Γ : Id → Option (Expr × LK)} {f c g : Id} {k : LK} {tps θ tpc : List Ty}
+      (hu : S.uconst f θ = some (c, g)) (ht : TysAt Θ tps θ) (hte : erase_all θ = θ)
+      (hg : S.apps g = some ([], k)) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.FunctionInvocation c tpc []) k
+  /-- A call of an uninterpreted function without parameters, of a refined type: that of `uconst`
+  under the assumption of the refinement, lowered with `S.base` where the result is the lowered call.
+  Under partial functions the lowered refinement always evaluates this call (`strictB`). -/
+  | uconstRef {Γ : Id → Option (Expr × LK)} {f c g r : Id} {xs : List Id} {k : LK}
+      {tps θ tpc : List Ty} {pred p' : Expr} {n m : Nat} (hu : S.uconst f θ = some (c, g))
+      (ht : TysAt Θ tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some ([], k))
+      (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
+      (hp : lowersCheck S.base n (refCtx [] [] [] r k (.FunctionInvocation c tpc [])) pred p' .any
+        = true)
+      (hst : S.isPartial = true →
+        strictB (fun _ _ => false) m (fun _ => none) (.FunctionInvocation c tpc []) p' = true) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.Assume p' (.FunctionInvocation c tpc [])) k
+  /-- As `uconstRef`, where the refinement is a proposition. -/
+  | uconstRefProp {Γ : Id → Option (Expr × LK)} {f c g r : Id} {xs : List Id} {k : LK}
+      {tps θ tpc : List Ty} {pred p' : Expr} {n : Nat} (hu : S.uconst f θ = some (c, g))
+      (ht : TysAt Θ tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some ([], k))
+      (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = true)
+      (hp : lowersCheck S.base n (refCtx [] [] [] r k (.FunctionInvocation c tpc [])) pred p' .any
+        = true) (hnp : S.isPartial = false) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.PropAssume p' (.FunctionInvocation c tpc [])) k
   /-- A call of an uninterpreted function whose result is refined: the call of `unint` or of
   `unintT`, under the assumption of the refinement, lowered with `S.base` where its
   parameters are the lowered arguments and its result is the lowered call. -/
@@ -2303,17 +2437,19 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   lowered arguments to the variables `ys`, in order, and of the call of `g` to `r'`, around the
   refinement of `r'` and of the variables: the lowered expression evaluates the arguments and the
   call before the refinement, as the input evaluates them, so it is lowered under partial
-  functions too. -/
+  functions too. The refinement may come with the typing of `r'` (`TypedRef`). -/
   | unintRefLet {Γ : Id → Option (Expr × LK)} {f c g r r' : Id} {xs ys : List Id} {ks : List LK}
       {k : LK} {tps θ tps' tpc : List Ty} {es es' : List Expr} {pred p' : Expr} {n : Nat}
+      {p0 : Expr}
       (hu : S.UnintAt f θ c g) (htt : TysAt Θ tps θ) (hte : erase_all θ = θ)
       (hg : S.apps g = some (ks, k))
       (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hy : (r' :: ys).Nodup) (hl : ys.length = es'.length)
       (hf : ∀ y ∈ ys, occurs_free_exprs y es' = false)
-      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p'
-        .any = true) (hug : S.uguard f θ = none) :
+      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p0
+        .any = true) (hug : S.uguard f θ = none)
+      (hto : TypedRef S f θ r' p0 p') :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (lets ys es' (.Let r' (.FunctionInvocation g tps'
           (.FunctionInvocation c tpc [] :: ys.map .Variable)) (.Assume p' (.Variable r')))) k
@@ -2339,15 +2475,16 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | unintRefGuardLet {Γ : Id → Option (Expr × LK)} {f c g r r' : Id}
       {xs ys : List Id} {ks : List LK}
       {k : LK} {tps θ tps' tpc : List Ty} {es es' : List Expr} {pred p' : Expr} {n : Nat}
-      {ts : List (Option Id)}
+      {ts : List (Option Id)} {p0 : Expr}
       (hu : S.UnintAt f θ c g) (htt : TysAt Θ tps θ) (hte : erase_all θ = θ)
       (hg : S.apps g = some (ks, k))
       (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hy : (r' :: ys).Nodup) (hl : ys.length = es'.length)
       (hf : ∀ y ∈ ys, occurs_free_exprs y es' = false)
-      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p'
-        .any = true) (hug : S.uguard f θ = some ts) :
+      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p0
+        .any = true) (hug : S.uguard f θ = some ts)
+      (hto : TypedRef S f θ r' p0 p') :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (lets ys es' (.Let r' (.FunctionInvocation g tps'
           (.FunctionInvocation c tpc [] :: ys.map .Variable))
@@ -2437,6 +2574,13 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       {es : List Expr} (ht : kk ∈ S.valKinds t) (hx : LowersAt S Θ Γ f x' kk)
       (h : LowersAt S Θ Γ (.Application f es) e' k) :
       LowersAt S Θ Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An application under the assumption that its result, what `x'` gives, has the typing `t` of the
+  results of the function values that `g` applies (`AppTypOk`): the application lowered as without it. -/
+  | appResTyp {Γ : Id → Option (Expr × LK)} {t g : Id} {ks : List LK} {k0 k : LK} {tpt : List Ty}
+      {f f' x' e' : Expr} {es es' : List Expr} (hg : S.apps g = some (ks, k0)) (ht : S.apptyp g t = true)
+      (hf : LowersAt S Θ Γ f f' (.code g)) (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hx : LowersAt S Θ Γ (.Application f es) x' k0) (h : LowersAt S Θ Γ (.Application f es) e' k) :
+      LowersAt S Θ Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments, and its type parameters the type arguments (`LSig.inlEnv`). -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -2490,11 +2634,13 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | tupAny {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true) :
       LowersAt S Θ Γ (.Tuple es) (.Tuple es') .any
-  /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
+  /-- A construction, whose value the invariant of the sort holds of under partial functions: the sort has none,
+  or one that all the values of the constructor satisfy, or that the arguments decide (`LSig.invTrue`), so that
+  the lowered expression doesn't check it. -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : (S.at Θ).CtorAt c tps c')
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invTrue c es = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') .any
   /-- A test of a constructor that is lowered to one constructor, of any value. -/
   | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors1 c = some c')
@@ -2514,7 +2660,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hk : S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks))
       (htp : boundTys Θ tps = true)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invTrue c es = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
   where the construction has a value: any value, or one of the datatype of the constructor where
@@ -2589,7 +2735,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invTrue c [a] = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
@@ -2670,10 +2816,11 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hx : LowersAt S Θ Γ x x' kk) (hy : LowersAt S Θ Γ y y' w) :
       LowersAt S Θ Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.mmap A B kk w)
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
-  arguments (`MergeOk`). -/
+  arguments (`MergeOk`), where the maps aren't tables (`tabAtB`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {A B A1 B1 A2 : Option Ty}
       {kk w : LK} {g : Id} {tps : List Ty} (hg : S.merges g kk = true) (hkk : kk.key = true)
-      (hw : w.key = true) (ht : LowersAt S Θ Γ t t' (.mset A2 kk))
+      (hw : w.key = true) (htab : tabAtB A kk = false) (htab1 : tabAtB A1 kk = false)
+      (ht : LowersAt S Θ Γ t t' (.mset A2 kk))
       (ha : LowersAt S Θ Γ a a' (.mmap A1 B1 kk w)) (hb : LowersAt S Θ Γ b b' (.mmap A B kk w)) :
       LowersAt S Θ Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.mmap A B kk w)
   /-- A constant map, lowered to a call of a function that evaluates to the constant map of its
@@ -2948,6 +3095,78 @@ def CtorOf (c : Id) (fs : List Param) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
       lookup_sort ss s = .Ok (.Sort s tps none eq)
 
+/-- The program has the constructor `c`, of a sort with an invariant that all the values of `c` satisfy, as the
+constructor of its argument decides it (`Inox.Joined.headE`). -/
+def InvHead (c : Id) : Program → Prop
+  | .Program fns cs ss _ _ _ => ∃ s fs s0 tps i eq tparams p Ts T b, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
+      lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) ∧ lookup_fun fns i = .Ok (.FunDef i tparams [p] Ts T b) ∧
+        Inox.Joined.headE [(p, .ctor c)] b = some (.bool true)
+
+/-- Whether `InvHead` holds of a program with the functions `fns`, the constructors `cs` and the sorts `ss`. -/
+def invHeadB (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor c0 s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some i) _) => match lookup_fun fns i with
+      | .Ok (.FunDef f _ [p] _ _ b) => c0 == c && f == i && match Inox.Joined.headE [(p, .ctor c)] b with
+        | some (.bool true) => true
+        | _ => false
+      | _ => false
+    | _ => false
+  | _ => false
+
+theorem invHeadB_sound {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqm : FunctionEquality} {ft : FunctionTypes} {c : Id} (h : invHeadB fns cs ss c = true) :
+    InvHead c (.Program fns cs ss is eqm ft) := by
+  unfold invHeadB at h
+  split at h
+  swap
+  · cases h
+  next c0 s fs hc =>
+  split at h
+  swap
+  · cases h
+  next s0 tps i eq hs =>
+  split at h
+  swap
+  · cases h
+  next f tparams p Ts T b hf =>
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+  split at h
+  · next hb => exact ⟨s, fs, s0, tps, f, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩
+  · cases h
+
+/-- A construction of a constructor whose values all satisfy the invariant of their sort has a value, with
+fuel for the call of the invariant. -/
+theorem InvHead.construct {A : Asm} {G : Graph} {O : Oracle} {P : Program} {c : Id} (h : InvHead c P)
+    (hG : ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq, P = .Program fns cs ss is eqm ft →
+      lookup_ctor cs c = .Ok (.Constructor c0 s fs) → lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → G i = none)
+    (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA A G O P fuel env c tps vs = if fuel ≤ 0 then .OutOfFuel else
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  cases P with
+  | Program fns cs ss is eqm ft =>
+  obtain ⟨s, fs, s0, tps0, i, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩ := h
+  have hGi := hG _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hc hs
+  rw [fconstructA]
+  simp only [hc, hs]
+  rw [fcallA]
+  by_cases h0 : fuel ≤ 0
+  · simp [h0]
+  · obtain ⟨_, hv, rfl⟩ := Inox.Joined.headE_ok (A := A) (G := G) (O := O) (P := .Program fns cs ss is eqm ft)
+      (n := fuel - 1) b (Γ := [(p, .ctor c)]) (env := .Env (bind_types tparams tps (env_types env))
+        [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+      (fun y k hk => by
+        rw [List.lookup_cons] at hk
+        split at hk
+        · next hy =>
+          cases hk
+          obtain rfl : y = p := by simpa using hy
+          exact ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs,
+            by simp [env_vars, lookup_var], _, _, rfl⟩
+        · simp at hk) hb
+    simp [h0, hGi, hf, bind_all, hv]
+
 /-- The names of the fields. -/
 def fieldNames : List Param → List Id
   | [] => []
@@ -2990,6 +3209,8 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
+  /-- the constructors of `S.invHead` are ones whose values all satisfy the invariant of their sort -/
+  invHead : ∀ c, S.invHead c = true → InvHead c Ps := by intros; simp_all
   /-- the function of the invariant of a constructor of `S.invFn` is that of its sort -/
   invFn : ∀ c f, S.invFn c = some f → ∃ fns cs ss is eqm ft c0 s fs s0 tps eq,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧

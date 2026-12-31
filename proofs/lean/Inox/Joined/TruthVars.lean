@@ -51,6 +51,19 @@ def dets : Nat → Option Bool → Expr → List Expr
     | .PropAssume _ b => dets n p b
     | _ => []
 
+/-- The quantifiers under the connectives of the proposition `e` that hold (`true`) or that fail wherever
+`e` holds (`p`), or fails (`!p`), `n` deep. -/
+def signs : Nat → Bool → Expr → List (Bool × Expr)
+  | 0, _, _ => []
+  | n + 1, p, e => match e with
+    | .Forall _ _ => [(p, e)]
+    | .PropNot a => signs n (!p) a
+    | .PropAnd es => if p then es.flatMap (signs n true) else []
+    | .PropOr es => if p then [] else es.flatMap (signs n false)
+    | .PropImplies a b => if p then [] else signs n true a ++ signs n false b
+    | .PropAssume _ b => signs n p b
+    | _ => []
+
 section
 variable {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
 
@@ -147,6 +160,50 @@ theorem dets_spec (hO : O.Sound) (hAL : Inox.FLocal.ALocal A) :
       exact ih _ c t hn hct e he
     · next a r => exact ih _ r b hp (ftruth_propAssume hO hAL h).2 e he
     · simp at he
+
+/-- Where a proposition holds or fails (`p`), each quantifier of `signs` holds or fails as it says. -/
+theorem signs_spec (hO : O.Sound) (hAL : Inox.FLocal.ALocal A) :
+    ∀ (n : Nat) (p : Bool) (q : Expr), ftruthA A noGraph O P f env q = .Ok p →
+      ∀ x ∈ signs n p q, ftruthA A noGraph O P f env x.2 = .Ok x.1
+  | 0, _, _, _, _, hx => by simp [signs] at hx
+  | n + 1, p, q, h, x, hx => by
+    have ih := signs_spec hO hAL n
+    simp only [signs] at hx
+    split at hx
+    · rw [List.mem_singleton.mp hx]; exact h
+    · next a =>
+      rw [ftruthA] at h
+      split at h
+      · next c hc =>
+        cases h
+        exact ih _ a (by rw [hc, Bool.not_not]) x hx
+      · cases h
+      · cases h
+    · next es =>
+      cases p with
+      | false => simp at hx
+      | true =>
+        rw [ftruthA] at h
+        obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp (by simpa using hx)
+        exact ih _ a (by simpa using ftruth_allA_parts h a ha) x hx
+    · next es =>
+      cases p with
+      | true => simp at hx
+      | false =>
+        rw [ftruthA] at h
+        obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp (by simpa using hx)
+        exact ih _ a (by simpa using ftruth_anyA_parts h a ha) x hx
+    · next l r =>
+      cases p with
+      | true => simp at hx
+      | false =>
+        rcases ftruth_propImplies h with ⟨hb, -⟩ | ⟨hl, hr⟩
+        · cases hb
+        · rcases List.mem_append.mp (by simpa using hx) with hx | hx
+          · exact ih _ l hl x hx
+          · exact ih _ r hr x hx
+    · next a r => exact ih _ r (ftruth_propAssume hO hAL h).2 x hx
+    · simp at hx
 
 end
 

@@ -124,7 +124,10 @@ theorem valK_map (τ : List (Id × Id)) (ds : Insts) (A B : Ty) :
   rw [valK, ekOf]
   split
   · exact .inr ⟨_, _, _, _, rfl⟩
-  · exact .inl rfl
+  · unfold tabK
+    split
+    · exact .inr ⟨_, _, _, _, rfl⟩
+    · exact .inl rfl
 
 theorem eqKind_set {E : Id → Bool} {τ : List (Id × Id)} {ds : Insts} {A : Ty} :
     eqKind E (valK τ ds (.SetType A)) = false := by
@@ -369,10 +372,10 @@ end CapKinds
 `c` of the link captures, the lowering of a value of its type by `q.2`: `q.1` is a function value (a
 variable of the input, or one that `capG` reads as one, as a witness of a quantifier), a
 variable of the input that is lowered to `q.2` at the kind of its values, or of a type whose equality
-the lowering keeps, or a witness of tuples of such values. The query passes none that Logos passes as a
-value of a datatype of tuples (`Link.ltd`). -/
+the lowering keeps, or a witness of tuples of such values. A tuple that Logos passes as a value of a datatype
+(`Link.ltd`) is a variable of the input. -/
 def Link.capOk (L : Link) (R : InputRead) (c : Id) (q : Id × Id) : Bool :=
-  (L.ltd.lookup q.1).isNone && match L.ψ.lookup q.1 with
+  ((L.ltd.lookup q.1).isNone && match L.ψ.lookup q.1 with
   | some _ => true
   | none => (L.capG R c q.1).isSome ||
     (eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c q.1)) &&
@@ -386,7 +389,10 @@ def Link.capOk (L : Link) (R : InputRead) (c : Id) (q : Id × Id) : Bool :=
           match Inox.Lowered.capAt a k (argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1)) with
           | some (.Variable y) => y == q.2
           | _ => false
-        | none => false)
+        | none => false)) ||
+  (L.ψ.lookup q.1).isNone && (L.ltd.lookup q.1).isSome && (L.pre q.2).isSome && match L.ctx R q.1 with
+    | some (.Variable y, k) => y == q.2 && k.eqB (tdK (L.ltd.lookup q.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1)))
+    | _ => false
 
 /-- The code of the closures of the lambda of `ps` and `b` of the link, which `h` applies, whose
 captured variables `xs` the query passes as `ws`. -/
@@ -599,8 +605,7 @@ theorem ekOf_data {τ : List (Id × Id)} {ds ds' : Insts} (hn : ds.name = ds'.na
     simp only [valK, ekOf] at h
     cases hA : ekOf τ ds A <;> simp [hA] at h
   | .MapType A B, _, _, h, _ => by
-    simp only [valK, ekOf] at h
-    split at h <;> simp at h
+    rcases valK_map τ ds A B with h' | ⟨_, _, _, _, h'⟩ <;> rw [h'] at h <;> cases h
   | .TypeParameter a, _, _, h, _ => by simp only [valK] at h; split at h <;> cases h
   | .IntegerType, _, _, h, _ | .BooleanType, _, _, h, _ | .RealType, _, _, h, _
   | .StringType, _, _, h, _
@@ -697,8 +702,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       · simp [valK, eqKind] at hek
       · rcases collV_cases hcv with ⟨_, _, E, _, -, rfl, -⟩ | ⟨_, _, _, _, E, F, _, _, -, rfl, -⟩
         · cases h : ekOf L.τ (L.ds R) E <;> simp [valK, ekOf, h, eqKind] at hek
-        · cases h : ekOf L.τ (L.ds R) E <;> cases h' : ekOf L.τ (L.ds R) F <;>
-            cases hc : countless (erase E) <;> simp [valK, ekOf, h, h', hc, eqKind] at hek
+        · rw [eqKind_map] at hek; cases hek
     | none =>
       have hlw := laVal.eq_def cd R r L bs AW' q
       simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
@@ -783,7 +787,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
           cases hr with
           | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any.mpr h1) (witV0_prim hv)]
       | prim _ => rfl
-      | @kind k _ _ hk h =>
+      | @kind k _ _ hk _ h =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp h
         · simp [VK] at h
@@ -945,12 +949,33 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           exact absurd hqe (hng q' hq')
         · rw [hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩),
             queryVal_laVal_pre (AW' := AW ++ AWg) hψq hpq]
+      have hco := (Bool.or_eq_true ..).mp hco
+      rcases hco with hco | hco
+      swap
+      · -- a tuple of the input that the query passes as a value of a datatype
+        simp only [Bool.and_eq_true] at hco
+        obtain ⟨-, hco⟩ := hco
+        split at hco
+        swap
+        · cases hco
+        next y k hctx =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hco
+        obtain ⟨rfl, hk⟩ := hco
+        have hk := LK.eqB_eq _ _ hk
+        obtain ⟨w, -, hH, v', hvk, hev⟩ := hEnv _ _ _ hctx
+        have hev := hev (max B0 1) (le_max_left _ _)
+        simp only [fevalA, env_vars] at hev
+        rw [hl] at hev
+        have hkk : (L.sig R).lamKind c q.1 = k := by
+          rw [hk]; simp only [Link.sig, hcg]
+        simp only [LamArgV, hkk]
+        exact ⟨w, by rw [hl, Result.Ok.inj hev], hH, Result.Ok.inj hev ▸ hvk⟩
       have htd : L.ltd.lookup q.1 = none := by
-        simp only [Link.capOk, Bool.and_eq_true, Option.isNone_iff_eq_none] at hco; exact hco.1
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hco; exact hco.1
       have hk : (L.sig R).lamKind c q.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1) := by
         simp only [Link.sig, hcg, htd, tdK_none]
       simp only [LamArgV, hk]
-      simp only [Link.capOk, htd, Option.isNone_none, Bool.true_and, hψq, hcg, Option.isSome_none,
+      simp only [htd, Option.isNone_none, Bool.true_and, hψq, hcg, Option.isSome_none,
         Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hco
       rcases hco with ⟨hek, hcd⟩ | hco
       · obtain ⟨w, h2, h3⟩ := laVal_has (Cd := CodeTy O R L) hO codesT_plain (fun _ _ _ _ _ _ => trivial)

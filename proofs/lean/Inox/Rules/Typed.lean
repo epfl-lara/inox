@@ -547,7 +547,7 @@ theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds)) (hcheck : closedCheck r = true)
-    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheckExt r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)

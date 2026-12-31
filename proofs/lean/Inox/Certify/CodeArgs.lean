@@ -171,11 +171,12 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   let ps := failPairsOf (sigsR r) L.nf
   let V := linkVals R r L J
   let gs' := gs ++ headRefs R r L V ps
+  let call := (codeFailCallT R r L).get
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      (codeFailCall R r L) (fun p As u us =>
+      call (fun p As u us =>
         codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
-    appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
+    appFailClauses (dataOf r) (sigsR r) V call
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
       (scriptTerms r)
@@ -190,7 +191,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
+  simp only [codeArgClauses, codeFailCallT_get, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section
@@ -276,6 +277,15 @@ theorem eq_of_canonDs_prim {D : List Data} : ∀ {As : List Ty} {ws xs : List Va
       rw [canonD_prim_eq (isPrim_of_primElTy (hA _ (.head _)) hw) h.1.symm,
         eq_of_canonDs_prim (fun A h => hA A (.tail _ h)) hws h.2]
 
+/-- Values of primitive types are primitive. -/
+theorem prim_of_forall₂ {D : List Data} : ∀ {As : List Ty} {ws : List Value},
+    (∀ A ∈ As, primElTy A = true) → List.Forall₂ (HasV D) ws As → ∀ y ∈ ws, Inox.Encoded.IsPrim y = true
+  | [], [], _, .nil, _, h => by cases h
+  | _ :: _, _ :: _, hA, .cons hw hws, y, hy => by
+    rcases List.mem_cons.mp hy with rfl | hy
+    · exact isPrim_of_primElTy (hA _ (.head _)) hw
+    · exact prim_of_forall₂ (fun A h => hA A (.tail _ h)) hws y hy
+
 /-- An application that doesn't fail is one that the graph answers. -/
 theorem answer_of_failPair [ByResults] [PerLink O R L] (hL : LinkTruth O R r L G) {M : SmtModel}
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M) {p : Sig × Sig}
@@ -285,7 +295,7 @@ theorem answer_of_failPair [ByResults] [PerLink O R L] (hL : LinkTruth O R r L G
     (hus : us.map (__smtx_model_eval M) = vs.map (trV (dataOf r)))
     (hf : __smtx_model_eval M (callT (dataOf r) p.1 us) ≠ .Boolean true) :
     ∃ j xs', vs = .IntV j :: xs' ∧
-      (∃ xs xs'', canonDs xs'' = canonDs xs' ∧
+      (∃ Ts xs xs'', canonAs Ts xs'' = canonAs Ts xs' ∧
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs) ∧
           VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks xs xs''
             (linkCT O (linkCd O R.program) R L)) ∧
@@ -366,10 +376,10 @@ theorem appConds_ok [ByResults] [PerLink O R L] (hL : LinkTruth O R r L G) {M : 
   obtain rfl := List.mem_singleton.mp hB
   by_cases hf : __smtx_model_eval M (callT (dataOf r) p.1 (u :: us)) = .Boolean true
   · exact .inl ⟨_, List.mem_singleton_self _, hf⟩
-  obtain ⟨j, xs', he, ⟨xs, xs'', h0, hH, h1⟩, -⟩ := answer_of_failPair hL hC hp hk hvs hus hf
+  obtain ⟨j, xs', he, ⟨Ts0, xs, xs'', h0, hH, h1⟩, -⟩ := answer_of_failPair hL hC hp hk hvs hus hf
   simp only [List.cons.injEq] at he
   obtain ⟨-, rfl⟩ := he
-  obtain rfl := eq_of_canonDs_prim hc.2 hws h0
+  obtain rfl := eq_of_canonDs_prim hc.2 hws (canonDs_of_canonAs_prims (prim_of_forall₂ hc.2 hws) h0)
   exact .inr (.inr ⟨ks, k, xs, hk, hH, h1⟩)
 
 /-- What `witValues` says holds where the model takes the arguments of `ws`. -/

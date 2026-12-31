@@ -155,7 +155,7 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK [ByResults] {Gs : Graph} {O : Oracle} {P : Program}
+theorem fkR_relK [ByResults] {Gs : Graph} [Gs.Unfolds] {O : Oracle} {P : Program}
     [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
@@ -170,11 +170,11 @@ theorem fkR_relK [ByResults] {Gs : Graph} {O : Oracle} {P : Program}
     (hv : fevalA A Gs O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) q X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · have hf := hTy _ v hty (by simpa only [fevalA] using hv)
-    simp only [fevalA] at hv
+  · have hf := hTy _ v hty (by simpa only [fevalA, Graph.clo_unfolds] using hv)
+    simp only [fevalA, Graph.clo_unfolds] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
-      (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
+      (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA, Graph.clo_unfolds])
     exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hE hren hf (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
@@ -620,7 +620,7 @@ theorem or_mapE (hg : ∀ e v, fevalA A G O P fuel env e = .Ok v → fevalA A G 
     · cases h
     · cases h
 
-/-- Inlining lets keeps the values. -/
+/-- Inlining lets and dropping assumptions keeps the values. -/
 theorem unlet_eval (hA : Inox.FLocal.ALocal A) : ∀ (n : Nat) (e : Expr) (v : Value),
     fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (unlet n e) = .Ok v
   | 0, e, _, h => by unfold unlet; cases e <;> exact h
@@ -645,6 +645,15 @@ theorem unlet_eval (hA : Inox.FLocal.ALocal A) : ∀ (n : Nat) (e : Expr) (v : V
       · cases h
       · cases h
     cases e
+    case Assume c b =>
+      rw [unlet]
+      rw [fevalA] at h
+      split at h
+      · split at h
+        · exact ih _ _ h
+        · cases h
+      · cases h
+      · cases h
     case Let x a b =>
       rw [unlet]
       split
@@ -717,22 +726,59 @@ theorem unlet_eval (hA : Inox.FLocal.ALocal A) : ∀ (n : Nat) (e : Expr) (v : V
              · cases h
              · cases h))
 
-/-- Inlining lets keeps where an expression that isn't a proposition fails. -/
-theorem unlet_truth {r : Bool} {n : Nat} {e : Expr} (he : Inox.FMono.propForm e = false)
-    (hu : Inox.FMono.propForm (unlet n e) = false) (h : ftruth G O P fuel env e = .Ok r) :
-    ftruth G O P fuel env (unlet n e) = .Ok r := by
+/-- The plain forms of an expression have its value, with enough fuel. -/
+theorem plainForms_eval {S : LSig} [hS : S.Applies G] {L : Link} (hO : O.Sound) {e e1 : Expr}
+    (h1 : e1 ∈ plainForms S L e) (env : Env) : ∃ N : Int, ∀ m, N ≤ m → ∀ v,
+      feval G O P m env e = .Ok v → feval G O P m env e1 = .Ok v := by
+  unfold plainForms at h1
+  split at h1
+  · rcases List.mem_cons.mp h1 with rfl | h1
+    · exact ⟨0, fun m _ v h => unlet_eval Inox.FLocal.asmC_local 100 e v h⟩
+    · split at h1
+      · cases h1
+      · obtain rfl := List.mem_singleton.mp h1
+        obtain ⟨N, hN⟩ := nameAssumes_eval (P := P) hO Inox.FLocal.asmC_local
+          (sel := fun a => (L.ω ++ L.ωg).any fun p => occurs_free p.1 a) (Ls := L.assumeLams S)
+          (fun l hl e0 => by
+            obtain ⟨⟨c, ps, b, g⟩, -, hl⟩ := List.mem_filterMap.mp hl
+            dsimp only at hl
+            split at hl
+            · split at hl
+              · next hb => cases hl; exact hS.beta _ _ _ hb
+              · cases hl
+            · cases hl) env 100 e
+        exact ⟨N, fun m hm v h => unlet_eval Inox.FLocal.asmC_local 100 _ v (hN m hm v h)⟩
+  · cases h1
+
+/-- The plain forms of an expression that isn't a proposition are false where it is. -/
+theorem plainForms_truth {S : LSig} [S.Applies G] {L : Link} (hO : O.Sound) {r : Bool}
+    {e e1 : Expr} (he : Inox.FMono.propForm e = false) (h1 : e1 ∈ plainForms S L e)
+    (hu : Inox.FMono.propForm e1 = false) (h : ftruth G O P fuel env e = .Ok r) :
+    ∃ m, fuel ≤ m ∧ ftruth G O P m env e1 = .Ok r := by
+  obtain ⟨N, hN⟩ := plainForms_eval (G := G) (P := P) hO h1 env
+  refine ⟨max fuel N, le_max_left _ _, ?_⟩
+  have h := (Inox.FMono.feval_mono_all_k hO (Asm.Le.refl _) _ fuel (max fuel N)
+    (Nat.le_refl _) (le_max_left _ _) e env).2.ok h
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he] at h
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hu]
-  cases hv : fevalA (asmC G O P) G O P fuel env e with
-  | Ok v => rw [unlet_eval Inox.FLocal.asmC_local n e v hv]; rwa [hv] at h
+  cases hv : fevalA (asmC G O P) G O P (max fuel N) env e with
+  | Ok v => rw [hN _ (le_max_right _ _) v hv]; rwa [hv] at h
   | Stuck => rw [hv] at h; cases h
   | OutOfFuel => rw [hv] at h; cases h
+
+theorem or_false_of : ∀ {es : List Expr},
+    (∀ e ∈ es, fevalA A G O P fuel env e = .Ok (.BoolV false)) →
+      feval_orA A G O P fuel env es = .Ok (.BoolV false)
+  | [], _ => by rw [feval_orA]
+  | e :: es, h => by
+    rw [feval_orA, feval_boolA, h e (.head _)]
+    simpa using or_false_of fun a ha => h a (.tail _ ha)
 
 end Unlet
 
 section Sound
 
-variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
+variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} [S.Applies Gs] {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : Wits} {ω : List (Id × Id)} {C : Codes}
   {Cd : Vals} {B : Int} {env' : Env} {τok : TypGuards}
   {Q : Ty → Option Value} {X : Bool → LK → Value → Value → Prop}
@@ -784,7 +830,7 @@ variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : 
 include hInl hGi hNf hP hO hEC hTW hRT hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
-theorem falseQ_sound [KeepsAdmitted O Ps] :
+theorem falseQ_sound [Gs.Unfolds] [KeepsAdmitted O Ps] :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
@@ -801,20 +847,64 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro B Γ vars hEo a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
-      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
-          ftruth Gs O Ps fuel (.Env [] vars) a0 = .Ok false := by
+      have hone : ∀ a0 a1 f0, fuel ≤ f0 → lowersCheck S 1000 Γ a0 a1 .prim = true →
+          ftruth Gs O Ps f0 (.Env [] vars) a0 = .Ok false →
+          ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a1 = .Ok (.BoolV false) :=
+        fun a0 a1 f0 hf0 ha0 hh0 => hLow _ Γ _ a0 a1 f0 false (le_trans h0 hf0) hEo ha0 hh0
+      obtain ⟨B', hB'⟩ : ∃ N, ∀ m, N ≤ m →
+          feval G O Pq m env' (lamSubW L true a') = .Ok (.BoolV false) := by
         rcases ha with ((ha | ha) | ha) | ha
-        · exact ⟨a, ha, hh⟩
-        · exact ⟨_, (Bool.and_eq_true_iff.mp ha).2, (nestB_truth 100 a).trans hh⟩
-        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
-          exact ⟨_, ha.2.2, unlet_truth ha.1.2 ha.2.1.1 hh⟩
-        · split at ha
+        · exact hone a _ fuel (le_refl _) ha hh
+        · exact hone _ _ fuel (le_refl _) (Bool.and_eq_true_iff.mp ha).2
+            ((nestB_truth 100 a).trans hh)
+        · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true] at ha
+          obtain ⟨hp, a1, h1, ⟨hu, -⟩, ha⟩ := ha
+          obtain ⟨f0, hf0, hh1⟩ := plainForms_truth hO hp h1 hu hh
+          exact hone a1 _ f0 hf0 ha hh1
+        · have hparts : feval Gs O Ps fuel (.Env [] vars) a = .Ok (.BoolV false) →
+              partsB S L Γ a (lamSubW L true a') = true → ∃ N, ∀ m, N ≤ m →
+                feval G O Pq m env' (lamSubW L true a') = .Ok (.BoolV false) := by
+            intro hr ha
+            have hpart : ∀ b, ((falseParts 100 a).any fun r => lowersCheck S 1000 Γ r b .prim ||
+                (plainForms S L r).any fun r1 => lowersCheck S 1000 Γ r1 b .prim) = true →
+                ∃ N, ∀ m, N ≤ m → feval G O Pq m env' b = .Ok (.BoolV false) := by
+              intro b hb
+              simp only [Bool.or_eq_true, List.any_eq_true] at hb
+              obtain ⟨r, hrm, hb⟩ := hb
+              have hr := falseParts_false 100 hr r hrm
+              rcases hb with hb | ⟨r1, h1, hb⟩
+              · exact hone r _ fuel (le_refl _) hb (Inox.FMono.ftruth_of_bool hr)
+              · obtain ⟨N, hN⟩ := plainForms_eval (G := Gs) (P := Ps) hO h1 (.Env [] vars)
+                exact hone r1 _ (max fuel N) (le_max_left _ _) hb (Inox.FMono.ftruth_of_bool
+                  (hN _ (le_max_right _ _) _
+                    ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).ok hr)))
+            unfold partsB at ha
+            split at ha
+            · next bs hbs =>
+              have hpart := fun b hb => hpart b (List.all_eq_true.mp ha b hb)
+              have hall : ∃ N, ∀ m, N ≤ m → ∀ b ∈ bs,
+                  feval G O Pq m env' b = .Ok (.BoolV false) := by
+                clear ha hbs
+                induction bs with
+                | nil => exact ⟨0, fun _ _ _ h => by cases h⟩
+                | cons b bs ih =>
+                  obtain ⟨N1, h1⟩ := hpart b (.head _)
+                  obtain ⟨N2, h2⟩ := ih fun c hc => hpart c (.tail _ hc)
+                  exact ⟨max N1 N2, fun m hm c hc => by
+                    rcases List.mem_cons.mp hc with rfl | hc
+                    · exact h1 m (by omega)
+                    · exact h2 m (by omega) c hc⟩
+              obtain ⟨N, hN⟩ := hall
+              exact ⟨N, fun m hm => by rw [hbs, fevalA]; exact or_false_of (hN m hm)⟩
+            · exact hpart _ ha
+          split at ha
           · next p =>
             simp only [Bool.and_eq_true] at ha
-            exact ⟨.Not p, ha.2, ftruth_not_of_propNot ha.1 hh⟩
+            exact hone (.Not p) _ fuel (le_refl _) ha.2 (ftruth_not_of_propNot ha.1 hh)
+          · exact hparts (Inox.FMono.ftruth_bool hh fun _ hv => feval_implies_bool hv) ha
+          · exact hparts (Inox.FMono.ftruth_bool hh fun _ hv => by
+              rw [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv) ha
           · cases ha
-      obtain ⟨a0, ha0, hh0⟩ := hlow
-      obtain ⟨B', hB'⟩ := hLow _ Γ _ a0 (lamSubW L true a') fuel false h0 hEo ha0 hh0
       exact ⟨max B' 1, fun m hm =>
         nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
     unfold falseQ at h
@@ -854,8 +944,8 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
         obtain ⟨N, hN⟩ := falseQ_sound n Γ Δ vars e b'' fuel h0 hEo hΔ h he hw hK
         have hb : Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' b'' (.BoolV false) :=
           ⟨N, fun m hm => (hN m hm).2 hf hs⟩
-        obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
-        have hA := heldAssumes_okT hInl hGi rfl hEo hev
+        obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
+        have hA := heldAssumes_okT hInl hGi rfl hEo hev (metVal_vt hvt)
         have hlowq : ∀ q, ((heldAssumes S Γ e).any fun (Γ', p) =>
             lowersCheck S 1000 Γ' p (lamSubW L true q) .prim) = true →
             Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' q (.BoolV true) := by
@@ -868,10 +958,14 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
               ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ _).ok hf0))
           exact ⟨max B' 1, fun m hm =>
             hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
+        have hk0 : ∀ k ∈ falseKnown b'',
+            Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' k (.BoolV true) := fun k hk => by
+          obtain ⟨N0, h0⟩ := hb
+          exact ⟨N0, fun m hm => falseKnown_met b'' (h0 m hm) k hk⟩
         split at hm
         · next hor =>
           obtain ⟨N', hN'⟩ := noFailQ_false (D := D) (Sq := Sq) (Γ := Γq) hO hlowq hNf hb
-            (fun _ h => absurd h List.not_mem_nil) hm
+            hk0 hm
           refine ⟨max N N', fun m hm => ⟨.or fun a ha => ?_, fun hf' => ?_⟩⟩
           · rcases List.mem_cons.mp ha with rfl | ha
             · exact (hN m (by omega)).1
@@ -885,7 +979,7 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
             obtain ⟨⟨a, _⟩, -, ha⟩ := hor
             exact hf' ⟨a, .tail _ ‹_›⟩ (List.mem_attach _ _) ha
         · obtain ⟨N', hN'⟩ := Inox.Lowered.Evaluated.noFail_false (P := Pq) (env := env') hO
-            hlowq hNf hb (fun _ h => absurd h List.not_mem_nil) hm
+            hlowq hNf hb hk0 hm
           refine ⟨max N N', fun m hm => ?_⟩
           have h2 := hN' m (by omega)
           have : feval G O Pq m env' (.Or (b'' :: ms)) = .Ok (.BoolV false) := by

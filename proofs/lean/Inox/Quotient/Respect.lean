@@ -424,9 +424,13 @@ theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J 
       (hS.bnd ‹pair_params _ _ _ _ _ = some _› (parts hc) hB) (hl.trans hq) hU
       (ih ‹pair_expr _ _ _ _ _ = some _› (CtxP.binds hq hl (parts hc)))
   | exp hE => exact absurd hE hS.exp
-  | setLit _ ih =>
+  | setLit _ hk ih =>
     intro f rho ps Γ' hp hc; match_inv hp
-    exact .setLit fun f hf => (jm_pair (T := fun _ => _) ‹pair_exprs _ _ _ _ _ = some _›
+    refine .setLit ?_ (by
+      rw [tag_single hO] at hk ⊢
+      simp only [List.mem_singleton, forall_eq] at hk ⊢
+      rw [← QEquiv.resolve_pair hO ‹pair_type _ _ _ _ _ = some _›]; exact hk)
+    exact fun f hf => (jm_pair (T := fun _ => _) ‹pair_exprs _ _ _ _ _ = some _›
       (parts hc) ih f hf).elim fun _ h => h.2
   | bagLit _ _ ihk ihv =>
     intro f rho ps Γ' hp hc; match_inv hp
@@ -625,7 +629,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
       exact ih x T v v' hx hv hv' h
     | _ => rw [hv] at h; simp [Equivalent.lk] at h
   induction h generalizing w with
-  | sh h => exact .sh (alike_refl hO hL ⟨hasS_ev hR hs h.1.1 hw, pos_ev h.1.2 hw⟩)
+  | sh h => exact .sh (alike_refl hO hL ⟨hasS_ev hR hs h.1.1 hw, pos_ev hR h.1.2 hw⟩)
   | tup h1 h2 _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     have hl := (values_at h).1.symm.trans h1
@@ -645,7 +649,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
       fun k v m => by
         obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v m
         have := h1 k' v' m
-        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev this.2 e1⟩, ih3 k' v' m e2⟩
+        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev hR this.2 e1⟩, ih3 k' v' m e2⟩
     exact .map id id (fun k v m => (g k v m).1) (fun k v m => (g k v m).1)
       (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (fun _ => ih5l hd) (ih5l hd) (ih5l hd)
       (fun k hk => ih6 k hk (mapGetB_ev hR hd h)) ((keyCnt_congr ek).1 i1) ((keyCnt_congr ek).1 i1)

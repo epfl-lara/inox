@@ -1,0 +1,14 @@
+; f has to differ from each lambda that it may be equal to, and telling it apart from the last one
+; calls it, which unfolds the body of the first two, whose lambdas f may be equal to as well: the
+; symbols have no order in which each comes after all those that its rule mentions
+(set-option :function-equality extensional)
+(set-option :assume-checked true)
+(set-info :status unsat)
+(define-fun-rec app ((n Int) (h (-> Int Int)) (x Int)) Int (ite (> n 0) (app (- n 1) h x) (h x)))
+(declare-const f (-> Int Int))
+(declare-const b Bool)
+(assert (ite b
+  (= f (lambda ((x Int)) (app 1 (lambda ((y Int)) (+ x x)) x)))
+  (= f (lambda ((x Int)) (app 2 (lambda ((y Int)) (* 2 x)) x)))))
+(assert (not (= f (lambda ((x Int)) (* 2 x)))))
+(check-sat)

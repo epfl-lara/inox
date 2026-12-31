@@ -313,6 +313,78 @@ theorem map_rightN {Qk Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (
   · obtain ⟨a, -, -, r, -⟩ := hC hm
     exact ⟨_, r⟩
 
+theorem nrm_prim {v : Value} (h : IsPrim v = true) : nrm v = v := by
+  cases v <;> simp_all [IsPrim, nrm]
+
+theorem tab_rightN {Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hw : RightN Qw Rw)
+    {A B A' B' : Ty} {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+    {xs as bs : List MapEntry} {d da db : Value} (h : TabRel Rk Rw L xs d as da)
+    (he : canonD (.MapV A B as da) = canonD (.MapV A' B' bs db))
+    (qe : ∀ a b, MapEntry.MapEntry a b ∈ bs → Qw b) (qd : Qw db) :
+    TabRel Rk Rw L xs d (nrmEs (nrmE bs) (nrm db)) (nrm db) := by
+  have hK := canonD_nrmK bs
+  have qm : ∀ a, Qw (mget bs db a) := fun a => by
+    rcases mget_mem bs db a with h | ⟨k, h, hb⟩
+    · rw [h]; exact qd
+    · exact qe _ _ h
+  have hY : ∀ a, ∃ u, mget (nrmEs (nrmE bs) (nrm db)) (nrm db) a = nrm u ∧
+      canonD (mget as da a) = canonD u ∧ Qw u := fun a => by
+    have h1 := mget_nrmE (d := db) (a := a) hK
+    rcases mget_mem (nrmEs (nrmE bs) (nrm db)) (nrm db) a with h | ⟨b, hm, hb⟩
+    · have := mget_nrmEs (nrmE bs) (nrm db) a
+      rw [h, h1, canonD_nrm, canonD_nrm] at this
+      exact ⟨db, h, (mget_canonD he a).trans this.symm, qd⟩
+    · obtain ⟨-, -, hb'⟩ := mem_nrmEs.mp hm
+      exact ⟨_, by rw [hb', mget_congr hb, h1], mget_canonD he a, qm a⟩
+  have hd := (canonD_map_get.mp he).1
+  rw [tabRel_iff hL] at h ⊢
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_,
+    (let ⟨u, r⟩ := h.2.2.2.1; ⟨u, hw _ _ _ r hd qd⟩),
+    fun a' b' hm => ?_⟩
+  · obtain ⟨a, fa, r1, r2⟩ := h.1 a' ha
+    obtain ⟨u, h1, h2, q⟩ := hY a'
+    exact ⟨a, fa, r1, by rw [h1]; exact hw _ _ _ r2 h2 q⟩
+  · obtain ⟨a', hm, r1, r2⟩ := h.2.1 a ha hn
+    obtain ⟨u, h1, h2, q⟩ := hY a'
+    exact ⟨a', hm, r1, by rw [h1]; exact hw _ _ _ r2 h2 q⟩
+  rotate_left
+  · -- the values of the entries that stay are normal forms of those of `bs`
+    obtain ⟨-, -, rfl⟩ := mem_nrmEs.mp hm
+    obtain ⟨x, hx⟩ : ∃ x, Rw x (mget as da a') := by
+      rcases mget_mem as da a' with e | ⟨c, hc, -⟩
+      · rw [e]; exact h.2.2.2.1
+      · exact h.2.2.2.2 _ _ hc
+    exact ⟨x, by rw [mget_nrmE hK]; exact hw _ _ _ hx (mget_canonD he a') (qm a')⟩
+  · -- the keys that stay are those of `bs` that find other values than the default, which are keys
+    -- of `as`, among `L`
+    obtain ⟨b', hm⟩ := entryKeys_mem ha
+    obtain ⟨hk', hn, rfl⟩ := mem_nrmEs.mp hm
+    rw [entryKeys_nrmE, nrms_eq_map] at hk'
+    obtain ⟨k, hkm, rfl⟩ := List.mem_map.mp hk'
+    have h1 := mget_nrmE (d := db) (a := nrm k) hK
+    have h2 := mget_canonD he k
+    obtain ⟨c, hc, e⟩ : ∃ c ∈ entryKeys as, canonD c = canonD k := by
+      by_contra h0
+      rw [mget_none h0] at h2
+      exact hn (by
+        rw [h1, canonD_nrm, canonD_nrm]
+        rw [mget_congr (canonD_nrm k), ← h2, hd])
+    have hcL := h.2.2.1 c hc
+    have hk : k = c := prim_of_canonD (hL c hcL) (by rw [← e, canonD_prim (hL c hcL)])
+    subst hk
+    rwa [nrm_prim (hL _ hcL)]
+
+theorem mapLooks_rightN {Qk Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hk : RightN Qk Rk)
+    (hw : RightN Qw Rw) {A B A' B' : Ty} {T : Option Ty} {k : LK} {xs as bs : List MapEntry}
+    {d da db : Value} (h : MapLooks Rk Rw T k xs d as da)
+    (he : canonD (.MapV A B as da) = canonD (.MapV A' B' bs db))
+    (qe : ∀ a b, MapEntry.MapEntry a b ∈ bs → Qk a ∧ Qw b) (qd : Qw db) :
+    MapLooks Rk Rw T k xs d (nrmEs (nrmE bs) (nrm db)) (nrm db) := by
+  cases hL : tabAt T k
+  · rw [mapLooks_none hL] at h ⊢; exact map_rightN hk hw h he qe qd
+  · rw [mapLooks_some hL] at h ⊢
+    exact tab_rightN hw (fun _ => tabAt_prim hL) h he (fun a b hm => (qe a b hm).2) qd
+
 variable {K : CMap} {C : Codes} {CT : DCodes}
 
 namespace Own
@@ -331,9 +403,6 @@ theorem rels_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (K
   | _ :: _, _ :: _, [], _, hs, _, _ => hs.elim
 
 end Own
-
-theorem nrm_prim {v : Value} (h : IsPrim v = true) : nrm v = v := by
-  cases v <;> simp_all [IsPrim, nrm]
 
 namespace Own
 
@@ -354,7 +423,7 @@ theorem anyR_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (K
   | _, _, b, .prop p p' e e', h, _ => by
     cases b <;> simp only [canonD, reduceCtorEq] at h
     simp only [nrm]; exact .prop ..
-  | _, _, _, .kind hk h', h, q => .kind hk (hR _ _ _ _ h' h (keysK_allKeysC _ _ q))
+  | _, _, _, .kind hk htf h', h, q => .kind hk htf (hR _ _ _ _ h' h (keysK_allKeysC _ _ q))
 theorem anyRs_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) :
     ∀ {xs as bs : List Value}, AnyRs K C R xs as → canonDs as = canonDs bs → AllKeysCl bs →
       AnyRs K C R xs (nrms bs)
@@ -399,7 +468,7 @@ theorem vkF_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (Ke
     cases b <;> try (simp only [canonD, reduceCtorEq] at he; done)
     simp only [KeysK, keysKE_iff] at q
     obtain ⟨t, qe, qd⟩ := q
-    rw [nrm]; exact ⟨t, map_rightN (hR k) (hR w) h.2 he qe qd⟩
+    rw [nrm]; exact ⟨t, mapLooks_rightN (hR k) (hR w) h.2 he qe qd⟩
   case code g =>
     have h0 := h
     cases (h : CodeR _ _ _) with

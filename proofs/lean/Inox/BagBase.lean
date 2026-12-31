@@ -661,7 +661,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       closedTy T = true ∧ erase T = T)
     (hdk : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
       ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
-    (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
+    (hef : ∀ f, S.erased f = true → O.Respects ∧
+      ∀ As, Inox.TypeFree.CallsErased As noGraph O Ps f ∧ Inox.TypeFree.CallsErased As noGraph O P f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 ∧
       ∀ T k, ElemOf S N oks F T0 κ T k → erase T = T → Inox.Encoded.noBag N T = true →
         ∀ n, Fixed O P (encTy N T) n := by
@@ -759,7 +760,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       m2.fixed hO fun v hv => (alike h he hn n).wfP [] v hv⟩ : Fixed O Ps T n ∧ Fixed O P (encTy N T) n)
   refine ⟨{ core with
     drop := hd
-    erasedFns := hef
+    erasedFns := fun f hf => erasedFn_elems (hef f hf).1 hA hfo (hef f hf).2
     dropKey := hdk
     refined := fun _ _ _ _ _ _ h => (hr _ _ _ _ _ _ h).elim
     typed := fun i hi =>
@@ -821,7 +822,8 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       closedTy T = true ∧ erase T = T)
     (hdk : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
       ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
-    (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
+    (hef : ∀ f, S.erased f = true → O.Respects ∧
+      ∀ As, Inox.TypeFree.CallsErased As noGraph O Ps f ∧ Inox.TypeFree.CallsErased As noGraph O P f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
   (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKB hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
 

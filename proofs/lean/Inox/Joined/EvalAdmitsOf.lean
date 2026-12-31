@@ -9,11 +9,11 @@ import all Inox.Semantics
 /-!
 # Evaluation keeps the closures of an oracle that lists the lambdas of the program
 
-`evalAdmits_listing` for any sound oracle with distinct evaluation and well-typed answers whose
-lambdas at the program are, as a membership test, those of `lamEntries P` (`LamsListed`), and
-whose interpretations have pure bodies (`InterpsPure`): an oracle
-that answers as another about other programs, or lists more lambdas there, such as the oracle of
-an encoded program.
+`evalAdmits_lamsListed`: evaluation keeps the closures that a sound oracle admits, with distinct evaluation and
+well-typed answers, whose lambdas at the program are, as a membership test, those of `lamEntries P`
+(`LamsListed`), such as `Oracle.listing`, or an oracle that answers as another about other programs, or lists more
+lambdas there, as that of an encoded program does. The interpretations may have quantifiers: their lambdas are then
+listed, and declare their types (`InterpsWf`).
 -/
 
 namespace Inox.Joined
@@ -47,7 +47,7 @@ theorem _root_.Inox.Semantics.Oracle.AdmitsListed.checked {O' : Oracle} {S : USi
   fun T v hv => ha _ _ (h O' S hO hLL T v hv)
 
 theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P) :=
-  fun _ _ _ => by rw [listing_lambdas, mem_lamEntries]; rfl
+  fun _ _ _ => by rw [show Oracle.listing.lambdas P = lamEntries P from rfl, mem_lamEntries]; rfl
 
 /-- A closure of a lambda of `listedLams P S`, at a context whose types are those of the listed one with
 the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
@@ -198,10 +198,11 @@ theorem apply_lamsListed {S : USig}
     · cases hu
 
 /-- Evaluation keeps the closures that the oracle admits, for a program whose bodies type
-check generically, whose type check is closed, and whose interpretations have pure bodies. -/
+check generically, whose type check is closed, and whose interpretations declare the types of their lambdas:
+the oracle lists the lambdas of those that are not pure. -/
 theorem evalAdmits_lamsListed {S : USig}
     (hO : O.SoundRest) (hD : DistinctEv O P) (hLL : LamsListed O P S)
-    (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
+    (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsWf P) :
     EvalAdmits (.admissible O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hGT hb hbd hval hag (CloAsk.admissible hA)
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
@@ -209,7 +210,13 @@ theorem evalAdmits_lamsListed {S : USig}
       hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     .inl ha
-  interp hGT _ hq _ hf _ _ _ _ _ _ hl := interp_lamsOk_pure hO hD hG hIP hGT hq hf hl
+  interp {GT} hGT q hq f hf f' us qs pts r body hl := by
+    cases hp : pure_expr (pSs P) body with
+    | true => exact interp_lamsOk_pure hO hD hG hGT hq hf hl hp (hIP.params _ _ _ _ _ _ (lookup_interpretation_mem' hl) hp)
+    | false =>
+      intro Δ ps b hm U hU tys vs hag hT hbd hval
+      exact .inl (lams_admitted_lamsListed hO hD hLL hG hGT (interp_lams_admitted hG hcl hGT hq hf hl hp) hm hU
+        hag hT.2 hbd hval).2
 
 
 end Inox.Joined

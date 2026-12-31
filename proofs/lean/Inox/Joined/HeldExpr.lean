@@ -11,7 +11,8 @@ import all Inox.Semantics
 # Held expressions
 
 An expression is held (`heldE Q B`) where its evaluation assumes no proposition, applies no closure
-and calls no uninterpreted function, and calls only the functions of `B`. Its closures,
+and calls no uninterpreted function, and calls only the functions of `B`, selects only fields and constructs
+only values with constructors of `Q`. Its closures,
 quantifiers and propositions are values, which no evaluation reads. `heldSet` gives the
 functions of a program whose bodies are held, as far as it finds them. `Inox/Joined/Held.lean`
 proves that held expressions have the same values in the semantics and in the evaluator of the
@@ -23,7 +24,7 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- The evaluation of the expression goes through no assumption of a proposition, no
+/-- The evaluation of the expression goes through no assumption of a proposition, no closure, no
 application of a closure and no call of an uninterpreted function, and calls functions of `B`
 only. -/
 def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
@@ -31,7 +32,7 @@ def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
   | .Variable _ => true
   | .Let _ x1 x2 => heldE Q B x1 && heldE Q B x2
   | .Application _ _ => false
-  | .Lambda _ _ => true
+  | .Lambda _ _ => false
   | .Forall _ _ => true
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
@@ -53,7 +54,7 @@ def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
   | .RoundTowardPositive => true
   | .RoundTowardNegative => true
   | .RoundTowardZero => true
-  | .ADT _ _ x2 => heldL Q B x2
+  | .ADT c _ x2 => Q c && heldL Q B x2
   | .IsConstructor x0 _ => heldE Q B x0
   | .ADTSelector x0 s => Q s && heldE Q B x0
   | .Equals x0 x1 => heldE Q B x0 && heldE Q B x1
@@ -166,14 +167,14 @@ def heldFuns (Q : Id → Bool) (fs : List FunDef) (B : List Id) : Bool :=
     | .Ok (.FunDef _ _ _ _ _ body) => heldE Q B body
     | _ => true
 
-/-- The functions of `B` whose bodies are held, with the functions of `B`. -/
-def heldStep (Q : Id → Bool) (fs : List FunDef) (B : List Id) : List Id :=
+/-- The functions of `B` whose bodies are held, with the functions of `B` and what `Q` allows with these. -/
+def heldStep (Q : List Id → Id → Bool) (fs : List FunDef) (B : List Id) : List Id :=
   B.filter fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ _ _ body) => heldE Q B body
+    | .Ok (.FunDef _ _ _ _ _ body) => heldE (Q B) B body
     | _ => true
 
 /-- `heldStep` `n` times. -/
-def heldIter (Q : Id → Bool) (fs : List FunDef) : Nat → List Id → List Id
+def heldIter (Q : List Id → Id → Bool) (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => heldIter Q fs n (heldStep Q fs B)
 
@@ -192,19 +193,47 @@ def nonRep (cs : List Constructor) (ss : List ADTSort) (s : Id) : Bool :=
     | .Constructor _ srt [.Param s' _] => s' == s && ss.any fun | .Sort n _ _ eq => n == srt && eq.isSome
     | _ => false
 
+/-- The invariant of the sort of the constructor `c`, if it has one, is of `B`. -/
+def invIn (cs : List Constructor) (ss : List ADTSort) (B : List Id) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some i) _) => B.contains i
+    | _ => true
+  | _ => true
+
 /-- The functions of the program that are held, as far as `heldStep` finds them: those whose
 bodies are held, with the functions that remain. Those that read a member of a class are left out,
-with their callers (`readsQuot`). -/
+with their callers (`readsQuot`), as are those that construct values of a sort whose invariant isn't held. -/
 def heldSet (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  heldIter (nonRep cs ss) fs (fs.length + 1) ((fs.filter (!readsQuot ss ·)).map fun | .FunDef f _ _ _ _ _ => f)
+  heldIter (fun B s => nonRep cs ss s && invIn cs ss B s) fs (fs.length + 1) ((fs.filter (!readsQuot ss ·)).map fun | .FunDef f _ _ _ _ _ => f)
 
 /-- The invariants of the sorts `ss`. -/
 def invNames (ss : List ADTSort) : List Id :=
   ss.filterMap fun | .Sort _ _ (some f) _ => some f | _ => none
 
-/-- The functions of `heldSet` have held bodies, and the invariants of the sorts are among
-them. -/
+/-- The fields that held expressions may select, those that are no representations of quotients, and the
+constructors with which they may construct values, of sorts whose invariants, if any, are held. -/
+def heldIds (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s : Id) : Bool :=
+  nonRep cs ss s && invIn cs ss (heldSet fs cs ss) s
+
+/-- The functions of `heldSet` have held bodies. An invariant need not be one of them: where it reads the
+representation of a quotient, what the solver assumes of the quotients says what it reads
+(`Inox.Joined.InvsRead`). -/
 def heldOk (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Bool :=
-  heldFuns (nonRep cs ss) fs (heldSet fs cs ss) && (invNames ss).all (heldSet fs cs ss).contains
+  heldFuns (heldIds fs cs ss) fs (heldSet fs cs ss)
+
+/-- The invariants of the sorts are held. -/
+def invsHeldB (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Bool :=
+  (invNames ss).all (heldSet fs cs ss).contains
+
+/-- The invariants of the sorts of the constructors of `Q` are of `B`. -/
+def CtorsHeld (Q : Id → Bool) (B : List Id) (cs : List Constructor) (ss : List ADTSort) : Prop :=
+  ∀ c, Q c = true → invIn cs ss B c = true
+
+theorem heldIds_ctors {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} :
+    CtorsHeld (heldIds fs cs ss) (heldSet fs cs ss) cs ss := fun _ h => (Bool.and_eq_true_iff.mp h).2
+
+theorem heldIds_nonRep {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {s : Id}
+    (h : heldIds fs cs ss s = true) : nonRep cs ss s = true := (Bool.and_eq_true_iff.mp h).1
 
 end Inox.Joined

@@ -310,7 +310,7 @@ theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id 
       have := ih (by simpa only [relAny] using hs) (vk_any.mpr (.tuple hvs))
       simp only [VK] at this
       exact vk_data.mpr (.mk ((hOne _ hk _ _ _ hc _).1 _ hc') hc (by rw [hr]; exact vks_rels.mp this))
-    | @kind k _ _ hkc h =>
+    | @kind k _ _ hkc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hkc
       · have h' := h
         cases vk_data.mp h with

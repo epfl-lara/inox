@@ -299,7 +299,8 @@ theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
 variables of the quantifiers that its constraints negate. -/
 theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    (h : negCheck R = true) (hA : HasQuotients R.program → R.QuotientsOk O) {vs : List Value}
+    (h : negCheck R = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
+    (hA : HasQuotients R.program → R.QuotientsOk O C) {vs : List Value}
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
     R.negated.program = R.program ∧ ∃ vs', InputSolution O R.negated vs' ∧ ∀ v ∈ vs', R.negated.Congruent O v := by
   simp only [negCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
@@ -309,11 +310,11 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
     exact ⟨_, f, h⟩
   have hS := sortsCmp_cmpSorts hcmp
-  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hEC hRsp hTW (stepGt_sub hO hTW) hft hvT
+  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hEC hRsp hTW (stepGt_sub hO hTW) hft (fun p hp => (hvT p hp).imp_right (·.1))
     (selfs_refl hO hTW hS (fun x hx T hT => by
       obtain ⟨T', hT', h, -⟩ := R.selfs_spec hx
       cases hT.symm.trans hT'
-      exact h) (hA hHQ).quots) hsol
+      exact h) (hA hHQ).quots.choose_spec.2) hsol
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.final, simps := [] } :=
     ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
@@ -400,6 +401,38 @@ theorem negCheck_kinds (R : InputRead) (sigs : List (Id × List LK × LK)) (rd :
     negCheck { R with sigs := sigs, reading := rd } = negCheck R := by
   unfold negCheck InputRead.funTysOk
   simp only [negated_kinds, compOk_kinds]
+  rfl
+
+theorem negated_refined (R : InputRead) (l : List Id) :
+    ({ R with refined := l } : InputRead).negated = { R.negated with refined := l } :=
+  openAll_comm (f := fun R => { R with refined := l }) (fun _ => rfl) (fun _ _ => rfl)
+    (fun _ _ _ _ => rfl) 100 { R with query := R.final, simps := [] }
+
+omit [ByResults] in
+mutual
+theorem compOk_refined (R : InputRead) (l : List Id) :
+    ∀ T : Ty, InputRead.compOk { R with refined := l } T = R.compOk T
+  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_refined R l T]
+  | .SigmaType ps U => by simp only [InputRead.compOk, compsOk_refined R l ps, compOk_refined R l U]
+  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_refined R l Ts]
+  | .FunctionType _ _ | .PiType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _
+  | .BagType _ | .MapType _ _ | .ADTType _ _ | .PropType => by simp only [InputRead.compOk]; rfl
+theorem compsOk_refined (R : InputRead) (l : List Id) :
+    ∀ ps : List Param, InputRead.compsOk { R with refined := l } ps = R.compsOk ps
+  | [] => rfl
+  | .Param _ T :: ps => by
+    simp only [InputRead.compsOk, compOk_refined R l T, compsOk_refined R l ps]
+theorem compOkAll_refined (R : InputRead) (l : List Id) :
+    ∀ Ts : List Ty, InputRead.compOkAll { R with refined := l } Ts = R.compOkAll Ts
+  | [] => rfl
+  | T :: Ts => by simp only [InputRead.compOkAll, compOk_refined R l T, compOkAll_refined R l Ts]
+end
+
+theorem negCheck_refined (R : InputRead) (l : List Id) :
+    negCheck { R with refined := l } = negCheck R := by
+  unfold negCheck InputRead.funTysOk
+  simp only [negated_refined, compOk_refined]
   rfl
 
 end

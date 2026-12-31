@@ -126,7 +126,8 @@ theorem vkF_fnD (hE : FoCtors E K.kinds)
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases b <;> try exact h2.elim
-    exact map_fnD (hR k hk.1.1) (hl k) (hf k hk.1.1) (hl w) (hf w hk.2) h1.2 h2.2
+    exact map_fnD (hR k hk.1.1) (hl k) (hf k hk.1.1) (hl w) (hf w hk.2) (K.looks_inf h1 hk.1.2)
+      (K.looks_inf h2 hk.1.2)
 
 theorem vkn_fnD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → FnD (VKn K C CT n k)

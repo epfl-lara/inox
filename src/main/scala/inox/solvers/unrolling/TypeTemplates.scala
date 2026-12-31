@@ -151,6 +151,12 @@ trait TypeTemplates { self: Templates =>
       QuotientRead(substituter(rep))
   }
 
+  /** The value of a quotient that is the typing's argument is the representative of its class (see
+    * [[QuotientTemplates]]). */
+  case object QuotientOwn extends TemplateInstantiator {
+    override def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]): TemplateInstantiator = this
+  }
+
   /** The representation `rep` that the value of a quotient that is the typing's argument, a call,
     * is built from, as a function of the arguments of the call (see
     * [[TemplateGenerator.quotientCallRepresentation]]). */
@@ -217,7 +223,8 @@ trait TypeTemplates { self: Templates =>
     )
 
     def unroll: Boolean = instantiator match {
-      case Constraint(_, _, free, _, _, _) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
+      case Constraint(_, _, free, inDomain, _, _) =>
+        ((if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe) || (inDomain && !free && holdsQuotient(tpe))
       case Membership(_, _) => ContractUnrolling `unroll` tpe
       case Collection(_, _, free) => (if (free) FreeUnrolling else ContractUnrolling) `unroll` tpe
       case Capture(_, _) => CaptureUnrolling `unroll` tpe
@@ -228,6 +235,7 @@ trait TypeTemplates { self: Templates =>
       case QuotientHolds(_) => true
       case QuotientBranch(_, _) => true
       case QuotientRead(_) => true
+      case QuotientOwn => true
       case QuotientResult(_) => true
       case QuotientTerm(_) => true
     }
@@ -309,6 +317,8 @@ trait TypeTemplates { self: Templates =>
         registerQuotientBranch(blocker, tpe, arg, abs, total)
       case Typing(tpe, arg, QuotientRead(rep)) =>
         registerQuotientRead(blocker, tpe, arg, rep)
+      case Typing(tpe, arg, QuotientOwn) =>
+        registerQuotientOwn(blocker, tpe, arg)
       case Typing(tpe, arg, QuotientResult(abs)) =>
         registerQuotientResult(blocker, tpe, arg, abs)
       case Typing(tpe, arg, QuotientTerm(rep)) =>
@@ -424,12 +434,14 @@ trait TypeTemplates { self: Templates =>
     case QuotientHolds(values) => registerQuotientHolds(values)
     case QuotientBranch(abs, total) => registerQuotientBranch(blocker, typing.tpe, typing.arg, abs, total)
     case QuotientRead(rep) => registerQuotientRead(blocker, typing.tpe, typing.arg, rep)
+    case QuotientOwn => registerQuotientOwn(blocker, typing.tpe, typing.arg)
     case QuotientResult(abs) => registerQuotientResult(blocker, typing.tpe, typing.arg, abs)
     case QuotientTerm(rep) => registerQuotientTerm(blocker, typing.tpe, typing.arg, rep)
     case _ => instantiateTypeConstraint(blocker, typing)
   }
 
   private def instantiateTypeConstraint(blocker: Encoded, typing: Typing): Clauses = {
+    typed(typing)
     typing.instantiator match {
       // the typing of a quantified variable guards the quantifier
       case Constraint(_, _, true, true, _, _) => unfoldTypeParameters(typing.tpe)

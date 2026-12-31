@@ -22,7 +22,8 @@ The solver doesn't name a variable of the input, or an uninterpreted function, t
 the query passes on mention, as `g` in `p (fun x => g (x + a))`: it only says that the lambda is equal to
 others where these capture equal values. The query is then read with a constant of its own for the
 variable, which it says to be equal to itself (`TermSteps.withOwn`), so that the lambda is linked as others
-are, and the rules for equal lambdas apply. This adds nothing to what the query assumes: any model
+are, and the rules for equal lambdas apply. Where the solver unfolds the call of such a lambda, the facts
+about the body name the variable, and the constant is the one of these facts. This adds nothing to what the query assumes: any model
 satisfies it, and the certificate is of the same assumptions.
 -/
 
@@ -44,10 +45,11 @@ def propLams : Nat → Expr → List (List Param × Expr)
     | .PropIf a b c | .IfExpr a b c => all [a, b, c]
     | e => Inox.Joined.lamsIn 1000 e
 
-/-- The variables of the input that lambdas of its constraints capture and that the link `L` gives no variable
-of the query, with their types. -/
+/-- The variables of the input that lambdas of its constraints or of the bodies of its functions capture and that
+the link `L` gives no variable of the query, with their types. -/
 def goneVars (R : InputRead) (L : Link) : List (Id × Ty) :=
-  let ls := R.query.flatMap fun q => propLams 1000 (R.steppedOf q)
+  let ls := (R.query.flatMap fun q => propLams 1000 (R.steppedOf q)) ++
+    R.funs.flatMap fun | .FunDef _ _ _ _ _ b => propLams 1000 b
   if ls.isEmpty then [] else
   R.vars.filter fun (x, _) => (L.ρ.lookup x).isNone && ls.any fun (ps, b) => occurs_free x (.Lambda ps b)
 
@@ -62,14 +64,23 @@ def ownSort (r : TermSteps) (L : Link) (cs : List Term) (T : Ty) : Option Term :
       if Inox.Lowered.tyEq 1000 (tyOf r.tuples (__eo_to_smt_type U)) (lowTy L.τs L.μ T) then some U else none
     | _ => none
 
-/-- Constants for the variables of `goneVars`, whose numbers the steps `r` don't have. -/
-def ownConsts (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Nat × Term) :=
+/-- Constants for the variables of `goneVars`: the one that `named`, the variables that the certificate names,
+gives where the steps `r` have it, which only their facts then mention, or else one whose number they don't
+have. -/
+def ownConsts (R : InputRead) (r : TermSteps) (L : Link) (named : List (Id × Id) := []) :
+    List (Id × Nat × Term) :=
   let gone := goneVars R L
   if gone.isEmpty then [] else
   let cs := (r.assums ++ r.base ++ r.query ++ r.facts ++ r.equations.map (·.term) ++
     r.lambdas.map (·.term)).foldl constTerms []
   let n := ((cs ++ r.fresh.filterMap fun | .define c _ => some c | _ => none).filterMap constNumber).foldl max 0
-  gone.zipIdx.filterMap fun ((x, T), i) => (ownSort r L cs T).map fun S => (x, n + 1 + i, S)
+  let known (x : Id) : Option (Id × Nat × Term) := (named.lookup x).bind fun y => cs.findSome? fun
+    | .UConst i S => match __eo_to_smt (.UConst i S) with
+      | .UConst s _ => if idOf s == y then some (x, i, S) else none
+      | _ => none
+    | _ => none
+  gone.zipIdx.filterMap fun ((x, T), i) =>
+    (known x).or ((ownSort r L cs T).map fun S => (x, n + 1 + i, S))
 
 /-- The steps `r` whose query says that the constants `own` are equal to themselves. -/
 def withOwn (r : TermSteps) (own : List (Id × Nat × Term)) : TermSteps :=

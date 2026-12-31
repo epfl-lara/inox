@@ -47,6 +47,7 @@ theorem ctors_invB (hC : Ctors Ps P S) : Ctors Ps P S.invB where
   partialP := hC.partialP
   totalP := hC.totalP
   noInv := hC.noInv
+  invHead := hC.invHead
   tctor := hC.tctor
   shapes := hC.shapes
 
@@ -83,7 +84,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
     (hq : ∀ {c d : Id} {tps tps' : List Ty} {s : Id} {ks ks' : List LK},
       S.kinds c tps = some (s, ks) → sort_equality Ps c ≠ none → S.kinds d tps' = some (s, ks') →
         S.quots d = true)
-    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) (hcoll : ∀ xs, Cd.coll xs) :
+    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) (hcoll : Cd.CollOk O Ps) :
     Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT where
   inl _ _ _ h := by simp [LSig.invB] at h
   inv := hSV
@@ -95,7 +96,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   keeps := keepsEq_reps (K := S.cmap) hO hC.ctorInj ⟨hC.kindsFn, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩
     ⟨hC.kindsFn, fun _ h => by simp [LSig.invB] at h, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩ hC.noEq
     (LSig.keysInfIn_cmap hC.wrapInf) (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
-  good {A fuel env c tps vs w s ks} hab _ hw _ _ := by
+  good {A fuel env c tps vs w s ks} _ hab _ hw _ _ := by
     intro c2 tps2 vs2 s2 ks2 he hqc _
     cases fconstruct_ok hw
     cases he
@@ -108,6 +109,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   read _ _ _ _ h := by simp [LSig.invB] at h
   selRead _ _ _ _ h := by simp [LSig.invB] at h
   qty := qtysOk_none fun _ => rfl
+  uconst := uconstsOk_none fun _ _ => rfl
 
 /-- The lowering of `S.invB` is sound in `Cd.upTo`: `lowers_eval` and `lowers_stuck` there, where its
 functions have bodies that it lowers (`hF`), which the graph `Gs` doesn't answer and the graph `G`
@@ -125,7 +127,7 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
         S.quots d = true)
     (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none)
     (hG : ∀ f o g ks k, S.invFuns f o = some (g, ks, k) → G g = none)
-    (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : ∀ xs, Cd.coll xs) :
+    (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : Cd.CollOk O Ps) :
     InvSound Gs G O Ps P S C Cd CT := by
   have hC' := ctors_invB hC
   have hSrc' : Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := source_invB hO hC hSV hSO hR hq hIF hcoll
@@ -142,7 +144,8 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
     fun _ _ _ h => by simp [LSig.invB] at h
   have hLam : ValuesOk CT S.invB C (Cd.upTo S.kinds S.quots) Gs G O Ps :=
     ⟨fun _ _ _ _ h => by simp [LSig.NamesLam, LSig.invB, LSig.at] at h,
-      fun _ _ h => by simp [LSig.invB] at h, fun _ h => by simp [LSig.invB] at h,
+      fun _ _ h => by simp [LSig.invB] at h, fun _ _ h => by simp [LSig.invB] at h,
+      fun _ h => by simp [LSig.invB] at h,
       LSig.results_none (.inr fun _ => rfl)⟩
   have hRef : RefsOk Gs G O Ps C (Cd.upTo S.kinds S.quots) S.invB CT :=
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.invB] at h, fun _ _ _ _ h => by simp [LSig.invB] at h⟩

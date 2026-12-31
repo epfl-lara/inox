@@ -203,7 +203,7 @@ theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
 
 theorem lemsCheck_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     lemsCheck R r (L.withInBs bs) = lemsCheck R r L := by
-  unfold lemsCheck Link.lemPairs Link.lemLow Link.predPairs
+  unfold lemsCheck Link.lemPairs Link.lemLow Link.predSb Link.predPairs
   simp only [sig_inBs, freeBodies_inBs]
   rfl
 
@@ -325,7 +325,7 @@ theorem mapConsts_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D :
 of arguments of the types of the parameters (`ArgT`), up to the order of sets and maps. -/
 def ArgsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) : Prop :=
   ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) → ∃ gg, G g = some gg ∧
-    ∀ j ys q, gg (.IntV j :: ys) = .Ok q → ∃ xs xs'', canonDs xs'' = canonDs ys ∧
+    ∀ j ys q, gg (.IntV j :: ys) = .Ok q → ∃ xs xs'', canonAs Ts xs'' = canonAs Ts ys ∧
       VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' CT ∧
       List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts
 
@@ -381,6 +381,11 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   /-- the applications of function values that the query has as calls have values only at codes of
   function values and at arguments of the kinds of their parameters -/
   answers : AnswersTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+  /-- the calls of the typing functions of the link are true at the lowerings of the values of their
+  types, where the fields of these are of `simpleTy` -/
+  typFns : typFnsSimple R L.typFns = true → ∀ tenv v, TrueAtV (asmC G O (linkProgram R r L)) G O R.program
+    (linkProgram R r L) L.typFns L.nm (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+    (linkCT O (linkCd O R.program) R L) tenv v
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -516,7 +521,7 @@ theorem vk_any_clo {K : CMap} {C : Codes} {CT : DCodes} {ps : List Param} {b : E
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | code hj hb => exact ⟨_, _, hj, hb, rfl⟩
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data => cases vk_data.mp r
     all_goals exact r.elim

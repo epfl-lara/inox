@@ -1,0 +1,12 @@
+(set-info :status unsat)
+; Where `pos` holds, its result type says that the numerator is positive. The check of the type of its body assumes
+; this, next to the clauses of the quotient.
+(declare-datatype Rat ((rat (num (Tuple Int Int)))))
+(define-fun eqv ((x (Tuple Int Int)) (y (Tuple Int Int))) Bool (= ((_ tuple.select 0) x) ((_ tuple.select 0) y)))
+(datatype-equality Rat eqv)
+(define-fun numerator ((q Rat)) Int ((_ tuple.select 0) (num q)))
+(define-fun pos ((q Rat)) (! Bool :var r :restrict (=> r (> (numerator q) 0))) (> (numerator q) 1))
+(declare-const r Rat)
+(assert (pos r))
+(assert (<= (numerator r) 0))
+(check-sat)

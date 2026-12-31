@@ -5,6 +5,7 @@ public import Inox.Joined.ArgSteps
 public import Inox.Joined.FreeVars
 public import Inox.Joined.TypedEval
 public import Inox.Joined.Never
+public import Inox.Joined.PerClass
 public import Inox.Local
 public import Inox.MonoAll
 import all Cpc.Logos
@@ -25,7 +26,7 @@ import all Inox.FEval
 
 `Known` has what is known, where an expression is evaluated, of the values of the variables in scope:
 the function values that have values at every argument of some types (`funs`), the expressions that
-have a value (`vals`), and the conditions that hold or fail (`trues`). `KnownV` says that an
+have a value (`vals`), the conditions that hold or fail (`trues`), and the types of lambdas (`lams`). `KnownV` says that an
 environment is so. What is known stays so under binders that don't bind the variables that it is
 about (`Known.keep`, `knownV_keep`), and the branches of a conditional know its condition
 (`Known.assume`, `knownV_assume`).
@@ -43,6 +44,9 @@ structure Known where
   vals : List Expr := []
   /-- Conditions, with their value. -/
   trues : List (Bool × Expr) := []
+  /-- The types of the values of lambdas for the semantics, where the values of the variables are of the given types for the
+  semantics. -/
+  lams : List (Id × Ty) → Expr → Option Ty := fun _ _ => none
 
 /-- The condition `e`, of the value `b`, and those, `n` deep, whose value this determines. -/
 def truths : Nat → Bool → Expr → List (Bool × Expr)
@@ -59,6 +63,7 @@ def Known.keep (K : Known) (q : Id → Bool) : Known where
   funs := K.funs.filter fun p => q p.1
   vals := K.vals.filter fun e => (fvE e).all q
   trues := K.trues.filter fun p => (fvE p.2).all q
+  lams := K.lams
 
 /-- What is known where the condition `e` has the value `b` too. -/
 def Known.assume (K : Known) (b : Bool) (e : Expr) : Known :=
@@ -81,20 +86,35 @@ def FunsV (A : Ask) (O : Oracle) (P : Program) (F : List (Id × List Ty)) (vs : 
   ∀ f Ts w, F.lookup f = some Ts → lookup_var vs f = .Ok w →
     ∀ xs, TCVLA A P Ts xs → ∃ r, Has O P w xs r
 
+/-- The variables of `S` have values in the environment of the types that `S` gives them for the
+semantics, of a sound oracle that admits every closure, in a program of total functions where `S`
+is not empty. -/
+def TysV (O : Oracle) (P : Program) (S : List (Id × Ty)) (vs : List Binding) : Prop :=
+  (S ≠ [] → O.Sound ∧ O.TypingWF P ∧ TotalFns P) ∧
+    ∀ x T, S.lookup x = some T → ∃ v, lookup_var vs x = .Ok v ∧ O.has_type P (.Env [] []) v T = true
+
 /-- What `K` says holds of the values that the environment gives. -/
 structure KnownV (A : Ask) (O : Oracle) (P : Program) (tys : List TypeBinding) (K : Known)
     (vs : List Binding) : Prop where
   funs : FunsV A O P K.funs vs
   vals : ∀ e ∈ K.vals, ∃ v m, eval O P true m (.Env tys vs) e = .Ok v
   trues : ∀ p ∈ K.trues, ∃ m, eval O P true m (.Env tys vs) p.2 = .Ok (.BoolV p.1)
+  lams : ∀ S l T us τ, K.lams S l = some T → S ≠ [] → TysV O P S us → τ = tys ∨ τ = [] →
+    ∃ v m, eval O P true m (.Env τ us) l = .Ok v ∧ O.has_type P (.Env [] []) v T = true
 
 /-- What is known of function values alone. -/
 theorem knownV_funs {tys : List TypeBinding} {vs : List Binding} {F : List (Id × List Ty)}
     (h : FunsV A O P F vs) : KnownV A O P tys { funs := F } vs :=
-  ⟨h, fun _ h => by simp at h, fun _ h => by simp at h⟩
+  ⟨h, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h⟩
 
 theorem knownV_nil {tys : List TypeBinding} {vs : List Binding} : KnownV A O P tys {} vs :=
-  ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h⟩
+  ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h⟩
+
+/-- What is known of lambdas alone, which is so in every environment without bindings of types. -/
+theorem knownV_lams {tys : List TypeBinding} {K : Known} {vs vs' : List Binding} (h : KnownV A O P tys K vs) {A' : Ask} :
+    KnownV A' O P [] { lams := K.lams } vs' :=
+  ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h,
+    fun S l T us _ hl hS hu hτ => h.lams S l T us _ hl hS hu (.inr (hτ.elim id id))⟩
 
 theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × β)} {f : Id} {b : β},
     (F.filter fun p => q p.1).lookup f = some b → q f = true ∧ F.lookup f = some b
@@ -129,7 +149,7 @@ theorem knownV_keep {tys : List TypeBinding} {K : Known} {vs vs' : List Binding}
   have hev : ∀ {e : Expr}, (fvE e).all q = true → ∀ m,
       eval O P true m (.Env tys vs') e = eval O P true m (.Env tys vs) e := fun he m =>
     Inox.Local.eval_local (fun z hz => hq z (List.all_eq_true.mp he z (fvE_sound _ hz))) m
-  refine ⟨fun f Ts w hf hw => ?_, fun e he => ?_, fun p hp => ?_⟩
+  refine ⟨fun f Ts w hf hw => ?_, fun e he => ?_, fun p hp => ?_, h.lams⟩
   · obtain ⟨h1, h2⟩ := lookup_filter_some hf
     rw [hq f h1] at hw
     exact h.funs f Ts w h2 hw
@@ -255,7 +275,7 @@ theorem knownV_assume {tys : List TypeBinding} {K : Known} {vs : List Binding}
     (he : eval O P true m (.Env tys vs) e = .Ok (.BoolV b)) :
     KnownV A O P tys (K.assume b e) vs :=
   ⟨h.funs, h.vals, fun p hp => (List.mem_append.mp hp).elim (fun hp => ⟨m, truths_ok he p hp⟩)
-    (h.trues p)⟩
+    (h.trues p), h.lams⟩
 
 /-- An expression that has a value, as known. -/
 theorem Known.hasVal_ok {tys : List TypeBinding} {K : Known} {vs : List Binding}

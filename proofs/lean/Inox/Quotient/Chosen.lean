@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Quotient.CapRep
 public import Inox.Quotient.Classes
 public import Inox.Quotient.Lowering
 public import Inox.Quotient.RespRep
@@ -53,8 +54,12 @@ structure Choice (O : Oracle) (P : Program) (F : Id → List Ty → Option (List
     HasS O P F Rep (.adt s tps) (ch a) ∧ Veq O P a (ch a) true
   eq : ∀ s tps a b, HasS O P F Rep (.adt s tps) a → HasS O P F Rep (.adt s tps) b →
     Veq O P a b true → ch a = ch b
-  /-- Equivalent values have the same chosen member, where they are representations alike. -/
-  code : O.Respects → RespRep P Rep → ∀ {a b}, equiv_value a b = true → ch a = ch b
+  /-- The member that closures capture in place of a value is the one of `capRep`. -/
+  cap : ∀ v, ch (.TupleV [v]) = .TupleV [capRep O P F Rep v]
+  /-- Equivalent values have the same chosen member, where they are representations alike and the
+  answers of the oracle are alike on equivalent questions. -/
+  code : O.Respects → Respecting QEquiv.SQ O.answer → RespRep P Rep → ∀ {a b},
+    equiv_value a b = true → ch a = ch b
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
@@ -184,10 +189,11 @@ def Least (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape)
     ∀ y, HasS O P F Rep (.adt s tps) y → Veq O P a y true → sizeOf x ≤ sizeOf y
 
 /-- A chosen member of the class of a value, of the least size, so that the values of quotients in
-its representation have smaller chosen members (`lowQ_exists`). -/
+its representation have smaller chosen members (`lowQ_exists`), and the member that closures capture in place
+of a value (`capRep`). -/
 noncomputable def least (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) (a : Value) : Value :=
-  Classical.epsilon (Least O P F Rep a)
+  withCaps (capRep O P F Rep) (fun a => Classical.epsilon (Least O P F Rep a)) a
 
 /-- A value has the shape of the values of one sort at most. -/
 theorem hasS_adt_unique {s s' : Id} {tps tps' : List Ty} {v : Value}
@@ -203,6 +209,8 @@ theorem hasS_adt_unique {s s' : Id} {tps tps' : List Ty} {v : Value}
 
 theorem least_spec (hO : O.Sound) (hL : Laws O Ps Rep) {s : Id} {tps : List Ty} {a : Value}
     (ha : HasS O Ps F Rep (.adt s tps) a) : Least O Ps F Rep a (least O Ps F Rep a) := by
+  have e : least O Ps F Rep a = Classical.epsilon (Least O Ps F Rep a) := by cases ha <;> rfl
+  rw [e]
   refine Classical.epsilon_spec (p := Least O Ps F Rep a) ?_
   have ex : ∀ n x, sizeOf x ≤ n → HasS O Ps F Rep (.adt s tps) x → Veq O Ps a x true →
       ∃ z, Least O Ps F Rep a z := by
@@ -225,8 +233,11 @@ theorem choice_least (hO : O.Sound) (hL : Laws O Ps Rep) :
     obtain ⟨s', tps', h1, h2, h3, -⟩ := least_spec hO hL ha
     obtain ⟨rfl, rfl⟩ := hasS_adt_unique ha h1
     exact ⟨h2, h3⟩
+  cap _ := rfl
   eq s tps a b ha hb h := by
-    unfold least
+    have e : ∀ {a}, HasS O Ps F Rep (.adt s tps) a →
+        least O Ps F Rep a = Classical.epsilon (Least O Ps F Rep a) := fun h => by cases h <;> rfl
+    rw [e ha, e hb]
     congr 1
     funext x
     have go : ∀ {a b : Value}, HasS O Ps F Rep (.adt s tps) a → HasS O Ps F Rep (.adt s tps) b →
@@ -236,9 +247,9 @@ theorem choice_least (hO : O.Sound) (hL : Laws O Ps Rep) :
       exact ⟨s, tps, hb, h2, veq_eucl hO hL ha hb h2 h h3,
         fun y hy hby => h4 y hy (veq_trans hO hL ha hb hy h hby)⟩
     exact propext ⟨go ha hb h, go hb ha (veq_symm hO hL ha hb h)⟩
-  code hR hs := by
+  code hR hqa hs := by
     intro a b hab
-    unfold least
+    refine withCaps_ev hab (capRep_ev hR hqa hs) ?_
     congr 1
     funext x
     have go : ∀ {a b : Value}, equiv_value a b = true → Least O Ps F Rep a x →

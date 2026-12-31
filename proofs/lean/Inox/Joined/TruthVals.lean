@@ -36,31 +36,30 @@ theorem truth_spec {R : InputRead} {r : TermSteps} {L : Link} {y : Id} {e : Expr
     (h : L.truth R r y = some e) :
     L.pre y = none ∧ (L.wkeys R).lookup y = none ∧
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some .BooleanType ∧
-      ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∀ z,
-        (q = .Variable z ∨ q = .Not (.Variable z)) → z ≠ y := by
+      (.Variable y ∈ queryOf r.tuples (appIds r) r.query → R.decides true e = true) ∧
+      (.Not (.Variable y) ∈ queryOf r.tuples (appIds r) r.query → R.decides false e = true) := by
   unfold Link.truth at h
   obtain ⟨-, h⟩ := Option.filter_eq_some_iff.mp h
   simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  refine ⟨h1, h2, ?_, fun q hq z hz => ?_⟩
+  refine ⟨h1, h2, ?_, fun hq => ?_, fun hq => ?_⟩
   · revert h3
     cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
     | none => simp
     | some T => cases T <;> simp
-  · have := h4 q hq
-    rcases hz with rfl | rfl <;> simpa using this
+  · simpa using h4 _ hq
+  · simpa using h4 _ hq
 
-/-- The variables that the query asserts, or asserts the negation of, stand for the truth of no
-quantifier. -/
-theorem truth_lit {R : InputRead} {r : TermSteps} {L : Link} {y : Id}
-    (hy : .Variable y ∈ queryOf r.tuples (appIds r) r.query ∨
-      .Not (.Variable y) ∈ queryOf r.tuples (appIds r) r.query) : L.truth R r y = none := by
-  rcases h : L.truth R r y with _ | e
-  · rfl
-  · obtain ⟨-, -, -, h4⟩ := truth_spec h
-    rcases hy with hy | hy
-    · exact absurd rfl (h4 _ hy y (.inl rfl))
-    · exact absurd rfl (h4 _ hy y (.inr rfl))
+/-- Where the constraints decide a quantifier, it holds or fails where they hold. -/
+theorem decides_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {env : Env} {b : Bool}
+    {e : Expr} (h : R.decides b e = true)
+    (hq : ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true) :
+    ∃ n, ftruth noGraph O P n env e = .Ok b := by
+  obtain ⟨q, hm, h⟩ := List.any_eq_true.mp h
+  obtain ⟨x, hx, h⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨n, hn⟩ := hq q hm
+  exact ⟨n, exprEq_eq _ _ _ h.2 ▸ h.1 ▸ signs_spec hO Inox.FLocal.asmC_local 1000 true q hn x hx⟩
 
 open Classical in
 /-- The value that the query gives a variable `y` for the truth of a quantifier of the input, in
@@ -105,6 +104,30 @@ theorem truthVal_false {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermStep
     obtain ⟨n, hn⟩ := he
     cases Inox.FMono.ftruth_detA hO hn hm
   · simpa only [decide_eq_false_iff_not, not_not] using he
+
+/-- A variable that stands for the truth of a quantifier and that a literal of the query is about has
+the value that the literals say, where the constraints hold. -/
+theorem truthVal_lit {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    {env : Env} {y : Id} {e : Expr} (h : L.truth R r y = some e)
+    (hq : ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O R.program n env q = .Ok true)
+    (hy : .Variable y ∈ queryOf r.tuples (appIds r) r.query ∨
+      .Not (.Variable y) ∈ queryOf r.tuples (appIds r) r.query) :
+    truthVal O R r L env y = some (!negated (queryOf r.tuples (appIds r) r.query) y) := by
+  obtain ⟨-, -, -, ht, hf⟩ := truth_spec h
+  cases hn : negated (queryOf r.tuples (appIds r) r.query) y with
+  | true =>
+    obtain ⟨q, hm, hz⟩ := List.any_eq_true.mp hn
+    split at hz
+    · next z =>
+      obtain rfl := beq_iff_eq.mp hz
+      exact truthVal_false hO h (decides_spec hO (hf hm) hq)
+    · cases hz
+  | false =>
+    rcases hy with hy | hy
+    · exact truthVal_true hO h (decides_spec hO (ht hy) hq)
+    · rw [show negated (queryOf r.tuples (appIds r) r.query) y = true from
+        List.any_eq_true.mpr ⟨_, hy, by simp⟩] at hn
+      cases hn
 
 /-- The value of a variable for the truth of a quantifier is the truth of the quantifier, or the
 one from which the query says that nothing follows (`truthPos`). -/

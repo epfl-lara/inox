@@ -118,6 +118,8 @@ structure GraphRespects (Gr : Graph) : Prop where
   app : ∀ v w, EV v w → (Gr.app v = none ∧ Gr.app w = none) ∨
     ∃ g h, Gr.app v = some g ∧ Gr.app w = some h ∧ ∀ vs ws, EVs vs ws → RL EV (g vs) (h ws)
   sel : ∀ s g, Gr.sel s = some g → ∀ v w, EV v w → RL EV (g v) (g w)
+  unint : ∀ f tps g, Gr.unint f tps = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+  clo : ∀ v w, EV v w → EV (Gr.clo v) (Gr.clo w)
 
 /-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
 that matches it, in an environment that gives equivalent values to the variables that the match
@@ -731,7 +733,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rotate_left
         · exact (G.not_none h).elim
         rw [fevalA, fevalA]
-        exact Or.inr (closure_ev h)
+        exact Or.inr (hG.clo _ _ (closure_ev h))
       case Forall ps b => fprop_case
       case PropAnd es => fprop_case
       case PropOr es => fprop_case
@@ -749,6 +751,9 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         simp only [resolve_all_eq hR hpt]
         split
         · exact Or.inl rfl
+        split
+        · rename_i hgu
+          exact hG.unint _ _ _ hgu _ _ hws
         · cases P with
           | Program fs cs ss is eq _ =>
             dsimp only

@@ -190,7 +190,7 @@ theorem freeCall_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (d
   have hs0 := (List.of_mem_zip hz).1
   have hs : s ∈ sigsR r := List.mem_append_right _ hs0
   have hprop := freeSigs_prop r s hs0
-  have hbty : HasTy (dataOf r) (sigsR r) s.params b s.ret := hret ▸ infer_sound hS.data hF _ _ _ _ hk
+  have hbty : Inox.Bridge.HasTy (dataOf r) (sigsR r) s.params b s.ret := hret ▸ infer_sound hS.data hF _ _ _ _ hk
   rcases valArgs_ok hvals hA with ⟨x, hx, h⟩ | ⟨vs, hvs, hus⟩
   · exact absurd h (guardOf_sound hg x (List.mem_append_left _ hx))
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s.params.map Prod.fst) (vs := vs)

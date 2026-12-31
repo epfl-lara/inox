@@ -23,9 +23,10 @@ import all Inox.Semantics
 # Closures of listed lambdas are admitted
 
 A closure of a lambda that the oracle lists, in an environment of admitted values of the types of
-its context, with type bindings of declared types, is admissible (`admissible_of_listed`). For the
-oracle `Oracle.listing`, the lambdas that the bodies of a program come to are listed, in contexts
-whose types are those of the instance (`admitted_listing`).
+its context, with type bindings of declared types, is admissible (`admissible_of_listed`). The lambdas that
+the bodies of a program come to are listed, in contexts whose types are those of the instance
+(`call_lams_admitted`, `interp_lams_admitted`), but for those of the pure bodies of interpretations, which are
+admissible without a list (`interp_lamsOk_pure`).
 -/
 
 namespace Inox.Joined
@@ -119,57 +120,7 @@ theorem admissible_of_listed (hO : O.SoundRest) (hR : DistinctEv O P)
   rw [Bool.and_eq_true, Bool.and_eq_true]
   exact ⟨h1, hg, by simpa only [erase, erase_erase, erase_all_erase_all] using h2⟩
 
-theorem listing_lambdas (P : Program) : Oracle.listing.lambdas P = lamEntries P := rfl
-
-/-- `Oracle.listing` admits every closure. -/
-theorem listing_checked (P : Program) : Oracle.listing.AdmitsChecked P := fun _ _ _ => rfl
-
-/-- A closure of a lambda of `progLams P`, at a context whose types are those of the listed one with
-the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
-type bindings of declared types that agree with `σ`, is admitted by `Oracle.listing`. -/
-theorem admitted_listing (hG : GenericBodies P)
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {σ Δ0 Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
-    {vs : List Binding} (hl : (Δ0, ps, b) ∈ progLams P) (hC : CtxSubst σ Δ0 Γ)
-    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hag : TyAgree σ tys)
-    (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
-      declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Γ vs) :
-    admitted Oracle.listing P (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
-      (.ClosureV ps b (.Env tys vs)) = true :=
-  have hO := Oracle.listing_sound.toSoundRest
-  admitted_of_checked (listing_checked P) _ _ _ _
-    (admissible_of_listed hO (distinctEv_of_respects Oracle.listing_respects) hGT hb hag hbd hval
-      (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ0, rfl, hl⟩)
-      (progLams_declared (genSig_spec hG) hl) (declared_env_subst hO hd) (ctx_subst_free hO hag hC ps b))
-
-/-- The closures of the lambdas that an expression comes to are admitted by `Oracle.listing`, with
-captured variables of declared types, where these lambdas are listed at contexts whose types are
-those of the listed ones with the type parameters replaced as `σ` says. -/
-theorem lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
-    (hL : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst σ Δ0 Δ)
-    {Δ : List (Id × Ty)} {ps : List Param} {b : Expr} (hm : LamIn P GT σ Γ e Δ ps b) {U : Ty}
-    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
-    {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree σ tys)
-    (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
-      declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Δ vs (.Lambda ps b)) {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Δ vs) :
-    (∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
-      declared_type (pSs P) (erase T) = true) ∧
-    admitted Oracle.listing P (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
-      (.ClosureV ps b (.Env tys vs)) = true :=
-  have hO := Oracle.listing_sound.toSoundRest
-  let ⟨_, hl, hC⟩ := hL Δ ps b hm
-  ⟨ctxDecl_listed hO (genSig_spec hG) hl hC hag (declared_env_subst hO hd),
-    admitted_listing hG hGT hl hC hb hag hd hbd hval⟩
-
-/-- `lams_admitted`, for the body of a function of the program at an instance of `GT`. -/
+/-- Evaluating the body of a function of the program at an instance of `GT` comes to listed lambdas. -/
 theorem call_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g)
@@ -179,16 +130,16 @@ theorem call_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P =
       ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ :=
   fun _ _ _ h => lamIn_call hG hcl hGT hq hg hl h
 
-/-- `lams_admitted`, for the body of an interpretation at an instance of `GT`. -/
+/-- Evaluating the body of an interpretation that is not pure at an instance of `GT` comes to listed lambdas. -/
 theorem interp_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f)
     {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
-      .Ok (.Interpretation f' us qs pts r body)) :
+      .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = false) :
     ∀ Δ ps b, LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b →
-      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst [] Δ0 Δ :=
-  fun _ _ _ h => lamIn_interp hG hcl hGT hq hf hl h
+      ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst [] Δ0 Δ :=
+  fun _ _ _ h => lamIn_interp hG hcl hGT hq hf hl hp h
 
 /-! ## Pure closures -/
 
@@ -383,44 +334,21 @@ theorem instResults_of {S : USig} (hG : GenericWith P S) {GT : List (Callee × L
     exact declared_erase _ _ (declared_esubst_zip (declared_erase_all _ _ hd)
       (Inox.Encoded.declared_of_erase _ (hD.2.2 _)))
 
-/-- The closures of the lambdas that the evaluation of a pure expression comes to, without type
-parameters for the type check to replace, are admitted by `Oracle.listing` in environments of
-admitted values without type bindings, where the program declares its types and the free variables
-of the expression are of declared types. -/
-theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTOk P GT) {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
-    (hm : LamIn P GT [] Γ e Δ ps b) (hp : pure_expr (pSs P) e = true) (hΓ : DeclFree (pSs P) Γ e)
-    {U : Ty} (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Δ) b = some U)
-    {vs : List Binding} (hbd : CtxBound Δ vs (.Lambda ps b))
-    {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Δ vs) :
-    DeclFree (pSs P) Δ (.Lambda ps b) ∧
-    admitted Oracle.listing P (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) (erase U))
-      (.ClosureV ps b (.Env [] vs)) = true := by
-  have hD := declFree_lamIn (tysDeclared (genSig_spec hG)).1 (instResults_of (genSig_spec hG) hGT)
-    (fun _ _ h => by simp [ibVarTy] at h) hm hp hΓ
-  obtain ⟨hpb, hps⟩ := pure_lamIn hm hp
-  refine ⟨hD, admitted_of_checked (listing_checked P) _ _ _ _ ?_⟩
-  exact admissible_of_clo (distinctEv_of_respects Oracle.listing_respects)
-    Oracle.listing_sound.toSoundRest hGT hb tyAgree_nil hpb (reads_declared_of_declared hps) hbd
-    hD hval
-
 /-- The closures of the lambdas that evaluating the body of an interpretation at an instance comes
 to are admitted, with free variables of declared types, by an oracle that admits the closures that
-check, where the interpretations of the program have pure bodies (`InterpsPure`): they are closures
-of pure lambdas, which the oracle need not list. -/
+check, where this body is pure and its parameters are of declared types if it comes to lambdas: they are
+closures of pure lambdas, which the oracle need not list. -/
 theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
-    (hG : GenericWith P S) (hIP : InterpsPure P) {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
     (hf : q.1 = .UninterpretedFun f) {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
     {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
-      .Ok (.Interpretation f' us qs pts r body)) :
+      .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = true)
+    (hdt : (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → declared_types (pSs P) (erase_all pts) = true) :
     LamsOk (.admissible O P) P GT [] (qs.zip q.2.2.1) body := by
   intro Δ ps b hm U hU tys vs hag hT hbd hval
   obtain rfl := hT.1 rfl
-  obtain ⟨hpb, hdt⟩ := hIP _ _ _ _ _ _ (lookup_interpretation_mem' hl)
   obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
   rw [hl] at hl2
   cases hl2
@@ -429,8 +357,8 @@ theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
     rw [← hTs] at hdt
     exact declared_types_mem _ hdt _ (Inox.Encoded.erase_mem_erase_all (mem_of_zip_some hx))
   have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
-    (fun _ _ h => by simp [ibVarTy] at h) hm hpb hΓ
-  obtain ⟨hpc, hpd⟩ := pure_lamIn hm hpb
+    (fun _ _ h => by simp [ibVarTy] at h) hm hp hΓ
+  obtain ⟨hpc, hpd⟩ := pure_lamIn hm hp
   exact .inl (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
     (reads_declared_of_declared hpd) hbd hDF hval)
 

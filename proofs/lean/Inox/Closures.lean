@@ -14,6 +14,7 @@ public import Inox.Steps.Exact
 public import Inox.Steps.LetNames
 public import Inox.Steps.Valued
 public import Inox.Steps.Table
+public import Inox.Steps.InhabProg
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -4736,8 +4737,8 @@ theorem stuckG_inst (hO : O.Sound) {Fs Fs' : List Fact} {G : List (Id × Expr)} 
   simp only [finstanceA] at hm hns
   split at hm
   · next bs hbs =>
-    obtain ⟨m', hm'⟩ := hS m _ (hB _ _ _ _ _ _ _ hF hvs hbs) (boundIn_params hbs tys vars)
-      (gholds_lamG hO hG hbs) hm
+    obtain ⟨m', hm'⟩ := hS (max fuel m) _ (hB _ _ _ _ _ _ _ hF (Int.le_max_left _ _) hvs hbs)
+      (boundIn_params hbs tys vars) (gholds_lamG hO hG hbs) (stuck_up hO hm (Int.le_max_right _ _))
     exact hns ⟨m', by simp only [hbs]; exact hm'⟩
   · next hbs => exact hns ⟨0, by simp only [hbs]⟩
   · cases hm
@@ -4783,7 +4784,7 @@ theorem refinesG_Forall (hO : O.Sound) {Fs Fs' : List Fact} {G : List (Id × Exp
         refine ⟨u, ?_, u'', hu'', ext_trans hx (closedLam_ext hO hc hu' hu'')⟩
         simp only [env_vars, lookup_append _ vs hb, hyi, ite_false] at hu ⊢
         exact hu
-      exact refinesG_truth hO h (hB _ _ _ _ _ _ _ hF hvs hb) hG'
+      exact refinesG_truth hO h (hB _ _ _ _ _ _ _ hF (by omega) hvs hb) hG'
         ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
           (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) b _).ok ha)
     | _ => rw [hb] at ha; cases ha
@@ -5933,7 +5934,7 @@ theorem stuckH_of {Fs : List Fact} {B : List Id} {t t' : Expr}
     (h : StuckG (O := O) (P := P) Fs B [] t t') : StuckH O P H Fs B t t' :=
   fun _ fuel env hF _ hB => h fuel env hF hB fun _ _ h => by simp at h
 
-theorem stuckH_inst {Fs Fs' : List Fact} {H' : Env → Prop} {ps : List Param} {b b' : Expr}
+theorem stuckH_inst (hO : O.Sound) {Fs Fs' : List Fact} {H' : Env → Prop} {ps : List Param} {b b' : Expr}
     (hS : StuckH O P H' Fs' (param_ids ps) b b') (hp : partialFns P = true) {fuel : Int}
     {env : Env}
     (hB : BodyFacts O P Fs Fs' ps) (hH' : BodyCtx O P H H' ps)
@@ -5948,8 +5949,8 @@ theorem stuckH_inst {Fs Fs' : List Fact} {H' : Env → Prop} {ps : List Param} {
   simp only [finstanceA] at hm hns
   split at hm
   · next bs hbs =>
-    obtain ⟨m', hm'⟩ := hS hp m _ (hB _ _ _ _ _ _ _ hF hvs hbs) (hH' _ _ _ _ _ hH hvs hbs)
-      (boundIn_params hbs tys vars) hm
+    obtain ⟨m', hm'⟩ := hS hp (max fuel m) _ (hB _ _ _ _ _ _ _ hF (Int.le_max_left _ _) hvs hbs)
+      (hH' _ _ _ _ _ hH hvs hbs) (boundIn_params hbs tys vars) (stuck_up hO hm (Int.le_max_right _ _))
     exact hns ⟨m', by simp only [hbs]; exact hm'⟩
   · next hbs => exact hns ⟨0, by simp only [hbs]⟩
   · cases hm
@@ -5989,7 +5990,8 @@ theorem refinesH_Forall (hO : O.Sound) {Fs Fs' : List Fact} {ps : List Param} {b
     | Ok bs =>
       rw [hb] at ha
       simp only at ha ⊢
-      exact h m _ x (hB _ _ _ _ _ _ _ hF hvs hb) (hH' _ _ _ _ _ hH hvs hb) ha
+      exact h (max fuel m) _ x (hB _ _ _ _ _ _ _ hF (Int.le_max_left _ _) hvs hb) (hH' _ _ _ _ _ hH hvs hb)
+        ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_right _ _) b _).ok ha)
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
@@ -6001,7 +6003,7 @@ theorem refinesH_Forall (hO : O.Sound) {Fs Fs' : List Fact} {ps : List Param} {b
     exact (Inox.FLocal.asmC_true_iff hO).2
       fun vs hvs hns =>
         let ⟨m, hm⟩ := ht vs hvs fun hp hb =>
-          stuckH_inst hS hp hB hH' hF hH hvs (hns hp hb)
+          stuckH_inst hO hS hp hB hH' hF hH hvs (hns hp hb)
         key vs m true hvs hm
 
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
@@ -7333,7 +7335,7 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
   (stepV cs ss fns fe s Fs s.pos e).or
     (rewriteT (bodyFacts cs ss) (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
         (s.rule == "logic" && propLogicCheck cs Fs t s.result) ||
-        Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
+        Inox.Steps.InhabProg.truthCheckP cs ss 20 false s.rule Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
@@ -7909,7 +7911,8 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
       · exact propLogicCheck_refinesT hO hP hc.2
-      · exact Inox.Steps.truthCheck_refines hO (fun h => by cases h) hTW hc
+      · exact Inox.Steps.InhabProg.truthCheckP_refines hO (by subst hP; rfl) (by subst hP; rfl)
+          (fun h => by cases h) hTW hc
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/

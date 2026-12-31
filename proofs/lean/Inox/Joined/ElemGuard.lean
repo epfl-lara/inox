@@ -158,7 +158,7 @@ theorem map_typedAs {A B A' B' : Ty} {es : List MapEntry} {d : Value}
   obtain ⟨_, _, _, _, he, hA', hB', hFA, hFB, hKI, hdV, hesV⟩ := hasV_map hw
   cases he
   obtain ⟨hEA, hEB⟩ : EqTy D A ∧ EqTy D B := by
-    simp only [HasV] at hw; exact hw.2.2.2.2.1.2
+    simp only [HasV] at hw; exact ⟨hw.2.2.2.2.1.2.1, hw.2.2.2.2.1.2.2.1⟩
   obtain ⟨d', hd1, hd2, hd3⟩ := hd
   have hK : ∀ a : Value, ∃ u, (∃ e ∈ es, entKey e = a) → TypedAs D O P A a u := fun a => by
     by_cases h : ∃ e ∈ es, entKey e = a
@@ -180,11 +180,11 @@ theorem map_typedAs {A B A' B' : Ty} {es : List MapEntry} {d : Value}
     obtain ⟨e, he, rfl⟩ := hys y hy
     exact ⟨(hf _ ⟨e, he, rfl⟩).2.1, (hg _ ⟨e, he, rfl⟩).2.1⟩
   refine ⟨.MapV A B ys d', ?_, hasV_map_of' (erase_frag hFA) (erase_frag hFB) hFA hFB hKI hEA hEB
-    hd2 hyV, fun env' => ?_⟩
+    (hasV_map_finFree hw) hd2 hyV, fun env' => ?_⟩
   · have h1 : trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
       simp only [trV, hA', erase_frag hFA]
     rw [h1]
-    refine (trV_map_eq hD hFA hKI hd2 hdV hyV hesV).mpr ⟨hd1, fun k _ => ?_⟩
+    refine trV_map_eq_of hD hFA hKI hd2 hdV hyV hesV hd1 fun k _ => ?_
     rw [getE_dedup]
     exact trV_getE_map hd1 fun e he => ⟨(hf _ ⟨e, he, rfl⟩).1, (hg _ ⟨e, he, rfl⟩).1⟩
   · refine (Inox.Lowered.has_type_map hO hTW).mpr ⟨A, B, ys, d', rfl, ?_, ?_, hd3 env',
@@ -512,7 +512,7 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
     exact ⟨_, tuple_typedAs hO hTW hfr hus hl⟩
   | .SetType A, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
     obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hok : ekTyOk D τ τs M A = true := hok
+    have hok : ekTyOk D τ τs M A = true := by simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.1
     simp only [lowTy] at hw ⊢
     obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTWs).mp hv
     obtain ⟨B, ws, rfl, hB, hFA, hws⟩ := hasV_set hw

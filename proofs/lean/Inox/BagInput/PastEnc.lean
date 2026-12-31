@@ -182,7 +182,7 @@ theorem covPair_arrowInst (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (h
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by

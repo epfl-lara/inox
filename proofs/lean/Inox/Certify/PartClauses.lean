@@ -101,7 +101,7 @@ def itemClauses (D : List Data) (k : ClassShape) (ps all : List (List SmtTerm ×
   let pair := fun (a b : List SmtTerm × SmtTerm × SmtTerm) =>
     impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))
   ps.map (fun p => impsOf p.1 (.eq p.2.1 (k.cls D p.2.1))) ++
-    ps.flatMap fun a => all.flatMap fun b => [pair a b, pair b a]
+    (k.paired ps).flatMap fun a => all.flatMap fun b => [pair a b, pair b a]
 
 /-- The clauses of the fields of the variables `ys` among the terms `ts` for the quotient `q`. -/
 def partClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : List Id) (ts : List SmtTerm)
@@ -324,19 +324,21 @@ theorem itemClauses_hold {q : ClassSig} (hq : ClassOk G O P D q) {k : ClassShape
   have hbool : ∀ a b, ∃ β, __smtx_model_eval M (.eq a b) = .Boolean β := fun a b => by
     simp only [__smtx_model_eval]
     exact eval_eq_bool _ _
-  have hpair : ∀ a b : List SmtTerm × SmtTerm × SmtTerm, TestedOk G O P D q M a →
+  have hpair : k.hasF = true → ∀ a b : List SmtTerm × SmtTerm × SmtTerm, TestedOk G O P D q M a →
       TestedOk G O P D q M b →
       __smtx_model_eval M (impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))) =
-        .Boolean true := fun a b ha hb =>
+        .Boolean true := fun hkf a b ha hb =>
     (impsOf_holds (hbool _ _) fun g hg => (List.mem_append.mp hg).elim (ha.1 g) (hb.1 g)).2 fun h =>
-      pair_holds hk hq hC hPC (ha.2 fun g hg => h g (List.mem_append_left _ hg))
+      pair_holds hk hq hkf hC hPC (ha.2 fun g hg => h g (List.mem_append_left _ hg))
         (hb.2 fun g hg => h g (List.mem_append_right _ hg))
   simp only [itemClauses, List.mem_append, List.mem_map, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
     or_false] at hc
   rcases hc with ⟨p, hp, rfl⟩ | ⟨a, ha, b, hb, rfl | rfl⟩
   · exact (impsOf_holds (hbool _ _) (hps p hp).1).2 fun h => (cls_holds hk hC ((hps p hp).2 h)).2
-  · exact hpair a b (hps a ha) (hall b hb)
-  · exact hpair b a (hall b hb) (hps a ha)
+  · obtain ⟨hkf, ha⟩ := ClassShape.mem_paired ha
+    exact hpair hkf a b (hps a ha) (hall b hb)
+  · obtain ⟨hkf, ha⟩ := ClassShape.mem_paired ha
+    exact hpair hkf b a (hall b hb) (hps a ha)
 
 /-- The clauses of the fields hold in a model where the calls and the variables agree with a solution
 whose variables `ys` have fields that are their own classes. -/

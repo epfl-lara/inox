@@ -138,7 +138,34 @@ theorem sameEntries_le (xs ys : List MapEntry) (d e : Value) : ∀ (ks : List Ma
       all_goals exact .refl _
     all_goals exact .refl _
 
+theorem distinctKeys_le : ∀ (es : List MapEntry) (acc : List Value),
+    Le (distinctKeys eq acc es) (distinctKeys eq' acc es)
+  | [], _ => by simp only [distinctKeys]; exact .refl _
+  | .MapEntry k _ :: es, acc => by
+    simp only [distinctKeys]
+    rcases contains_le h k acc with e | e <;> rw [e]
+    · exact .inl rfl
+    · cases contains eq acc k
+      · simp only []
+        split
+        · exact distinctKeys_le es acc
+        · rcases distinctKeys_le es (k :: acc) with e | e <;> rw [e]
+          · exact .inl rfl
+          · exact .refl _
+      all_goals exact .refl _
+
+theorem keysCover_le {P P' : Program} (hP : ∀ eq t xs ys, keysCover eq P t xs ys = keysCover eq P' t xs ys) (t : Ty)
+    (xs ys : List MapEntry) : Le (keysCover eq P t xs ys) (keysCover eq' P' t xs ys) := by
+  rw [← hP]
+  simp only [keysCover]
+  split
+  · exact .refl _
+  · rcases distinctKeys_le h (append_entries xs ys) [] with e | e <;> rw [e]
+    · exact .inl rfl
+    · exact .refl _
+
 theorem rstep_le {P P' : Program} (hP : ∀ c, sort_equality P c = sort_equality P' c)
+    (hK : ∀ eq t xs ys, keysCover eq P t xs ys = keysCover eq P' t xs ys)
     {ce ce' : Id → List Ty → List Value → Result Value} (hc : ∀ f tps vs, Le (ce f tps vs) (ce' f tps vs))
     (a b : Value) : Le (rstep eq P ce a b) (rstep eq' P' ce' a b) := by
   cases a <;> cases b <;> simp only [rstep]
@@ -158,18 +185,29 @@ theorem rstep_le {P P' : Program} (hP : ∀ c, sort_equality P c = sort_equality
       · exact .refl _
       · exact subBag_le h xs ys
       all_goals exact .refl _
-  · next xs d _ _ ys e =>
+  · next t _ xs d _ _ ys e =>
+    have hs : Le (match sameEntries eq xs xs d ys e with
+        | .Ok true => sameEntries eq ys xs d ys e
+        | r => r) (match sameEntries eq' xs xs d ys e with
+        | .Ok true => sameEntries eq' ys xs d ys e
+        | r => r) := by
+      rcases sameEntries_le h xs ys d e xs with e2 | e2 <;> rw [e2]
+      · exact .inl rfl
+      · rcases sameEntries eq xs xs d ys e with (_ | _) | _ | _
+        · exact .refl _
+        · exact sameEntries_le h xs ys d e ys
+        all_goals exact .refl _
     rcases h d e with e1 | e1 <;> rw [e1]
     · exact .inl rfl
     · rcases eq d e with (_ | _) | _ | _
-      · exact .refl _
       · simp only []
-        rcases sameEntries_le h xs ys d e xs with e2 | e2 <;> rw [e2]
+        rcases keysCover_le h hK t xs ys with e2 | e2 <;> rw [e2]
         · exact .inl rfl
-        · rcases sameEntries eq xs xs d ys e with (_ | _) | _ | _
+        · rcases keysCover eq P t xs ys with (_ | _) | _ | _
           · exact .refl _
-          · exact sameEntries_le h xs ys d e ys
+          · exact hs
           all_goals exact .refl _
+      · exact hs
       all_goals exact .refl _
   · next c tps xs d _ ys =>
     rw [hP c]
@@ -189,12 +227,13 @@ theorem rstep_le {P P' : Program} (hP : ∀ c, sort_equality P c = sort_equality
 end
 
 theorem rveq_le {P P' : Program} (hP : ∀ c, sort_equality P c = sort_equality P' c)
+    (hK : ∀ eq t xs ys, keysCover eq P t xs ys = keysCover eq P' t xs ys)
     {ce ce' : Id → List Ty → List Value → Result Value} (hc : ∀ f tps vs, Le (ce f tps vs) (ce' f tps vs))
     (a b : Value) : Le (rveq P ce a b) (rveq P' ce' a b) := by
   have H : ∀ k a b, Le (rveqN P ce k a b) (rveqN P' ce' k a b) := fun k => by
     induction k with
     | zero => exact fun _ _ => .refl _
-    | succ k ih => exact fun a b => rstep_le ih hP hc a b
+    | succ k ih => exact fun a b => rstep_le ih hP hK hc a b
   exact H _ a b
 
 /-! ### The oracles -/
@@ -553,7 +592,11 @@ theorem runOracle_le {C C' : Program → Int → Id → List Ty → List Value �
     cases P; cases P'
     obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hP
     exact fun _ => rfl
-  have hv := rveq_le hs hc
+  have hk : ∀ eq t xs ys, keysCover eq P t xs ys = keysCover eq P' t xs ys := by
+    cases P; cases P'
+    obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hP
+    exact fun _ _ _ _ => rfl
+  have hv := rveq_le hs hk hc
   exact ⟨fun _ _ => rfl, fun _ _ => rfl, hv, fun xs v => contains_le hv v xs, fun xs ys => subsetOf_le hv ys xs,
     fun xs v => bagGet_le hv v xs, fun xs k d => mapGet_le hv k d xs⟩
 

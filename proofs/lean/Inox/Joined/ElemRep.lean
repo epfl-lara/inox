@@ -252,7 +252,8 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
     refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
     · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       obtain ⟨u, hm, r⟩ := repVs_right hr z hz
-      exact ek_has_typeR (A := A) hok he' hf r (hu u hm) (hx z hz) (htm u hm)
+      exact ek_has_typeR (A := A) (by simp only [Bool.and_eq_true] at hok; exact hok.1) he' hf r (hu u hm)
+        (hx z hz) (htm u hm)
     · have h2 := ht.2.2
       simp only [decide_eq_true_eq] at h2 ⊢
       obtain ⟨f, hf⟩ := h2
@@ -323,6 +324,47 @@ theorem eks_have_typesR : ∀ {As : List Ty} {es : List LK}, ekTysOk D τ τs M 
     exact ⟨ek_has_typeR hok.1 h1 hf.1 r hu hx ht.1, eks_have_typesR hok.2 h2 hf.2 rs hus hr ht.2⟩
 end
 
+/-- A map of a type of `tabK`, whose elements have the representatives of `C`, is lowered to one of
+its lowered type in the program of Logos. -/
+theorem tab_has_typeR {A B : Ty} {e : LK} (hok : tabTyOk D τ τs M (.MapType A B) = true)
+    (he : tabK τ ds A B = some e) (hf : richFree ds (.MapType A B) = true) {u v : Value}
+    (hr : RepV C.rep u v) (hu : OfTy cs ss (.MapType A B) u) (hx : OfTy cs ss (.MapType A B) v)
+    (ht : O.has_type P (.Env [] []) u (.MapType A B) = true) :
+    O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowC cs ss cd K τ τs M (.MapType A B) v)
+      (lowTy τs M (.MapType A B)) = true := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, -⟩, -⟩, -⟩ := hok
+  simp only [richFree, Bool.and_eq_true] at hf
+  obtain ⟨kk, ww, hka, hwb, -, -⟩ := tabK_spec he
+  cases hu with
+  | map u1 u2 ud =>
+  cases hx with
+  | map h1 h2 hd =>
+  cases hr with
+  | leaf h => cases h
+  | map hr hrd =>
+  simp only [lowC, lowTy]
+  (rw [(hTW.so hO).has_type] at ht <;> try twf); up_typing
+  simp only [Bool.and_eq_true] at ht ⊢
+  obtain ⟨_, htd, htm, htk⟩ := ht
+  have htm := map_has_type_mem hO hTW htm
+  refine ⟨⟨by simp [env_types, resolve_empty hO], by simp [env_types, resolve_empty hO]⟩,
+    ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hB hwb hf.2 hrd ud hd htd, map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
+  · obtain ⟨en, hab, he⟩ := List.mem_map.mp hm
+    cases en with
+    | MapEntry a' b' =>
+    simp only [entryKey, entryVal, MapEntry.MapEntry.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨a, b, hm', ra, rb⟩ := repVE_mem hr hab
+    have := htm a b hm'
+    exact ⟨ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hA hka hf.1 ra (u1 a b hm') (h1 a' b' hab) this.1,
+      ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hB hwb hf.2 rb (u2 a b hm') (h2 a' b' hab) this.2⟩
+  · simp only [decide_eq_true_eq] at htk ⊢
+    obtain ⟨f, hf⟩ := htk
+    exact ⟨f, distinct_related hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka))
+      (repVE_keys hr fun a b a' b' h h' r => ek_vhR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hka r
+        (u1 a b h) (h1 a' b' h') (htm a b h).1) hf⟩
+
 /-- The value of the query of a variable of the input of a set or a map, whose elements have the
 representatives of `C`, is of the type of the variable of the query in the program of Logos. -/
 theorem sm_has_typeR {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs ds M T' T = true)
@@ -332,7 +374,13 @@ theorem sm_has_typeR {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs d
       true := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
-  exact ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hok (smKind_ek hk) hf hr hu hv ht
+  rcases smKind_cases hk with he | ⟨A, B, rfl, he, ht'⟩
+  · rcases hok with ⟨-, hok⟩ | ⟨he', -⟩
+    · exact ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hok he hf hr hu hv ht
+    · rw [he] at he'; cases he'
+  · rcases hok with ⟨he', -⟩ | ⟨-, hok⟩
+    · rw [he] at he'; cases he'
+    · exact tab_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hok ht' hf hr hu hv ht
 
 end
 

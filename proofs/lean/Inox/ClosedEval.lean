@@ -776,4 +776,132 @@ theorem evalsTo_never {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List
     cases b <;> cases this
   · cases h
 
+/-! ## Equality -/
+
+/-- Whether two literals of one kind are the same. -/
+def litSame : Value → Value → Option Bool
+  | .IntV i, .IntV j => some (decide (i = j))
+  | .BoolV a, .BoolV b => some (decide (a = b))
+  | .UnitV, .UnitV => some true
+  | .CharV a, .CharV b => some (decide (a = b))
+  | .StringV a, .StringV b => some (decide (a = b))
+  | .RealV a b, .RealV c d => some (decide (a = c ∧ b = d))
+  | .BVV s w x, .BVV t v y => some (decide (s = t ∧ w = v ∧ x = y))
+  | .FPV a b x, .FPV c d y => some (decide (a = c ∧ b = d ∧ x = y))
+  | _, _ => none
+
+/-- Whether the constructor `c` is of a sort without an equality of its own. -/
+def plainCtor (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ _ none) => true
+    | _ => false
+  | _ => false
+
+mutual
+/-- What the equality of the semantics says of two values, where these represent enough of them: values of different
+constructors differ, whatever their fields. -/
+def ceq (cs : List Constructor) (ss : List ADTSort) : CVal → CVal → Option Bool
+  | .lit v, .lit w => litSame v w
+  | .adt c g, .adt d h => if !plainCtor cs ss c then none else if c = d then ceqs cs ss g h else some false
+  | .tup g, .tup h => ceqs cs ss g h
+  | _, _ => none
+/-- `ceq` of the fields of two values. -/
+def ceqs (cs : List Constructor) (ss : List ADTSort) : CEnv → CEnv → Option Bool
+  | .nil, .nil => some true
+  | .cons _ a g, .cons _ b h => match ceq cs ss a b, ceqs cs ss g h with
+    | some false, _ | _, some false => some false
+    | some true, some true => some true
+    | _, _ => none
+  | _, _ => none
+end
+
+theorem litSame_ok {O : Oracle} {P : Program} (hO : O.Sound) {v w : Value} {r s : Bool} {fuel : Int} (h : litSame v w = some r)
+    (he : O.value_eq P fuel v w = .Ok s) : s = r := by
+  rw [hO.value_eq] at he
+  unfold litSame at h
+  split at h <;> try (cases h; done)
+  all_goals
+    simp only [Option.some.injEq] at h
+    simp only [Result.Ok.injEq] at he
+    subst h he
+    simp
+
+mutual
+theorem ceq_ok {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes} {fuel : Int} :
+    ∀ {a b : CVal} {v w : Value} {r s : Bool}, ceq cs ss a b = some r → Rep a v → Rep b w →
+      O.value_eq (.Program fns cs ss is eqm ft) fuel v w = .Ok s → s = r
+  | .lit _, .lit _, _, _, _, _, h, ha, hb, he => by
+    simp only [Rep] at ha hb
+    subst ha hb
+    exact litSame_ok hO (by simpa only [ceq] using h) he
+  | .adt c g, .adt d g', _, _, r, s, h, ha, hb, he => by
+    simp only [Rep] at ha hb
+    obtain ⟨_, vs, rfl, ha⟩ := ha
+    obtain ⟨_, ws, rfl, hb⟩ := hb
+    simp only [ceq] at h
+    split at h
+    · cases h
+    · next hc =>
+      have hq : sort_equality (.Program fns cs ss is eqm ft) c = none := by
+        simp only [Bool.not_eq_true', Bool.not_eq_false, plainCtor] at hc
+        split at hc
+        · next hl =>
+          split at hc
+          · next hs => simp only [sort_equality, hl, hs]
+          · cases hc
+        · cases hc
+      rw [hO.value_eq] at he
+      simp only [hq] at he
+      split at h
+      · next hcd =>
+        subst hcd
+        simp only [↓reduceDIte] at he
+        exact ceqs_ok hO h ha hb he
+      · next hcd =>
+        simp only [hcd, ↓reduceDIte, Result.Ok.injEq] at he
+        cases h
+        exact he.symm
+  | .tup g, .tup g', _, _, r, s, h, ha, hb, he => by
+    simp only [Rep] at ha hb
+    obtain ⟨vs, rfl, ha⟩ := ha
+    obtain ⟨ws, rfl, hb⟩ := hb
+    rw [hO.value_eq] at he
+    exact ceqs_ok hO (by simpa only [ceq] using h) ha hb he
+theorem ceqs_ok {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes} {fuel : Int} :
+    ∀ {a b : CEnv} {vs ws : List Value} {r s : Bool}, ceqs cs ss a b = some r → RepF a vs → RepF b ws →
+      O.values_eq (.Program fns cs ss is eqm ft) fuel vs ws = .Ok s → s = r
+  | .nil, .nil, [], [], _, _, h, _, _, he => by
+    rw [hO.values_eq] at he
+    simp only [ceqs, Option.some.injEq] at h
+    cases h; cases he; rfl
+  | .cons _ a g, .cons _ b g', v :: vs, w :: ws, r, s, h, ha, hb, he => by
+    simp only [RepF] at ha hb
+    rw [hO.values_eq] at he
+    simp only at he
+    simp only [ceqs] at h
+    split at he
+    · next t ht =>
+      have h1 := fun {r} (h : ceq cs ss a b = some r) => ceq_ok hO h ha.1 hb.1 ht
+      split at he
+      · next ht' =>
+        have h2 := fun {r} (h : ceqs cs ss g g' = some r) => ceqs_ok hO h ha.2 hb.2 he
+        split at h
+        · next h' => have := h1 h'; simp_all
+        · cases h; exact h2 (by assumption)
+        · cases h; exact h2 (by assumption)
+        · cases h
+      · next ht' =>
+        cases he
+        split at h
+        · cases h; rfl
+        · cases h; rfl
+        · next h' _ => have := h1 h'; simp_all
+        · cases h
+    · cases he
+    · cases he
+end
+
 end Inox.ClosedEval

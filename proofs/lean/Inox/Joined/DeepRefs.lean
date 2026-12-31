@@ -46,7 +46,8 @@ the kind `k` of the symbol (`tagsB`). -/
 def deepSortIn (D : List Data) (R : InputRead) (L : Link) (k : LK) (T A : Ty) : Bool :=
   L.argN R T && qArg (plainDatas D) A && (kind D A).isSome &&
     rk D (rkIn (L.rkInsts R D)) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A &&
-    tagsB (L.sig R) (keysCDatas D) k A
+    tagsB (L.sig R) (keysCDatas D) k A && finFreeD D A && k.tabFree &&
+    (argK L.τ (L.ds R) (L.cg R) T).tabFree && L.kindsTabFree R
 
 /-- The typings of the terms of the calls `cs` of the typing symbols of types of `Link.decDeep`, each
 unless the call is false, or one of the conditions `ways` holds, under which the term may hold no value
@@ -313,7 +314,7 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     rw [hname]
     simp only [Link.mngC, Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
   simp only [deepSortIn, Bool.and_eq_true] at hds
-  obtain ⟨⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩, htg⟩ := hds
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩, htg⟩, hfA⟩, hkt⟩, hat⟩, hLt⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩, hQe⟩ := hdd
   have tv : TCV O R.program (erase T) v :=
@@ -327,7 +328,8 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     (classCodes_chain hO.toSoundRest) hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
-    (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty (keysCDatas_all _) htg tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
+    (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd)
+      hfA hLt hat hrk hty (keysCDatas_all _) htg hkt tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `symFnRefs` hold. -/
@@ -401,6 +403,7 @@ theorem symFnRefs_interps [ByResults] (R : InputRead) (is : List Interpretation)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     symFnRefs { R with interps := is } r L V ways cs = symFnRefs R r L V ways cs := rfl
 
+unseal Link.rtypSym in
 theorem deepRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     deepRefs { R with interps := is } r L V ways cs = deepRefs R r L V ways cs := by

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Applications.Captures
+public import Inox.Joined.TabArgs
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -342,6 +343,39 @@ theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Va
   exact ⟨funPlain_closure hfp, he ▸ hfp.2⟩
 
 mutual
+/-- The types of `Link.argP` are of `Link.argN`. -/
+theorem argP_argN {L : Link} {R : InputRead} : ∀ {T : Ty}, L.argP R T = true → L.argN R T = true
+  | .RefinementType _ T _, h => by
+    simp only [Link.argP, argL] at h; simp only [Link.argN]; exact argP_argN h
+  | .TupleType Ts, h => by
+    simp only [Link.argP, argL] at h; simp only [Link.argN]; exact argPs_argNs h
+  | .SetType _, h | .MapType _ _, h | .ADTType _ _, h => by
+    simp only [Link.argN, h, Bool.true_or]
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [Link.argP, argL] at h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .BagType _, h | .PropType, h | .SigmaType _ _, h => by simpa only [Link.argN] using h
+theorem argPs_argNs {L : Link} {R : InputRead} : ∀ {Ts : List Ty},
+    argLs (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo Ts = true → L.argNs R Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [argLs, Bool.and_eq_true] at h
+    simp only [Link.argNs, argP_argN (L := L) (R := R) (T := T) h.1, argPs_argNs h.2, Bool.and_self]
+end
+
+/-- What `Link.argN` asks of a type of maps, where it isn't of `Link.argP`: no kind of `ekOf`, keys of
+`Link.argP` and values of `Link.argN`. -/
+theorem argN_map {L : Link} {R : InputRead} {A B : Ty} (h : L.argN R (.MapType A B) = true) :
+    L.argP R (.MapType A B) = true ∨
+      ekOf L.τ (L.ds R) (.MapType A B) = none ∧ L.argP R A = true ∧ L.argN R B = true := by
+  simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  rcases h with (h | ⟨⟨⟨⟨he, ha⟩, -⟩, hb⟩, -⟩) | ht
+  · exact .inl h
+  · exact .inr ⟨he, ha, hb⟩
+  · obtain ⟨hf, hA, hB, -⟩ := argT_spec ht
+    exact .inr ⟨ekOf_map_fin hf, hA, argP_argN hB⟩
+
+mutual
 /-- A value of the kind of a type of `argN` is of the type, as `OfTy` types it and at its erasure. -/
 theorem argN_of_has
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
@@ -387,8 +421,7 @@ theorem argN_of_has
       .set (tcve_iff.2 fun x hm => (hp x hm).2)
         (storedOk_iff.mpr ⟨(hA _ rfl).trans (erase_erase E).symm, hn⟩)⟩
   | .MapType A B, ha, x, h => by
-    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
-    rcases ha with ha | ⟨⟨⟨⟨he, ha⟩, -⟩, hb⟩, -⟩
+    rcases argN_map ha with ha | ⟨he, ha, hb⟩
     · exact argP_of_has hS ha h
     simp only [argK, he, Option.getD_none] at h
     cases h with
@@ -409,8 +442,14 @@ theorem argN_of_has
           (hB _ rfl).trans (erase_erase B).symm⟩⟩
   | .ADTType s Us, ha, x, h => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha, -⟩
+    rcases ha with (ha | ⟨ha, -⟩) | ha
     · exact argP_of_has hS ha h
+    rotate_left
+    · -- a datatype whose values are the same where they are lowered to one value
+      obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      have ho := kA_ofTy (kindsA_link hkd) (fun _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) (kA_kdom hd) h
+      exact ⟨ho, kA_tcv (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho⟩
     rcases ha with ha | ⟨hkf, hd⟩
     swap
     · -- a datatype whose values are lowered along the types of its fields
@@ -593,7 +632,11 @@ theorem argN_val
     refine ⟨ho.2, fun on => ?_⟩
     have ha0 := ha
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha | ⟨hkf, hd⟩, -⟩
+    rcases ha with (ha | ⟨ha | ⟨hkf, hd⟩, -⟩) | ha
+    rotate_right
+    · obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      exact kA_per (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho.1 (hp on)
     · exact argP_per hS ha h (hp on)
     · obtain ⟨i, he, hs, hU, hn⟩ := cloArg_spec hcl ha
       cases he
@@ -609,8 +652,7 @@ theorem argN_val
     have ho := argN_of_has hS hcl ha h
     refine ⟨ho.2, fun on => ?_⟩
     have hp := hp on
-    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
-    rcases ha with ha | ⟨⟨⟨⟨he, -⟩, -⟩, hb⟩, -⟩
+    rcases argN_map ha with ha | ⟨he, -, hb⟩
     · exact argP_per hS ha h hp
     simp only [erase] at hp ⊢
     have ht := ho.2
@@ -838,7 +880,7 @@ noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead
     Result Value :=
   match vs with
   | .IntV j :: xs' =>
-    if h : ∃ r, ∃ xs, (∃ xs'', canonDs xs'' = canonDs xs' ∧
+    if h : ∃ r, ∃ xs, (∃ xs'', canonAs Ts xs'' = canonAs Ts xs' ∧
           VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) ∧
         List.Forall₂ (ArgT O R H) xs Ts ∧
         List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧
@@ -853,52 +895,63 @@ variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
 /-- `W` relates values of the input to arguments up to what the graphs of function variables read
 of these: closures of the same function and code, and values of the same normal forms. -/
-def ArgsRel (W : List Value → List Value → Prop) : Prop :=
-  ∀ xs us us', (List.Forall₂ SameArg us us' ∨ canonDs us = canonDs us') → W xs us → W xs us'
+def ArgsRel (Ts : List Ty) (W : List Value → List Value → Prop) : Prop :=
+  ∀ xs us us', (List.Forall₂ SameArg us us' ∨ canonAs Ts us = canonAs Ts us') → W xs us → W xs us'
 
 /-- `appFun` answers a code and arguments as it answers the code and the same arguments up to
 closures of the same function and code (`SameArg`): it relates the values of the input to the
 arguments through their kinds only. -/
 theorem appFun_congr {O : Oracle} {R : InputRead} {K : CMap} {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)}
     {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {vs vs' : List Value}
-    {W : List Value → List Value → Prop} (hW : ArgsRel W) (hs : List.Forall₂ SameArg vs vs') :
+    {W : List Value → List Value → Prop} (hW : ArgsRel Ts W) (hs : List.Forall₂ SameArg vs vs') :
     appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (.IntV j :: vs) = appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (.IntV j :: vs') := by
   simp only [appFun]
   refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K.name τ τs μ ds U r)) ?_ _
   intro r
   have go : ∀ {us us' : List Value}, List.Forall₂ SameArg us us' → ∀ xs,
-      (∃ xs'', canonDs xs'' = canonDs us ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) →
-      ∃ xs'', canonDs xs'' = canonDs us' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT :=
+      (∃ xs'', canonAs Ts xs'' = canonAs Ts us ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) →
+      ∃ xs'', canonAs Ts xs'' = canonAs Ts us' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT :=
     fun hs xs ⟨xs'', h0, h1⟩ =>
-      let ⟨ys, hy1, hy2⟩ := canonDs_sameArgs h0 hs
+      let ⟨ys, hy1, hy2⟩ := canonAs_sameArgs h0 hs
       ⟨ys, hy2, vks_sameArgs h1 hy1⟩
   exact ⟨fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, go hs xs h1, h2, h3, h4, h5, hW _ _ _ (.inl hs) h6⟩,
     fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, go (sameArgs_symm hs) xs h1, h2, h3, h4, h5,
       hW _ _ _ (.inl (sameArgs_symm hs)) h6⟩⟩
 
+/-- `appFun` answers a code and arguments of the same normal forms `canonAs` alike: it relates the
+values of the input to the arguments up to the order of sets and maps, and to tables by their
+lookups. -/
+theorem appFun_congr_canonA {O : Oracle} {R : InputRead} {K : CMap} {C : Codes}
+    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
+    {W : List Value → List Value → Prop} (hW : ArgsRel Ts W) {x y : Value} {vs vs' : List Value}
+    (hx : canonD x = canonD y) (h : canonAs Ts vs = canonAs Ts vs') :
+    appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (x :: vs) =
+      appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (y :: vs') := by
+  by_cases hx' : ∃ j, x = .IntV j
+  · obtain ⟨j, rfl⟩ := hx'
+    obtain rfl := eq_int_of_canonD hx
+    simp only [appFun]
+    refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K.name τ τs μ ds U r)) (fun r => ?_) _
+    rw [h]
+    exact ⟨fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, h1, h2, h3, h4, h5, hW _ _ _ (.inr h) h6⟩,
+      fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, h1, h2, h3, h4, h5, hW _ _ _ (.inr h.symm) h6⟩⟩
+  · have hy : ¬ ∃ j, y = .IntV j := fun ⟨j, hj⟩ => hx' ⟨j, eq_int_of_canonD (hj ▸ hx.symm)⟩
+    have hs : ∀ {z : Value} {zs : List Value}, (¬ ∃ j, z = .IntV j) →
+        appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (z :: zs) = .Stuck := fun {z zs} hz => by
+      cases z <;> first | exact absurd ⟨_, rfl⟩ hz | rfl
+    rw [hs hx', hs hy]
+
 /-- `appFun` answers arguments of the same normal forms alike: it relates the values of the input
 to the arguments up to the order of sets and maps. -/
 theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : CMap} {C : Codes}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
-    {W : List Value → List Value → Prop} (hW : ArgsRel W) :
+    {W : List Value → List Value → Prop} (hW : ArgsRel Ts W) :
     ∀ {vs vs' : List Value}, canonDs vs = canonDs vs' →
       appFun cd O R K C CT τ τs μ ds fg cg H W Ts U vs = appFun cd O R K C CT τ τs μ ds fg cg H W Ts U vs'
   | [], [], _ => rfl
   | x :: vs, y :: vs', h => by
     simp only [canonDs, List.cons.injEq] at h
-    by_cases hx : ∃ j, x = .IntV j
-    · obtain ⟨j, rfl⟩ := hx
-      obtain rfl := eq_int_of_canonD h.1
-      simp only [appFun]
-      refine dite_choose_congr (α := Value) (f := fun r => Result.Ok (lowerR R.ctors R.sorts cd K.name τ τs μ ds U r)) (fun r => ?_) _
-      rw [h.2]
-      exact ⟨fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, h1, h2, h3, h4, h5, hW _ _ _ (.inr h.2) h6⟩,
-        fun ⟨xs, h1, h2, h3, h4, h5, h6⟩ => ⟨xs, h1, h2, h3, h4, h5, hW _ _ _ (.inr h.2.symm) h6⟩⟩
-    · have hy : ¬ ∃ j, y = .IntV j := fun ⟨j, hj⟩ => hx ⟨j, eq_int_of_canonD (hj ▸ h.1.symm)⟩
-      have hs : ∀ {z : Value} {zs : List Value}, (¬ ∃ j, z = .IntV j) →
-          appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (z :: zs) = .Stuck := fun {z zs} hz => by
-        cases z <;> first | exact absurd ⟨_, rfl⟩ hz | rfl
-      rw [hs hx, hs hy]
+    exact appFun_congr_canonA hW h.1 (canonAs_of_canonDs Ts h.2)
   | [], _ :: _, h | _ :: _, [], h => by simp [canonDs] at h
 
 /-- The closure of the interpretation of the uninterpreted function `f` without type
@@ -960,7 +1013,7 @@ semantics. -/
 theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {n : Int} {u : Id} {vs : List Value} {v : Value} (h : unintEval noGraph O Ps n u vs = .Ok v) :
     unintSem O Ps n u vs = .Ok v := by
-  unfold unintEval at h
+  rw [unintEval_unfolds] at h
   unfold unintSem
   by_cases hn : n ≤ 0
   · simp [hn] at h
@@ -1076,15 +1129,15 @@ applies it. -/
 def Link.argsW (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
     (Ts : List Ty) (xs xs' : List Value) : Prop :=
   Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)))) (.TupleV xs) ∧
-    ∃ xs'', canonDs xs'' = canonDs xs' ∧
+    ∃ xs'', canonAs Ts xs'' = canonAs Ts xs' ∧
       VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' (linkCT O cd R L)
 
 theorem argsRel_argsW {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {Ts : List Ty} :
-    ArgsRel (L.argsW cd O R C Ts) := by
+    ArgsRel Ts (L.argsW cd O R C Ts) := by
   rintro xs us us' hs ⟨hH, xs'', h0, h1⟩
   refine ⟨hH, ?_⟩
   rcases hs with hs | hs
-  · obtain ⟨ys, hy1, hy2⟩ := canonDs_sameArgs h0 hs
+  · obtain ⟨ys, hy1, hy2⟩ := canonAs_sameArgs h0 hs
     exact ⟨ys, hy2, vks_sameArgs h1 hy1⟩
   · exact ⟨xs'', h0.trans hs, h1⟩
 
@@ -1126,6 +1179,20 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
           (L.argTyped R) (L.argsW cd O R C Ts) Ts U) vs = .Ok a))
     | _ => none
 
+/-- The graph of the functions of no parameters of the query that calls of uninterpreted functions without
+parameters are lowered to calls of (`Link.uk`): what the graph of the applications of their type
+answers the code of the interpretation, which has a value where the interpretation has one. So one
+that has none, which partial functions allow, is answered by none. -/
+noncomputable def ukGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
+    (c : Id) : Option (List Value → Result Value) :=
+  (L.uk.find? (·.2.2 == c)).bind fun p => match L.appTy R p.2.1 with
+    | some (.FunctionType Ts U) => some fun _ => wrapF (fnRes L.fg U)
+        (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
+          (L.argTyped R) (L.argsW cd O R C Ts) Ts U)
+        [.IntV (cd (interpTy R (L.fn p.1) ((L.θs.lookup p.1).getD []))
+          (interpAt R (L.fn p.1) ((L.θs.lookup p.1).getD [])))]
+    | _ => none
+
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
@@ -1138,10 +1205,10 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
       .Ok (.IntV (cd (interpTy R (L.fn f) ((L.θs.lookup f).getD []))
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
-        (nfGraph cd O R L C g)
+        ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
-    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩
@@ -1346,7 +1413,7 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     let as := (L.la.lookup c).getD []
     let ds := (L.ld.lookup c).getD []
     (freeSigs r).all (fun s => s.name != c || !s.app && !s.fail && (s.ret matches .IntegerType) &&
-      s.params.all (fun p => qArg (foDatas (dataOf r)) p.2) &&
+      s.params.all (fun p => qArgF (dataOf r) (foDatas (dataOf r)) p.2) &&
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r)))) &&
     (L.appTy R c).isNone &&
     L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
@@ -1426,7 +1493,7 @@ theorem lamTOk_of_lc {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
 theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
     {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) :
     (∀ s ∈ freeSigs r, s.name = c → s.app = false ∧ s.fail = false ∧ s.ret = .IntegerType ∧
-      (∀ p ∈ s.params, qArg (foDatas (dataOf r)) p.2 = true) ∧
+      (∀ p ∈ s.params, qArgF (dataOf r) (foDatas (dataOf r)) p.2 = true) ∧
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true) ∧
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
@@ -1475,7 +1542,7 @@ def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
     lrNamed R L (c, ps, b) && (L.ld.lookup c).isNone &&
     match q0.bind fun q => L.appTy R q.2.2 with
     | some (.FunctionType Ts U) =>
-      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R Ts U) &&
+      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R U) &&
         lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
@@ -1515,7 +1582,7 @@ carries (`Link.inBs`) don't matter for the checks of its lambdas. -/
 theorem laTy_refs : ({ L with ur := u, rf := f } : Link).laTy R = L.laTy R := by
   have h : ({ L with ur := u, rf := f } : Link).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_refs]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_refs]; rfl
 
 theorem laCheck_refs : laCheck R r { L with ur := u, rf := f } = laCheck R r L := by
   funext c p; unfold laCheck; simp only [laTy_refs]; rfl

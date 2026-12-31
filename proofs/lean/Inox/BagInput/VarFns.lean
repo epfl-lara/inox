@@ -142,11 +142,11 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
 theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
-    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {N : Names} {Te : Nat → Ty → Prop}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
+    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
-    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te ok F X Y G D t k := by
+    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te ok F X Y G D t k := by
   induction h with
   | base h hF ht => exact .base (h.move hE) hF ht
   | sort h => exact .sort h
@@ -834,11 +834,12 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hs1 : SameRest O (varOracle O C R0 Re Ls) := encOracle_same hO
   have hrel : relAt O C R0 Re = relAt (varOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (varOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨-, -, -, -, hki⟩ := sigOfCheck_sound hc
-  obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hR1 hok h hi hc
   have ex := (exactFns_or C).resolve_left hx
   have := C.admits hok hO hTW hR hne (fun O' hO' => KeysK.at keysK_sigOf hO' C.names (elemsAt C)) hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
     (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
@@ -869,7 +870,8 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
       ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) (.fn ks k) := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hR1 hok h hi hc
   simp only [typesBelow, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hTe
   have hT0 : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemTy C.elems) tys tys' :=
     ⟨fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.1 i T h,
@@ -1106,7 +1108,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -1115,7 +1117,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
-  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   have hT0 : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) [] [] :=
     TysAt.of hO1 (fun i T h => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.1 i T h)
       (fun i T h hq => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.2.2.2 i T h hq) (TysRel.nil _)
@@ -1167,7 +1169,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hcov := tysAt_cover hO1 hT1 hok h hi hc (Q := (sigOf C).quant)
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -1177,7 +1179,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
-  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hcov S ok K X Y D
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X Y hY ts u ks k

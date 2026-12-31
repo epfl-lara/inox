@@ -194,7 +194,7 @@ theorem selAt_ok [S.Selects G] (hO : O.Sound) (hC : Ctors Ps P S)
   · next hw => rw [fevalA, fevalA, hl] at hv; cases hv
 
 /-- What `asLam` finds is the lambda whose closure is the value. -/
-theorem asLam_ok [S.Selects G] (hO : O.Sound) (hC : Ctors Ps P S)
+theorem asLam_ok [S.Selects G] [hA : S.Applies G] (hO : O.Sound) (hC : Ctors Ps P S)
     {Cd : Vals} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas S.kinds Cd Γ env)
     {ps : List Param} {b : Expr} {fuel : Int} : ∀ {n : Nat} {e : Expr},
     S.asLam Γ n e = some (ps, b) → S.betas (.Lambda ps b) = true ∧
@@ -206,7 +206,8 @@ theorem asLam_ok [S.Selects G] (hO : O.Sound) (hC : Ctors Ps P S)
     · split at h
       · next hb =>
         cases h
-        exact ⟨hb, fun v hv => by rw [fevalA] at hv; cases hv; rfl, fun _ => by rw [fevalA]⟩
+        have hc := (hA.beta ps b (capture env (.Lambda ps b)) hb).2
+        exact ⟨hb, fun v hv => by rw [fevalA, hc] at hv; cases hv; rfl, fun _ => by rw [fevalA, hc]⟩
       · cases h
     · next n c tps as f =>
       split at h
@@ -259,7 +260,7 @@ theorem trueB_ok [S.Selects G] [hA : S.Applies G] (hO : O.Sound) (hC : Ctors Ps 
           cases env with
           | Env tys vars =>
           simp only [capture]
-          rw [fapplyA_unfold (hA.beta ps _ _ hb)]
+          rw [fapplyA_unfold (hA.beta ps _ _ hb).1]
           by_cases h0 : fuel ≤ 0
           · simp [h0]
           · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)

@@ -33,11 +33,12 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 /-- The type that the body of the lambda `c` of the link gives a variable `x` that it captures: the
 integers, or the type that `Link.lt` gives it, or, for a function value, which `Link.capG`
-reads at a graph, the function type of its graph, whatever its parameters and result are. -/
+reads at a graph, the function type of its graph, whatever its parameters and result are. Without quotients,
+`Link.lt` gives types of arguments of function values only (`Link.argN`). -/
 def Link.laTy (L : Link) (R : InputRead) (c x : Id) : Option Ty :=
   match L.capG R c x with
   | none => match L.lt.lookup (c, x) with
-    | some T => if L.capTy R T then some T else none
+    | some T => if L.capTy R T && (L.quots.isSome || L.argN R T) then some T else none
     | none => some .IntegerType
   | some g => match L.appTy R g with
     | some (.FunctionType Ts U) => some (.FunctionType Ts U)
@@ -67,7 +68,7 @@ def simpAlike (R : InputRead) (Γ : List (Id × Ty)) (Ts : List Ty) (p q : List 
 /-- The lambdas `p` and `q` are the same up to the names of the variables that they bind, or once
 simplified, where the results are of a type that `resOkB` takes. -/
 def LamAlike [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (Ts : List Ty) (U : Ty) (p q : List Param × Expr) : Prop :=
-  Inox.Alpha.lamAlpha p.1 p.2 q.1 q.2 = true ∨ simpAlike R Γ Ts p q = true ∧ resOkB R Ts U = true
+  Inox.Alpha.lamAlpha p.1 p.2 q.1 q.2 = true ∨ simpAlike R Γ Ts p q = true ∧ resOkB R U = true
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind, or once
 simplified, and captures the variables of `Link.la`, as that of the constant does. -/
@@ -158,9 +159,8 @@ variable [Inox.Bridge.FunTyping]
 
 /-- **The closures of two lambdas that one constant of the query names are of one class**, in an
 environment of values of the types of the context. -/
-theorem lamAlike_csame (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program]
+theorem lamAlike_csame (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
-    (hR : ByResults.on → ResTold O R.program)
     {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty} {ps ps0 : List Param} {b b0 : Expr}
     (h : LamAlike R Γ Ts U (ps, b) (ps0, b0)) {vs : List Binding}
     (hΓ : ∀ x T, ibVarTy Γ x = some T → ∃ v, lookup_var vs x = .Ok v ∧ TCW O R.program (erase T) v)
@@ -177,7 +177,7 @@ theorem lamAlike_csame (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [Kee
     simp only [simpAlike, List.any_eq_true] at h
     obtain ⟨c, hc, d, hd, ha⟩ := h
     simp only [lamForms, List.mem_filter, List.all_eq_true] at hc hd
-    refine csame_of_bodies hO hTW hG (resOkB_spec hO hEC hTW hR hU) hc.1 hd.1 h1 h0
+    refine csame_of_bodies hO hTW hG (resOkB_spec hU) hc.1 hd.1 h1 h0
       (fun xs hx bx hb => freeTys_ctxH hΓ hx hb) (fun xs hx bx hb => freeTys_ctxH hΓ hx hb)
       (fun xs hx bx hb As m => ctorFacts_hold m (freeTys_ctxH hΓ hx hb))
       (fun xs hx bx hb As m => ctorFacts_hold m (freeTys_ctxH hΓ hx hb))

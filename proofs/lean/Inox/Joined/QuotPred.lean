@@ -60,7 +60,8 @@ structure PredLowers (Gs G : Graph) (Ps P : Program) (S : LSig) (f g : Id) (o : 
 the predicate `f` of the input evaluates to a proposition that holds or fails, the call of the
 predicate `g` of the query, at the lowerings of the arguments, holds or fails, from some fuel on. -/
 theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -92,19 +93,17 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
   have hlow' : Lowers (S.scope o tparams) (paramsCtx params params' ks) t body' (propK t) := by
     rw [show propK t = .any by simp [propK, hp]]; exact hlow
   obtain ⟨N, hN⟩ := lowers_truth hO hTW hF hC hG hsrc hAp.ok
-    (fun f _ _ h => by rw [hS.unints] at h; cases h)
-    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (hUn.uns hS)
+    hUn.unsT
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
-    hS.refsOk
+    (hRf.refsOk hS)
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-    (fun h => absurd hS.urefs h)
-    (fun _ _ => ⟨hAp.stuck,
-      fun f _ _ h => (by rw [hS.unints] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    hRf.2
+    (hUn.partialOk hS hAp)
     hlow' hE hTy hr
   refine ⟨max N 0 + 1, fun n' hn' => ?_⟩
   unfold ptruth
@@ -124,7 +123,8 @@ def PredDecidedOn (Gs : Graph) (O : Oracle) (Ps : Program) (f : Id) (tps : List 
 the predicate of the query that the link lowers it to holds or fails on the lowerings `x'` and `y'`
 as the equivalence holds (`EqvH`) or not. -/
 theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -163,7 +163,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
   obtain ⟨n, ⟨b, hb⟩ | ⟨t, env, hc⟩⟩ := htot
   · obtain ⟨_, _, h⟩ := hprop hb; cases h
   obtain ⟨m, b, hr, hans⟩ := hdec n t env hc
-  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hL ho hcl
+  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hUn hRf hK hM hAp hF hC hG hsrc hInl hL ho hcl
     (.tupleCons hx (.tupleCons hy .tupleNil)) (vs' := [x', y']) (by simp only [VKs]; exact ⟨hvx, hvy, trivial⟩)
     (held hc) hr
   refine ⟨N, b, hN N (Int.le_refl _), ⟨fun hb => .inr ⟨n, t, env, hc, hans.trans hb⟩, ?_⟩⟩
@@ -207,7 +207,7 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 local notation "PP" => Program.Program fs cs ss is eqs ft
 
 /-- A held Boolean expression holds or fails on any two graphs alike. -/
-theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : Inox.FMono.propForm e = false ∧ leafB e = true ∧ heldE Q B e = true)
@@ -225,7 +225,7 @@ theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all
 
 /-- A held proposition evaluates alike on any two graphs: to itself where it is a proposition, and as
 a held expression otherwise (`held_graph_eq`). -/
-theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     {A A' : Asm} {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : heldTP Q B e = true) {fuel : Int} {env : Env} :
@@ -241,7 +241,7 @@ functions of `B`, where `B` holds the functions that its functions call. The qua
 same truth on both, as their instances do, and these get stuck on both alike, which matters where the
 functions are partial. -/
 theorem ftruth_graphs (hO : O.Sound) (hB : heldFuns Q fs B = true)
-    (hI : (invNames ss).all B.contains = true) :
+    (hI : CtorsHeld Q B cs ss) :
     ∀ e, heldTP Q B e = true → ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
       (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
       ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env e = .Ok r →
@@ -348,14 +348,13 @@ theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List
     (hO : O.Sound) (hTW : O.TypingWF (.Program fs cs ss is eqs ft))
     (hh : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} {tps : List Ty} {x y : Value}
     (hT : ∀ n t env, call O (.Program fs cs ss is eqs ft) false n f tps [] [x, y] = .Ok (.PropV t env) →
-      Inox.FMono.propForm t = true ∧ heldTP (nonRep cs ss) (heldSet fs cs ss) t = true)
+      Inox.FMono.propForm t = true ∧ heldTP (heldIds fs cs ss) (heldSet fs cs ss) t = true)
     (hd : PredDecided O (.Program fs cs ss is eqs ft) f tps x y) :
     PredDecidedOn Gs O (.Program fs cs ss is eqs ft) f tps x y := by
   intro n t env hc
   obtain ⟨hp, ht⟩ := hT n t env hc
   obtain ⟨m, b, hb⟩ := hd n t env hc
-  simp only [heldOk, Bool.and_eq_true] at hh
-  refine ⟨m, b, ftruth_graphs hO hh.1 hh.2 t ht (fun _ _ => rfl) hG.1
+  refine ⟨m, b, ftruth_graphs hO hh heldIds_ctors t ht (fun _ _ => rfl) hG.1
     (fun s hs => ⟨rfl, hG.2 s hs⟩) _ _ _ hb, ?_⟩
   exact (Inox.Truth.ftruth_prop hO hTW hp hb).2.1
 
@@ -363,7 +362,8 @@ theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List
 functions are total and where the body of the equivalence is held (`heldTP`): what `classOk_of` needs
 of an equivalence that is a predicate. -/
 theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -377,7 +377,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLowers Gs G Ps P S f g o [k, k])
     (hb : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → ∀ tparams params body,
-      FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
+      FunIn f tparams params body Ps → heldTP (heldIds fs cs ss) (heldSet fs cs ss) body = true)
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
     (hcl : boundTys S.tenv tps = true)
@@ -387,7 +387,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
       ∃ t env, call O Ps false n f tps [] [x, y] = .Ok (.PropV t env))
     (hdec : PredDecided O Ps f tps x y) :
     ∃ n β, ptruth G O P n g [] [x', y'] = .Ok β ∧ (β = true ↔ Inox.Quotient.EqvH O Ps f tps x y) := by
-  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hheld hL ho hh hcl hx hy hvx hvy
+  refine eqvP_lowered hO hTW hS hLam hUn hRf hK hM hAp hF hC hG hsrc hInl hheld hL ho hh hcl hx hy hvx hvy
     htot ?_
   cases Ps with
   | Program fs cs ss is eqs ft =>

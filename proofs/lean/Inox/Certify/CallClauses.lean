@@ -81,7 +81,7 @@ def callClausesWith (Γ : List (Id × Ty)) (ts : List SmtTerm) (J : List (SmtTer
   (K.drop K0.length).flatMap fun a => match classShape D S a.q with
     | none => []
     | some k => guardedClause [a.guard] (.eq (k.cls D a.it.1) a.it.1) ++
-      (K.filter fun b => decide (b.q = a.q)).flatMap fun b =>
+      (k.paired (K.filter fun b => decide (b.q = a.q))).flatMap fun b =>
         guardedClause [a.guard, b.guard] (.eq (.eq a.it.1 b.it.1) (k.eqv D a.it.2 b.it.2)) ++
           guardedClause [a.guard, b.guard] (.eq (.eq b.it.1 a.it.1) (k.eqv D b.it.2 a.it.2))
 
@@ -226,15 +226,16 @@ theorem callClausesWith_hold (hPC : ∀ m, PCallsOk G O P D S m M) {Γ : List (I
   rcases List.mem_append.mp hc with hc | hc
   · exact guardedClause_true hty hw (fun hg => (cls_holds hk hC (ha'.2.2 (hg _ (.head _)))).1) c hc
   · obtain ⟨b, hb, hc⟩ := List.mem_flatMap.mp hc
+    obtain ⟨hkf, hb⟩ := ClassShape.mem_paired hb
     obtain ⟨hb, he⟩ := List.mem_filter.mp hb
     have he : b.q = a.q := by simpa using he
     have hb' := hall b hb
     have hbi := hb'.2.2
     rw [he] at hbi
     rcases List.mem_append.mp hc with hc | hc
-    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC hPC (ha'.2.2 (hg _ (.head _)))
+    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hkf hC hPC (ha'.2.2 (hg _ (.head _)))
         (hbi (hg _ (.tail _ (.head _))))) c hc
-    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hC hPC
+    · exact guardedClause_true hty hw (fun hg => pair_holds hk (hok _ ha'.1) hkf hC hPC
         (hbi (hg _ (.tail _ (.head _)))) (ha'.2.2 (hg _ (.head _)))) c hc
 
 end

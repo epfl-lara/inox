@@ -112,6 +112,14 @@ def eqSortsIter (cs : List Constructor) (ss : List ADTSort) (B : Bool) : Nat →
   | 0, E => E
   | k + 1, E => eqSortsIter cs ss B k (E.filter (sortFieldsEq cs ss E B))
 
+/-- `eqSortsIter`, which stops where a round removes nothing. -/
+def eqSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (B : Bool) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (fun E s => sortFieldsEq cs ss E B s) k E
+
+@[csimp] theorem eqSortsIter_eq_once : @eqSortsIter = @eqSortsIterOnce := by
+  funext cs ss B k E
+  exact Inox.Joined.filterIter_eq (g := eqSortsIter cs ss B) (fun _ => rfl) (fun _ _ => rfl) k E
+
 /-- Sorts whose fields are of `eqTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
 def eqSorts (cs : List Constructor) (ss : List ADTSort) (B : Bool) : List Id :=
@@ -147,6 +155,14 @@ def sortFieldsFo (cs : List Constructor) (ss : List ADTSort) (E : List Id) (s : 
 def foSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => foSortsIter cs ss k (E.filter (sortFieldsFo cs ss E))
+
+/-- `foSortsIter`, which stops where a round removes nothing. -/
+def foSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsFo cs ss) k E
+
+@[csimp] theorem foSortsIter_eq_once : @foSortsIter = @foSortsIterOnce := by
+  funext cs ss k E
+  exact Inox.Joined.filterIter_eq (g := foSortsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- Sorts whose fields are of `foTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
@@ -193,6 +209,14 @@ def sortFieldsComp (cs : List Constructor) (E : List Id) (s : Id) : Bool :=
 def compSortsIter (cs : List Constructor) : Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => compSortsIter cs k (E.filter (sortFieldsComp cs E))
+
+/-- `compSortsIter`, which stops where a round removes nothing. -/
+def compSortsIterOnce (cs : List Constructor) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsComp cs) k E
+
+@[csimp] theorem compSortsIter_eq_once : @compSortsIter = @compSortsIterOnce := by
+  funext cs k E
+  exact Inox.Joined.filterIter_eq (g := compSortsIter cs) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- Sorts whose fields are of `compTy` types given these sorts: the greatest such set, computed
 from all sorts, and checked. -/
@@ -1061,6 +1085,11 @@ inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Na
   | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRg Ws P R d T a b
+  /-- values of a first-order type with the same key-aware normal form -/
+  | permK {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+      (hKc : KeyTyK (pCs P) (pSs P) T)
+      (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
+      (h : canonK a = canonK b) : TRg Ws P R d T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given defaults -/
   | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {a b : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
@@ -1430,6 +1459,13 @@ inductive TRi (P : Program) :
       (hKc : FoKeys P T)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRi P Ws l T a b
+  /-- values of a first-order type with the same key-aware normal form (`canonK`): maps whose keys
+  are Booleans or bit-vectors that look up the same values at each key of the type, whatever their
+  defaults, which the semantics never sees (`value_eq_cmpK`), and values built of these -/
+  | permK {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value}
+      (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hKc : KeyTyK (pCs P) (pSs P) T)
+      (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
+      (h : canonK a = canonK b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
   of the value of the default. The keys are compared by their normal forms (`FoKeys`). Entries may
@@ -1594,6 +1630,7 @@ theorem trg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty
   | _, _, _, .map h hd hok => .map (trmg_symm hR h) (trg_symm hR hd) hok.symm
   | _, _, _, .refine h => .refine (trg_symm hR h)
   | _, _, _, .perm hT ha hb h => .perm hT hb ha h.symm
+  | _, _, _, .permK hT hKc ha hb h => .permK hT hKc hb ha h.symm
   | _, _, _, .mapS hK h hd hok => .mapS hK (fun κ => trcg_symm hR (h κ)) (trg_symm hR hd) hok.symm
   | _, _, _, .setS hT hx hy h hm hok => .setS hT hy hx (treg_symm hR h) hm.symm hok.symm
   | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag =>
@@ -1691,6 +1728,7 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
   | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .refine h, hl => .refine (trq_symm_of h hl)
   | _, _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc hb ha h.symm
+  | _, _, _, _, _, .permK hT hKc ha hb h, _ => .permK hT hKc hb ha h.symm
   | _, _, _, _, _, .mapS hK hKc hcov h hd hok, hl =>
     .mapS hK hKc (hcov.imp id fun hm κ => (hm κ).symm) (fun κ => trcq_symm (h κ) hl)
       (trq_symm_of hd hl) hok.symm
@@ -1754,6 +1792,7 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
   | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
   | _, _, _, _, .refine h => .refine (trq_mono hs h)
   | _, _, _, _, .perm hT hKc ha hb h => .perm hT hKc ha hb h
+  | _, _, _, _, .permK hT hKc ha hb h => .permK hT hKc ha hb h
   | _, _, _, _, .mapS hK hKc hcov h hd hok =>
     .mapS hK hKc hcov (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
   | _, _, _, _, .setS hT hx hy h hm hok => .setS hT hx hy (treq_mono hs h) hm hok
@@ -2037,6 +2076,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .adt hF h heq hta, hl, d => by rw [trk_def]; exact .adt hF (trl_trk_aux h hl d) heq hta
   | _, _, _, _, .fo hlev _ _ _ _ _ _ _ _ hf hg, _, d => by rw [trk_def]; exact .fo (hlev d) hf hg
   | _, _, _, _, .perm hT _ ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
+  | _, _, _, _, .permK hT hKc ha hb h, _, d => by rw [trk_def]; exact .permK hT hKc ha hb h
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl, d => by
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
@@ -2391,6 +2431,60 @@ theorem eq_of_canonD {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat)
          cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hw
          first | rfl | simpa only [canonD] using hc)
 
+/-- Values of types that are both `eqTy` and first-order hold no sets or maps, so those of one
+key-aware normal form are the same. -/
+theorem eq_of_canonK {cs : List Constructor} {ss : List ADTSort} : ∀ (s : Nat) (T : Ty) (v w : Value),
+    sizeOf v < s → eqTy ss (eqSorts cs ss false) false T = true → foTy ss (foSorts cs ss) T = true →
+    valTy cs ss T v = true → valTy cs ss T w = true → canonK v = canonK w → v = w := by
+  intro s
+  induction s with
+  | zero => intro T v w h; omega
+  | succ s ih =>
+    have hl : ∀ (Ts : List Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) →
+        eqTys ss (eqSorts cs ss false) false Ts = true → foTys ss (foSorts cs ss) Ts = true →
+        valTys cs ss Ts xs = true → valTys cs ss Ts ys = true → canonKs xs = canonKs ys →
+        xs = ys := by
+      intro Ts
+      induction Ts with
+      | nil => intro xs ys _ _ _ h h' _; cases xs <;> cases ys <;> simp_all [valTys]
+      | cons U Us ihs =>
+        intro xs ys hsz hE hF hv hw hc
+        cases xs <;> cases ys <;> simp only [valTys, Bool.false_eq_true] at hv hw
+        simp only [eqTys, foTys, canonKs, Bool.and_eq_true, List.cons.injEq] at hE hF hv hw hc
+        rw [ih U _ _ (hsz _ List.mem_cons_self) hE.1 hF.1 hv.1 hw.1 hc.1,
+          ihs _ _ (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hE.2 hF.2 hv.2 hw.2 hc.2]
+    intro T v w hs hE hF hv hw hc
+    cases T
+    case TupleType Ts =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
+      cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hw
+      simp only [eqTy] at hE; simp only [foTy] at hF
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      simp only [canonK, Value.TupleV.injEq] at hc
+      rw [hl Ts _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hE hF hv hw hc]
+    case ADTType sn tps =>
+      cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hv
+      cases w <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hw
+      simp only [canonK, Value.ADTV.injEq, true_and] at hc
+      obtain ⟨rfl, hc⟩ := hc
+      obtain ⟨rfl, hv⟩ := hv
+      obtain ⟨rfl, hw⟩ := hw
+      split at hv
+      · rename_i Fs hFs
+        simp only [hFs] at hw
+        have hF' := hF
+        simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hF'
+        simp only [eqTy, hF'.1.1, Bool.and_false, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hE
+        simp only [Value.ADTV.sizeOf_spec] at hs
+        rw [hl _ _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+          (eqTys_erase (ctorTys_eqTys hFs hE.1.1 hE.1.2 hE.2)) (ctorTys_foTys hFs hF) hv hw hc]
+      · simp at hv
+    all_goals first
+      | (simp [eqTy] at hE; done)
+      | (cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
+         cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hw
+         first | rfl | simpa only [canonK] using hc)
+
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
 theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true → b = a
@@ -2414,6 +2508,8 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
   | _, _, _, _, .perm hF _ ha hb h, hT => by
     exact (eq_of_canonD _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
+  | _, _, _, _, .permK hF _ ha hb h, hT => by
+    exact (eq_of_canonK _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
 
 theorem trl_eq : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P) false) false Ts = true → ys = xs
@@ -2464,6 +2560,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
   | _, _, _, _, .perm _ _ ha _ _ => ha
+  | _, _, _, _, .permK _ _ ha _ _ => ha
   | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
@@ -2517,6 +2614,7 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
   | _, _, _, _, .perm _ _ _ hb _ => hb
+  | _, _, _, _, .permK _ _ _ hb _ => hb
   | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩

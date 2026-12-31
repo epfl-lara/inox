@@ -5,6 +5,7 @@ public import Inox.Joined.CodedCheck
 public import Inox.Joined.LamsBy
 public import Inox.Joined.TcESubst
 public import Inox.Joined.PerClass
+public import Inox.Joined.CollsNA
 public import Inox.BagInput.UnintTypes
 import all Inox.Semantics
 
@@ -17,6 +18,10 @@ Where `InputRead.codedClosedB` holds, the lambdas that evaluation comes to in th
 lambdas and of the functions are of them too (`codedClosed_body`, `codedClosed_fn`), as `LamsClosedBy`
 asks, and the results of applications of function values that hold closures of these lambdas only, on
 arguments that do, hold such closures only (`deepBy_apply`).
+
+The calls of uninterpreted functions give values without closures where their interpretations have results of
+types whose values hold none (`InputRead.InterpsNoClo`), as where the input declares them at results of first-order
+types (`interpsNoClo_of_declared`).
 -/
 
 namespace Inox.Joined
@@ -128,6 +133,98 @@ theorem evalInterps_lamsBy {C : List Param → Expr → Prop} {O O' : Oracle} (h
     obtain ⟨-, f', us, ps, pts, r0, body, hl, -, ⟨-, hU⟩, -⟩ := hGT.unint hmem hqp.1
     have hU : erase U = erase r0 := by rw [← hU, hqe]
     exact tcva_lamsBy hO h (interp_deepBy hD hu hl hU h)
+
+/-! ## The interpretations whose results hold no closures -/
+
+/-- The interpretations of the input have results of types whose values, of any ask, hold no closures. -/
+def InputRead.InterpsNoClo (R : InputRead) : Prop :=
+  ∀ f tps ps pts r b, Interpretation.Interpretation f tps ps pts r b ∈ R.interps →
+    ∀ (A : Ask) (v : Value), TCVA A R.program (erase r) v → noCloV v = true
+
+mutual
+theorem noCloV_of_foVal : ∀ {v : Value}, FoVal v → noCloV v = true
+  | .TupleV _, h | .ADTV _ _ _, h | .SetV _ _, h => by simp only [noCloV]; exact noCloVs_of_foVals h
+  | .MapV _ _ _ _, h => by
+    simp only [noCloV, Bool.and_eq_true]; exact ⟨noCloMs_of_foEnts h.1, noCloV_of_foVal h.2⟩
+  | .ClosureV .., h | .PropV .., h | .BagV .., h => h.elim
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV .., _ | .StringV _, _ | .BVV .., _
+  | .FPV .., _ | .RoundingModeV _, _ | .GenericV _ _, _ => rfl
+theorem noCloVs_of_foVals : ∀ {xs : List Value}, FoVals xs → noCloVs xs = true
+  | [], _ => rfl
+  | _ :: _, h => by simp only [noCloVs, Bool.and_eq_true]; exact ⟨noCloV_of_foVal h.1, noCloVs_of_foVals h.2⟩
+theorem noCloMs_of_foEnts : ∀ {es : List MapEntry}, FoEnts es → noCloMs es = true
+  | [], _ => rfl
+  | .MapEntry _ _ :: _, h => by
+    simp only [noCloMs, Bool.and_eq_true]
+    exact ⟨⟨noCloV_of_foVal h.1, noCloV_of_foVal h.2.1⟩, noCloMs_of_foEnts h.2.2⟩
+end
+
+theorem noCloVs_mem : ∀ {xs : List Value} {x : Value}, noCloVs xs = true → x ∈ xs → noCloV x = true
+  | _ :: _, _, h, .head _ => by simp only [noCloVs, Bool.and_eq_true] at h; exact h.1
+  | _ :: _, _, h, .tail _ hx => by simp only [noCloVs, Bool.and_eq_true] at h; exact noCloVs_mem h.2 hx
+
+theorem noCloBs_mem : ∀ {xs : List BagEntry} {x : Value} {k : Int}, noCloBs xs = true → BagEntry.BagEntry x k ∈ xs →
+    noCloV x = true
+  | .BagEntry _ _ :: _, _, _, h, .head _ => by simp only [noCloBs, Bool.and_eq_true] at h; exact h.1
+  | .BagEntry _ _ :: _, _, _, h, .tail _ hx => by simp only [noCloBs, Bool.and_eq_true] at h; exact noCloBs_mem h.2 hx
+
+theorem noCloMs_mem : ∀ {es : List MapEntry} {k w : Value}, noCloMs es = true → MapEntry.MapEntry k w ∈ es →
+    noCloV k = true ∧ noCloV w = true
+  | .MapEntry _ _ :: _, _, _, h, .head _ => by simp only [noCloMs, Bool.and_eq_true] at h; exact h.1
+  | .MapEntry _ _ :: _, _, _, h, .tail _ hx => by simp only [noCloMs, Bool.and_eq_true] at h; exact noCloMs_mem h.2 hx
+
+theorem heldIn_noCloV {v u : Value} (h : HeldIn v u) (hv : noCloV v = true) : noCloV u = true := by
+  induction h with
+  | refl => exact hv
+  | tuple hx _ ih => exact ih (noCloVs_mem (by simpa only [noCloV] using hv) hx)
+  | adt hx _ ih => exact ih (noCloVs_mem (by simpa only [noCloV] using hv) hx)
+  | set hx _ ih => exact ih (noCloVs_mem (by simpa only [noCloV] using hv) hx)
+  | bag hx _ ih => exact ih (noCloBs_mem (by simpa only [noCloV] using hv) hx)
+  | mapKey hx _ ih =>
+    simp only [noCloV, Bool.and_eq_true] at hv; exact ih (noCloMs_mem hv.1 hx).1
+  | mapValue hx _ ih =>
+    simp only [noCloV, Bool.and_eq_true] at hv; exact ih (noCloMs_mem hv.1 hx).2
+  | mapDefault _ ih => simp only [noCloV, Bool.and_eq_true] at hv; exact ih hv.2
+  | clo _ _ _ _ => simp [noCloV] at hv
+  | prop _ _ _ _ => simp [noCloV] at hv
+
+/-- Values that hold no closures hold closures of lambdas of any predicate only. -/
+theorem deepBy_of_noCloV {C : List Param → Expr → Prop} {v : Value} (h : noCloV v = true) : DeepBy C v :=
+  fun _ _ _ hu => by simpa [noCloV] using heldIn_noCloV hu h
+
+/-- **The interpretations of an input whose uninterpreted functions have results of first-order types hold no
+closures**, where they are of the types that it declares. -/
+theorem interpsNoClo_of_declared (hD : Inox.BagInput.InterpsDeclared R) (hu : R.unintsFoB = true) :
+    R.InterpsNoClo := by
+  intro f tps ps pts r b hm A v hv
+  obtain ⟨tparams, T, hT, -, -, hr⟩ := hD _ _ _ _ _ _ hm
+  have h := List.all_eq_true.mp hu _ hT
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨rfl, hfo⟩ := h
+  rw [List.zip_nil_left, tyAt_nil] at hr
+  refine noCloV_of_foVal (foVal_of_tcv hv ?_)
+  show foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase r) = true
+  rw [hr]
+  exact hfo
+
+/-- **Calls of the uninterpreted functions of the input give values that hold closures of lambdas of any predicate
+`C` only**, where the results of their interpretations hold no closures (`InputRead.InterpsNoClo`). -/
+theorem evalInterps_lamsBy_noClo {C : List Param → Expr → Prop} {O O' : Oracle} (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (hM : CallMono O' R.program) [EvalLams (.admitted O R.program) R.program]
+    [EvalInterps (.admitted O R.program) O' R.program] [CollsOk (.admitted O R.program) O' R.program]
+    (hN : R.InterpsNoClo) : EvalInterps (.lamsBy C O R.program) O' R.program where
+  interp {GT} hGT f tps Ts U hg n _ tps0 tenv xs hx htps r hr := by
+    have h := EvalInterps.interp (A := .admitted O R.program) hGT hg
+      (fun _ => tcva_eval_k hO' hM _ _ le_rfl) tps0 tenv (lamsByL_admitted hx) htps hr
+    unfold findInterp findK at hg
+    obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+    have hmem := List.mem_of_find?_eq_some hq
+    have hqp := List.find?_some hq
+    simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+    obtain ⟨-, f', us, ps, pts, r0, body, hl, -, ⟨-, hU⟩, -⟩ := hGT.unint hmem hqp.1
+    have hU : erase U = erase r0 := by rw [← hU, hqe]
+    obtain ⟨-, -, hm⟩ := lookup_interpretation_spec hl
+    exact tcva_lamsBy hO h (deepBy_of_noCloV (hN _ _ _ _ _ _ hm _ _ (hU ▸ h)))
 
 /-- **The lambdas that the query may name by codes are closed under the lambdas of their bodies**, and the
 functions have no others (`LamsClosedL`), where `codedClosedB` holds. -/

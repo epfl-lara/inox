@@ -145,7 +145,8 @@ and maps, of type parameters or of datatypes with function values too. -/
 def capVTy (R : InputRead) (L : Link) (c x : Id) (k : LK) : Option Ty :=
   match kindVTy R L k with
   | some T => some T
-  | none => if (L.capG R c x).isNone && LK.eqB k (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) then
+  | none => if (L.capG R c x).isNone && LK.eqB k (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) &&
+      ((L.ltTy c x matches .IntegerType) || L.argN R (L.ltTy c x)) then
       L.laTy R c x
     else none
 
@@ -259,7 +260,7 @@ theorem capVTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     capVTy { R with interps := is } L = capVTy R L := by
   funext c x k
   unfold capVTy
-  rw [laTy_interps]
+  rw [laTy_interps, argN_interps]
   rfl
 
 theorem lamNeed_interps {R : InputRead} {is : List Interpretation} {L : Link} :
@@ -289,7 +290,7 @@ theorem capVTy_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capVTy R (L.withInBs bs) = capVTy R L := by
   funext c x k
   unfold capVTy
-  rw [laTy_inBs]
+  rw [laTy_inBs, argN_inBs]
   rfl
 
 theorem lamNeed_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -318,7 +319,7 @@ theorem lamRuns_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id �
   have h : capVTy R { L with ur := u, rf := f } = capVTy R L := by
     funext c x k
     unfold capVTy
-    rw [laTy_refs]
+    rw [laTy_refs, argN_refs]
     rfl
   funext W V c kd as ps b Ts
   simp only [lamRuns, capHeads, capTys, h]
@@ -383,14 +384,16 @@ theorem capVTy_typed [FunTyping] {O : Oracle} {R : InputRead} {L : Link}
   unfold capVTy at hU
   split at hU
   · next hk => cases hU; exact (tcv_of_has hS hh).1 _ hk
-  split at hU
-  swap
-  · cases hU
-  next hc =>
+  obtain ⟨hc, hU⟩ := (Option.ite_none_right_eq_some (p := _ = true)).mp hU
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-  rw [LK.eqB_eq _ _ hc.2] at hh
-  obtain ⟨rfl, hI | ⟨-, hN⟩⟩ := laTy_argN hc.1 hU
-  · rw [hI] at hh ⊢
+  rw [LK.eqB_eq _ _ hc.1.2] at hh
+  obtain ⟨rfl, -⟩ := laTy_argN hc.1.1 hU
+  replace hc := hc.2
+  rw [Bool.or_eq_true] at hc
+  rcases hc with hI | hN
+  · replace hI : L.ltTy c x = .IntegerType := by
+      revert hI; cases L.ltTy c x <;> simp
+    rw [hI] at hh ⊢
     cases hh with | int i => exact .base rfl
   · exact (argN_of_has hS hcl hN hh).2
 

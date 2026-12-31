@@ -82,9 +82,9 @@ theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
 theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
-    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te D Γ t t' k := by
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te D Γ t t' k := by
   induction h with
   | base he h => exact .base he (h.move hX)
   | refine _ hp ih => exact .refine ih hp

@@ -43,6 +43,8 @@ theorem CodeOk.of {Gr : Graph} {O : Oracle} {P : Program} (h : FRespects Gr O P)
 representations alike. -/
 structure Coded (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) : Prop where
   code : CodeOk noGraph O P
+  /-- The oracle answers equivalent questions alike. -/
+  ans : Respecting QEquiv.SQ O.answer
   rep : RespRep P Rep
 
 section

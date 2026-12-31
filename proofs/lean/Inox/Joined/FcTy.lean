@@ -57,6 +57,14 @@ def fcSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat â†’ List Id â†
   | 0, S => S
   | k + 1, S => fcSortsIter cs ss k (S.filter (sortFieldsFc cs ss S))
 
+/-- `fcSortsIter`, which stops where a round removes nothing. -/
+def fcSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsFc cs ss) k E
+
+@[csimp] theorem fcSortsIter_eq_once : @fcSortsIter = @fcSortsIterOnce := by
+  funext cs ss k E
+  exact Inox.Joined.filterIter_eq (g := fcSortsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
+
 /-- First-order sorts whose fields are of `fcTy` given these sorts: the greatest such set, computed
 from all first-order sorts, and checked. -/
 def fcSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=

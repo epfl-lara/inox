@@ -62,10 +62,10 @@ theorem link_elKinds (L : Link) (R : InputRead) : ElCtors (L.sig R).eqSorts (L.s
   rw [elKs_eq_all]
   exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
 
-/-- Without quotients, the sorts of `clSorts` are kept only where no sort of the input has an
+/-- Without quotients, the sorts of `clSorts` are kept only where the sort of the instance has no
 equality of its own. -/
 theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hq : L.quots = none) (hs : (L.sig R).clSorts s = true) :
-    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true := by
+    L.ownEqNone R s = true := by
   have e2 : (L.sig R).clSorts = fun s => (L.eqList R).contains s || (L.clList R).contains s := rfl
   rw [e2] at hs
   rcases Bool.or_eq_true_iff.mp hs with hs | hs
@@ -76,13 +76,13 @@ theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hq : L.quots = none) (hs
 /-- Without quotients, the constructors of the datatypes of `clSorts` are of sorts without equalities
 of their own. -/
 theorem link_noOwnEq (L : Link) (R : InputRead) (hq : L.quots = none) :
-    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks _ hs => by
+    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks hk hs => by
   have h := link_clSrc hq hs
-  simp only [sort_equality, InputRead.program]
+  obtain ⟨fs, hc, -⟩ := link_kinds_inv hk
+  unfold Link.ownEqNone at h
+  simp only [sort_equality, InputRead.program, hc]
   split
-  · split
-    · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
-    · rfl
+  · next h2 => rw [h2] at h; simpa using h
   · rfl
 
 mutual
@@ -121,22 +121,24 @@ theorem kdom_mem {s : Id} {tps : List Ty} (h : L.kdom s tps = true) : (s, tps) �
   obtain ⟨⟨s', tps'⟩, hm, rfl, he⟩ := h
   rw [← tysEqB_eq he]; exact hm
 
-theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) :
+/-- What `kdOk` says of a datatype of `kd`, with the keys of the maps of the kinds of its fields. -/
+theorem kdOk_full (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) :
     ∃ tparams inv eq, lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) ∧
       tparams.length = tps.length ∧ L.srt (L.nmE s tps) = s ∧
-      L.instTargs R (L.nmE s tps) = erase_all tps ∧ (L.sig R).eqSorts (L.nmE s tps) = true ∧
+      L.instTargs R (L.nmE s tps) = erase_all tps ∧
       ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
         (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy (tparams.zip tps) T) =
           erase (esubst (fun x => (tparams.zip tps).lookup x) T)) ∧
         ∃ ks, L.ctorKinds R c (erase_all tps) = some (L.nmE s tps, ks) ∧
-          kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
+          kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks ∧
+          keysFos (L.sig R).eqSorts (L.kdP R) ks = true := by
   have h := List.all_eq_true.mp h _ (kdom_mem hd)
   dsimp only at h
   split at h
   · next s' tparams inv eq hs =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, hE⟩, ht⟩, hc⟩ := h
-    refine ⟨tparams, inv, eq, hs, hl, hsrt, tysEqB_eq ht, hE, fun c fs hlc => ?_⟩
+    obtain ⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, ht⟩, hc⟩ := h
+    refine ⟨tparams, inv, eq, hs, hl, hsrt, tysEqB_eq ht, fun c fs hlc => ?_⟩
     have hc := List.all_eq_true.mp hc _ (Inox.Simplified.lookup_ctor_mem hlc).1
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hc
     obtain ⟨he, hk⟩ := hc
@@ -144,11 +146,39 @@ theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s 
     split at hk
     · next i ks ks' h1 h2 =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      obtain ⟨rfl, hk⟩ := hk
+      obtain ⟨⟨rfl, hk⟩, hy⟩ := hk
       cases LK.eqBs_eq _ _ hk
-      exact ⟨ks, h1, h2⟩
+      exact ⟨ks, h1, h2, hy⟩
     · cases hk
   · cases h
+
+theorem kdOk_spec (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) :
+    ∃ tparams inv eq, lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) ∧
+      tparams.length = tps.length ∧ L.srt (L.nmE s tps) = s ∧
+      L.instTargs R (L.nmE s tps) = erase_all tps ∧
+      ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy (tparams.zip tps) T) =
+          erase (esubst (fun x => (tparams.zip tps).lookup x) T)) ∧
+        ∃ ks, L.ctorKinds R c (erase_all tps) = some (L.nmE s tps, ks) ∧
+          kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
+  obtain ⟨tparams, inv, eq, hs, hl, hsrt, ht, hc⟩ := kdOk_full h hd
+  refine ⟨tparams, inv, eq, hs, hl, hsrt, ht, fun c fs hlc => ?_⟩
+  obtain ⟨he, ks, h1, h2, -⟩ := hc c fs hlc
+  exact ⟨he, ks, h1, h2⟩
+
+/-- The kinds of the fields of the datatypes of `kd` have maps with keys of first-order kinds. -/
+theorem kdOk_keys (h : L.kdOk R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) {c : Id}
+    {fs : List Param} (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) {ks : List LK}
+    (hks : kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks) :
+    keysFos (L.sig R).eqSorts (L.kdP R) ks = true := by
+  obtain ⟨_, _, _, _, _, _, _, hf⟩ := kdOk_full h hd
+  obtain ⟨-, ks', -, h2, h3⟩ := hf c fs hc
+  rw [hks] at h2; cases h2; exact h3
+
+/-- The lowering keeps the equality of the datatypes of `kd` where `kdEq` holds. -/
+theorem kdEq_spec (h : L.kdEq R = true) {s : Id} {tps : List Ty} (hd : L.kdom s tps = true) :
+    (L.sig R).eqSorts (L.nmE s tps) = true :=
+  List.all_eq_true.mp h _ (kdom_mem hd)
 
 /-- The constructors of the datatypes of `kd` have the kinds of the types of their fields. -/
 theorem kindsA_link (h : L.kdOk R = true) :
@@ -157,7 +187,7 @@ theorem kindsA_link (h : L.kdOk R = true) :
     obtain ⟨tparams, inv, eq, hs, hl, -⟩ := kdOk_spec h hd
     exact ⟨tparams, inv, eq, hs, hl⟩
   fwd s tps hd c fs hc := by
-    obtain ⟨_, _, _, _, _, _, _, -, hk⟩ := kdOk_spec h hd
+    obtain ⟨_, _, _, _, _, _, _, hk⟩ := kdOk_spec h hd
     obtain ⟨-, ks, h1, h2⟩ := hk c fs hc
     exact ⟨ks, h2, h1⟩
   bwd s tps hd c t ks hk := by
@@ -165,7 +195,7 @@ theorem kindsA_link (h : L.kdOk R = true) :
     obtain ⟨fs, hc, -, ht', -⟩ := link_kinds_inv hk
     exact ⟨ht'.trans ht, fs, by rw [← hsrt]; exact hc⟩
   era s tps hd c fs tparams inv eq hc hs := by
-    obtain ⟨_, _, _, hs', _, _, _, -, hk⟩ := kdOk_spec h hd
+    obtain ⟨_, _, _, hs', _, _, _, hk⟩ := kdOk_spec h hd
     rw [hs'] at hs; cases hs
     exact (hk c fs hc).1
 
@@ -174,13 +204,13 @@ theorem richAt_spec {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
       (L.sig R).eqSorts (L.nmE s Us) = true := by
   change L.richAt R s Us = true at h
   simp only [Link.richAt, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, (kdOk_spec h.1.2 h.1.1.1).choose_spec.choose_spec.choose_spec.2.2.2.2.1⟩
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.2⟩
 
 theorem richAt_rich {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
     L.rich (L.nm s (erase_all Us)) = true := by
   change L.richAt R s Us = true at h
   simp only [Link.richAt, Bool.and_eq_true] at h
-  exact h.2
+  exact h.1.2
 
 theorem kA_rich {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
     kA L.τ L.kdom L.nmE (fun _ => none) (.ADTType s Us) =
@@ -236,7 +266,7 @@ end
 theorem kAs_link (h : L.kdOk R = true) (s : Id) (tps : List Ty) (hd : L.kdom s tps = true) (c : Id)
     (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ∃ ks, kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
-  obtain ⟨_, _, _, _, _, _, _, _, hf⟩ := kdOk_spec h hd
+  obtain ⟨_, _, _, _, _, _, _, hf⟩ := kdOk_spec h hd
   obtain ⟨-, ks, -, h2⟩ := hf c fs hc
   exact ⟨ks, h2⟩
 
@@ -275,37 +305,70 @@ theorem kdom_has_colls (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdo
     (kdom_has hk h (Cd := { Cd with coll := fun _ => True }) hCd
       (fun _ x _ => by unfold Vals.CollOf; split <;> trivial) hx) hc
 
-/-- The values of a type that has a kind of elements, given those of the datatypes of `kd`, and their
-normal forms, are related by the kind to what they are lowered to. -/
+mutual
+/-- The kinds of elements have maps with first-order keys only, of datatypes of any `F` with those of
+`E`. -/
+theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
+    ∀ {k : LK}, elK E k = true → keysFo E F k = true
+  | .data _, h => hF _ h
+  | .mset _ e, h => keysFo_of_elF hF (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [elK, Bool.and_eq_true] at h
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_elF hF h.2, Bool.and_self]
+  | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
+  | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
+  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
+theorem keysFos_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
+    ∀ {ks : List LK}, elKs E ks = true → keysFos E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [elKs, Bool.and_eq_true] at h
+    simp only [keysFos, keysFo_of_elF hF h.1, keysFos_of_elF hF h.2, Bool.and_self]
+end
+
+theorem kdom_of_mem {s : Id} {tps : List Ty} (h : (s, tps) ∈ L.kd) : L.kdom s tps = true :=
+  List.any_eq_true.mpr ⟨(s, tps), h, by
+    simp only [Bool.and_eq_true, beq_self_eq_true, true_and]; exact tysBeq_refl tps⟩
+
+/-- The kinds of the constructors of the instances of `kdP` have maps with keys of first-order
+kinds, and datatypes of `kdP`. -/
+theorem kdP_keys (hk : L.kdOk R = true) {c i : Id} {tps : List Ty} {ks : List LK}
+    (hks : (L.sig R).kinds c tps = some (i, ks)) (hP : L.kdP R i = true) :
+    keysFos (L.sig R).eqSorts (L.kdP R) ks = true := by
+  rcases Bool.or_eq_true_iff.mp hP with hE | hP
+  · exact keysFos_of_elF (fun j h => Bool.or_eq_true_iff.mpr (.inl h)) ((link_elKinds L R).2 _ _ _ _ hks hE)
+  · obtain ⟨⟨s, Us⟩, hm, hi⟩ := List.any_eq_true.mp hP
+    obtain rfl : L.nmE s Us = i := beq_iff_eq.mp hi
+    have hd := kdom_of_mem hm
+    have hA := kindsA_link hk
+    obtain ⟨rfl, fs, hc⟩ := hA.bwd s Us hd c tps ks hks
+    obtain ⟨ks', h1, h2⟩ := hA.fwd s Us hd c fs hc
+    rw [h2] at hks; cases hks
+    exact kdOk_keys hk hd hc h1
+
+/-- The values of a type with a kind whose maps have keys of first-order kinds and whose datatypes are
+of `kdP`, given those of the datatypes of `kd`, and their normal forms, are related by the kind to what
+they are lowered to. -/
 theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
     (hk : L.kdOk R = true) {T : Ty} {k : LK}
-    (h : kA L.τ L.kdom L.nmE (fun _ => none) T = some k) (hel : elK (L.sig R).eqSorts k = true)
+    (h : kA L.τ L.kdom L.nmE (fun _ => none) T = some k)
+    (hel : keysFo (L.sig R).eqSorts (L.kdP R) k = true)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
     VK (L.sig R).cmap C k y (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y) CT := by
   have hA := kindsA_link hk
   have hEl := link_elKinds L R
-  have hels : ∀ s tps, L.kdom s tps = true → ∀ c fs,
-      lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
-      ∃ ks, kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) = some ks ∧
-        elKs (L.sig R).eqSorts ks = true := fun s tps hd c fs hc => by
-    obtain ⟨_, _, _, _, _, _, _, hE, hf⟩ := kdOk_spec hk hd
-    obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
-    exact ⟨ks, h2, hEl.2 _ _ _ _ h1 hE⟩
-  refine lowA_vk hrp (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).eqSorts)
-    (dom := L.kdom) (nm := L.nmE) (cg := fun _ => none) (fun s tps hd _ c fs hc => ?_)
-    (fun k hf => vk_keepsD hrp hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
-    hK hEl.1 (fun c s tps ks hks hE => keysFos_of_el (hEl.2 _ _ _ _ hks hE))
+  refine lowA_vk hrp (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := L.kdP R)
+    (dom := L.kdom) (nm := L.nmE) (cg := fun _ => none) (fun s tps hd hE c fs hc => ?_)
+    (fun k hf => vk_keepsD hrp hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => kdOk_keys hk hd hc hks)
+    hK hEl.1 (fun c s tps ks hks hP => kdP_keys hk hks hP)
     (dataVK_of hrp (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
-    (fun _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h
-    (keysFo_of_el hel)
-  · obtain ⟨ks, h1, h2⟩ := hels s tps hd c fs hc
-    exact ⟨ks, h1, elKs_foKs h2⟩
-  · obtain ⟨ks', h1, h2⟩ := hels s tps hd c fs hc
-    rw [h1] at hks; cases hks
-    exact keysFos_of_el h2
-  · obtain ⟨_, _, _, _, _, _, _, -, hf⟩ := kdOk_spec hk hd
+    (fun _ _ _ _ _ h => by cases h) _ y _ (Nat.lt_succ_self _) hy h hel
+  · obtain ⟨ks, h2, h1⟩ := hA.fwd s tps hd c fs hc
+    exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 hE)⟩
+  · obtain ⟨_, _, _, _, _, _, _, hf⟩ := kdOk_spec hk hd
     obtain ⟨-, ks, h1, -⟩ := hf c fs hc
     obtain ⟨c', hκ⟩ := link_kinds_κ (L := L) (R := R) h1
     show (L.ctorAt R c (erase_all tps)).isSome = true
@@ -320,8 +383,14 @@ theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
     (hk : L.kdOk R = true) {s : Id} {Us : List Ty}
     (h : L.kdom s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data (L.nmE s Us)) y
-      (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT :=
-  kA_vk hK hrp hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.choose_spec.2.2.2.2.1 hy
+      (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT := by
+  refine kA_vk hK hrp hk (kA_kdom h) ?_ hy
+  show L.kdP R (L.nmE s Us) = true
+  obtain ⟨⟨s', Us'⟩, hm, he⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq] at he
+  obtain ⟨rfl, he⟩ := he
+  cases tysEqB_eq he
+  exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨_, hm, beq_self_eq_true _⟩))
 
 /-- The values of a datatype that is lowered along the types of its fields, and their normal forms, are
 related by its kind to what they are lowered to. -/

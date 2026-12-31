@@ -2675,6 +2675,22 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
 
     def decodePartial(e: Expr, tpe: Type): Option[Expr] = Some(e)
 
+    override protected def constantsOf(e: Expr): Option[Set[Expr]] = Some(exprOps.variablesOf(e).toOrderedSet)
+    override protected def conjunctsOf(e: Expr): Seq[Expr] = e match {
+      case And(es) => es.flatMap(conjunctsOf)
+      case _ => Seq(e)
+    }
+    override protected def shapeOf(e: Expr): Option[Shape[Expr]] = Some(e match {
+      case Not(x) => Shape.Not(x)
+      case And(es) => Shape.And(es)
+      case Or(es) => Shape.Or(es)
+      case Implies(a, b) => Shape.Implies(a, b)
+      case Equals(a, b) => Shape.Equals(a, b)
+      case IfExpr(c, a, b) => Shape.Ite(c, a, b)
+      case BooleanLiteral(b) => Shape.Literal(b)
+      case _ => Shape.Atom
+    })
+
     override protected def loggingRules: Boolean = self.producesProofs
 
     override protected def logged(kind: String, arguments: Seq[(String, Seq[Encoded])],

@@ -74,7 +74,7 @@ noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
   sel := G.sel
 
 instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {N : LK → Value → Prop} {Q : Quots}
-    {G : Graph} [h : G.Unfolds] : (quotGraph S C Cd CT N Q G).Unfolds := ⟨h.app⟩
+    {G : Graph} [h : G.Unfolds] : (quotGraph S C Cd CT N Q G).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {N : LK → Value → Prop} {Q : Quots}
     {G : Graph} [h : G.Reads] : (quotGraph S C Cd CT N Q G).Reads := ⟨h.sel⟩
@@ -105,8 +105,10 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
           (hs vs = .Stuck → gg vs' = .Stuck))
     (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
       ∃ c', S.ctors c tps = some c')
-    (keys : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → keysIns S.eqSorts ks = true) :
+    (keys : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → keysIns S.eqSorts ks = true)
+    (uconst : ∀ f θ, S.uconst f θ = none) :
     QuotSig Gs (quotGraph S C Cd CT N Q G) Ps P S C Cd CT E ch N where
+  uconst := uconst
   inl := inl
   inv := inv
   ans := ans

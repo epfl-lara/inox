@@ -53,7 +53,7 @@ interpretation. -/
 def perLinkCheck [ByResults] (R : InputRead) (L : Link) : Bool :=
   R.total && ebeqs ByResults.looses R.loosePats && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
   (R.vars.all fun p => (L.fk R p.2).isNone || toldTy R.loosePats true true R.ctors R.sorts (erase p.2) &&
-    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2)) ||
+    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy R.detTy (R.tyOf p.1 p.2)) ||
       (selfFn R.loosePats R.ctors R.sorts (erase p.2) || L.kfIn R && R.innerOk (R.tyOf p.1 p.2)) &&
         perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>

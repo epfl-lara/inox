@@ -2,6 +2,7 @@
 module
 
 public import Inox.Quotient.Judge
+public import Inox.Quotient.CapRep
 public import Inox.Quotient.RespRep
 import all Inox.Semantics
 
@@ -255,6 +256,42 @@ theorem EnvR.caps {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ 
         (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
   exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
 
+/-- Related environments whose values are replaced by related ones are related. -/
+theorem EnvR.map {Γ : List (Id × ST)} {vs vs' : List Binding} {r r' : Value → Value} (h : Env≈ Γ vs vs')
+    (hr : ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)) :
+    Env≈ Γ (vs.map (mapBind r)) (vs'.map (mapBind r')) := by
+  refine ⟨?_, fun x T v w hx hv hw => ?_⟩
+  · refine List.forall₂_map_left_iff.2 (List.forall₂_map_right_iff.2 (h.1.imp ?_))
+    rintro _ _ ⟨x, v, w, rfl, rfl⟩
+    exact ⟨x, r v, r' w, rfl, rfl⟩
+  · rw [lookup_mapBind] at hv hw
+    split at hv <;> cases hv
+    next v hv =>
+    split at hw <;> cases hw
+    next w hw => exact hr _ _ _ (h.2 x T v w hx hv hw)
+
+/-- `EnvR.caps` where the captured values are replaced by related ones. -/
+theorem EnvR.capsMap {Γ : List (Id × ST)} {vs vs' : List Binding} {r r' : Value → Value} (h : Env≈ Γ vs vs')
+    {e : Expr} (hc : Captures D Γ e)
+    (hr : ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)) :
+    Cap≈ ((sort_bindings (trim_vars e [] vs)).map (mapBind r))
+      ((sort_bindings (trim_vars e [] vs')).map (mapBind r')) := by
+  have key : ∀ {us us' : List Binding}, BindR us us' →
+      (∀ b ∈ us, b ∈ trim_vars e [] vs) → (∀ b ∈ us', b ∈ trim_vars e [] vs') →
+        Cap≈ (us.map (mapBind r)) (us'.map (mapBind r')) := by
+    intro us us' hb
+    induction hb with
+    | nil => intro _ _; exact .nil
+    | cons h1 _ ih =>
+      intro m1 m2
+      obtain ⟨x, v, w, rfl, rfl⟩ := h1
+      obtain ⟨hf, -, hv⟩ := (Canon.mem_trim e [] vs x v).1 (m1 _ List.mem_cons_self)
+      obtain ⟨-, -, hw⟩ := (Canon.mem_trim e [] vs' x w).1 (m2 _ List.mem_cons_self)
+      obtain ⟨T, U, hT, hU, hC⟩ := hc x hf
+      exact .cons ⟨x, r v, r' w, rfl, rfl, fun _ => ⟨U, hC, r_proj hU (hr _ _ _ (h.2 x T v w hT hv hw))⟩⟩
+        (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
+  exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
+
 /-- The types of the values of related bindings. -/
 theorem CapR.types {vs vs' : List Binding} (h : Cap≈ vs vs') :
     ∃ τ : Nat → ST, ∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) →
@@ -447,7 +484,7 @@ equal. -/
 theorem rl_sh (hL : Laws O P Rep) {Ss : List Shape} {xs ys : List Value} :
     RLl (Ss.map .sh) xs ys ↔ xs.length = Ss.length ∧ ys.length = Ss.length ∧
       (∀ p ∈ xs.zip Ss, HasS O P D.F Rep p.2 p.1) ∧ (∀ p ∈ ys.zip Ss, HasS O P D.F Rep p.2 p.1) ∧
-      (∀ x ∈ xs, Pos O P x) ∧ (∀ y ∈ ys, Pos O P y) ∧ Ev (fun n => O.values_eq P n xs ys) true := by
+      (∀ p ∈ xs.zip Ss, Pos O P D.F p.2 p.1) ∧ (∀ p ∈ ys.zip Ss, Pos O P D.F p.2 p.1) ∧ Ev (fun n => O.values_eq P n xs ys) true := by
   have key : ∀ {xs ys : List Value}, xs.length = Ss.length → ys.length = Ss.length →
       (∀ p ∈ xs.zip Ss, HasS O P D.F Rep p.2 p.1) → (∀ p ∈ ys.zip Ss, HasS O P D.F Rep p.2 p.1) →
       Ev (fun n => O.values_eq P n xs ys) ((xs.zip ys).all fun p => eqB O P p.1 p.2) := by
@@ -482,13 +519,15 @@ theorem rl_sh (hL : Laws O P Rep) {Ss : List Shape} {xs ys : List Value} :
       obtain ⟨i, e1, e2⟩ := mem_zip_iff.1 hp
       obtain ⟨S', a, e3, e4⟩ := gy i b e1
       exact (al i S a b e2 e4 e1).2.1.1
-    refine ⟨h1, h2, sx, sy, fun x hx => ?_, fun y hy => ?_, ?_⟩
-    · obtain ⟨i, e⟩ := List.mem_iff_getElem?.1 hx
-      obtain ⟨S, b, e1, e2⟩ := gx i x e
-      exact (al i S x b e1 e e2).1.2
-    · obtain ⟨i, e⟩ := List.mem_iff_getElem?.1 hy
-      obtain ⟨S, a, e1, e2⟩ := gy i y e
-      exact (al i S a y e1 e2 e).2.1.2
+    refine ⟨h1, h2, sx, sy, ?_, ?_, ?_⟩
+    · rintro ⟨a, S⟩ hp
+      obtain ⟨i, e1, e2⟩ := mem_zip_iff.1 hp
+      obtain ⟨S', b, e3, e4⟩ := gx i a e1
+      exact (al i S a b e2 e1 e4).1.2
+    · rintro ⟨b, S⟩ hp
+      obtain ⟨i, e1, e2⟩ := mem_zip_iff.1 hp
+      obtain ⟨S', a, e3, e4⟩ := gy i b e1
+      exact (al i S a b e2 e4 e1).2.1.2
     · have := key h1 h2 sx sy
       rwa [show ((xs.zip ys).all fun p => eqB O P p.1 p.2) = true from ?_] at this
       rw [List.all_eq_true]
@@ -503,9 +542,9 @@ theorem rl_sh (hL : Laws O P Rep) {Ss : List Shape} {xs ys : List Value} :
     simp only [List.getElem?_map, Option.map_eq_some_iff] at e1
     obtain ⟨S, e1, rfl⟩ := e1
     have g1 : Good O P D.F Rep S a :=
-      ⟨sx (a, S) (mem_zip_iff.2 ⟨i, e2, e1⟩), px a (List.mem_iff_getElem?.2 ⟨i, e2⟩)⟩
+      ⟨sx (a, S) (mem_zip_iff.2 ⟨i, e2, e1⟩), px (a, S) (mem_zip_iff.2 ⟨i, e2, e1⟩)⟩
     have g2 : Good O P D.F Rep S b :=
-      ⟨sy (b, S) (mem_zip_iff.2 ⟨i, e3, e1⟩), py b (List.mem_iff_getElem?.2 ⟨i, e3⟩)⟩
+      ⟨sy (b, S) (mem_zip_iff.2 ⟨i, e3, e1⟩), py (b, S) (mem_zip_iff.2 ⟨i, e3, e1⟩)⟩
     exact .sh ((alike_eqB hO hL g1 g2).2 (e (a, b) (mem_zip_iff.2 ⟨i, e2, e3⟩)))
 
 include hL
@@ -539,7 +578,8 @@ theorem r_adt_sh {s : Id} {θ : List Ty} (hc : CmpSort D P s θ) {a b : Value} :
     obtain ⟨-, Ss, e1, e2⟩ := hc c h1
     rw [e2] at h3; cases h3
     obtain ⟨l1, l2, sx, sy, px, py, hv⟩ := (rl_sh hO hL).1 h'
-    refine .sh ⟨⟨.adt h1 h2 e1 l1 sx, .adt v1 px⟩, ⟨.adt h1 h2 e1 l2 sy, .adt v2 py⟩,
+    refine .sh ⟨⟨.adt h1 h2 e1 l1 sx, .adt v1 fun ss e => by rw [e1] at e; cases e; exact px⟩,
+      ⟨.adt h1 h2 e1 l2 sy, .adt v2 fun ss e => by rw [e1] at e; cases e; exact py⟩,
       hv.of_eq ⟨0, fun m _ e => ?_⟩⟩
     rw [ve_adt_none hO.toSoundRest h2, ite_eq_left rfl]; exact e
   · intro h
@@ -566,7 +606,7 @@ theorem r_adt_sh {s : Id} {θ : List Ty} (hc : CmpSort D P s θ) {a b : Value} :
       | adt v2 py =>
       obtain ⟨-, Ss1, e1, e2⟩ := hc c h1
       rw [h3] at e1; cases e1
-      refine r_adt h1 h2 e2 ((rl_sh hO hL).2 ⟨l1, l2, sx, sy, px, py, hv.of_eq ⟨0, fun m _ e => ?_⟩⟩)
+      refine r_adt h1 h2 e2 ((rl_sh hO hL).2 ⟨l1, l2, sx, sy, px _ h3, py _ h3, hv.of_eq ⟨0, fun m _ e => ?_⟩⟩)
         v1 v2
       rw [ve_adt_none hO.toSoundRest h2, ite_eq_left rfl] at e; exact e
     · cases hn

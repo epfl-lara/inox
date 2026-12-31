@@ -255,7 +255,7 @@ variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.
   {C : Codes} {Cd : Vals} {CT : DCodes}
 
 /-- An expression that a link without lambdas lowers has in the query the lowering of its value. -/
-theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.expr [ByResults] [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hT : TyOk O Θ env) {n : Int} {v : Value}
@@ -265,20 +265,18 @@ theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C
   have hS := H.first
   obtain ⟨h0, v', h1, B', -, h2⟩ := lowers_eval hO hTW H.funs H.ctors H.none hsrc
     hAp.ok
-    (fun f _ _ h => by rw [hS.unints] at h; cases h)
-    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (H.unint.uns hS)
+    H.unint.unsT
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨H.lam,
-      fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
+      fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     H.inl
-    hS.refsOk
+    ((H.refs hO hTW hsrc hAp).refsOk hS)
     ⟨H.merges, H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-    (fun h => absurd hS.urefs h)
-    (fun _ _ => ⟨hAp.stuck,
-      fun f _ _ h => (by rw [hS.unints] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    (H.refs hO hTW hsrc hAp).2
+    (H.unint.partialOk hS hAp)
     n.toNat h B env env' hE hT n (Int.self_le_toNat n) v hv
   exact ⟨h0, v', max n B', h1, fun m hm => h2 m hm⟩
 
@@ -292,7 +290,7 @@ variable {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : 
 /-- **The solver may read any member of the classes of the arguments of a function that `BuiltWith`
 has**: where a call has a value, the lowering of its body has the lowering of this value, with the
 lowerings of any members for the variables of the reads. -/
-theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A F) G O Ps P S C Cd CT)
+theorem built_lowered [ByResults] [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A F) G O Ps P S C Cd CT)
     (hsrc : Source (classGraph O Ps ch A F) G O Ps P S C Cd CT)
     (hAp : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT)
     (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Inox.Quotient.Built} (hm : B ∈ Bs) {rs : NamedReads}

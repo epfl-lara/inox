@@ -303,14 +303,22 @@ theorem square_law : LawAt decls prog O (RepP hO hT)
   cases (ev a tps tys).det (fun _ h => FMono.fcall_mono_all hO h _ _ _ _) hw
   exact ⟨_, ev b tps' tys', (eqv_iff hO).1 e ▸ r_intV hO _⟩
 
+/-- The representations are of the types that the program declares. -/
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · obtain ⟨a, rfl⟩ := h; rfl
+  · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)
+
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_)
-    (Bag.claws_law theory hO (laws hO hT) (rep_bag hO hT) rfl) (fun {g θ T x y} hm h => ?_)
-    (sorted hO hT)
+    (Bag.claws_law theory hO (laws hO hT) rfl (rep_bag hO hT)) (fun {g θ T x y} hm h => ?_)
+    (sorted hO hT) (may hO hT)
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs
-    · exact Bag.sigs_law theory hO (laws hO hT) (rep_bag hO hT) rfl s hs
+    · exact Bag.sigs_law theory hO (laws hO hT) rfl (rep_bag hO hT) s hs
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl | rfl | rfl | rfl
       · exact square_law hO hT

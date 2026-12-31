@@ -218,7 +218,7 @@ structure DataRight (O : Oracle) (P : Program) (D : List Data) (K : CMap) (C : C
 /-- The normal forms of the values of a type that the semantics compares are distinct where it finds the
 values distinct. -/
 theorem canonD_nodup_of_distinct {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} (hD : DataOk D)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) {fuel : Int} :
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) (hfA : finFreeD D A = true) {fuel : Int} :
     ∀ {xs : List Value}, distinct_values O P fuel xs = .Ok true → (∀ x ∈ xs, HasV D x A) →
       (xs.map canonD).Nodup
   | [], _, _ => List.nodup_nil
@@ -231,12 +231,13 @@ theorem canonD_nodup_of_distinct {O : Oracle} (hO : O.Sound) {P : Program} {D : 
       set_contains_c hO.toSoundRest fun y hy => by
         rw [value_eq_hasV hD hO P hPD hE (hxs y hy) (hx x (.head _))]
         exact congrArg Result.Ok (decide_eq_decide.mpr
-          (trV_canonD_eq hD hE (hxs y hy) (hx x (.head _))))] at h
+          (trV_canonD_eq hD hE (hxs y hy) (hx x (.head _)) (noFin_hasV hfA (hxs y hy))
+            (noFin_hasV hfA (hx x (.head _)))))] at h
     dsimp only at h
     split at h
     · cases h
     · next hn =>
-      refine List.nodup_cons.mpr ⟨fun hm => hn ?_, canonD_nodup_of_distinct hO hD hPD hE h hxs⟩
+      refine List.nodup_cons.mpr ⟨fun hm => hn ?_, canonD_nodup_of_distinct hO hD hPD hE hfA h hxs⟩
       simpa only [List.mem_map, decide_eq_true_eq] using hm
 
 end
@@ -283,6 +284,99 @@ theorem lookRel_right {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk : 
     exact ⟨a', r1, hT r2⟩
   · obtain ⟨a, -, -, r⟩ := hkey a' (mem_entryKeys hm)
     exact ⟨_, by rwa [mget_of_nodup hn hm] at r⟩
+
+/-- `lookRel_right` at tables. -/
+theorem tab_right {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+    (hLm : ∀ a a', Rk a a' → a' ∈ L) {A B A' B' : Ty}
+    {xs xs' ys : List MapEntry} {d d' e : Value} (hx : TabRel Rk Rw L xs d xs' d')
+    (hd : ∀ a', ∀ v v', Rw v v' → canonD v' = canonD (mget ys e a') → Rw v (mget ys e a'))
+    (he0 : ∀ v v', Rw v v' → canonD v' = canonD e → Rw v e)
+    (hy : ∀ a' ∈ entryKeys ys, ∃ a, FoV a ∧ Rk a a') (hn : ((entryKeys ys).map canonD).Nodup)
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L xs d ys e := by
+  have hg := mget_canonD he
+  have hT : ∀ {v a'}, Rw v (mget xs' d' a') → Rw v (mget ys e a') := fun {v a'} h => hd a' _ _ h (hg a')
+  rw [tabRel_iff hLp] at hx ⊢
+  have hkL : ∀ a' ∈ entryKeys ys, a' ∈ L := fun a' ha =>
+    let ⟨_, _, r⟩ := hy a' ha; hLm _ _ r
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hkL,
+    (let ⟨u, r⟩ := hx.2.2.2.1; ⟨u, he0 _ _ r (canonD_map_get.mp he).1⟩),
+    fun a' b' hm => ?_⟩
+  · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
+    exact ⟨a, fa, r1, hT r2⟩
+  · obtain ⟨a', hm, r1, r2⟩ := hx.2.1 a ha hn
+    exact ⟨a', hm, r1, hT r2⟩
+  · obtain ⟨a, -, -, r⟩ := hx.1 a' (hkL a' (mem_entryKeys hm))
+    have r' := hT r
+    rw [mget_of_nodup hn hm] at r'
+    exact ⟨_, r'⟩
+
+theorem mapLooks_right {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk : LeftD Rk)
+    (rk : RightD Rk) (lw : LeftD Rw) {T : Option Ty} {k : LK}
+    (hLm : ∀ L, Lowered.tabAt T k = some L → ∀ a a', Rk a a' → a' ∈ L) {A B A' B' : Ty}
+    {xs xs' ys : List MapEntry} {d d' e : Value} (hx : MapLooks Rk Rw T k xs d xs' d')
+    (hd : ∀ a', ∀ v v', Rw v v' → canonD v' = canonD (mget ys e a') → Rw v (mget ys e a'))
+    (he0 : ∀ v v', Rw v v' → canonD v' = canonD e → Rw v e)
+    (hy : ∀ a' ∈ entryKeys ys, ∃ a, FoV a ∧ Rk a a') (hn : ((entryKeys ys).map canonD).Nodup)
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys e)) : MapLooks Rk Rw T k xs d ys e := by
+  cases hL : Lowered.tabAt T k
+  · rw [mapLooks_none hL] at hx ⊢; exact lookRel_right hk lk rk lw hx hd he0 hy hn he
+  · rw [mapLooks_some hL] at hx ⊢
+    exact tab_right (fun _ => tabAt_prim hL) (hLm _ hL) hx hd he0 hy hn he
+
+/-- `lookRel_unmap` at tables. -/
+theorem tabRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List Value}
+    (hLp : ∀ a ∈ L, IsPrim a = true) (hLr : ∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a')
+    (hLm : ∀ a a', Rk a a' → a' ∈ L) {ua ub : Value → Value} {es : List MapEntry} {d : Value}
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV (ua a) ∧ Rk (ua a) a ∧ Rw (ub b) b)
+    (hd : Rw (ub d) d) :
+    TabRel Rk Rw L (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) (ub d) es d := by
+  obtain ⟨-, h2, h3, h4⟩ := lookRel_unmap hk h hd
+  rw [tabRel_iff hLp]
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨_, hd⟩, h4⟩
+  · by_cases h0 : ∃ b ∈ entryKeys es, canonD b = canonD a'
+    · obtain ⟨b, hb, e⟩ := h0
+      obtain rfl := canonD_prim_eq (hLp a' ha) e.symm
+      exact h3 b hb
+    · obtain ⟨a, fa, ra⟩ := hLr a' ha
+      refine ⟨a, fa, ra, ?_⟩
+      have h0' : ¬∃ b ∈ entryKeys (es.map fun e => MapEntry.MapEntry (ua (entryKey e))
+          (ub (entryVal e))), canonD b = canonD a := by
+        rintro ⟨b', hb', e'⟩
+        obtain ⟨w', hm'⟩ := entryKeys_mem hb'
+        obtain ⟨⟨b, w⟩, hm, he⟩ := List.mem_map.mp hm'
+        simp only [MapEntry.MapEntry.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        obtain ⟨fb, rb, -⟩ := h b w hm
+        exact h0 ⟨b, mem_entryKeys hm, (hk _ _ _ _ fb fa rb ra).mp e'⟩
+      rw [mget_none h0, mget_none h0']; exact hd
+  · obtain ⟨a', ra, r⟩ := h2 a ha hn
+    exact ⟨a', hLm _ _ ra, ra, r⟩
+  · obtain ⟨w, hm⟩ := entryKeys_mem ha
+    exact hLm _ _ (h _ _ hm).2.1
+
+theorem tabRel_dedup_left {Rk Rw : Value → Value → Prop} {L : List Value}
+    (hLp : ∀ a ∈ L, IsPrim a = true) {es es' : List MapEntry} {d d' : Value}
+    (h : TabRel Rk Rw L es d es' d') : TabRel Rk Rw L (dedupE es) d es' d' := by
+  rw [tabRel_iff hLp] at h ⊢
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h3, h4, h5⟩
+  · obtain ⟨a, r0, r1, r2⟩ := h1 a' ha
+    exact ⟨a, r0, r1, by rwa [mget_dedupE]⟩
+  · have ha' : a ∈ entryKeys es := by
+      obtain ⟨w, hw⟩ := entryKeys_mem ha
+      rw [entryKeys_eq_map]
+      exact List.mem_map.mpr ⟨_, dedupTr_sub _ hw, rfl⟩
+    rw [mget_dedupE] at hn ⊢
+    exact h2 a ha' hn
+
+/-- A map relates to the lowered one as before without the repeated keys of its entries. -/
+theorem mapLooks_dedup_left {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
+    {es es' : List MapEntry} {d d' : Value} (h : MapLooks Rk Rw A k es d es' d') :
+    MapLooks Rk Rw A k (dedupE es) d es' d' := by
+  cases hL : Lowered.tabAt A k
+  · exact (mapLooks_none hL).mpr (lookRel_dedup_left ((mapLooks_none hL).mp h))
+  · exact (mapLooks_some hL).mpr
+      (tabRel_dedup_left (fun _ h => Lowered.tabAt_prim hL h) ((mapLooks_some hL).mp h))
 
 section
 variable {O : Oracle} {P PW : Program} {K : CMap} {C : Codes} {CT : DCodes}
@@ -585,10 +679,19 @@ theorem kA_onto [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.
     · rw [vk_own hrp]
       simp only [Own.VK]
       refine ⟨LowKeys.keyTag_erase hkt, ?_⟩
-      simpa only [vk_own hrp] using lookRel_dedup_left (lookRel_unmap (Rw := fun a b => VK K C v a b CT) (ua := ua)
-        (ub := ub) (vk_keepsD hrp hK hE hkf)
-        (fun a b hm => ⟨(ha a (hA _ _ hm)).1, (ha a (hA _ _ hm)).2.2, (hb b (hB _ _ hm)).2.2⟩)
-        (hb d hd').2.2)
+      have hh := fun a b (hm : MapEntry.MapEntry a b ∈ es) =>
+        (⟨(ha a (hA _ _ hm)).1, (ha a (hA _ _ hm)).2.2, (hb b (hB _ _ hm)).2.2⟩ :
+          FoV (ua a) ∧ VK K C k (ua a) a CT ∧ VK K C v (ub b) b CT)
+      cases hL : Lowered.tabAt (some (erase A)) k
+      · refine (mapLooks_none hL).mpr ?_
+        simpa only [vk_own hrp] using lookRel_dedup_left (lookRel_unmap (Rw := fun a b => VK K C v a b CT)
+          (ua := ua) (ub := ub) (vk_keepsD hrp hK hE hkf) hh (hb d hd').2.2)
+      · refine (mapLooks_some hL).mpr ?_
+        simpa only [vk_own hrp] using tabRel_dedup_left (fun _ => tabAt_prim hL)
+          (tabRel_unmap (Rw := fun a b => VK K C v a b CT) (ua := ua) (ub := ub)
+            (vk_keepsD hrp hK hE hkf) (fun _ => tabAt_prim hL)
+            (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, (vk_own hrp).mpr r⟩)
+            (fun _ _ r => Own.vk_tab_mem hL ((vk_own hrp).mp r)) hh (hb d hd').2.2)
   | .BagType _, _, h, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _ => by simp [kA] at h
 termination_by A => 2 * sizeOf A
 decreasing_by all_goals sigma_dec
@@ -779,7 +882,7 @@ theorem kA_right [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C
     obtain ⟨kt, vt, es, d, rfl, hkt, -, hd, hes, fuel, hdi⟩ := (has_type_map hO hTW).mp hw
     rw [Inox.Local.resolve_closed hO _ (kA_closed hk hoA)] at hkt
     simp only [HasV] at hV
-    obtain ⟨-, -, -, -, ⟨-, hEq, -⟩, hVd, hVe⟩ := hV
+    obtain ⟨-, -, -, -, ⟨-, hEq, -, hfk⟩, hVd, hVe⟩ := hV
     have hVe' := hasEs_iff.mp hVe
     simp only [Value.MapV.sizeOf_spec] at hsz
     have hs := fun a b (h : MapEntry.MapEntry a b ∈ es) => sizeOf_entries h
@@ -794,9 +897,9 @@ theorem kA_right [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C
     rw [vk_own hrp] at hv ⊢
     cases v <;> cases v' <;> simp only [Own.VK] at hv ⊢
     simp only [← vk_own hrp] at hv ⊢
-    refine ⟨LowKeys.keyTag_erase hkt, lookRel_right (vk_keepsD hrp hK hE hkf) (vk_leftD hrp kk)
+    refine ⟨LowKeys.keyTag_erase hkt, mapLooks_right (vk_keepsD hrp hK hE hkf) (vk_leftD hrp kk)
       (vk_rightD hK hFn (fun _ hf => vk_keepsD hrp hK hE hf) hKeys hrp (kA_keysFo hky hQ hk hoA))
-      (vk_leftD hrp kw) hv.2 (fun a' x x' h1 h2 => ?_) (hB d (.inl rfl)) (fun a' ha => ?_) ?_ he⟩
+      (vk_leftD hrp kw) (fun _ hL _ _ r => Own.vk_tab_mem hL ((vk_own hrp).mp r)) hv.2 (fun a' x x' h1 h2 => ?_) (hB d (.inl rfl)) (fun a' ha => ?_) ?_ he⟩
     · refine hB _ ?_ x x' h1 h2
       rcases mget_mem es d a' with h | ⟨b, h, -⟩
       · exact .inl h
@@ -805,7 +908,7 @@ theorem kA_right [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C
       obtain ⟨x, h1, -, h2⟩ := kA_onto hO hTW hrp hD hfn hK hE hky hk hoA
         (by have := hs a' b hm; omega) (hes a' b hm).1
       exact ⟨x, h1 hkf, h2⟩
-    · refine canonD_nodup_of_distinct hO hDk hPD hEq hdi fun x hx => ?_
+    · refine canonD_nodup_of_distinct hO hDk hPD hEq hfk hdi fun x hx => ?_
       obtain ⟨b, hm⟩ := entryKeys_mem hx
       exact (hVe' _ hm).1
   | .ADTType s Us, k, h, hu, env, w, hsz, hw, hV, v, v', hv, he => by

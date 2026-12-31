@@ -2508,14 +2508,14 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
 
 theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
     (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
-    (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy :=
+    (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy (sigOf C).erased :=
   rfl
 
 /-- `sigOf C` keeps the signature of the coverage. -/
 theorem sigOf_extends (hfa : AtsOk C) :
     C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
       (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
-      (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy where
+      (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy (sigOf C).erased where
   bag i k h := by
     rcases h with ⟨h | h, hf⟩
     · exact ⟨.inl h, foElem_sigOf hf⟩
@@ -2546,6 +2546,7 @@ theorem sigOf_extends (hfa : AtsOk C) :
   tys _ _ := trivial
   keys _ _ _ h := keyTy_sigOf_of h
   keyBack _ N T0 hO _ := C.sig.keysK.at hO N T0
+  erased _ h := by cases h
 
 theorem sigOfN_extends (hfa : AtsOk C) :
     C.sig.sig.Extends (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
@@ -2569,7 +2570,7 @@ theorem sigOfN_extends (hfa : AtsOk C) :
 /-- `sigOf C` extends `sigOfN C`. -/
 theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
     (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
-      (sigOf C).lamTys (sigOf C).elemTys where
+      (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy (sigOf C).erased where
   bag i k h := h
   quant i _ := rfl
   quantQ i h := h
@@ -2588,9 +2589,10 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
   unint f is x h := h
   lam _ _ _ _ := trivial
   tys _ h := h
+  erased _ h := by cases h
 
 theorem sigOf_grows (hfa : AtsOk C) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
+  ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-- `ArgTy` in a signature with the same kinds of elements, the same elements that quantifiers range over and
 the same first-order kinds. -/
@@ -2832,11 +2834,11 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : AtsOk C)
     have hU : Sig.Extends { sigOfN C with lamTys := (lamSig C xs (!polyPlain C f) c.types).sig.lamTys }
         (sigOf C).elemKind
         (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total
-        (sigOf C).foElem (sigOf C).unint (sigOf C).lamTys (sigOf C).elemTys :=
+        (sigOf C).foElem (sigOf C).unint (sigOf C).lamTys (sigOf C).elemTys (sigOf C).keyTy (sigOf C).erased :=
       { bag := sigOfN_up.bag, quant := sigOfN_up.quant, quantQ := sigOfN_up.quantQ
         funsAt := sigOfN_up.funsAt, totalAt := sigOfN_up.totalAt, funs := sigOfN_up.funs
         flat := sigOfN_up.flat, total := sigOfN_up.total, fo := sigOfN_up.fo, unint := sigOfN_up.unint
-        lam := fun _ _ _ _ => trivial, tys := fun _ h => h }
+        lam := fun _ _ _ _ => trivial, tys := fun _ h => h, erased := sigOfN_up.erased }
     have hF : (instSub C xs us).Fits C.names
         { sigOfN C with lamTys := (lamSig C xs (!polyPlain C f) c.types).sig.lamTys }
         (TeOf c.types) (instTe C f xs us c) :=

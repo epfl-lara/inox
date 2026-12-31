@@ -105,6 +105,7 @@ def leafCalls (ss : List ADTSort) (pr : CallTr) (gs : List (List SmtTerm × TRef
 @[macro_inline] def linkPredCalls [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : CallTr :=
   predCalls (linkPred R r (L.accepted R r))
 
+unseal Inox.Joined.Link.rtypSym in
 theorem linkPredCalls_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     linkPredCalls { R with interps := is } r L = linkPredCalls R r L := by
   simp only [linkPredCalls, accepted_interps]

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.IterFix
 public import Inox.Encoded
 public import Inox.Lowered.Kinds
 public import Inox.FMono
@@ -102,6 +103,14 @@ def tcvSortsIter (b : Bool) (cs : List Constructor) (ss : List ADTSort) :
     Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => tcvSortsIter b cs ss k (E.filter (sortFieldsTcv b cs ss E))
+
+/-- `tcvSortsIter`, which stops where a round removes nothing. -/
+def tcvSortsIterOnce (b : Bool) (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsTcv b cs ss) k E
+
+@[csimp] theorem tcvSortsIter_eq_once : @tcvSortsIter = @tcvSortsIterOnce := by
+  funext b cs ss k E
+  exact Inox.Joined.filterIter_eq (g := tcvSortsIter b cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- Sorts whose fields are of `tcvTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/

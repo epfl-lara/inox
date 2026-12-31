@@ -2,7 +2,8 @@
 module
 
 public import Inox.Lowered.QuotientSource
-public import Inox.Quotient.Typed
+public import Inox.Quotient.StoredTyped
+public import Inox.Lowered.Distinct
 import all Inox.Semantics
 
 @[expose] public section
@@ -24,7 +25,7 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Semantics.Intended (resolveT)
 open Inox.Quotient (HasS HasE Laws TypedRep CmpArgs SortsCmp ctorSort fieldTys fieldShapes cmpT shapeT shapeA
-  hasS_of_hasE hasE_of_type leastX classGraph QuotientAssumption)
+  hasS_of_hasE hasE_of_type leastX classGraph QuotientAssumption AgreesX Stored)
 
 mutual
 /-- The type of the values of a kind whose equality is kept. -/
@@ -103,19 +104,24 @@ def TypedData (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × 
   ∀ c tps vs s ks, v = .ADTV c tps vs → T c tps = some (s, ks) → E s = true →
     ∃ s' env args, ctorSort Ps c = some s' ∧ O.has_type Ps env v (.ADTType s' args) = true
 
-/-- What the input constructs on the graph `Gs` of a kind whose equality is kept, of fields of the
-erased types of the constructor, has a type of its sort: the invariant of the sort holds of it in the
+/-- What the input constructs on the graph `Gs` with the constructors of `B`, of a kind whose equality is
+kept, of fields of the erased types of the constructor, has a type of its sort: the invariant of the sort holds of it in the
 program too, where it reads the values of quotients themselves. The invariant has to be Boolean, as a
 construction takes any proposition to hold. -/
 def ConstructsTyped (Gs : Graph) (O : Oracle) (Ps : Program)
-    (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool) : Prop :=
+    (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool) (B : Id → Prop) : Prop :=
   ∀ {A : Asm} {fuel : Int} {env : Env} {c s : Id} {args : List Ty} {vs : List Value} {w : Value}
-    {ks : List LK} {ts : List Ty}, A.Le (asmC Gs O Ps) →
+    {ks : List LK} {ts : List Ty}, B c → A.Le (asmC Gs O Ps) →
       fconstructA A Gs O Ps fuel env c args vs = .Ok w →
       T c (erase_all (O.resolve_all (env_types env) args)) = some (s, ks) → E s = true →
       fieldTys Ps c (erase_all (O.resolve_all (env_types env) args)) = some ts →
-        vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O Ps p.2 p.1) →
+        vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O Ps p.2 p.1) → (∀ p ∈ vs.zip ts, Stored O Ps p.2 p.1) →
           ∃ s env' args', ctorSort Ps c = some s ∧ O.has_type Ps env' w (.ADTType s args') = true
+
+theorem ConstructsTyped.mono {Gs : Graph} {O : Oracle} {Ps : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {E : Id → Bool} {B B' : Id → Prop}
+    (hB : ∀ c, B c → B' c) (h : ConstructsTyped Gs O Ps T E B') : ConstructsTyped Gs O Ps T E B :=
+  fun hb => h (hB _ hb)
 
 theorem valid_chars_of : ∀ {cs : List Int}, (∀ c ∈ cs, 0 ≤ c ∧ c < 196608) → valid_chars cs = true
   | [], _ => rfl
@@ -180,6 +186,32 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     exact .adt (hQ.sort hc) (hK.fields hc hk) hl hs ⟨env, args, h2⟩
   | _ => simp [repKind] at hk
 
+/-- The collections in the values of a kind are stored, where these are of `Cd.coll` as the semantics finds
+their elements distinct. -/
+theorem stored_of_has (hcl : ∀ xs, Cd.coll xs → Dist O Ps xs) {k : LK} {v : Value} (hk : repKind E k = true)
+    (ht : setTags σ D k = true) (h : Has T Cd k v) : Stored O Ps (kindTy σ D k) v := by
+  induction h with
+  | tupleNil => exact .tuple fun _ h => by cases h
+  | tupleCons _ _ ih ihr =>
+    simp only [repKind, repKinds, Bool.and_eq_true] at hk
+    simp only [setTags, setTagss, Bool.and_eq_true] at ht
+    cases ihr hk.2 ht.2 with
+    | flat h => cases h
+    | tuple hs =>
+    exact .tuple fun p hp => by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact ih hk.1 ht.1
+      · exact hs p hp
+  | mset _ hA _ hc ih =>
+    simp only [setTags, Bool.and_eq_true] at ht
+    exact .set (hA _ (optTyEq_eq ht.1.1)) (hcl _ hc) fun x hx => ih x hx hk ht.2
+  | mmap _ _ _ hA hB _ hc ihk ihw ihd =>
+    simp only [repKind, Bool.and_eq_true] at hk
+    simp only [setTags, Bool.and_eq_true] at ht
+    exact .map (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) (hcl _ hc) (fun x v m => ihk x v m hk.1.1 ht.1.2)
+      (fun x v m => ihw x v m hk.1.2 ht.2) (ihd hk.1.2 ht.2)
+  | _ => exact .flat rfl
+
 /-- `hasE_of_has` of each value of a tuple. -/
 theorem hasE_of_hass (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     (hd : ∀ v, Cd.data v → TypedData O Ps T E v) {ks : List LK} {vs : List Value}
@@ -189,6 +221,14 @@ theorem hasE_of_hass (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
   cases hasE_of_has hQ hK hd (repKind_tuple.trans hk) ((setTagss_all _).trans ht) h with
   | prim h => cases h
   | tuple _ hs => rwa [kindTys_map] at hs
+
+/-- `stored_of_has` of each value of a tuple. -/
+theorem stored_of_hass (hcl : ∀ xs, Cd.coll xs → Dist O Ps xs) {ks : List LK} {vs : List Value}
+    (hk : ks.all (repKind E) = true) (ht : ks.all (setTags σ D) = true) (h : Has T Cd (.tuple ks) (.TupleV vs)) :
+    ∀ p ∈ vs.zip (ks.map (kindTy σ D)), Stored O Ps p.2 p.1 := by
+  cases stored_of_has hcl (repKind_tuple.trans hk) ((setTagss_all _).trans ht) h with
+  | flat h => cases h
+  | tuple hs => rwa [kindTys_map] at hs
 
 theorem has_tuple_of_zip {ks : List LK} : ∀ {vs : List Value}, vs.length = ks.length →
     (∀ p ∈ vs.zip ks, Has T Cd p.2 p.1) → Has T Cd (.tuple ks) (.TupleV vs) := by
@@ -210,13 +250,13 @@ theorem mem_zip_map {α β γ : Type} {f : β → γ} : ∀ {xs : List α} {ys :
     · exact .head _
     · exact .tail _ (mem_zip_map h)
 
-/-- The values of the type of a kind are of the kind. -/
-theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
-    (hd : ∀ v, TypedData O Ps T E v → Cd.data v) (hcl : ∀ xs, Cd.coll xs) {A : Ty} {v : Value} (h : HasE O Ps A v) :
-    ∀ {k : LK}, A = kindTy σ D k → repKind E k = true → setTags σ D k = true → Has T Cd k v := by
+/-- The values of the type of a kind whose collections are stored are of the kind. -/
+theorem has_of_hasE (hT : O.TypingWF P0) (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
+    (hd : ∀ v, TypedData O Ps T E v → Cd.data v) (hcl : Cd.DistColl O Ps) {A : Ty} {v : Value} (h : HasE O Ps A v) :
+    Stored O Ps A v → ∀ {k : LK}, A = kindTy σ D k → repKind E k = true → setTags σ D k = true → Has T Cd k v := by
   induction h with
   | @prim A v h =>
-    rintro k rfl hk hT
+    rintro - k rfl hk hT
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy, prim_has_type] at h <;>
       try cases hk
     case prim.data | prim.tuple | prim.mset | prim.mmap => cases h
@@ -237,7 +277,10 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
       exact .sbv ⟨this, h1, by rwa [pow2_pow_eq (Int.le_of_lt this)] at h2⟩
     · exact .str (valid_chars_mem h)
   | @adt s0 c tps ts vs hs hf hl _ ht ih =>
-    intro k hA hk _
+    intro _ k hA hk _
+    have hst : ∀ p ∈ vs.zip ts, Stored O Ps p.2 p.1 := by
+      obtain ⟨env, args, ht⟩ := ht
+      exact Quotient.stored_fields_of_type hT hO ht hf
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     next s =>
     obtain ⟨ks, hc⟩ := hK.all hk hs
@@ -245,40 +288,46 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     rw [hK.fields hc hk] at hf
     cases hf
     refine .data hc (has_tuple_of_zip (by simpa using hl) fun p hp =>
-      ih _ (mem_zip_map hp) rfl (List.all_eq_true.mp hks _ (List.of_mem_zip hp).2)
+      ih _ (mem_zip_map hp) (hst _ (mem_zip_map hp)) rfl (List.all_eq_true.mp hks _ (List.of_mem_zip hp).2)
         (List.all_eq_true.mp (hK.tags hc hk) _ (List.of_mem_zip hp).2)) (hd _ ?_)
     rintro _ _ _ _ _ ⟨⟩ - -
     obtain ⟨env, args, ht⟩ := ht
     exact ⟨_, env, args, hs, ht⟩
   | @tuple ts vs hl _ ih =>
-    intro k hA hk hT
+    intro hst k hA hk hT
+    replace hst : ∀ p ∈ vs.zip ts, Stored O Ps p.2 p.1 := by
+      cases hst with
+      | flat h => cases h
+      | tuple h => exact h
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     next ks =>
-    rw [kindTys_map] at hl ih
-    exact has_tuple_of_zip (by simpa using hl) fun p hp => ih _ (mem_zip_map hp) rfl
+    rw [kindTys_map] at hl ih hst
+    exact has_tuple_of_zip (by simpa using hl) fun p hp => ih _ (mem_zip_map hp) (hst _ (mem_zip_map hp)) rfl
       (List.all_eq_true.mp (repKind_tuple.symm.trans hk) _ (List.of_mem_zip hp).2)
       (List.all_eq_true.mp ((setTagss_all _).symm.trans hT) _ (List.of_mem_zip hp).2)
   | set hb hn _ ih =>
-    intro k hA hk hT
+    intro hst k hA hk hT
+    obtain ⟨hdist, hs⟩ := Quotient.stored_set hst
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     simp only [setTags, Bool.and_eq_true] at hT
-    exact .mset (fun x hx => ih x hx rfl hk hT.2)
-      (fun T h => by rw [optTyEq_eq hT.1.1] at h; cases h; exact hb) hn (hcl _)
+    exact .mset (fun x hx => ih x hx (hs x hx) rfl hk hT.2)
+      (fun T h => by rw [optTyEq_eq hT.1.1] at h; cases h; exact hb) hn (hcl _ hdist)
   | map _ _ _ hb hc hn ih1 ih2 ih3 =>
-    intro k hA hk hT
+    intro hst k hA hk hT
+    obtain ⟨hdist, hs1, hs2, hs3⟩ := Quotient.stored_map hst
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     simp only [Bool.and_eq_true] at hk
     simp only [setTags, Bool.and_eq_true] at hT
-    exact .mmap (fun x v m => ih1 x v m rfl hk.1.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.1.2 hT.2)
-      (ih3 rfl hk.1.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
-      (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn (hcl _)
+    exact .mmap (fun x v m => ih1 x v m (hs1 x v m) rfl hk.1.1 hT.1.2) (fun x v m => ih2 x v m (hs2 x v m) rfl hk.1.2 hT.2)
+      (ih3 hs3 rfl hk.1.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
+      (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn (hcl _ hdist)
   | @generic x i =>
-    intro k hA hk _
+    intro _ k hA hk _
     cases k <;> simp [repKind, kindTy] at hk hA
     subst hA
     exact .wrap i
   | _ =>
-    intro k hA hk hT
+    intro _ k hA hk hT
     cases k <;> simp [repKind, kindTy] at hk hA
 
 theorem mem_zip_left {α β : Type} {x : α} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
@@ -297,7 +346,7 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
     {k : LK} {v : Value} (h : Has T Cd0 k v) :
     ((∃ A, HasE O Ps A v) ∨ ∃ vs, v = .TupleV vs ∧ ∀ w ∈ vs, ∃ A, HasE O Ps A w) →
       Has T Cd k v := by
-  have parts : ∀ {ts : List Ty} {vs : List Value}, vs.length = ts.length →
+  have elems : ∀ {ts : List Ty} {vs : List Value}, vs.length = ts.length →
       (∀ p ∈ vs.zip ts, HasE O Ps p.2 p.1) → ∀ w ∈ vs, ∃ A, HasE O Ps A w := fun hl h w hw =>
     let ⟨A, hA⟩ := mem_zip_left hl hw
     ⟨A, h _ hA⟩
@@ -306,7 +355,7 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
     rintro vs (⟨A, hA⟩ | ⟨_, ⟨⟩, h⟩)
     · cases hA with
       | prim h => simp only [prim_has_type] at h; split at h <;> cases h
-      | tuple hl h => exact parts hl h
+      | tuple hl h => exact elems hl h
       | clo _ h => simp [admitted] at h
       | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
     · exact h
@@ -327,7 +376,7 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
     | clo _ h => simp [admitted] at h
     | prop h => rcases h with ⟨_, h⟩ | ⟨_, _, h⟩ <;> cases h
     | adt hs _ hl hf ht =>
-      refine .data hk (ih (.inr ⟨_, rfl, parts hl hf⟩)) (hd _ ?_)
+      refine .data hk (ih (.inr ⟨_, rfl, elems hl hf⟩)) (hd _ ?_)
       rintro _ _ _ _ _ ⟨⟩ - -
       obtain ⟨env, args, ht⟩ := ht
       exact ⟨_, env, args, hs, ht⟩
@@ -461,7 +510,7 @@ theorem repKinds_typed {C : Bool → Id → Bool} {Et Eb : Id → Bool} (hT : O.
     (hO : O.Sound)
     (hQt : QuotKinds Ps T Et D σ) (hKt : KindTys Ps T Et D σ) (hQ : QuotKinds Ps T E D σ)
     (hK : KindTys Ps T E D σ)
-    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T Et v) (hcl : ∀ xs, Cd.coll xs) (hC : SortsCmp C Ps)
+    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T Et v) (hcl : Cd.DistColl O Ps) (hC : SortsCmp C Ps)
     (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hBb : BaseOk T Eb D) (hKb : KindTys Ps T Eb D σ)
     (hcmpb : ∀ s, Eb s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
@@ -480,7 +529,7 @@ theorem repKinds_typed {C : Bool → Id → Bool} {Et Eb : Id → Bool} (hT : O.
     have h := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
     rw [resolveT] at h
     have hD := (hQt.eqOk _ _ _ _ hc hs).2
-    refine has_of_hasE hQt hKt (fun v => (hd v).2) hcl h (k := .data s) ?_ hs rfl
+    refine has_of_hasE hT hO hQt hKt (fun v => (hd v).2) hcl h (.flat (by rw [erase_adt]; rfl)) (k := .data s) ?_ hs rfl
     simp only [erase_adt] at h ⊢
     cases h with
     | prim h => simp [prim_has_type] at h
@@ -503,9 +552,10 @@ theorem repKinds_typed {C : Bool → Id → Bool} {Et Eb : Id → Bool} (hT : O.
 /-- What the input constructs is of the values that the kinds are about, where it has the types of its
 sorts. -/
 theorem constructsOk_typed {Gs : Graph} (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
-    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hc : ConstructsTyped Gs O Ps T E) :
-    ConstructsOk Gs O Ps T Cd := by
-  intro A fuel env c tps vs w s ks hA h hT hv
+    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hcl : ∀ xs, Cd.coll xs → Dist O Ps xs)
+    {B : Id → Prop} (hc : ConstructsTyped Gs O Ps T E B) :
+    ConstructsOk Gs O Ps T Cd B := by
+  intro A fuel env c tps vs w s ks hb hA h hT hv
   refine (hd w).2 ?_
   have hw := fconstruct_ok h
   rintro c' tps' vs' s' ks' e hT' hs
@@ -513,8 +563,9 @@ theorem constructsOk_typed {Gs : Graph} (hQ : QuotKinds Ps T E D σ) (hK : KindT
   cases hw
   rw [hT] at hT'; cases hT'
   rw [e] at h ⊢
-  exact hc hA h hT hs (hK.fields hT hs) (by simp [has_tuple_length hv])
+  exact hc hb hA h hT hs (hK.fields hT hs) (by simp [has_tuple_length hv])
     (hasE_of_hass hQ hK (fun v => (hd v).1) (hQ.eqOk _ _ _ _ hT hs).1 (hK.tags hT hs) hv)
+    (stored_of_hass hcl (hQ.eqOk _ _ _ _ hT hs).1 (hK.tags hT hs) hv)
 
 /-- `source_of_assumption` of the representations that have the types of their sorts, at which
 Stainless proves the laws of the equivalences: the kinds whose equality is kept are those of the types
@@ -524,7 +575,9 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     {code : Id → Value → Prop}
     {codes : Int → Option (Value → Prop)} {C : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
-    {N : LK → Value → Prop} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
+    {N : LK → Value → Prop} {ch ch' : Value → Value}
+    (hch : AgreesX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) ch)
+    (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
     (hQt : QuotKinds Ps S.kinds Et D σ) (hKt : KindTys Ps S.kinds Et D σ)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
@@ -538,33 +591,30 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hsep : S.invSep = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
     (hS : SortsCmp C Ps) (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
-    (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr)
-    (hcon : ConstructsTyped (classGraph O Ps
-      (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps
-      S.kinds Et)
-    (hsig : QuotSig (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G
+    (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr ch')
+    (hcon : ConstructsTyped (classGraph O Ps ch A Ans) O Ps
+      S.kinds Et (LSig.Builds S))
+    (hsig : QuotSig (classGraph O Ps ch A Ans) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT E
-      (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) N)
-    {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩
+      ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT E ch N)
+    {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
-    (hcall : InvSound (classGraph O Ps (leastX O Ps (fieldShapes Ps)
-      (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
+    (hcall : InvSound (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT)
+      ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
-      ftruth (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps m
+      ftruth (classGraph O Ps ch A Ans) O Ps m
         env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
-    Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
+    Source (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
-  source_of_assumption hO hC hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
-    (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) (fun _ => trivial) hS hcmp hBb hKb hcmpb hrb
+      ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT :=
+  source_of_assumption hch hO hC hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
+    (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) (fun _ h => h) hS hcmp hBb hKb hcmpb hrb
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
-    hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)
+    hcl (constructsOk_typed hQt hKt (fun _ => .rfl) (fun _ h => h) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG (fun _ => trivial) hlem hhold (qtysOk_none hqty)
+    hN hG (.inr fun _ => .rfl) hlem hhold (qtysOk_none hqty)
 
 end
 

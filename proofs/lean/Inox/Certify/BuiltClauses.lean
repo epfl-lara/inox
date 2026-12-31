@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.QuotientClauses
 public import Inox.Certify.DefClauses
+public import Inox.Certify.FieldTerms
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -269,29 +270,6 @@ theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : C
   · cases h
   · next k hk =>
     exact (List.mem_append.mp h).elim (classItems_ok hty hk hq hw hC it) (varItems_ok hk hq hvars hV it)
-
-/-- A selection of a constructor of a datatype, applied to as many fields as it has. -/
-theorem eval_sel {d : Data} {i j : Nat} {Fs : List SmtType} {us : List Value} {w : Value}
-    (hF : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i = some Fs)
-    (hl : us.length = Fs.length) (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
-    (ha : __smtx_model_eval M a = applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D))) :
-    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
-  simp only [__smtx_model_eval, ha, __smtx_model_eval_dt_sel, head_applyVs, __smtx_apply_head_value,
-    native_veq, native_ite, decide_true, ↓reduceIte]
-  rw [dt_num_sels d.decl, hF]
-  simp only [Option.map_some, Option.getD_some, ← hl]
-  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D)) j (trV D w) (by simp [hw])
-  simpa using this
-
-/-- A field of a construction, and the test of its constructor. -/
-theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : Nat}
-    {fs : List (Id × Ty)} {w : Value} (hc : findCtor D c = some (d, i, fs)) (hl : us.length = fs.length)
-    (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
-    (ha : __smtx_model_eval M a = trV D (.ADTV c [] us)) :
-    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
-  obtain ⟨hd, hi⟩ := findCtor_spec hc
-  refine eval_sel (us := us) (Fs := _) (by rw [ctorFields_data hD hd, hi]; rfl) (by simpa using hl) hw ?_
-  rw [ha]; simp only [trV, hc, trVs_eq]
 
 /-- The value of the field at a path of a term whose tests hold. -/
 theorem pathTerm_ok (hD : DataOk D) (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) :

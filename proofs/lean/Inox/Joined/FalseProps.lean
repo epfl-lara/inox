@@ -4,6 +4,7 @@ module
 public import Inox.Joined.Witnesses
 public import Inox.Joined.Operands
 public import Inox.Joined.FailQ
+public import Inox.Joined.NamedAssumes
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -54,11 +55,13 @@ def tupleAt : List Expr → Int → Option Expr
   | [], _ => none
   | e :: es, i => if i = 1 then some e else tupleAt es (i - 1)
 
-/-- `e` where the lets that no lambda and no quantifier contains are inlined, to the depth `n`, and the
+/-- `e` without the assumptions, and with the lets inlined, that no lambda and no quantifier contains, to
+the depth `n`, where the
 selections of the components of the pairs that this shows are these components. It has the value of
-`e` where `e` has one (`unlet_eval`), and may have one where `e` has none, as the values of lets and the
+`e` where `e` has one (`unlet_eval`), and may have one where `e` has none, as the assumptions, the values of lets and the
 components of pairs that nothing reads are left out. -/
 def unlet : Nat → Expr → Expr
+  | n + 1, .Assume _ b => unlet n b
   | n + 1, .Let x a b => match Inox.Simplified.substL x a 1000 b with
     | some b' => unlet n b'
     | none => .Let x a b
@@ -88,19 +91,45 @@ def unlet : Nat → Expr → Expr
   | n + 1, .Times a b => .Times (unlet n a) (unlet n b)
   | _, e => e
 
+/-- The lambdas of the link that assume a condition of their argument, which applications leave to
+their bodies. -/
+def Link.assumeLams (S : LSig) (L : Link) : List (List Param × Expr) :=
+  (L.lc ++ L.lm).filterMap fun (_, ps, b, _) => match ps, b with
+    | [_], .Assume _ (.Variable _) => if S.betas (.Lambda ps b) then some (ps, b) else none
+    | _, _ => none
+
+/-- Expressions that have the value of `e` where it has one, where functions may fail: `e` with its lets
+inlined and without its assumptions (`unlet`), or with those of expressions of the parameters of
+quantifiers as applications of the lambdas of the link that name them (`nameAssumes`). -/
+def plainForms (S : LSig) (L : Link) (e : Expr) : List Expr :=
+  if S.strict then
+    unlet 100 e :: if (L.assumeLams S).isEmpty then [] else
+      [unlet 100 (nameAssumes (fun a => (L.ω ++ L.ωg).any fun p => occurs_free p.1 a) (L.assumeLams S) 100 e)]
+  else []
+
+/-- Whether each disjunct of `b'` is what a part of `e` that is false where `e` is (`falseParts`), or a
+plain form of one (`plainForms`), is lowered to. -/
+def partsB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
+  let one := fun b => (falseParts 100 e).any fun r => lowersCheck S 1000 Γ r b .prim ||
+    (plainForms S L r).any fun r1 => lowersCheck S 1000 Γ r1 b .prim
+  match b' with
+  | .Or bs => bs.all one
+  | b => one b
+
 /-- What the base check of `falseQ` lowers: a Boolean expression, with its operands as they are or
-nested (`nestB`), or with its lets inlined whose values may fail (`unlet`), as only where it is false
-matters, or the negation of one, to the expression of the query with the constants of
-lambdas read as calls. -/
+nested (`nestB`), or in one of its `plainForms`, as only where it is false matters, or the negation
+of one, or the parts of a disjunction or an implication that the query keeps (`partsB`), to the
+expression of the query with the constants of lambdas read as calls. -/
 def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
   lowersCheck S 1000 Γ e (lamSubW L true b') .prim ||
   nestsB e && lowersCheck S 1000 Γ (nestB 100 e) (lamSubW L true b') .prim ||
-  (S.strict && !Inox.FMono.propForm e &&
-    let e1 := unlet 100 e
-    !Inox.FMono.propForm e1 && !Inox.Lowered.exprEq 1000 e e1 && lowersCheck S 1000 Γ e1 (lamSubW L true b') .prim) ||
+  (!Inox.FMono.propForm e && (plainForms S L e).any fun e1 =>
+    !Inox.FMono.propForm e1 && !Inox.Lowered.exprEq 1000 e e1 &&
+      lowersCheck S 1000 Γ e1 (lamSubW L true b') .prim) ||
   match e with
   | .PropNot p =>
     Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 Γ (.Not p) (lamSubW L true b') .prim
+  | .Implies _ _ | .Or _ => partsB S L Γ e (lamSubW L true b')
   | _ => false
 
 /-- The conclusions of the implications of `e`, in turn: the propositions inside it whose
@@ -154,8 +183,8 @@ def falseQ [ByResults] (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq
       !hasFnEq D Sq Γt b'' && evalShape false b'' &&
       (let low := fun q => (heldAssumes S Γ e).any fun (Γ', p) =>
           lowersCheck S 1000 Γ' p (lamSubW L true q) .prim
-       if hasFnEq D Sq Γt (.Or ms) then noFailQ Sq low S.nf b'' 1000 [] (.Or ms)
-       else noFail low S.nf b'' 1000 [] (.Or ms))
+       if hasFnEq D Sq Γt (.Or ms) then noFailQ Sq low S.nf b'' 1000 (falseKnown b'') (.Or ms)
+       else noFail low S.nf b'' 1000 (falseKnown b'') (.Or ms))
     | _ => false) ||
     (match e, b' with
     | .Forall ps body, .Implies τ b'' => [wctx Γ cg ω ps, wctxD S Γ cg ω ps].any fun Γ' =>

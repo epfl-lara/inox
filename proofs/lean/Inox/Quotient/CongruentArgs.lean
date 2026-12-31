@@ -383,10 +383,14 @@ theorem assumption_of_check_answeredArgs {dc : Decls} {P0 : Program} {vars : Lis
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
-    (hD : (dc.congruent O P Rep (AnsweredArgsFn O P Rep)).Laws P O Rep) :
+    (hD : (dc.congruent O P Rep (AnsweredArgsFn O P Rep)).Laws P O Rep)
+    (hop : dc.opq = false)
+    (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
+      lookup_interpretation (interps P) f θ = .Ok i →
+        dc.opq = false ∧ CongruentIn O P Rep (AnsweredArgsFn O P Rep) Ts U (Inox.Joined.interpClo i)) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs (AnsweredArgsFn O P Rep)
       (CongruentAt dc.E O P Rep) := by
-  refine assumption_of_check_congruent hc hq hO hT hL hS hE hD ?_ ?_ ?_
+  refine assumption_of_check_congruent hc hq hO hT hL hS hE hD ?_ hop (fun _ h => h.2.1) hU ?_ ?_
   · rintro - v w h ⟨hQ, ⟨ps, b, e, rfl⟩, u, h1, h2⟩
     refine ⟨hQ, ?_, u, .trans (.symm (.step h)) h1, h2⟩
     obtain ⟨tys, vars⟩ := e

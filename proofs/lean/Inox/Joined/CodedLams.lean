@@ -123,7 +123,31 @@ def InputRead.codes (R : InputRead) : Expr → Bool
   | .Lambda ps b => (R.codedLams.any fun q => paramsEq 1000 q.1 ps && exprEq 1000 q.2 b) || R.codesDiv ps b
   | _ => false
 
-/-- The input has variables of functions. -/
-def InputRead.hasFnVars (R : InputRead) : Bool := R.vars.any fun p => isFunArrow p.2
+/-- The uninterpreted functions that `e` calls, with their type arguments, `n` deep. -/
+def unintsE : Nat → Expr → List (Id × List Ty)
+  | 0, _ => []
+  | n + 1, e =>
+    let go (es : List Expr) : List (Id × List Ty) := es.flatMap (unintsE n)
+    match e with
+    | .UninterpretedCall f tps es => (f, erase_all tps) :: go es
+    | .FunctionInvocation _ _ es | .ADT _ _ es => go es
+    | .Let _ a b => go [a, b]
+    | .Lambda _ b | .Forall _ b => go [b]
+    | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
+    | .Application f es => go (f :: es)
+    | e => match kids e with
+      | some (_, es) => go es
+      | none => []
+
+/-- The uninterpreted functions that the constraints of the input call, or the bodies of the functions that
+these call, through others or not, with their type arguments. -/
+def InputRead.unintCalls (R : InputRead) : List (Id × List Ty) :=
+  let fs := (R.final.flatMap (calledE 1000)).eraseDups
+  (R.final ++ calledBodies R.funs (reachE R.funs R.funs.length fs fs)).flatMap (unintsE 1000)
+
+/-- The input has function values that nothing defines: variables of functions, or uninterpreted functions
+(`InputRead.unintCalls`), whose interpretations are such values. -/
+def InputRead.takesFns (R : InputRead) : Bool :=
+  R.vars.any (fun p => isFunArrow p.2) || !R.unintCalls.isEmpty
 
 end Inox.Joined

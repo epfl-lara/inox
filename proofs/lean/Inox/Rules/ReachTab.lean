@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Rules.LamReach
 import all Inox.Semantics
 import all Cpc.Logos
@@ -290,22 +291,33 @@ theorem has_bodyWalk (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : 
 
 /-! ## The tables -/
 
-/-- For each term of the pairs `l`, what they give it. -/
-def groupTab {β : Type} (l : List (SmtTerm × β)) : @Std.HashMap SmtTerm (List β) smtBEq _ :=
+/-- `groupTab`, of pairs whose equal parts are one object. -/
+def groupTabOf {β : Type} (l : List (SmtTerm × β)) : @Std.HashMap SmtTerm (List β) smtBEq _ :=
   l.foldr (fun q (T : @Std.HashMap SmtTerm (List β) smtBEq _) => T.insert q.1 (q.2 :: T.getD q.1 [])) ∅
 
-theorem groupTab_getD {β : Type} (l : List (SmtTerm × β)) (c : SmtTerm) :
-    (groupTab l).getD c [] = (l.filter fun q => decide (q.1 = c)).map Prod.snd := by
+theorem groupTabOf_getD {β : Type} (l : List (SmtTerm × β)) (c : SmtTerm) :
+    (groupTabOf l).getD c [] = (l.filter fun q => decide (q.1 = c)).map Prod.snd := by
   induction l with
-  | nil => simp [groupTab]
+  | nil => simp [groupTabOf]
   | cons q l ih =>
-    rw [groupTab, List.foldr_cons, ← groupTab, @Std.HashMap.getD_insert _ _ smtBEq _ _
+    rw [groupTabOf, List.foldr_cons, ← groupTabOf, @Std.HashMap.getD_insert _ _ smtBEq _ _
       (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
       (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
     by_cases hc : q.1 = c
     · rw [ite_eq_left ((smtBEq_iff _ _).mpr hc), hc, ih, List.filter_cons_of_pos (by simp [hc])]
       rfl
     · rw [ite_eq_right (fun h => hc ((smtBEq_iff _ _).mp h)), ih, List.filter_cons_of_neg (by simp [hc])]
+
+/-- For each term of the pairs `l`, what they give it. -/
+def groupTab {β : Type} (l : List (SmtTerm × β)) : @Std.HashMap SmtTerm (List β) smtBEq _ := groupTabOf (oneObject l)
+
+theorem groupTab_getD {β : Type} (l : List (SmtTerm × β)) (c : SmtTerm) :
+    (groupTab l).getD c [] = (l.filter fun q => decide (q.1 = c)).map Prod.snd := by
+  rw [groupTab, oneObject_eq, groupTabOf_getD]
+
+theorem groupTab_cons {β : Type} (q : SmtTerm × β) (l : List (SmtTerm × β)) :
+    groupTab (q :: l) = (groupTab l).insert q.1 (q.2 :: (groupTab l).getD q.1 []) := by
+  simp only [groupTab, oneObject_eq, groupTabOf, List.foldr_cons]
 
 /-- The calls that evaluating the base clauses may go through. -/
 def baseWalks (p : Paths) : List Walk := p.base.map fun t => walkOf id true (__eo_to_smt t)

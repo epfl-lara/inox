@@ -6,6 +6,7 @@ public import Inox.BagInput.Linked
 public import Inox.BagInput.GuardedInput
 public import Inox.Joined.FnLink
 public import Inox.Joined.OfTyAll
+public import Inox.BagInput.CongruentVars
 import all Inox.Semantics
 
 @[expose] public section
@@ -17,9 +18,8 @@ import all Inox.Semantics
 refinements of their results (`GuardsOk`). Here, for any typed interpretations `is`, it is applied to
 `guardInterps C R0 Re is`, which check them:
 
-* under partial functions, `guardCheck` accepts no function, and `GuardsOk` holds of any interpretations;
-* under total functions, `GuardTransfer` gives an oracle under which the guarded interpretations are typed and
-  solutions of the input with `is` are solutions with the guarded ones.
+`GuardTransfer` gives an oracle under which the guarded interpretations are typed and solutions of the input with
+`is` are solutions with the guarded ones.
 -/
 
 namespace Inox.BagInput
@@ -75,27 +75,19 @@ theorem guardsOk_guardInterps {O : Oracle} (hO : O.Sound) {C : Coverage} {R0 Re 
   rw [hxs, hlen]
   exact interp_length_of_typed hO hit (R := { R0 with interps := is }) hT hA hl
 
-/-- Under partial functions, `guardCheck` accepts no function, so any interpretations check the refinements that
-`GuardsOk` asks for. -/
-theorem guardsOk_partial {C : Coverage} {R0 Re : InputRead} (ht : Re.total = false) : GuardsOk C R0 Re :=
-  fun _ hg => absurd ((guardCheck_spec hg).1.symm.trans ht) (by decide)
-
 /-- No uninterpreted function of the encoded input `Re` is one whose interpretations are to check the refinements of
 their results (`guardCheck`): then `GuardsOk` holds of any interpretations (`guardsOk_unguarded`). The inputs that this
 refuses need `GuardTransfer`. -/
 def unguarded (C : Coverage) (R0 Re : InputRead) : Bool :=
-  !Re.total || Re.unintTys.all fun e => !guardCheck C R0 Re e.1
+  Re.unintTys.all fun e => !guardCheck C R0 Re e.1
 
 theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R0 Re = true)
     (is : List Interpretation) : GuardsOk C { R0 with interps := is } Re := by
-  simp only [unguarded, Bool.or_eq_true, Bool.not_eq_true'] at h
-  rcases h with h | h
-  · exact guardsOk_partial h
-  · intro f hg T' y B' p' hT
-    have := List.all_eq_true.1 h _ (unintTyOf_mem hT)
-    exact absurd ((guardCheck_interps_l C R0 Re is f ▸ hg : guardCheck C R0 Re f = true).symm.trans (by simpa using this)) (by decide)
+  intro f hg T' y B' p' hT
+  have := List.all_eq_true.1 h _ (unintTyOf_mem hT)
+  exact absurd ((guardCheck_interps_l C R0 Re is f ▸ hg : guardCheck C R0 Re f = true).symm.trans (by simpa using this)) (by decide)
 
-/-- What the theorem of the checker asks of the guarded interpretations of `is` under total functions: an oracle with
+/-- What the theorem of the checker asks of the guarded interpretations of `is`: an oracle with
 the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
 pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
 the guarded interpretations. -/
@@ -110,29 +102,49 @@ def GuardTransfer (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Int
       InputSolution O' { R0 with interps := guardInterps C R0 Re is } vs
 
 /-- **The input of a certificate that `varsOf` and `admCheck` accept has no solution, whatever its interpretations are
-where they are typed, of the declared types and pure, where the encoded input has none** for typed interpretations of
-its uninterpreted functions, under the oracles that admit every function that evaluation makes. Under total
-functions, this is at the guarded interpretations of `GuardTransfer`. -/
-theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
+where they are typed and `GuardTransfer` holds of them, where the encoded input has none** for typed interpretations of
+its uninterpreted functions, under the oracles that admit every function that evaluation makes. This is at the
+guarded interpretations of `GuardTransfer`. -/
+theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
-    (hid : InterpsDeclared { R0 with interps := is })
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hX : Re.total = true → GuardTransfer O C R0 Re is)
+    (hX : GuardTransfer O C R0 Re is)
     (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := js } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  cases ht : Re.total
-  · exact no_solution_of_admCheck hO hR hE hTA hTW hLL h hK is hid hIP hfit hit (guardsOk_partial ht) (hno is)
-  · obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX ht
-    intro vs hv
-    exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
-      (hno _) vs (hs vs hv)
+  obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX
+  intro vs hv
+  exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
+    (hno _) vs (hs vs hv)
+
+/-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
+variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the
+representations of its quotients make values of their types in the empty environment
+(`congruentValues_of_solution`), so that `hno` only has to refute those. -/
+theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
+    {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
+    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hX : GuardTransfer O C R0 Re is)
+    (hck : congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) = true)
+    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
+      KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
+      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
+        ∀ vs, (RepsOk O1 (withInterps C { R0 with interps := js } Re).program →
+          InputRead.CongruentValues O1 (withInterps C { R0 with interps := js } Re) vs) →
+          ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
+    ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  have hck' : ∀ js, congruentTysB (withInterps C { R0 with interps := js } Re).program
+      ((withInterps C { R0 with interps := js } Re).vars.map fun p =>
+        (withInterps C { R0 with interps := js } Re).tyOf p.1 p.2) = true := fun js => by
+    refine (congruentTysB_congr ?_ ?_ ?_ _).trans hck <;> rfl
+  exact no_solution_of_admCheck_any hO h hK is hit hX
+    fun js O1 h1 h2 h3 h4 h5 h6 h7 vs hs => hno js O1 h1 h2 h3 h4 h5 h6 h7 vs
+      (fun hRC => congruentValues_of_solution h1 h2 (h4 _) (hck' js) hRC hs) hs
 
 end Inox.BagInput

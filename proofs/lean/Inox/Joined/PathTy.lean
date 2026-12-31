@@ -890,20 +890,6 @@ theorem baseTy_witTy (T : Ty) : baseTy (witTy (baseTy T)) = witTy (baseTy T) := 
   unfold witTy
   split <;> first | rfl | exact h
 
-/-- An expression holds where the one that `iteTrue` takes of it does. -/
-theorem iteTrue_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
-    {e : Expr} (h : feval_boolA A G O P n env (iteTrue e) = .Ok true) :
-    feval_boolA A G O P n env e = .Ok true := by
-  unfold iteTrue at h
-  split at h
-  · rename_i t f
-    have hi : fevalA A G O P n env (.IfExpr (.BooleanLiteral true) t f) = fevalA A G O P n env t := by
-      simp [fevalA, feval_boolA]
-    unfold feval_boolA at h ⊢
-    rw [hi]
-    exact h
-  · exact h
-
 /-- An expression that is `true` as a Boolean evaluates to `true`. -/
 theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
     {e : Expr} (h : feval_boolA A G O P n env e = .Ok true) :

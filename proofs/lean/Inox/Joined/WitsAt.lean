@@ -51,7 +51,7 @@ def WitsW [ByResults] (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (
   AppOkV G O (linkProgram R r L) env (appOksOf r (dataOf r) (sigsR r) Γ) ∧
     WitVF G O (linkProgram R r L) (dataOf r) env
       ((witFsC r (dataOf r) (sigsR r) Γ).filter (witOkF R r L)) ∧
-    ∀ w, witTOk R r L w = true → WitVT G O (linkProgram R r L) (dataOf r) env R.total w
+    ∀ has w, witTOk R r L has w = true → WitVT G O (linkProgram R r L) (dataOf r) env (R.total || has) w
 
 /-- The clauses of the witnesses with failures that the check takes. -/
 def witClausesW [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=

@@ -15,7 +15,7 @@ import all Inox.Semantics
 arguments, and the functions and constructors that satisfy laws. It gives the rules of `J`
 (`Decls.rules`) and, in the body of each function, the table that `infer` reads
 (`Decls.table`), whose entries are computed from the program and hold of the rules
-(`table_sound`). Quantifiers range over data without invariants and over functions (`bndB`), and need total functions. Extensional
+(`table_sound`). Quantifiers range over data whose typing is determined and over functions (`bndB`), and need total functions. Extensional
 equality has no types in these rules yet, so that `infer` rejects the bodies that have some.
 -/
 
@@ -261,8 +261,11 @@ only checked where their values are compared or at type arguments of `data`, as 
 invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
 holes and of their instances (`exps`). The check looks for `depth` instances inside each other. With
 `opq`, it rejects the applications of function values, and nothing is asked of these. Quantifiers range
-over functions only with `qfn`. The check
-doesn't read `fn`: the function values that are related to themselves whatever their code. -/
+over functions only with `qfn`. The uninterpreted functions of `uint` have these types, whatever their
+interpretations, which are of `fn`. The check
+doesn't read `fn`: the function values that are related to themselves whatever their code. Without `eqv`,
+nothing relies on equivalent code having equivalent results, so that the function values that are answered
+don't have to be all those of their class. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -274,12 +277,15 @@ structure Decls where
   data : List (Id × List Ty)
   ans : List (Id × List Ty)
   det : List (Id × List Ty) := []
+  detq : Bool := false
   inv : List Id := []
   exps : List (Tm × List ST × ST) := []
   depth : Nat := 8
   opq : Bool := false
   qfn : Bool := true
+  uint : Id → List Ty → Option (List ST × ST) := fun _ _ => none
   fn : List ST → ST → Value → Prop := fun _ _ _ => False
+  eqv : Bool := true
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -292,6 +298,12 @@ variable (P : Program) (dc : Decls)
 
 /-- The sorts whose values are compared. -/
 def Decls.E (b : Bool) (s : Id) : Bool := if b then dc.cmpS.contains s else dc.cmp.contains s
+
+/-- The sorts whose typing is determined: those of `det`, without invariants, and, where `detq` is set, the
+sorts that are compared at type arguments that are compared (`dataSort`), whose invariants the laws determine
+(`Decls.Laws.detq`). -/
+def Decls.detV (s : Id) (ts : List Ty) : Bool :=
+  inList dc.det s ts || dc.detq && (dc.E true s && cmpA dc.E true ts)
 
 /-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
 that are compared. -/
@@ -326,15 +338,16 @@ def Decls.rules (O : Oracle) : Rules where
   Law := dc.Has P O true
   CLaw c θ g Ts := (c, θ, g, Ts) ∈ dc.claws
   Con c θ := (c, θ) ∈ dc.cons
-  Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
+  Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints ∨ dc.uint f θ = some (Ts, U)
   Bnd tys _ ps Ts := partialFns P = false ∧ simpleA (O.resolve_all tys (param_types ps)) = true ∧
-    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) dc.qfn t = true) ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data dc.detV dc.qfn t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
   Exp t Ts U := (t, Ts, U) ∈ dc.exps ∧ t.sels.all (fun s => !isRepB P s) = true
   Opaque := dc.opq = true
   Fn := dc.fn
+  Cls := dc.eqv = true
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -394,7 +407,7 @@ def Decls.plainTable (σ : List Param) : Table where
   read := readB P
   sig := dc.sigsAt P σ
   con c θ := dc.cons.any fun p => c == p.1 && tysBeq θ p.2
-  int f θ := find3 f θ dc.ints
+  int f θ := (find3 f θ dc.ints).or (dc.uint f θ)
   claw c θ := find3 c θ dc.claws
   rept g θ T := dc.reps.any fun p => g == p.1 && tysBeq θ p.2.1 && T.same p.2.2
   inv c tps T :=
@@ -407,7 +420,7 @@ def Decls.plainTable (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det) dc.qfn) then
+    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data dc.detV dc.qfn) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
@@ -546,7 +559,7 @@ theorem plainTable_sound : (dc.plainTable P (zip_params xs θ)).Sound (dc.rules 
     obtain ⟨p, hp, h⟩ := List.any_eq_true.1 h
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     rw [h.1, tysBeq_eq _ _ h.2]; exact hp
-  int h := find3_mem h
+  int h := (Option.or_eq_some_iff.1 h).elim (fun h => .inl (find3_mem h)) fun h => .inr h.2
   claw h := find3_mem h
   rept h := by
     obtain ⟨p, hp, h⟩ := List.any_eq_true.1 h

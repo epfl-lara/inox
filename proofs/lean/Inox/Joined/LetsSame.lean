@@ -51,9 +51,9 @@ theorem apply_withAnswers_eq (qa : Question → Bool) (n : Int) (f : Value) (xs 
 variable [Inox.Bridge.FunTyping] [ByResults]
 
 /-- **The function value of a lambda with lets around it is of the class of the closure of the lambda whose
-body has the lets** (`ResOk`). -/
+body has the lets** (`DeepTy`). -/
 theorem letsFn_csame (hO : O.Sound) (hD : Decides O P) [KeepsAdmitted O P] (hTW : O.TypingWF P)
-    {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U) {ds : List (Id × Expr)} {ps : List Param} {b : Expr}
+    {Ts : List Ty} {U : Ty} (hU : DeepTy P U) {ds : List (Id × Expr)} {ps : List Param} {b : Expr}
     {vs : List Binding} (hds : letsIn ps ds = true)
     (h1 : SelfT O P (.FunctionType Ts U) (letsFn O P ds ps b vs))
     (h2 : TCV O P (.FunctionType Ts U) (.ClosureV ps (Inox.Lowered.letsE ds b)

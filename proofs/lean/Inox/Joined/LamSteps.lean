@@ -147,6 +147,41 @@ def simpBodies (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (p
     (param_ids ps).all fun x => (binders 1000 e).any (·.1 == x)).map fun (e, ss) =>
       lamBodySteps R step ks (param_ids ps) ss e b
 
+/-- What the steps `ss` make of the proposition `e` of the input, one after the other: each step, with the
+names of the binders of the proposition that it is of, and this proposition. -/
+def stepTrail (R : InputRead) : List Step → Expr → List (Expr × Step)
+  | [], _ => []
+  | s0 :: ss, e =>
+    (e, renameStep e s0) :: stepTrail R ss
+      ((stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx [] e s0).getD e)
+
+/-- The propositions that the input simplifies, with their steps (`stepTrail`). -/
+def simpTrails (R : InputRead) : List (Expr × Thunk (List (Expr × Step))) :=
+  R.simps.map fun (e, ss) => (e, Thunk.mk fun _ => stepTrail R ss e)
+
+theorem lamBodySteps_eq_trail (R : InputRead) (step : Expr → Step → Expr) (ks ps : List Id) :
+    ∀ (ss : List Step) (e b : Expr), lamBodySteps R step ks ps ss e b =
+      (stepTrail R ss e).foldl (fun b q => match relPos ks ps q.2.pos q.1 none with
+        | some p => step b { q.2 with pos := p }
+        | none => b) b
+  | [], _, _ => rfl
+  | _ :: ss, _, _ => lamBodySteps_eq_trail R step ks ps ss _ _
+
+/-- `simpBodies`, which takes the propositions between the steps from `simpTrails`: these are the same
+for all lambdas. -/
+def simpBodiesOnce (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (ps : List Param)
+    (b : Expr) : List Expr :=
+  let xs := param_ids ps
+  ((simpTrails R).filter fun q => xs.all fun x => (binders 1000 q.1).any (·.1 == x)).map fun q =>
+    q.2.get.foldl (fun b q => match relPos ks xs q.2.pos q.1 none with
+      | some p => step b { q.2 with pos := p }
+      | none => b) b
+
+@[csimp] theorem simpBodies_eq_once : @simpBodies = @simpBodiesOnce := by
+  funext R step ks ps b
+  simp only [simpBodies, simpBodiesOnce, simpTrails, List.filter_map, List.map_map]
+  exact List.map_congr_left fun q _ => lamBodySteps_eq_trail R step ks (param_ids ps) q.2 q.1 b
+
 /-- What `step` makes of `b` where the condition `c` holds: of the branch `b` of a conditional expression
 on `c`, whose facts have the condition. -/
 def condStep1 (c : Expr) (step : Expr → Step → Expr) (b : Expr) (s : Step) : Expr :=
@@ -181,11 +216,29 @@ def opLams (L : Link) (q : Expr) : List (Expr → Option Expr) :=
     ((L.lf.lookup c).or ((L.lc.lookup c).or (L.lm.lookup c))).bind fun (ps, a, _) =>
       if (opArgs a).isSome then some (asApplied ps a) else none
 
+/-- `b` with the operations that `ms` takes as applications of lambdas (`applyOps`), and `b` with those of them that
+mention a variable that isn't one of the input, which `known` tells: the solver has no lambda for an operation on
+constants alone, which may be of the same form. -/
+def appliedOps (known : Id → Bool) (ms : List (Expr → Option Expr)) (b : Expr) : List Expr :=
+  let every := applyOps ms 100 b
+  let own := applyOps (ms.map fun m t => if (fvE t).all known then none else m t) 100 b
+  if Inox.exprBeq every own then [every] else [own, every]
+
+theorem mem_appliedOps {known : Id → Bool} {ms : List (Expr → Option Expr)} {b b' : Expr}
+    (h : b' ∈ appliedOps known ms b) : ∃ ms' k, b' = applyOps ms' k b := by
+  unfold appliedOps at h
+  dsimp only at h
+  split at h
+  · exact ⟨_, _, List.mem_singleton.mp h⟩
+  · rcases List.mem_cons.mp h with h | h
+    · exact ⟨_, _, h⟩
+    · exact ⟨_, _, List.mem_singleton.mp h⟩
+
 /-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
-as such applications (`applyOps`). -/
+as such applications (`appliedOps`). -/
 def opBodies (L : Link) (q : Expr) (bs : List Expr) : List Expr :=
   let ms := opLams L q
-  if ms.isEmpty then bs else bs ++ bs.map (applyOps ms 100)
+  if ms.isEmpty then bs else bs ++ bs.flatMap (appliedOps (fun x => L.ρ.any (·.1 == x)) ms)
 
 /-! The steps don't read the interpretations of the uninterpreted functions. -/
 
@@ -437,7 +490,8 @@ theorem runTo_of_opBodies (hO : O.Sound) {L : Link} {q : Expr} {bs : List Expr} 
   · exact ⟨b', h, runTo_refl, runTo_refl⟩
   · rcases List.mem_append.mp h with h | h
     · exact ⟨b', h, runTo_refl, runTo_refl⟩
-    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+    · obtain ⟨b, hb, h⟩ := List.mem_flatMap.mp h
+      obtain ⟨ms', k, rfl⟩ := mem_appliedOps h
       refine ⟨b, hb, fun n env v _ h => ?_, fun n env v _ h => ?_⟩
       · obtain ⟨m, hm⟩ := (applyOps_vals hO _ _).1 h
         exact ⟨m, v, hm, .inl rfl⟩

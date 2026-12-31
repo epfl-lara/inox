@@ -33,7 +33,7 @@ and at a type that isn't of `H` they are those of `CSame` at the types inside it
 they aren't types of `H` (`cstepH_not`). Function values of one class of `CSameH` applied to
 arguments of one class of `CSame`, that the semantics types, have results of one class
 (`csameH_apply`): the application graph is a function where it is read at typed arguments only.
-At a type of `H` whose results are of a type of `ExtT`, function values of type-checked closures
+At a type of `H` whose results are of a type of `ExtTo`, function values of type-checked closures
 that are extensionally equal are of one class (`csameH_of_ext`), whatever the types of the
 parameters.
 -/
@@ -340,11 +340,11 @@ variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoheren
   (hE : IsExt P) [KeepsAdmitted O P]
 include hO hTW hEC hE
 
-/-- At a function type of `H` whose results are of a type of `ExtT`, function values of
+/-- At a function type of `H` whose results are of a type of `ExtTo`, function values of
 type-checked closures that are extensionally equal are one step of a class, whatever the types of
 their parameters. -/
 theorem typedStep_of_ext {H : Ty → Bool} {Ts : List Ty} {U : Ty}
-    (hH : H (.FunctionType Ts U) = true) (hU : ExtT O P U) {f g : Value}
+    (hH : H (.FunctionType Ts U) = true) (hU : ExtTo O P U) {f g : Value}
     (hf : SelfT O P (.FunctionType Ts U) f) (hg : SelfT O P (.FunctionType Ts U) g)
     (he : O.ext_equal P f g = true) : TypedStep O P H Ts U f g := by
   rw [ext_fn_typed hO hEC hE hf.tcv hg.tcv] at he
@@ -358,7 +358,7 @@ theorem typedStep_of_ext {H : Ty → Bool} {Ts : List Ty} {U : Ty}
 
 /-- `typedStep_of_ext`, as one class. -/
 theorem csameH_of_ext {H : Ty → Bool} {Ts : List Ty} {U : Ty}
-    (hH : H (.FunctionType Ts U) = true) (hU : ExtT O P U) {f g : Value}
+    (hH : H (.FunctionType Ts U) = true) (hU : ExtTo O P U) {f g : Value}
     (hf : SelfT O P (.FunctionType Ts U) f) (hg : SelfT O P (.FunctionType Ts U) g)
     (he : O.ext_equal P f g = true) : CSameH O P H (.FunctionType Ts U) f g :=
   .step (cstepH_fn.2 (.inr (typedStep_of_ext hO hTW hEC hE hH hU hf hg he)))

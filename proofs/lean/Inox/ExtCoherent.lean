@@ -20,7 +20,9 @@ aren't well-founded, whose answers to all extensional equalities are those that 
 give with its answers (`Oracle.Sound.extCoherent`): the definition of an extensional equality
 reads the answers to extensional equalities only positively (`rhs_ext_mono`), so the greatest
 fixed point of these definitions gives them. The proofs about certificates take this variant,
-whose determined answers are those of the oracle.
+whose determined answers are those of the oracle. So two values that go on without an end, such as
+streams, are equal there wherever nothing tells them apart (`Oracle.ExtCoherent.greatest`), and a
+difference of them that a solution determines is one that some of their parts have.
 -/
 
 namespace Inox.Semantics
@@ -237,11 +239,95 @@ theorem extCoh_coherent (hT : O.Answered) (P : Program) (a b : Value) :
           · exact ⟨ho, rhs_extAns_mono hle trivial hr⟩
         exact hg ⟨S', hS', .inr rfl⟩
 
+open Classical in
+/-- The answers `qa`, and `true` to the questions of `S`. -/
+noncomputable def orAns (qa : Question → Bool) (S : Question → Prop) (q : Question) : Bool :=
+  qa q || decide (S q)
+
+theorem orAns_iff {qa : Question → Bool} {S : Question → Prop} {q : Question} :
+    orAns qa S q = true ↔ qa q = true ∨ S q := by simp [orAns]
+
+theorem orAns_le {qa : Question → Bool} {S S' : Question → Prop} (h : ∀ q, S q → S' q)
+    (hS : ∀ q, S' q → q.IsExt) : ExtLe (orAns qa S) (orAns qa S') := by
+  refine ⟨fun q hq => ?_, fun P a b ha => orAns_iff.2 ((orAns_iff.1 ha).imp_right (h _))⟩
+  have h2 : ¬S' q := fun h => hq (hS _ h)
+  have h1 : ¬S q := fun hs => h2 (h _ hs)
+  simp only [orAns, h1, h2]
+
+/-- The extensional equalities whose definitions hold with the answers `true` to them hold in the
+greatest fixed point: those that aren't well-founded are in it, and the others are determined to hold, by
+the induction that determines them. -/
+theorem extCoh_greatest (hT : O.Answered) {S : Question → Prop} (hx : ∀ q, S q → q.IsExt)
+    (hS : ∀ q, S q → O.rhsWith (orAns (extCoh O) S) q = true) {q : Question} (hq : S q) :
+    extCoh O q = true := by
+  -- the questions equivalent to those of `S`
+  let S' : Question → Prop := fun q => ∃ r0, S r0 ∧ QEquiv.SQ r0 q
+  have hx' : ∀ q, S' q → q.IsExt := fun q ⟨r0, h0, hs⟩ => (sq_isExt hs).1 (hx _ h0)
+  have hcl : ∀ q q', QEquiv.SQ q q' → S' q → S' q' :=
+    fun q q' hq ⟨r0, h0, hs⟩ => ⟨r0, h0, QEquiv.sq_equivalence.trans hs hq⟩
+  have hresp : Respecting QEquiv.SQ (orAns (extCoh O) S') := by
+    intro r r' h
+    have h2 : S' r ↔ S' r' := ⟨hcl _ _ h, hcl _ _ (QEquiv.sq_equivalence.symm h)⟩
+    simp only [orAns, extCoh_respecting hT r r' h]
+    rw [decide_eq_decide.2 h2]
+  have hS' : ∀ q, S' q → O.rhsWith (orAns (extCoh O) S') q = true := by
+    rintro q ⟨r0, h0, hs⟩
+    rw [← hT.rhs_sq r0 q _ hs hresp]
+    have hle := orAns_le (qa := extCoh O) (S := S) (S' := S')
+      (fun q hq => ⟨q, hq, QEquiv.sq_equivalence.refl q⟩) hx'
+    have hr := hS r0 h0
+    have hi := hx r0 h0
+    cases r0 <;> simp only [Question.IsExt] at hi
+    exact rhs_ext_mono hle _ _ _ hr
+  have hdet : ∀ q β, O.DetC QEquiv.SQ q β → S' q → β = true := by
+    intro q β h
+    refine (Oracle.DetC.induct (S := QEquiv.SQ)
+      (fun q β => O.DetC QEquiv.SQ q β ∧ (S' q → β = true)) ?_ h).2
+    rintro q β ⟨E, hE, hf, hs⟩
+    refine ⟨Oracle.DetC.closed ⟨E, fun r γ e => (hE r γ e).1, hf, hs⟩, fun hq => ?_⟩
+    rw [← hS' q hq]
+    refine (hs _ hresp fun r γ e => ?_).symm
+    by_cases hr : S' r
+    · rw [(hE r γ e).2 hr]; exact orAns_iff.2 (.inr hr)
+    · simp only [orAns, hr, decide_false, Bool.or_false]
+      exact extCoh_detC hT r γ (hE r γ e).1
+  have hopen : ∀ q, S' q → ¬ExtOpen O q → extCoh O q = true := by
+    intro q hq ho
+    have hw : O.WFC q := Classical.byContradiction fun hw => ho ⟨hx' q hq, hw⟩
+    obtain ⟨β, h⟩ := hw
+    rw [extCoh_detC hT q β h, hdet q β h hq]
+  have hq' : S' q := ⟨q, hq, QEquiv.sq_equivalence.refl q⟩
+  by_cases ho : ExtOpen O q
+  · let S2 : Question → Prop := fun r => extGfp O r ∨ S' r ∧ ExtOpen O r
+    have he : orAns (extCoh O) S' = extAns O S2 := by
+      funext r
+      by_cases hr : ExtOpen O r
+      · rw [Bool.eq_iff_iff, orAns_iff]
+        simp only [extCoh, extAns, hr, ite_true, S2, and_true, decide_eq_true_eq]
+      · by_cases hs : S' r
+        · have h1 := hopen r hs hr
+          have h2 : O.answer r = true := by simpa only [extCoh, extAns, hr, ite_false] using h1
+          simp only [orAns, h1, Bool.true_or, extAns, hr, ite_false, h2]
+        · simp only [orAns, extCoh, extAns, hr, hs, ite_false, decide_false, Bool.or_false]
+    have hpost : ExtPost O S2 := by
+      rintro r (hr | ⟨hr, hro⟩)
+      · obtain ⟨ho', hr'⟩ := extPost_gfp _ hr
+        exact ⟨ho', rhs_extAns_mono (fun _ h => .inl h) ho'.1 hr'⟩
+      · exact ⟨hro, he ▸ hS' r hr⟩
+    simp only [extCoh, extAns, ho, ite_true, decide_eq_true_eq]
+    exact ⟨S2, hpost, .inr ⟨hq', ho⟩⟩
+  · exact hopen q hq' ho
+
 end Gfp
 
-/-- The oracle's answers to the extensional equalities are those of their definitions. -/
-def Oracle.ExtCoherent (O : Oracle) : Prop :=
-  ∀ P a b, O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
+/-- The oracle's answers to the extensional equalities are the greatest ones that their definitions
+give. -/
+structure Oracle.ExtCoherent (O : Oracle) : Prop where
+  /-- The answers are those of the definitions. -/
+  out : ∀ P a b, O.answer (.ext_equal P a b) = O.rhsWith O.answer (.ext_equal P a b)
+  /-- Extensional equalities whose definitions hold with the answers `true` to them hold. -/
+  greatest : ∀ S : Question → Prop, (∀ q, S q → q.IsExt) →
+    (∀ q, S q → O.rhsWith (orAns O.answer S) q = true) → ∀ q, S q → O.answer q = true
 
 end Inox.Semantics
 
@@ -281,11 +367,14 @@ theorem Oracle.Answered.extVariant_sound (hT : O.Answered) (hO : O.SoundRest) :
 theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
     O.extVariant.Sound := hT.toAnswered.extVariant_sound hO.toSoundRest
 
-/-- The variant answers the extensional equalities as their definitions do. -/
+/-- The variant answers the extensional equalities as their definitions do, `true` wherever it can. -/
 theorem Oracle.Answered.extVariant_extCoherent (hT : O.Answered) : O.extVariant.ExtCoherent := by
-  intro P a b
-  rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-  exact extCoh_coherent hT P a b
+  refine ⟨fun P a b => ?_, fun S hx hS q hq => ?_⟩
+  · rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
+    exact extCoh_coherent hT P a b
+  · rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers] at hS
+    rw [Oracle.extVariant, Oracle.answer_withAnswers]
+    exact extCoh_greatest hT hx hS hq
 
 theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
     O.extVariant.ExtCoherent := hT.toAnswered.extVariant_extCoherent

@@ -14,10 +14,9 @@ import all Inox.Semantics
 The lambdas that evaluating the body of a closure comes to, a closure equivalent to it comes to as
 well (`lam_transport`): their closures, in environments that agree with that of the first closure
 outside the binders that evaluation adds, are equivalent to closures of the lambdas of the second,
-in environments of the values of its own environment and of the binders. For the oracle
-`Oracle.listing`, where the closures that it admits are equivalent to closures of lambdas of the
-program, the closures of the lambdas that evaluating the body of an admitted closure comes to are
-then admitted as well.
+in environments of the values of its own environment and of the binders. Where the closures that an oracle
+admits are equivalent to closures of lambdas that it lists, the closures of the lambdas that evaluating the
+body of an admitted closure comes to are then admitted as well (`apply_lamsListed`).
 -/
 
 namespace Inox.Joined
@@ -496,126 +495,5 @@ theorem declFree_zip_params {ss : List ADTSort} {c : Expr} {x : Id} {T : Ty} :
         rw [esubst_nil, erase_erase]
         exact declared_erase _ _ h0
     · exact declFree_zip_params hr.2 h hx
-
-/-! ## The apply field for `Oracle.listing` -/
-
-section Listing
-variable {P : Program}
-
-open Classical in
-/-- The closures of the lambdas that evaluating the body of a closure that `Oracle.listing`
-admits comes to, in environments of admitted values that agree with that of the closure outside
-the binders that evaluation adds, are admitted, with free variables of declared types. -/
-theorem apply_listing (hG : GenericBodies P)
-    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
-    {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
-    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible Oracle.listing P) P Γ vs)
-    (hag : TyAgree σ tys)
-    (hadm : Ask.admissible Oracle.listing P (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
-      (.ClosureV ps b (.Env tys vs))) :
-    LamsAt (.admissible Oracle.listing P) P GT σ Γ tys vs ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
-  have hO := Oracle.listing_sound.toSoundRest
-  have hD : DistinctEv Oracle.listing P := distinctEv_of_respects Oracle.listing_respects
-  have hAC := askChecked_admissible hD
-  intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
-  have h0 : admissible _ _ _ _ _ = true := hadm
-  unfold admissible at h0
-  obtain ⟨w, gt, hg⟩ := of_decide_eq_true h0
-  simp only [Bool.and_eq_true] at hg
-  obtain ⟨hev, hgt, hk⟩ := hg
-  obtain ⟨qs, c, tw, vw, pairs, rfl, hj, hcap⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
-  have hGT' := gtOk_of_instances_ok hgt
-  have key := fun (cx : List Param) (hbw : CtxBound (ctxL cx) vw (.Lambda qs c))
-      (hkw : captured_typed Oracle.listing P gt (Oracle.listing.lambdas P) cx [] vw = true) (u : Ty)
-      (hu : type_of P gt (env_subst Oracle.listing tw) (append_params (zip_params (param_ids qs)
-        (erase_all (subst_types (env_subst Oracle.listing tw) (param_types qs)))) cx) c = some u) =>
-    clo_transport hO hAC hGT hb hbd hval hag hj hcap hgt hbw hkw hu hin hb2 hbd2 hval2 hroot
-  have hfin : ∀ {qs2 c2 ws2}, EV (.ClosureV ps2 b2 (.Env tys ws)) (.ClosureV qs2 c2 (.Env tw ws2)) →
-      erase_all ((param_types ps2).map (esubst fun x => σ.lookup x)) =
-        erase_all ((param_types qs2).map
-          (esubst fun x => (ctxL (env_subst Oracle.listing tw)).lookup x)) →
-      admissible Oracle.listing P (Oracle.listing.lambdas P) (.FunctionType
-        (erase_all ((param_types qs2).map
-          (esubst fun x => (ctxL (env_subst Oracle.listing tw)).lookup x))) (erase U2))
-        (.ClosureV qs2 c2 (.Env tw ws2)) = true →
-      Ask.admissible Oracle.listing P (.FunctionType
-        (erase_all ((param_types ps2).map (esubst fun x => σ.lookup x))) (erase U2))
-        (.ClosureV ps2 b2 (.Env tys ws)) := fun hev2 hpe hw => by
-    show admissible _ _ _ _ _ = true
-    rw [Inox.QEquiv.admissible_ev P _ _ hev2, hpe]
-    exact hw
-  simp only [erase] at hk
-  rw [value_checks] at hk
-  simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
-  obtain ⟨-, h | h⟩ := hk
-  · -- a closure of a pure lambda, without type bindings
-    obtain ⟨⟨⟨hpu, hrd⟩, hntb⟩, hc⟩ := h
-    obtain ⟨cx, hc⟩ := of_decide_eq_true hc
-    obtain ⟨⟨⟨⟨hb0, hcv⟩, hd⟩, hkw⟩, hu⟩ := hc
-    cases tw with
-    | cons _ _ => simp [no_type_bindings] at hntb
-    | nil =>
-    simp only [is_type] at hu
-    split at hu
-    · rename_i u hu'
-      obtain ⟨Δ2, qs2, c2, ws2, hin2, htc, hev2, hpe, hbw2, hvw2, hdc⟩ :=
-        key cx (ctxBound_of hb0 hcv) hkw u hu'
-      obtain ⟨hpc, hpd⟩ := pure_lamIn hin2 hpu
-      have hΓ : DeclFree (pSs P) (ctxL (append_params (zip_params (param_ids qs)
-          (erase_all (subst_types (env_subst Oracle.listing []) (param_types qs)))) cx)) c := by
-        intro x T hT hx
-        rw [ctxL_append, ctxL_zip, ibVarTy_append] at hT
-        cases hz : ibVarTy ((param_ids qs).zip
-            (erase_all (subst_types (env_subst Oracle.listing []) (param_types qs)))) x with
-        | some T' =>
-          rw [hz] at hT; cases hT
-          exact declFree_zip_params hrd hz hx
-        | none =>
-          rw [hz, Option.none_or, ← ctx_type_eq] at hT
-          exact declared_erase _ _ (declared_ctx_type hd hT)
-      have hDF := declFree_lamIn (tysDeclared (genSig_spec hG)).1 (instResults_of (genSig_spec hG) hGT')
-        (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
-      have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
-        (reads_declared_of_declared hpd) hbw2 hDF hvw2
-      exact .inl (hfin hev2 hpe hw)
-    · cases hu
-  · -- a closure of a listed lambda
-    obtain ⟨cx0, hc⟩ := of_decide_eq_true h
-    obtain ⟨⟨⟨⟨hmem, hd⟩, hs⟩, ⟨hb0, hcv⟩, hkw⟩, hu⟩ := hc
-    simp only [is_type] at hu
-    split at hu
-    · rename_i u hu'
-      obtain ⟨Δ2, qs2, c2, ws2, hin2, htc, hev2, hpe, hbw2, hvw2, hdc⟩ :=
-        key _ (ctxBound_of hb0 hcv) hkw u hu'
-      rw [listing_lambdas, mem_lamEntries] at hmem
-      obtain ⟨Δ0, rfl, hl⟩ := hmem
-      obtain ⟨Δ1, hl1, hC1⟩ := lamIn_listed hO (genSig_spec hG) hGT' hl
-        (ctxSubst_body _ qs _) hin2
-      have hag' := tyAgree_env_subst hO tw
-      have hw := admissible_of_listed hO hD hGT' htc hag' hbw2 hvw2
-        (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ1, rfl, hl1⟩) (progLams_declared (genSig_spec hG) hl1)
-        hs (ctx_subst_free hO hag' hC1 qs2 c2)
-      exact .inl (hfin hev2 hpe hw)
-    · cases hu
-
-/-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
-check generically, whose type check is closed, and whose interpretations have pure bodies. -/
-theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP : InterpsPure P) :
-    EvalAdmits (.admissible Oracle.listing P) P where
-  apply hGT hb hbd hval hag hA := apply_listing hG hGT hb hbd hval hag (CloAsk.admissible hA)
-  call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨_, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
-      hbd hval
-    .inl (admissible_of_admitted ha)
-  interp hGT _ hq _ hf _ _ _ _ _ _ hl :=
-    interp_lamsOk_pure Oracle.listing_sound.toSoundRest
-      (distinctEv_of_respects Oracle.listing_respects) (genSig_spec hG)
-      hIP hGT hq hf hl
-
-end Listing
 
 end Inox.Joined

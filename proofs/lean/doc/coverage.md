@@ -337,14 +337,14 @@ Informational table computed from the top-level match arms of `def lowerStep` in
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 4 theorem arms (1 in `linkedAt`, 2 in `inputWhy`, 1 in `quotLinkedWhy`) and 5 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 4 theorem arms (1 in `linkedAt`, 2 in `inputWhy`, 1 in `quotLinkedWhy`) and 6 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
 | `linkedAt` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
 | `inputWhy` | `R.extFalse` | the input has no solution: the values of its functions decide a constraint against it |
-| `quotLinkedWhy` | `(defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => let qs := quotClasses R r' L Q es let ns := nestClasses R r' L Q es let Bs := quotBuilts R r' L Q es quotCheck R r' L Q es (linkX R r' L qs ns Bs (partVars R L es)) (linkVs R r' L qs ns Bs)` | the input has no solution, where the equivalences of its quotients are congruences |
+| `quotLinkedWhy` | `(defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es K` | the input has no solution, where the equivalences of its quotients are congruences |
 
 ### `tagCheckList`
 
@@ -355,3 +355,4 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | `some ("function-invocation", "typing-by-truth")` | `refFactCheck` | `holds_refFactCheck` |
 | `some ("forall", "body")` | `forallBodyCheck` | `holds_forallBodyCheck` |
 | `some ("function-invocation", "typing-by-truth")` | `allInstCheck` | `holds_allInstCheck` |
+| `some ("function", "sums")` | `flatEqCheck` | `holds_flatEqCheck` |

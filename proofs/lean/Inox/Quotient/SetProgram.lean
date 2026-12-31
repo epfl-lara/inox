@@ -235,19 +235,27 @@ theorem rep_bag (θ : List Ty) (x : Value) :
     RepP hO hT "equals" θ x ↔ Bag.Trees O prog BagProgram.names (RepP hO hT) θ x :=
   repOf_iff (apart hO hT) (p := Bag.part bags hO sortsCmp hT) (.tail _ (.head _))
 
+/-- The representations are of the types that the program declares. -/
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · exact (by cases (show Sets.Tree _ _ x from h) <;> rfl)
+  · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)
+
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_) (fun hm _ => by cases hm)
-    (sorted hO hT)
+    (sorted hO hT) (may hO hT)
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact Sets.sigs_law sets hO (laws hO hT) (rep_set hO hT) rfl s hs
-    · exact Bag.sigs_law bags hO (laws hO hT) (rep_bag hO hT) rfl s hs
+    · exact Bag.sigs_law bags hO (laws hO hT) rfl (rep_bag hO hT) s hs
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases hl
   · rcases List.mem_append.1 hp with hp | hp
     · exact Sets.claws_law sets hO (laws hO hT) (rep_set hO hT) rfl p hp
-    · exact Bag.claws_law bags hO (laws hO hT) (rep_bag hO hT) rfl p hp
+    · exact Bag.claws_law bags hO (laws hO hT) rfl (rep_bag hO hT) p hp
 
 /-- What the solver assumes holds of the program and the constraints, whichever closures the oracle
 admits, since these apply no function value. -/

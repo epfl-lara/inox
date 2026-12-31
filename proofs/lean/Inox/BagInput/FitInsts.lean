@@ -53,7 +53,7 @@ def funFitsQ (C : Coverage) (d : FunDef) : Bool := funFitsP C d || polyNonPlain 
 /-- **The invariants of sorts with type parameters don't make bags that mention them**: the input may
 construct such a sort at any type arguments. -/
 def invsPlainCheck (C : Coverage) (R0 : InputRead) : Bool :=
-  C.sig.invs.all fun e => !genOf C e.1 || R0.funs.all fun d => match d with
+  C.sig.invs.all fun e => !genOf C e.1 || erasedCall C e.2 || R0.funs.all fun d => match d with
     | .FunDef g _ _ _ _ _ => g != e.2 || funFitsP C d
 
 /-- Whether the definitions of the input `R0` are those of the signature of the coverage, with the kinds
@@ -69,11 +69,14 @@ variable {C : Coverage} {R0 : InputRead}
 theorem invFit_of (hi : invsPlainCheck C R0 = true) (gt : List Inst) :
     InvFit C R0 gt := by
   intro s g hs hg
-  refine FnFit.fitIn (fnFit_poly fun tparams ids pts r body hl => ?_) gt
   simp only [invsPlainCheck, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hi
-  rcases hi _ (lookup_mem hs) with h | h
+  rcases hi _ (lookup_mem hs) with (h | h) | h
   · simp [hg] at h
-  · have := h _ (lookup_fun_some hl).1
+  · -- the encoder takes every call of a function of `erasedCall`
+    intro _ _ _ _ _ _ _ _ _ _ _ hco
+    simp [callOkOf, show erasedCall C g = true from h] at hco
+  · refine FnFit.fitIn (fnFit_poly fun tparams ids pts r body hl => ?_) gt
+    have := h _ (lookup_fun_some hl).1
     simpa using this
 
 /-- The type arguments of an instance are those of its type parameters. -/
@@ -165,11 +168,10 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
   have hfq := List.all_eq_true.1 hfun _ hmf
   simp only [funFitsQ, Bool.or_eq_true] at hfq
   rcases hfq with hfp | hfq
-  · exact .inr (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi)
+  · exact .inr (.inl (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi))
   simp only [polyNonPlain, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
     Bool.not_eq_true'] at hfq
   obtain ⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpp⟩, hpt⟩, -⟩, hbp⟩, hbr⟩, hfi'⟩ := hfq
-  refine .inl ?_
   have hfit := polyOk_fit hpo
   rcases polyOk_gen hel hpo hpf with hn | ⟨js, ks, k, c, ps, b, b', hP⟩
   · simp only [hn] at hfi'
@@ -203,40 +205,46 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     | none => rfl
     | some x => obtain ⟨ks'', k''⟩ := x; rw [polyOk_unint hpo h'] at hpf; cases hpf
   have htot : C.sig.sig.total g js = true := by rw [← polyTotal_eq hP hpf]; exact hpt
-  simp only [callOkOf, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, hpf, Option.isNone_some,
-    Bool.false_eq_true, false_or, hpp] at hc
-  by_cases hpas : polyPassed C g = true
-  swap
-  · -- the type arguments are erased and of `okTy`, which those of the functions of `polyBagged` are
-    have hc' := hc.resolve_right hpas
-    have hc : tysEq (erase_all tps) tps = true ∧ ∀ t ∈ tps, okTy C t = true := by
-      refine ⟨hc'.1, ?_⟩
-      rcases hc'.2 with h | h
-      · exact h
-      · have hb : ∀ a ∈ tparams, baggedTP C g a = true := by
-          simp only [polyBagged, hpf, List.all_eq_true] at h; exact h
-        have hok := hbag gt hgt _ _ _ _ hm _ _ _ _ _ _ hl hb
-        intro t ht
-        have ht' : t ∈ erase_all itps := by rw [hkey, tysEq_eq hc'.1]; exact ht
-        obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht'
-        exact hok v hv
-    have htps : erase_all tps = tps := tysEq_eq hc.1
-    have hte : ∀ t ∈ tps, erase t = t := erase_of_mem_erase_all htps
-    have hel' : ∀ t ∈ tps, elemsAt C (bagOf C t) = t := fun t ht => (elemsAt_bagOf hel t (hte t ht) (hc.2 t ht)).1
-    have hmap : (tps.map (bagOf C)).map (elemsAt C) = tps := by
+  -- every typed instance of a function of `polyBagged` has type arguments of `okTy` up to refinements
+  have hbo : polyBagged C g = true → ∀ t ∈ erase_all tps, okTy C t = true := by
+    intro h t ht
+    have hb : ∀ a ∈ tparams, baggedTP C g a = true := by
+      simp only [polyBagged, hpf, List.all_eq_true] at h; exact h
+    have hok := hbag gt hgt _ _ _ _ hm _ _ _ _ _ _ hl hb
+    have ht' : t ∈ erase_all itps := by rw [hkey]; exact ht
+    obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht'
+    exact hok v hv
+  -- the calls at erased type arguments of `okTy` are at the elements of these
+  have key : ∀ tps0 : List Ty, erase_all tps0 = erase_all tps → tysEq (erase_all tps0) tps0 = true →
+      (∀ t ∈ tps0, okTy C t = true) → ¬ polyPassed C g = true →
+      ∃ is, (sigOf C).funs g is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps0 ∧
+        (sigOf C).total g is = true ∧ is.map (elemsAt C) = erase_all tps0 := by
+    intro tps0 he0 ht0 hok0 hpas
+    have hc : tysEq (erase_all tps0) tps0 = true ∧ ∀ t ∈ tps0, okTy C t = true := ⟨ht0, hok0⟩
+    have hkey : erase_all itps = erase_all tps0 := hkey.trans he0.symm
+    have h1 : ∀ is : List Nat, (is.map (elemsAt C)) = erase_all tps0 →
+        kindsOf (K_of C) ts = ks.map (instSub C tparams (is.map (elemsAt C))).kind :=
+      fun is h => h1 is (h.trans he0)
+    have h2 : ∀ is : List Nat, (is.map (elemsAt C)) = erase_all tps0 →
+        kindOf (K_of C) u = (instSub C tparams (is.map (elemsAt C))).kind k :=
+      fun is h => h2 is (h.trans he0)
+    have htps : erase_all tps0 = tps0 := tysEq_eq hc.1
+    have hte : ∀ t ∈ tps0, erase t = t := erase_of_mem_erase_all htps
+    have hel' : ∀ t ∈ tps0, elemsAt C (bagOf C t) = t := fun t ht => (elemsAt_bagOf hel t (hte t ht) (hc.2 t ht)).1
+    have hmap : (tps0.map (bagOf C)).map (elemsAt C) = tps0 := by
       rw [List.map_map]
-      conv => rhs; rw [← List.map_id tps]
+      conv => rhs; rw [← List.map_id tps0]
       exact List.map_congr_left fun t ht => hel' t ht
-    have hoa : (okArgs C ((tps.map (bagOf C)).map (elemsAt C)) ||
-        polyPassed C g && ((tps.map (bagOf C)).map (elemsAt C)).all (noBag C.names)) = true := by
-      rw [hmap, show okArgs C tps = true from List.all_eq_true.2 hc.2, Bool.true_or]
-    have hq : polyQOk C g (tps.map (bagOf C)) = true := polyQOk_canon hel hfit hP hpf fun i hi => by
+    have hoa : (okArgs C ((tps0.map (bagOf C)).map (elemsAt C)) ||
+        polyPassed C g && ((tps0.map (bagOf C)).map (elemsAt C)).all (noBag C.names)) = true := by
+      rw [hmap, show okArgs C tps0 = true from List.all_eq_true.2 hc.2, Bool.true_or]
+    have hq : polyQOk C g (tps0.map (bagOf C)) = true := polyQOk_canon hel hfit hP hpf fun i hi => by
       obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hi
       rw [quantOf_bagOf hel (hte t ht) (hc.2 t ht), hel' t ht]
-    have hlis : (tps.map (bagOf C)).length = tparams.length := by
+    have hlis : (tps0.map (bagOf C)).length = tparams.length := by
       rw [List.length_map, ← htps, ← hkey, length_erase_all, hlen']
-    have hm' : (tps.map (bagOf C)).map (elemsAt C) = erase_all tps := by rw [hmap, htps]
-    have hat : argTysAt C g ((tps.map (bagOf C)).map (elemsAt C)) = true := by
+    have hm' : (tps0.map (bagOf C)).map (elemsAt C) = erase_all tps0 := by rw [hmap, htps]
+    have hat : argTysAt C g ((tps0.map (bagOf C)).map (elemsAt C)) = true := by
       unfold argTysAt
       rw [hm', ← hkey]
       simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true]
@@ -246,8 +254,35 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
       · obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
         exact keyOkC_of (paramKind_bags hel)
           (keyOkK_erase (keyOk_declared har v (declared_types_mem _ hdecl v hv)))
-    refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_gen_of hP hpf hpo hlis hoa (hu _) hq hat htot⟩
+    refine ⟨tps0.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_gen_of hP hpf hpo hlis hoa (hu _) hq hat htot, hm'⟩
     rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat (fun h => hpas h.1), ← h1 _ hm', ← h2 _ hm']
+  have hc2 : (tysEq (erase_all tps) tps = true ∧ ((∀ t ∈ tps, okTy C t = true) ∨ polyBagged C g = true)) ∨
+      polyPassed C g = true ∨ erasedCall C g = true := by
+    simp only [callOkOf, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, hpf, Option.isNone_some,
+      Bool.false_eq_true, false_or, hpp] at hc
+    tauto
+  by_cases hpas : polyPassed C g = true
+  swap
+  · rcases hc2 with hc' | hc' | hE
+    · -- the type arguments are erased and of `okTy`, which those of the functions of `polyBagged` are
+      refine .inl ?_
+      obtain ⟨is, h1, h2, h3, -⟩ := key tps rfl hc'.1 (by
+        rcases hc'.2 with h | h
+        · exact h
+        · intro t ht; exact hbo h t (by rw [tysEq_eq hc'.1]; exact ht)) hpas
+      exact ⟨is, h1, h2, h3⟩
+    · exact absurd hc' hpas
+    · -- a function of `erasedCall`, at the elements of the erasures of the type arguments
+      simp only [erasedCall, Bool.and_eq_true] at hE
+      obtain ⟨⟨hce, hbg⟩, hsr⟩ := hE
+      obtain ⟨is, h1', h2', h3', hmE⟩ := key (erase_all tps) (erase_all_erase_all _)
+        (by rw [erase_all_erase_all]; exact tysBeq_refl _) (hbo hbg) hpas
+      have hsk : scalarKind k = true := by
+        simpa only [scalarResult, hpf, hP.elems, hP.funs] using hsr
+      refine .inr (.inr ⟨is, h1', hce, h2', ?_, h3'⟩)
+      rw [h2 is (hmE.trans (erase_all_erase_all _)), kind_scalar _ hsk]
+      exact noFn_scalar _ hsk
+  refine .inl ?_
   · -- a function of `polyPassed`, at any type arguments
     have hnb : ∀ t ∈ tps, noBag C.names (erase t) = true := by
       have hd := declared_noBags hW itps hdecl

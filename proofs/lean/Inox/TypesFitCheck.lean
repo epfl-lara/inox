@@ -1143,14 +1143,15 @@ def CopiesFit (N : Names) (P P' : Program) (U : InterpSigs) : Prop := ∀ g, Cop
 
 /-- What `value_insts` takes of the instances of the encoded program `P'` of the input `P`: instances
 that stand for those of the functions of the input (`CopiesFit`), next to the declared types `U` of
-uninterpreted functions. `U` has the types of those of the input, and typed interpretations of all. -/
+uninterpreted functions. `U` has the types of those of the input at declared type arguments, and typed
+interpretations of all. -/
 structure InstsFit (N : Names) (K : EncCfg) (P P' : Program) : Prop where
   elemTy : ∀ t, erase t = t → erase (K.elemTy t) = t
   refines : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   merge : K.merge = none
   insts : ∃ (U : InterpSigs), CopiesFit N P P' U ∧
-    (∀ f us ts u, InstDecl P (.Interp f us ts u) →
+    (∀ f us ts u, InstDecl P (.Interp f us ts u) → declared_types (program_sorts P) us = true →
       (f, encTys N (erase_all us), encTys N (erase_all ts), encTy N (erase u)) ∈ U) ∧
     (∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → erase t = t →
       (d, [encTy N (erase (K.elemTy t))], [encTy N (.BagType t)], encTy N (.BagType t)) ∈ U) ∧
@@ -1437,7 +1438,10 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
       .Interp f (encTys N (erase_all us)) (encTys N (erase_all ts)) (encTy N (erase u)) ∈ gt' := by
     intro f us ts u hm
     exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_map.2 ⟨_, hUi f us ts u (hdgg _ hm), rfl⟩)))
+      (List.mem_map.2 ⟨_, hUi f us ts u (hdgg _ hm) (by
+        have h1 := Inox.Joined.instances_ok_mem hgg _ hm
+        simp only [instances_ok, Bool.and_eq_true] at h1
+        exact h1.1.1), rfl⟩)))
   have hcalls : CoversCalls N (gi ++ gt) gt' := by
     refine ⟨fun g tps i hf => ?_, fun f tps nm itps ts u hf => ?_⟩
     · obtain ⟨hm, us, ts, u, rfl, hus⟩ := find_instance_mem hf

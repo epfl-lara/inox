@@ -535,6 +535,7 @@ theorem declared : decls.Laws prog O (Rep O) where
   exps h := nomatch h
   reps h := by cases h
   sort h := by cases h; exact ⟨"abs", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩
+  mayRep _ _ _ h := by cases h; rfl
 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/

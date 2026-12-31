@@ -56,7 +56,6 @@ types of the variables of the query are `tys`. The witnesses may also be about t
 constraints that the input is extended by after its witnesses. -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
     (late : List Expr := []) : List DiffDef :=
-  if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let ps : List WitQ := ((witFsC r (dataOf r) (sigsR r) Γ).map fun w =>
       (w.2.1, Expr.Variable w.2.2.1.1, Expr.Variable w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)) ++
@@ -69,22 +68,19 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
     ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly)
   let fs := freeArgs r L tys
   let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
-  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _)) ps (2 * ps.length + 1) vs
+  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _ | .Application (.Lambda _ _) _ | .Let _ _ _)) ps (2 * ps.length + 1) vs
   ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ fs)
 
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
     (late : List Expr) :
-    diffsCheckP R (witDiffs R r L tys late) = true ∧ (witDiffs R r L tys late = [] ∨ R.extEq = true) := by
+    diffsCheckP R (witDiffs R r L tys late) = true := by
   unfold witDiffs
+  have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
+    (sigsR r) r.query) Ts
+    ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly) R L) (anyPass_ok ws _)
+  refine diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _)
   split
-  · exact ⟨rfl, .inl rfl⟩
-  · next h =>
-    have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
-      (sigsR r) r.query) Ts
-      ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly) R L) (anyPass_ok ws _)
-    refine ⟨diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _), .inr (by simpa using h)⟩
-    split
-    · exact hv _ _
-    · exact allPasses_ok _ _ _ _ _ _ _ _ (hv _ _)
+  · exact hv _ _
+  · exact allPasses_ok _ _ _ _ _ _ _ _ (hv _ _)
 
 end Inox.Joined

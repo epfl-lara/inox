@@ -2,6 +2,7 @@
 module
 
 public import Inox.Closures
+public import Inox.Joined.LetSteps
 public import Inox.Lowered.Kinds
 
 @[expose] public section
@@ -34,41 +35,9 @@ def mapLams (f : List Param → Expr → Option Expr) : Nat → Expr → Expr
     let go := mapLams f n
     match e with
     | .Lambda ps b => (f ps b).getD (.Lambda ps (go b))
-    | .Forall ps b => .Forall ps (go b)
-    | .Let x a b => .Let x (go a) (go b)
-    | .Assume a b => .Assume (go a) (go b)
-    | .PropAssume a b => .PropAssume (go a) (go b)
-    | .IfExpr a b c => .IfExpr (go a) (go b) (go c)
-    | .Equals a b => .Equals (go a) (go b)
-    | .Implies a b => .Implies (go a) (go b)
-    | .Not a => .Not (go a)
-    | .And es => .And (es.map go)
-    | .Or es => .Or (es.map go)
-    | .PropAnd es => .PropAnd (es.map go)
-    | .PropOr es => .PropOr (es.map go)
-    | .PropNot a => .PropNot (go a)
-    | .PropImplies a b => .PropImplies (go a) (go b)
-    | .PropEquals a b => .PropEquals (go a) (go b)
-    | .PropIf a b c => .PropIf (go a) (go b) (go c)
-    | .FunctionInvocation g tps es => .FunctionInvocation g tps (es.map go)
-    | .UninterpretedCall g tps es => .UninterpretedCall g tps (es.map go)
-    | .Application g es => .Application (go g) (es.map go)
-    | .ADT c tps es => .ADT c tps (es.map go)
-    | .IsConstructor a c => .IsConstructor (go a) c
-    | .ADTSelector a g => .ADTSelector (go a) g
-    | .Tuple es => .Tuple (es.map go)
-    | .TupleSelect a i => .TupleSelect (go a) i
-    | .FiniteSet es T => .FiniteSet (es.map go) T
-    | .SetAdd a b => .SetAdd (go a) (go b)
-    | .ElementOfSet a b => .ElementOfSet (go a) (go b)
-    | .SubsetOf a b => .SubsetOf (go a) (go b)
-    | .SetUnion a b => .SetUnion (go a) (go b)
-    | .SetIntersection a b => .SetIntersection (go a) (go b)
-    | .SetDifference a b => .SetDifference (go a) (go b)
-    | .MapApply a b => .MapApply (go a) (go b)
-    | .MapUpdated a b c => .MapUpdated (go a) (go b) (go c)
-    | .MapMerge a b c => .MapMerge (go a) (go b) (go c)
-    | e => e
+    | e =>
+      let (ks, op) := kidsAt e
+      if ks.isEmpty then e else op (ks.map fun q => go q.2)
 
 /-- The lambdas of `e` that `mapLams` reaches, `n` deep, the outermost first. -/
 def lamsAt : Nat → Expr → List (List Param × Expr)
@@ -76,18 +45,7 @@ def lamsAt : Nat → Expr → List (List Param × Expr)
   | n + 1, e =>
     match e with
     | .Lambda ps b => (ps, b) :: lamsAt n b
-    | .Forall _ b => lamsAt n b
-    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => lamsAt n a ++ lamsAt n b
-    | .Assume a b | .Equals a b | .Implies a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
-    | .SetUnion a b | .SetIntersection a b | .SetDifference a b | .MapApply a b =>
-      lamsAt n a ++ lamsAt n b
-    | .And es | .Or es | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es
-    | .UninterpretedCall _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ => es.flatMap (lamsAt n)
-    | .Not a | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => lamsAt n a
-    | .PropIf a b c | .IfExpr a b c | .MapUpdated a b c | .MapMerge a b c =>
-      lamsAt n a ++ lamsAt n b ++ lamsAt n c
-    | .Application g es => lamsAt n g ++ es.flatMap (lamsAt n)
-    | _ => []
+    | e => (kidsAt e).1.flatMap fun q => lamsAt n q.2
 
 /-- The result `t'` of a step of `t` with the names of `t` for the parameters of its lambdas: a step
 may rename them, as Inox compares lambdas up to these names, where the closures of the two lambdas are

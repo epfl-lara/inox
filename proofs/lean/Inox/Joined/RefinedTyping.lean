@@ -380,9 +380,6 @@ theorem evalTy_call {E E' : Env} {f : Id} {tps : List Ty} {es : List Expr} {T : 
 def AllInvsBool (O : Oracle) (P : Program) : Prop :=
   ∀ s s0 tps f eq, lookup_sort (pSs P) s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
 
-/-- `AllInvsBool`, as a check: all sorts of `ss` keep their invariants in `boolSorts`. -/
-def allInvsBool (fs : List FunDef) (ss : List ADTSort) : Bool := (invNames ss).all (boolInv fs)
-
 omit hT in
 theorem allInvsBool_sound (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft}
     (h : allInvsBool fs ss = true) : AllInvsBool O (.Program fs cs ss is eqs ft) := by

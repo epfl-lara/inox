@@ -48,7 +48,7 @@ structure NamedLam where
   U : Ty
 
 /-- The lambda with its variable. -/
-def NamedLam.naming (d : NamedLam) : Naming := ⟨d.x, .Lambda d.ps d.b⟩
+def NamedLam.naming (d : NamedLam) : Naming := { x := d.x, lam := .Lambda d.ps d.b }
 
 /-- The constraint `q` after the steps of its simplification that hold, with the propositions that
 its lets name, and the bodies of the calls of propositions at type parameters, in their places. -/
@@ -73,7 +73,7 @@ def namedNeed (R : InputRead) (d : NamedLam) : Bool :=
 
 /-- The body of the lambda of `d` always has a value (`lamValuedB`), where functions are total. -/
 def namedTotal (R : InputRead) (d : NamedLam) : Bool :=
-  lamValuedB R (sideCtx R (.Lambda d.ps d.b)) (sideFuns R (.Lambda d.ps d.b)) d.ps d.b d.Ts
+  lamValuedB R (sideCtx R (.Lambda d.ps d.b)) { funs := sideFuns R (.Lambda d.ps d.b) } d.ps d.b d.Ts
 
 /-- The lambda of `d` has closures of its type by `lamHead`, whose body may take the function values that
 Inox types, those of the variables of `R` too, pass them on and return them. -/
@@ -148,7 +148,7 @@ theorem named_total_with (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [Kee
     {qa : Question → Bool} (hqa : O.ConsistentC qa) :
     ∃ n a, apply_with O qa R.program true n v ys = .Ok a := by
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
-  obtain ⟨a, k, cs, hcs, hk⟩ := lamValuedB_ok hO hTW he hT hE hp hV hB (sideFuns_ok hO hTW htot h hbs _) hyt
+  obtain ⟨a, k, cs, hcs, hk⟩ := lamValuedB_ok hO hTW he hT hE hp hV hB (knownV_funs (sideFuns_ok hO hTW htot h hbs _)) hyt
   simp only [fevalA, Result.Ok.injEq] at hev
   subst hev
 
@@ -304,15 +304,15 @@ theorem inputSolution_nameLam (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
   refine ⟨v, _, ⟨hvs, _, hbs', fun q hq => ?_⟩, hbs'⟩
   obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
   obtain ⟨n, hn⟩ := stepped_hold hO hEC hRsp hTW h hbs hq0
-  have hN : d.naming.Holds noGraph O R.program [] (bs ++ zipBinds [d.x] [v]) :=
+  have hN : d.naming.Holds noGraph O R.program n [] (bs ++ zipBinds [d.x] [v]) :=
     ⟨v, by
         show lookup_var _ d.x = _
         rw [lookup_append_of_ne (keys_bind_all hbs _ h1)]
         simp [zipBinds, lookup_var],
-      fun n => by
-        rw [← hv n]
+      fun m _ => by
+        rw [← hv m]
         exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, [], []⟩ _ _ _ _ (by
-          simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) n).symm⟩
+          simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) m).symm⟩
   refine ⟨n, ?_⟩
   show ftruth noGraph O R.program n _ _ = _
   rw [← Naming.prop_truth hO hN, ← hn]
@@ -322,14 +322,20 @@ theorem inputSolution_nameLam (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
     rw [List.mem_singleton.mp hm, (h3 _ hq0).2] at hz; cases hz
   exact (lookup_append_fresh hbs (lookup_zipBinds_not hzx)).symm
 
-theorem namedCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
-    namedCheck { R with interps := is } d = namedCheck R d := by
+theorem namedTyOk_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
+    namedTyOk { R with interps := is } d = namedTyOk R d := by
   have h : namedHead { R with interps := is } d = namedHead R d := by
     have h1 : appTy { R with interps := is } = appTy R := by funext T; cases T <;> rfl
     simp only [namedHead, h1, contractVals_interps, contractTys_interps, lamHead_interps]
     rfl
-  unfold namedCheck namedTyOk
+  unfold namedTyOk
   rw [h]
+  rfl
+
+theorem namedCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
+    namedCheck { R with interps := is } d = namedCheck R d := by
+  unfold namedCheck
+  rw [namedTyOk_interps]
   rfl
 
 theorem namedsCheck_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (R : InputRead),

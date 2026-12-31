@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.DiffArgs
+public import Inox.Joined.DifferAt
 public import Inox.Bridge.Complete
 public import Inox.LocalTyping
 public import Inox.SelGuards
@@ -216,13 +217,15 @@ theorem has_of_total {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingW
   exact ⟨a, n, by rwa [apply_with_answer'] at ha⟩
 
 /-- A definition of whether two function values differ: `¬(f(ws) = g(ws))`, where `f` and `g` are of
-the type of function values of parameters of the types `Ts` and of results of the type `U`. -/
+the type of function values of parameters of the types `Ts` and of results of the type `U`. If `has`, one has a
+value at an argument only where the other has one, as where both always do. -/
 structure DiffDef where
   f : Expr
   g : Expr
   ws : List Id
   Ts : List Ty
   U : Ty
+  has : Bool := false
 
 /-- The condition under which the function values of `d` exist, where `cs` are the constructors. -/
 def DiffDef.guard (cs : List Constructor) (d : DiffDef) : Expr := sideGuard (ctorGuard cs) d.f d.g
@@ -348,10 +351,18 @@ theorem inputSolution_addVars (hO : O.Sound) {R : InputRead}
         rw [inTy_erase hT1]; exact tcv_valTy (val_of_inTy hO hTW hR hT1 (h [])).1)
   exact key (forall₂_all fun E => have_types_inTy hO hTW hTs [] E hxs) hTs
 
+/-- Inox types every list of arguments of the types `Ts`, at which the function values `f` and `g` have values:
+they are of one class, or have results of two classes at one of these (`differ_args_has`). Where the classes go by
+results, `f` and `g` needn't have values (`differ_args_results`). -/
+def DiffHas (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f g : Value) : Prop :=
+  (∀ ys, SelfTs O P Ts ys → O.have_types P (.Env [] []) ys Ts = true) ∧
+    (ByResults.on ∨ DeepTy P U ∧ ∀ ys, SelfTs O P Ts ys → (∃ a, Has O P f ys a) ∧ ∃ c, Has O P g ys c)
+
 /-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: the types of the parameters
 have values, or the function values exist (`DiffDef.guard`), and where they do `f`
-and `g` are function values of its types, which may be equal if their type is of `extTy` and those of
-their parameters have values: elsewhere, two extensionally equal function values may have distinct codes. -/
+and `g` are function values of its types, which differ where the program compares functions, or which may be
+equal if those of their parameters have values, and their type is of `extTo` or they have values everywhere
+(`DiffHas`): elsewhere, two function values that differ nowhere may have distinct codes. -/
 def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
   (∀ T ∈ d.Ts, inTy R.program T = true) ∧ extIn R.program d.U = true ∧ d.ws.length = d.Ts.length ∧
   FreshFor R d.ws ∧
@@ -361,11 +372,12 @@ def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
     feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
     feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
     CVal O R.program (.FunctionType d.Ts d.U) fv ∧ CVal O R.program (.FunctionType d.Ts d.U) gv ∧
-    (O.ext_equal R.program fv gv = false ∨
-      (extTy R.program (.FunctionType d.Ts d.U) = true ∨ fv = gv) ∧
+    (IsExt R.program ∧ O.ext_equal R.program fv gv = false ∨
+      (IsExt R.program ∧ extTo R.program (.FunctionType d.Ts d.U) = true ∨ fv = gv ∨
+          DiffHas O R.program d.Ts d.U fv gv) ∧
         ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true) ∧
-    (R.total = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
-      (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c))
+    ((R.total || d.has) = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
+      ((∃ a, Has O R.program fv ys a) ↔ ∃ c, Has O R.program gv ys c)))
 
 /-- The input extended by the arguments of the definitions `ds`, one after the other. -/
 def InputRead.addVarsL (R : InputRead) : List DiffDef → InputRead
@@ -386,54 +398,69 @@ def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → L
       (∃ k b, feval noGraph O R.program k (.Env [] bs) (d.guard R.ctors) = .Ok (.BoolV b) ∧
         (b = true → ∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
         feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
-        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv))) ∧
+        (WDiff O R.program d.U (R.total || d.has) fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv))) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
 
-/-- Where the program compares functions by their values, a value is of its own class. -/
-theorem csame_refl {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hE : IsExt P)
+/-- A value is of its own class. -/
+theorem csame_refl {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
     {T : Ty} {v : Value} (h : CVal O P T v) : CSame O P T v v := by
   by_cases on : ByResults.on
   · exact (csame_iff_per on hO hTW).2 (h.2 on)
-  · exact .step (cstep_ext hE ⟨h.1, fun on' => (on on').elim⟩ ⟨h.1, fun on' => (on on').elim⟩
-      (.tr none leafOks_none (tcv_tr h.1) (tcv_tr h.1)))
+  · exact .step ⟨h.selfT, h.selfT, .inr (Inox.Equivalent.eqv_refl _)⟩
 
 /-- Every solution of `R` extends to a solution of `R` extended by the arguments of definitions
 of `DiffsOkP`, where the values of the arguments are where the function values of the
 definitions differ if they do, whether or not functions are total. -/
 theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program → IsExt R.program →
+    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program →
     (ByResults.on → ResTold O R.program) →
     DiffsOkP O R ds → ∀ {vs : List Value}, InputSolution O R vs → ∀ {bs : List Binding},
     bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     ∃ xs, InputSolution O (R.addVarsL ds) (vs ++ xs) ∧ DiffsHold O R ds bs xs
-  | [], _, _, _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
-  | d :: ds, R, _, hTW, hE, hR, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
+  | [], _, _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
+  | d :: ds, R, _, hTW, hR, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
     obtain ⟨k, b, hk, hb0, hb1⟩ := hfg vs hsol bs hbs
     obtain ⟨ys, hys, hd⟩ : ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧ (b = true →
         ∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
           feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
-          (WDiff O R.program d.U R.total fv gv ys ∨
+          (WDiff O R.program d.U (R.total || d.has) fv gv ys ∨
             CSame O R.program (.FunctionType d.Ts d.U) fv gv)) := by
       cases b
       · obtain ⟨ys, hys⟩ := hb0 rfl
         exact ⟨ys, hys, fun h => by cases h⟩
       obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hb1 rfl
       suffices ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧
-          (WDiff O R.program d.U R.total fv gv ys ∨
+          (WDiff O R.program d.U (R.total || d.has) fv gv ys ∨
             CSame O R.program (.FunctionType d.Ts d.U) fv gv) by
         obtain ⟨ys, hys, hd⟩ := this
         exact ⟨ys, hys, fun _ => ⟨n, fv, gv, hf, hg, hd⟩⟩
-      cases he : O.ext_equal R.program fv gv
-      · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE (argsIn_of hO hTW hR hTs) (extIn_of hO hTW hR hU) hfE hgE he
+      have hd : IsExt R.program → O.ext_equal R.program fv gv = false → ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧
+          (WDiff O R.program d.U (R.total || d.has) fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := fun hE he => by
+        obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE (argsIn_of hO hTW hR hTs) (extIn_of hO hTW hR hU) hfE hgE he
         exact ⟨ys, hys, .inl (hd.wdiff fun htot => hT htot ys hys)⟩
-      · obtain ⟨hTo, ys, hys⟩ := hne.resolve_left (by simp [he])
-        refine ⟨ys, hys, .inr ?_⟩
-        rcases hTo with hTo | rfl
-        · exact (ext_iff_csame hO hTW hEC hE (extT_of_extTy hO hTW hR hTo) hfE hgE).1 he
-        · exact csame_refl hO hTW hE hfE
+      rcases hne with ⟨hE, he⟩ | ⟨⟨hE, hTo⟩ | rfl | ⟨htys, hall⟩, ys, hys⟩
+      · exact hd hE he
+      · cases he : O.ext_equal R.program fv gv
+        · exact hd hE he
+        · exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (extTo_of hO hTW hR hTo) hfE hgE).1 he)⟩
+      · exact ⟨ys, hys, .inr (csame_refl hO hTW hfE)⟩
+      · by_cases hs : CSame O R.program (.FunctionType d.Ts d.U) fv gv
+        · exact ⟨ys, hys, .inr hs⟩
+        obtain ⟨xs, hxs, hd⟩ : ∃ xs, SelfTs O R.program d.Ts xs ∧
+            (((∃ a, Has O R.program fv xs a) ∧ ∀ c, ¬Has O R.program gv xs c) ∨
+            ((∀ a, ¬Has O R.program fv xs a) ∧ ∃ c, Has O R.program gv xs c) ∨
+            ∃ a c, Has O R.program fv xs a ∧ Has O R.program gv xs c ∧ ¬CSame O R.program d.U a c) := by
+          rcases hall with on | ⟨hdeep, hall⟩
+          · exact differ_args_results on hO hTW hfE.selfT hgE.selfT hs
+          · obtain ⟨xs, a, c, hxs, h⟩ := differ_args_has hO hTW hdeep hfE.selfT hgE.selfT hall hs
+            exact ⟨xs, hxs, .inr (.inr ⟨a, c, h⟩)⟩
+        have hx := htys xs hxs
+        have hv := argsIn_of hO hTW hR hTs xs hx
+        exact ⟨xs, hx, .inl (PDiff.wdiff (hd.imp_right (Or.imp_right fun ⟨a, c, ha, hc, hac⟩ =>
+          ⟨a, c, ha, hc, has_val hO hTW hfE hv ha, has_val hO hTW hgE hv hc, hac⟩)) fun htot => hT htot xs hx)⟩
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hR hsol hTs hlen hys hfr hbs
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
-    obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR hok
+    obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hR hok
       hsol' hbs'
     refine ⟨ys ++ zs, by simpa [InputRead.addVarsL, List.append_assoc] using hzs,
       ys, zs, rfl, ?_, ⟨k, b, hk, hd⟩, hh⟩

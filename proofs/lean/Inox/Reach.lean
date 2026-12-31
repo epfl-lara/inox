@@ -613,6 +613,108 @@ def goesAny (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm �
   | e :: es => goesW D S Γ w K m e || goesAny D S Γ w K m es
 end
 
+mutual
+/-- `goesW`, which looks at what a condition is only where a branch has such an expression. -/
+def goesWF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (m : Expr → Bool) : Expr → Bool
+  | .Assume p b =>
+    m (.Assume p b) || goesWF D S Γ w K m p || goesWF D S Γ w K m b
+  | .PropAssume p b =>
+    m (.PropAssume p b) || goesWF D S Γ w K m b
+  | .IfExpr c a b =>
+    goesWF D S Γ w K m c ||
+      let ga := goesWF D S Γ w K m a
+      let gb := goesWF D S Γ w K m b
+      if ga then gb || decide (red K (w (tr D S Γ c)) = .Boolean true)
+      else gb && decide (red K (w (tr D S Γ c)) = .Boolean false)
+  | .And es => goesAndF D S Γ w K m es
+  | .Or es => goesOrF D S Γ w K m es
+  | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a
+  | .StringLength a =>
+    goesWF D S Γ w K m a
+  | .Implies a b =>
+    goesWF D S Γ w K m a ||
+      (goesWF D S Γ w K m b && decide (red K (w (tr D S Γ a)) = .Boolean true))
+  | .Equals a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b
+  | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b
+  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .SetAdd a b
+  | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
+  | .SetDifference a b | .MapApply a b | .StringConcat a b =>
+    goesWF D S Γ w K m a || goesWF D S Γ w K m b
+  | .MapUpdated a b c | .SubString a b c =>
+    goesWF D S Γ w K m a || goesWF D S Γ w K m b || goesWF D S Γ w K m c
+  | .FiniteSet es _ => goesAnyF D S Γ w K m es
+  | .Division a b => m (.Division a b) || goesWF D S Γ w K m a || goesWF D S Γ w K m b
+  | .Remainder a b => m (.Remainder a b) || goesWF D S Γ w K m a || goesWF D S Γ w K m b
+  | .Modulo a b => m (.Modulo a b) || goesWF D S Γ w K m a || goesWF D S Γ w K m b
+  | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => goesAnyF D S Γ w K m args
+  | .Application f args => goesWF D S Γ w K m f || goesAnyF D S Γ w K m args
+  | .ADTSelector a x => m (.ADTSelector a x) || goesWF D S Γ w K m a
+  | .IsConstructor a _ | .TupleSelect a _ => goesWF D S Γ w K m a
+  | _ => false
+
+def goesAndF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (m : Expr → Bool) : List Expr → Bool
+  | [] => false
+  | e :: es =>
+    goesWF D S Γ w K m e ||
+      (goesAndF D S Γ w K m es && decide (red K (w (tr D S Γ e)) = .Boolean true))
+
+def goesOrF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (m : Expr → Bool) : List Expr → Bool
+  | [] => false
+  | e :: es =>
+    goesWF D S Γ w K m e ||
+      (goesOrF D S Γ w K m es && decide (red K (w (tr D S Γ e)) = .Boolean false))
+
+def goesAnyF (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (m : Expr → Bool) : List Expr → Bool
+  | [] => false
+  | e :: es => goesWF D S Γ w K m e || goesAnyF D S Γ w K m es
+end
+
+section
+variable (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+  (K : List (SmtTerm × Bool)) (m : Expr → Bool)
+
+omit [FunTyping] [FunCodes] in
+private theorem goes_eq_fast : ∀ n : Nat,
+    (∀ e, sizeOf e < n → goesW D S Γ w K m e = goesWF D S Γ w K m e) ∧
+      ∀ es, sizeOf es < n → goesAnd D S Γ w K m es = goesAndF D S Γ w K m es ∧
+        goesOr D S Γ w K m es = goesOrF D S Γ w K m es ∧ goesAny D S Γ w K m es = goesAnyF D S Γ w K m es
+  | 0 => ⟨fun _ h => by omega, fun _ h => by omega⟩
+  | n + 1 => by
+    obtain ⟨ih, ihs⟩ := goes_eq_fast n
+    refine ⟨fun e hn => ?_, fun es hn => ?_⟩
+    · cases e
+      case IfExpr c a b =>
+        simp at hn
+        simp only [goesW, goesWF]
+        rw [ih c (by omega), ih a (by omega), ih b (by omega)]
+        cases goesWF D S Γ w K m c <;> cases goesWF D S Γ w K m a <;> cases goesWF D S Γ w K m b <;> simp
+      case Implies a b =>
+        simp at hn
+        simp only [goesW, goesWF]
+        rw [ih a (by omega), ih b (by omega), Bool.and_comm (decide _)]
+      all_goals first
+        | (simp only [goesW, goesWF]; done)
+        | (simp at hn
+           simp (disch := omega) only [goesW, goesWF, ih, ihs])
+    · cases es with
+      | nil => simp [goesAnd, goesOr, goesAny, goesAndF, goesOrF, goesAnyF]
+      | cons e es =>
+        simp only [List.cons.sizeOf_spec] at hn
+        have h1 := ih e (by omega)
+        have h2 := ihs es (by omega)
+        simp only [goesAnd, goesOr, goesAny, goesAndF, goesOrF, goesAnyF, h1, h2, Bool.and_comm, and_self]
+end
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem goesW_eq_fast : @goesW = @goesWF := by
+  funext D S Γ w K m e
+  exact (goes_eq_fast D S Γ w K m (sizeOf e + 1)).1 e (by omega)
+
 /-- The operation `e` is only defined where `φ` holds: an `Assume` whose term, through `w`, is `φ`, or the
 assumption of a quantifier of that term whose body can't get stuck (`trackB`), or a
 division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, or a selection of a field of

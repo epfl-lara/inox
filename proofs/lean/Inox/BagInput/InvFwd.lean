@@ -160,10 +160,10 @@ theorem sortInvCheck_sound {O : Oracle} (hO : O.Sound) {C : Coverage} {refs : Li
 theorem _root_.Inox.Encoded.DataSortsInv.move {O : Oracle} {Ps P : Program} {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
     {N : Names} {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {B : Ty → Kind → Prop}
     {D : Id → List Ty → Kind → Prop} (h : DataSortsInv O Ps P S N pred B D) :
-    DataSortsInv O Ps P (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N pred B D := by
+    DataSortsInv O Ps P (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N pred B D := by
   intro s args k hd
   obtain ⟨h1, h3, tps, hE⟩ := h s args k hd
   exact ⟨h1, h3, tps, hE.len, hE.noBag, hE.kind, hE.sortS, hE.sortP, hE.ctorS, hE.ctorP⟩

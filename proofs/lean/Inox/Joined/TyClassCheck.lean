@@ -221,9 +221,9 @@ def invLeafOk (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × 
   | _ => true
 
 /-- The function types from the erased types `Es` to the erased type `U` of the class: of
-arguments of `tcbTy` types, and first-order arguments, or bags of such, and results. -/
+arguments of `tcbTy` types, and arguments and results of the types of `plainNf`. -/
 def fnTys (cs : List Constructor) (ss : List ADTSort) (Es : List Ty) (U : Ty) : Bool :=
-  tcbTys cs ss Es && cgTys ss (foSorts cs ss) Es && foTy ss (foSorts cs ss) U
+  tcbTys cs ss Es && nfTys (plainNf cs ss) Es && nfTy (plainNf cs ss) U
 
 mutual
 /-- The erasure of the type is of the class of `TyC`, in every environment of no type bindings. -/
@@ -255,8 +255,8 @@ end
 mutual
 /-- **The check of the class of types.** The type is of the class of `TyC` in environments of no
 type bindings and of values of the types of `Γ`: its refinements have predicates that are leaves
-of the class (`leafOk`), its functions are from types of `tcbTy` and first-order types, or bags of
-such, to first-order types, also at their erased types, its bags are of `tcbTy`, and its data types
+of the class (`leafOk`), its functions are from types of `tcbTy` that are of `plainNf` to types
+of `plainNf`, also at their erased types, its bags are of `tcbTy`, and its data types
 are of `tcvTy`, with arguments of the class and invariants that are leaves of the class. -/
 def tyClassCheck (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Bool

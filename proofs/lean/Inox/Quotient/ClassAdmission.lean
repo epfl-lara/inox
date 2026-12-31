@@ -56,6 +56,7 @@ theorem coded_of {PW : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.TypingW
     { sound := hO, oracle := hR, graph := Rules.graphRespects_noGraph, ext := hE
       types := fun vs h => QEquiv.qe_eq hT.respecting
         (.params_have_types (Equivalent.values_refl' vs) (Rules.forall_true_env_raw h)) }
+  ans := hT.respecting
   rep := hs
 
 end

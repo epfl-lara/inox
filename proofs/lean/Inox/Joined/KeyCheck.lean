@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.IterFix
 public import Inox.Countless
 public import Inox.BoundTyping
 public import Inox.QEquiv
@@ -81,6 +82,14 @@ def sortFieldsKeyC (cs : List Constructor) (L : List (Id × Bool)) (p : Id × Bo
 def keySortsIter (cs : List Constructor) : Nat → List (Id × Bool) → List (Id × Bool)
   | 0, L => L
   | k + 1, L => keySortsIter cs k (L.filter (sortFieldsKeyC cs L))
+
+/-- `keySortsIter`, which stops where a round removes nothing. -/
+def keySortsIterOnce (cs : List Constructor) (k : Nat) (E : List (Id × Bool)) : List (Id × Bool) :=
+  Inox.Joined.filterIter (sortFieldsKeyC cs) k E
+
+@[csimp] theorem keySortsIter_eq_once : @keySortsIter = @keySortsIterOnce := by
+  funext cs k E
+  exact Inox.Joined.filterIter_eq (g := keySortsIter cs) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- The sorts whose fields are of `keyCTy` types at all type arguments (`(s, false)`), and those
 whose fields are so where their type arguments are `countless` (`(s, true)`): the greatest such set,

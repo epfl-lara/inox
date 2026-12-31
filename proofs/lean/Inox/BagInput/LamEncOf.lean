@@ -36,7 +36,7 @@ def elemsClosedCheck (C : Coverage) : Bool := C.elems.all fun p => closedTy p.2
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hcl : elemsClosedCheck C = true)
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Inst}
@@ -52,7 +52,7 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact lamsCheck_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hT hin
+  exact lamsCheck_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hR hok h hi hc).2.erased hlc hT hin
 
 end
 

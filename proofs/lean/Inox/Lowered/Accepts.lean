@@ -317,7 +317,8 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       (hm : WT S lc Δ m (.MapType A B)) (hx : WT S lc Δ x A) (hy : WT S lc Δ y B) :
       WT S lc Δ (.MapUpdated m x y) (.MapType A B)
   | merge {Δ t a b A B g} (gapKey : ∃ kk w, S.kindAt A = some kk ∧ S.kindAt B = some w ∧
-        kk.key = true ∧ w.key = true ∧ S.mergeOf kk w = some g ∧ S.merges g kk = true)
+        kk.key = true ∧ w.key = true ∧ S.mergeOf kk w = some g ∧ S.merges g kk = true ∧
+        tabAtB (S.storedTy A) kk = false)
       (ht : WT S lc Δ t (.SetType A)) (ha : WT S lc Δ a (.MapType A B))
       (hb : WT S lc Δ b (.MapType A B)) : WT S lc Δ (.MapMerge t a b) (.MapType A B)
   | rm {Δ e} (h : RmLit e) : WT S lc Δ e .RoundingModeType
@@ -647,13 +648,15 @@ theorem ctxAt_bind (hΓ : CtxAt S Δ Γ) {x : Id} {T : Ty} {e' : Expr} {k : LK}
   · cases hU; exact ⟨e', k, by simp_all, hk⟩
   · next hz => simpa [hz] using hΓ z U hU
 
+theorem isTab_weak (k : LK) : k.weak.isTab = k.isTab := by cases k <;> rfl
+
 mutual
 /-- A kind is in its `LK.weak`. -/
 theorem sub_weak : ∀ k : LK, Sub k k.weak = true
   | .int | .prim | .any | .bool | .real | .str | .char | .unit | .rm | .truth => rfl
   | .data _ | .code _ | .wrap _ | .bv _ _ | .sbv _ | .fn _ _ | .fp _ _ => by simp [LK.weak, Sub]
   | .mset A e => by simp [LK.weak, Sub, sub_weak e]
-  | .mmap A B k w => by simp [LK.weak, Sub, optTyEq_refl, sub_weak k, sub_weak w]
+  | .mmap A B k w => by simp [LK.weak, Sub, optTyEq_refl, sub_weak k, sub_weak w, tabAtB, isTab_weak]
   | .tuple ks => by simp [LK.weak, Sub, subs_weak ks]
   | .tupd _ ks => by simp [LK.weak, Sub, subs_weak ks]
 /-- `sub_weak` of each kind. -/
@@ -1354,7 +1357,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
       exact out_self _ _ (by simp) (by simp)⟩
   | @merge Δ t a b A B g hK _ _ _ iht iha ihb =>
     refine .of rfl fun k' hk => ?_
-    obtain ⟨k, w, hkA, hkB, h1, h2, h3, h4⟩ := hK
+    obtain ⟨k, w, hkA, hkB, h1, h2, h3, h4, h5⟩ := hK
     have hkm := hk
     rw [kindAt_map hkA hkB] at hk; cases hk
     exact (iht _ (kindAt_set hkA)).1.ter (iha _ hkm).1 (ihb _ hkm).1 fun Γ m a' b' c' ha hb hc =>
@@ -1362,8 +1365,8 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
       have e1 : atK (some (a', .mset (S.storedTy A) k)) (.mset none k) = some a' := by
         simp [atK, Sub, sub_refl]
       have e2 : atK (some (b', .mmap (S.storedTy A) (S.storedTy B) k w)) (.mmap none none k w) = some b' := by
-        simp [atK, Sub, sub_refl]
-      simp only [lowerStep, ha, hb, hc, h1, h2, h3, h4, e1, e2, Bool.and_self, ite_true, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+        simp [atK, Sub, sub_refl, show tabAtB (S.storedTy A) k = tabAtB none k from h5]
+      simp only [lowerStep, ha, hb, hc, h1, h2, h3, h4, h5, e1, e2, Bool.not_false, Bool.and_self, ite_true, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
       exact out_self _ _ (by simp) (by simp)⟩
   | rm h =>
     refine .of (by cases h <;> rfl) fun k' hk => ?_

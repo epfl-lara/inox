@@ -75,19 +75,19 @@ theorem str_vc_tcva {Q : Program} {n : Int} {env : Env} {a : Expr} {cs : List In
     simpa [baseV, value_in_range] using baseV_of_tcva_sc (h _ hw) rfl
   | _ => rw [hw] at hv; cases hv
 
-theorem eval_and_boolV {Q : Program} {n : Int} {env : Env} : ∀ {es : List Expr} {v : Value},
+theorem eval_and_eq_bool {Q : Program} {n : Int} {env : Env} : ∀ {es : List Expr} {v : Value},
     eval_and O Q true n env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by rw [eval_and] at h; cases h; exact ⟨_, rfl⟩
   | e :: rest, v, h => by
     rw [eval_and] at h
     split at h
     · split at h
-      · exact eval_and_boolV h
+      · exact eval_and_eq_bool h
       · cases h; exact ⟨_, rfl⟩
     · cases h
     · cases h
 
-theorem eval_or_boolV {Q : Program} {n : Int} {env : Env} : ∀ {es : List Expr} {v : Value},
+theorem eval_or_eq_bool {Q : Program} {n : Int} {env : Env} : ∀ {es : List Expr} {v : Value},
     eval_or O Q true n env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by rw [eval_or] at h; cases h; exact ⟨_, rfl⟩
   | e :: rest, v, h => by
@@ -95,7 +95,7 @@ theorem eval_or_boolV {Q : Program} {n : Int} {env : Env} : ∀ {es : List Expr}
     split at h
     · split at h
       · cases h; exact ⟨_, rfl⟩
-      · exact eval_or_boolV h
+      · exact eval_or_eq_bool h
     · cases h
     · cases h
 
@@ -987,13 +987,13 @@ theorem scalarStepIn {A : Ask} {P Pe : Program} {O : Oracle} (_hO : O.SoundRest)
     repeat' split at hok
     all_goals cases hok
     rw [eval] at hv
-    obtain ⟨b, rfl⟩ := eval_and_boolV hv
+    obtain ⟨b, rfl⟩ := eval_and_eq_bool hv
     exact .base rfl
   case Or es =>
     repeat' split at hok
     all_goals cases hok
     rw [eval] at hv
-    obtain ⟨b, rfl⟩ := eval_or_boolV hv
+    obtain ⟨b, rfl⟩ := eval_or_eq_bool hv
     exact .base rfl
   case Not a | IsConstructor a c | Equals a b | ElementOfSet a b | SubsetOf a b |
       MultiplicityInBag a b =>

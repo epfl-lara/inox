@@ -157,14 +157,16 @@ theorem call_held_of (hB : heldFuns Q fs B = true)
   | Stuck => exact Sub.stuck _
   | OutOfFuel => exact Sub.oof _
 
-theorem construct_held (hI : (invNames ss).all B.contains = true)
+theorem construct_held (hI : CtorsHeld Q B cs ss)
     (hcall : ∀ f, B.contains f = true → ∀ tps tenv vs,
       Sub (call O P gd n f tps tenv vs) (fcallA A noGraph O P n f tps tenv vs))
-    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    (env : Env) {c : Id} (hc : Q c = true) (tps : List Ty) (vs : List Value) :
     Sub (construct O P gd n env c tps vs) (fconstructA A noGraph O P n env c tps vs) := by
   rw [fconstructA, construct]
   dsimp only
-  cases lookup_ctor cs c with
+  have hi := hI c hc
+  unfold invIn at hi
+  cases hk : lookup_ctor cs c with
   | Ok k =>
     obtain ⟨_, s, _⟩ := k
     dsimp only
@@ -175,8 +177,7 @@ theorem construct_held (hI : (invNames ss).all B.contains = true)
       | none => exact Sub.refl _
       | some inv =>
         dsimp only
-        have hm : B.contains inv = true :=
-          List.all_eq_true.mp hI inv (lookup_sort_inv hs)
+        have hm : B.contains inv = true := by simpa [hk, hs] using hi
         sub_step (hcall inv hm _ _ _)
         exact Sub.refl _
     | Stuck => exact Sub.stuck _
@@ -214,13 +215,13 @@ macro "held_auto" : tactic => `(tactic| repeat' (first
       have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | sub_step (hcall _ (by simp only [he]) _ _ _)
-  | exact construct_held hI hcall _ _ _ _
-  | sub_step (construct_held hI hcall _ _ _ _)
+  | exact construct_held hI hcall _ (by simp only [he]) _ _
+  | sub_step (construct_held hI hcall _ (by simp only [he]) _ _)
   | (split <;> rename_i heq <;> (try rw [heq]) <;> try dsimp only)
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem eval_held_step (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem eval_held_step (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hpred : 0 < n → ∀ e env, heldE Q B e = true →
       Sub (eval O P gd (n - 1) env e) (fevalA A noGraph O P (n - 1) env e)) :
     ∀ e env, heldE Q B e = true → Sub (eval O P gd n env e) (F env e) := by
@@ -239,7 +240,7 @@ theorem eval_held_step (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.c
 end
 
 theorem eval_held_k {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) :
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE Q B e = true →
       Sub (eval O (.Program fs cs ss is eqs ft) gd n env e)
         (fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e)
@@ -248,9 +249,9 @@ theorem eval_held_k {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q :
 
 /-- A held expression has, in the evaluator of the proofs without a graph and whatever the truth
 of quantifiers, the value that it has in the semantics, where the functions that it may call
-have held bodies and the invariants of the sorts are among them. -/
+have held bodies and the invariants of the sorts of what it constructs are among them. -/
 theorem eval_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {env : Env}
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss) {n : Int} {env : Env}
     {e : Expr} (he : heldE Q B e = true) {v : Value}
     (h : eval O (.Program fs cs ss is eqs ft) gd n env e = .Ok v) :
     fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e = .Ok v :=
@@ -258,28 +259,19 @@ theorem eval_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : I
 
 /-- A call of a function of `B` has the same value in both evaluators. -/
 theorem call_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {f : Id}
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss) {n : Int} {f : Id}
     (hf : B.contains f = true) {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
     {v : Value} (h : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
     fcallA A noGraph O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v :=
   call_held_of hB (fun _ _ _ he _ h => eval_held hB hI he h) f hf tps tenv vs v h
 
-/-- Where `heldOk` holds of the functions and the sorts of a program, the invariants of its
-sorts have the same values in both evaluators, at any values. -/
-theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs cs ss = true) :
-    InvsHeld O (.Program fs cs ss is eqs ft) := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  intro s s0 tps f eq hs fuel targs tenv vs r hc
-  exact call_held h.1 h.2 (List.all_eq_true.mp h.2 f (lookup_sort_inv hs)) hc
-
 /-- Where `heldOk` holds of the functions and the sorts of a program, a predicate of a refinement
 that is held has the same values in both evaluators, at any value and in any environment. -/
 theorem refHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs cs ss = true)
-    {p : Expr} (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {E : Env} {fuel : Int} {w : Value}
+    {p : Expr} (hp : heldE (heldIds fs cs ss) (heldSet fs cs ss) p = true) {E : Env} {fuel : Int} {w : Value}
     (he : eval O (.Program fs cs ss is eqs ft) true fuel E p = .Ok w) :
     feval noGraph O (.Program fs cs ss is eqs ft) fuel E p = .Ok w := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact eval_held h.1 h.2 hp he
+  exact eval_held h heldIds_ctors hp he
 open Inox.Semantics Inox.FMono Inox.AnswerMono
 
 /-- What the oracle answers `true` about `P`, the evaluator of the proofs decides. An oracle that

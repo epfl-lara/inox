@@ -110,6 +110,18 @@ theorem tr_setRel {T : Ty} {u w : Value} (h : TRq Ws P l (.SetType T) u w) :
       exact ⟨x, hx, ha.1 x hx, hb.1 y hy, .inr ⟨h, fo_no_closure hT (ha.1 x hx),
         fo_no_closure hT (hb.1 y hy)⟩⟩
 
+  | permK hT hKc ha hb hc =>
+    cases u <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
+    cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
+    simp only [Bool.and_eq_true, valAll_iff] at ha hb
+    simp only [foTy] at hT
+    obtain ⟨h1, h2⟩ := canonK_set_eq.mp hc
+    refine ⟨_, _, _, _, rfl, rfl, ⟨fun x hx => ?_, fun y hy => ?_⟩, ha.2, hb.2⟩
+    · obtain ⟨y, hy, h⟩ := h1 x hx
+      exact ⟨y, hy, ha.1 x hx, hb.1 y hy, .inl (.permK hT (keyTyK_of_keyTy hKc.set) (ha.1 x hx) (hb.1 y hy) h.symm)⟩
+    · obtain ⟨x, hx, h⟩ := h2 y hy
+      exact ⟨x, hx, ha.1 x hx, hb.1 y hy, .inl (.permK hT (keyTyK_of_keyTy hKc.set) (ha.1 x hx) (hb.1 y hy) h)⟩
+
 /-- Sets of matched elements are related, at the types of `CmpTy`. -/
 theorem setRel_tr {T t t' : Ty} {xs ys : List Value} (hT : CmpP P T) (h : SetRel Ws P l T xs ys)
     (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :

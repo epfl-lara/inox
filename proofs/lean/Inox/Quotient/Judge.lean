@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.InterpParams
 public import Inox.Canon
 public import Inox.Quotient.Equal
 public import Inox.Quotient.Scalar
@@ -68,7 +69,8 @@ equality can be asked (`Ext`), those of the variables that closures and proposit
 (`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
 (`Exp`). Function values of which `Fn` holds, at the types of their arguments and of their results,
 are related to themselves, whatever code they hold. Where `Opaque` holds, so are all, and nothing is
-accepted that applies one. -/
+accepted that applies one. The check relies on equivalent code having equivalent results only where `Cls`
+holds (`Rules.Coded`). -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -84,10 +86,7 @@ structure Rules where
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
   Fn : List ST → ST → Value → Prop := fun _ _ _ => False
-
-/-- The interpretations of the uninterpreted functions of a program. -/
-def interps : Program → List Interpretation
-  | .Program _ _ _ is _ _ => is
+  Cls : Prop := True
 
 /-- The type of `x` in a context. -/
 def look : List (Id × ST) → Id → Option ST
@@ -200,7 +199,8 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | exp {Γ t e es Ts U} : D.Exp t Ts U → t.proper = true → Inst O D.Con tys es [] t e →
       es.length = Ts.length → (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ e U
   -- sets, bags and maps
-  | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → J tys Γ (.FiniteSet es t) (.sh (.set S))
+  | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → (∀ u ∈ tag O tys [t], shapeT u = S) →
+      J tys Γ (.FiniteSet es t) (.sh (.set S))
   | setAdd {Γ a b S} : J tys Γ a (.sh (.set S)) → J tys Γ b (.sh S) →
       J tys Γ (.SetAdd a b) (.sh (.set S))
   | setMem {Γ a b S} : J tys Γ a (.sh S) → J tys Γ b (.sh (.set S)) →

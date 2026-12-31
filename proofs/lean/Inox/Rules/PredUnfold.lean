@@ -6,6 +6,8 @@ public import Inox.QuantSubst
 public import Inox.SubstVar
 public import Inox.Props
 public import Inox.ExprEq
+public import Inox.InvTypes
+public import Inox.Source
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -21,18 +23,23 @@ import all Inox.Semantics
 
 
 /-!
-# The unfolding of a predicate at a counterexample of its quantifier
+# The clauses of the predicates of the query
 
-A certificate unfolds a call `(p us)` of a predicate whose body is a quantifier into a symbol `c`
-that names the quantifier: the fact `(=> g (= (p us) c))`. The steps define `c` under `g` as the
-instance `ψ` of the quantifier `q` at a counterexample `k` (a `defineGuarded` step) and make `k`
-a counterexample (a `skolem` step), so that `c` is `q` where the clauses of the steps hold.
+A certificate unfolds a call `(p us)` of a predicate into symbols that name parts of its body: a fact
+such as `(=> g (= (p us) c))`, where the steps define `c` by cases, name a quantifier of the body by
+its instance `ψ` at a counterexample `k` (a `defineGuarded` step), and make `k` a counterexample (a
+`skolem` step). Such a fact follows, by the entailment of `Inox.Refute`, from the clauses of the steps
+and from those of `predClauses`: `(= (p us) body[us])`, for the calls whose arguments have values of the
+types of the parameters, of the predicates whose calls to such arguments give a truth value
+(`PredTotal tot`, for the predicates that `tot` marks). An argument is a constant of a variable of the
+query, of any type, or a term of the sort of its type, for the types whose sorts have no other values than
+those of the type (`argsB`). The quantifiers of the body that steps give counterexamples to, up to the
+names of their variables, are replaced by their instances there (`nameQuants`), which have the same
+truth: the clauses have no binders then, and the entailment reads no others.
 
-`predUnfoldB` accepts such a fact where `q` is the body of the equation of `p` at the arguments
-`us`, which are variables of the query of the types of the parameters, and where the calls of `p`
-to such arguments give a truth value (`PredTotal tot`, for the predicates that `tot` marks).
-`holds_predUnfoldB`: in a model where the calls of the functions and of the predicates and the
-variables agree, and where the clauses of the steps hold, such a fact holds.
+So nothing is asked of the shape of the body, nor of that of the facts. `predClauses_hold`: in a model
+where the calls of the functions and of the predicates and the variables agree, and where the clauses of the
+steps hold, these clauses hold.
 -/
 
 namespace Inox.Rules
@@ -127,44 +134,58 @@ def rhsOf (e : Equation) : SmtTerm :=
   | .eq _ rhs => rhs
   | t => t
 
-/-- The terms `us` are the constants of variables of `Γ` of the types `ps`. -/
-def varArgsB (D : List Data) (Γ : List (Id × Ty)) : List (Id × Ty) → List SmtTerm → Bool
+/-- The terms `us` have values of the types of the parameters `ps`: each is the constant of a variable of
+`Γ` of the type, or of the sort of the type, where the values of this sort are those of values of the
+type (`typed_invB`). -/
+def argsB (D : List Data) (Γ : List (Id × Ty)) : List (Id × Ty) → List SmtTerm → Bool
   | [], [] => true
   | p :: ps, u :: us =>
-    Γ.any (fun q => match Γ.lookup q.1 with
+    (Γ.any (fun q => match Γ.lookup q.1 with
       | some T => tyBeq T p.2 && decide (u = .UConst (nm q.1) (trT D T))
-      | none => false) && varArgsB D Γ ps us
+      | none => false) ||
+      (kind D p.2).isSome && invTyB D p.2 && decide (__smtx_typeof u = trT D p.2)) &&
+    argsB D Γ ps us
   | _, _ => false
 
-/-- `a` is a call of a predicate of an equation of `eqs` that `tot` marks, to constants of variables of
-`Γ`, and `q` is the body of the equation at its arguments. -/
-def predEqB (D : List Data) (Γ : List (Id × Ty)) (eqs : List Equation) (tot : Id → Bool)
-    (a q : SmtTerm) : Bool :=
-  eqs.any fun e =>
+/-- The body of the predicate that `a` calls, at the arguments of `a`, where the predicate is that of an
+equation of `eqs` that `tot` marks and the arguments have values of the types of its parameters. -/
+def callBodies (D : List Data) (Γ : List (Id × Ty)) (eqs : List Equation) (tot : Id → Bool)
+    (a : SmtTerm) : List SmtTerm :=
+  (eqs.filter fun e =>
     (sigOf e).prop && tot (sigOf e).name && decide (smtHead (lhsOf e) = smtHead a) &&
       paramsB e.params (smtArgs a) && (smtArgs a).all noVarB &&
-      varArgsB D Γ (sigOf e).params (smtArgs a) && quantOnly (rhsOf e) &&
-      sameForallB q (substSmt (bindParams e.params (smtArgs a)) (rhsOf e))
+      argsB D Γ (sigOf e).params (smtArgs a) && quantOnly (rhsOf e)).map fun e =>
+    substSmt (bindParams e.params (smtArgs a)) (rhsOf e)
 
-/-- The fact `t` is `(=> g (= a c))`, where the steps define `c` under `g` as the instance `ψ`, or
-`(=> true ψ)`, of a quantifier `q` of a counterexample, and `a` is a call of a predicate whose body
-at its arguments is `q` (`predEqB`). -/
-def predUnfoldB (r : TermSteps) (tot : Id → Bool) (t : Term) : Bool :=
-  decide (__smtx_typeof (__eo_to_smt t) = .Bool) &&
-    match t with
-    | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) a) c) =>
-      r.equations.any (fun e => tot (sigOf e).name) && r.fresh.any fun st => match st with
-        | .skolem _ q ψ => r.fresh.any fun st' => match st' with
-          | .defineGuarded c' g' rhs =>
-            decide (c' = c) && decide (g' = g) &&
-              decide (rhs = ψ ∨ rhs = mkImp (.Boolean true) ψ) && Instantiate.instanceOf q ψ &&
-              decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-              decide (__smtx_typeof (__eo_to_smt q) = .Bool) &&
-              predEqB (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-                r.equations tot (__eo_to_smt a) (__eo_to_smt q)
-          | _ => false
-        | _ => false
-    | _ => false
+/-- The quantifiers of the `skolem` steps of `r`, with their instances at the counterexamples. -/
+def skolemQuants (r : TermSteps) : List (Term × Term) :=
+  r.fresh.filterMap fun st => match st with
+    | .skolem _ q ψ =>
+      if Instantiate.instanceOf q ψ && decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
+          decide (__smtx_typeof (__eo_to_smt q) = .Bool) then some (q, ψ) else none
+    | _ => none
+
+/-- `t` with each of the quantifiers that its connectives join and that `Q` has, up to the name of its
+variable, replaced by its instance. -/
+def nameQuants (Q : List (Term × Term)) : SmtTerm → SmtTerm
+  | .exists s T b =>
+    match Q.find? fun q => sameForallB (.not (.exists s T b)) (__eo_to_smt q.1) with
+    | some q => .not (__eo_to_smt q.2)
+    | none => .exists s T b
+  | .not a => .not (nameQuants Q a)
+  | .and a b => .and (nameQuants Q a) (nameQuants Q b)
+  | .or a b => .or (nameQuants Q a) (nameQuants Q b)
+  | .imp a b => .imp (nameQuants Q a) (nameQuants Q b)
+  | .eq a b => .eq (nameQuants Q a) (nameQuants Q b)
+  | .ite c a b => .ite (nameQuants Q c) (nameQuants Q a) (nameQuants Q b)
+  | t => t
+
+/-- The clauses of the calls of predicates among the terms `ts`: each has the truth of its body at the
+arguments, with the quantifiers that the steps of `r` give counterexamples to as their instances. -/
+def predClauses (r : TermSteps) (tot : Id → Bool) (ts : List SmtTerm) : List SmtTerm :=
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Q := skolemQuants r
+  ts.flatMap fun a => (callBodies (dataOf r) Γ r.equations tot a).map fun b => .eq a (nameQuants Q b)
 
 /-! ## Soundness -/
 
@@ -198,46 +219,52 @@ def PredTotal (tot : Id → Bool) : Prop :=
 theorem predTotal_none : PredTotal G O P D S (fun _ => false) :=
   fun _ _ _ h => by cases h
 
-/-- The constants of variables that `varArgsB` accepts have values of the types of the parameters,
-in a model where the variables agree. -/
-theorem varArgs_vals {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hV : VarsOk D Γ env M)
-    (hEnv : EnvTy D Γ env)
+/-- The arguments that `argsB` accepts have values of the types of the parameters, in a model where
+the variables agree. -/
+theorem args_vals (hty : LogosTyping) (hD : DataOk D) (hFo : FoData D) {Γ : List (Id × Ty)} {env : Env}
+    {M : SmtModel} (hw : model_wf M) (hV : VarsOk D Γ env M) (hEnv : EnvTy D Γ env)
     (hbnd : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w) :
-    ∀ (ps : List (Id × Ty)) (us : List SmtTerm), varArgsB D Γ ps us = true →
+    ∀ (ps : List (Id × Ty)) (us : List SmtTerm), argsB D Γ ps us = true →
       ∃ vs, List.Forall₂ (HasV D) vs (ps.map Prod.snd) ∧
         us.map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], _ => ⟨[], .nil, rfl⟩
   | p :: ps, u :: us, h => by
-    simp only [varArgsB, Bool.and_eq_true, List.any_eq_true] at h
-    obtain ⟨⟨q, -, hq⟩, h⟩ := h
-    obtain ⟨vs, hvs, hus⟩ := varArgs_vals hV hEnv hbnd ps us h
-    split at hq
-    · next T hT =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
-      obtain ⟨hTp, rfl⟩ := hq
-      have hTp := tyBeq_eq _ _ hTp
-      obtain ⟨w, hw⟩ := hbnd q.1 T hT
-      refine ⟨w :: vs, .cons ?_ hvs, ?_⟩
-      · rw [← hTp]; exact hEnv q.1 T hT w hw
-      · simp only [List.map_cons, hus, hV q.1 T hT w hw]
-    · cases hq
-  | [], _ :: _, h => by simp [varArgsB] at h
-  | _ :: _, [], h => by simp [varArgsB] at h
+    simp only [argsB, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+    obtain ⟨hq, h⟩ := h
+    obtain ⟨vs, hvs, hus⟩ := args_vals hty hD hFo hw hV hEnv hbnd ps us h
+    suffices hv : ∃ v, HasV D v p.2 ∧ __smtx_model_eval M u = trV D v by
+      obtain ⟨v, hv, he⟩ := hv
+      exact ⟨v :: vs, .cons hv hvs, by simp only [List.map_cons, hus, he]⟩
+    rcases hq with ⟨q, -, hq⟩ | ⟨⟨hk, hi⟩, ht⟩
+    · split at hq
+      · next T hT =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
+        obtain ⟨hTp, rfl⟩ := hq
+        have hTp := tyBeq_eq _ _ hTp
+        obtain ⟨w, hw⟩ := hbnd q.1 T hT
+        exact ⟨w, by rw [← hTp]; exact hEnv q.1 T hT w hw, hV q.1 T hT w hw⟩
+      · cases hq
+    · have hF := fragTy_of_kind hFo hk
+      obtain ⟨h1, h2⟩ := hty.1 M u hw (ht ▸ trT_ne hD hF)
+      exact typed_invB hD hF hi (h1.trans ht) h2
+  | [], _ :: _, h => by simp [argsB] at h
+  | _ :: _, [], h => by simp [argsB] at h
 
-/-- A call that `predEqB` accepts has the value of the body of its predicate at its arguments, in
-a model where the calls of the functions and of the predicates and the variables agree. -/
-theorem predEqB_sound (hty : LogosTyping) {eqs : List Equation} (hPE : PredEqsOk G O P D S eqs)
+/-- A call has the value of the body of its predicate at its arguments, true or false, in a model where
+the calls of the functions and of the predicates and the variables agree. -/
+theorem callBodies_sound (hty : LogosTyping) (hD : DataOk D) (hFo : FoData D) {eqs : List Equation}
+    (hPE : PredEqsOk G O P D S eqs)
     {tot : Id → Bool} (htot : PredTotal G O P D S tot) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hpc : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) (hEnv : EnvTy D Γ env)
     (hbnd : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
-    {a q : SmtTerm} (h : predEqB D Γ eqs tot a q = true) :
-    __smtx_model_eval M a = __smtx_model_eval M q := by
-  simp only [predEqB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    {a q : SmtTerm} (h : q ∈ callBodies D Γ eqs tot a) :
+    ∃ b, __smtx_model_eval M a = .Boolean b ∧ __smtx_model_eval M q = .Boolean b := by
+  simp only [callBodies, List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq,
     List.all_eq_true] at h
-  obtain ⟨e, he, ⟨⟨⟨⟨⟨⟨⟨hp, ht⟩, hhead⟩, hpar⟩, hnv⟩, hva⟩, hqo⟩, hsame⟩⟩ := h
+  obtain ⟨e, ⟨he, ⟨⟨⟨⟨⟨hp, ht⟩, hhead⟩, hpar⟩, hnv⟩, hva⟩, hqo⟩, rfl⟩ := h
   obtain ⟨hs, hpe, hterm, hbody⟩ := hPE e he hp
-  obtain ⟨vs, hvs, hus⟩ := varArgs_vals hV hEnv hbnd _ _ hva
+  obtain ⟨vs, hvs, hus⟩ := args_vals hty hD hFo hw hV hEnv hbnd _ _ hva
   obtain ⟨n, b, hb⟩ := htot _ hs hp ht vs hvs
   have hrhs : rhsOf e = tr D S (sigOf e).params (bodyOf e) := by simp only [rhsOf, hterm]
   -- the call
@@ -248,22 +275,60 @@ theorem predEqB_sound (hty : LogosTyping) {eqs : List Equation} (hPE : PredEqsOk
     conv_lhs => rw [← spine_head_args a]
     rw [← hhead]
     rfl
-  have hcall : __smtx_model_eval M a = .Boolean b := by
-    rw [ha, eval_spine M _ _ rfl, hus]
+  refine ⟨b, ?_, ?_⟩
+  · rw [ha, eval_spine M _ _ rfl, hus]
     exact hpc n _ hs hp [] vs b hvs hb
   -- the body
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hpar
   have hσ' : ∀ x ∈ bindParams e.params (smtArgs a),
       Unreserved x.1 ∧ plainHead x.2.2 = true ∧ noVarB x.2.2 = true :=
     fun x hx => ⟨(hσ x hx).1, (hσ x hx).2, hnv _ (mem_bindParams_snd hx)⟩
-  rw [hcall, sameForallB_sound hsame M, eval_substQ hσ' M _ hqo, bindingValues_bindParams, hus,
-    hpe, hrhs]
-  exact (hbody M hw hc vs n b hvs hb).symm
+  rw [eval_substQ hσ' M _ hqo, bindingValues_bindParams, hus, hpe, hrhs]
+  exact hbody M hw hc vs n b hvs hb
 
-/-- A fact that `predUnfoldB` accepts holds in a model where the calls of the functions and of the
+/-- An equality of two terms of the same truth value holds. -/
+theorem eval_eq_of_bool {M : SmtModel} {x y : SmtTerm} {b : Bool}
+    (hx : __smtx_model_eval M x = .Boolean b) (hy : __smtx_model_eval M y = .Boolean b) :
+    __smtx_model_eval M (.eq x y) = .Boolean true := by
+  show __smtx_model_eval_eq _ _ = _
+  rw [hx, hy]
+  cases b <;> rfl
+
+/-- Replacing the quantifiers of `Q` by instances of the same truth keeps the value. -/
+theorem eval_nameQuants {M : SmtModel} {Q : List (Term × Term)}
+    (hQ : ∀ q ∈ Q, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
+      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b) :
+    ∀ t, __smtx_model_eval M (nameQuants Q t) = __smtx_model_eval M t := by
+  intro t
+  induction t using nameQuants.induct (Q := Q) with
+  | case1 s T b q hq =>
+    simp only [nameQuants, hq]
+    have hs := List.find?_some hq
+    replace hs := sameForallB_sound hs M
+    obtain ⟨c, h1, h2⟩ := hQ q (List.mem_of_find?_eq_some hq)
+    rw [h1] at hs
+    have e : ∀ x : SmtTerm, __smtx_model_eval M (.not x) = __smtx_model_eval_not (__smtx_model_eval M x) :=
+      fun _ => rfl
+    rw [e] at hs ⊢
+    rw [h2]
+    generalize __smtx_model_eval M (.exists s T b) = v at hs ⊢
+    cases v <;> simp only [__smtx_model_eval_not, reduceCtorEq] at hs
+    simp only [SmtValue.Boolean.injEq] at hs
+    subst hs
+    simp [__smtx_model_eval_not, native_not]
+  | case2 s T b hq => simp only [nameQuants, hq]
+  | case3 a iha => simp only [nameQuants, __smtx_model_eval, iha]
+  | case4 a b iha ihb => simp only [nameQuants, __smtx_model_eval, iha, ihb]
+  | case5 a b iha ihb => simp only [nameQuants, __smtx_model_eval, iha, ihb]
+  | case6 a b iha ihb => simp only [nameQuants, __smtx_model_eval, iha, ihb]
+  | case7 a b iha ihb => simp only [nameQuants, __smtx_model_eval, iha, ihb]
+  | case8 c a b ihc iha ihb => simp only [nameQuants, __smtx_model_eval, ihc, iha, ihb]
+  | case9 t => simp only [nameQuants]
+
+/-- **The clauses of `predClauses` hold** in a model where the calls of the functions and of the
 predicates and the variables agree, and where the clauses of the steps hold. -/
-theorem holds_predUnfoldB (hty : LogosTyping) {r : TermSteps}
-    (hPE : PredEqsOk G O P (dataOf r) (sigsR r) r.equations) {tot : Id → Bool}
+theorem predClauses_hold (hty : LogosTyping) {r : TermSteps} (hD : DataOk (dataOf r))
+    (hFo : FoData (dataOf r)) (hPE : PredEqsOk G O P (dataOf r) (sigsR r) r.equations) {tot : Id → Bool}
     (htot : PredTotal G O P (dataOf r) (sigsR r) tot) {env : Env} {M : SmtModel} (hw : model_wf M)
     (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       env M)
@@ -271,70 +336,39 @@ theorem holds_predUnfoldB (hty : LogosTyping) {r : TermSteps}
     (hbnd : ∀ x A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true)
-    {t : Term} (h : predUnfoldB r tot t = true) :
-    __smtx_model_eval M (__eo_to_smt t) = .Boolean true := by
-  simp only [predUnfoldB, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨htb, h⟩ := h
-  split at h
-  case h_2 => cases h
-  next g a c =>
-  simp only [Bool.and_eq_true, List.any_eq_true] at h
-  obtain ⟨-, st, hst, h⟩ := h
-  cases st
-  case skolem k q ψ =>
-    simp only [List.any_eq_true] at h
-    obtain ⟨st', hst', h⟩ := h
-    cases st'
-    case defineGuarded c' g' rhs =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hrhs⟩, hi⟩, hψb⟩, hqb⟩, hpq⟩ := h
-      obtain ⟨hgb, heqb⟩ := typeof_imp_bool (x := __eo_to_smt g')
-        (y := __eo_to_smt (.Apply (.Apply (.UOp .eq) a) c')) htb
-      obtain ⟨bg, hbg⟩ := eval_bool hty hw hgb
-      show __smtx_model_eval_imp _ _ = _
-      cases bg
-      · obtain ⟨be, hbe⟩ := eval_bool hty hw heqb
-        rw [hbg, hbe]
-        cases be <;> rfl
-      -- the guard holds: the symbol is the instance, which the counterexample makes the quantifier
-      have hdef := hcl (mkImp g' (Inox.Extend.mkEq c' rhs)) (clause_mem_extend hst' (by simp [Step.clauses]))
-      have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
-      simp only [eo_to_smt_mkImp, eo_to_smt_mkEq] at hdef hsk
-      obtain ⟨bq, hbq⟩ := eval_bool hty hw hqb
-      obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψb
-      have hψq : bψ = bq := by
+    {ts : List SmtTerm} {c : SmtTerm} (h : c ∈ predClauses r tot ts) :
+    __smtx_model_eval M c = .Boolean true := by
+  -- a quantifier has the truth of its instance at its counterexample
+  have hQ : ∀ q ∈ skolemQuants r, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
+      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b := by
+    intro p hp
+    obtain ⟨st, hst, hp⟩ := List.mem_filterMap.mp hp
+    split at hp
+    · next k q ψ =>
+      split at hp
+      · next hc =>
+        cases hp
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        obtain ⟨⟨hi, hψ⟩, hq⟩ := hc
+        obtain ⟨bq, hbq⟩ := eval_bool hty hw hq
+        obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψ
+        have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
+        simp only [eo_to_smt_mkImp] at hsk
+        rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
+          __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
+            (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
+        refine ⟨bq, hbq, ?_⟩
         cases bq
         · cases bψ
-          · rfl
-          · rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
-              __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
-                (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
-            cases hsk
-        · have := Instantiate.instanceOf_sound hw hi hbq
-          rw [hbψ] at this; cases this; rfl
-      subst hψq
-      have hrv : __smtx_model_eval M (__eo_to_smt rhs) = .Boolean bψ := by
-        rcases hrhs with rfl | rfl
-        · exact hbψ
-        · simp only [eo_to_smt_mkImp]
-          show __smtx_model_eval_imp _ _ = _
-          simp only [hbψ]
-          cases bψ <;> rfl
-      have hcv : __smtx_model_eval M (__eo_to_smt c') = .Boolean bψ := by
-        rw [show __smtx_model_eval M (.imp (__eo_to_smt g') (.eq (__eo_to_smt c')
-            (__eo_to_smt rhs))) = __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt g'))
-              (__smtx_model_eval M (.eq (__eo_to_smt c') (__eo_to_smt rhs))) from rfl, hbg] at hdef
-        rcases imp_true hdef with h0 | h0
-        · cases h0
-        · exact eval_eq_bool h0 hrv
-      have hav : __smtx_model_eval M (__eo_to_smt a) = .Boolean bψ := by
-        rw [predEqB_sound hty hPE htot hw hA.1 hA.2.2 hA.2.1 hEnv hbnd hpq, hbq]
-      rw [hbg]
-      show __smtx_model_eval_imp _ (__smtx_model_eval_eq _ _) = _
-      rw [hav, hcv]
-      cases bψ <;> rfl
-    all_goals simp at h
-  all_goals simp at h
+          · exact hbψ
+          · cases hsk
+        · exact Instantiate.instanceOf_sound hw hi hbq
+      · cases hp
+    · cases hp
+  obtain ⟨a, -, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+  obtain ⟨v, h1, h2⟩ := callBodies_sound hty hD hFo hPE htot hw hA.1 hA.2.2 hA.2.1 hEnv hbnd hb
+  exact eval_eq_of_bool h1 (by rw [eval_nameQuants hQ, h2])
 
 end Sound
 

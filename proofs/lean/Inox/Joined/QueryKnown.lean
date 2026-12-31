@@ -212,7 +212,7 @@ theorem queryKnown_ok {K : Ask} (hO : O.Sound) (hTW : O.Answered) {tys : List Ty
     obtain ⟨v, hv⟩ := settled_ok hO Inox.FLocal.asmC_local 1000 _ q true
       (fun c hc => by cases hc; rfl) hn p hp
     exact ⟨n, v, hv⟩
-  refine ⟨fun _ _ _ hf => by simp [queryKnown] at hf, fun e he => ?_, fun p hp => ?_⟩
+  refine ⟨fun _ _ _ hf => by simp [queryKnown] at hf, fun e he => ?_, fun p hp => ?_, fun _ _ _ _ _ hf => by simp [queryKnown] at hf⟩
   · simp only [queryKnown] at he
     obtain ⟨p, hp, he⟩ := List.mem_flatMap.mp (List.mem_filter.mp he).1
     obtain ⟨n, v, hv, -⟩ := H p hp

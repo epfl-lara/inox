@@ -119,11 +119,11 @@ theorem valK_kept {τ : List (Id × Id)} {ds : Insts} {T : Ty} (h : keptTy T = t
   | _ => first | rfl | simp [keptTy] at h
 
 /-- The type that `Link.laTy` gives a variable that `Link.capG` doesn't read as a function value is
-the integers, or one of `Link.argN`. -/
+the integers, or one of `Link.argN`, where the link has no quotients. -/
 theorem laTy_argN {R : InputRead} {L : Link} {c x : Id} {T : Ty} (hg : L.capG R c x = none)
     (hT : L.laTy R c x = some T) : T = L.ltTy c x ∧ (T = .IntegerType ∨
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
-        L.argN R T = true) := by
+        (L.quots = none → L.argN R T = true)) := by
   simp only [Link.laTy, hg] at hT
   cases hl : L.lt.lookup (c, x) with
   | none =>
@@ -135,7 +135,8 @@ theorem laTy_argN {R : InputRead} {L : Link} {c x : Id} {T : Ty} (hg : L.capG R 
     split at hT
     · next hc =>
       cases hT
-      exact ⟨by simp [Link.ltTy, hl], .inr (by simpa only [Link.capTy, Bool.and_eq_true] using hc)⟩
+      simp only [Link.capTy, Bool.and_eq_true, Bool.or_eq_true] at hc
+      exact ⟨by simp [Link.ltTy, hl], .inr ⟨hc.1.1, fun hq => hc.2.resolve_left (by simp [hq])⟩⟩
     · cases hT
 
 /-- The kind of a field of an instance that is none of `Link.rich` is that of its type, that of any
@@ -197,7 +198,8 @@ theorem capInj_link {R : InputRead} {L : Link} {Ps P : Program} (hC : Ctors Ps P
 
 /-- The decoded values of the variables that a lambda of the link captures, with the values of
 the variables: values of one class, as one value of the query, or one code, stands for both. -/
-theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {L : Link} [PerLink O R L] {c : Id}
+theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {L : Link} [PerLink O R L]
+    (hnq : L.quots = none) {c : Id}
     {vars : List Binding}
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -216,7 +218,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
   | [], [], _, .nil => by simp [decArgs, Link.decs]
   | p :: as, v :: ws, hw, .cons ⟨w, hlw, hH, hvk⟩ hr => by
     refine .cons ⟨w, hlw, ?_⟩
-      (lamArgs_dec hO hC hK hcl (fun q hq => hw q (List.mem_cons_of_mem _ hq)) hr)
+      (lamArgs_dec hO hnq hC hK hcl (fun q hq => hw q (List.mem_cons_of_mem _ hq)) hr)
     have hp := hw p List.mem_cons_self
     cases hs : L.capG R c p.1 with
     | none =>
@@ -251,7 +253,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
       clear hd1 hd2 hd3 hex
       generalize untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v' = v' at hd
       generalize untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v = v at hd hvk
-      rcases hTN with hI | ⟨hS, hN⟩
+      rcases hTN.imp_right (And.imp_right (· hnq)) with hI | ⟨hS, hN⟩
       · rw [hI] at hH hvk hd ⊢
         cases hH with | int i =>
         obtain ⟨hHd, hvd, hce⟩ := hd
@@ -266,7 +268,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
       · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
         exact ⟨h1, argN_csame hO hK hC hS hN ⟨(argN_of_has hS hcl hN hH).1, h1⟩
-          ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 hd.2.2.symm⟩
+          ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 (canonA_of_canonD _ hd.2.2.symm)⟩
     | some g =>
       -- the code of a function value, in either reading
       have hcode : CodeTy O R L g w ∧ ∃ j B,
@@ -601,21 +603,6 @@ theorem dataHas_link {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {CT
     fun _ _ hs => ⟨fun _ hx => rich_has (Cd := { CodeTy O R L with coll := fun _ => True }) hs
       (fun _ _ _ _ _ _ => trivial) (fun _ x _ => by unfold Vals.CollOf; split <;> trivial) hx,
       fun _ hy => rich_vk hK codesT_plain hs hy⟩
-
-/-- `apply_has_type` of an oracle that types the values that it answers for. -/
-theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
-    {env : Env} {f : Value} {As : List Ty} {B : Ty}
-    (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
-    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P true n f vs = .Ok r) : O.has_type P env r B = true := by
-  rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hf
-  cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
-  have h := hf.1.2
-  rw [(hTW.so hO).function_has_type _ _ _ _ _ (by twf)] at h
-  simp only [decide_eq_true_eq] at h
-  have h := h vs n r
-  simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2
 
 /-- A value of a sort of `dataKind`, at the type arguments of the instance that is matched, is of
 the kind of the values of the sort. -/

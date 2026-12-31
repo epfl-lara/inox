@@ -964,12 +964,12 @@ theorem set_mem_of_trV (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {ks ks' : 
 
 /-- The value of a key in a map of the bridge depends only on the SMT value of the map. -/
 theorem map_get_of_trV (hD : DataOk D) {xs xs' : List MapEntry} {d d' u : Value} {A B : Ty}
-    (hA : FragTy D A) (hkA : KeyInf D A) (hd : HasV D d B) (hd' : HasV D d' B)
+    (hA : FragTy D A) (hkA : KeyOk D A B) (hd : HasV D d B) (hd' : HasV D d' B)
     (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
-    (hxs' : ∀ e ∈ xs', HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (hxs' : ∀ e ∈ xs', HasV D (entKey e) A ∧ HasV D (entVal e) B) (hu : HasV D u A)
     (h : trV D (.MapV A B xs d) = trV D (.MapV A B xs' d')) :
     trV D (getE D d u xs) = trV D (getE D d' u xs') := by
-  rw [← trV_select hD hA hkA hd hxs u, ← trV_select hD hA hkA hd' hxs' u, h]
+  rw [← trV_select_ok hD hA hkA hd hxs hu, ← trV_select_ok hD hA hkA hd' hxs' hu, h]
 
 /-- The graph that answers the calls of a function of a code, a set and two maps of keys of the
 type `K` (`MergeKeyD`) with the merge answers them with values of its type, the same SMT value for
@@ -987,7 +987,7 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
         .MapV k1 v1 xs d1, .MapV k2 v2 ys d2] ∧ erase b = K ∧
         erase k1 = K ∧ erase k2 = K ∧ erase v2 = B ∧
         (∀ x ∈ ks, HasV D x K) ∧ FragTy D K ∧
-        (KeyInf D K ∧ EqTy D K ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
+        (KeyOk D K B ∧ EqTy D K ∧ EqTy D B ∧ finFreeD D K = true) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
         (∀ e ∈ xs, HasV D (entKey e) K ∧ HasV D (entVal e) B) ∧
         (∀ e ∈ ys, HasV D (entKey e) K ∧ HasV D (entVal e) B) := by
     intro vs h
@@ -1019,8 +1019,8 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
   rw [trV_map_retag (B := B) ys d2 hk2 hfA, trV_map_retag (B := B) ys' d2' hk2' hfA] at hy_eq
   rw [trV_map_retag (B := B) _ d2 hk2 hfA, trV_map_retag (B := B) _ d2' hk2' hfA]
   have hm' := hasV_merge hks' hd1' hxs' hys'
-  have hy2 := (trV_map_eq hD hfA hkA.1 hd2 hd2' hys hys').mp hy_eq
-  refine (trV_map_eq hD hfA hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
+  have hdef : KeyInf D K → trV D d2 = trV D d2' := fun hI =>
+    ((trV_map_eq hD hfA hI hd2 hd2' hys hys').mp hy_eq).1
   -- the value of a key of the type of the keys in the merges
   have hval : ∀ u, HasV D u K →
       trV D (getE D d2 u (takeK xs d1 ks (withoutK ks ys))) =
@@ -1036,13 +1036,11 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
       (by rwa [trV_retag ks hb hfA, trV_retag ks' hb' hfA] at hks_eq)
     by_cases hin : ∃ x ∈ ks, κ x = κ u
     · rw [ite_eq_left_of_eq_true _ _ (eq_true hin), ite_eq_left_of_eq_true _ _ (eq_true (hmem.mp hin))]
-      exact map_get_of_trV hD hfA hkA.1 hd1 hd1' hxs hxs' hx_eq
+      exact map_get_of_trV hD hfA hkA.1 hd1 hd1' hxs hxs' hu hx_eq
     · rw [ite_eq_right_of_eq_false _ _ (eq_false hin),
         ite_eq_right_of_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
-      exact map_get_of_trV hD hfA hkA.1 hd2 hd2' hys hys' hy_eq
-  rcases List.mem_append.mp ‹e ∈ _› with he | he
-  · exact hval _ (hm e he).1
-  · exact hval _ (hm' e he).1
+      exact map_get_of_trV hD hfA hkA.1 hd2 hd2' hys hys' hu hy_eq
+  exact trV_map_ext hD hfA hkA.1 hd2 hd2' hm hm' hdef hval
 
 end Graph
 

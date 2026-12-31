@@ -19,16 +19,17 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.SetOps
 
 /-- `S` with the kinds of elements `ek`, those that quantifiers range over `qt`, the functions at type
 arguments `fa`, total at `ta`, the functions `fu`, flat at `fl` and total at `tot`, the
-uninterpreted functions `un`, and what `lt` and `et` say of the kinds of lambdas and the types of elements. -/
+uninterpreted functions `un`, what `lt` and `et` say of the kinds of lambdas and the types of elements, and the
+functions `er` called at erasures of type arguments (`Sig.erased`). -/
 abbrev Sig.withElems (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Option (List Kind × Kind))
     (ta : Id → List Ty → Bool) (qt : Nat → Bool) (fu : Id → List Nat → Option (List Kind × Kind) := S.funs)
     (fl : Id → List Nat → Bool := S.flat) (tot : Id → List Nat → Bool := S.total)
     (fe : Nat → Bool := S.foElem) (un : Id → List Nat → Option (List Kind × Kind) := S.unint)
     (lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop := S.lamTys) (et : (Nat → Ty) → Prop := S.elemTys)
-    (ky : (Nat → Ty → Prop) → Kind → Ty → Prop := S.keyTy) : Sig :=
+    (ky : (Nat → Ty → Prop) → Kind → Ty → Prop := S.keyTy) (er : Id → Bool := S.erased) : Sig :=
   { S with
     elemKind := ek, funsAt := fa, totalAt := ta, quant := qt, funs := fu, flat := fl, total := tot, foElem := fe
-    unint := un, lamTys := lt, elemTys := et, keyTy := ky }
+    unint := un, lamTys := lt, elemTys := et, keyTy := ky, erased := er }
 
 section
 variable {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
@@ -36,16 +37,17 @@ variable {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kin
   {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
   {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
   {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
+  {er : Id → Bool}
   {N : Names} {Te : Nat → Ty → Prop}
 
-/-- What `S.withElems ek fa ta qt fu fl tot fe un lt et ky` keeps of `S`. -/
+/-- What `S.withElems ek fa ta qt fu fl tot fe un lt et ky er` keeps of `S`. -/
 structure Sig.Extends (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Option (List Kind × Kind))
     (ta : Id → List Ty → Bool) (qt : Nat → Bool) (fu : Id → List Nat → Option (List Kind × Kind) := S.funs)
     (fl : Id → List Nat → Bool := S.flat) (tot : Id → List Nat → Bool := S.total)
     (fe : Nat → Bool := S.foElem) (un : Id → List Nat → Option (List Kind × Kind) := S.unint)
     (lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop := S.lamTys) (et : (Nat → Ty) → Prop := S.elemTys)
-    (ky : (Nat → Ty → Prop) → Kind → Ty → Prop := S.keyTy) : Prop where
-  bag : ∀ i k, BagKind S i k → BagKind (S.withElems ek fa ta qt fu fl tot fe un lt et ky) i k
+    (ky : (Nat → Ty → Prop) → Kind → Ty → Prop := S.keyTy) (er : Id → Bool := S.erased) : Prop where
+  bag : ∀ i k, BagKind S i k → BagKind (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) i k
   quant : ∀ i, S.quant i = true → ek i = S.elemKind i
   quantQ : ∀ i, S.quant i = true → qt i = true
   funsAt : ∀ f tps x, S.funsAt f tps = some x → fa f tps = some x
@@ -59,14 +61,16 @@ structure Sig.Extends (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Opt
   tys : ∀ T0, et T0 → S.elemTys T0 := by intros; assumption
   keys : ∀ Te k t, S.keyTy Te k t → ky Te k t := by intros; assumption
   /-- Environments keep the types of keys of `S` where they keep those of the extension. -/
-  keyBack : ∀ O N T0, O.Sound → KeyAt O N (S.withElems ek fa ta qt fu fl tot fe un lt et ky) T0 →
+  keyBack : ∀ O N T0, O.Sound → KeyAt O N (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) T0 →
     KeyAt O N S T0 := by intros; assumption
+  /-- The functions called at erasures of type arguments stay so. -/
+  erased : ∀ f, S.erased f = true → er f = true := by intros; assumption
 
 /-- A signature keeps itself. -/
 theorem Sig.Extends.refl (S : Sig) : S.Extends S.elemKind S.funsAt S.totalAt S.quant :=
   ⟨fun _ _ h => h, fun _ _ => rfl, fun _ h => h, fun _ _ _ h => h, fun _ _ h => h, fun _ _ _ h => h,
     fun _ _ h => h, fun _ _ h => h, fun _ h => h, fun _ _ _ h => h, fun _ _ _ h => h, fun _ h => h,
-    fun _ _ _ h => h, fun _ _ _ _ h => h⟩
+    fun _ _ _ h => h, fun _ _ _ _ h => h, fun _ h => h⟩
 
 mutual
 /-- `elemsFo` keeps where more elements are first-order. -/
@@ -87,18 +91,18 @@ theorem elemsFos_mono {F G : Nat → Bool} (h : ∀ i, F i = true → G i = true
     simp only [elemsFos, Bool.and_eq_true] at e ⊢; exact ⟨elemsFo_mono h k e.1, elemsFos_mono h ks e.2⟩
 end
 
-theorem Sig.fo_move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {A : Id → Bool} (h : S.fo A) :
-    (S.withElems ek fa ta qt fu fl tot fe un lt et ky).fo A :=
+theorem Sig.fo_move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {A : Id → Bool} (h : S.fo A) :
+    (S.withElems ek fa ta qt fu fl tot fe un lt et ky er).fo A :=
   ⟨fun c s fs hc hA => ⟨(h.1 c s fs hc hA).1, elemsFos_mono hX.fo _ (h.1 c s fs hc hA).2⟩,
     fun c s fs hc hA => ⟨(h.2 c s fs hc hA).1, elemsFos_mono hX.fo _ (h.2 c s fs hc hA).2⟩⟩
 
-theorem Fo.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {k : Kind} (h : Fo S k) :
-    Fo (S.withElems ek fa ta qt fu fl tot fe un lt et ky) k :=
+theorem Fo.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {k : Kind} (h : Fo S k) :
+    Fo (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) k :=
   let ⟨A, hA, hk, he⟩ := h
   ⟨A, Sig.fo_move hX hA, hk, elemsFo_mono hX.fo _ he⟩
 
-theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
-    ParamKind (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te T T' k := by
+theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
+    ParamKind (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te T T' k := by
   induction h with
   | elem h hq hk hT hn => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk) hT hn
   | pure h => exact .pure h
@@ -110,8 +114,8 @@ theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {T 
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
   | refine _ hp ih => exact .refine ih hp
 
-theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    ArgTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te t k := by
+theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    ArgTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te t k := by
   induction h with
   | elem h hq hk => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk)
   | refine _ ih => exact .refine ih
@@ -123,42 +127,42 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
-theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
-    ArgTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te t k :=
+theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
+    ArgTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te t k :=
   fun O hO T0 he hE hK tys tys' hT => (h O hO T0 he (hX.tys T0 hE) (hX.keyBack O N T0 hO hK) tys tys' hT).move hX
 
-theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {b : Bool} {Γ : Id → Option Kind}
+theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {b : Bool} {Γ : Id → Option Kind}
     {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
-    ParamsOk (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te b Γ ps ps' ks := by
+    ParamsOk (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te b Γ ps ps' ks := by
   induction h with
   | nil => exact .nil
   | cons hk _ ih => exact .cons (hk.move hX) ih
   | oneWay hb hk hΓ _ ih => exact .oneWay hb hk hΓ ih
 
-theorem Inhab.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty} (h : Inhab S Te t) :
-    Inhab (S.withElems ek fa ta qt fu fl tot fe un lt et ky) Te t := by
+theorem Inhab.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {t : Ty} (h : Inhab S Te t) :
+    Inhab (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) Te t := by
   cases h with
   | int => exact .int
   | bool => exact .bool
   | elem h hq hi => exact .elem h (hX.quantQ _ hq) (by simp only [hX.quant _ hq]; exact hi)
 
 theorem Total.move {Γ : Id → Option Kind} {e : Expr} {k : Kind} (h : Total S Γ e k) :
-    Total (S.withElems ek fa ta qt fu fl tot fe un lt et ky) Γ e k := by
+    Total (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) Γ e k := by
   induction h <;> constructor <;> assumption
 
-theorem CmpExt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {k : Kind} (h : CmpExt S k) :
-    CmpExt (S.withElems ek fa ta qt fu fl tot fe un lt et ky) k := by
+theorem CmpExt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {k : Kind} (h : CmpExt S k) :
+    CmpExt (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) k := by
   induction h with
   | mk hK ht ha _ h ih =>
-    refine .mk (S := S.withElems ek fa ta qt fu fl tot fe un lt et ky) (fun k hk => ?_) ht ha ih h
+    refine .mk (S := S.withElems ek fa ta qt fu fl tot fe un lt et ky er) (fun k hk => ?_) ht ha ih h
     have := hK k hk
     cases k <;> first | exact hX.fo _ this | exact this
 
-theorem InvCall.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {cl u : Bool} {g : Id} {tps : List Ty} {k : Kind}
-    (h : InvCall S Te cl u g tps k) : InvCall (S.withElems ek fa ta qt fu fl tot fe un lt et ky) Te cl u g tps k := by
+theorem InvCall.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {cl u : Bool} {g : Id} {tps : List Ty} {k : Kind}
+    (h : InvCall S Te cl u g tps k) : InvCall (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) Te cl u g tps k := by
   obtain ⟨kb, hkb, h | ⟨h1, h2, h3⟩⟩ := h
   · obtain ⟨is, h1, h2, h3, h4⟩ := h
-    exact ⟨kb, hkb, .inl ⟨is, hX.funs _ _ _ h1, h2, fun hu => hX.flat _ _ (h3 hu),
+    exact ⟨kb, hkb, .inl ⟨is, hX.funs _ _ _ h1, h2.imp id fun h => ⟨hX.erased _ h.1, h.2⟩, fun hu => hX.flat _ _ (h3 hu),
       fun hc => hX.total _ _ (h4 hc)⟩⟩
   · exact ⟨kb, hkb, .inr ⟨hX.funsAt _ _ _ h1, h2, fun hc => hX.totalAt _ _ (h3 hc)⟩⟩
 
@@ -192,9 +196,9 @@ local macro "mv" : tactic => `(tactic| first
     | (apply_assumption <;> first | assumption | exact TysAt.mono (Sig.Extends.quantQ ‹_›) ‹_›)))
 
 set_option linter.unusedTactic false in
-theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr}
+theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr}
     {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
-    Encodes N (S.withElems ek fa ta qt fu fl tot fe un lt et ky) Te cl Γ e e' k u := by
+    Encodes N (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) Te cl Γ e e' k u := by
   induction h
   case var => apply Encodes.var <;> mv
   case int => apply Encodes.int <;> mv
@@ -242,7 +246,7 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {cl :
   case isCtorApp => apply Encodes.isCtorApp <;> mv
   case callPoly _ _ _ _ _ _ _ _ _ _ _ hts _ _ _ _ _ =>
     apply Encodes.callPoly <;> try mv
-    exact hts.imp id fun h => ⟨h.1, h.2.1, NoFn.congr (S := S) (S' := S.withElems ek fa ta qt fu fl tot fe un lt et ky) rfl rfl
+    exact hts.imp id fun h => ⟨hX.erased _ h.1, h.2.1, NoFn.congr (S := S) (S' := S.withElems ek fa ta qt fu fl tot fe un lt et ky er) rfl rfl
       (fun i hi => Sig.Extends.fo ‹_› i hi) h.2.2⟩
   case callAt => apply Encodes.callAt <;> mv
   case mapMerge => apply Encodes.mapMerge <;> mv
@@ -292,14 +296,14 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {cl :
 /-- `Funs` at `S.withElems ek fa ta qt fu fl tot`, with the same elements that quantifiers range over,
 where each function of `fu` is one of `S`, as flat and as total, each uninterpreted function of `un` is one of `S`, as flat and as total, and each function at type arguments of `fa`
 is one of `S` at other type arguments that bind the same types. -/
-theorem Funs.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+theorem Funs.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (hF : Funs O Ps P N T0 S)
     (hfu : ∀ f is x, fu f is = some x → S.funs f is = some x ∧ fl f is = S.flat f is ∧ tot f is = S.total f is)
     (hun : ∀ f is x, un f is = some x → S.unint f is = some x ∧ fl f is = S.flat f is ∧ tot f is = S.total f is)
     (hfa : ∀ f tps x, fa f tps = some x → ∃ tps0, S.funsAt f tps0 = some x ∧ ta f tps = S.totalAt f tps0 ∧
       ∀ tparams params body, FunIn f tparams params body Ps → ∀ tys,
         bind_types tparams tps tys = bind_types tparams tps0 tys) (hq : ∀ i, qt i = S.quant i) :
-    Funs O Ps P N T0 (S.withElems ek fa ta qt fu fl tot fe un lt et ky) := by
+    Funs O Ps P N T0 (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) := by
   obtain rfl : qt = S.quant := funext hq
   obtain ⟨h1, h2, h3, h4⟩ := hF
   refine ⟨fun f is ks k h => ?_, fun f is ks k h => ?_, fun f tps ks k h => ?_, h4⟩
@@ -326,21 +330,21 @@ variable {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop}
 /-- `S'` is `S` with more elements, functions and functions at more type arguments, which keeps `S`
 (`Sig.Extends`): what the checks give at the signature of a coverage holds at `S'`. -/
 def Sig.Grows (S S' : Sig) : Prop :=
-  ∃ ek fa ta qt fu fl tot fe un lt et ky, S' = S.withElems ek fa ta qt fu fl tot fe un lt et ky ∧
-    S.Extends ek fa ta qt fu fl tot fe un lt et ky
+  ∃ ek fa ta qt fu fl tot fe un lt et ky er, S' = S.withElems ek fa ta qt fu fl tot fe un lt et ky er ∧
+    S.Extends ek fa ta qt fu fl tot fe un lt et ky er
 
-theorem Sig.Grows.refl (S : Sig) : S.Grows S := ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl, .refl S⟩
+theorem Sig.Grows.refl (S : Sig) : S.Grows S := ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl, .refl S⟩
 
 theorem Sig.Grows.cmpArgs (h : S.Grows S') : S'.cmpArgs = S.cmpArgs := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl, _⟩ := h; rfl
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl, _⟩ := h; rfl
 
 theorem Encodes.grow (hS : S.Grows S') {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
     {u : Bool} (h : Encodes N S Te cl Γ e e' k u) : Encodes N S' Te cl Γ e e' k u := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl, hX⟩ := hS; exact h.move hX
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl, hX⟩ := hS; exact h.move hX
 
 theorem ArgTy.grow (hS : S.Grows S') {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
     ArgTy S' N Te t k := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl, hX⟩ := hS; exact h.move hX
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl, hX⟩ := hS; exact h.move hX
 
 end
 

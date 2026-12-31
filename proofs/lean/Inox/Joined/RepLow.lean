@@ -463,7 +463,7 @@ theorem repsOfTy_chosen [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hT : O.T
     refine ofTy_of_tcv (A := .admitted O P) ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
-    refine tcv_of_hasE hO hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
+    refine tcv_of_hasE hO hT hN ?_ (.flat rfl) (hq c s fs tps hc (by simp [hf]) hG)
     rw [Intended.resolveT] at this
     simp only [erase] at this ⊢
     cases this with

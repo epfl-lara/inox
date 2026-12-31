@@ -46,9 +46,14 @@ def rstep (P : Program) (ce : Id → List Ty → List Value → Result Value) (a
   | .BagV _ xs, .BagV _ ys => match subBag eq xs ys with
     | .Ok true => subBag eq ys xs
     | r => r
-  | .MapV _ _ xs d, .MapV _ _ ys e => match eq d e with
-    | .Ok true => match sameEntries eq xs xs d ys e with
+  | .MapV t _ xs d, .MapV _ _ ys e =>
+    let entries := match sameEntries eq xs xs d ys e with
       | .Ok true => sameEntries eq ys xs d ys e
+      | r => r
+    match eq d e with
+    | .Ok true => entries
+    | .Ok false => match keysCover eq P t xs ys with
+      | .Ok true => entries
       | r => r
     | r => r
   | .ADTV c tps xs, .ADTV d _ ys => match sort_equality P c with
@@ -77,7 +82,14 @@ theorem rstep_eq (P : Program) (ce : Id → List Ty → List Value → Result Va
   · cases eq _ _ with
     | Ok r =>
       cases r
-      · simp
+      · cases keysCover eq P _ _ _ with
+        | Ok r =>
+          cases r
+          · simp
+          · cases sameEntries eq _ _ _ _ _ with
+            | Ok r => cases r <;> simp
+            | _ => simp
+        | _ => simp
       · cases sameEntries eq _ _ _ _ _ with
         | Ok r => cases r <;> simp
         | _ => simp
@@ -212,12 +224,30 @@ theorem dsameEntries_congr (xs ys : List MapEntry) (d e : Value) (hx : mdeps xs 
     · rfl
     · rfl
 
+theorem ddistinctKeys_congr : ∀ (es : List MapEntry) (acc : List Value), vdeps acc < M → mdeps es < M →
+    distinctKeys eq acc es = distinctKeys eq' acc es
+  | [], _, _, _ => by simp only [distinctKeys]
+  | .MapEntry k w :: es, acc, ha, he => by
+    simp only [mdeps] at he
+    simp only [distinctKeys, dcontains_congr h k (by omega) acc ha, ddistinctKeys_congr es acc ha (by omega),
+      ddistinctKeys_congr es (k :: acc) (by simp only [vdeps]; omega) (by omega)]
+
+omit h in
+theorem mdeps_append : ∀ xs ys : List MapEntry, mdeps (append_entries xs ys) = max (mdeps xs) (mdeps ys)
+  | [], ys => by simp [append_entries, mdeps]
+  | .MapEntry k v :: xs, ys => by simp only [append_entries, mdeps, mdeps_append xs ys]; omega
+
+theorem dkeysCover_congr (P : Program) (t : Ty) (xs ys : List MapEntry) (hx : mdeps xs < M) (hy : mdeps ys < M) :
+    keysCover eq P t xs ys = keysCover eq' P t xs ys := by
+  simp only [keysCover, ddistinctKeys_congr h (append_entries xs ys) [] (by simp only [vdeps]; omega)
+    (by rw [mdeps_append]; omega)]
+
 /-- A step of the equality compares only values smaller than the compared values. -/
 theorem dstep_congr (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b : Value)
     (ha : vdep a ≤ M) (hb : vdep b ≤ M) : step eq P ce a b = step eq' P ce a b := by
   cases a <;> cases b <;> simp only [vdep] at ha hb <;>
     simp (disch := omega) only [step, dvaluesEq_congr h, dsubsetOf_congr h, dsubBag_congr h,
-      dsameEntries_congr h, h]
+      dsameEntries_congr h, dkeysCover_congr h, h]
 
 end
 

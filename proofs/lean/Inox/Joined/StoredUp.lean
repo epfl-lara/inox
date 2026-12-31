@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.QuotFacts
-public import Inox.Joined.StoredTypes
+public import Inox.Joined.QuotTypes
 public import Inox.Lowered.ElDedup
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -20,10 +20,9 @@ import all Inox.Semantics
 /-!
 # Values of the query that are lowerings of stored values
 
-`up_ex` gives, for a value of the query of a type whose datatypes have no quotient, a value of the input of
-the same shape that it is the lowering of. Where the kinds hold no map (`storedK`), that value can also be
-one whose sets the semantics admits (`Stored`), as the typing of a construction asks of its fields: of the
-elements built for those of a set of the query, the set keeps one for each normal form of what they are
+A value of the query of a type whose datatypes have no quotient is the lowering of a value of the input of the
+same shape, whose sets the semantics admits (`Stored`), as the typing of a construction asks of its fields: of
+the elements built for those of a set of the query, the set keeps one for each normal form of what they are
 lowered to (`ElRel.dedup`), and the program finds these different (`up_stored`). So the fields of the
 constructions may be sets of any values of such kinds, of datatypes, tuples or sets.
 -/
@@ -32,35 +31,29 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Quotient (HasE ctorSort Stored Veq)
 
-/-- The kinds without maps outside of datatypes, whose values are of types without maps. -/
-def storedK : LK → Bool
-  | .tuple ks => storedKs ks
-  | .mset _ e => storedK e
-  | .mmap _ _ _ _ => false
-  | _ => true
-where
-  storedKs : List LK → Bool
-  | [] => true
-  | k :: ks => storedK k && storedKs ks
-
-theorem storedK_tuple {ks : List LK} : storedK (.tuple ks) = ks.all storedK := by
-  simp only [storedK]
-  induction ks with
-  | nil => rfl
-  | cons k ks ih => simp only [storedK.storedKs, List.all_cons, ih]
+/-- The keys of a map of a kind of `keyKindInf` are different where they are as primitive values. -/
+theorem dist_keys {O : Oracle} {P : Program} {σ : Id → Id} {T : Id → List Ty} (hO : O.Sound) {k : LK}
+    (hk : keyKindInf k = true) {xs : List Value} (hx : ∀ x ∈ xs, HasE O P (Inox.Lowered.kindTy σ T k) x)
+    (hd : prims_distinct xs = true) : Inox.Lowered.Dist O P xs := by
+  have : elemTy (Inox.Lowered.kindTy σ T k) = true ∧ HasTyOk (pSs P) (Inox.Lowered.kindTy σ T k) = true ∧
+      ∀ x, HasE O P (Inox.Lowered.kindTy σ T k) x → Semantics.prim_has_type x (Inox.Lowered.kindTy σ T k) = true := by
+    cases k <;> simp only [keyKindInf, Bool.false_eq_true] at hk <;> simp only [Inox.Lowered.kindTy] <;>
+      exact ⟨rfl, rfl, fun x h => by cases h; assumption⟩
+  exact ⟨0, distinct_of_prims hO this.1 P 0
+    (tcve_of_mem (O := O) (P := P) fun x hm => .base (baseV_of_hasTy this.2.1 (this.2.2 x (hx x hm)))) hd⟩
 
 section
 variable [FunTyping] {O : Oracle} {Ps P : Program} {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
   {D : List Data} {E W : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id}
 
-/-- **A value of a type of the query whose datatypes are of `W`, which have no quotient, and without maps, is
+/-- **A value of a type of the query whose datatypes are of `W`, which have no quotient, is
 the lowering of a value of the kind of that type whose sets the semantics admits.** -/
-theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
+theorem up_stored (hO : O.Sound) (hcl : Cd.DistColl O Ps) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
+    (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hsort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, K.kinds c tps = some (s, ks) →
       ctorSort Ps c = some (σ s))
     (hUp : CtorsUp D K W T nm) (hWE : ∀ s, W s = true → E s = true)
     (hW : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all (repKind W) = true)
-    (hSt : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all storedK = true)
     (hEl : ∀ e, repKind W e = true → ElRel O Ps P fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT)
     (hH : ∀ e a b, repKind W e = true → Has K.kinds Cd e a → Has K.kinds Cd e b → ∃ r, Veq O Ps a b r)
     (hrep : ∀ c θ s ks vs, K.kinds c θ = some (s, ks) → W s = true → C.rep c θ vs = vs)
@@ -70,22 +63,22 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
       (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), Stored O Ps p.2 p.1) →
         ∃ env args, O.has_type Ps env (.ADTV c (T s) vs) (.ADTType (σ s) args) = true) :
     ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
-        storedK k = true → WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
+        WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
           Has K.kinds Cd k v ∧ Own.VK K C k v v' CT ∧ RepV C.rep v v ∧
           Stored O Ps (Inox.Lowered.kindTy σ T k) v) ∧
       ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        ks.all (setTags σ T) = true → ks.all storedK = true → (∀ k ∈ ks, WrapsOk D nm k) →
+        ks.all (setTags σ T) = true → (∀ k ∈ ks, WrapsOk D nm k) →
           HasVs D vs' (ks.map (kindLowTy nm)) →
           ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
           Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), Stored O Ps p.2 p.1) := by
   have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
-        storedK k = true → WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
+        WrapsOk D nm k → HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
           Has K.kinds Cd k v ∧ Own.VK K C k v v' CT ∧ RepV C.rep v v ∧
           Stored O Ps (Inox.Lowered.kindTy σ T k) v) →
       ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        ks.all (setTags σ T) = true → ks.all storedK = true → (∀ k ∈ ks, WrapsOk D nm k) →
+        ks.all (setTags σ T) = true → (∀ k ∈ ks, WrapsOk D nm k) →
           HasVs D vs' (ks.map (kindLowTy nm)) →
           ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
@@ -94,19 +87,19 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
     intro n h1 ks
     induction ks with
     | nil =>
-      intro vs' _ _ _ _ _ h
+      intro vs' _ _ _ _ h
       cases vs' with
       | nil => exact ⟨[], rfl, by simp, .tupleNil, trivial, .nil, by simp⟩
       | cons => simp [HasVs] at h
     | cons k ks ih =>
-      intro vs' hn hk hg hs hwk h
+      intro vs' hn hk hg hwk h
       cases vs' with
       | nil => simp [HasVs] at h
       | cons v' vs' =>
       simp only [List.map_cons, HasVs] at h
-      simp only [List.all_cons, Bool.and_eq_true] at hk hg hs
-      obtain ⟨v, a1, a2, a3, a4, a5⟩ := h1 k v' (hn _ (.head _)) hk.1 hg.1 hs.1 (hwk _ (.head _)) h.1
-      obtain ⟨vs, b0, b1, b2, b3, b4, b5⟩ := ih vs' (fun w hw => hn w (.tail _ hw)) hk.2 hg.2 hs.2
+      simp only [List.all_cons, Bool.and_eq_true] at hk hg
+      obtain ⟨v, a1, a2, a3, a4, a5⟩ := h1 k v' (hn _ (.head _)) hk.1 hg.1 (hwk _ (.head _)) h.1
+      obtain ⟨vs, b0, b1, b2, b3, b4, b5⟩ := ih vs' (fun w hw => hn w (.tail _ hw)) hk.2 hg.2
         (fun k hk => hwk k (.tail _ hk)) h.2
       refine ⟨v :: vs, by simp [b0], ?_, .tupleCons a2 b2, ⟨a3, b3⟩, .cons a4 b4, ?_⟩
       all_goals
@@ -124,7 +117,7 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
   | zero => exact ⟨fun _ _ h => absurd h (Nat.not_lt_zero _),
       hlist 0 fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | succ n ih =>
-    refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk hg hs hwk h => ?_
+    refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk hg hwk h => ?_
     cases k <;> simp only [repKind, Bool.false_eq_true] at hk <;> simp only [kindLowTy] at h
     case int =>
       cases v' <;> simp only [HasV] at h
@@ -176,20 +169,19 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
       rw [kindLowTys_map] at h
       obtain ⟨vs, b0, b1, b2, b3, b4, b5⟩ := ih.2 ks vs' (fun w hw => Nat.lt_of_lt_of_le
         (Inox.Quotient.size_tuple hw) (Nat.le_of_lt_succ hn)) (repKind_tuple.symm.trans hk)
-        ((setTagss_all _).symm.trans hg) (storedK_tuple.symm.trans hs) (wrapsOk_tuple hwk) h.2
+        ((setTagss_all _).symm.trans hg) (wrapsOk_tuple hwk) h.2
       exact ⟨.TupleV vs, .tuple (by simpa [kindTys_map] using b0) (kindTys_map (σ := σ) (D := T) ks ▸ b1),
         b2, b3, .tuple b4, .tuple (kindTys_map (σ := σ) (D := T) ks ▸ b5)⟩
     case mset A e =>
       cases v' <;> simp only [HasV] at h
       next B xs' =>
       simp only [setTags, Bool.and_eq_true] at hg
-      simp only [storedK] at hs
       have he : erase (Inox.Lowered.kindTy σ T e) = Inox.Lowered.kindTy σ T e :=
         Option.some.inj (optTyEq_eq hg.1.2)
       obtain ⟨xs, h1, h2⟩ := pm_ex (xs := xs') (R := fun v' v =>
         HasE O Ps (Inox.Lowered.kindTy σ T e) v ∧ Has K.kinds Cd e v ∧ Own.VK K C e v v' CT ∧
           RepV C.rep v v ∧ Stored O Ps (Inox.Lowered.kindTy σ T e) v) fun x' hx' =>
-            ih.1 e x' (Nat.lt_of_lt_of_le (Inox.Quotient.size_set hx') (Nat.le_of_lt_succ hn)) hk hg.2 hs
+            ih.1 e x' (Nat.lt_of_lt_of_le (Inox.Quotient.size_set hx') (Nat.le_of_lt_succ hn)) hk hg.2
               (wrapsOk_set hwk) (hasVall_iff.mp h.2.2 x' hx')
       have hpm : Pm (fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT) xs xs' :=
         ⟨fun x hx => let ⟨x', hx', a⟩ := h2 x hx; ⟨x', hx', a.2.1, vk_rep.mpr ⟨x, a.2.2.2.1, a.2.2.1⟩⟩,
@@ -201,7 +193,7 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
       have h2 : ∀ x ∈ ys, ∃ x' ∈ xs', _ := fun x hx => h2 x (hsub.subset hx)
       refine ⟨.SetV (Inox.Lowered.kindTy σ T e) ys,
         .set he (Inox.prims_distinct_of_nodup hnd) fun x hx => ?_,
-        .mset (fun x hx => ?_) (fun U hU => ?_) (Inox.prims_distinct_of_nodup hnd) (hcl _),
+        .mset (fun x hx => ?_) (fun U hU => ?_) (Inox.prims_distinct_of_nodup hnd) (hcl _ ⟨n0, hdist⟩),
         ⟨fun x hx => ?_, fun x' hx' => ?_⟩, .set (repVs_of_mem fun x hx => ?_),
         .set he ⟨n0, hdist⟩ fun x hx => ?_⟩
       · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
@@ -215,7 +207,80 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
         exact ⟨x, hx, h⟩
       · obtain ⟨_, -, -, -, -, h, -⟩ := h2 x hx; exact h
       · obtain ⟨_, -, -, -, -, -, h⟩ := h2 x hx; exact h
-    case mmap => simp [storedK] at hs
+    case mmap A B k w =>
+      cases v' <;> simp only [HasV] at h
+      next A' B' es d' =>
+      simp only [Bool.and_eq_true] at hk
+      have hct : keyKindInf k = true := hk.2.2
+      replace hk := hk.1
+      simp only [setTags, Bool.and_eq_true] at hg
+      obtain ⟨⟨⟨⟨⟨gA, gB⟩, ek⟩, ew⟩, gk⟩, gw⟩ := hg
+      have ek : erase (Inox.Lowered.kindTy σ T k) = Inox.Lowered.kindTy σ T k := Option.some.inj (optTyEq_eq ek)
+      have ew : erase (Inox.Lowered.kindTy σ T w) = Inox.Lowered.kindTy σ T w := Option.some.inj (optTyEq_eq ew)
+      obtain ⟨hkt, -, -, -, -, hdT, hes⟩ := h
+      have hfo := repKind_foK hk.1
+      have hs := fun a b (h : MapEntry.MapEntry a b ∈ es) => sizeOf_entries h
+      simp only [entKey, entVal] at hs
+      simp only [Value.MapV.sizeOf_spec] at hn
+      have hA := fun a b (m : MapEntry.MapEntry a b ∈ es) => ih.1 k a (by have := hs a b m; omega)
+        hk.1 gk (wrapsOk_map hwk).1 (hasEs_iff.mp hes _ m).1
+      have hB := fun a b (m : MapEntry.MapEntry a b ∈ es) => ih.1 w b (by have := hs a b m; omega)
+        hk.2 gw (wrapsOk_map hwk).2 (hasEs_iff.mp hes _ m).2
+      obtain ⟨dv, d1, d2, d3, d4, d5⟩ := ih.1 w d' (by omega) hk.2 gw (wrapsOk_map hwk).2 hdT
+      classical
+      let P1 : LK → Value → Value → Prop := fun k v a => HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧
+        Has K.kinds Cd k v ∧ Own.VK K C k v a CT ∧ RepV C.rep v v ∧
+          Stored O Ps (Inox.Lowered.kindTy σ T k) v
+      let ua : Value → Value := fun a => if h : ∃ x, P1 k x a then h.choose else a
+      let ub : Value → Value := fun a => if h : ∃ x, P1 w x a then h.choose else a
+      have ha : ∀ a, (∃ x, P1 k x a) → P1 k (ua a) a := fun a h => by
+        simp only [ua, dite_eq_left h]; exact h.choose_spec
+      have hb : ∀ a, (∃ x, P1 w x a) → P1 w (ub a) a := fun a h => by
+        simp only [ub, dite_eq_left h]; exact h.choose_spec
+      have hdb : P1 w (ub d') d' := hb d' ⟨dv, d1, d2, d3, d4, d5⟩
+      have hent : ∀ a b, MapEntry.MapEntry a b ∈ es → P1 k (ua a) a ∧ P1 w (ub b) b :=
+        fun a b m => ⟨ha a (hA a b m), hb b (hB a b m)⟩
+      have hmem : ∀ a b, MapEntry.MapEntry a b ∈
+          dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) →
+          ∃ a' b', MapEntry.MapEntry a' b' ∈ es ∧ a = ua a' ∧ b = ub b' := fun a b m => by
+        obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ m)
+        cases he; exact ⟨a0, b0, hab, rfl, rfl⟩
+      have hkeeps : KeepsD fun a b => Own.VK K C k a b CT := Own.vk_keepsD hI hF hfo
+      have hrel := lookRel_dedup_left (lookRel_unmap hkeeps (ua := ua) (ub := ub) (es := es)
+        (Rw := fun a b => Own.VK K C w a b CT)
+        (fun a b m => ⟨has_foV hF (hent a b m).1.2.1 hfo, (hent a b m).1.2.2.1, (hent a b m).2.2.2.1⟩)
+        hdb.2.2.1)
+      have hrv : ∀ xs : List MapEntry, (∀ a b, MapEntry.MapEntry a b ∈ xs → RepV C.rep a a ∧ RepV C.rep b b) →
+          RepVE C.rep xs xs := by
+        intro xs
+        induction xs with
+        | nil => exact fun _ => .nil
+        | cons e xs ih =>
+          obtain ⟨a, b⟩ := e
+          intro h
+          exact .cons (h a b (.head _)).1 (h a b (.head _)).2 (ih fun a b m => h a b (.tail _ m))
+      have hdist : Inox.Lowered.Dist O Ps
+          (map_keys (dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))))) :=
+        dist_keys hO hct (fun x hx => by
+          obtain ⟨v, m⟩ := entryKeys_mem hx
+          obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
+          exact (hent a' b' m').1.1) (prims_distinct_dedupE _)
+      refine ⟨.MapV (Inox.Lowered.kindTy σ T k) (Inox.Lowered.kindTy σ T w)
+          (dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)))) (ub d'),
+        .map (fun x v m => ?_) (fun x v m => ?_) hdb.1 ek ew (prims_distinct_dedupE _),
+        .mmap (fun x v m => ?_) (fun x v m => ?_) hdb.2.1
+          (fun U hU => by rw [optTyEq_eq gA] at hU; cases hU; exact ek)
+          (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _) (hcl _ hdist),
+        ⟨K.keyTag_countless _ (hkt ▸ countless_kindLowTy hct), (mapLooks_none (tabAt_keyKindInf hct _)).mpr hrel⟩, .map (hrv _ fun x v m => ?_) hdb.2.2.2.1,
+        .map ek ew hdist (fun x v m => ?_) (fun x v m => ?_) hdb.2.2.2.2⟩
+      all_goals obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
+      · exact (hent a' b' m').1.1
+      · exact (hent a' b' m').2.1
+      · exact (hent a' b' m').1.2.1
+      · exact (hent a' b' m').2.2.1
+      · exact ⟨(hent a' b' m').1.2.2.2.1, (hent a' b' m').2.2.2.2.1⟩
+      · exact (hent a' b' m').1.2.2.2.2
+      · exact (hent a' b' m').2.2.2.2.2
     case data s =>
       cases v' <;> simp only [HasV] at h
       next c' tps vs' =>
@@ -228,7 +293,7 @@ theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.k
       obtain ⟨vs, b0, b1, b2, b3, b4, b5⟩ := ih.2 ks vs' (fun w hw => by
         have := List.sizeOf_lt_of_mem hw
         simp at hn
-        omega) (hW _ _ _ _ hks hk) (hK.tags hks (hWE s hk)) (hSt _ _ _ _ hks hk) hwks hvs
+        omega) (hW _ _ _ _ hks hk) (hK.tags hks (hWE s hk)) hwks hvs
       obtain ⟨env, args, ht⟩ := hty c s ks vs hks hk b0 b1 b5
       refine ⟨.ADTV c (T s) vs, .adt (hsort hks) (hK.fields hks (hWE s hk)) (by simpa using b0) b1 ⟨env, args, ht⟩,
         .data hks b2 (hd _ ?_), Own.vk_data.mpr (.mk hc hks (Own.vks_rels.mp b3)),

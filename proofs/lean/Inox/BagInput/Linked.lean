@@ -332,7 +332,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -343,7 +343,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq] at hK
   obtain ⟨hx, hN, hg0, hgE, hb0, hLs, hsd, hG0, hGE, hp0, hpE, hbe⟩ := hK
-  obtain ⟨hGB, hcl0⟩ := genericB_ok hg0 hfit
+  obtain ⟨hGB, hcl0⟩ := genericB_ok hg0 hfit hIP.wf
   have hGw0 := genSig_spec hGB
   have hud : unintDeclCheck C { R0 with interps := is } = true := by
     have h := hv
@@ -360,7 +360,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have hAg := sigAgree_of_declared hud hid hit hGw0.1
   have hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0) := fun ps b ctx hm => by
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
-    rw [← progLamsC_eq hAg hb0] at hl
+    rw [listedLams_pure hIP, ← progLamsC_eq hAg hb0] at hl
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
   obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid
     (fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)) hit
@@ -368,7 +368,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     sigsDeclX_ok_or hsd fun _ _ _ _ _ _ hm =>
       encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud hui
         (by rw [withInterps, allInterps_interps_r]; exact hm)
-  obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
+  obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE hIPe.wf
   refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))

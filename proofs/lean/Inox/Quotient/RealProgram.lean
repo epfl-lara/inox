@@ -237,10 +237,18 @@ theorem rep_set (θ : List Ty) (x : Value) : RepP hO hT SetProgram.names.equals 
     Sets.Trees O prog SetProgram.names (RepP hO hT) θ x :=
   repOf_iff (apart hO hT) (p := Sets.part sets hO sortsCmp hT) (.tail _ (.head _))
 
+/-- The representations are of the types that the program declares. -/
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · obtain ⟨n, d, -, rfl⟩ := h; rfl
+  · exact (by cases (show Sets.Tree _ _ x from h) <;> rfl)
+
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_) (fun hm _ => by cases hm)
-    (sorted hO hT) (Reals.exps_law reals hO (rep_real hO hT))
+    (sorted hO hT) (may hO hT) (Reals.exps_law reals hO (rep_real hO hT))
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact Reals.sigs_law reals hO (rep_real hO hT) s hs
@@ -255,7 +263,7 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
 oracle whose closures are of the classes of some that obey the discipline. -/
 theorem assumption_of_classes {vars : List (Id × Ty)} {qs : List Expr}
     (hc : decls.check prog vars qs = true)
-    (hR : ClassDiscipline decls.E (Coded O prog (RepP hO hT)) (decls.rules prog O) O prog (RepP hO hT)
+    (hR : ClassDiscipline decls.E ((decls.rules prog O).Coded O prog (RepP hO hT)) (decls.rules prog O) O prog (RepP hO hT)
       (SameTys O)) :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars qs :=
   assumption_of_check_classes hc hO hT (laws hO hT)
@@ -316,11 +324,11 @@ theorem exact : ∃ (O : Oracle) (hO : O.Sound) (P0 : Program) (hT : O.TypingWF 
   rw [rep_same h₀.sound h₀.typingWF ha.sound ha.typingWF (admitting_same _ a)] at h
   exact ⟨_, ha.sound, _, ha.typingWF, ha.respects, h, fun vars qs hc =>
     assumption_of_classes ha.sound ha.typingWF hc (classDiscipline_of_admits
-      (coded_of ha.sound ha.respects ha.typingWF
-        (Rules.extRespects_of_noExt ha.sound ha.respects rfl
+      ⟨rfl, coded_of ha.sound ha.respects ha.typingWF
+        (Rules.extRespects_of_noExt (P := prog) ha.sound ha.respects rfl
           (Rules.eqvPropsWF_of_bool fun c f hse g tps ps pts r b hl => by
             rcases eq_of hse with rfl | rfl <;> simp [realFuns, setFuns, lookup_fun] at hl <;>
-              obtain ⟨-, -, -, -, -, rfl⟩ := hl <;> rfl)) (resp ha.sound ha.typingWF ha.respects))
+              obtain ⟨-, -, -, -, -, rfl⟩ := hl <;> rfl)) (resp ha.sound ha.typingWF ha.respects)⟩
       .refl fun _ T v hv => (h T v).1 hv)⟩
 
 open Classical in

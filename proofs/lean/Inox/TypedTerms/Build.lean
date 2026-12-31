@@ -459,7 +459,7 @@ keys, which may be of any type. -/
 def mapAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (ctx : List CVar)
     (z : SmtTerm) (k : LK) (U W A B : Ty) : List (List SmtTerm) :=
   match mapKinds k with
-  | some (a0, b) => if !c.key.tag (mapTag k) A then [] else
+  | some (a0, b) => if !c.key.tag (mapTag k) A || tabAtB (mapTag k) a0 then [] else
     let a := elemKind A a0
     let one := fun k T A y => withVals c A y (rec full tenv ctx y k T A)
     if c.key tenv U a then
@@ -1659,7 +1659,7 @@ theorem constArg_ok {Pq : Program} {G : Graph} {D : List Data} {S : List Sig}
   simp only [trV]
 
 /-- The conditions of a map. -/
-theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
+theorem mapAlts_ok (hrp : C.Plain) (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals)
     {P Pq : Program} (hkey : KeyOk O P c.names C c.key) {G : Graph} {CF : Ty → Codes}
     {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
@@ -1681,7 +1681,8 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   split at hL
   · cases hL
   next ht =>
-  have htag := hkey.1 _ _ (by simpa using ht)
+  have ht' : c.key.tag (mapTag k) A = true ∧ tabAtB (mapTag k) a0 = false := by simpa using ht
+  have htag := hkey.1 _ _ ht'.1
   simp only at hL
   have hF : FragTy c.data (.MapType A B) := let ⟨_, hw, _⟩ := hz; hasV_fragTy hw
   have hone : ∀ {k T A'}, ∀ y, ∀ G ∈ withVals c A' y (rec full tenv ctx y k T A'),
@@ -1695,13 +1696,13 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   · split at hL
     · next v hv =>
       exact (hone v L hL).imp_right fun h =>
-        constMap_typed hO hTW hrp hk htag hF (constArg_ok hcst hcalls hv) h
+        constMap_typed hO hTW hrp hk htag ht'.2 hF (constArg_ok hcst hcalls hv) h
     · cases hL
   next hU =>
   refine (mapPartAlts_ok (Q := fun z => MapIs c.data O P c.names C CT full M (.Env tenv bs)
     (elemKind A a0) b z U W A B) hone hone (fun m G1 h1 => ?_)
-    (fun _ _ _ hm hy hv => mapIs_store hrp hkey hU hm hy hv) (fun z a ha h => ?_) z L hL).imp_right
-      fun ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ => ?_
+    (fun _ _ _ hm hy hv => mapIs_store hrp hD hkey hU hm hy hv) (fun z a ha h => ?_) z L hL).imp_right
+      fun ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf, hcn⟩ => ?_
   · split at h1
     · cases h1
     · next hf =>
@@ -1710,11 +1711,11 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
       exact (withVals_ok hvals (fun ⟨w, hw, he⟩ G2 h2 =>
         (symsFor_ok hO hTW (fun _ _ => mapSymKind_noFn) hG hcalls (bs := bs) hw he h2).imp_right
           fun ⟨_, k, v, v', hk, _, hv', hT⟩ =>
-            mapIs_of_typed hO hTW hrp (hle _) hkey hU hk hT hw he hv') G1 h1).imp_right And.right
-  · exact mapIs_const hF (constArg_ok hcst hcalls ha) h
-  · exact mapIs_typed hO hTW hrp hk hkey hU htag ⟨xs, d, ys, e, he, hx, hd, hn,
+            mapIs_of_typed hO hTW hrp (hle _) hkey hU hD hk hT hw he hv') G1 h1).imp_right And.right
+  · exact mapIs_const hD hF (constArg_ok hcst hcalls ha) h
+  · exact mapIs_typed hO hTW hrp hk hkey hU htag ht'.2 ⟨xs, d, ys, e, he, hx, hd, hn,
       lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
-        lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
+        lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩, hcn⟩
 
 /-- One step of `build` is sound where the steps under it are. -/
 theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
@@ -1838,7 +1839,7 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
   · -- a set
     exact setAlts_ok hO hTW hrp hty hwf hD hcmp hup hGr hle hcalls hrec hc hz hG
   · -- a map
-    exact mapAlts_ok hO hTW hrp hvals hkey hGr hle hcst hcalls hrec hc hz hG
+    exact mapAlts_ok hO hTW hrp hD hvals hkey hGr hle hcst hcalls hrec hc hz hG
   · -- a value without parts
     exact leaf (fun x hx => by simp_all) hG
 

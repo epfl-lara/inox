@@ -58,20 +58,30 @@ noncomputable section
 
 open Classical
 
-/-- A graph answers the calls of some functions, the applications of some function values and the
-selections of some fields: `G f = some g` gives the result `g vs` to the calls of `f` to the values
-`vs`, `G.app v = some g` to the applications of `v` to them, and `G.sel s = some g` the result `g v`
-to the selections of the field `s` of the value `v`. -/
+/-- A graph answers the calls of some functions, the applications of some function values, the
+selections of some fields and the calls of some uninterpreted functions: `G f = some g` gives the
+result `g vs` to the calls of `f` to the values `vs`, `G.app v = some g` to the applications of `v`
+to them, `G.sel s = some g` the result `g v` to the selections of the field `s` of the value `v`, and
+`G.unint f tps = some g` the result `g vs` to the calls of the uninterpreted function `f` at the types
+`tps`. The lambdas evaluate to the members `G.clo v` that the graph takes for their closures `v`: these themselves,
+or closures that capture other members of the classes of the captured values. -/
 structure Graph where
   call : Id → Option (List Value → Result Value)
   app : Value → Option (List Value → Result Value) := fun _ => none
   sel : Id → Option (Value → Result Value) := fun _ => none
+  unint : Id → List Ty → Option (List Value → Result Value) := fun _ _ => none
+  clo : Value → Value := fun v => v
 
 instance : CoeFun Graph (fun _ => Id → Option (List Value → Result Value)) := ⟨Graph.call⟩
 
-/-- The graph answers no application: those of closures evaluate their bodies. -/
+/-- The graph answers no application and no call of an uninterpreted function: those of closures
+evaluate their bodies, and the calls those of the interpretations. Lambdas evaluate to their closures. -/
 class Graph.Unfolds (G : Graph) : Prop where
   app : ∀ v, G.app v = none
+  unint : ∀ f tps, G.unint f tps = none
+  clo : ∀ v, G.clo v = v
+
+theorem Graph.clo_unfolds (G : Graph) [h : G.Unfolds] (v : Value) : G.clo v = v := h.clo v
 
 /-- The graph answers no selection: selections read the fields of the values. -/
 class Graph.Reads (G : Graph) : Prop where
@@ -201,7 +211,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Lambda params body) =>
-    (Result.Ok (Value.ClosureV params body (capture env e)))
+    (Result.Ok (G.clo (Value.ClosureV params body (capture env e))))
   | (Expr.Forall params body) =>
     (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAnd _) => (Result.Ok (Value.PropV e (capture env e)))
@@ -224,6 +234,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
       (if _h : fuel ≤ (0 : Int) then
         Result.OutOfFuel
       else
+        (match G.unint f (erase_all (O.resolve_all (env_types env) tps)) with
+        | Option.some g => g vs
+        | Option.none =>
         (match P with
         | (Program.Program _ _ _ is _ _) =>
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
@@ -236,7 +249,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
               | Result.Stuck => Result.Stuck
               | Result.OutOfFuel => Result.OutOfFuel))
           | Result.Stuck => Result.Stuck
-          | Result.OutOfFuel => Result.OutOfFuel)))
+          | Result.OutOfFuel => Result.OutOfFuel))))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | Expr.Error =>

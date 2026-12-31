@@ -98,7 +98,7 @@ theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
+theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true)
@@ -120,7 +120,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
         (EncChk O R0 Re C.names (sigOf C) Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
-  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hR hok h hi hc
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2

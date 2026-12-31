@@ -98,23 +98,23 @@ theorem primSame_relAt {O : Oracle} {C : Coverage} {R0 Re : InputRead} : PrimSam
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem admHooksD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem admHooksD_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program) {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooksD O C R0 Re Ls (QLD O R0.program Re.program Ls R0.sorts C.names) gt := by
-  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hR hok h hi hc
   have hF := progFit_of hb hpf hef
   intro gt hgt
   exact qHooksD hB.toBaseCore hF hgt hO.toSoundRest primSame_relAt
     hIF (fun x t => fv_erase x t)
     (fun t ht => declared_erase _ _ ht)
     (declCheck_ctors hdc)
-    (instances_declared hUD (declCheck_funs hdc) hgt)
+    (instances_declared_gen hUD (declCheck_funs hdc) hgt)
 
 /-- `coverCheck` checks `dropKeysCheck`. -/
 theorem dropKeysCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
@@ -144,12 +144,12 @@ theorem dropCl_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : co
 /-- The hooks of `value_rel` for `EncChk`: those of `admHooksD_of` and `qHooksS`, where the encoded
 program interprets the function that drops keys as `DropOnly` asks and the encoder calls it where the
 signature drops keys. -/
-theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program)
     (hKd : (K_of C).drop = (sigOf C).drop)
@@ -157,7 +157,7 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooks O C R0 Re Ls (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C)) gt := fun gt hgt =>
-  QHooks.and ((admHooksD_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF gt hgt).ofQL fun _ _ _ _ _ _ _ h => h.1)
+  QHooks.and ((admHooksD_of hO hTW hR hok h hi hc hb hpf hef hdc hUD hIF gt hgt).ofQL fun _ _ _ _ _ _ _ h => h.1)
     ((qHooksS (bagsCheck_sound hb).1 hD (dropRes_of_cover h hi) (dropCl_of_cover h) hKd hKt (fun _ => rfl) hgt).ofQL fun _ _ _ _ _ _ _ h => h.2)
 
 end

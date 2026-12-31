@@ -86,6 +86,36 @@ theorem lookRel_rightD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk :
         obtain ⟨b', r2, r3⟩ := hx.2.1 b hb (by rwa [mget_congr e1])
         rwa [mget_congr e1, mget_congr ((hk _ _ _ _ fa fa (lk _ _ _ r2 e1) r1).mp rfl)] at r3
 
+/-- `lookRel_rightD` at tables. -/
+theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L : List Value}
+    (hLp : ∀ a ∈ L, IsPrim a = true) {A B A' B' : Ty}
+    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : TabRel Rk Rw L xs d xs' d')
+    (hy : TabRel Rk Rw L ys e ys' e')
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) : TabRel Rk Rw L xs d ys' e' := by
+  have hg := mget_canonD he
+  rw [tabRel_iff hLp] at hx hy ⊢
+  have hR : ∀ a', ∃ b, Rw b (mget ys' e' a') := fun a' => by
+    rcases mget_mem ys' e' a' with h | ⟨b, h, -⟩
+    · rw [h]; exact hy.2.2.2.1
+    · exact hy.2.2.2.2 _ _ h
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hy.2.2.1, hy.2.2.2.1, hy.2.2.2.2⟩
+  · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
+    obtain ⟨_, h'⟩ := hR a'
+    exact ⟨a, fa, r1, rw' _ _ _ _ r2 h' (hg a')⟩
+  · obtain ⟨a', hm, r1, r2⟩ := hx.2.1 a ha hn
+    obtain ⟨_, h'⟩ := hR a'
+    exact ⟨a', hm, r1, rw' _ _ _ _ r2 h' (hg a')⟩
+
+theorem mapLooks_rightD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk : LeftD Rk)
+    (rk : RightD Rk) (lw : LeftD Rw) (rw' : RightD Rw) {T : Option Ty} {k : LK} {A B A' B' : Ty}
+    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : MapLooks Rk Rw T k xs d xs' d')
+    (hy : MapLooks Rk Rw T k ys e ys' e')
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) :
+    MapLooks Rk Rw T k xs d ys' e' := by
+  cases hL : Lowered.tabAt T k
+  · rw [mapLooks_none hL] at hx hy ⊢; exact lookRel_rightD hk lk rk lw rw' hx hy he
+  · rw [mapLooks_some hL] at hx hy ⊢; exact tab_rightD rw' (fun _ => tabAt_prim hL) hx hy he
+
 section RightD
 variable {K : CMap} {C : Codes} {CT : DCodes} {E P : Id → Bool}
 
@@ -143,7 +173,7 @@ theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
       cases x <;> cases x' <;> try exact hx.elim
       cases y <;> cases y' <;> try exact hy.elim
       simp only [keysFo, Bool.and_eq_true] at hf
-      exact ⟨hy.1, lookRel_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
+      exact ⟨hy.1, mapLooks_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
         (Own.vk_iff_vkw.mpr ⟨n, h1⟩) (Own.vk_iff_vkw.mpr ⟨n, h2⟩)) (Own.vkn_leftD n k) (ih k hf.1.2)
         (Own.vkn_leftD n w) (ih w hf.2) hx.2 hy.2 he⟩
     case wrap w =>
@@ -238,6 +268,20 @@ theorem lookRel_dedup {Rk Rw : Value → Value → Prop} {es es' : List MapEntry
       exact List.mem_map.mpr ⟨_, dedupTr_sub _ hw, rfl⟩
     obtain ⟨a, r0, r1, r2⟩ := h3 a' ha'
     exact ⟨a, r0, r1, by rwa [mget_dedupE]⟩
+
+theorem tabRel_dedup {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+    {es es' : List MapEntry} {d d' : Value}
+    (h : TabRel Rk Rw L es d es' d') : TabRel Rk Rw L es d (dedupE es') d' := by
+  rw [tabRel_iff hLp] at h ⊢
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, h4,
+    fun a' b' hm => h5 a' b' (dedupTr_sub _ hm)⟩
+  · obtain ⟨a, f, r1, r2⟩ := h1 a' ha
+    exact ⟨a, f, r1, by rwa [mget_dedupE]⟩
+  · obtain ⟨a', hm, r1, r2⟩ := h2 a ha hn
+    exact ⟨a', hm, r1, by rwa [mget_dedupE]⟩
+  · obtain ⟨w, hw⟩ := entryKeys_mem ha
+    exact h3 a' (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, dedupTr_sub _ hw, rfl⟩)
 
 section Main
 variable [Inox.Bridge.FunTyping] {K : CMap} {C : Codes} {CT : DCodes}
@@ -461,12 +505,20 @@ theorem lowA_vk [LowKeys K τs M] (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ 
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       simp only [lowA, lowAe_eq]
-      exact (vk_mmap_plain hrp).mpr <| .intro (LowKeys.keyTag A) <| lookRel_dedup <| lookRel_map (hKeep _ hf.1.1) (fun a b hm =>
-        ⟨lowA_foV hE n a A (hs a b hm).1 (hes a b hm).1 h1
-            hf.1.1,
+      refine (vk_mmap_plain hrp).mpr (.intro (LowKeys.keyTag A) ?_)
+      have hlk := fun a b hm =>
+        (⟨lowA_foV hE n a A (hs a b hm).1 (hes a b hm).1 h1 hf.1.1,
           lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n a A (hs a b hm).1 (hes a b hm).1 h1 hf.1.2,
-          lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n b B (hs a b hm).2 (hes a b hm).2 h2 hf.2⟩)
-        (lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n d B (by omega) hd h2 hf.2)
+          lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n b B (hs a b hm).2 (hes a b hm).2 h2 hf.2⟩ :
+          FoV a ∧ VK K C _ a (lowA cs ss cd Kc τ τs M A a) CT ∧
+            VK K C _ b (lowA cs ss cd Kc τ τs M B b) CT)
+      have hld := lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n d B (by omega) hd h2 hf.2
+      cases hL : Lowered.tabAt (some (erase A)) _
+      · exact (mapLooks_none hL).mpr (lookRel_dedup (lookRel_map (hKeep _ hf.1.1) hlk hld))
+      · exact (mapLooks_some hL).mpr (tabRel_dedup (fun _ => tabAt_prim hL)
+          (tabRel_map (hKeep _ hf.1.1) (fun _ => tabAt_prim hL)
+            (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, (vk_own hrp).mpr r⟩)
+            (fun _ _ r => Own.vk_tab_mem hL ((vk_own hrp).mp r)) hlk hld))
     | ADTType s tps =>
       simp only [kA] at hk
       split at hk <;> cases hk
@@ -599,7 +651,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
     | SetType A =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hkT
       obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
-      have hok : ekTyOk D τ τs M A = true := hok
+      have hok : ekTyOk D τ τs M A = true := by simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.1
       simp only [lowA, lowTy, lowAl_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eq hF hok)⟩,
         hasVall_iff.mpr fun z hz => ?_⟩
@@ -613,11 +665,11 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       next h1 h2 =>
       obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
       simp only [ekTyOk, Bool.and_eq_true] at hok
-      obtain ⟨⟨hA, hB⟩, hi⟩ := hok
+      obtain ⟨⟨hA, hB⟩, hi, hff⟩ := hok
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [lowA, lowTy, lowAe_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
-        ek_frag hF hB, ⟨hi, ek_eq hF hA, ek_eq hF hB⟩,
+        ek_frag hF hB, ⟨Or.inl hi, ek_eq hF hA, ek_eq hF hB, hff⟩,
         lowA_hasV hF hD hk n d B (by omega) hd h2 hB, hasEs_iff.mpr fun en hen => ?_⟩
       obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
       have := List.sizeOf_lt_of_mem hab

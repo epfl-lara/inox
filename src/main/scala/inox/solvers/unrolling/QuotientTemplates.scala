@@ -36,6 +36,9 @@ import scala.collection.mutable.{Map => MutableMap}
   *    every member of the class (see [[ast.Definitions.IsQuotient]]), so they may as well read
   *    this one, as the evaluator does. A value that is not known to be built is read as its
   *    representative, the solver's value, which is typed as a free value is;
+  *  - a quantifier over values of `Q` that is asserted ranges over the representatives alone, as the
+  *    values of the datatype include other constructions: its instance at `q` is guarded by
+  *    `q == abs_Q(q)`, which the value that it is instantiated at is typed to satisfy;
   *  - whether a value is built is known where the template is generated if it is built there,
   *    and otherwise when the read is instantiated: at once if its term is registered as built,
   *    and after the calls of the next generation are unfolded if not, as the term may be one of
@@ -76,6 +79,8 @@ trait QuotientTemplates { self: Templates =>
     val templates: MutableMap[ADTType, QuotientPairTemplate] = MutableOrderedMap.empty
     /** The templates of the reads of the representatives of each quotient type (see [[QuotientReadTemplate]]). */
     val reads: MutableMap[(ADTType, Boolean), QuotientReadTemplate] = MutableOrderedMap.empty
+    /** The templates of the values that are the representatives of their classes (see [[QuotientOwnTemplate]]). */
+    val owns: MutableMap[ADTType, QuotientOwnTemplate] = MutableOrderedMap.empty
     /** The templates of the halves of the relation of each quotient type (see [[QuotientHalfTemplate]]). */
     val halves: MutableMap[(ADTType, Boolean), QuotientHalfTemplate] = MutableOrderedMap.empty
     /** The templates of the ties of the representatives of each quotient type (see [[QuotientTieTemplate]]). */
@@ -150,6 +155,36 @@ trait QuotientTemplates { self: Templates =>
     })
   }
 
+  /** The template of the value `q` of the quotient type `tpe` that is typed as a free value is, and so is the
+    * representative of its class. */
+  class QuotientOwnTemplate private(val tpe: ADTType, val contents: TemplateContents) extends Template
+
+  object QuotientOwnTemplate {
+    def apply(tpe: ADTType): QuotientOwnTemplate = quotientCaches.owns.getOrElse(tpe, {
+      val q = Variable.fresh("q", tpe)
+      val qT = encodeSymbol(q)
+
+      val pathVar = Variable.fresh("b", BooleanType(), true)
+      val pathVarT = encodeSymbol(pathVar)
+      val bindings = Seq(q -> qT, pathVar -> pathVarT).toOrderedMap
+
+      val body = BooleanLiteral(true)
+      relatingQuotients = true
+      val tmplClauses = try {
+        mkClauses0(pathVar, body, bindings) ++ mkClauses1(pathVar, tpe, q, bindings)(using FreeGenerator)
+      } finally relatingQuotients = false
+
+      val (contents, _) = Template.contents(
+        pathVar -> pathVarT, Seq(q -> qT), tmplClauses,
+        source = Some((None, Assume(freeTyping(tpe, q), body)))
+      )
+
+      val res = new QuotientOwnTemplate(tpe, contents)
+      quotientCaches.owns(tpe) = res
+      res
+    })
+  }
+
   /** Records that `abs` is a term of a value of the quotient type `tpe` that is built from `rep`. */
   def registerQuotientResult(blocker: Encoded, tpe: Type, rep: Encoded, abs: Encoded): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
@@ -169,6 +204,17 @@ trait QuotientTemplates { self: Templates =>
         nextGeneration(currentGeneration), OrderedSet(QuotientReading(adt, value, rep)))))
       Seq.empty
     }
+  }
+
+  /** The clauses that say that `value`, at which a quantifier over the quotient type `tpe` is
+    * instantiated under `blocker`, is the representative of its class (see [[QuotientOwnTemplate]]), unless
+    * it is typed as a free value, which already says it. */
+  def registerQuotientOwn(blocker: Encoded, tpe: Type, value: Encoded): Clauses = {
+    val adt = tpe.getType.asInstanceOf[ADTType]
+    val state = quotientManager.state.get
+    if (state.built.getOrElse(adt, Seq.empty).exists(v => v._2 == value && v._3 == value &&
+        (v._1 == blocker || blockerPath(blocker).contains(v._1)))) Seq.empty
+    else Rule.Unfold(QuotientOwnTemplate(adt), blocker, Seq(Left(value)), None).clauses
   }
 
   /** The read `rep` of the representative of `value`. */

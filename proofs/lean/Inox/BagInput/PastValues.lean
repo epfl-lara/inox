@@ -95,8 +95,9 @@ theorem argTy_alikeC (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
@@ -105,11 +106,11 @@ theorem argTy_alikeC (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
     (tysAt_nil hO1 C.names fun _ h => h) hA ho ht hp
 
 /-- The elements past the coverage that quantifiers range over, those of the type parameters, are of `PairE`. -/
-theorem pairE_past (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem pairE_past (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true) {i : Nat}
     (hl : ¬ i < top C) : PairE O R0.program Re.program C.names (relAt O C R0 Re) (elemsAt C) (sigOf C) i := by
   intro hq gt v v' hr hv hv'
-  obtain ⟨-, hB, -⟩ := coverCheck_sigOf_fixed hO hTW hok h hi hc
+  obtain ⟨-, hB, -⟩ := coverCheck_sigOf_fixed hO hTW hR hok h hi hc
   obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq
   have hc' : Encoded.Checked (sigOf C) (elemsAt C) (κOf C) (fun j => (sigOf C).quant j = true)
       (fun _ _ _ => False) (elemsAt C i) (κOf C i) := by rw [he, hk]; exact .tparam a
@@ -117,19 +118,19 @@ theorem pairE_past (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     (fun _ _ _ hg => hg.elim) hc' hq).2 gt v v' hr hv'
 
 /-- The elements past the coverage and those of `C.pairs` are of `PairE`. -/
-theorem pairE_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem pairE_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hbl : belowCheck C = true) {n : Nat} (hel : elemsCheck C R0 Re n = true) {i : Nat}
     (hp : ¬ i < top C ∨ i ∈ C.pairs) :
     PairE O R0.program Re.program C.names (relAt O C R0 Re) (elemsAt C) (sigOf C) i :=
-  hp.elim (pairE_past hO hTW hok h hi hc) (elems_of_check hO hTW hok h hi hc hbl hel i)
+  hp.elim (pairE_past hO hTW hR hok h hi hc) (elems_of_check hO hTW hR hok h hi hc hbl hel i)
 
 /-- Whether every element of the coverage that quantifiers range over is of `C.pairs`, so that each element
 that quantifiers range over is of `PairE` (`pairE_all`). -/
 def quantPaired (C : Coverage) : Bool :=
   (List.range (top C)).all fun i => !C.sig.sig.quant i || C.pairs.contains i
 
-theorem pairE_all (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem pairE_all (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hbl : belowCheck C = true) {n : Nat} (hel : elemsCheck C R0 Re n = true) (hqp : quantPaired C = true) (i : Nat) :
     PairE O R0.program Re.program C.names (relAt O C R0 Re) (elemsAt C) (sigOf C) i := by
@@ -138,8 +139,8 @@ theorem pairE_all (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
     have hq' : C.sig.sig.quant i = true := by rwa [sigOf_quant_lt hl] at hq
     have := List.all_eq_true.1 hqp i (List.mem_range.2 hl)
     simp only [hq', Bool.not_true, Bool.false_or, List.contains_iff_mem] at this
-    exact pairE_of hO hTW hok h hi hc hbl hel (.inr this) hq
-  · exact pairE_of hO hTW hok h hi hc hbl hel (.inl hl)
+    exact pairE_of hO hTW hR hok h hi hc hbl hel (.inr this) hq
+  · exact pairE_of hO hTW hR hok h hi hc hbl hel (.inl hl)
 
 end
 
@@ -312,13 +313,14 @@ theorem foTy_alikeC (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t (kindOf (K_of C) t) := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hel0 : elemsOk C.plain = true := by
     have h0 := h
     simp only [coverCheck, Bool.and_eq_true] at h0
     exact h0.1.1.1.1.1.1.1.2
   obtain ⟨hA, he⟩ := foTy_argTy hel0 t hf
   exact argTy_alikeC hO hTW hR hok h hi hc hU hne hsc hK hA
-    (foTy_parts (pairE_all hO1 hT1 hok h hi hc hbl hel hqp) t hf) he hp
+    (foTy_parts (pairE_all hO1 hT1 hR1 hok h hi hc hbl hel hqp) t hf) he hp
 
 end
 

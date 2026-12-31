@@ -31,24 +31,26 @@ have no constructor whose values may not (`badCtors`).
 
 namespace Inox.Certify
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv Inox.Joined
-open Inox.Quotient (HasE ctorSort)
+open Inox.Quotient (HasE ctorSort Stored)
 
 /-- The instance `s` is that of the quotient `q` of the query. -/
 def classInst (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id) (q : ClassSig) (s : Id) : Bool :=
   Q.abs.any fun e => decide (classAt R r L Q es W e = some q) && (L.ctorKinds R e.1 e.2.1).any (·.1 == s)
 
-/-- The constructors of the instance `s` are of no quotient, with fields of kinds of `W` and `U`, and those of its datatype in the query are ones that they are lowered to. -/
+/-- The constructors of the instance `s` are of no quotient, declare fields without refinements, with fields of kinds of `W` and `U`, and those of its datatype in the query are ones that they are lowered to. -/
 def nestInstB (R : InputRead) (r : TermSteps) (L : Link) (W U : List Id) (s : Id) : Bool :=
   let tab := quotTab R L
   tab.all (fun (c, _, s', ks) => s' != s || (sort_equality R.program c).isNone &&
-      ks.all (nestKind W.contains U.contains)) &&
+      ks.all (nestKind W.contains U.contains) && Joined.ctorSimple R.program c) &&
     (dataOf r).all fun d => d.name != quotData (dataOf r) L s || d.ctors.all fun k =>
       tab.any fun (c, θ, s', _) => s' == s && tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1
 
-/-- The instance `s` is of a quotient of `qs`, or its fields are of `W` and `U`. -/
+/-- The instance `s` is of a quotient of `qs`, or its fields are of `W` and `U`, and the lowering keeps the
+equality of its values. -/
 def nestOkB (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id) (qs : List ClassSig)
     (U : List Id) (s : Id) : Bool :=
-  (typedInsts R L es).contains s && (qs.any (fun q => classInst R r L Q es W q s) || nestInstB R r L W U s)
+  (typedInsts R L es).contains s && (L.sig R).clSorts s &&
+    (qs.any (fun q => classInst R r L Q es W q s) || nestInstB R r L W U s)
 
 /-- The instances of `U` that `nestOkB` holds of, by at most `n` rounds of leaving out others. -/
 def nestInsts (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id) (qs : List ClassSig) :
@@ -59,7 +61,7 @@ def nestInsts (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : Lis
     if U'.length == U.length then U else nestInsts R r L Q es W qs n U'
 
 /-- The quotients of the query of the link `L` whose representations are of kinds that may hold
-quotients of the query. -/
+quotients of the query, and whose sorts have no invariant. -/
 def nestClasses (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List ClassSig :=
   let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
   let qs := quotClasses R r L Q es
@@ -68,7 +70,7 @@ def nestClasses (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : Lis
   if U.all (nestOkB R r L Q es W qs U) then
     qs.filter fun q => Q.abs.any fun e => decide (classAt R r L Q es W e = some q) &&
       match L.ctorKinds R e.1 e.2.1 with
-      | some (_, [k]) => nestKind W.contains U.contains k
+      | some (_, [k]) => nestKind W.contains U.contains k && (ctorSort R.program e.1).all (noInvB R.program)
       | _ => false
   else []
 
@@ -124,29 +126,22 @@ theorem quotClasses_flat {q : ClassSig} (h : q ∈ quotClasses R r L Q es) :
   · next hW => exact fun s hs => by simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 s hs
   · cases h
 
-/-- **The quotients of `nestClasses` have classes for the constructions of representations that are own.** -/
-theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q : ClassSig} (h : q ∈ nestClasses R r L Q es) :
-    NestOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
-      (quotClasses R r L Q es) q := by
-  have hq := nestClasses_sub h
-  have hW := quotClasses_flat hq
-  unfold nestClasses at h
-  dsimp only at h
-  generalize flatInsts R r L (es.length + 1) (typedInsts R L es) = W at h hW
-  split at h
-  · cases h
-  split at h
-  swap
-  · cases h
-  next hU =>
-  generalize nestInsts R r L Q es W (quotClasses R r L Q es) (es.length + 1) (typedInsts R L es) = U at h hU
-  obtain ⟨-, h⟩ := List.mem_filter.mp h
-  obtain ⟨e, -, h⟩ := List.any_eq_true.mp h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨he, hk⟩ := h
-  obtain ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
-  simp only [h1] at hk
+/-- **A value of the query of a kind of the instances `U`, whose quotients are their own classes, is what a value of the
+input is lowered to**, where the constructions of the sorts with invariants that the value could fail are none
+of its parts (`Fine`). -/
+theorem nest_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W U : List Id}
+    (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true)
+    (hU : U.all (nestOkB R r L Q es W (quotClasses R r L Q es) U) = true) {k : LK} {v' : Value}
+    (hk : nestKind W.contains U.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
+    (hwk : (wrapsIn k).all (tauWrap L) = true)
+    (hv : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k))
+    (hown : Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
+      (quotClasses R r L Q es) v') (hfn : Fine (quotClasses R r L Q es) (badCtors R L) v') :
+    ∃ v, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v ∧
+      VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
+        (linkCT O (linkCd O R.program) R L) ∧
+      Stored O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v := by
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
@@ -166,7 +161,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   have hUp : ∀ (s c' : Id) (vs' : List Value), U.contains s = true →
       HasV (dataOf r) (.ADTV c' [] vs') (.ADTType (quotData (dataOf r) L s) []) →
       (Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
-        (quotClasses R r L Q es) (.ADTV c' [] vs') ∧ Fine (quotClasses R r L Q es) q.bad (.ADTV c' [] vs')) →
+        (quotClasses R r L Q es) (.ADTV c' [] vs') ∧ Fine (quotClasses R r L Q es) (badCtors R L) (.ADTV c' [] vs')) →
       (∃ v, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) v ∧
         VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.data s) v
           (.ADTV c' [] vs') (linkCT O (linkCd O R.program) R L)) ∨
@@ -176,14 +171,15 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
           (∀ k ∈ ks, (wrapsIn k).all (tauWrap L) = true) ∧
           HasVs (dataOf r) vs' (ks.map (kindLowTy (quotData (dataOf r) L))) ∧
           (∀ v ∈ vs', Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
-            (quotClasses R r L Q es) v ∧ Fine (quotClasses R r L Q es) q.bad v) ∧
+            (quotClasses R r L Q es) v ∧ Fine (quotClasses R r L Q es) (badCtors R L) v) ∧
           (∀ vs, (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)).rep c (L.instTargs R s) vs = vs) ∧
           ∀ vs, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV vs) →
+            (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))), Stored O R.program p.2 p.1) →
             (quotVals (cmpSorts R.program) O R L es F).data (.ADTV c (L.instTargs R s) vs) := by
     intro s c' vs' hs hv ⟨hown, hfn⟩
     have hs' := List.all_eq_true.mp hU s (List.contains_iff_mem.mp hs)
     simp only [nestOkB, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hs'
-    obtain ⟨hes, ⟨q', hq', hin⟩ | hin⟩ := hs'
+    obtain ⟨⟨hes, -⟩, ⟨q', hq', hin⟩ | hin⟩ := hs'
     · -- the instance is of a quotient, whose value is its own class
       obtain ⟨e', -, hin⟩ := List.any_eq_true.mp hin
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hin
@@ -223,7 +219,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
       have hks := quotTab_kinds hm
       have n1 := List.all_eq_true.mp n1 _ hm
       simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Option.isNone_iff_eq_none] at n1
-      obtain ⟨hnq, hnk⟩ := n1
+      obtain ⟨⟨hnq, hnk⟩, hsc⟩ := n1
       have hks' : (L.sig R).cmap.kinds c0 (L.instTargs R s0) = some (s0, ks) := hks
       have hso := H.hyps.kinds.sort hks'
       have hg := H.typedTys.tags hks hes
@@ -232,12 +228,12 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         obtain ⟨c2, θ2, s2, k2, f2, kr2, rfl, -, g2, g3, -⟩ := classAt_spec he'
         cases H.hyps.inj _ _ _ _ _ g2 (h4.trans (by rw [e]))
         rw [hnq] at g3; cases g3
-      have hcV : p.1 ∉ q.bad := by
+      have hcV : p.1 ∉ (badCtors R L) := by
         cases hfn with
         | adt hf _ => exact hf hno
         | other h => cases h
       refine .inr ⟨c0, ks, hks, h4, hnk, hg, H.wraps.tab _ _ _ _ hks' (typedInsts_sub hes), ?_, ?_,
-        fun vs => H.hyps.ok.own hnq _ vs, fun vs hvs => ?_⟩
+        fun vs => H.hyps.ok.own hnq _ vs, fun vs hvs hst => ?_⟩
       · obtain ⟨-, ⟨d2, i2, fs2, a1, -, a3⟩, -⟩ := H.hyps.data _ _ _ _ _ hks' (typedInsts_sub hes) h4
         rw [hc] at a1
         cases a1
@@ -253,9 +249,82 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         simp only [hes, Bool.not_true, Bool.false_or, hso, Bool.and_eq_true] at h6
         rintro c3 tps3 vs3 s3 ks3 e hc3 -
         cases e
-        exact ⟨_, _, _, hso, flat_adt t1 hTW hO hso h6.1 h6.2.1 (H.typedTys.fields hks hes) b0 b1
-          (.inr (headInv_holds hO (headInv_of_bad hm h4 (classAt_bad he ▸ hcV))
-            (Inox.Quotient.erase_simpleA _ h6.2.1) _))⟩
+        exact ⟨_, _, _, hso, flat_adt t1 hTW hO hso h6.1 h6.2.1 (H.typedTys.fields hks hes) b0 b1 hst
+          (.inr (headInv_holds hO (headInv_of_bad hm h4 (hcV))
+            (Inox.Quotient.erase_simpleA _ h6.2.1) _)) hsc⟩
+  -- the lowering keeps the equality of the values of these kinds
+  have hCk : ∀ e, nestKind W.contains U.contains e = true →
+      repKind (comparedSorts es.contains (L.sig R).clSorts) e = true := fun e h => nestKind_repKind
+    (fun s hs => by
+      have h1 := hW s (List.contains_iff_mem.mp hs)
+      simp only [flatInstB, Bool.and_eq_true] at h1
+      simp only [comparedSorts, typedInsts_sub h1.1, h1.2.2, Bool.and_self])
+    (fun s hs => by
+      have h1 := List.all_eq_true.mp hU s (List.contains_iff_mem.mp hs)
+      simp only [nestOkB, Bool.and_eq_true] at h1
+      simp only [comparedSorts, typedInsts_sub h1.1.1, h1.1.2, Bool.and_self]) h
+  have hEk : ∀ e, nestKind W.contains U.contains e = true → repKind es.contains e = true := fun e h =>
+    repKind_mono (fun s hs => by simp only [comparedSorts, Bool.and_eq_true] at hs; exact hs.1) (hCk e h)
+  exact (up_own (P := linkProgram R r L) (Wk := fun k => (wrapsIn k).all (tauWrap L) = true)
+    hO (fun _ h => h) (fun _ h => tauWraps_tuple h) (fun _ _ h => tauWraps_set h) (Q := fun v => Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
+      (dataOf r) (quotClasses R r L Q es) v ∧ Fine (quotClasses R r L Q es) (badCtors R L) v) (T := L.instTargs R) (σ := L.srt)
+    (fun k v' hk hg hwk h => by
+      obtain ⟨v, -, b1, b2, b3⟩ := flat_up hO hTW hty H hW hk hg hwk h
+      exact ⟨v, b1, b2, b3⟩)
+    (fun vs ⟨h, h'⟩ => by
+      cases h with | tuple h => ?_
+      cases h' with
+      | tuple h' => exact fun v hv => ⟨h v hv, h' v hv⟩
+      | other h' => cases h')
+    (fun B xs ⟨h, h'⟩ => by
+      cases h with | set h => ?_
+      cases h' with
+      | set h' => exact fun v hv => ⟨h v hv, h' v hv⟩
+      | other h' => cases h')
+    (fun e h => H.hyps.storedEl (hCk e h)) (fun e _ _ h => H.hyps.storedVeq (hCk e h))
+    (fun e _ h => H.hyps.storedNoFn (hEk e h)) hUp
+    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg hwk hv ⟨hown, hfn⟩
+
+/-- **The quotients of `nestClasses` have classes for the constructions of representations that are own.** -/
+theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q : ClassSig} (h : q ∈ nestClasses R r L Q es) :
+    NestOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
+      (quotClasses R r L Q es) q := by
+  have hq := nestClasses_sub h
+  have hW := quotClasses_flat hq
+  unfold nestClasses at h
+  dsimp only at h
+  generalize flatInsts R r L (es.length + 1) (typedInsts R L es) = W at h hW
+  split at h
+  · cases h
+  split at h
+  swap
+  · cases h
+  next hU =>
+  generalize nestInsts R r L Q es W (quotClasses R r L Q es) (es.length + 1) (typedInsts R L es) = U at h hU
+  obtain ⟨-, h⟩ := List.mem_filter.mp h
+  obtain ⟨e, -, h⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨he, hk⟩ := h
+  obtain ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
+  simp only [h1, Bool.and_eq_true] at hk
+  obtain ⟨hk, hni⟩ := hk
+  have hty0 := hty
+  simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
+  have hTab := quotTab_in R L
+  have hE : ∀ {ks : List LK} {vs : List Value}, ks.all (repKind (typedInsts R L es).contains) = true →
+      ks.all (setTags L.srt (L.instTargs R)) = true →
+      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV vs) →
+      vs.length = (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))).length ∧
+        ∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))), HasE O R.program p.2 p.1 := by
+    intro ks vs hk hg hv
+    have := hasE_of_has (k := .tuple ks) H.typedKinds H.typedTys (fun _ h => h) (repKind_tuple.trans hk)
+      ((setTagss_all _).trans hg) hv
+    simp only [Inox.Lowered.kindTy, kindTys_map] at this
+    cases this with
+    | prim h => cases h
+    | tuple a b => exact ⟨a, b⟩
   intro x' hx hown hfn
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hs := H.typedKinds.quot h3 h1'
@@ -268,31 +337,17 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     cases a1
     rw [a3] at hus
     cases hus with | cons h _ => exact h
-  obtain ⟨x, a1, a2⟩ := (up_own (Wk := fun k => (wrapsIn k).all (tauWrap L) = true)
-    (fun _ => trivial) (fun _ h => tauWraps_tuple h) (fun _ _ h => tauWraps_set h) (P := fun v => Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
-      (dataOf r) (quotClasses R r L Q es) v ∧ Fine (quotClasses R r L Q es) q.bad v) (T := L.instTargs R) (σ := L.srt)
-    (fun k v' hk hg hwk h => by
-      obtain ⟨v, -, b1, b2⟩ := flat_up hO hTW hty H hW hk hg hwk h
-      exact ⟨v, b1, b2⟩)
-    (fun vs ⟨h, h'⟩ => by
-      cases h with | tuple h => ?_
-      cases h' with
-      | tuple h' => exact fun v hv => ⟨h v hv, h' v hv⟩
-      | other h' => cases h')
-    (fun B xs ⟨h, h'⟩ => by
-      cases h with | set h => ?_
-      cases h' with
-      | set h' => exact fun v hv => ⟨h v hv, h' v hv⟩
-      | other h' => cases h') hUp
-    (sizeOf x' + 1)).1 k x' (Nat.lt_succ_self _) hk hg (H.wraps.tab _ _ _ _ h1' h7 k (.head _)) hx' ⟨hown, hfn⟩
+  obtain ⟨x, a1, a2, a3⟩ := nest_up hO hTW hty H hW hU hk hg (H.wraps.tab _ _ _ _ h1' h7 k (.head _)) hx' hown
+    (classAt_bad he ▸ hfn)
   refine H.hyps.class_of_up h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) a1 ?_ a2
   obtain ⟨b0, b1⟩ := hE (ks := [k]) (vs := [x]) (H.typedKinds.eqOk _ _ _ _ h1' hs).1 (by simpa using hg)
     (.tupleCons a1 .tupleNil)
   have h6' := t6 _ (hTab _ _ _ _ h1)
-  simp only [hs, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6'
+  simp only [hs, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', h3, Option.isNone_some,
+    Bool.and_eq_true] at h6'
   rintro c1 tps1 vs1 s1 ks1 e hc1 -
   cases e
   exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6'.1 h6'.2.1
-    (H.tys.fields h1 h7) b0 b1 (.inl (by simpa [h3] using h6'.2.2))⟩
+    (H.tys.fields h1 h7) b0 b1 (by simpa using a3) (.inl (by simpa [H.hyps.kinds.sort h1'] using hni)) h6'.2.2⟩
 
 end Inox.Certify

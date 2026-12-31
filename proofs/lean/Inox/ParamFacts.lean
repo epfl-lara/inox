@@ -93,6 +93,13 @@ def keepFact (xs : List Id) : Fact → Bool
   | .binds x v => !xs.contains x && plainTerm xs v
   | _ => false
 
+/-- Whether the fact remains where variables `xs` are bound, with no less fuel (`keepFact`): the values of
+terms that don't mention them remain, and so do the conditions that hold. -/
+def keepUp (xs : List Id) : Fact → Bool
+  | .binds x v => !xs.contains x && xs.all fun y => !occurs_free y v
+  | .holds e | .outer e => xs.all fun y => !occurs_free y e
+  | f => keepFact xs f
+
 /-- The facts of the variable `x` of the type `T`, where `nt` says that no type argument binds a
 type parameter. -/
 def tyFacts (cs : List Constructor) (ss : List ADTSort) (nt : Bool) (x : Id) (T : Ty) : List Fact :=
@@ -108,20 +115,21 @@ def parFacts (cs : List Constructor) (ss : List ADTSort) (nt : Bool) : List Para
 /-- The facts in the body of a quantifier over `ps`, where the facts `Fs` hold around it. -/
 def bodyFacts (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (ps : List Param) :
     List Fact :=
-  Fs.filter (keepFact (param_ids ps)) ++ parFacts cs ss (Fs.any isNoTys) ps
+  Fs.filter (keepUp (param_ids ps)) ++ parFacts cs ss (Fs.any isNoTys) ps
 
 /-- The facts `Fs'` hold in the body of a quantifier over `ps` where the facts `Fs` hold around
-it, at the values of the parameters that aren't refuted to be of their types. -/
+it, at the values of the parameters that aren't refuted to be of their types, with at least as much
+fuel. -/
 def BodyFacts (O : Oracle) (P : Program) (Fs Fs' : List Fact) (ps : List Param) : Prop :=
   ∀ (fuel : Int) (tys : List TypeBinding) (vars vars' : List Binding) (vs : List Value)
-    (bs : List Binding) (m : Int), (∀ f ∈ Fs, f.Holds O P fuel (.Env tys vars)) →
+    (bs : List Binding) (m : Int), (∀ f ∈ Fs, f.Holds O P fuel (.Env tys vars)) → fuel ≤ m →
     (O.WFC (.params_have_types P (.Env tys vars') vs ps) →
       O.params_have_types P (.Env tys vars') vs ps = true) →
     bind_all (param_ids ps) vs = .Ok bs →
       ∀ f ∈ Fs', f.Holds O P m (.Env tys (append_env bs vars))
 
 theorem bodyFacts_nil {O : Oracle} {P : Program} {Fs : List Fact} {ps : List Param} :
-    BodyFacts O P Fs [] ps := fun _ _ _ _ _ _ _ _ _ _ _ h => by simp at h
+    BodyFacts O P Fs [] ps := fun _ _ _ _ _ _ _ _ _ _ _ _ h => by simp at h
 
 section
 variable {O : Oracle} {P : Program}
@@ -236,6 +244,29 @@ theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
   · obtain ⟨w, hw, hp⟩ := hf
     exact ⟨w, (hE _ h).trans hw, hp⟩
 
+theorem keepUp_hold (hO : O.Sound) {xs : List Id} {f : Fact} (h : keepUp xs f = true)
+    {tys : List TypeBinding} {vars E : List Binding} {n m : Int} (hnm : n ≤ m)
+    (hE : ∀ y, y ∉ xs → lookup_var E y = lookup_var vars y)
+    (hf : f.Holds O P n (.Env tys vars)) : f.Holds O P m (.Env tys E) := by
+  have up : ∀ {e : Expr} {v : Value}, (xs.all fun y => !occurs_free y e) = true →
+      feval noGraph O P n (.Env tys vars) e = .Ok v → feval noGraph O P m (.Env tys E) e = .Ok v :=
+    fun {e v} he hv => by
+      have hl : feval noGraph O P m (.Env tys E) e = feval noGraph O P m (.Env tys vars) e :=
+        Inox.FLocal.feval_local (fun z hz => hE z fun hx => by
+          have := List.all_eq_true.1 he z hx
+          rw [hz] at this
+          cases this) _
+      rw [hl]
+      exact (Inox.FMono.feval_mono_all hO hnm e _).ok hv
+  cases f with
+  | binds x v =>
+    simp only [keepUp, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not] at h
+    obtain ⟨w, hw, hv⟩ := hf
+    exact ⟨w, (hE _ h.1).trans hw, up h.2 hv⟩
+  | holds e | outer e => exact up h hf
+  | _ => exact keepFact_hold (by simpa only [keepUp] using h) hE hf
+
 theorem parFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {tys : List TypeBinding}
     (hnt : nt = true → tys = []) {m : Int} {vars : List Binding} :
     ∀ {ps : List Param} {vs : List Value} {vars' bs : List Binding},
@@ -263,10 +294,10 @@ theorem parFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {tys : List 
 
 theorem bodyFacts_hold (hO : O.Sound) (hTW : O.Answered) (Fs : List Fact) (ps : List Param) :
     BodyFacts O P Fs (bodyFacts (pCs P) (pSs P) Fs ps) ps := by
-  intro fuel tys vars vars' vs bs m hF hvs hb f hf
+  intro fuel tys vars vars' vs bs m hF hm hvs hb f hf
   rcases List.mem_append.mp hf with hf | hf
   · obtain ⟨hf, hk⟩ := List.mem_filter.mp hf
-    refine keepFact_hold hk (fun y hy => ?_) (hF f hf)
+    refine keepUp_hold hO hk hm (fun y hy => ?_) (hF f hf)
     exact Inox.Bridge.lookup_bind_not vars hb hy
   · refine parFacts_hold hO hTW (fun h => ?_) (vars' := vars') ?_ hb f hf
     · obtain ⟨f, hf, h⟩ := List.any_eq_true.mp h

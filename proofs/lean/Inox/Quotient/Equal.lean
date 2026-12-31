@@ -4,6 +4,7 @@ module
 public import Inox.FMono
 public import Inox.Quotient.Collections
 public import Inox.Quotient.Laws
+public import Inox.Quotient.Typed
 import all Inox.Semantics
 
 @[expose] public section
@@ -13,7 +14,8 @@ import all Inox.Semantics
 # Equal operands give equal collections
 
 `Alike S a b` says that `a` and `b` are values of the shape `S` that the program finds equal, whose
-bags have positive multiplicities (`Pos`, as those that evaluation builds). Sets, bags and maps are
+bags have positive multiplicities and whose sets hold their elements once and carry their type (`Pos`,
+as those that evaluation builds). Sets, bags and maps are
 alike when they hold alike values, whatever order they list them in (`alike_set`, `alike_bag`,
 `alike_map`), so the operations on alike collections have alike results. For maps this is said of
 any relation of their values (`MapR`), as a map may hold values that aren't compared, such as
@@ -53,27 +55,33 @@ inductive Valid (O : Oracle) (P : Program) (c : Id) (θ : List Ty) : List Value 
   | equiv {xs ys : List Value} : equiv_values xs ys = true → Valid O P c θ xs → Valid O P c θ ys
 
 /-- The bags in `v` have positive multiplicities and its values of sorts without an equivalence
-satisfy their invariants, but for those in the representations of quotients. -/
-inductive Pos (O : Oracle) (P : Program) : Value → Prop where
-  | base {v : Value} {k : Kind} : baseKind v = some k → Pos O P v
-  | tuple {xs : List Value} : (∀ x ∈ xs, Pos O P x) → Pos O P (.TupleV xs)
-  | set {b : Ty} {xs : List Value} : (∀ x ∈ xs, Pos O P x) → Pos O P (.SetV b xs)
-  | bag {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos O P x) →
-      BagPos xs → Pos O P (.BagV b xs)
-  | map {k v : Ty} {xs : List MapEntry} {d : Value} :
-      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P x) →
-      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P w) → Pos O P d → Pos O P (.MapV k v xs d)
-  | adt {c : Id} {tps : List Ty} {xs : List Value} : Valid O P c tps xs → (∀ x ∈ xs, Pos O P x) →
-      Pos O P (.ADTV c tps xs)
-  | quot {c f : Id} {tps : List Ty} {xs : List Value} : sort_equality P c = some f →
-      Pos O P (.ADTV c tps xs)
+satisfy their invariants, but for those in the representations of quotients. The sets in a value of
+the shape hold their elements once, but for those that hold functions, and carry the type of these. -/
+inductive Pos (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape)) : Shape → Value → Prop where
+  | base {S : Shape} {v : Value} {k : Kind} : baseKind v = some k → Pos O P F S v
+  | tuple {ss : List Shape} {xs : List Value} : (∀ p ∈ xs.zip ss, Pos O P F p.2 p.1) →
+      Pos O P F (.tuple ss) (.TupleV xs)
+  | set {s : Shape} {b : Ty} {xs : List Value} : shapeT (erase b) = s →
+      List.Pairwise (fun a b => contains_function a = false → contains_function b = false →
+        ∃ n, O.value_eq P n b a = .Ok false) xs → (∀ x ∈ xs, Pos O P F s x) →
+      Pos O P F (.set s) (.SetV b xs)
+  | bag {s : Shape} {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos O P F s x) →
+      BagPos xs → Pos O P F (.bag s) (.BagV b xs)
+  | map {K W : Shape} {k v : Ty} {xs : List MapEntry} {d : Value} :
+      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P F K x) →
+      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P F W w) → Pos O P F W d →
+      Pos O P F (.map K W) (.MapV k v xs d)
+  | adt {S : Shape} {c : Id} {tps : List Ty} {xs : List Value} : Valid O P c tps xs →
+      (∀ ss, F c tps = some ss → ∀ p ∈ xs.zip ss, Pos O P F p.2 p.1) → Pos O P F S (.ADTV c tps xs)
+  | quot {S : Shape} {c f : Id} {tps : List Ty} {xs : List Value} : sort_equality P c = some f →
+      Pos O P F S (.ADTV c tps xs)
 
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
   (Rep : Id → List Ty → Value → Prop)
 
 /-- A value of a shape, whose bags have positive multiplicities. -/
-def Good (S : Shape) (v : Value) : Prop := HasS O P F Rep S v ∧ Pos O P v
+def Good (S : Shape) (v : Value) : Prop := HasS O P F Rep S v ∧ Pos O P F S v
 
 /-- Two values of a shape that the program finds equal. -/
 def Alike (S : Shape) (a b : Value) : Prop :=
@@ -222,8 +230,15 @@ theorem alike_base {k : Kind} {a b : Value} :
 
 /-! ## Sets -/
 
+/-- The set of type `t` of the elements `xs` carries the type of elements of the shape `S`, and holds
+each that holds no function once. -/
+def SetD (O : Oracle) (P : Program) (S : Shape) (t : Ty) (xs : List Value) : Prop :=
+  shapeT (erase t) = S ∧ List.Pairwise (fun a b => contains_function a = false →
+    contains_function b = false → eqB O P b a = false) xs
+
 theorem alike_set {t t' : Ty} {xs ys : List Value} :
-    Alike O P F Rep (.set S) (.SetV t xs) (.SetV t' ys) ↔ SetE O P F Rep S xs ys := by
+    Alike O P F Rep (.set S) (.SetV t xs) (.SetV t' ys) ↔
+      SetE O P F Rep S xs ys ∧ SetD O P S t xs ∧ SetD O P S t' ys := by
   have hC := cmp_shape (F := F) hO hL S
   have key : (∀ x ∈ xs, HasS O P F Rep S x) → (∀ x ∈ ys, HasS O P F Rep S x) →
       (Veq O P (.SetV t xs) (.SetV t' ys) true ↔
@@ -234,21 +249,68 @@ theorem alike_set {t t' : Ty} {xs ys : List Value} :
         ((List.mem_append.1 hx').elim (hx x) (hy x)) ((List.mem_append.1 hy').elim (hx y) (hy y))
     rw [← setEqB_iff hC.equiv hx hy]
     exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
+  have dist : ∀ {zs : List Value}, (∀ x ∈ zs, HasS O P F Rep S x) →
+      (List.Pairwise (fun a b => contains_function a = false → contains_function b = false →
+          ∃ n, O.value_eq P n b a = .Ok false) zs ↔
+        List.Pairwise (fun a b => contains_function a = false → contains_function b = false →
+          eqB O P b a = false) zs) := by
+    intro zs hz
+    refine ⟨fun h => h.imp fun h h1 h2 => let ⟨_, hn⟩ := h h1 h2
+      eqB_of_veq (ev_of_mono (fun _ _ h => value_eq_mono_all hO h _ _) hn), fun h => ?_⟩
+    refine h.imp_of_mem fun {a b} ma mb hab h1 h2 => ?_
+    have := hC.ev b a (hz b mb) (hz a ma)
+    rw [hab h1 h2] at this; exact this.at
   constructor
   · rintro ⟨⟨hx, px⟩, ⟨hy, py⟩, h⟩
     cases hx with | set hx =>
     cases hy with | set hy =>
     cases px with
     | base hk => cases hk
-    | set px =>
+    | set tx dx px =>
     cases py with
     | base hk => cases hk
-    | set py =>
-    exact ⟨fun x m => ⟨hx x m, px x m⟩, fun x m => ⟨hy x m, py x m⟩, (key hx hy).1 h⟩
-  · rintro ⟨hx, hy, h⟩
-    exact ⟨⟨.set fun x m => (hx x m).1, .set fun x m => (hx x m).2⟩,
-      ⟨.set fun x m => (hy x m).1, .set fun x m => (hy x m).2⟩,
+    | set ty dy py =>
+    exact ⟨⟨fun x m => ⟨hx x m, px x m⟩, fun x m => ⟨hy x m, py x m⟩, (key hx hy).1 h⟩,
+      ⟨tx, (dist hx).1 dx⟩, ty, (dist hy).1 dy⟩
+  · rintro ⟨⟨hx, hy, h⟩, ⟨tx, dx⟩, ty, dy⟩
+    exact ⟨⟨.set fun x m => (hx x m).1, .set tx ((dist fun x m => (hx x m).1).2 dx) fun x m => (hx x m).2⟩,
+      ⟨.set fun x m => (hy x m).1, .set ty ((dist fun x m => (hy x m).1).2 dy) fun x m => (hy x m).2⟩,
       (key (fun x m => (hx x m).1) fun x m => (hy x m).1).2 h⟩
+
+omit hO hL in
+theorem SetD.insert {t : Ty} {xs : List Value} {v : Value} (h : SetD O P S t xs) :
+    SetD O P S t (insB (eqB O P) xs v) := by
+  refine ⟨h.1, ?_⟩
+  unfold insB
+  split
+  · next hf => exact List.pairwise_cons.2 ⟨fun _ _ h => (by rw [hf] at h; cases h), h.2⟩
+  split
+  · exact h.2
+  · next hm =>
+    refine List.pairwise_cons.2 ⟨fun x mx _ hxf => ?_, h.2⟩
+    rw [Bool.eq_false_iff]
+    intro he
+    exact hm (List.any_eq_true.2 ⟨x, mem_without_functions.2 ⟨mx, hxf⟩, he⟩)
+
+omit hO hL in
+theorem SetD.insertAll {t : Ty} : ∀ {vs xs : List Value}, SetD O P S t xs →
+    SetD O P S t (insAllB (eqB O P) xs vs)
+  | [], _, h => h
+  | _ :: vs, _, h => SetD.insertAll (vs := vs) h.insert
+
+omit hO hL in
+theorem SetD.filter {t : Ty} {xs ys : List Value} (h : SetD O P S t xs) (keep : Bool) :
+    SetD O P S t (filterB (eqB O P) ys keep xs) := by
+  have sub : ∀ zs : List Value, (filterB (eqB O P) ys keep zs).Sublist zs := by
+    intro zs
+    induction zs with
+    | nil => exact .slnil
+    | cons z zs ih =>
+      rw [filterB]
+      split
+      · exact ih.cons_cons _
+      · exact ih.cons _
+  exact ⟨h.1, h.2.sublist (sub xs)⟩
 
 omit hO hL in
 theorem alike_set_inv {a b : Value} (h : Alike O P F Rep (.set S) a b) :

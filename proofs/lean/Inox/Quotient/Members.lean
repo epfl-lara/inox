@@ -493,6 +493,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
   fnAns _ h := h.elim
   fnRes _ h := h.elim
   fnClass _ _ _ _ := id
+  fnClo h := h.elim fun _ h => h.elim
   ok := {
     total := False.elim
     rept := False.elim

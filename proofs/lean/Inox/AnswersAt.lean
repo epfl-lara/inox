@@ -251,14 +251,32 @@ theorem splice_same (hT : O.Answered) (hT' : O'.Answered) (ha : SameClosures O O
 include hO hO' in
 theorem splice_extCoherent (hE : O.ExtCoherent) (hE' : O'.ExtCoherent)
     (ha : SameClosures O O' P) : (O.splice O' P).ExtCoherent := by
-  intro Q a b
   have hrest := splice_soundRest (O := O) (P := P) hO'
-  by_cases hq : Q = P
-  · subst hq
-    rw [splice_answer_of (P := Q) (q := .ext_equal Q a b) rfl, hE]
-    exact hO.rhs_congr_at hrest ⟨ha.admits, ha.lambdas⟩ (fun _ h => (splice_answer_of h).symm) rfl
-  · rw [splice_answer_not (q := .ext_equal Q a b) hq, hE']
-    exact hO'.rhs_congr_at hrest ⟨rfl, rfl⟩ (fun q h => (splice_agree hq q h).symm) rfl
+  constructor
+  · intro Q a b
+    by_cases hq : Q = P
+    · subst hq
+      rw [splice_answer_of (P := Q) (q := .ext_equal Q a b) rfl, hE.out]
+      exact hO.rhs_congr_at hrest ⟨ha.admits, ha.lambdas⟩ (fun _ h => (splice_answer_of h).symm) rfl
+    · rw [splice_answer_not (q := .ext_equal Q a b) hq, hE'.out]
+      exact hO'.rhs_congr_at hrest ⟨rfl, rfl⟩ (fun q h => (splice_agree hq q h).symm) rfl
+  · intro S hx hS q hq
+    -- the questions of `S` about the program of `q`
+    let S' : Question → Prop := fun r => S r ∧ r.program = q.program
+    have hx' : ∀ r, S' r → r.IsExt := fun r hr => hx r hr.1
+    by_cases hp : q.program = P
+    · rw [splice_answer_of hp]
+      refine hE.greatest S' hx' (fun r hr => ?_) q ⟨hq, rfl⟩
+      rw [← hS r hr.1]
+      refine hO.rhs_congr_at hrest ⟨ha.admits, ha.lambdas⟩ (fun r' hr' => ?_) (hr.2.trans hp)
+      have hs : S' r' ↔ S r' := and_iff_left (hr'.trans hp.symm)
+      rw [Bool.eq_iff_iff, orAns_iff, orAns_iff, splice_answer_of hr', hs]
+    · rw [splice_answer_not hp]
+      refine hE'.greatest S' hx' (fun r hr => ?_) q ⟨hq, rfl⟩
+      rw [← hS r hr.1]
+      refine hO'.rhs_congr_at hrest ⟨rfl, rfl⟩ (fun r' hr' => ?_) hr.2
+      have hs : S' r' ↔ S r' := and_iff_left hr'
+      rw [Bool.eq_iff_iff, orAns_iff, orAns_iff, splice_answer_not (hr' ▸ hp), hs]
 
 theorem splice_respects (hT : (O.splice O' P).Answered) (hR : O'.Respects) :
     (O.splice O' P).Respects :=

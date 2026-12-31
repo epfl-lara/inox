@@ -106,6 +106,46 @@ theorem likes_eq : ∀ {ks ks' : List LK}, LK.noFns ks = true → LK.likes ks ks
     rw [like_eq h.1 e.1, likes_eq h.2 e.2]
 end
 
+/-- Kinds that are alike have tables at the same stored types. -/
+theorem like_isTab {k k' : LK} (h : k.like k' = true) : k'.isTab = k.isTab := by
+  cases k <;> cases k' <;> first
+    | rfl
+    | (simp only [LK.like] at h; rw [LK.eqB_eq _ _ h])
+
+mutual
+/-- A kind like one without tables has none (`LK.tabFree`). -/
+theorem like_tabFree : ∀ {k k' : LK}, k.like k' = true → k.tabFree = true → k'.tabFree = true
+  | .tuple ks, k', e, h => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at e
+    simp only [LK.tabFree] at h ⊢; exact likes_tabFree e h
+  | .tupd c ks, k', e, h => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true] at e
+    simp only [LK.tabFree] at h ⊢; exact likes_tabFree e.2 h
+  | .mset A el, k', e, h => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true] at e
+    simp only [LK.tabFree] at h ⊢; exact like_tabFree e.2 h
+  | .mmap A B k w, k', e, h => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true] at e
+    simp only [LK.tabFree, Bool.and_eq_true] at h ⊢
+    refine ⟨⟨?_, like_tabFree e.1.2 h.1.2⟩, like_tabFree e.2 h.2⟩
+    rw [← optTyEq_eq e.1.1.1]; simpa only [tabAtB, like_isTab e.1.2] using h.1.1
+  | .fn _ _, k', e, _ => by
+    cases k' <;> simp [LK.like, LK.eqB, LK.tabFree] at e ⊢
+  | .int, k', e, h | .prim, k', e, h | .any, k', e, h | .data _, k', e, h | .code _, k', e, h
+  | .wrap _, k', e, h | .bool, k', e, h | .bv _ _, k', e, h | .char, k', e, h | .real, k', e, h
+  | .unit, k', e, h | .sbv _, k', e, h | .fp _ _, k', e, h | .rm, k', e, h | .str, k', e, h
+  | .truth, k', e, h => by
+    simp only [LK.like] at e
+    rw [← LK.eqB_eq _ _ e]; exact h
+theorem likes_tabFree : ∀ {ks ks' : List LK}, LK.likes ks ks' = true → LK.tabFrees ks = true →
+    LK.tabFrees ks' = true
+  | [], [], _, _ => rfl
+  | k :: ks, k' :: ks', e, h => by
+    simp only [LK.likes, LK.tabFrees, Bool.and_eq_true] at e h ⊢
+    exact ⟨like_tabFree e.1 h.1, likes_tabFree e.2 h.2⟩
+  | [], _ :: _, e, _ | _ :: _, [], e, _ => by simp [LK.likes] at e
+end
+
 /-- The value `v'` of the lowered program is the lowering of a value of the type `T` in `env`, at
 the kind `k` or one like it. -/
 def TypingAt (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK)

@@ -228,7 +228,7 @@ theorem any_of_trV {v w' w : Value} (hw : (∃ i, w = .IntV i) ∨ ∃ b, w = .B
     rintro ps b e rfl
     cases Own.vk_any.mp hr with
     | prim hp => simp [IsPrim] at hp
-    | @kind k _ _ hk hr =>
+    | @kind k _ _ hk _ hr =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp hr
       all_goals cases v <;> exact hr.elim
@@ -247,9 +247,10 @@ theorem like_any : ∀ {k k' : LK}, k.like k' = true → Lowered.Sub k .any = tr
     cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at h
     simp only [Lowered.Sub] at hs ⊢
     exact likes_any h hs
-  | .mset _ _, k', h, _ | .mmap _ _ _ _, k', h, _ => by
+  | .mset _ _, k', h, hs | .mmap _ _ _ _, k', h, hs => by
+    have ht := like_tabFree h (by simpa only [Lowered.Sub] using hs)
     cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at h
-    rfl
+    simpa only [Lowered.Sub] using ht
   | .fn _ _, _, _, hs | .tupd _ _, _, _, hs => by simp [Lowered.Sub] at hs
   | .int, k', h, hs | .prim, k', h, hs | .any, k', h, hs | .data _, k', h, hs | .code _, k', h, hs
   | .wrap _, k', h, hs | .bool, k', h, hs | .bv _ _, k', h, hs | .char, k', h, hs | .real, k', h, hs
@@ -274,7 +275,7 @@ theorem own_any_tuple_inv {vs : List Value} {t : Value} (h : Own.VK K C .any (.T
   cases Own.vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data => cases Own.vk_data.mp r
     all_goals exact r.elim
@@ -287,7 +288,7 @@ theorem any_prim_codes {v w : Value} (hw : IsPrim w = true) (hr : Own.VK K C .an
   | prim hp => exact Own.vk_any.mpr (.prim hp)
   | code h hb => exact Own.vk_any.mpr (.code h hb)
   | adt _ _ | tuple _ | prop _ _ _ _ => simp [IsPrim] at hw
-  | @kind k _ _ hk hr =>
+  | @kind k _ _ hk _ hr =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases Own.vk_data.mp hr; simp [IsPrim] at hw
     all_goals cases v <;> cases w <;> first | exact hr.elim | simp [IsPrim] at hw
@@ -320,7 +321,7 @@ theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty
   cases Own.vk_any.mp hr with
   | prim hp => simp [IsPrim] at hp
   | adt hc hs => exact ⟨_, _, _, _, rfl, hc, hs⟩
-  | @kind k _ _ hk hr =>
+  | @kind k _ _ hk _ hr =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases Own.vk_data.mp hr with
       | mk hc hk hs =>
@@ -617,6 +618,37 @@ theorem lookRel_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {xs 
     · rw [mget_off hk hx]
 
 omit [FunTyping] in
+/-- `lookRel_mget` at tables. -/
+theorem tabRel_mget {a b : LK} (hb : scalK b = true) {L : List Value}
+    (hLp : ∀ x ∈ L, IsPrim x = true) {xs es : List MapEntry}
+    {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true)
+    (h : TabRel (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) L xs d es d')
+    (hka : ∀ x x0, Own.VK K C a x0 x CT → x0 = x) {k : Value} (hkL : k ∈ L) :
+    mget es d' k = mget xs d k := by
+  rw [tabRel_iff hLp] at h
+  obtain ⟨a0, -, r0, rw0⟩ := h.1 k hkL
+  cases hka k a0 r0
+  exact scalK_eq hb (hpx _) rw0
+
+omit [FunTyping] in
+theorem mapLooks_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {A0 : Option Ty}
+    {xs es : List MapEntry} {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true)
+    (hpd : IsPrim d = true)
+    (h : MapLooks (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) A0 a xs d es d')
+    (hka : ∀ x x0, Own.VK K C a x0 x CT → x0 = x) {k : Value} (hk : IsPrim k = true)
+    (hkt : ∀ L, Lowered.tabAt A0 a = some L → k ∈ L) :
+    mget es d' k = mget xs d k := by
+  cases hL : Lowered.tabAt A0 a
+  · exact lookRel_mget ha hb hpx hpd ((mapLooks_none hL).mp h) (fun x _ => hka x) hk
+  · exact tabRel_mget hb (fun _ => tabAt_prim hL) hpx ((mapLooks_some hL).mp h) hka (hkt _ hL)
+
+omit [FunTyping] in
+/-- The maps whose keys are of a kind of `symKey` are tables only over the Booleans. -/
+theorem symKey_tab {a : LK} {A : Ty} (A0 : Option Ty) (h : symKey a A = true) :
+    Lowered.tabAt A0 a = none ∨ A = .BooleanType := by
+  cases a <;> cases A <;> simp [symKey, Lowered.tabAt, Lowered.tabAtB, LK.isTab] at h ⊢
+
+omit [FunTyping] in
 /-- The type of the elements of a set is told by its SMT value. -/
 theorem trT_of_set {A B : Ty} {xs ys : List Value} (h : trV D (.SetV A xs) = trV D (.SetV B ys)) :
     trT D (erase A) = trT D (erase B) := by
@@ -668,6 +700,26 @@ theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {en
     simp only [List.length_cons, sigmaTyped_length h.2]
   | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
     simp [Inox.Lowered.SigmaTyped] at h
+
+omit [FunTyping] in
+/-- A lookup of a map of Logos of entries at a key of the sort of its keys, where these are finite,
+or at any key otherwise, is that of its entries: it needs no canonical entries. -/
+theorem mapV_lookup_any {T : SmtType} (d : SmtValue) (es : List (SmtValue × SmtValue)) {x : SmtValue}
+    (hx : finKey T = true → x ∈ keysOf T) : __smtx_map_lookup (mapV T d es) x = lookupE d x es := by
+  cases hT : finKey T
+  · rw [mapV_inf hT, mapOf_lookup_any]
+  · rw [mapV_fin hT, tableOf, mapOf_lookup_any, lookupE_tableEs]
+    simp only [hx hT, ↓reduceIte]
+
+omit [FunTyping] in
+/-- Equal maps of Logos are of one sort of keys. -/
+theorem mapV_leaf_sort {T T' : SmtType} {d d' : SmtValue} {es es' : List (SmtValue × SmtValue)}
+    (h : mapV T d es = mapV T' d' es') : T = T' := by
+  obtain ⟨z, hz⟩ := mapV_leaf T d es
+  obtain ⟨z', hz'⟩ := mapV_leaf T' d' es'
+  have := congrArg Smtm.smt_map_default_leaf h
+  rw [hz, hz', Smtm.SmtMap.default.injEq] at this
+  exact this.1
 
 set_option maxHeartbeats 1600000 in
 mutual
@@ -758,10 +810,21 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         exact ⟨rfl, hp, hr⟩
     have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, Own.VK K C a x x CT := fun x hx =>
       (symKey_spec ha).2.2 hx
+    have hmB : ∀ x, HasV D (mget xs d x) B := fun x => by
+      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
+      · rw [h]; exact hdv.1
+      · exact (hkv _ _ hm).2.1
     have hbb : ∀ y, IsPrim y = true → HasV D y B → Own.VK K C b y y CT' := fun y hp hy => by
-      exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 hr.1)
-    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => by
-      obtain ⟨x0, -, h, -⟩ := hr.2.2.1 x hx; exact ⟨x0, h⟩
+      cases hL : Lowered.tabAt A0 a with
+      | none => exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 (mapLooks_default hL hr))
+      | some L =>
+        rcases symKey_tab A0 ha with h0 | rfl
+        · rw [hL] at h0; cases h0
+        have hx0 : Value.BoolV false ∈ L := Own.vk_tab_mem hL ((hkA _ (by simp [HasV])).2 CT)
+        obtain ⟨a0, -, -, r⟩ :=
+          ((tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp hr)).1 _ hx0
+        exact scalK_type hb (hpx a0) hp (hmB a0) hy (scalK_refl hb (hpx a0) r)
+    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => mapLooks_keys hr x hx
     have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
       rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) hD ha hx (hys y hy) e)
           fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
@@ -769,37 +832,51 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
           obtain ⟨z, hz⟩ := entryKeys_mem hy
           exact symKey_inj (K := K) (C := C) (CT := CT) hD ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
           fun y hy => by obtain ⟨z, hz⟩ := entryKeys_mem hy; exact (hkv _ _ hz).1.2]
-      exact lookRel_mget hsa hb hpx hdv.2 hr (fun y _ y0 h => (hself _ _ h).1) (hkA x hx).1
+      exact mapLooks_mget hsa hb hpx hdv.2 hr (fun y y0 h => (hself _ _ h).1) (hkA x hx).1
+        fun L hL => Own.vk_tab_mem hL ((hkA x hx).2 CT)
     have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
       obtain ⟨x, y⟩ := e; exact ⟨(hkv x y hm).1.1, (hkv x y hm).2.1⟩
-    have hdd := scalK_eq hb hdv.2 hr.1
-    refine ⟨.MapV A B xs d, ⟨htag, hbb d hdv.2 hdv.1, fun x hx _ => ?_, fun x hx => ?_, fun x y hm => ?_⟩,
-      hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2 hdv.1 hE, ?_⟩
-    · obtain ⟨z, hz⟩ := entryKeys_mem hx
-      refine ⟨x, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
+    have hv : ∀ x, Own.VK K C b (mget xs d x) (mget xs d x) CT' := fun x => by
       rcases mget_mem xs d x with h | ⟨y, hm, -⟩
       · rw [h]; exact hbb d hdv.2 hdv.1
       · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
-    · obtain ⟨z, hz⟩ := entryKeys_mem hx
-      refine ⟨x, .prim (hkv _ _ hz).1.2, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
-      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
-      · rw [h]; exact hbb d hdv.2 hdv.1
-      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
-    · exact ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩
+    have hka' : ∀ x ∈ entryKeys xs, Own.VK K C a x x CT' := fun x hx => by
+      obtain ⟨z, hz⟩ := entryKeys_mem hx; exact (hkA x (hkv _ _ hz).1.1).2 _
+    have hkp : ∀ x ∈ entryKeys xs, IsPrim x = true := fun x hx => by
+      obtain ⟨z, hz⟩ := entryKeys_mem hx; exact (hkv _ _ hz).1.2
+    have hrel : MapLooks (fun x x' => Own.VK K C a x x' CT') (fun x x' => Own.VK K C b x x' CT') A0 a
+        xs d xs d := by
+      cases hL : Lowered.tabAt A0 a
+      · exact (mapLooks_none hL).mpr ⟨hbb d hdv.2 hdv.1, fun x hx _ => ⟨x, hka' x hx, hv x⟩,
+          fun x hx => ⟨x, .prim (hkp x hx), hka' x hx, hv x⟩,
+          fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
+      · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (tabAt_prim hL hx),
+            Own.vk_tab_refl hL (by cases a <;> first | rfl | simp [symKey] at ha) hx,
+            by rw [mgetK_prim (tabAt_prim hL hx)]; exact hv x⟩,
+          fun x hx _ => ⟨x, Own.vk_tab_mem hL (hka' x hx), hka' x hx,
+            by rw [mgetK_prim (hkp x hx)]; exact hv x⟩,
+          fun x hx => Own.vk_tab_mem hL (hka' x hx), ⟨d, hbb d hdv.2 hdv.1⟩,
+          fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
+    refine ⟨.MapV A B xs d, ⟨htag, hrel⟩,
+      hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2.1 hB.2.2.2.2.2 hdv.1 hE, ?_⟩
     · rw [trV_map_retag (A := A) (B := B) es dw hA1 hB.1]
       have he' := he
       simp only [trV, Smtm.SmtValue.Map.injEq] at he'
-      have hl := congrArg Smtm.smt_map_default_leaf he'
-      rw [mapOf_leaf, mapOf_leaf, Smtm.SmtMap.default.injEq] at hl
-      have hget : ∀ a, trV D (getE D d' a ys) = trV D (getE D dw a es) := fun a => by
-        rw [trV_getE, trV_getE, ← mapOf_lookup_any, ← mapOf_lookup_any, he']
-      refine (trV_map_eq hD hB.1 hB.2.2.1 hdv.1 hdw hE hes).mpr
-        ⟨by rw [← hdd]; exact hl.2, fun e hm => ?_⟩
-      have hk : HasV D (entKey e) A := by
-        rcases List.mem_append.mp hm with h | h
-        · exact (hE e h).1
-        · exact (hes e h).1
-      rw [← hlk _ hk]; exact hget _
+      obtain ⟨_, _, _, _, -, -, -, -, -, hkO, -, -⟩ := hasV_map hw
+      have hTs := mapV_leaf_sort he'
+      rw [hTs, hA1] at he'
+      have hget : ∀ a, HasV D a A → trV D (getE D d' a ys) = trV D (getE D dw a es) := fun a ha => by
+        have hx : finKey (trT D A) = true → trV D a ∈ keysOf (trT D A) := fun hf =>
+          mem_keysOf hf (agrees_trV hD default a A ha).1
+        rw [trV_getE, trV_getE, ← mapV_lookup_any _ _ hx, ← mapV_lookup_any _ _ hx, he']
+      refine trV_map_ext hD hB.1 hkO hdv.1 hdw hE hes (fun hI => ?_) fun u hu => ?_
+      · have hl := congrArg Smtm.smt_map_default_leaf he'
+        rw [mapV_inf hI.finKey, mapV_inf hI.finKey, mapOf_leaf, mapOf_leaf,
+          Smtm.SmtMap.default.injEq] at hl
+        rcases symKey_tab A0 ha with hL | rfl
+        · rw [← scalK_eq hb hdv.2 (mapLooks_default hL hr)]; exact hl.2
+        · simp [KeyInf, trT, infSort] at hI
+      · rw [← hlk _ hu]; exact hget _ hu
   | .TupleType Ts, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
     unfold collTy at hc

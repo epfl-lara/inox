@@ -162,7 +162,7 @@ def nestCallOk (defs : List (SmtTerm × SmtTerm)) (c : SmtTerm) : Bool :=
     | none => false
     | some k => match smtArgs c with
       | [a] => decide (c = k.cls D a) && (k.field? a).any (ownTm D S Γ F V qs ns defs 20 k.T)
-      | [a, b] => !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
+      | [a, b] => k.hasF && !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
           ownTm D S Γ F V qs ns defs 20 k.T b
       | _ => false
 
@@ -605,16 +605,16 @@ theorem inv_nestCallsWith {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hc
       by rw [hgs]; exact .cons (hcx hv) .nil, n, w', .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
   · next a b _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨hfp, hc⟩, ha⟩, hb⟩ := hc
+    obtain ⟨⟨⟨⟨hkf, hfp⟩, hc⟩, ha⟩, hb⟩ := hc
     obtain ⟨x, hx, hea, hox, hfx⟩ := hown _ _ _ ha
     obtain ⟨y, hy, heb, hoy, hfy⟩ := hown _ _ _ hb
     obtain ⟨v, hv, -, -⟩ := (hns q hq).2 x (hcx hx) hox (hfx.mono (hVs q hq))
     obtain ⟨w, hw', -, -⟩ := (hns q hq).2 y (hcx hy) hoy (hfy.mono (hVs q hq))
-    obtain ⟨n, β, hn, -⟩ := (hok q (hns q hq).1).eqv x y v w (hcx hx) (hcx hy) hv hw'
+    obtain ⟨n, β, hn, -⟩ := (hok q (hns q hq).1).eqv (classShape_hasF hk ▸ hkf) x y v w (hcx hx) (hcx hy) hv hw'
     replace hn := hn.resolve_right fun h => by
-      rw [classShape_prop hk h.1] at hfp; cases hfp
-    exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
-      by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
+      rw [classShape_prop hk hkf h.1] at hfp; cases hfp
+    exact ⟨k.sf, hsf hkf, [a, b], [x, y], hc, by simp [hea, heb],
+      by rw [hfs hkf]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn hkf]; exact hn⟩⟩
   · cases hc
 
 end Sound

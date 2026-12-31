@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Applications.Checks
+public import Inox.Joined.TypingsTrue
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -278,7 +279,7 @@ theorem structV_anyR {K : CMap} {C : Codes} {R : LK → Value → Value → Prop
   | _, _, hv, .tuple hs => .tuple (structV_anyRs hR (structV_tuple hv) hs)
   | _, _, _, .code _ _ => .prim rfl
   | _, _, hv, .prop _ _ _ _ => by cases hv with | prim h => simp [IsPrim] at h
-  | _, _, hv, .kind _ h => hR _ _ _ hv h
+  | _, _, hv, .kind _ _ h => hR _ _ _ hv h
 theorem structV_anyRs {K : CMap} {C : Codes} {R : LK → Value → Value → Prop}
     (hR : ∀ k v v', StructV v → R k v v' → StructV v') :
     ∀ {vs vs' : List Value}, (∀ x ∈ vs, StructV x) → Own.AnyRs K C R vs vs' → ∀ x ∈ vs', StructV x
@@ -338,15 +339,26 @@ theorem structV_vk {K : CMap} {C : Codes} {CT : DCodes} (hC : C.Plain) {k : LK} 
   obtain ⟨n, h⟩ := Own.vk_iff_vkw.mp ((vk_own hC).mp h)
   exact structV_vkn n hv h
 
+/-- The call of a function at an expression whose value is one that the call of the function at is
+`true` is `true`. -/
+theorem typFn_call {A : Asm} {G : Graph} {O : Oracle} {P : Program} {g : Id} {e : Expr} {env : Env}
+    {w : Value} {n : Int} (he : fevalA A G O P n env e = .Ok w)
+    (hc : fcallA A G O P n g [] (env_types env) [w] = .Ok (.BoolV true)) :
+    feval_boolA A G O P n env (.FunctionInvocation g [] [e]) = .Ok true := by
+  rw [feval_boolA, fevalA, feval_listA, he, feval_listA]
+  simp only [hc]
+
 /-- The assumption `c` of `leafTypingOk` holds where `es` has a value of the type `T`. -/
 theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
     (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
-    (hIH : InvsOn noGraph O R.program)
+    (hIH : InvsHeld O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+      (L.sig R).cmap C CT (env_types env') v)
     {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {es : Expr} {T : Ty} {c : Expr}
     (h : leafTypingOk R L tv Γ es T c = true) {u : Value} {bsE : List Binding}
@@ -354,7 +366,7 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     (htu : O.has_type R.program (Env.Env [] bsE) u T = true) :
     ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' c = .Ok true := by
   simp only [leafTypingOk, Bool.or_eq_true] at h
-  rcases h with ((((h | h) | hrt) | h) | h) | hq
+  rcases h with (((((h | h) | hrt) | h) | h) | hq) | htf
   rotate_left 4
   · -- the inhabitation of a type parameter, a variable of the query that is true
     split at h
@@ -381,6 +393,25 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
           simp [feval_boolA, fevalA, hev m hm, structV_refl hO hne hsu m]⟩
       · cases hl
     · cases hq
+  · -- the call of the typing function of the type, at the lowering
+    unfold typFnLeafOk at htf
+    split at htf
+    · next g e' s Ts =>
+      simp only [Bool.and_eq_true] at htf
+      obtain ⟨⟨-, hsm⟩, htf⟩ := htf
+      split at htf
+      · next e'' k g0 s' hl hf =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at htf
+        obtain ⟨⟨rfl, he⟩, hk⟩ := htf
+        cases Inox.Lowered.exprEq_eq _ _ _ he
+        cases LK.eqB_eq _ _ hk
+        obtain ⟨-, u', hvku, B', hev⟩ :=
+          hLE (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 _ (hu _ 0)
+        obtain ⟨f0, hb⟩ := hTF hsm u' u _ g0 s' (Env.Env [] bsE) (.ADTType s Ts) (typFnOf_mem hf)
+          (resolve_nil hO _) htu hvku
+        exact ⟨max (max 0 B') f0, fun m hm => typFn_call (hev m (by omega)) (hb m (by omega))⟩
+      · cases htf
+    · cases htf
   · -- the typing symbol, called at the lowering
     split at h
     · next g e' =>
@@ -845,9 +876,11 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
     (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
-    (hIH : InvsOn noGraph O R.program)
+    (hIH : InvsHeld O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+      (L.sig R).cmap C CT (env_types env') v)
     {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {ps : List PartDef}
     (hPA : ∀ d ∈ ps, PartAt O R bs d ∧ OneLow O P R L C CT ∧
@@ -875,7 +908,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
       obtain rfl := Inox.Lowered.exprEq_eq _ _ _ h.1
       refine partGuard_holds hO hTW (hPA d hd).2.1 (hPA d hd).2.2 hEnv hLE (hPA d hd).1 h.2 (fun e U c hc w bsE' hw hwt => ?_) hu hty
       exact ih e U none c hc w bsE' hw hwt (fun _ _ h => by cases h)
-    · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne htv h hu hty
+    · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne hTF htv h hu hty
     · split at h
       · next b => subst h; exact ⟨0, fun m _ => by simp [feval_boolA, fevalA]⟩
       · next as =>
@@ -982,9 +1015,11 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
     (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
-    (hIH : InvsOn noGraph O R.program)
+    (hIH : InvsHeld O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+      (L.sig R).cmap C CT (env_types env') v)
     (hinv : ∀ es T a, invLeafP R L Γ es T a = true → ∀ (v : Value) (bsE : List Binding),
       (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
       O.has_type R.program (Env.Env [] bsE) v T = true →
@@ -1006,7 +1041,7 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     simp only [Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
     · -- an assumption of `unfTypingOk`, a Boolean expression
-      obtain ⟨N, hN⟩ := unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne
+      obtain ⟨N, hN⟩ := unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne hTF
         (fun y h => by cases h) (ps := []) (fun _ h => by cases h) 40 es T κ a (Bool.and_eq_true_iff.mp h).2 v bsE hu hty hκ
       exact ⟨N, fun m hm => ftruth_of_boolA (hN m hm)⟩
     · -- the lowering of the call of the invariant of the datatype
@@ -1115,8 +1150,10 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
     (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
-    (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain)
+    (hIH : InvsHeld O R.program) (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain)
     (hne : ∀ c, sort_equality P c = none)
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+      (L.sig R).cmap C CT (env_types env') v)
     (hWA : ∀ g e, witTypedAsm R L g e = true → ∃ N : Int, ∀ m, N ≤ m →
       feval_boolA (asmC G O P) G O P m env' (.FunctionInvocation g [] [e]) = .Ok true) {r : TermSteps}
     (htv : ∀ y, trueVar R r L y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) :
@@ -1127,7 +1164,7 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   · split at h
     · exact hWA _ _ h
     · cases h
-  exact unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne htv (ps := []) (fun _ h => by cases h) 40 _ T none g h v bsE
+  exact unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne hTF htv (ps := []) (fun _ h => by cases h) 40 _ T none g h v bsE
     (fun A m => by simp only [fevalA, env_vars, hv]) ht (fun _ _ h => by cases h)
 
 end Unfolded

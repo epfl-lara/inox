@@ -29,8 +29,9 @@ This module proves:
 * `cxCheck_of_all`, `cxsOk_of_free_all`;
 * `vacSkolemB_of_not_inst`, `vacSkolemB_of_ant`, `cxVacCheck_of_all`, and `cxsOk_of_vac_all`.
 
-What remains unproved is that `withSkolems` places every counterexample step in a fresh order
-for Inox's output, and that Inox's counterexamples always satisfy `cxCheck` or `cxVacCheck`.
+`withSkolems` places every counterexample step in a fresh order wherever there is one
+(`Introduced.withSkolems_mem`, `Introduced.withSkolems_fresh`). What remains unproved is that Inox's
+counterexamples always satisfy `cxCheck` or `cxVacCheck`.
 -/
 
 namespace Inox.Rules.Coverage

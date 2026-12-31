@@ -266,10 +266,8 @@ def varPart (D : List Data) (Γ : List (Id × Ty)) (K : List (Expr × Id)) : Exp
     | _ => none
   | _ => none
 
-/-- `c` states nothing of the values of the variables `Γ`, where `K` holds: it is `true`, an equality of a part
-of a variable (`varPart`) with itself, or the call at such a part of a function of `ts`, which are ones that are
-`true`, or of one that `iv` gives the variable and the type of the part, as the invariant of the values there. -/
-def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
+/-- `typingAtom` but for the atoms of `rf`. -/
+def plainAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
     (K : List (Expr × Id)) : Expr → Bool
   | .BooleanLiteral b => b
   | .Equals a b =>
@@ -278,26 +276,35 @@ def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id �
     ts.contains g || (partRoot a).any fun y => iv g y T
   | _ => false
 
+/-- `c` states nothing of the values of the variables `Γ`, where `K` holds: it is `true`, an equality of a part
+of a variable (`varPart`) with itself, or the call at such a part of a function of `ts`, which are ones that are
+`true`, or of one that `iv` gives the variable and the type of the part, as the invariant of the values there, or one
+that `rf` accepts where `K` holds, as the refinement of the values of a part. -/
+def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
+    (rf : List (Expr × Id) → Expr → Bool) (K : List (Expr × Id)) (c : Expr) : Bool :=
+  rf K c || plainAtom D Γ ts iv K c
+
 /-- `c` is a typing of the variables `Γ`, where `K` holds and within `n` unfoldings of the typings of the sets
 of `sd`: a conjunction of ones of `typingAtom`, of ones of the fields of a constructor, where the value is of
 it, and of unfolded ones of sets. -/
-def isTyping (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool) (sd : List (Expr × Id × Id)) :
+def isTyping (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
+    (rf : List (Expr × Id) → Expr → Bool) (sd : List (Expr × Id × Id)) :
     Nat → List (Expr × Id) → Expr → Bool
   | 0, _, _ => false
-  | n + 1, K, c => (conjsOf c).all fun c => typingAtom D Γ ts iv K c || match c with
+  | n + 1, K, c => (conjsOf c).all fun c => typingAtom D Γ ts iv rf K c || match c with
     | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals q' (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
           (.Variable rest))) b) => Inox.Lowered.exprEq 0 q' q && hasPart sd (q, e, rest) &&
-            (varPart D Γ K q).isSome && isTyping D Γ ts iv sd n K b
-    | .IfExpr (.BooleanLiteral true) a _ => isTyping D Γ ts iv sd n K a
+            (varPart D Γ K q).isSome && isTyping D Γ ts iv rf sd n K b
+    | .IfExpr (.BooleanLiteral true) a _ => isTyping D Γ ts iv rf sd n K a
     | .IfExpr (.IsConstructor a k) b b' => (varPart D Γ K a).any (fun | .ADTType _ [] => true | _ => false) &&
-        isTyping D Γ ts iv sd n ((a, k) :: K) b && isTyping D Γ ts iv sd n K b'
+        isTyping D Γ ts iv rf sd n ((a, k) :: K) b && isTyping D Γ ts iv rf sd n K b'
     | _ => false
 
 /-- The constraint `q` of the query without the typings that it assumes. -/
-def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool) (sd : List (Expr × Id × Id)) :
-    Expr → Expr
-  | .Assume a b => if isTyping D Γ ts iv sd 10 [] a then dropTypings D Γ ts iv sd b else .Assume a b
+def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (iv : Id → Id → Ty → Bool)
+    (rf : List (Expr × Id) → Expr → Bool) (sd : List (Expr × Id × Id)) : Expr → Expr
+  | .Assume a b => if isTyping D Γ ts iv rf sd 10 [] a then dropTypings D Γ ts iv rf sd b else .Assume a b
   | q => q
 
 /-- The variables of the element and of the rest of each set of `sd` have its first element and the set of
@@ -327,6 +334,12 @@ def InvParts (G : Graph) (O : Oracle) (P : Program) (D : List Data) (Γ : List (
     (lk : Id → Result Value) (iv : Id → Id → Ty → Bool) : Prop :=
   ∀ g y T T0 v0 v, iv g y T = true → Γ.lookup y = some T0 → lk y = .Ok v0 → PartOf D v0 T0 v T →
     ∃ M : Int, ∀ m, M ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true)
+
+/-- The atoms that `rf` accepts where `K` holds hold where the expressions of `K` are of the constructors that
+it gives them. -/
+def RefAtoms (G : Graph) (O : Oracle) (P : Program) (env : Env) (rf : List (Expr × Id) → Expr → Bool) : Prop :=
+  ∀ K c, rf K c = true → KnownCtors G O P env K →
+    ∃ M : Int, ∀ m, M ≤ m → feval_bool G O P m env c = .Ok true
 
 omit [FunTyping] in
 theorem select_field_some : ∀ {fs : List (Id × Ty)} {vs : List Value} {x : Id}, vs.length = fs.length →
@@ -442,10 +455,15 @@ theorem typingAtom_eval [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D)
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
     {iv : Id → Id → Ty → Bool} (hiv : InvParts G O P D Γ (lookup_var bs) iv)
+    {rf : List (Expr × Id) → Expr → Bool} (hrf : RefAtoms G O P (.Env [] bs) rf)
     {K : List (Expr × Id)} (hK : KnownCtors G O P (.Env [] bs) K)
-    {c : Expr} (h : typingAtom D Γ ts iv K c = true) :
+    {c : Expr} (h : typingAtom D Γ ts iv rf K c = true) :
     ∃ M : Int, ∀ m, M ≤ m → feval_bool G O P m (.Env [] bs) c = .Ok true := by
-  unfold typingAtom at h
+  by_cases hr : rf K c = true
+  · exact hrf K c hr hK
+  replace h : plainAtom D Γ ts iv K c = true := by simpa [typingAtom, hr] using h
+  clear hr
+  unfold plainAtom at h
   split at h
   · subst h; exact ⟨0, fun m _ => by simp [feval_boolA, fevalA]⟩
   · next a b =>
@@ -481,18 +499,19 @@ theorem isTyping_eval [ByResults] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF :
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
     {iv : Id → Id → Ty → Bool} (hiv : InvParts G O P D Γ (lookup_var bs) iv)
+    {rf : List (Expr × Id) → Expr → Bool} (hrf : RefAtoms G O P (.Env [] bs) rf)
     {sd : List (Expr × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) :
     ∀ (n : Nat) {K : List (Expr × Id)} {c : Expr}, KnownCtors G O P (.Env [] bs) K →
-      isTyping D Γ ts iv sd n K c = true →
+      isTyping D Γ ts iv rf sd n K c = true →
         ∃ M : Int, ∀ m, M ≤ m → feval_bool G O P m (.Env [] bs) c = .Ok true
   | 0, _, _, _, h => by simp [isTyping] at h
   | n + 1, K, c, hK, h => by
-    have ih := fun {K c} => isTyping_eval hO hD hF hPD hvs hbs hts hiv hsd n (K := K) (c := c)
+    have ih := fun {K c} => isTyping_eval hO hD hF hPD hvs hbs hts hiv hrf hsd n (K := K) (c := c)
     simp only [isTyping, List.all_eq_true, Bool.or_eq_true] at h
     have key : ∀ c' ∈ conjsOf c, ∃ M : Int, ∀ m, M ≤ m → feval_bool G O P m (.Env [] bs) c' = .Ok true := by
       intro c' hc'
       rcases h c' hc' with h | h
-      · exact typingAtom_eval hO hD hF hPD hvs hbs hts hiv hK h
+      · exact typingAtom_eval hO hD hF hPD hvs hbs hts hiv hrf hK h
       · split at h
         · next q _ q' _ e rest b =>
           simp only [Bool.and_eq_true, hasPart, List.any_eq_true, beq_iff_eq, Option.isSome_iff_exists] at h
@@ -554,15 +573,16 @@ theorem dropTypings_sound [ByResults] [G.Reads] (hO : O.Sound) (hD : DataOk D) (
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
     {iv : Id → Id → Ty → Bool} (hiv : InvParts G O P D Γ (lookup_var bs) iv)
+    {rf : List (Expr × Id) → Expr → Bool} (hrf : RefAtoms G O P (.Env [] bs) rf)
     {sd : List (Expr × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) : ∀ {q : Expr} {B : Int},
-    (∀ m, B ≤ m → feval G O P m (.Env [] bs) (dropTypings D Γ ts iv sd q) = .Ok (.BoolV true)) →
+    (∀ m, B ≤ m → feval G O P m (.Env [] bs) (dropTypings D Γ ts iv rf sd q) = .Ok (.BoolV true)) →
       ∃ M : Int, ∀ m, M ≤ m → feval G O P m (.Env [] bs) q = .Ok (.BoolV true) := by
   intro q
-  fun_induction dropTypings D Γ ts iv sd q with
+  fun_induction dropTypings D Γ ts iv rf sd q with
   | case1 a b h ih =>
     intro B hb
     obtain ⟨M, hM⟩ := ih hb
-    obtain ⟨N, hN⟩ := isTyping_eval hO hD hF hPD hvs hbs hts hiv hsd 10 (K := []) (fun p hp => by cases hp) h
+    obtain ⟨N, hN⟩ := isTyping_eval hO hD hF hPD hvs hbs hts hiv hrf hsd 10 (K := []) (fun p hp => by cases hp) h
     refine ⟨max M N, fun m hm => ?_⟩
     rw [fevalA, hN m (le_trans (le_max_right _ _) hm)]
     simpa using hM m (le_trans (le_max_left _ _) hm)

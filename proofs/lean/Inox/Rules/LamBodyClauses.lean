@@ -45,8 +45,16 @@ def lamBodyClause? (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (
   if lamUnfoldAtB p J D S prem lhs b q && decide (__smtx_typeof (.imp prem (.eq lhs b)) = SmtType.Bool) then
     some (.imp prem (.eq lhs b)) else none
 
+/-- The applications in the guards of the facts of `r`, such as those in the terms that two lambdas capture, in the
+fact that they are equal where these are. -/
+def guardApps (r : TermSteps) : List SmtTerm :=
+  (r.facts.flatMap fun t => match asImp (__eo_to_smt t) with
+    | some (prem, _) => (appTerms prem).filter fun c => !(smtArgs c).isEmpty
+    | none => []).uniqT
+
 /-- What the bodies of the lambdas `qs` are at the applications that a fact of `r` unfolds to a term that
-isn't the body (`lamUnfoldAtB`). -/
+isn't the body (`lamUnfoldAtB`), at the applications in this term, such as that of the lambda that Inox makes of a
+part of the body, and at those of `guardApps`. -/
 def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (qs : List LamCode) : List SmtTerm :=
   if qs.isEmpty || !dataCheck D then [] else
@@ -54,9 +62,11 @@ def lamBodyClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
     | some (prem, conc) => match unfoldConc conc with
       | some (lhs, rhs) =>
         if qs.any (lamUnfoldAtB p J D S prem lhs rhs) then [] else
-          qs.filterMap (lamBodyClause? p J D S prem lhs)
+          (lhs :: (appTerms rhs).filter fun c => !(smtArgs c).isEmpty).flatMap fun lhs =>
+            qs.filterMap (lamBodyClause? p J D S prem lhs)
       | none => []
-    | none => []).uniqT
+    | none => []).uniqT ++
+  ((guardApps r).flatMap fun lhs => qs.filterMap (lamBodyClause? p J D S (.Boolean true) lhs)).uniqT
 
 section Sound
 variable [FunTyping]
@@ -74,25 +84,33 @@ theorem lamBodyClauses_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p :
   · cases hc
   next hD =>
   simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hD
-  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hc)
-  split at hc
-  swap
-  · cases hc
-  split at hc
-  swap
-  · cases hc
-  split at hc
-  · cases hc
-  obtain ⟨q, hq, hc⟩ := List.mem_filterMap.mp hc
-  unfold lamBodyClause? at hc
-  dsimp only at hc
-  split at hc
-  swap
-  · cases hc
-  next h =>
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  cases hc
-  exact eval_imp_of C.hty hctx.wf h.2 fun hp => lamUnfoldAt_sound C hD.2 hctx hJ (hqs q hq) hp h.1
+  have key : ∀ {prem lhs : SmtTerm}, c ∈ qs.filterMap (lamBodyClause? p J D S prem lhs) →
+      __smtx_model_eval M c = SmtValue.Boolean true := by
+    intro prem lhs hc
+    obtain ⟨q, hq, hc⟩ := List.mem_filterMap.mp hc
+    unfold lamBodyClause? at hc
+    dsimp only at hc
+    split at hc
+    swap
+    · cases hc
+    next h =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    cases hc
+    exact eval_imp_of C.hty hctx.wf h.2 fun hp => lamUnfoldAt_sound C hD.2 hctx hJ (hqs q hq) hp h.1
+  rcases List.mem_append.mp hc with hc | hc
+  · obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hc)
+    split at hc
+    swap
+    · cases hc
+    split at hc
+    swap
+    · cases hc
+    split at hc
+    · cases hc
+    obtain ⟨l, -, hc⟩ := List.mem_flatMap.mp hc
+    exact key hc
+  · obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hc)
+    exact key hc
 
 /-- What the bodies of the lambdas of `T` are (`lamBodyClauses`), in the intended models where their
 codes have their meaning. -/

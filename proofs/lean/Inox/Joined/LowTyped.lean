@@ -347,14 +347,15 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
 /-- The values without repeats among those of a type that the semantics compares are distinct to
 it. -/
 theorem distinct_dedup [FunTyping] [FunCodes] (hO : O.Sound) {P : Program} (hD : DataOk D)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) {xs : List Value} (hxs : ∀ x ∈ xs, HasV D x A)
-    (hn : (xs.map canonD).Nodup) : distinct_values O P 0 xs = .Ok true := by
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) (hfA : finFreeD D A = true) {xs : List Value}
+    (hxs : ∀ x ∈ xs, HasV D x A) (hn : (xs.map canonD).Nodup) : distinct_values O P 0 xs = .Ok true := by
   classical
   rw [Inox.Bridge.distinct_of_eq hO (κ := canonD) (fun a ha => no_closure_hasV hE (hxs a ha))
     fun a ha b hb => ?_]
   · simpa using hn
   · rw [value_eq_hasV hD hO P hPD hE (hxs a ha) (hxs b hb)]
-    simp only [trV_canonD_eq hD hE (hxs a ha) (hxs b hb)]
+    simp only [trV_canonD_eq hD hE (hxs a ha) (hxs b hb) (noFin_hasV hfA (hxs a ha))
+      (noFin_hasV hfA (hxs b hb))]
 
 /-- A value of a type of the input that has a kind is lowered to a value of the type that `lowTy`
 gives in the program of the query with the refinements `Rf` of the fields of its constructors, also where
@@ -551,7 +552,10 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
       obtain ⟨k, hkk, -⟩ := Option.map_eq_some_iff.mp hkT.choose_spec
       obtain ⟨_, _, hy, hys⟩ := ofTy_set hrep
       cases hy
-      have hok : ekTyOk D τ τs M (O.resolve (env_types E) A) = true := hok
+      have hff : finFreeD D (lowTy τs M (O.resolve (env_types E) A)) = true := by
+        simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.2
+      have hok : ekTyOk D τ τs M (O.resolve (env_types E) A) = true := by
+        simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.1
       obtain ⟨_, _, he, -, -, hVs⟩ := hasV_set hV
       simp only [lowA, lowTy, lowAl_eq] at he ⊢
       cases he
@@ -564,7 +568,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         have := List.sizeOf_lt_of_mem hx0
         simp only [Value.SetV.sizeOf_spec] at hsz
         omega
-      · exact distinct_dedup hO hDO hPD (ek_eq hF hok) hVs (dedupTr_nodup _ _)
+      · exact distinct_dedup hO hDO hPD (ek_eq hF hok) hff hVs (dedupTr_nodup _ _)
     | MapType A B =>
       subst hres
       obtain ⟨_, _, es, d, rfl, -, -, hd, hes, -⟩ := (has_type_map hO hTW).mp h
@@ -579,7 +583,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
       obtain ⟨_, _, _, _, hy, hyd, hys⟩ := ofTy_entries hrep
       cases hy
       simp only [ekTyOk, Bool.and_eq_true] at hok
-      obtain ⟨⟨hA, hB⟩, -⟩ := hok
+      obtain ⟨⟨hA, hB⟩, -, hff⟩ := hok
       obtain ⟨_, _, _, _, he, -, -, -, -, -, -, hVs⟩ := hasV_map hV
       simp only [lowA, lowTy, lowAe_eq] at he ⊢
       cases he
@@ -597,7 +601,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         exact ⟨hIH a0 (by omega) A E E' (hes a0 b0 hx0).1 _ rfl a ra (hys a b hx).1 (hhe a b hx).1 ⟨_, h1⟩ hA,
           hIH b0 (by omega) B E E' (hes a0 b0 hx0).2 _ rfl b rb (hys a b hx).2 (hhe a b hx).2 ⟨_, h2⟩ hB⟩
-      · refine distinct_dedup hO hDO hPD (ek_eq hF hA) (keys_hasV hVs) ?_
+      · refine distinct_dedup hO hDO hPD (ek_eq hF hA) hff (keys_hasV hVs) ?_
         rw [Inox.Bridge.map_keys_eq, List.map_map]
         exact dedupTr_nodup (fun e => canonD (entryKey e)) _
     | ADTType s args =>

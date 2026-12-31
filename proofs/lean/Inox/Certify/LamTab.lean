@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.LamNest
+public import Inox.Certify.CodeFails
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -61,6 +62,7 @@ def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
 omit [ByResults] in
 @[csimp] theorem lamTab_eq_once : @lamTab = @lamTabOnce := rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamTab { R with interps := is } r L = lamTab R r L := by
   have h2 : ∀ L', lamFailOkB true { R with interps := is } r L' = lamFailOkB true R r L' := fun L' => by
@@ -104,10 +106,10 @@ structure ReadName where
 def namePairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc)
     (a1 a2 : ReadName) : List (List (SmtTerm × SmtTerm)) :=
   let ps := if a1.ok && a2.ok then lamPairsS R L D a1.lets a2.lets else []
-  if ps.isEmpty && a1.ok && a2.ok then
-    (match a1.src, a2.src with
+  if !ps.any (·.all fun t => t.1 == t.2) && a1.ok && a2.ok then
+    ps ++ ((match a1.src, a2.src with
       | some s1, some s2 => innerPairs R L D Ns s1 s2
-      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets
+      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets)
   else ps
 
 /-- `lamEqX`, which reads each lambda that the query names once. -/
@@ -120,7 +122,7 @@ def lamEqXOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let L1 := { L with ur := [] }
   let L2 := L.withRefs R r
   let ns : List (LamName LamRef × ReadName) := ns.map fun n =>
-    (n, ⟨srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref, lamSrc? R L D Γ n.ref, letSrc? R L D Γ n.ref⟩)
+    (n, ⟨n.ref.calls.isEmpty && (srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref), lamSrc? R L D Γ n.ref, letSrc? R L D Γ n.ref⟩)
   let Ns := ns.filterMap fun n => if n.2.ok then (n.2.src.filter (·.okB)).map (⟨n.1, ·⟩) else none
   (ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.1.code = n2.1.code then [] else
     ((namePairsS R L D Ns n1.2 n2.2).map (Inox.Rules.lamEqClause n1.1 n2.1)).filter
@@ -149,13 +151,11 @@ theorem lamEqOf_interps (R : InputRead) (is : List Interpretation) (r : TermStep
   have h := namePairs_interps R is r L
   unfold namePairs at h
   funext C
-  simp only [lamEqOf, h]
-  rfl
+  simp only [lamEqOf, h, lamNames_interps, lamNamesIn_interps]
 
 theorem lamEqX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamEqX { R with interps := is } r L = lamEqX R r L := by
-  simp only [lamEqX, namePairs_interps R is r L]
-  rfl
+  simp only [lamEqX, namePairs_interps R is r L, lamNames_interps]
 
 /-- **The codes of the lambdas of the query have their meaning** in the models that agree with the
 graph of the link. -/
@@ -174,12 +174,14 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   unfold lamTab
   have hD : Decides O R.program := decides hO hR hTW _
   have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
+    obtain ⟨_, rfl | rfl⟩ := hL.link
+    · rw [qryFun_inBs, qryFun_ur]; exact hF
+    · rw [qryFun_inBs, qryFun_withRefs]; exact hF
   -- the lambdas of the table are ones of the link of the graph
   have hok : ∀ q ∈ lamCodesOf R r L0, ∃ u e, lamOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = true ∧
@@ -236,30 +238,36 @@ theorem lamNames_at [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) :
     ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = .Boolean true →
-      srcOk2 R r L0 n.ref = true →
+      srcOkC R r L0 n.ref = true → (∀ c ∈ n.ref.calls, CallsBack O R L G (linkProgram R r L0) ∧
+        Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M c) →
       ∀ s, lamSrc? R L (dataOf r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n.ref = some s → s.okB = true →
       s.At R L O (dataOf r) bs M n.code := by
-  have hok2 : ∀ n, srcOk2 R r L0 n = true → srcOkB R L (dataOf r) (sigsR r)
+  have hok2 : ∀ n, srcOkC R r L0 n = true → srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n = true := by
     intro n h
-    simp only [srcOk2, Bool.and_eq_true] at h
+    simp only [srcOkC, Bool.and_eq_true] at h
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · rw [← h.1]
       exact congrFun (congrFun (congrFun (congrFun (srcOkB_inBs R _ _) _) _) _) n
     · rw [← h.2]
       exact congrFun (congrFun (congrFun (congrFun (srcOkB_inBs R _ _) _) _) _) n
-  intro n hn hg h s hs hok'
-  rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, rfl⟩
+  intro n hn hg h hW s hs hok'
+  rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, W, rfl⟩
   · exact queryLam_at hL hS.data hbs hEnv hV hc (hok2 _ h) hs hok'
-  · exact liftedLam_at hO hL hty hS hP hbs hEnv hw hcalls hV (hok2 _ h) hs (guard_defs hg).1
+  · exact liftedLam_at hO hL hty hS hP hbs hEnv hw hcalls hV (hok2 _ h) hs (defGuards hg) hW
+
+/-- `CloOk` of the link whose values the graph has. -/
+theorem cloOk_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph} [G.Reads] {vs : List Value}
+    (hL : LamsLinked O R r L0 L G vs) (h : CloOk R L0) : CloOk R L := by
+  obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact ⟨h.clo⟩
 
 /-- `lamNames_at`, of the classes of the closures, for the lambdas with the lets around them too (`letSrc?`). -/
-theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -269,38 +277,40 @@ theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) :
     ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = .Boolean true →
-      srcOk2 R r L0 n.ref = true → ∀ s, letSrc? R L (dataOf r)
+      srcOkC R r L0 n.ref = true → (∀ c ∈ n.ref.calls, CallsBack O R L G (linkProgram R r L0) ∧
+        Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M c) → ∀ s, letSrc? R L (dataOf r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n.ref = some s → s.okB = true →
       L.jfTy (erase (L.dTy R s.h)) = false → s.Coded R L O (dataOf r) bs M n.code := by
-  have hok2 : ∀ n, srcOk2 R r L0 n = true → srcOkB R L (dataOf r) (sigsR r)
+  have hok2 : ∀ n, srcOkC R r L0 n = true → srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n = true := by
     intro n h
-    simp only [srcOk2, Bool.and_eq_true] at h
+    simp only [srcOkC, Bool.and_eq_true] at h
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · rw [← h.1]
       exact congrFun (congrFun (congrFun (congrFun (srcOkB_inBs R _ _) _) _) _) n
     · rw [← h.2]
       exact congrFun (congrFun (congrFun (congrFun (srcOkB_inBs R _ _) _) _) _) n
   have hcall : ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = .Boolean true →
-      ∀ sg caps defs, n.ref = .call sg caps defs →
+      ∀ sg caps defs W, n.ref = .call sg caps defs W →
       n.code = spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm) ∧
       ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true := by
-    intro n hn hg sg caps defs he
-    rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, rfl⟩
+    intro n hn hg sg caps defs W he
+    rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, W, rfl⟩
     · cases he
     · cases he
-      exact ⟨rfl, (guard_defs hg).1⟩
-  intro n hn hg h s hs ok q
-  exact letSrc_coded hO hEC hRsp hTW (fun on => (hR on).told) hL hty hS hP hbs hEnv hw hcalls hV
-      (hok2 _ h) hs q (fun hs => lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h s hs ok) (hcall n hn hg)
+      exact ⟨rfl, defGuards hg⟩
+  intro n hn hg h hW s hs ok q
+  exact letSrc_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV
+      (hok2 _ h) hs q (fun hs => lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h hW s hs ok)
+      (fun sg caps defs W he => ⟨(hcall n hn hg sg caps defs W he).1, (hcall n hn hg sg caps defs W he).2, by rw [he] at hW; exact hW⟩)
 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
-theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
+theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -310,18 +320,19 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) : LamsEq (lamNamesOf R r L0 C) (namePairs R r L0) M := by
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) : LamsEq (lamNamesOf R r L0 C) (namePairs R r L0) M := by
   intro n1 hn1 n2 hn2 hg1 hg2 ts hts ht
   have hsrc : ∀ Γ, lamPairs R L0 (dataOf r) Γ = lamPairs R L (dataOf r) Γ := by
     intro Γ
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
       refine (congrFun (lamPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _) Γ).symm <;> rfl
-  have hat := lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C
+  have hat := fun n hn hg h => lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C n hn hg (srcOk2_ok h).1 (srcOk2_ok h).2
   have hsrcs : ∀ Γ, lamSrc? R L0 (dataOf r) Γ = lamSrc? R L (dataOf r) Γ := by
     intro Γ
     funext n
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> cases n <;> rfl
-  have hcoded := lamNames_coded hO hEC hRsp hTW hR hL hty hS hP hbs hEnv hw hcalls hV C
+  have hcoded := fun n hn hg h => lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C n hn hg
+    (srcOk2_ok h).1 (srcOk2_ok h).2
   have href : ∀ ts ∈ refPairs R r L0 n1.ref n2.ref, (∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
       __smtx_model_eval M t.1 = __smtx_model_eval M t.2) →
       __smtx_model_eval M n1.code = __smtx_model_eval M n2.code := by
@@ -347,8 +358,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     have c1 := hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1
     have c2 := hcoded n2 hn2 hg2 h2 s2 hs2 ok2 q2
     rcases List.mem_append.mp hts with hts | hts
-    · exact srcPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data c1 c2 (fun _ _ _ h => h) hts ht
-    · exact liftPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data hty hw c1 c2 hts ht
+    · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
+    · exact liftPairs_eq hO hTW hS.data hty hw c1 c2 hts ht
   unfold namePairs namePairsWith at hts
   dsimp only at hts
   split at hts
@@ -357,6 +368,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
   next h2 =>
   simp only [Bool.and_eq_true] at h2
   obtain ⟨⟨-, h1⟩, h2⟩ := h2
+  rcases List.mem_append.mp hts with hts | hts
+  · exact href ts hts ht
   rcases List.mem_append.mp hts with hts | hts
   swap
   · have hn : nestRefs R L0 (dataOf r) = nestRefs R L (dataOf r) := by
@@ -374,7 +387,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     next hq =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
     obtain ⟨⟨ok1, q1⟩, ok2, q2⟩ := hq
-    exact nestPairs_eq hO hEC hTW hR hS.data hty hw (hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1)
+    exact nestPairs_eq hO hTW hR hS.data hty hw (hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1)
       (hcoded n2 hn2 hg2 h2 s2 hs2 ok2 q2) hts ht
   rw [hsrcs] at hts
   split at hts
@@ -385,7 +398,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
       refine (innerPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ _).symm <;> rfl
   rw [hh] at hts
-  refine innerPairs_eq hO hEC hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
+  refine innerPairs_eq hO hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
     (fun n hn => ?_) hts ht
   obtain ⟨n, hm, hn⟩ := List.mem_filterMap.mp hn
   rw [Option.ite_none_right_eq_some] at hn

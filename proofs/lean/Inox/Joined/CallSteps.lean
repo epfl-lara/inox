@@ -1,0 +1,162 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Closures
+public import Inox.Joined.StepIn
+public import Inox.Joined.OwnNames
+public import Inox.Joined.AlphaStep
+public import Inox.Steps.AcceptsCalls
+public import Inox.Steps.Apply
+
+@[expose] public section
+
+/-!
+# The steps of the evaluation of a call
+
+Inox evaluates a ground call in one step, also where its result is a function value or data that
+holds some, as `f(3)` to `\y. y + 3`. The closure of the result has other parameters and captures
+other variables than that of the call, so where the call is an operand of another one, no check of
+values alone relates the two. `callSteps` gives the steps in between, each of which has a check at any
+position: the call is its body under lets of its arguments (`unfold`), a variable is the value of its
+let (`expand`), a let that nothing reads is its body and a conditional is its branch (`logic`), and
+ground arithmetic has its value (`evaluate`). The last steps simplify the bodies of the lambdas
+(`alignSteps`). What is left are the names of parameters (`Inox.Joined.stepAlpha`).
+
+A simplification of a let may also put its value in the places of its variable, as from
+`let x = c in let y = x + 1 in p` to `let y = c + 1 in p`. The value then goes there first (`expand`).
+
+Nothing is proved of these steps here: `Inox.Joined.stepXC` checks each of them.
+-/
+
+namespace Inox.Joined.CallSteps
+
+open Inox.Semantics Inox.Simplified
+
+/-- The term at the position `p` of `e`, also in the arguments of calls and in the bodies of lambdas. -/
+def termAt : List Nat → Expr → Option Expr
+  | [], e => some e
+  | i :: p, e =>
+    let arg := fun (es : List Expr) => if i = 0 then none else es[i - 1]?.bind (termAt p)
+    match e with
+    | .Let _ v b => if i = 2 then termAt p b else match p with
+      | 0 :: 1 :: p => termAt p v
+      | _ => none
+    | .Lambda _ b | .Forall _ b => if i = 2 then termAt p b else none
+    | .IfExpr a b c | .PropIf a b c => arg [a, b, c]
+    | .Assume a b | .Implies a b | .PropAssume a b | .PropImplies a b | .PropEquals a b
+    | .ExtEquals a b => arg [a, b]
+    | .PropNot a => arg [a]
+    | .And es | .Or es | .PropAnd es | .PropOr es => arg es
+    | e => (view e).bind fun (_, es) => arg es
+
+/-- The positions of the variable `x` in `e`, `n` deep, where no binder in between has its name. -/
+def occAt (x : Id) : Nat → Expr → List (List Nat)
+  | 0, _ => []
+  | n + 1, e =>
+    let go := occAt x n
+    let args := fun (es : List Expr) => (es.zipIdx 1).flatMap fun (a, i) => (go a).map (i :: ·)
+    match e with
+    | .Variable y => if y == x then [[]] else []
+    | .Let y v b => (go v).map ([1, 0, 1] ++ ·) ++ if y == x then [] else (go b).map (2 :: ·)
+    | .Lambda ps b => if (param_ids ps).contains x then [] else (go b).map (2 :: ·)
+    | .IfExpr a b c => args [a, b, c]
+    | .Assume a b | .Implies a b => args [a, b]
+    | .And es | .Or es => args es
+    | e => match view e with
+      | some (_, es) => args es
+      | none => []
+
+/-- `e` with `v` in the places of the variable `x`. -/
+def putVar (x : Id) (v e : Expr) : Expr :=
+  (occAt x 1000 e).foldl (fun e q => (putExprAt v q e).getD e) e
+
+/-- The steps that evaluate the ground expression `e` at the position `p`, `n` deep, and what they give:
+`run` of the operands of an operation, one after the other. -/
+def operandSteps (run : List Nat → Expr → List Step × Expr) (p : List Nat) (es : List Expr) :
+    List Step × List Expr :=
+  let rs := (es.zipIdx 1).map fun (a, i) => run (p ++ [i]) a
+  (rs.flatMap (·.1), rs.map (·.2))
+
+/-- The steps that evaluate the ground expression `e` at the position `p`, `n` deep, and what they
+give. -/
+def evalSteps (fns : List FunDef) : Nat → List Nat → Expr → List Step × Expr
+  | 0, _, e => ([], e)
+  | n + 1, p, e =>
+    let run := evalSteps fns n
+    let next := fun (ss : List Step) (rule : String) (u : Expr) =>
+      let (ss', r) := run p u
+      (ss ++ ⟨rule, p, u⟩ :: ss', r)
+    match e with
+    | .Variable _ | .Lambda _ _ | .IntegerLiteral _ | .BooleanLiteral _ | .StringLiteral _
+    | .FractionLiteral _ _ | .BVLiteral _ _ _ | .CharLiteral _ => ([], e)
+    | .FunctionInvocation f tps args =>
+      let (ss, args) := operandSteps run p args
+      match lookup_fun fns f with
+      | .Ok (.FunDef _ [] ids _ _ b) => next ss "unfold" (Inox.Joined.letArgs ids args b)
+      | _ => (ss, .FunctionInvocation f tps args)
+    | .Application g args =>
+      let (ss, es) := operandSteps run p (g :: args)
+      match es with
+      | .Lambda ps b :: args => next ss "beta" (Inox.Joined.letArgs (param_ids ps) args b)
+      | g :: args => (ss, .Application g args)
+      | [] => (ss, e)
+    | .Let x v b =>
+      let (ss, v) := run (p ++ [1, 0, 1]) v
+      next (ss ++ (occAt x 1000 b).map fun q => ⟨"expand", p ++ 2 :: q, v⟩) "logic" (putVar x v b)
+    | .IfExpr c a b =>
+      let (ss, c) := run (p ++ [1]) c
+      match c with
+      | .BooleanLiteral d => next ss "logic" (if d then a else b)
+      | c => (ss, .IfExpr c a b)
+    | e =>
+      let (ss, e) := match view e with
+        | some (op, es) => let (ss, es) := operandSteps run p es; (ss, op es)
+        | none => ([], e)
+      match (geval 100 e).bind Inox.Steps.AcceptsCalls.litOf with
+      | some l => (ss ++ [⟨"evaluate", p, l⟩], l)
+      | none => (ss, e)
+
+/-- The steps from `e` at the position `p` to `e'`, `n` deep, where these differ only in ground terms of
+`e` that have their values in `e'`. -/
+def valueSteps : Nat → List Nat → Expr → Expr → Option (List Step)
+  | 0, _, _, _ => none
+  | n + 1, p, e, e' =>
+    if Inox.Lowered.exprEq 1000 e e' then some []
+    else if ((geval 100 e).bind Inox.Steps.AcceptsCalls.litOf).any (Inox.Lowered.exprEq 1000 · e') then
+      some [⟨"evaluate", p, e'⟩]
+    else match view e, view e' with
+      | some (op, es), some (_, es') =>
+        if es.length == es'.length && Inox.Lowered.exprEq 1000 (op es') e' then
+          (((es.zip es').zipIdx 1).mapM fun ((a, a'), i) => valueSteps n (p ++ [i]) a a').map List.flatten
+        else none
+      | _, _ => none
+
+/-- The steps from `e` at the position `p` to `e'`, `n` deep, where they differ in the bodies of their
+lambdas, with the names of `e` for the parameters. -/
+def alignSteps : Nat → List Nat → Expr → Expr → List Step
+  | 0, _, _, _ => []
+  | n + 1, p, e, e' =>
+    let args := fun (es es' : List Expr) =>
+      ((es.zip es').zipIdx 1).flatMap fun ((a, a'), i) => alignSteps n (p ++ [i]) a a'
+    match e, e' with
+    | .Lambda ps b, .Lambda ps' b' =>
+      alignSteps n (p ++ [2]) b (((param_ids ps').zip (param_ids ps)).foldl
+        (fun e (x, y) => if x = y then e else putVar x (.Variable y) e) b')
+    | .ADT _ _ es, .ADT _ _ es' | .Tuple es, .Tuple es' => args es es'
+    | e, e' => (valueSteps 100 p e e').getD [⟨"logic", p, e'⟩]
+
+/-- The steps in between of the step `s` of `e`, but for the last one that renames the parameters of the
+lambdas of its result: those of the evaluation of a ground call, and those of a simplification that also
+puts the value of a let in the places of its variable, which come first. -/
+def callSteps (fns : List FunDef) (e : Expr) (s : Step) : List Step :=
+  match s.rule, termAt s.pos e with
+  | "evaluate", some t@(.FunctionInvocation _ _ _) | "evaluate", some t@(.Application _ _) =>
+    let (ss, r) := evalSteps fns 100 s.pos t
+    ss ++ alignSteps 100 s.pos r s.result
+  | "logic", some (.Let x v b) =>
+    match occAt x 1000 b with
+    | [] => []
+    | qs => qs.map (fun q => ⟨"expand", s.pos ++ 2 :: q, v⟩) ++ [s]
+  | _, _ => []
+
+end Inox.Joined.CallSteps

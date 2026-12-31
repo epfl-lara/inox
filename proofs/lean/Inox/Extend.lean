@@ -286,18 +286,20 @@ theorem define_guarded_extends {g rhs : Term} (hg : mentions s T (__eo_to_smt g)
     (eval_bool hty hsat.1 hgb)).2.2
 
 /-- Guarded `Define` with the sides of the equality swapped: `(=> g (= rhs c))`, for a fresh
-constant `c` that `g` and `rhs` do not mention. -/
+constant `c` that `g` and `rhs` do not mention, whose value is that of `rhs` also where `g` doesn't hold. -/
 theorem define_guarded_r_extends {g rhs : Term} (hg : mentions s T (__eo_to_smt g) = false)
     (hrhs : mentions s T (__eo_to_smt rhs) = false)
     (hbool : __smtx_typeof (__eo_to_smt (mkImp g (mkEq rhs c))) = SmtType.Bool) :
-    ∃ M', Satisfies M' (assums ++ [mkImp g (mkEq rhs c)]) ∧ Reinterprets c M M' := by
+    ∃ M', Satisfies M' (assums ++ [mkImp g (mkEq rhs c)]) ∧ Reinterprets c M M' ∧
+      __smtx_model_eval M' (__eo_to_smt rhs) = __smtx_model_eval M' (__eo_to_smt c) := by
   rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc] at hbool
   obtain ⟨hgb, heqb⟩ := typeof_imp_bool hbool
   obtain ⟨hr, hne⟩ := typeof_eq_bool heqb
   rw [typeof_uconst (by rw [hr]; exact hne)] at hr
   obtain ⟨hv, hcan⟩ := hty.1 M _ hsat.1 hne
   rw [← hr] at hv
-  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩⟩
+  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩, by
+    rw [hc, eval_setConst hs M _ _ hrhs]; exact (eval_setConst_self M _).symm⟩
   intro t ht
   rw [List.mem_singleton.mp ht, eo_to_smt_mkImp, eo_to_smt_mkEq, hc]
   have key := (define_guarded_sat (cs := []) hs hsat.1 (by simp) hrhs hv hcan hg
@@ -531,11 +533,12 @@ def Fresh (st : Step) (assums : List Term) : Prop :=
 
 /-- What the model of a step's clauses also has: the constant of an `Enables` step holds only if
 one of its blockers does, when it has blockers, the constant of a guarded `Define`, when it is
-a Boolean, holds where its guard doesn't, the literal of a `Hypothesis` step is false, and the
-element of an `Outside` step is one of `outsideValue`, which are values of Inox: a rational number
+a Boolean, holds where its guard doesn't, the constant of a guarded `Define` with the sides swapped, such
+as the representative of a lambda, is its definition whether or not the guard holds, the literal of a
+`Hypothesis` step is false, and the element of an `Outside` step is one of `outsideValue`, which are values of Inox: a rational number
 when it is a real. The clauses don't say so, but the model that makes `c` the disjunction of the
-blockers, true where the guard is false, false, or one of `outsideValue`, does, and the later steps
-keep it. -/
+blockers, true where the guard is false, its definition, false, or one of `outsideValue`, does, and the
+later steps keep it. -/
 def Only (st : Step) (M : SmtModel) : Prop :=
   match st with
   | enables c bs => bs ≠ [] → __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true →
@@ -543,6 +546,7 @@ def Only (st : Step) (M : SmtModel) : Prop :=
   | defineGuarded c g _ => __smtx_typeof (__eo_to_smt c) = SmtType.Bool →
       __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean false →
       __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true
+  | defineGuardedR c _ rhs => __smtx_model_eval M (__eo_to_smt rhs) = __smtx_model_eval M (__eo_to_smt c)
   | hypothesis c _ _ => __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean false
   | outside c _ sets => sets ≠ [] → ∃ n, __smtx_model_eval M (__eo_to_smt c) =
       outsideValue (__smtx_typeof (__eo_to_smt c)) n
@@ -572,6 +576,12 @@ theorem only_setConst {st : Step} {assums : List Term} (hsub : ∀ t ∈ st.clau
     rw [eval_setConst hs M v _ hm.1] at hgf
     rw [eval_setConst hs M v _ hm.2.1]
     exact h hcT hgf
+  case defineGuardedR c g rhs =>
+    have hm := hfresh _ (hsub (mkImp g (mkEq rhs c)) (by simp [clauses]))
+    simp only [eo_to_smt_mkImp, eo_to_smt_mkEq, mentions, Bool.or_eq_false_iff] at hm
+    show __smtx_model_eval _ _ = __smtx_model_eval _ _
+    rw [eval_setConst hs M v _ hm.2.1, eval_setConst hs M v _ hm.2.2]
+    exact h
   case hypothesis c a f =>
     have hm := hfresh _ (hsub (mkImp (mkAnd c a) f) (by simp [clauses]))
     simp only [eo_to_smt_mkImp, eo_to_smt_mkAnd, mentions, Bool.or_eq_false_iff] at hm

@@ -696,6 +696,34 @@ theorem perTy_set {T : Ty} (h : perTy P (.SetType T) = true) : perTy P T = true 
   · exact (perTy_rk_set h hf).1
   · exact perTy_of_perFo T (perFo_iff.2 ⟨by simpa only [FoTy, foTy] using perFo_fo hf, (perFo_keysB hf).set⟩)
 
+/-- The maps of the types of `perTy` have keys of types that the program counts as infinite: its
+first-order types of `KeyTyK` are of `FoKeys`. -/
+theorem perTy_keyTy {T : Ty} (hT : perTy P T = true) (hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+    (hK : KeyTyK (pCs P) (pSs P) T) : FoKeys P T := by
+  refine ⟨fun U => FoKeys P U ∨ (perTy P U = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true ∧
+    KeyTyK (pCs P) (pSs P) U), .inr ⟨hT, hf, hK⟩, fun U hU => ?_⟩
+  rcases hU with hU | ⟨hU, hfU, hKU⟩
+  · exact keyStep_mono (fun _ h => .inl h) hU.step
+  by_cases hp : perFo P U = true
+  · exact keyStep_mono (fun _ h => .inl h) (perFo_keys hp).step
+  replace hp : perFo P U = false := by simpa using hp
+  cases U
+  case TupleType Ts =>
+    simp only [perTy, perTys_iff] at hU
+    exact fun T hm => .inr ⟨hU T hm, mem_foTys (by simpa only [foTy] using hfU) T hm, hKU.tuple T hm⟩
+  case SetType T =>
+    exact .inr ⟨(perTy_rk_set hU hp).1, by simpa only [foTy] using hfU, keyTyK_of_keyTy hKU.set⟩
+  case MapType K W =>
+    obtain ⟨hK1, hW, -, hK2⟩ := perTy_rk_map hU hp
+    simp only [foTy, Bool.and_eq_true] at hfU
+    have hk := FoKeysB.keys (P := P) hK2
+    exact ⟨hk.countless, .inl hk.mapK, .inr ⟨hW, hfU.2, hKU.mapV⟩⟩
+  case ADTType s tps =>
+    intro c Fs hF F hm
+    exact .inr ⟨(perTy_rk_adt hU hp hF F hm).1, mem_foTys (ctorTys_foTys hF hfU) F hm, hKU.ctorTys hF F hm⟩
+  case RefinementType x T p => simp only [perTy, hp] at hU; cases hU
+  all_goals trivial
+
 /-- The relation at a type of `perTy` is the same at every level above its rank. -/
 theorem lev_imp : ∀ (n k k' : Nat), k + k' ≤ n → ∀ {T : Ty} {a b : Value}, perTy P T = true →
     perRk P T < k → perRk P T < k' → Lev S k T a b → Lev S k' T a b
@@ -1329,7 +1357,7 @@ theorem trm_relM {n : Nat} {K V : Ty} (hK : perFo P K = true)
     constructor
     · intro h
       cases h with
-      | cons h hv t => exact ⟨⟨hK, tr_valTy h, tr_valTy_r h, tr_fo h (perFo_fo hK)⟩, hc.1 hv, ht.1 t⟩
+      | cons h hv t => exact ⟨⟨hK, tr_valTy h, tr_valTy_r h, tr_fo h (perFo_fo hK) (perFo_keys hK)⟩, hc.1 hv, ht.1 t⟩
     · rintro ⟨hk, hv, t⟩
       exact .cons (.perm (perFo_fo hK) (perFo_keys hK) hk.2.1 hk.2.2.1 hk.2.2.2) (hc.2 hv) (ht.2 t)
 
@@ -1434,7 +1462,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
       | base h => simp [baseV] at h
       | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
       | sem h _ _ => exact h.2
-      | perm hF => simp [foTy] at hF
+      | perm hF | permK hF => simp [foTy] at hF
       | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
     · intro h
       have h' := perT_fn h
@@ -1459,7 +1487,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
   | n + 1, .ADTType s tps, a, b, hn, hT, hC => by
     by_cases hf : foI P (.ADTType s tps)
     · rw [perT_foI_iff hf hT (fun _ h => by cases h)]
-      exact ⟨fun t => ⟨hC, tr_fo t hf.1⟩,
+      exact ⟨fun t => ⟨hC, tr_fo t hf.1 hf.2⟩,
         fun t => .perm hf.1 hf.2 (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
     · obtain ⟨c1, as, F1, rfl, hF1, tx⟩ := tcv_adt hC.1
       obtain ⟨c2, bs, F2, rfl, hF2, ty⟩ := tcv_adt hC.2
@@ -1469,6 +1497,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
         cases h with
         | base h => simp [baseV] at h
         | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+        | permK hF hk => exact absurd ⟨hF, perTy_keyTy hT hF hk⟩ hf
         | @adt _ _ _ _ c t xs ys Fs hF h heq hta =>
           cases hta
           cases hF1.symm.trans hF
@@ -1489,7 +1518,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
   | n + 1, .MapType K V, a, b, hn, hT, hC => by
     by_cases hf : foI P (.MapType K V)
     · rw [perT_foI_iff hf hT (fun _ h => by cases h)]
-      exact ⟨fun t => ⟨hC, tr_fo t hf.1⟩,
+      exact ⟨fun t => ⟨hC, tr_fo t hf.1 hf.2⟩,
         fun t => .perm hf.1 hf.2 (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
     · have hV := perTy_rk_map hT (perFo_false hf)
       obtain ⟨ka, ta, as, da, rfl, tx, tda, -⟩ := tcv_map hC.1
@@ -1519,6 +1548,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
         cases h with
         | base h => simp [baseV] at h
         | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+        | permK hF hk => exact absurd ⟨hF, perTy_keyTy hT hF hk⟩ hf
         | @map _ _ _ _ k t xs ys d d' h hd hok =>
           obtain ⟨hs, hsd⟩ := sz hn
           exact ⟨hC, hT, hV.1, _, _, _, _, _, _, _, _, rfl, rfl, (ih _ _ hsd ⟨tda, tdb⟩).1 hd,
@@ -1535,7 +1565,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
   | n + 1, .SetType T, a, b, hn, hT, hC => by
     by_cases hf : foI P (.SetType T)
     · rw [perT_foI_iff hf hT (fun _ h => by cases h)]
-      exact ⟨fun t => ⟨hC, tr_fo t hf.1⟩,
+      exact ⟨fun t => ⟨hC, tr_fo t hf.1 hf.2⟩,
         fun t => .perm hf.1 hf.2 (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
     · have hE := (perTy_rk_set hT (perFo_false hf)).1
       obtain ⟨ta, as, rfl, tx, oka⟩ := tcv_set hC.1
@@ -1569,7 +1599,7 @@ theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value
   | n + 1, .RefinementType _ _ _, _, _, _, h, hC => by
     simp only [perTy] at h
     rw [perT_fo_iff h (fun _ h => by cases h)]
-    exact ⟨fun t => ⟨hC, tr_fo t (perFo_fo h)⟩,
+    exact ⟨fun t => ⟨hC, tr_fo t (perFo_fo h) (perFo_keys h)⟩,
       fun t => .perm (perFo_fo h) (perFo_keys h) (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
 
 /-- At the types of `perTy`, the typed relation of admitted values is `PerT`. -/
@@ -1703,6 +1733,7 @@ theorem trp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
     .setS hT hy hx (trep_symm h e) (mem2_symm hm) hok.symm
   | _, _, _, _, _, .refine h, e => .refine (trp_symm h e)
   | _, _, _, _, _, .perm hT hk ha hb h, _ => .perm hT hk hb ha h.symm
+  | _, _, _, _, _, .permK hT hk ha hb h, _ => .permK hT hk hb ha h.symm
 
 theorem trlp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     l = some (perLeaf S) → TRLq Ws P l Ts ys xs
@@ -1975,7 +2006,7 @@ theorem per_app {n : Int} {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Va
   cases hf with
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
-  | perm hF => simp [foTy] at hF
+  | perm hF | permK hF => simp [foTy] at hF
   | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
   | sem h _ _ =>
     obtain ⟨hT, h⟩ := h

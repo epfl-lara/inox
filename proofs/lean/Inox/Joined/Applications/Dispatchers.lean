@@ -169,8 +169,8 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_vals hxa.2) hvr hvr0)
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
-        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => InputRead.fo_fo h)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩⟩
+        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => ⟨InputRead.fo_fo h, FoKeysB.keys (InputRead.fo_keys h)⟩)
+          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =
@@ -325,10 +325,14 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         appCheck_spec (appCheckL_res (hψ _ (List.mem_of_find?_eq_some hf)) hrc)
       rw [hx] at hxc
       cases hxc
-      have hsig' := hsig.resolve_right fun h => by
-        rw [hrc] at h; exact absurd h.2.1 (by simp)
-      obtain ⟨s, -, -, -, hUc, -⟩ := hsig'
-      obtain ⟨-, ⟨Ts1, U1, rfl⟩, hnf, hgT0⟩ := hUc g0 hrc
+      obtain ⟨⟨Ts1, U1, rfl⟩, hnf, hgT0⟩ : (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧
+          fnRes L.fg U = none ∧ L.appTy R g0 = some U := by
+        rcases hsig with ⟨s, -, -, -, hUc, -⟩ | ⟨-, T', hr⟩
+        · exact (hUc g0 hrc).2
+        · rcases resTo_spec hr with ⟨h0, -⟩ | ⟨g1, Ts1, U1, hc, hU1, -, hf1, ha⟩
+          · rw [hrc] at h0; cases h0
+          · rw [hrc] at hc; cases hc
+            exact ⟨⟨Ts1, U1, hU1⟩, hf1, ha⟩
       exact clsC Ts Ts1 U1 g0 rfl hrc hgT0 hnf hS hTs
         (mem_resGs.mpr (.inl (List.mem_map.mpr ⟨_, List.mem_of_find?_eq_some hf, rfl⟩)))
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc1, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
@@ -962,7 +966,7 @@ theorem extDir_resultTy {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted
     (hR : ByResults.on → ResTold O P) {neg : Bool} {T : Ty} (h : extDir P neg T = true) : ResultTy P T := by
   cases neg
   · exact (extTo_of hO hTW hR h).resultTy
-  · exact (extIn_of hO hTW hR h).resultTy
+  · exact (extIn_of hO hTW hR h).mono fun _ _ => trivial
 
 /-- Function values related by `RelK` at a type of `extDir` have equal codes where they are extensionally equal,
 or different ones where they aren't, if `neg`. -/
@@ -1356,7 +1360,7 @@ the function applies where functions are partial and the type is of `typedPart`.
 def AnswersTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) : Prop :=
   ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ gg, G g = some gg → ∀ ys q, gg ys = .Ok q →
     ∃ j xs', ys = .IntV j :: xs' ∧
-      (∃ xs xs'', canonDs xs'' = canonDs xs' ∧
+      (∃ Ts xs xs'', canonAs Ts xs'' = canonAs Ts xs' ∧
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs) ∧ VKs (L.sig R).cmap C ks xs xs'' CT) ∧
       (R.total = false → ∀ T, L.appTy R g = some T → typedPart R.ctors R.sorts (erase T) = true →
         ∃ w B, CodeTy O R L g w ∧ (∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) ∧
@@ -1391,7 +1395,7 @@ theorem answersTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     · exact ⟨_, _, rfl⟩
     · cases hu
   obtain ⟨w, -, xs, hw, -, -, -, -, -, -, hH, xs'', h0, h1⟩ := appFun_okA hu
-  refine ⟨j, xs', rfl, ⟨xs, xs'', h0, hH, h1⟩, fun hP T hT' ht => ?_⟩
+  refine ⟨j, xs', rfl, ⟨Ts, xs, xs'', h0, hH, h1⟩, fun hP T hT' ht => ?_⟩
   obtain rfl := Option.some.inj (hT.symm.trans hT')
   have hp : FunPlain O R (.FunctionType Ts U) w := ⟨rfl, hw.2.1⟩
   have hty := has_type_of_funPlain hO hTW hP ht hp
@@ -1536,7 +1540,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       cases hb : bind_all ps vs with
       | Ok bs =>
         rw [fapply_interp hpos hb] at hv
-        unfold unintEvalAt
+        rw [unintEvalAt_unfolds]
         simp only [hpos, ite_false, InputRead.program, hl, hb]
         exact hv
       | Stuck => rw [fapply_interp_stuck hpos hb] at hv; cases hv

@@ -112,7 +112,10 @@ theorem Source.base {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C :
     Source Gs G O Ps P S.base C Cd CT :=
   { h with
     ans := fun f o g ks k hs hf => h.ans f o g ks k hs (hr f o _ hf)
-    call := fun hs => Inox.Lowered.InvSound.base (h.call hs) }
+    call := fun hs => Inox.Lowered.InvSound.base (h.call hs)
+    uconst := fun f θ c g k hu hg =>
+      let ⟨gc, h1, h2, h3, h4, _⟩ := h.uconst f θ c g k hu hg
+      ⟨gc, h1, h2, h3, h4, fun _ _ _ hr => by simp [Inox.Lowered.LSig.uref, LSig.base] at hr⟩ }
 
 mutual
 theorem clK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :

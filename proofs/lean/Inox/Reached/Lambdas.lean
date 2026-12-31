@@ -322,10 +322,23 @@ def underLits (r : TermSteps) : Nat → SmtTerm → List SmtTerm
       | .and _ _ => (conjs g).flatMap (underLits r n)
       | _ => []
 
+/-- The application `t` with the applications and the constants that the steps define its arguments as in their place, also
+in arguments that are applications themselves, `n` deep at most,
+but for those that `known` says that the query has variables for. -/
+def inlineArgs (r : TermSteps) (known : SmtTerm → Bool) : Nat → SmtTerm → SmtTerm
+  | n + 1, .Apply f a =>
+    .Apply (inlineArgs r known (n + 1) f) (if known a then a else match defOf r a with
+      | some (.Apply g b) => inlineArgs r known n (.Apply g b)
+      | some (.UConst s T) => .UConst s T
+      | _ => match a with
+        | .Apply g b => inlineArgs r known n (.Apply g b)
+        | _ => a)
+  | _, t => t
+
 /-- The terms that the facts say equal to the constant `t` where the literals `G` hold, `t`, and what a step
-defines it as, such as the call of the function that lifts a lambda. -/
-def eqSides (r : TermSteps) (G : List SmtTerm) (t : SmtTerm) : List SmtTerm :=
-  t :: (defOf r t).toList ++ if (asConst t).isNone then [] else (r.facts.map __eo_to_smt).filterMap fun φ => match φ with
+defines it as, such as the call of the function that lifts a lambda, whose arguments may be such constants too. -/
+def eqSides (r : TermSteps) (D : List Data) (Γ : List (Id × Ty)) (G : List SmtTerm) (t : SmtTerm) : List SmtTerm :=
+  t :: (defOf r t).toList.map (inlineArgs r (fun a => (gvar D Γ a).isSome) 4) ++ if (asConst t).isNone then [] else (r.facts.map __eo_to_smt).filterMap fun φ => match φ with
     | .imp g (.eq u v) =>
       if (conjs g).all fun c => G.any fun d => decide (c = d) then
         if v = t then some u else if u = t then some v else none
@@ -349,7 +362,7 @@ def witsTOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)
       | a :: as, b :: bs =>
         if as = bs ∧ smtHead A = smtHead B then
           let G := underLits r 10 g
-          (eqSides r G a).flatMap fun a' => (eqSides r G b).filterMap fun b' =>
+          (eqSides r D Γ G a).flatMap fun a' => (eqSides r D Γ G b).filterMap fun b' =>
             if a' = b' then none else witTOf r D S Γ (smtHead A) a' b' as
         else []
       | _, _ => []

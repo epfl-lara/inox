@@ -16,7 +16,7 @@ A held expression (`heldE Q B`, `Inox/Joined/HeldExpr.lean`) calls only the func
 no function value, so it has the same value on every graph that answers none of these
 (`held_graph`). The graph that the constraints of a program with quotients are read with answers the
 functions that read representations: the invariants and the predicates of refinements that are held
-without these have the values on it that they have in the semantics (`invsOn_of_heldOk`,
+without these have the values on it that they have in the semantics (`call_heldOn`,
 `refsOn_value`), and their truth on it is their truth in the semantics (`truth_held`).
 -/
 
@@ -142,14 +142,16 @@ theorem call_graph_of (hB : heldFuns Q fs B = true) (hG : ∀ f, B.contains f = 
   | Stuck => exact Sub.stuck _
   | OutOfFuel => exact Sub.oof _
 
-theorem construct_graph (hI : (invNames ss).all B.contains = true)
+theorem construct_graph (hI : CtorsHeld Q B cs ss)
     (hcall : ∀ f, B.contains f = true → ∀ tps tenv vs,
       Sub (fcallA A G O P n f tps tenv vs) (fcallA A' G' O P n f tps tenv vs))
-    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    (env : Env) {c : Id} (hc : Q c = true) (tps : List Ty) (vs : List Value) :
     Sub (fconstructA A G O P n env c tps vs) (fconstructA A' G' O P n env c tps vs) := by
   refine sub_of (by rw [fconstructA]) (by rw [fconstructA]) ?_
   dsimp only
-  cases lookup_ctor cs c with
+  have hi := hI c hc
+  unfold invIn at hi
+  cases hk : lookup_ctor cs c with
   | Ok k =>
     obtain ⟨_, s, _⟩ := k
     dsimp only
@@ -160,8 +162,7 @@ theorem construct_graph (hI : (invNames ss).all B.contains = true)
       | none => exact Sub.refl _
       | some inv =>
         dsimp only
-        have hm : B.contains inv = true :=
-          List.all_eq_true.mp hI inv (lookup_sort_inv hs)
+        have hm : B.contains inv = true := by simpa [hk, hs] using hi
         sub_step (hcall inv hm _ _ _)
         exact Sub.refl _
     | Stuck => exact Sub.stuck _
@@ -199,13 +200,13 @@ macro "graph_auto" : tactic => `(tactic| repeat' (first
       have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | sub_step (hcall _ (by simp only [he]) _ _ _)
-  | exact construct_graph hI hcall _ _ _ _
-  | sub_step (construct_graph hI hcall _ _ _ _)
+  | exact construct_graph hI hcall _ (by simp only [he]) _ _
+  | sub_step (construct_graph hI hcall _ (by simp only [he]) _ _)
   | (split <;> rename_i heq <;> (try rw [heq]) <;> try dsimp only)
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     (hpred : 0 < n → ∀ e env, heldE Q B e = true →
@@ -226,7 +227,7 @@ theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.
 end
 
 theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE Q B e = true →
@@ -238,7 +239,7 @@ theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs f
 /-- A held expression has the same value on any two graphs that answer none of the functions that it
 may call. -/
 theorem held_graph {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {n : Int} {env : Env} {e : Expr} (he : heldE Q B e = true) {v : Value}
@@ -250,7 +251,7 @@ theorem held_graph {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft}
 representations that it answers none of. -/
 def HeldOn (Gs : Graph) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Prop :=
   (∀ f, (heldSet fs cs ss).contains f = true → Gs f = none) ∧
-    ∀ s, nonRep cs ss s = true → Gs.sel s = none
+    ∀ s, heldIds fs cs ss s = true → Gs.sel s = none
 
 section
 variable {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -258,34 +259,32 @@ variable {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {s
 
 local notation "P" => Program.Program fs cs ss is eqs ft
 
-/-- The invariants have on the graph the values that they have in the semantics. -/
-theorem invsOn_of_heldOk (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) : InvsOn Gs O P := by
-  have h0 := invsHeld_of_heldOk (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) h
-  simp only [heldOk, Bool.and_eq_true] at h
-  intro s s0 tps f eq hs fuel targs tenv vs r hr
-  exact ⟨fuel, call_graph_of h.1 (fun _ _ => rfl) hG.1
-    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) he h') f
-    (List.all_eq_true.mp h.2 f (lookup_sort_inv hs)) targs tenv vs r (h0 _ _ _ _ _ hs _ _ _ _ _ hr)⟩
+/-- A held function has, on a graph that answers none of the held functions, the values that it has in
+the semantics, whether guarded or not. -/
+theorem call_heldOn {gd : Bool} (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id}
+    (hf : (heldSet fs cs ss).contains f = true) {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
+    {v : Value} {n : Int} (hv : call O P gd n f tps tenv vs = .Ok v) : fcall Gs O P n f tps tenv vs = .Ok v :=
+  call_graph_of h (fun _ _ => rfl) hG.1
+    (fun _ _ _ he _ h' => held_graph h heldIds_ctors (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) he h')
+    f hf tps tenv vs v (call_held (A := asmC noGraph O P) h heldIds_ctors hf hv)
 
-/-- So have the predicates of refinements that are held. -/
+/-- So do the predicates of refinements that are held. -/
 theorem refsOn_value (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {E : Env} {p : Expr}
-    (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {w : Value}
+    (hp : heldE (heldIds fs cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {w : Value}
     (he : eval O P true fuel E p = .Ok w) : feval Gs O P fuel E p = .Ok w := by
   have h0 := refHeld_of_heldOk (cs := cs) (is := is) (eqs := eqs) (ft := ft) h hp he
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) hp h0
+  exact held_graph h heldIds_ctors (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) hp h0
 
 
 /-- A held expression has the value without a graph that it has on the graph. -/
 theorem value_held (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {E : Env} {p : Expr}
-    (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {v : Value}
+    (hp : heldE (heldIds fs cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {v : Value}
     (he : feval Gs O P fuel E p = .Ok v) : feval noGraph O P fuel E p = .Ok v := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact held_graph h.1 h.2 hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) hp he
+  exact held_graph h heldIds_ctors hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) hp he
 
 /-- The truth of a held Boolean on the graph is its truth in the semantics. -/
 theorem truth_held (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss)
-    {E : Env} {p : Expr} (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {b : Bool}
+    {E : Env} {p : Expr} (hp : heldE (heldIds fs cs ss) (heldSet fs cs ss) p = true) {fuel : Int} {b : Bool}
     (he : feval Gs O P fuel E p = .Ok (.BoolV b)) :
     O.WFC (.holds P E p) ∧ O.holds P E p = b :=
   Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (value_held h hG hp he))

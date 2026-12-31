@@ -400,16 +400,17 @@ structure Steps (S : FnSpec O P) (R : Ty → Value → Value → Prop) : Prop wh
   symm : ∀ {T a b}, R T a b → R T b a
   tuple : ∀ {Ts xs ys}, R (.TupleType Ts) (.TupleV xs) (.TupleV ys) →
     List.Forall₂ (fun T (p : Value × Value) => R T p.1 p.2) Ts (xs.zip ys)
-  adt : ∀ {s tps c c' xs ys Fs}, ¬ foI P (.ADTType s tps) →
+  adt : ∀ {s tps c c' xs ys Fs}, ¬ foI P (.ADTType s tps) → perTy P (.ADTType s tps) = true →
     R (.ADTType s tps) (.ADTV c tps xs) (.ADTV c' tps ys) →
     ctorTys (pCs P) (pSs P) s tps c = some Fs →
     c' = c ∧ List.Forall₂ (fun T (p : Value × Value) => R T p.1 p.2) (erase_all Fs) (xs.zip ys)
-  map : ∀ {K V k t xs d k' t' ys d'}, ¬ foI P (.MapType K V) → perFo P K = true →
+  map : ∀ {K V k t xs d k' t' ys d'}, ¬ foI P (.MapType K V) → perTy P (.MapType K V) = true →
+    perFo P K = true →
     R (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') →
     R V d d' ∧ ∀ κ, RelC P R K V d d' (clsE κ xs) (clsE κ ys)
   set : ∀ {T t xs t' ys}, ¬ foI P (.SetType T) →
     R (.SetType T) (.SetV t xs) (.SetV t' ys) → SetR (fun x y => R T x y ∨ CE x y) xs ys
-  fo : ∀ {T a b}, FoTy P T → valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
+  fo : ∀ {T a b}, foI P T → valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
     R T a b → canonD a = canonD b
   app : ∀ {Ts U f g xs n r}, R (.FunctionType Ts U) f g → TCVL O P Ts xs →
     apply O P true n f xs = .Ok r → ∃ m s, apply O P true m g xs = .Ok s ∧ R U r s
@@ -467,7 +468,7 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
     · have h1 := perT_foI hf (fun _ h => by cases h) hab
       have h3 := perT_foI hf (fun _ h => by cases h) hcc
       exact .inl ⟨hf, tcv_valTy h1.1.1, tcv_valTy h3.1.1,
-        h1.2.trans (hR.fo hf.1 (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
+        h1.2.trans (hR.fo hf (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
   refine perF_mono (R := StepsRel S R) (fun _ _ _ h => .inl h) ?_
   cases T
   case SetType U => exact absurd ⟨U, rfl⟩ hs
@@ -501,7 +502,7 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
   case ADTType s tps =>
     simp only [PerF]
     rcases (em (foI P (.ADTType s tps))).symm with hf | hf
-    · obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, h1⟩ := (perT_adt hf).1 hab
+    · obtain ⟨hp, c, xs, ys, Fs, rfl, rfl, hF, h1⟩ := (perT_adt hf).1 hab
       obtain ⟨-, _, _, _, Fs2, e, e', hF2, h2⟩ := (perT_adt hf).1 hbb
       simp only [Value.ADTV.injEq, true_and] at e e'
       obtain ⟨rfl, rfl⟩ := e
@@ -510,14 +511,14 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
       obtain ⟨c', zs, _, Fs', rfl, e, hF', h3⟩ := ((perT_adt hf).1 hcc).2
       simp only [Value.ADTV.injEq, true_and] at e
       obtain ⟨rfl, rfl⟩ := e
-      obtain ⟨rfl, hz⟩ := hR.adt hf h hF
+      obtain ⟨rfl, hz⟩ := hR.adt hf hp h hF
       rw [hF] at hF'
       cases hF'
       exact .inr ⟨hf, _, _, _, _, rfl, rfl, hF, relL_steps h1 h2 h3 hz⟩
     · have h1 := perT_foI hf (fun _ h => by cases h) hab
       have h3 := perT_foI hf (fun _ h => by cases h) hcc
       exact .inl ⟨hf, tcv_valTy h1.1.1, tcv_valTy h3.1.1,
-        h1.2.trans (hR.fo (hf.1) (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
+        h1.2.trans (hR.fo hf (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
   case MapType K V =>
     simp only [PerF]
     rcases (em (foI P (.MapType K V))).symm with hf | hf
@@ -527,7 +528,7 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
       cases e
       have sb := perT_map_self hf hbb
       have sc := perT_map_self hf hcc
-      have r := hR.map hf (perFo_key hK hKc) h
+      have r := hR.map hf hp (perFo_key hK hKc) h
       exact .inr ⟨hf, hK, hKc, k1, t1, xs, da, k3, t3, zs, dc, rfl, rfl, ⟨db, hd1, sb.1, sc.1, r.1⟩,
         ⟨⟨hok1.1.1, hok3.1.2⟩, hok1.2.1, hok3.2.2⟩, fun κ =>
           relC_comp (R1 := PerT S) (R2 := fun T y z => PerT S T y y ∧ PerT S T z z ∧ R T y z)
@@ -539,14 +540,14 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
     · have h1 := perT_foI hf (fun _ h => by cases h) hab
       have h3 := perT_foI hf (fun _ h => by cases h) hcc
       exact .inl ⟨hf, tcv_valTy h1.1.1, tcv_valTy h3.1.1,
-        h1.2.trans (hR.fo (hf.1) (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
+        h1.2.trans (hR.fo hf (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
   all_goals
     have h1 := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
       (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 hab).2
     have h3 := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
       (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 hcc).2
     simp only [PerF]
-    exact ⟨h1.1, h1.2.1, h3.2.1, h1.2.2.2.trans (hR.fo (perFo_fo h1.1) h1.2.2.1 h3.2.1 h)⟩
+    exact ⟨h1.1, h1.2.1, h3.2.1, h1.2.2.2.trans (hR.fo (perFo_foI h1.1) h1.2.2.1 h3.2.1 h)⟩
 
 /-! ## The steps of the classes -/
 
@@ -695,7 +696,7 @@ theorem trm_rel {l : Leaf} {K V : Ty} (hK : perFo P K = true) :
   | [], [], _ => trivial
   | .MapEntry _ _ :: _, .MapEntry _ _ :: _, h => by
     cases h with
-    | cons h hv t => exact ⟨⟨hK, tr_valTy h, tr_valTy_r h, tr_fo h (perFo_fo hK)⟩, hv, trm_rel hK t⟩
+    | cons h hv t => exact ⟨⟨hK, tr_valTy h, tr_valTy_r h, tr_fo h (perFo_fo hK) (perFo_keys hK)⟩, hv, trm_rel hK t⟩
   | [], _ :: _, h => by cases h
   | .MapEntry _ _ :: _, [], h => by cases h
 
@@ -710,12 +711,13 @@ theorem trc_rel {l : Leaf} {K V : Ty} (hK : perFo P K = true)
 /-- Maps related by the typed relation, at a type of maps that isn't first-order, have related
 defaults and classes of keys. -/
 theorem tr_map_rel {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (hf : ¬ foI P (.MapType K V)) (hK : perFo P K = true)
+    (hf : ¬ foI P (.MapType K V)) (hp : perTy P (.MapType K V) = true) (hK : perFo P K = true)
     (h : TRq (· = O) P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')) :
     TRq (· = O) P l V d d' ∧ ∀ κ, RelC P (TRq (· = O) P l) K V d d' (clsE κ xs) (clsE κ ys) := by
   cases h with
   | base h => simp [baseV] at h
   | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+  | permK hF hk => exact absurd ⟨hF, perTy_keyTy hp hF hk⟩ hf
   | map h hd _ => exact ⟨hd, fun κ => .inl (relM_cls κ (trm_rel hK h))⟩
   | mapS _ _ _ h hd _ => exact ⟨hd, fun κ => trc_rel hK (h κ)⟩
 
@@ -755,28 +757,30 @@ theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l)
     obtain ⟨_, _, e3, e4, k2⟩ := tr_tuple_cases h2
     cases e1; cases e2; cases e3; cases e4
     exact forall2_both k1 k2
-  adt {s tps c c' xs ys Fs} hf h hF := by
+  adt {s tps c c' xs ys Fs} hf hp h hF := by
     obtain ⟨h1, h2⟩ := h
     cases h1 with
     | base h => simp [baseV] at h
     | perm hT hk => exact absurd ⟨hT, hk⟩ hf
+    | permK hT hk => exact absurd ⟨hT, perTy_keyTy hp hT hk⟩ hf
     | adt hF1 k1 _ _ =>
       rw [hF] at hF1; cases hF1
       cases h2 with
       | base h => simp [baseV] at h
       | perm hT hk => exact absurd ⟨hT, hk⟩ hf
+      | permK hT hk => exact absurd ⟨hT, perTy_keyTy hp hT hk⟩ hf
       | adt hF2 k2 _ _ =>
         rw [hF] at hF2; cases hF2
         exact ⟨rfl, forall2_both k1 k2⟩
-  map hf hK h := by
-    obtain ⟨d1, c1⟩ := tr_map_rel hf hK h.1
-    obtain ⟨d2, c2⟩ := tr_map_rel hf hK h.2
+  map hf hp hK h := by
+    obtain ⟨d1, c1⟩ := tr_map_rel hf hp hK h.1
+    obtain ⟨d2, c2⟩ := tr_map_rel hf hp hK h.2
     exact ⟨⟨d1, d2⟩, fun κ => relC_both (c1 κ) (c2 κ)⟩
   set _ h := by
     obtain ⟨_, _, _, _, e1, e2, hr, -⟩ := tr_setRel h.1
     cases e1; cases e2
     exact setR_imp (fun _ _ h => h.2.2.imp (fun h => ⟨h, hsy _ _ _ h⟩) id) hr
-  fo hT _ _ h := tr_fo h.1 hT
+  fo hT _ _ h := tr_fo h.1 hT.1 hT.2
   app {Ts U f g xs n r} h tx hr := by
     obtain ⟨tx, ax⟩ := hx tx
     obtain ⟨m, s, hs, h1⟩ := tr_apply_allR (Ws := (· = O)) rfl hO hl h.1 tx ax ax hr
@@ -795,8 +799,8 @@ theorem per_of_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l)
 theorem per_of_ev (hO : Runs O P) {T : Ty} {a b : Value} (ha : PerT S T a a) (hb : PerT S T b b)
     (h : Inox.Equivalent.EV a b) : PerT S T a b := by
   refine per_of_steps hO.rest (R := fun T a b => TCW O P T a ∧ TCW O P T b ∧ Inox.Equivalent.EV a b)
-    ⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf h hF => ?_,
-      fun _ hK h => ?_, fun _ h => ?_, fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩ T a b ha hb
+    ⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf _ h hF => ?_,
+      fun _ _ hK h => ?_, fun _ h => ?_, fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT.1) h.2.2, fun h hx hr => ?_⟩ T a b ha hb
     ⟨(perT_tcv _ _ _ ha).weak, (perT_tcv _ _ _ hb).weak, h⟩
   · rename_i Ts xs ys
     clear ha hb

@@ -111,7 +111,8 @@ theorem typedArgs_of_has (hW : flatAll P W = true) (hO : O.Sound) (hT : O.Typing
     (hTs : pts.map (O.resolve (bind_types tparams tps tenv)) = Ts)
     (hf : ∀ U ∈ Ts, InstTy P W U) (hs : simpleA Ts = true) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) (hn : vs.length = Ts.length)
-    (hv : ∀ p ∈ vs.zip Ts, HasE O P p.2 p.1) : TypedArgs O P f tps tenv vs := by
+    (hv : ∀ p ∈ vs.zip Ts, HasE O P p.2 p.1) (hst : ∀ p ∈ vs.zip Ts, Inox.Quotient.Stored O P p.2 p.1) :
+    TypedArgs O P f tps tenv vs := by
   subst hTs
   cases P with
   | Program fs cs ss is eqm ft =>
@@ -125,7 +126,7 @@ theorem typedArgs_of_has (hW : flatAll P W = true) (hO : O.Sound) (hT : O.Typing
   have h1 := hv _ hz
   have h2 := hf _ (List.of_mem_zip hz).2
   have h3 := Inox.Quotient.simpleA_mem hs _ (List.of_mem_zip hz).2
-  have h := flat_closed hW hT hO h1 h2
+  have h := flat_closed hW hT hO h1 (hst _ hz) h2
   rw [hr] at h h3
   exact h.inv hT.rhs_sq (sq_equivalence.symm (sq_closed h3))
 
@@ -160,7 +161,8 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
     rcases hn with h | ⟨t, env, ht⟩
     · exact h
     · obtain ⟨b, e⟩ := hb x m r1 r2 n _ ht; cases e
-  have hE := (H.quot_iff hf hc hx hm1 hv a2 hp hT hT2).2 he
+  have hE := (H.quot_iff hf hc hx hm1 hv a2 hp
+    (by simp only [kindLowTy, finFreeD, finFree, H.finFree]) hT hT2).2 he
   refine ⟨r1, r2, n, ?_⟩
   rw [hb', (eqvH_of_call H.sound hb').1 hE]
 
@@ -173,7 +175,7 @@ theorem lowered_same {k : LK} (hm : keysIn E' k = true)
     (h2 : HasV D w' U) : trV D v' = trV D w' := by
   obtain ⟨M, hM⟩ := h
   have e := (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
-  exact (trV_canonD_eq H.dataOk hU h1 h2).2 (by simpa using e)
+  exact trV_eq_of_canonD_eq H.dataOk hU h1 h2 (by simpa using e)
 
 /-- A value of a kind whose equality is kept is lowered to one SMT value of a type that SMT compares. -/
 theorem lowered_unique {k : LK} (hm : keysIn E' k = true)
@@ -258,7 +260,7 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
   have hty := eqCheck_of_P (List.all_eq_true.mp hsrc.1.1.2 e he) a2
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hty
   obtain ⟨k0, hk0⟩ := Option.isSome_iff_exists.mp hty.1.2
-  have hbty : HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
+  have hbty : Inox.Bridge.HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
     rw [kind_spec hk0]
     exact infer_sound hDk hDf _ _ _ k0 (hty.2.trans hk0)
   intro vs hvs n v hc bs hbs

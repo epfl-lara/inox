@@ -57,6 +57,11 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
       (cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb) <;>
       simp_all [canonD, baseV]
+  | permK _ _ ha hb hc =>
+    refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
+      (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
+      (cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb) <;>
+      simp_all [canonK, baseV]
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TRq Ws P l T) r g) : ER Eq r g := by

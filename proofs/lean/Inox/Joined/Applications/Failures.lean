@@ -36,6 +36,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.LamDet
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -181,8 +182,8 @@ theorem appGraph_ans {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {r : Te
     simp [HasV]
 
 /-- Results that `Link.injTy` takes are of one class where they are lowered to one SMT value. -/
-theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd)
+theorem injTy_resInj {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hC : ClassCodes O R.program cd)
     {r : TermSteps} {L : Link} {Pq : Program} (hD : DataOk (dataOf r)) (hPD : ProgData (dataOf r) Pq)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -192,12 +193,12 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
     ResInj O R.program (L.sig R).cmap (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L)
       (linkCT O cd R L) (dataOf r) k U (HasV (dataOf r) · T') := by
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
-  have hT' := eqTy_of_check hD h.1.2
-  have hE : IsExt R.program := by simp [IsExt, InputRead.program, h.1.1]
-  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨hS, hk⟩
-  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
+  have hT' := eqTy_of_check hD h.1
+  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨⟨hS, hk⟩, hf⟩
+  · exact resInj_eqK hO hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
-    exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
+    exact classOk_csame hO hK hC hS hk ta tc vx vy
+      ((trV_canonD_eq hD hT' tx ty (noFin_hasV hf tx) (noFin_hasV hf ty)).1 he)
 
 /-- A function that the graph answers is called with its answer. -/
 theorem fcall_of_graph {G : Graph} {O : Oracle} {P : Program} {f : Id}
@@ -227,7 +228,7 @@ theorem sres_graph {G : Graph} {O : Oracle} {P : Program} {t : Sig} (ha : t.app 
 
 /-- The function of a witness of codes is not a predicate. -/
 theorem diffWitOk_prop {R : InputRead} {r : TermSteps} {L : Link} {t : Sig} {a b : Expr}
-    {ws : List Id} (h : diffWitOk R r L t a b ws = true) (ha : t.app = false) : t.prop = false := by
+    {ws : List Id} {has : Bool} (h : diffWitOk R r L has t a b ws = true) (ha : t.app = false) : t.prop = false := by
   unfold diffWitOk at h
   dsimp only at h
   split at h
@@ -304,9 +305,87 @@ theorem sideLowE_read {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
           hS.codeLeaf hO hTW (fun _ _ => rfl) h hv) hq h1)
     · subst ha; simp [sideKind] at hk
 
+/-- What the query says of a variable of a let that holds function values (`letDefOk`) holds at the values that the
+link gives the variables of the query, where the variable of the input has the value that the let binds. -/
+theorem letDefOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} {Pq : Program}
+    (hC : Ctors R.program Pq (L.sig R)) {bs bs' : List Binding} (hS : SideRead cd O R r L Pq bs bs')
+    (hlets : ∀ p ∈ L.lets, LetAt O R.program bs p) {q' : Expr} (h : letDefOk R r L q' = true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m (.Env [] bs') q' =
+      .Ok (.BoolV true) := by
+  unfold letDefOk at h
+  split at h
+  swap
+  · cases h
+  next a b =>
+  obtain ⟨⟨x, e⟩, hm, h⟩ := List.any_eq_true.mp h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  next k _ =>
+  obtain ⟨n, v, hx, he⟩ := hlets _ hm
+  replace hx : feval noGraph O R.program n (.Env [] bs) (.Variable x) = .Ok v := by simpa only [fevalA, env_vars] using hx
+  -- both sides have equal values
+  suffices h : ∃ (va vb : Value) (m1 m2 : Int),
+      feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m1 (.Env [] bs') a = .Ok va ∧
+      feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m2 (.Env [] bs') b = .Ok vb ∧
+        ∀ fuel, O.value_eq Pq fuel va vb = .Ok true by
+    obtain ⟨va, vb, m1, m2, h1, h2, heq⟩ := h
+    refine ⟨max m1 m2, fun m hm => ?_⟩
+    simp only [fevalA, Inox.Bridge.val_le hO (le_trans (le_max_left _ _) hm) h1,
+      Inox.Bridge.val_le hO (le_trans (le_max_right _ _) hm) h2, heq m]
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · split at h
+    swap
+    · cases h
+    next g _ _ =>
+    simp only [Bool.and_eq_true] at h
+    have key : ∀ {e e' : Expr}, sideLowE R r L g (.code g) e e' = true →
+        feval noGraph O R.program n (.Env [] bs) e = .Ok v → ∃ m : Int,
+          feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m (.Env [] bs') e' =
+            .Ok (.IntV (cd (L.dTy R g) v)) := by
+      intro e e' hl hv
+      obtain ⟨m, v', h1, h2, h3, h4, h5⟩ := sideLowE_read (a := false) (n := 0) hO hTW hCC hS hl hv
+      have hc : ∃ ps b e, v = .ClosureV ps b e := by
+        cases h2 with
+        | code hc => obtain ⟨T, -, hP, -⟩ := hc; exact funPlain_closure hP
+      rw [vk_side_code hCC hc h3 h4 h5] at h1
+      exact ⟨m, h1⟩
+    obtain ⟨m1, h1⟩ := key h.1 hx
+    obtain ⟨m2, h2⟩ := key h.2 he
+    exact ⟨_, _, m1, m2, h1, h2, fun _ => by rw [hO.value_eq]; simp⟩
+  · simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hk, ha⟩, hb⟩ := h
+    obtain ⟨m1, va, h1, hH, hva⟩ := hS.2.2.2 ha n v hx
+    obtain ⟨m2, vb, h2, -, hvb⟩ := hS.2.2.2 hb n v he
+    refine ⟨va, vb, m1, m2, h1, h2, ?_⟩
+    rcases (Bool.or_eq_true ..).mp hk with hk | hk
+    swap
+    · -- one normal form, by which the query compares these values
+      simp only [Bool.and_eq_true] at hk
+      have hinj : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d :=
+        hC.ctorInj
+      have hva := (vk_own codesT_plain).mp hva
+      have hvb := (vk_own codesT_plain).mp hvb
+      classical
+      intro fuel
+      rw [(Inox.Lowered.Own.eqC2_cl hO hinj (link_clKinds L R) hC.noEq (LSig.keysInfIn_cmap hC.wrapInf) hk.2 hva hvb).1 fuel,
+        decide_eq_true (Inox.Lowered.Own.vk_canon hinj (link_elKinds L R) (link_clKinds L R) (oneCode_link hCC)
+          hk.2 hk.1 hH hva hvb)]
+    refine fun fuel => EqVal.eq ((vk_detP_eq codesT_plain (fun _ _ _ _ h => (kinds_targs h).1)
+      (fun _ _ _ _ => detSorts_spec) (fun h' hk' v j j' h1 h2 => ?_) hH).1 va vb hk hva hvb) hO hC.noEq fuel
+    have hn : L.jfTy (erase (L.dTy R h')) = false := by simpa using hk'
+    obtain ⟨-, c1, hc1, -⟩ := hCC
+    obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 hn
+    obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 hn
+    rw [hc1]
+    show c1 (erase T1) v = c1 (erase T2) v
+    rw [hT1, hT2]
+
 /-- A witness of `diffWitOk` is one at the values that the link gives the variables of the query,
 where those of the input are where the expressions of `Link.dw` differ. -/
-theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link}
     [PerLink O R L]
     {Pq : Program} (hD : DataOk (dataOf r)) (hF : FoData (dataOf r)) (hPD : ProgData (dataOf r) Pq)
@@ -325,7 +404,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
     (hdw : ∀ p ∈ L.dw, DiffAt O R.program R.total bs p)
     (hcd : ∀ {T : Ty} {a b : Value}, CSame O R.program (erase T) a b → cd T a = cd T b)
     (hS : SideRead cd O R r L Pq bs bs') {t : Sig} {a b : Expr} {ws : List Id}
-    (h : diffWitOk R r L t a b ws = true) :
+    {has : Bool} (h : diffWitOk R r L has t a b ws = true) :
     ∃ n0 bg, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n0 (.Env [] bs')
         (sideGuard (dataGuard (dataOf r)) a b) = .Ok (.BoolV bg) ∧ (bg = true →
     ∃ f ca cb cs, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq f (.Env [] bs') a = .Ok ca ∧
@@ -346,7 +425,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
           ∃ n x m y, SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n t (ca :: cs) x ∧
             SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m t (cb :: cs) y ∧
             trV (dataOf r) x ≠ trV (dataOf r) y) ∧
-        (R.total = true → ∃ n x m y,
+        ((R.total || has) = true → ∃ n x m y,
           SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n t (ca :: cs) x ∧
           SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m t (cb :: cs) y ∧
           trV (dataOf r) x ≠ trV (dataOf r) y))) := by
@@ -361,8 +440,8 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
   · cases h
   next ks k Ts U ha hT =>
   simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at h
-  obtain ⟨⟨⟨⟨hap, hinj⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨⟨hys, hTw⟩, hl1⟩, hl2⟩, hlG⟩ := h
-  simp only at hys hTw hl1 hl2 hlG
+  obtain ⟨⟨⟨⟨hap, hinj⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨⟨⟨hys, hTw⟩, hhas⟩, hl1⟩, hl2⟩, hlG⟩ := h
+  simp only at hys hTw hhas hl1 hl2 hlG
   subst hys
   -- the conditions under which the function values exist have one value
   obtain ⟨kg, bg, hbg, hdg⟩ := hdw _ hm
@@ -390,7 +469,9 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
   refine ⟨max m1 m2, fv', gv', xs', val_le hO (le_max_left _ _) hfl', val_le hO (le_max_right _ _) hgl',
     hxs', fun hne => ?_⟩
   -- the results are of the type of the graph
-  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => by
+  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => WDiff.mono (tot := R.total || hasTy Tw) (tot' := R.total || has) (fun ht => by
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at ht hhas ⊢
+    exact ht.imp_right fun h => hhas.resolve_left (by simp [h])) <| by
     rw [Inox.Lowered.tyEq_eq _ _ _ hTw] at h0
     simp only [erase, Ty.FunctionType.injEq] at h0
     exact h0.2 ▸ h
@@ -401,7 +482,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
       exact hc
     rw [vk_side_code hCC hfc hfv hfq hfp, vk_side_code hCC hgc hgv hgq hgp, he]
   have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hnq hC.ctorInj (dataFo_link L R) ha
-  have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
+  have hinj' := injTy_resInj hO hCC.1 hD hPD hC.ctorInj hKp hinj
   cases happ : t.app with
   | true =>
     rw [happ] at hfk hgk hfv hgv
@@ -456,7 +537,7 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
-      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
+      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invHead := fun _ h => invHeadB_sound h, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _,
       wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,

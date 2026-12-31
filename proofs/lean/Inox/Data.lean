@@ -6,6 +6,8 @@ public import Inox.CountBridge
 public import Inox.Model
 public import Inox.Sets
 public import Inox.Maps
+public import Inox.FinMaps
+public import Inox.NormalFormK
 public import Inox.Classes
 public import Cpc.Proofs.TypePreservation.Helpers
 import all Inox.Semantics
@@ -153,6 +155,18 @@ def KeyInf (D : List Data) (A : Ty) : Prop := infSort (trT D A) = true
 theorem KeyInf.finite {D : List Data} {A : Ty} (h : KeyInf D A) (uc : SmtUSortDom) :
     __smtx_is_finite_type uc (trT D A) = false := infSort_finite h uc
 
+/-- The sort of the type `A` is finite and its values are listed (`finKey`), and the sort of the
+values `B` has a default that is typed and canonical in every model (`simpleSort`): the map of a
+value of the semantics over such keys is its table (`mapV`). -/
+def KeyFin (D : List Data) (A B : Ty) : Prop :=
+  finKey (trT D A) = true ∧ simpleSort (trT D B) = true
+
+/-- The maps of the bridge: of keys of an infinite sort, or of a listed finite sort. -/
+def KeyOk (D : List Data) (A B : Ty) : Prop := KeyInf D A ∨ KeyFin D A B
+
+theorem KeyInf.finKey {D : List Data} {A : Ty} (h : KeyInf D A) : finKey (trT D A) = false :=
+  finKey_of_infSort h
+
 mutual
 /-- The types without a type of functions. -/
 def Fo : Ty → Prop
@@ -274,6 +288,31 @@ is only made where it could. -/
 def SetEl (D : List Data) (T : Ty) : Prop := EqTy D T ∨ IsFn T
 
 mutual
+/-- The type holds no map whose keys are Booleans or bit-vectors (`finTag`), where a datatype holds
+none exactly where `dt` holds. The semantics compares such maps key by key, and their normal forms
+`canonD` are not those of the semantics, while lookups of the lowered maps class keys by `canonD`: on
+values without such maps, these are the normal forms of the semantics (`canonK_eq_canonD`). -/
+def finFree (dt : Bool) : Ty → Bool
+  | .ADTType _ _ => dt
+  | .SetType A => finFree dt A
+  | .MapType A B => !finTag A && finFree dt A && finFree dt B
+  | .TupleType Ts => finFrees dt Ts
+  | _ => true
+/-- `finFree` of each type. -/
+def finFrees (dt : Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => finFree dt T && finFrees dt Ts
+end
+
+/-- The fields of the datatypes of `D` hold no map over Booleans or bit-vectors. -/
+def dataFinFree (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => finFree true f.2
+
+/-- The values of the type `T` of the bridge hold no map over Booleans or bit-vectors, in the fields
+of the datatypes of `D` too. -/
+def finFreeD (D : List Data) (T : Ty) : Bool := finFree (dataFinFree D) T
+
+mutual
 /-- The types of the bridge. The elements of a set and the keys and the values of a map are of
 types that the semantics compares (`EqTy`). A type of functions is over types of the bridge. -/
 def FragTy (D : List Data) : Ty → Prop
@@ -283,7 +322,7 @@ def FragTy (D : List Data) : Ty → Prop
   | .BVType _ w => 0 < w
   | .StringType => True
   | .SetType A => FragTy D A ∧ SetEl D A
-  | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ EqTy D A ∧ EqTy D B
+  | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyOk D A B ∧ EqTy D A ∧ EqTy D B ∧ finFreeD D A = true
   | .ADTType s [] => (findData D s).isSome
   | .FunctionType As B => FragTys D As ∧ FragTy D B
   | .TupleType Ts => FragTys D Ts ∧ (findTuple D (trTs D Ts)).isSome
@@ -480,7 +519,7 @@ theorem fragTy_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
 theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
     T = .IntegerType ∨ T = .BooleanType ∨ T = .RealType ∨ (∃ s w, 0 < w ∧ T = .BVType s w) ∨
       T = .StringType ∨ (∃ d ∈ D, T = .ADTType d.name []) ∨ (∃ A, FragTy D A ∧ T = .SetType A) ∨
-      (∃ A B, FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ T = .MapType A B) ∨
+      (∃ A B, FragTy D A ∧ FragTy D B ∧ KeyOk D A B ∧ T = .MapType A B) ∨
       (∃ As B, T = .FunctionType As B) ∨ ∃ Ts, T = .TupleType Ts := by
   cases T
   case IntegerType => exact .inl rfl
@@ -512,7 +551,7 @@ theorem fragTy_induct {D : List Data} {motive : Ty → Prop} (int : motive .Inte
     (bool : motive .BooleanType) (real : motive .RealType)
     (bv : ∀ s w, 0 < w → motive (.BVType s w)) (str : motive .StringType) (data : ∀ d ∈ D, motive (.ADTType d.name []))
     (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
-    (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
+    (map : ∀ A B, FragTy D A → FragTy D B → KeyOk D A B → motive A → motive B →
       motive (.MapType A B))
     (fn : ∀ As B, FragTy D (.FunctionType As B) → motive (.FunctionType As B))
     (tup : ∀ Ts, FragTy D (.TupleType Ts) → (∀ T ∈ Ts, motive T) → motive (.TupleType Ts)) :
@@ -542,7 +581,7 @@ theorem fragTys_induct {D : List Data} {motive : Ty → Prop} (int : motive .Int
     (bool : motive .BooleanType) (real : motive .RealType)
     (bv : ∀ s w, 0 < w → motive (.BVType s w)) (str : motive .StringType) (data : ∀ d ∈ D, motive (.ADTType d.name []))
     (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
-    (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
+    (map : ∀ A B, FragTy D A → FragTy D B → KeyOk D A B → motive A → motive B →
       motive (.MapType A B))
     (fn : ∀ As B, FragTy D (.FunctionType As B) → motive (.FunctionType As B))
     (tup : ∀ Ts, FragTy D (.TupleType Ts) → (∀ T ∈ Ts, motive T) → motive (.TupleType Ts)) :
@@ -752,7 +791,7 @@ noncomputable def trV (D : List Data) : Value → SmtValue
   | .BVV _ w x => .Binary w x
   | .StringV cs => .Seq (native_pack_string (cs.map Int.toNat))
   | .SetV A xs => .Set (setOf (trT D (erase A)) (trVl D xs))
-  | .MapV A _ es d => .Map (mapOf (trT D (erase A)) (trV D d) (trEs D es))
+  | .MapV A _ es d => .Map (mapV (trT D (erase A)) (trV D d) (trEs D es))
   | .ADTV c _ vs =>
     match findCtor D c with
     | some (d, i, _) => trVs D (.DtCons (nm d.name) d.decl i) vs
@@ -823,7 +862,8 @@ def HasV (D : List Data) : Value → Ty → Prop
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
   | .SetV B xs, .SetType A => erase B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
-    erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
+    erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧
+      (KeyOk D A B ∧ EqTy D A ∧ EqTy D B ∧ finFreeD D A = true) ∧
       HasV D d B ∧ HasEs D es A B
   | .ClosureV ps b e, .FunctionType As B =>
     (FragTys D As ∧ FragTy D B) ∧ FunTyping.ok (.ClosureV ps b e) As B
@@ -978,7 +1018,7 @@ theorem trV_retag {D : List Data} {A B : Ty} (xs : List Value) (hB : erase B = A
 its keys and of its values. -/
 theorem hasV_map {D : List Data} {v : Value} {A B : Ty} (h : HasV D v (.MapType A B)) :
     ∃ A' B' es d, v = .MapV A' B' es d ∧ erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧
-      KeyInf D A ∧ HasV D d B ∧ ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B := by
+      KeyOk D A B ∧ HasV D d B ∧ ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B := by
   cases v <;> try no_hasV h
   case MapV A' B' es d =>
     simp only [HasV] at h
@@ -992,21 +1032,29 @@ theorem trV_map_retag {D : List Data} {A B A' B' : Ty} (es : List MapEntry) (d :
     trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
   simp only [trV, hA', erase_frag hA]
 
+/-- The keys of a map of the bridge hold no map over Booleans or bit-vectors. -/
+theorem hasV_map_finFree {D : List Data} {v : Value} {A B : Ty} (h : HasV D v (.MapType A B)) :
+    finFreeD D A = true := by
+  cases v <;> try no_hasV h
+  case MapV A' B' es d =>
+    simp only [HasV] at h
+    exact h.2.2.2.2.1.2.2.2
+
 theorem hasV_map_of' {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
     (hA' : erase A' = A) (hB' : erase B' = B)
-    (hA : FragTy D A) (hB : FragTy D B) (hk : KeyInf D A) (hEA : EqTy D A) (hEB : EqTy D B)
-    (hd : HasV D d B)
+    (hA : FragTy D A) (hB : FragTy D B) (hk : KeyOk D A B) (hEA : EqTy D A) (hEB : EqTy D B)
+    (hfk : finFreeD D A = true) (hd : HasV D d B)
     (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) :
     HasV D (.MapV A' B' es d) (.MapType A B) := by
   simp only [HasV]
-  exact ⟨hA', hB', hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
+  exact ⟨hA', hB', hA, hB, ⟨hk, hEA, hEB, hfk⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_map_of {D : List Data} {A B : Ty} {es : List MapEntry} {d : Value}
-    (hA : FragTy D A) (hB : FragTy D B) (hk : KeyInf D A) (hEA : EqTy D A) (hEB : EqTy D B)
-    (hd : HasV D d B)
+    (hA : FragTy D A) (hB : FragTy D B) (hk : KeyOk D A B) (hEA : EqTy D A) (hEB : EqTy D B)
+    (hfk : finFreeD D A = true) (hd : HasV D d B)
     (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : HasV D (.MapV A B es d) (.MapType A B) := by
   simp only [HasV]
-  exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
+  exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB, hfk⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : FragTy D T := by
   cases T <;> try (cases v <;> no_hasV h)
@@ -1464,10 +1512,14 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
         have h1 := agrees_k hD uc k _ A (hsz e he).1 (hes e he).1
         have h2 := agrees_k hD uc k _ B (hsz e he).2 (hes e he).2
         exact ⟨h1.1, h2.1, h1.2, h2.2⟩
+      simp only [ValueOk, trV, trT, hA']
+      rcases hkA with hkA | ⟨hfin, hsimp⟩
+      swap
+      · exact mapV_fin_ok uc hfin hsimp hdo.1 hdo.2 fun e he => ⟨(hent e he).2.1, (hent e he).2.2.2⟩
       have hdc : __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
         simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA.finite uc,
           hdo.2]
-      simp only [ValueOk, trV, trT, hA']
+      rw [mapV_inf hkA.finKey]
       refine ⟨?_, mapOf_value_canonical uc _ _ hdc _ fun e he =>
         ⟨(hent e he).2.2.1, (hent e he).2.2.2⟩⟩
       simp only [__smtx_typeof_value]
@@ -1900,10 +1952,12 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvC
         exact ⟨typed_inv_k hD hN uc k _ (by omega) A hA (hN.map _ _ hne).1 h1 h3,
           typed_inv_k hD hN uc k _ (by omega) B hB (hN.map _ _ hne).2 h2 h4⟩
       obtain ⟨es, hes, hents⟩ := exists_entries hex
-      refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2 hdv hes, ?_⟩
+      refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hdv hes, ?_⟩
       simp only [trV, erase_frag hA]
       rw [← hents, ← hdeq]
-      exact congrArg SmtValue.Map hm
+      rcases hkA with hinf | ⟨hfin, _⟩
+      · rw [mapV_inf hinf.finKey]; exact congrArg SmtValue.Map hm
+      · exact congrArg SmtValue.Map (mapV_of_canonical uc hfin hw hcw).symm
 
 /-- A canonical value of the sort of a type of the bridge is that of a value of the type, for the types
 of `N`, which reach no real nor function: a real of the models needs not be a fraction. -/
@@ -2234,6 +2288,7 @@ theorem trV_map_eq {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapE
   have hxc := entries_canonical hD default hxs
   have hyc := entries_canonical hD default hys
   simp only [trV, SmtValue.Map.injEq, trV_getE, erase_frag hA]
+  rw [mapV_inf hk.finKey, mapV_inf hk.finKey]
   constructor
   · intro h
     have hl := congrArg smt_map_default_leaf h
@@ -2542,6 +2597,261 @@ theorem keys_cover_keyInf {D : List Data} (hD : DataOk D) {P : Program} (hPD : P
   rw [erase_frag hA, ← ht] at h
   simp only [keys_cover, h]
 
+/-! ## The keys of a listed finite sort cover it where all its values are keys
+
+Over keys of a sort of `finKey`, the semantics counts the distinct keys of the two maps
+(`distinct_keys`) and compares the count with that of the type (`count_upto`): the keys cover the
+type exactly when every listed value of its sort is the value of a key (`keys_cover_keyFin`). -/
+
+theorem append_entries_eq : ∀ xs ys : List MapEntry, append_entries xs ys = xs ++ ys
+  | [], _ => rfl
+  | e :: xs, ys => by simp [append_entries, append_entries_eq xs ys]
+
+open Classical in
+/-- The values of `l` that are not in `S`, each once. -/
+noncomputable def newL (S : List SmtValue) : List SmtValue → List SmtValue
+  | [] => []
+  | x :: l => if x ∈ S then newL S l else x :: newL (x :: S) l
+
+theorem mem_newL : ∀ {S l : List SmtValue} {y : SmtValue}, y ∈ newL S l ↔ y ∈ l ∧ y ∉ S
+  | S, [], y => by simp [newL]
+  | S, x :: l, y => by
+    unfold newL
+    by_cases hx : x ∈ S
+    · simp only [hx, ↓reduceIte]
+      rw [mem_newL, List.mem_cons]
+      constructor
+      · rintro ⟨h1, h2⟩; exact ⟨.inr h1, h2⟩
+      · rintro ⟨h1 | h1, h2⟩
+        · subst h1; exact absurd hx h2
+        · exact ⟨h1, h2⟩
+    · simp only [hx, ↓reduceIte]
+      rw [List.mem_cons, mem_newL, List.mem_cons, List.mem_cons]
+      constructor
+      · rintro (rfl | ⟨h1, h2⟩)
+        · exact ⟨.inl rfl, hx⟩
+        · exact ⟨.inr h1, fun h => h2 (.inr h)⟩
+      · rintro ⟨h1 | h1, h2⟩
+        · exact .inl h1
+        · by_cases hyx : y = x
+          · exact .inl hyx
+          · exact .inr ⟨h1, fun h => h.elim hyx h2⟩
+
+theorem nodup_newL : ∀ {S l : List SmtValue}, (newL S l).Nodup
+  | S, [] => by simp [newL]
+  | S, x :: l => by
+    unfold newL
+    split
+    · exact nodup_newL
+    · exact List.nodup_cons.mpr ⟨fun h => (mem_newL.mp h).2 List.mem_cons_self, nodup_newL⟩
+
+open Classical in
+/-- The count of the distinct keys of entries, where the semantics compares the keys as their
+values. -/
+theorem distinct_keys_of {D : List Data} (hO : O.Sound) (P : Program) {U : List Value}
+    (hU : ∀ a ∈ U, ∀ b ∈ U, O.value_eq P fuel a b = .Ok (decide (trV D a = trV D b))) :
+    ∀ {es : List MapEntry} {acc : List Value}, (∀ a ∈ acc, a ∈ U) → (∀ q ∈ es, entKey q ∈ U) →
+      distinct_keys O P fuel acc es =
+        .Ok ((newL (acc.map (trV D)) (es.map fun q => trV D (entKey q))).length : Int)
+  | [], _, _, _ => by simp [distinct_keys, newL]
+  | .MapEntry k w :: rest, acc, ha, hes => by
+    have hk : k ∈ U := hes _ List.mem_cons_self
+    have hes' : ∀ q ∈ rest, entKey q ∈ U := fun q hq => hes q (List.mem_cons_of_mem _ hq)
+    simp only [distinct_keys]
+    rw [set_contains_of hO P k acc fun x hx => hU x (ha x hx) k hk]
+    have hek : entKey (.MapEntry k w) = k := rfl
+    simp only [List.map_cons, hek, newL]
+    by_cases hm : trV D k ∈ acc.map (trV D)
+    · simp only [hm, decide_true, dite_true, ↓reduceIte]
+      exact distinct_keys_of hO P hU ha hes'
+    · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, List.length_cons]
+      have ha' : ∀ a ∈ k :: acc, a ∈ U := fun a h => (List.mem_cons.mp h).elim (· ▸ hk) (ha a)
+      rw [distinct_keys_of hO P hU ha' hes']
+      simp only [List.map_cons, Nat.cast_add, Nat.cast_one]
+
+theorem pow_upto_two : ∀ (n : Nat) {acc c : Int} (e : Int), e.toNat = n → 0 ≤ e → 1 ≤ acc →
+    pow_upto acc 2 e c = Semantics.min (acc * 2 ^ n) c
+  | n, acc, c, e, hn, he, ha => by
+    rw [pow_upto]
+    have hp : (0 : Int) < 2 ^ n := Int.pow_pos (by decide)
+    have hap : acc * 1 ≤ acc * 2 ^ n := Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+    rw [Int.mul_one] at hap
+    by_cases hc : c ≤ acc
+    · simp only [hc, ↓reduceDIte, Semantics.min]
+      generalize acc * 2 ^ n = q at *
+      split <;> omega
+    · simp only [hc, ↓reduceDIte]
+      by_cases he0 : e ≤ 0
+      · have : n = 0 := by omega
+        subst this
+        simp only [he0, ↓reduceDIte, Int.pow_zero, Int.mul_one, Semantics.min]
+        split <;> omega
+      · obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+        simp only [he0, ↓reduceDIte, show ¬ (2 : Int) ≤ 1 by decide]
+        rw [pow_upto_two m (e - 1) (by omega) (by omega) (by omega), Int.pow_succ,
+          Int.mul_assoc, Int.mul_comm 2]
+
+theorem length_keysOf_bv (w : Nat) : (keysOf (.BitVec w)).length = 2 ^ w := by
+  simp [keysOf]
+
+theorem nodup_keysOf : ∀ T : SmtType, (keysOf T).Nodup
+  | .Bool => by simp [keysOf]
+  | .BitVec w => by
+    simp only [keysOf]
+    refine List.Nodup.map (fun i j h => ?_) List.nodup_range
+    simp only [SmtValue.Binary.injEq, true_and] at h
+    exact Int.ofNat.inj h
+  | .Int | .Real | .Char | .None | .RegLan | .Seq _ | .Set _ | .Map _ _ | .Datatype _ _
+  | .TypeRef _ | .USort _ | .FunType _ _ | .DtcAppType _ _ => by simp [keysOf]
+
+/-- The types of the bridge over a listed finite sort are the Booleans and the bit-vectors, whose
+values the semantics counts as they are listed. -/
+theorem count_keyFin {D : List Data} {ss : List ADTSort} {cs : List Constructor} {K c : Int}
+    {A : Ty} (hA : FragTy D A) (hk : finKey (trT D A) = true) :
+    count_upto ss cs K c A = some (Semantics.min ((keysOf (trT D A)).length : Int) c) := by
+  cases A with
+  | BooleanType => simp [count_upto, trT, keysOf]
+  | BVType s w =>
+    simp only [FragTy] at hA
+    rw [count_upto, trT, length_keysOf_bv, pow_upto_two w.toNat w rfl (by omega) (by omega)]
+    simp
+  | ADTType s args =>
+    cases args with
+    | nil => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+    | cons _ _ => simp [trT, finKey] at hk
+  | TupleType Ts => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+  | _ => first | exact absurd hA id | simp [trT, finKey] at hk
+
+/-- The bounded count of a type of the bridge over a listed finite sort is its count at any depth. -/
+theorem bounded_keyFin {D : List Data} {ss : List ADTSort} {cs : List Constructor} {c : Int}
+    {A : Ty} (hA : FragTy D A) (hk : finKey (trT D A) = true) :
+    bounded_count ss cs c A = some (Semantics.min ((keysOf (trT D A)).length : Int) c) := by
+  refine bounded_count_all ?_ fun _ => count_keyFin hA hk
+  cases A with
+  | BooleanType | BVType _ _ => simp [keyDepth]
+  | ADTType s args =>
+    cases args with
+    | nil => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+    | cons _ _ => simp [trT, finKey] at hk
+  | TupleType Ts => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+  | _ => first | exact absurd hA id | simp [trT, finKey] at hk
+
+open Classical in
+/-- Over keys of a listed finite sort, the keys of two maps cover their type exactly where every
+listed value is the value of one of their keys. -/
+theorem keys_cover_keyFin {D : List Data} (hD : DataOk D) (hO : O.Sound) {P : Program} {A t : Ty}
+    (hA : FragTy D A) (hk : finKey (trT D A) = true) (ht : erase t = A) {xs ys : List MapEntry}
+    (hkeys : ∀ q ∈ xs ++ ys, HasV D (entKey q) A)
+    (heq : ∀ x ∈ xs ++ ys, ∀ q ∈ xs ++ ys, O.value_eq P fuel (entKey x) (entKey q) =
+      .Ok (decide (trV D (entKey x) = trV D (entKey q)))) :
+    keys_cover O P fuel t xs ys =
+      .Ok (decide (∀ x ∈ keysOf (trT D A), ∃ q ∈ xs ++ ys, trV D (entKey q) = x)) := by
+  have hU : ∀ a ∈ (xs ++ ys).map entKey, ∀ b ∈ (xs ++ ys).map entKey,
+      O.value_eq P fuel a b = .Ok (decide (trV D a = trV D b)) := by
+    intro a ha b hb
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hb
+    exact heq x hx q hq
+  obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
+  simp only [keys_cover, ht, bounded_keyFin (ss := ss) (cs := cs) hA hk,
+    append_entries_eq]
+  rw [distinct_keys_of hO _ hU (acc := []) (by simp) fun q hq => List.mem_map_of_mem hq]
+  simp only [List.map_nil, Result.Ok.injEq, decide_eq_decide]
+  set L := (xs ++ ys).map fun q => trV D (entKey q)
+  have hLK : newL [] L ⊆ keysOf (trT D A) := by
+    intro y hy
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (mem_newL.mp hy).1
+    exact mem_keysOf hk (agrees_trV hD default _ A (hkeys q hq)).1
+  have hle := List.Nodup.length_le_of_subset nodup_newL hLK
+  have hiff : (∀ x ∈ keysOf (trT D A), ∃ q ∈ xs ++ ys, trV D (entKey q) = x) ↔ keysOf (trT D A) ⊆ newL [] L := by
+    constructor
+    · intro h x hx
+      obtain ⟨q, hq, rfl⟩ := h x hx
+      exact mem_newL.mpr ⟨List.mem_map_of_mem hq, by simp⟩
+    · intro h x hx
+      exact List.mem_map.mp (mem_newL.mp (h hx)).1
+  rw [hiff]
+  generalize hn : (newL [] L).length = n at hle
+  constructor
+  · intro hc x hx
+    apply Classical.byContradiction
+    intro hxn
+    have hsub : newL [] L ⊆ (keysOf (trT D A)).erase x := fun y hy =>
+      (List.mem_erase_of_ne (fun e => hxn (by rw [← e]; exact hy))).mpr (hLK hy)
+    have h1 := List.Nodup.length_le_of_subset nodup_newL hsub
+    rw [List.length_erase_of_mem hx, hn] at h1
+    have : 0 < (keysOf (trT D A)).length := List.length_pos_of_mem hx
+    simp only [Semantics.min] at hc
+    split at hc <;> omega
+  · intro h
+    have h2 := List.Nodup.length_le_of_subset (nodup_keysOf _) h
+    rw [hn] at h2
+    simp only [Semantics.min]
+    split <;> omega
+
+open Classical in
+/-- Two maps of a type over keys of a listed finite sort are the same SMT value when they give the
+keys of their entries the same values, and have the same default or keys that cover the sort. -/
+theorem trV_map_eq_fin {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d e : Value} (hA : FragTy D A) (hk : KeyFin D A B) (hd : HasV D d B) (he : HasV D e B)
+    (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B)
+    (hys : ∀ y ∈ ys, HasV D (entKey y) A ∧ HasV D (entVal y) B) :
+    trV D (.MapV A B xs d) = trV D (.MapV A B ys e) ↔
+      (trV D d = trV D e ∨ ∀ x ∈ keysOf (trT D A), ∃ q ∈ xs ++ ys, trV D (entKey q) = x) ∧
+        ∀ k ∈ xs ++ ys, trV D (getE D d (entKey k) xs) = trV D (getE D e (entKey k) ys) := by
+  have hdo := agrees_trV hD default d B hd
+  have heo := agrees_trV hD default e B he
+  have hxc := entries_canonical hD default hxs
+  have hyc := entries_canonical hD default hys
+  have hz := default_table_canonical default hk.1 hk.2
+  have hfx : ∀ x ∈ keysOf (trT D A), __smtx_value_canonical default (lookupE (trV D d) x (trEs D xs)) = true :=
+    fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical default v = true) hdo.2
+      fun p hp => (hxc p hp).2
+  have hfy : ∀ x ∈ keysOf (trT D A), __smtx_value_canonical default (lookupE (trV D e) x (trEs D ys)) = true :=
+    fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical default v = true) heo.2
+      fun p hp => (hyc p hp).2
+  have hkey : ∀ q ∈ xs ++ ys, trV D (entKey q) ∈ keysOf (trT D A) := fun q hq =>
+    mem_keysOf hk.1 (agrees_trV hD default _ A (by
+      rcases List.mem_append.mp hq with hq | hq
+      · exact (hxs q hq).1
+      · exact (hys q hq).1)).1
+  have hnot : ∀ x, (¬ ∃ q ∈ xs ++ ys, trV D (entKey q) = x) →
+      lookupE (trV D d) x (trEs D xs) = trV D d ∧ lookupE (trV D e) x (trEs D ys) = trV D e := by
+    intro x hx
+    constructor
+    · apply lookupE_of_not_mem
+      rw [trEs_eq]; intro p hp
+      obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hp
+      exact fun h => hx ⟨k, List.mem_append_left _ hk', h⟩
+    · apply lookupE_of_not_mem
+      rw [trEs_eq]; intro p hp
+      obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hp
+      exact fun h => hx ⟨k, List.mem_append_right _ hk', h⟩
+  simp only [trV, SmtValue.Map.injEq, trV_getE, erase_frag hA]
+  rw [mapV_fin hk.1, mapV_fin hk.1, hdo.1, heo.1]
+  constructor
+  · intro h
+    have hall := tableOf_inj default hz hfx hfy h
+    refine ⟨?_, fun q hq => hall _ (hkey q hq)⟩
+    by_cases hc : ∀ x ∈ keysOf (trT D A), ∃ q ∈ xs ++ ys, trV D (entKey q) = x
+    · exact .inr hc
+    · left
+      simp only [not_forall] at hc
+      obtain ⟨x, hx, hxn⟩ := hc
+      have := hall x hx
+      rw [(hnot x hxn).1, (hnot x hxn).2] at this
+      exact this
+  · rintro ⟨hde, hks⟩
+    apply tableOf_ext
+    intro x hx
+    by_cases hq : ∃ q ∈ xs ++ ys, trV D (entKey q) = x
+    · obtain ⟨q, hq', rfl⟩ := hq
+      exact hks q hq'
+    · rw [(hnot x hq).1, (hnot x hq).2]
+      rcases hde with hde | hc
+      · exact hde
+      · exact absurd (hc x hx) hq
+
 /-- `ProgData` where the fields are not refined: the parameters of the constructors are their
 fields. -/
 def ProgPlain (D : List Data) : Program → Prop
@@ -2728,45 +3038,100 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         have h1 := getE_props (k := entKey q) hd hxs A1 B1
         have h2 := getE_props (k := entKey q) he hys A2 B2
         simp only [Value.MapV.sizeOf_spec] at h1 h2
-        exact value_eq_k hD hO P hPD k _ _ B (by omega) (by omega) hF.2.2.2.2 h1.1 h2.1
-      have hiff := trV_map_eq hD hA hkA hd he hxs hys
-      rw [← trV_map_retag (A' := A1) (B' := B1) (B := B) xs d hA1 hA,
-        ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
-      rw [hO.value_eq]
-      dsimp only
-      rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2 hd he]
-      dsimp only
-      by_cases hde : trV D d = trV D e
-      · rw [dite_eq_left_of_eq_true (by simp [hde]),
-          same_entries_of hO P xs ys d e xs (hkeys xs (by simp)) (hvals xs)]
+        exact value_eq_k hD hO P hPD k _ _ B (by omega) (by omega) hF.2.2.2.2.1 h1.1 h2.1
+      rcases hkA with hkA | hkF
+      · have hiff := trV_map_eq hD hA hkA hd he hxs hys
+        rw [← trV_map_retag (A' := A1) (B' := B1) (B := B) xs d hA1 hA,
+          ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
+        rw [hO.value_eq]
         dsimp only
-        by_cases h1 : ∀ q ∈ xs, trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys)
-        · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
-            same_entries_of hO P xs ys d e ys (hkeys ys (by simp)) (hvals ys)]
-          congr 1
-          apply decide_eq_decide.mpr
-          rw [hiff]
-          constructor
-          · intro h2
-            refine ⟨hde, fun q hk' => ?_⟩
-            rcases List.mem_append.mp hk' with hk' | hk'
-            · exact h1 q hk'
-            · exact h2 q hk'
-          · exact fun h q hk' => h.2 q (List.mem_append_right _ hk')
-        · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false h1]; simp)]
+        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2.1 hd he]
+        dsimp only
+        by_cases hde : trV D d = trV D e
+        · rw [dite_eq_left_of_eq_true (by simp [hde]),
+            same_entries_of hO P xs ys d e xs (hkeys xs (by simp)) (hvals xs)]
+          dsimp only
+          by_cases h1 : ∀ q ∈ xs, trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys)
+          · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
+              same_entries_of hO P xs ys d e ys (hkeys ys (by simp)) (hvals ys)]
+            congr 1
+            apply decide_eq_decide.mpr
+            rw [hiff]
+            constructor
+            · intro h2
+              refine ⟨hde, fun q hk' => ?_⟩
+              rcases List.mem_append.mp hk' with hk' | hk'
+              · exact h1 q hk'
+              · exact h2 q hk'
+            · exact fun h q hk' => h.2 q (List.mem_append_right _ hk')
+          · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false h1]; simp)]
+            congr 1
+            symm
+            apply decide_eq_false
+            rw [hiff]
+            exact fun h => h1 fun q hk' => h.2 q (List.mem_append_left _ hk')
+        · rw [dite_eq_right_of_eq_false (by simp [hde]), keys_cover_keyInf hD hPD hA hkA hA1]
+          dsimp only
+          rw [dite_eq_right_of_eq_false (by simp)]
           congr 1
           symm
           apply decide_eq_false
           rw [hiff]
-          exact fun h => h1 fun q hk' => h.2 q (List.mem_append_left _ hk')
-      · rw [dite_eq_right_of_eq_false (by simp [hde]), keys_cover_keyInf hD hPD hA hkA hA1]
+          exact fun h => hde h.1
+      · have hse : (match O.same_entries P fuel xs xs d ys e with
+            | Result.Ok l => if _h : l = true then O.same_entries P fuel ys xs d ys e else Result.Ok false
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel) =
+            Result.Ok (decide (∀ q ∈ xs ++ ys,
+              trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys))) := by
+          rw [same_entries_of hO P xs ys d e xs (hkeys xs (by simp)) (hvals xs)]
+          dsimp only
+          by_cases h1 : ∀ q ∈ xs, trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys)
+          · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
+              same_entries_of hO P xs ys d e ys (hkeys ys (by simp)) (hvals ys)]
+            congr 1
+            apply decide_eq_decide.mpr
+            exact ⟨fun h2 q hq => (List.mem_append.mp hq).elim (h1 q) (h2 q),
+              fun h q hq => h q (List.mem_append_right _ hq)⟩
+          · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false h1]; simp)]
+            congr 1
+            symm
+            apply decide_eq_false
+            exact fun h => h1 fun q hq => h q (List.mem_append_left _ hq)
+        have hiff := trV_map_eq_fin hD hA hkF hd he hxs hys
+        rw [← trV_map_retag (A' := A1) (B' := B1) (B := B) xs d hA1 hA,
+          ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
+        rw [hO.value_eq]
         dsimp only
-        rw [dite_eq_right_of_eq_false (by simp)]
-        congr 1
-        symm
-        apply decide_eq_false
-        rw [hiff]
-        exact fun h => hde h.1
+        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2.1 hd he]
+        dsimp only
+        by_cases hde : trV D d = trV D e
+        · rw [dite_eq_left_of_eq_true (by simp [hde])]
+          refine hse.trans ?_
+          congr 1
+          apply decide_eq_decide.mpr
+          rw [hiff]
+          exact ⟨fun h => ⟨.inl hde, h⟩, fun h => h.2⟩
+        · rw [dite_eq_right_of_eq_false (by simp [hde]),
+            keys_cover_keyFin hD hO hA hkF.1 hA1 (fun q hq => (hent q hq).1)
+              (fun x hx q hq => by
+                rcases List.mem_append.mp hq with hq' | hq'
+                · exact hkeys xs (by simp) q hq' x hx
+                · exact hkeys ys (by simp) q hq' x hx)]
+          dsimp only
+          by_cases hc : ∀ x ∈ keysOf (trT D A), ∃ q ∈ xs ++ ys, trV D (entKey q) = x
+          · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hc])]
+            refine hse.trans ?_
+            congr 1
+            apply decide_eq_decide.mpr
+            rw [hiff]
+            exact ⟨fun h => ⟨.inr hc, h⟩, fun h => h.2⟩
+          · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hc]; simp)]
+            congr 1
+            symm
+            apply decide_eq_false
+            rw [hiff]
+            exact fun h => h.1.elim hde hc
 
 open Classical in
 /-- The equality of the semantics on the values of a type is that of their SMT values. -/
@@ -2826,12 +3191,12 @@ theorem no_closure_k {D : List Data} :
       obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
       simp only [Value.MapV.sizeOf_spec] at hka
       simp only [contains_function, Bool.or_eq_false_iff]
-      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2.1 hd⟩
       have h1 := sizeOf_entries hm
       have h2 := hxs _ hm
       simp only [entKey, entVal] at h1 h2
       exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
-        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
+        no_closure_k k v B (by omega) hf.2.2.2.2.1 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
       simp only [contains_function]
@@ -2865,8 +3230,26 @@ theorem trV_select {D : List Data} (hD : DataOk D) {A B : Ty} {xs : List MapEntr
     __smtx_model_eval_select (trV D (.MapV A B xs d)) (trV D k) = trV D (getE D d k xs) := by
   rw [trV_getE]
   simp only [trV, erase_frag hA]
+  rw [mapV_inf hkA.finKey]
   exact select_eq default _ _ (default_canonical hD default hkA hd) _
     (entries_canonical hD default hxs) _
+
+/-- The selection of a key of its type in the map of a value of a type of maps of the bridge. -/
+theorem trV_select_ok {D : List Data} (hD : DataOk D) {A B : Ty} {xs : List MapEntry} {d : Value}
+    (hA : FragTy D A) (hkA : KeyOk D A B) (hd : HasV D d B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) {k : Value} (hk : HasV D k A) :
+    __smtx_model_eval_select (trV D (.MapV A B xs d)) (trV D k) = trV D (getE D d k xs) := by
+  rcases hkA with hkA | hkF
+  · exact trV_select hD hA hkA hd hxs k
+  rw [trV_getE]
+  simp only [trV, erase_frag hA]
+  have hdo := agrees_trV hD default d B hd
+  have hxc := entries_canonical hD default hxs
+  rw [mapV_fin hkF.1, hdo.1]
+  exact select_tableOf default (default_table_canonical default hkF.1 hkF.2)
+    (fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical default v = true) hdo.2
+      fun p hp => (hxc p hp).2)
+    (mem_keysOf hkF.1 (agrees_trV hD default k A hk).1)
 
 open Classical in
 /-- The removal of the first entry of a key from the entries of a map of a type. -/
@@ -2945,7 +3328,7 @@ theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEn
     __smtx_model_eval_store (trV D (.MapV A B xs d)) (trV D k) (trV D v) =
       trV D (.MapV A B ys d) := by
   simp only [trV, erase_frag hA]
-  rw [store_eq]
+  rw [mapV_inf hkA.finKey, mapV_inf hkA.finKey, store_eq]
   have hkv := entries_canonical hD default (es := .MapEntry k v :: xs) fun e he => by
     rcases List.mem_cons.mp he with rfl | he
     · exact ⟨hk, hv⟩
@@ -2953,6 +3336,95 @@ theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEn
   congr 1
   exact mapOf_ext default _ _ (default_canonical hD default hkA hd) hkv
     (entries_canonical hD default hys) fun x => (hl _ x).symm
+
+/-- The store of a key in the map of a value of a type of maps of the bridge. -/
+theorem trV_store_ok {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d k v : Value} (hA : FragTy D A) (hkA : KeyOk D A B) (hd : HasV D d B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (hys : ∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hk : HasV D k A)
+    (hv : HasV D v B)
+    (hl : ∀ (dd x : SmtValue),
+      lookupE dd x (trEs D ys) = lookupE dd x ((trV D k, trV D v) :: trEs D xs)) :
+    __smtx_model_eval_store (trV D (.MapV A B xs d)) (trV D k) (trV D v) =
+      trV D (.MapV A B ys d) := by
+  rcases hkA with hkA | hkF
+  · exact trV_store hD hA hkA hd hxs hys hk hv hl
+  simp only [trV, erase_frag hA]
+  have hdo := agrees_trV hD default d B hd
+  have hxc := entries_canonical hD default hxs
+  rw [mapV_fin hkF.1, mapV_fin hkF.1, hdo.1,
+    store_tableOf default (default_table_canonical default hkF.1 hkF.2)
+      (fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical default v = true) hdo.2
+        fun p hp => (hxc p hp).2)
+      (mem_keysOf hkF.1 (agrees_trV hD default k A hk).1) (agrees_trV hD default v B hv).2]
+  congr 1
+  apply tableOf_ext
+  intro x _
+  rw [hl, lookupE]
+  by_cases hx : x = trV D k
+  · subst hx; simp
+  · simp [hx, Ne.symm hx]
+
+/-- Every listed value of the sort of a type of keys of a listed finite sort is that of a value of
+the type. -/
+theorem key_of_keysOf {D : List Data} {A : Ty} (hA : FragTy D A) {x : SmtValue}
+    (hx : x ∈ keysOf (trT D A)) : ∃ u, HasV D u A ∧ trV D u = x := by
+  cases A with
+  | BooleanType =>
+    simp only [trT, keysOf, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact ⟨.BoolV false, trivial, rfl⟩
+    · exact ⟨.BoolV true, trivial, rfl⟩
+  | BVType s w =>
+    simp only [FragTy] at hA
+    simp only [trT, keysOf, List.mem_map, List.mem_range] at hx
+    obtain ⟨i, hi, rfl⟩ := hx
+    refine ⟨.BVV s w i, hasV_bv_of hA (Int.natCast_nonneg i) (by exact_mod_cast hi), ?_⟩
+    have hw : native_nat_to_int w.toNat = w := Int.toNat_of_nonneg (by omega)
+    simp only [trV, hw]
+    rfl
+  | ADTType s args =>
+    cases args with
+    | nil => simp only [trT] at hx; split at hx <;> simp [keysOf] at hx
+    | cons _ _ => simp [trT, keysOf] at hx
+  | TupleType Ts => simp only [trT] at hx; split at hx <;> simp [keysOf] at hx
+  | _ => first | exact absurd hA id | simp [trT, keysOf] at hx
+
+/-- Maps of a type of the bridge with the same default and the same values at the keys of their
+entries are the same SMT value. -/
+theorem trV_map_eq_of {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d e : Value} (hA : FragTy D A) (hk : KeyOk D A B) (hd : HasV D d B) (he : HasV D e B)
+    (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B)
+    (hys : ∀ y ∈ ys, HasV D (entKey y) A ∧ HasV D (entVal y) B) (hde : trV D d = trV D e)
+    (hks : ∀ k ∈ xs ++ ys, trV D (getE D d (entKey k) xs) = trV D (getE D e (entKey k) ys)) :
+    trV D (.MapV A B xs d) = trV D (.MapV A B ys e) := by
+  rcases hk with hI | hF
+  · exact (trV_map_eq hD hA hI hd he hxs hys).mpr ⟨hde, hks⟩
+  · exact (trV_map_eq_fin hD hA hF hd he hxs hys).mpr ⟨.inl hde, hks⟩
+
+/-- Two maps of a type of the bridge are the same SMT value where they give every key of the type
+the same value, and, over keys of an infinite sort, have the same default. -/
+theorem trV_map_ext {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d e : Value} (hA : FragTy D A) (hk : KeyOk D A B) (hd : HasV D d B) (he : HasV D e B)
+    (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B)
+    (hys : ∀ y ∈ ys, HasV D (entKey y) A ∧ HasV D (entVal y) B)
+    (hdef : KeyInf D A → trV D d = trV D e)
+    (hl : ∀ u, HasV D u A → trV D (getE D d u xs) = trV D (getE D e u ys)) :
+    trV D (.MapV A B xs d) = trV D (.MapV A B ys e) := by
+  rcases hk with hI | hF
+  · refine (trV_map_eq hD hA hI hd he hxs hys).mpr ⟨hdef hI, fun k hk => hl _ ?_⟩
+    rcases List.mem_append.mp hk with hk | hk
+    · exact (hxs k hk).1
+    · exact (hys k hk).1
+  · simp only [trV, erase_frag hA]
+    rw [mapV_fin hF.1, mapV_fin hF.1, (agrees_trV hD default d B hd).1,
+      (agrees_trV hD default e B he).1]
+    congr 1
+    apply tableOf_ext
+    intro x hx
+    obtain ⟨u, hu, rfl⟩ := key_of_keysOf hA hx
+    rw [← trV_getE, ← trV_getE]
+    exact hl u hu
 
 end Equality
 
