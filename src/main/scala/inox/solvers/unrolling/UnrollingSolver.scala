@@ -1958,7 +1958,10 @@ abstract class AbstractUnrollingSolver private
     }
 
     /** Without function equality, how many times a pair of lambdas that the models keep making equal
-      * is applied to an input on which their bodies differ before the solver gives up on the query.
+      * is applied to an input on which their bodies differ before the models are made to keep them
+      * apart for a round, and, if a model of a later round makes them equal again, before the solver
+      * gives up on the query. The models may make them equal without needing it: the probes of
+      * `e => e < a` and `e => e < b` only rule out one pair of values of `a` and `b` each.
       * The probes needn't converge: when a lambda captures a function, its body may only differ from
       * the other one with the captured function left free, and the probes then never refute the model.
       * Under `extensional`, the distinguishing inputs of the lambdas, which are unfolded lazily, can
@@ -1995,8 +1998,14 @@ abstract class AbstractUnrollingSolver private
         if (!agreeEverywhere(p) && (fixed.isEmpty || !agreeWith(p, fixed))) {
           discarded = true
           if (functionEquality == FunctionEquality.None && templates.witnesses.probeCount(p) >= maxLambdaProbes) {
-            reporter.debug(" - The comparison of the lambdas doesn't converge")
-            undecidedLambdas = true
+            // the models may still not need them equal: they are first kept apart for a round
+            if (templates.witnesses.bound(p)) {
+              reporter.debug(" - The comparison of the lambdas doesn't converge")
+              undecidedLambdas = true
+            } else {
+              reporter.debug(" - Keeping apart lambdas whose comparison doesn't converge")
+              for (cl <- templates.witnesses.keepApart(p)) assertClause(cl)
+            }
           } else if (!templates.witnesses.canProbe(p) || !probe(p, fixed)) {
             for (cl <- templates.witnesses.keepApart(p)) assertClause(cl)
           }

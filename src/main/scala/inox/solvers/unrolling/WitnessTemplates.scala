@@ -175,6 +175,14 @@ trait WitnessTemplates { self: Templates =>
     * [[probeLambdas]]), over all the rounds of the unfolding. */
   protected def probeCount(p: LambdaPair): Int = probeCounts.getOrElse(p, 0)
 
+  /** Records that the probes of the lambdas of `p` reached their bound once (see
+    * [[UnrollingSolver.maxLambdaProbes]]), and returns whether they had already. */
+  protected def boundLambdas(p: LambdaPair): Boolean = {
+    val before = boundedLambdas(p)
+    boundedLambdas += p
+    before
+  }
+
   /** The equality literals of the pending distinguishing inputs, along with their depth.
     *
     * Distinguishing inputs are unfolded progressively, much like function calls: once it has found
@@ -326,11 +334,14 @@ trait WitnessTemplates { self: Templates =>
     /** The number of probes of each pair of lambdas, over all the rounds (see [[probeCount]]). */
     private[WitnessTemplates] val probeCounts = new IncrementalMap[LambdaPair, Int]
 
+    /** The pairs of lambdas whose probes reached their bound (see [[boundLambdas]]). */
+    private[WitnessTemplates] val boundedLambdas = new IncrementalSet[LambdaPair]
+
     /** The lambdas that the comparisons and probes of the current round created (see [[canProbe]]). */
     private[WitnessTemplates] val comparedLambdas = new IncrementalSet[LambdaTemplate]
 
     val incrementals: Seq[IncrementalState] =
       Seq(witnessFunctions, witnessDepths, appDepths, witnessArguments, witnessInputs, definedLiterals, pendingWitnesses,
-        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, probeCounts, comparedLambdas)
+        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, probeCounts, boundedLambdas, comparedLambdas)
   }
 }
