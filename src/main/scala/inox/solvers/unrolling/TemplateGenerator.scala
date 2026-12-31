@@ -761,7 +761,7 @@ trait TemplateGenerator { self: Templates =>
           (called ++ transitiveCallees(called)).forall(s.isPureFunction)
       }
       // The assumptions of guards that the facts imply are left out of the structure.
-      val values = depsByScope0.map { case (v, e, _) => v -> e }.toMap
+      val values = depsByScope0.map { case (v, e, _) => v -> e }.toOrderedMap
       val struct = exprOps.postMap {
         case Assume(g, b) if implied(exprOps.replaceFromSymbols(values, g)) => Some(b)
         case _ => None
@@ -789,7 +789,7 @@ trait TemplateGenerator { self: Templates =>
         val after = indices(struct).distinct.sorted
         val renaming = after.zip(before).collect {
           case (i, j) if i != j => ast.SymbolOps.getId(i) -> ast.SymbolOps.getId(j)
-        }.toMap
+        }.toOrderedMap
         val renamer = new ConcreteSelfTransformer {
           type Env = Unit
           override def transform(id: Identifier, env: Env): Identifier = renaming.getOrElse(id, id)
