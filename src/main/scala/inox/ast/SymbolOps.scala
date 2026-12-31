@@ -51,7 +51,7 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
-  private val identifierSet = scala.collection.mutable.HashSet[Identifier]()
+  private val identifierSet: scala.collection.mutable.Set[Identifier] = LinkedHashSet.empty
   def getId(index: Int): Identifier = synchronized {
     for (i <- identifiers.size to index) {
       val id = FreshIdentifier("x", true)
