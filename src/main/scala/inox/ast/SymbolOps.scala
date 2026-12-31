@@ -493,14 +493,20 @@ trait SymbolOps extends TypeOps { self =>
     val locals: MutableSet[Variable] = LinkedHashSet.empty
 
     // The free variables of `expr` may be the normalized variables of an enclosing lambda or
-    // quantifier, such as those of a lambda in the normalized body of another one. The variables of
-    // this normalization are numbered after them, so that none of its parameters or dependencies has
-    // the identifier of one of them (see [[SymbolOps.getId]]): a dependency, whose expression may
-    // mention them, would otherwise mention a variable of this normalization that only has its name.
-    var counter: Int = variablesOf(Lambda(args, expr)).flatMap(v => SymbolOps.normalizedIndex(v.id))
-      .maxOption.fold(0)(_ + 1)
+    // quantifier, such as those of a lambda in the normalized body of another one. No parameter or
+    // dependency of this normalization gets the identifier of one of them (see [[SymbolOps.getId]]):
+    // a dependency, whose expression may mention them, would otherwise mention a variable of this
+    // normalization that only has its name. The exception is the dependency of such a variable
+    // itself, where the identifier comes in its turn, so that normalizing a normalized lambda again
+    // gives it back.
+    val free = variablesOf(Lambda(args, expr)).flatMap(v => SymbolOps.normalizedIndex(v.id))
+    var counter: Int = 0
     def getVariable(e: Expr, tpe: Type, conditions: Seq[Expr] = Seq(), store: Boolean = true): Variable = {
-      //val tpe = e.getType
+      val own = e match {
+        case v: Variable if store => SymbolOps.normalizedIndex(v.id)
+        case _ => None
+      }
+      while (free(counter) && !own.contains(counter)) counter += 1
       val newId = SymbolOps.getId(counter)
       counter += 1
       if (store) subst(Variable(newId, tpe, Seq())) = (e, conditions)
