@@ -324,6 +324,11 @@ abstract class AbstractUnrollingSolver private
     * needed to be non-failing (see [[WitnessTemplates.definedWitness]]). */
   private var requestedDefined: Set[Encoded] = OrderedSet.empty
 
+  /** Whether the last extracted model compares values with functions, because no distinguishing
+    * input told some arguments of an extracted function apart. Without function equality, such a
+    * model doesn't mean anything (see `function-witnesses.md`, §9). */
+  private var comparedFunctions: Boolean = false
+
   protected var failures: ListBuffer[Throwable] = new ListBuffer
   protected var abort: Boolean = false
 
@@ -1250,7 +1255,10 @@ abstract class AbstractUnrollingSolver private
                 other -> cond
               }
               if (conds.forall((other, cond) => cond.isDefined || interchangeable(other))) andJoin(conds.flatMap(_._2))
-              else Equals(v.toVariable, exArg)
+              else {
+                comparedFunctions = true
+                Equals(v.toVariable, exArg)
+              }
             }
 
           /* A test that holds when `x` is the model value `a`, and fails when it is `b`, if the model
@@ -2210,6 +2218,7 @@ abstract class AbstractUnrollingSolver private
         requestedWitnesses = OrderedMap.empty
         exposedWitnesses = OrderedSet.empty
         requestedDefined = OrderedSet.empty
+        comparedFunctions = false
         (try { Some(withEmptyTypes(extractTotalModel(umodel), umodel)) } catch {
           case NoSimpleValue(tpe) =>
             if (!silentErrors) {
@@ -2258,6 +2267,10 @@ abstract class AbstractUnrollingSolver private
       } else if (checkModels && valid) {
         sat
       } else if (abort) {
+        unknown
+      } else if (comparedFunctions && functionEquality == FunctionEquality.None) {
+        // the evaluator would reject the model (see [[comparedFunctions]])
+        if (!silentErrors) reporter.error("The model compares functions, which no distinguishing input tells apart")
         unknown
       } else if (checkModels && !valid && templates.unfolding.hasDeferred) {
         // The model may not satisfy the bodies of exactly typed functions, whose calls it only

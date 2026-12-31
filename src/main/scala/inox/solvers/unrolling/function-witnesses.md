@@ -73,7 +73,9 @@ This extraction falls back to comparing functions when no distinguishing input a
   no witnesses, or for the functions in datatypes that a free function returns (§7).
 
 Under `none`, the evaluator rejects these comparisons (§9), so such a model fails validation and
-the answer is Unknown rather than a counterexample that compares functions. A requested witness
+the answer is Unknown rather than a counterexample that compares functions. When models aren't
+checked, a model whose `if`-chains fall back to comparing the arguments of a function gives Unknown
+as well: `k(comp(λx. g(x), cst(q(g)))) ≠ k(λx. g(q(g) + q(g)))` was SAT that way. A requested witness
 that is deeper than the current level doesn't lead to a fallback: the solver goes through the proof
 check and unrolls until the witness is in reach.
 
