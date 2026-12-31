@@ -344,7 +344,7 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | `linkedAt` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
 | `inputWhy` | `R.extFalse` | the input has no solution: the values of its functions decide a constraint against it |
-| `quotLinkedWhy` | `(defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es` | the input has no solution, where the equivalences of its quotients are congruences |
+| `quotLinkedWhy` | `(defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es K` | the input has no solution, where the equivalences of its quotients are congruences |
 
 ### `tagCheckList`
 
