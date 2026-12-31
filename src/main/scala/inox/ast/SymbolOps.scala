@@ -51,18 +51,21 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
-  private val identifierSet: scala.collection.mutable.Set[Identifier] = LinkedHashSet.empty
+  private val indices: scala.collection.mutable.Map[Identifier, Int] = scala.collection.mutable.LinkedHashMap.empty
   def getId(index: Int): Identifier = synchronized {
     for (i <- identifiers.size to index) {
       val id = FreshIdentifier("x", true)
       identifiers += id
-      identifierSet += id
+      indices(id) = i
     }
     identifiers(index)
   }
 
+  /** The index of `id` if it is one of the identifiers of [[getId]]. */
+  def normalizedIndex(id: Identifier): Option[Int] = synchronized { indices.get(id) }
+
   /** Whether `id` is one of the identifiers of [[getId]]. */
-  def isNormalized(id: Identifier): Boolean = synchronized { identifierSet(id) }
+  def isNormalized(id: Identifier): Boolean = normalizedIndex(id).isDefined
 }
 
 /** Provides functions to manipulate [[Expressions.Expr]] in cases where
@@ -321,12 +324,14 @@ trait SymbolOps extends TypeOps { self =>
   def isPartiallyPure(expr: Expr): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val called = exprOps.functionCallsOf(expr).map(_.id)
-    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall(isPartiallyPureFunction)
+    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall(bodyNeverGetsStuck)
   }
 
   private def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
 
-  private def isPartiallyPureFunction(id: Identifier): Boolean = {
+  /** Whether a call of the function `id` never gets stuck, though it may diverge: its body is pure
+    * where functions are partial and calls no uninterpreted function. */
+  private def bodyNeverGetsStuck(id: Identifier): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
   }
@@ -334,7 +339,7 @@ trait SymbolOps extends TypeOps { self =>
   /** Whether the evaluation of `expr` never gets stuck where `path` holds, though it may diverge:
     * as [[isPartiallyPure]], but its partial operations, such as `x / y` or `t.left`, may fail
     * where `path` doesn't hold, as `y != 0` or `t.is(Node)`. */
-  def isPartiallyPureIn(expr: Expr, path: Path): Boolean = {
+  def neverGetsStuckUnder(expr: Expr, path: Path): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val s = simplifier
     def partial(e: Expr) = e match {
@@ -348,7 +353,7 @@ trait SymbolOps extends TypeOps { self =>
       case Implies(l, r) => mayFail(l, env) || mayFail(r, env `withCond` l)
       case Let(vd, v, b) => mayFail(v, env) || mayFail(b, env `withBinding` (vd -> v))
       case fi: FunctionInvocation =>
-        !(transitiveCallees(fi.id) + fi.id).forall(isPartiallyPureFunction) || fi.args.exists(mayFail(_, env))
+        !(transitiveCallees(fi.id) + fi.id).forall(bodyNeverGetsStuck) || fi.args.exists(mayFail(_, env))
       case Operator(es, _) if partial(e) =>
         (definedness(e).exists(g => !(env `implies` g)) && !s.isPure(e, env)) || es.exists(mayFail(_, env))
       case _: UninterpretedCall => true
@@ -487,22 +492,6 @@ trait SymbolOps extends TypeOps { self =>
     lifting: NormalizationLifting,
     facts: Seq[Expr] = Seq.empty
   )(using opts: PurityOptions): (Seq[ValDef], Expr, Seq[(Variable, Expr, Seq[Expr])]) = {
-    // The free variables of `expr` may be the normalized variables of an enclosing lambda, such as
-    // those of a lambda in the normalized body of another one. They have the identifiers that this
-    // normalization gives its own variables (see [[SymbolOps.getId]]), so a dependency would mention
-    // the variable of another one, or of itself, that only has its name: they are renamed for the
-    // normalization, and renamed back in the dependencies.
-    val renamed = variablesOf(Lambda(args, expr)).toSeq
-      .filter(v => SymbolOps.isNormalized(v.id)).map(v => v -> v.freshen).toOrderedMap
-    if (renamed.nonEmpty) {
-      val Lambda(args1, expr1) = replaceFromSymbols(renamed, Lambda(args, expr)): @unchecked
-      val back = renamed.toSeq.map(_.swap).toOrderedMap
-      val (bindings, newExpr, deps) = normalizeStructure(args1, expr1, scope, lifting)
-      return (bindings, newExpr, deps.map { case (v, e, conds) =>
-        (v, replaceFromSymbols(back, e), conds.map(replaceFromSymbols(back, _)))
-      })
-    }
-
     val quantified = scope.isInstanceOf[NormalizationScope.Quantifier]
     val inFunction = scope match {
       case NormalizationScope.Function => true
@@ -513,7 +502,13 @@ trait SymbolOps extends TypeOps { self =>
     val varSubst: MutableMap[Variable, Variable] = MutableOrderedMap.empty
     val locals: MutableSet[Variable] = LinkedHashSet.empty
 
-    var counter: Int = 0
+    // The free variables of `expr` may be the normalized variables of an enclosing lambda or
+    // quantifier, such as those of a lambda in the normalized body of another one. The variables of
+    // this normalization are numbered after them, so that none of its parameters or dependencies has
+    // the identifier of one of them (see [[SymbolOps.getId]]): a dependency, whose expression may
+    // mention them, would otherwise mention a variable of this normalization that only has its name.
+    var counter: Int = variablesOf(Lambda(args, expr)).flatMap(v => SymbolOps.normalizedIndex(v.id))
+      .maxOption.fold(0)(_ + 1)
     def getVariable(e: Expr, tpe: Type, conditions: Seq[Expr] = Seq(), store: Boolean = true): Variable = {
       //val tpe = e.getType
       val newId = SymbolOps.getId(counter)
@@ -629,7 +624,7 @@ trait SymbolOps extends TypeOps { self =>
           // quantifier, it would make the quantifier fail instead. One that may only diverge, such
           // as a recursive call, is lifted as before, and so is one that only fails where the
           // `facts` that hold at the quantifier don't, such as `t.left` where `t` is a `Node`.
-          lazy val isCalled = !inFunction && (opts.assumeChecked || isPartiallyPureIn(e, Path.empty.withConds(facts) merge path)) &&
+          lazy val isCalled = !inFunction && (opts.assumeChecked || neverGetsStuckUnder(e, Path.empty.withConds(facts) merge path)) &&
             args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
