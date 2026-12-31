@@ -146,6 +146,9 @@ for "`f(a)` fails", which the encoding builds as follows:
 - Free functions are partial as well: whether one of their applications fails is only constrained
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
+  The same holds of uninterpreted functions, whose interpretation in a model may fail: the
+  simplifier only drops their calls under `--assume-checked` (`SimplifierWithPC`), so that
+  `∀w. f(w) == 0 && false` keeps the model `f = x => error`.
 - The templates of formulas (the query, typing constraints, equalities) assert that their failure
   literals are false, and that the calls and applications on their paths don't fail. The paths that
   fail are then infeasible, as they were before failures had literals.
