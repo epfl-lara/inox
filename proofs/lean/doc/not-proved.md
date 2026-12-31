@@ -160,18 +160,17 @@ asked is not proved.
   its expressions has a case, where the query is not what its constraints are
   lowered to, or the typing of a variable or the dispatcher of a function
   variable is not the one that the link expects, and `inox-solution` says which.
-- **Witnesses of quantifiers that the input doesn't state at its top.** The link gives a value to a
-  variable of the query that witnesses a negated quantifier only for the quantifiers of the
-  constraints of the input (`Link.exs`). The solver also names witnesses of the existentials in the
-  bodies of the predicates that a constraint calls, such as the `k` of `divide(x, y)`, which says
-  `exists k. y = k * x`, and those variables get no witness, so the conjunct that the query
-  instantiates the existential with, `y' = k' * x'`, is not covered. Covering it needs the
-  quantifiers of the bodies of calls at their arguments among `Link.exs`, and the witnesses of these
-  in the model of the query. The axiom of a witness function, `forall p. (exists t. p(t)) ==>
+- **Witnesses of quantifiers that the input doesn't state at its top.** `Link.exs`
+  (`Link.exsOf`, [`Inox/Joined/Names.lean`](../Inox/Joined/Names.lean)) now includes both the
+  quantifiers of the constraints of the input and the existentials in the bodies of predicates
+  that a constraint calls, instantiated at their call arguments (`callExs`, `addCallQuants`,
+  `substExE`). The axiom of a witness function, `forall p. (exists t. p(t)) ==>
   p(witness(p))`, which the query assumes as a proposition whose body is a disjunction with a
-  quantifier, isn't lowered either: the quantifiers of the link lower bodies that are Booleans, or
+  quantifier, isn't lowered yet: the quantifiers of the link lower bodies that are Booleans, or
   propositions that `plowIn` lowers, which has no case for an implication lowered to a disjunction
-  of propositions. Instantiation-0 needs both.
+  of propositions. Instantiation-0 needs it, and the witnesses of called-predicate existentials
+  still need the corresponding model coverage where `callExs` hits its depth or capture-avoidance
+  bounds.
 - **The inputs that are not read.** A certificate whose input has a sort, a
   parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
@@ -209,8 +208,9 @@ asked is not proved.
   (`strictAt`): in an argument of a call, of a construction or of an application, or in a binding.
   The read of such an expression under a branch, a function value or a quantifier, of an expression
   that reads a representation itself, or of one that the link doesn't lower to a value of a datatype
-  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`, which proves `BuiltChosen` of the functions that
-  `Decls.builtOk` accepts, still takes only reads of parameters.
+  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`
+  ([`Inox/Quotient/Built.lean`](../Inox/Quotient/Built.lean)) now checks reads of arbitrary typed
+  expressions over the parameters via `readType`, `readTypes`, and `readTs_ok`.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
@@ -235,9 +235,9 @@ asked is not proved.
   ([`Lowering.lean`](../Inox/Lowering.lean), a port of
   [`Lowering.scala`](../../src/main/scala/inox/certificates/Lowering.scala)), and
   refuses a certificate with a source that doesn't lower. An error of a source,
-  `(error S "message")`, is lowered to an assumption that never holds,
-  `(assume false v)` with `v` the `0` or the `false` of its sort, since Logos
-  reads the terms of a source, and an error of another sort is refused. Only
+  `(error S "message")`, of any sort `S`, is lowered to an assumption that never holds,
+  `(assume false <errorName S>)` (with `errorName S := "inox.error." ++ hexOf (text S)` a constant
+  of sort `S` declared by the checker), since Logos reads the terms of a source. Only
   the Scala checker checks that every clause of a template is one of its
   source
   ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)), and
@@ -399,10 +399,13 @@ sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of
 comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
 erasure (`Lows.map`).
 
-Keys of datatypes, even of finite ones such as enumerations, stay refused next to quotients: the
-lowered program declares the datatypes of the query, one per instance and with constructors named
-by position, so the count of a key type with sorts carries over only at its image under the types of
-the link, which `Lows.map` doesn't relate yet.
+For types with sorts (including renamed, monomorphized, and recursive datatypes, finite or
+infinite), [`CountsSame.lean`](../Inox/CountsSame.lean) proves `CountBisim` / `countBisim_bounded`
+and `SameOnBy` / `sameOnBy_countBisim`; [`Inox/Quotient/ValueEq.lean`](../Inox/Quotient/ValueEq.lean)
+defines `progKeyN` with `countIs_progKeyN` and `progKeyN_of_{bisim,sameOnBy}`; and
+[`Inox/Quotient/Lowering.lean`](../Inox/Quotient/Lowering.lean) proves `lows_map_agree_bisim`
+(and its `SameOnBy` specialization) transferring map counts across sort renamings and bisimulations.
+Keys of datatypes stay refused next to quotients until `Lows.map` itself threads that relation.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it

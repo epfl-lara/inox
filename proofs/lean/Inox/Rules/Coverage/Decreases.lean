@@ -27,11 +27,14 @@ A `Decreases` rule states `(=> b d)` (when there is no `unless` argument) or `(=
   `unitFact_decreases_or3_left`, and the `clausesIT_decreases_*` theorems showing that `clausesIT`
   accepts `(=> b (or d u))` (in both binary and right-nested `false`-terminated `or` form) when
   `u` is a `Step.root` (in particular from `unconstrained`) or when `u` or `d` is derived by
-  unit propagation, as well as `(=> b d)` without `unless` when `d` is derived.
+  unit propagation or `Step.define`, as well as `(=> b d)` without `unless` when `d` is derived
+  by `Derives`, `DerivesG` (including peeling arbitrary non-`false` guards), `StepChain`,
+  `UDerives`, `Step.root`, `Step.define`, or `entailedBy`.
 
 What remains unproved is that Inox puts every `unless` symbol into `unconstrained` (and hence
-into `r.fresh`), and the termination order of a function captured by a lambda when there is no
-`unless` symbol.
+into `r.fresh`), and the well-founded ordering of a function captured by a lambda when there is no
+`unless` symbol (which holds under intensional equality by size, not under extensional equality,
+where `() => f()` agrees with `f` on every input).
 -/
 
 namespace Inox.Rules.Coverage
@@ -305,5 +308,112 @@ theorem clausesIT_decreases_of_mem {r : TermSteps} {Rf : List Inox.Bridge.Refine
     (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b φ) = true :=
   clausesIT_imp_of_mem hm hb hφ
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` whenever `d` is derived
+from `b` by an extended chain `DerivesG` (including peeling arbitrary non-`false` guards refuted
+by `isFalseP`). -/
+theorem clausesIT_decreases_plain_derivesG {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (h : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b) (__eo_to_smt d))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_of_hornFact (by
+    rw [eo_to_smt_mkImp]
+    exact hornFact_of_derivesG h hb hd)
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` whenever a `StepChain`
+reaches `d` from `b`. -/
+theorem clausesIT_decreases_plain_stepChain {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hchain : StepChain r b d)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_derives (hchain.derives (Rf := Rf) (typed := typed) (X := X)) hb hd
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` by composing a
+`StepChain` from `b` to `b'` with an extended chain `DerivesG` from `b'` to `d`. -/
+theorem clausesIT_decreases_plain_transG {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b b' d : Term}
+    (hchain : StepChain r b b')
+    (hd : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b') (__eo_to_smt d))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hdt : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_derivesG
+    (DerivesG.trans ((hchain.derives (Rf := Rf) (typed := typed) (X := X)).toG) hd) hb hdt
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` when `Step.root d` is in
+`r.fresh`. -/
+theorem clausesIT_decreases_plain_of_root {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hs : Step.root d ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_root_imp hs hb hd
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` when `Step.define b d` is
+in `r.fresh`. -/
+theorem clausesIT_decreases_plain_of_define_imp {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hs : Step.define b d ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_define_imp hs hb hd
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` when `Step.define d b` is
+in `r.fresh`. -/
+theorem clausesIT_decreases_plain_of_define_imp_symm {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hs : Step.define d b ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_define_imp_symm hs hb hd
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` when
+`Step.defineGuarded d b true` is in `r.fresh`. -/
+theorem clausesIT_decreases_plain_of_defineGuarded {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hs : Step.defineGuarded d b (.Boolean true) ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_derives
+    (.clause (by
+        have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
+        simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq, htrue] using
+          mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hs
+            (φ := Inox.Extend.mkImp b (Inox.Extend.mkEq d (.Boolean true))) rfl)
+      (.imp (.eqR .self .tru) .refl))
+    hb hd
+
+/-- `clausesIT` accepts a `Decreases` clause `(=> b d)` without `unless` whenever
+`Inox.entailedBy` accepts it against `clausesOfIT` and `r.baseLits` (including transitive
+equality congruence via `Inox.congB`). -/
+theorem clausesIT_decreases_plain_entailedBy {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (__eo_to_smt (Inox.Extend.mkImp b d)) = true) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  Inox.Rules.clausesIT_of_base (by
+    unfold Inox.Rules.clausesBaseIT
+    simp only [hent, Bool.true_or])
+
+/-- `clausesIT` accepts `(=> b φ)` translating to `(=> b (or d u))` when `Step.root u' ∈ r.fresh`
+and `Step.define u' u ∈ r.fresh`. -/
+theorem clausesIT_decreases_unless_of_define_root {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {b φ d u u' : Term}
+    (hr : Step.root u' ∈ r.fresh) (hd : Step.define u' u ∈ r.fresh)
+    (hφ : __eo_to_smt φ = .or (__eo_to_smt d) (__eo_to_smt u))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hφt : __smtx_typeof (__eo_to_smt φ) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b φ) = true :=
+  clausesIT_decreases_unless_uderives hφ hb hφt
+    (.eqT_L (.clause (by simpa only [eo_to_smt_mkEq] using mem_clausesOfIT_define hd))
+      (.clause (mem_clausesOfIT_root hr)))
 
 end Inox.Rules.Coverage

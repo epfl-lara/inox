@@ -467,4 +467,86 @@ theorem matchSame_rootCheck (cs : List Constructor) (ss : List ADTSort) (Fs : Li
     rootCheck cs ss "matchers" Fs t t = true :=
   rootCheck_of_stepCheck (matchSame_stepCheck Fs t)
 
+/-! ## Widened `Drop.avoids` coverage (FP, rounding modes, BV casts, strings, bags, maps, finite collections) -/
+
+theorem avoids_error (X : List Id) : avoids X .Error = true := rfl
+
+theorem avoids_fp_literal (X : List Id) (e s b : Int) : avoids X (.FPLiteral e s b) = true := rfl
+
+theorem avoids_rounding_modes (X : List Id) :
+    avoids X .RoundNearestTiesToEven = true ∧
+    avoids X .RoundNearestTiesToAway = true ∧
+    avoids X .RoundTowardPositive = true ∧
+    avoids X .RoundTowardNegative = true ∧
+    avoids X .RoundTowardZero = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem avoids_bv_casts (X : List Id) {a : Expr} (w : Int) (s : Bool) (h : avoids X a = true) :
+    avoids X (.BVNarrowingCast a w) = true ∧
+    avoids X (.BVWideningCast a w) = true ∧
+    avoids X (.BVUnsignedToSigned a) = true ∧
+    avoids X (.BVSignedToUnsigned a) = true ∧
+    avoids X (.IntToBV w s a) = true :=
+  ⟨h, h, h, h, h⟩
+
+theorem avoids_substring (X : List Id) {c a b : Expr} (hc : avoids X c = true)
+    (ha : avoids X a = true) (hb : avoids X b = true) :
+    avoids X (.SubString c a b) = true := by
+  simp [avoids, hc, ha, hb]
+
+theorem avoids_fp_unary (X : List Id) {a : Expr} (e s : Int) (h : avoids X a = true) :
+    avoids X (.FPUMinus a) = true ∧
+    avoids X (.FPAbs a) = true ∧
+    avoids X (.FPFromBinary e s a) = true ∧
+    avoids X (.FPToReal a) = true ∧
+    avoids X (.FPIsZero a) = true ∧
+    avoids X (.FPIsInfinite a) = true ∧
+    avoids X (.FPIsNaN a) = true ∧
+    avoids X (.FPIsNegative a) = true ∧
+    avoids X (.FPIsPositive a) = true ∧
+    avoids X (.FPIsNormal a) = true ∧
+    avoids X (.FPIsSubnormal a) = true :=
+  ⟨h, h, h, h, h, h, h, h, h, h, h⟩
+
+theorem avoids_fp_ops (X : List Id) {r a b c : Expr} (e s w : Int) (sg : Bool)
+    (hr : avoids X r = true) (ha : avoids X a = true)
+    (hb : avoids X b = true) (hc : avoids X c = true) :
+    avoids X (.FPEquals a b) = true ∧
+    avoids X (.FPMax a b) = true ∧
+    avoids X (.FPMin a b) = true ∧
+    avoids X (.FPRound r a) = true ∧
+    avoids X (.Sqrt r a) = true ∧
+    avoids X (.FPCast e s r a) = true ∧
+    avoids X (.FPToBV w sg r a) = true ∧
+    avoids X (.FPAdd r a b) = true ∧
+    avoids X (.FPSub r a b) = true ∧
+    avoids X (.FPMul r a b) = true ∧
+    avoids X (.FPDiv r a b) = true ∧
+    avoids X (.FPFMA r a b c) = true := by
+  simp [avoids, hr, ha, hb, hc]
+
+theorem avoids_bag_ops (X : List Id) {a b : Expr} (ha : avoids X a = true)
+    (hb : avoids X b = true) :
+    avoids X (.BagAdd a b) = true ∧
+    avoids X (.MultiplicityInBag a b) = true ∧
+    avoids X (.BagIntersection a b) = true ∧
+    avoids X (.BagUnion a b) = true ∧
+    avoids X (.BagDifference a b) = true := by
+  simp [avoids, ha, hb]
+
+theorem avoids_map_ops (X : List Id) {c a b : Expr} (hc : avoids X c = true)
+    (ha : avoids X a = true) (hb : avoids X b = true) :
+    avoids X (.MapApply a b) = true ∧
+    avoids X (.MapUpdated c a b) = true ∧
+    avoids X (.MapMerge c a b) = true := by
+  simp [avoids, hc, ha, hb]
+
+theorem avoids_finite_collections (X : List Id) {es : List Expr} {ps : List ExprPair}
+    {d : Expr} (bt kt vt : Ty)
+    (hes : avoidsL X es = true) (hps : avoidsP X ps = true) (hd : avoids X d = true) :
+    avoids X (.FiniteSet es bt) = true ∧
+    avoids X (.FiniteBag ps bt) = true ∧
+    avoids X (.FiniteMap ps d kt vt) = true := by
+  simp [avoids, hes, hps, hd]
+
 end Inox.Steps.AcceptsDropMerge

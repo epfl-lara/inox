@@ -326,7 +326,11 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
        qs.all fun e => evalShape true e && evalShape false e) ||
     (let ps := propParts 1000 false false p
      let qs := queryParts 1000 false p'
-     partsDiffer p p' ps qs && plowPs S X H HF Bl Gd FkP FkN n γ ps qs)
+     partsDiffer p p' ps qs && plowPs S X H HF Bl Gd FkP FkN n γ ps qs) ||
+    -- double negation of a proposition
+    match p with
+    | .PropNot (.PropNot a) => plowP S X H HF Bl Gd FkP FkN n γ a p'
+    | _ => false
 /-- `plowP` of each proposition. -/
 def plowPs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
@@ -383,7 +387,11 @@ def plowN {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
      let qs := queryParts 1000 false p'
      partsDiffer p p' ps qs && plowNs S X H HF Bl Gd FkP FkN n γ ps qs &&
        (!evalShape false p' || plowCs S X H HF Bl Gd FkP FkN n γ ps.dropLast qs.dropLast &&
-         qs.all fun e => evalShape true e && evalShape false e))
+         qs.all fun e => evalShape true e && evalShape false e)) ||
+    -- double negation of a proposition
+    match p with
+    | .PropNot (.PropNot a) => plowN S X H HF Bl Gd FkP FkN n γ a p'
+    | _ => false
 /-- `plowN` of each proposition. -/
 def plowNs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
@@ -414,6 +422,7 @@ end
 theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Expr → Expr → Bool} {Bl Gd : Expr → Bool}
     {FkP FkN : C → Expr → Expr → LK → Bool} {n : Nat}
     {p p' : Expr} (h : plowP S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true) :
+    (∃ a, p = .PropNot (.PropNot a) ∧ plowP S X H HF Bl Gd FkP FkN n γ a p' = true) ∨
     (∃ N, plowPs S X H HF Bl Gd FkP FkN n γ (propParts N true false p) (queryParts N true p') = true ∧
       plowBs S X H HF Bl Gd FkP FkN n γ (propParts N true false p).dropLast (queryParts N true p').dropLast = true ∧
       ∀ e ∈ queryParts N true p', evalShape true e = true ∧ evalShape false e = true) ∨
@@ -438,6 +447,12 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       true p p' = true := by
   unfold plowP at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · split at h
+    · exact .inl ⟨_, rfl, h⟩
+    · cases h
+  refine .inr ?_
   rcases Bool.or_eq_true_iff.mp h with h | h
   rotate_left
   · simp only [Bool.and_eq_true] at h
@@ -509,6 +524,7 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
 theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Expr → Expr → Bool} {Bl Gd : Expr → Bool}
     {FkP FkN : C → Expr → Expr → LK → Bool} {n : Nat}
     {p p' : Expr} (h : plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true) :
+    (∃ a, p = .PropNot (.PropNot a) ∧ plowN S X H HF Bl Gd FkP FkN n γ a p' = true) ∨
     (∃ N, plowNs S X H HF Bl Gd FkP FkN n γ (propParts N true false p) (queryParts N true p') = true) ∨
     (∃ N, plowNs S X H HF Bl Gd FkP FkN n γ (propParts N false false p) (queryParts N false p') = true ∧
       (evalShape false p' = true →
@@ -535,6 +551,12 @@ theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     wrapLow X.bq (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       false p p' = true := by
   unfold plowN at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  rotate_left
+  · split at h
+    · exact .inl ⟨_, rfl, h⟩
+    · cases h
+  refine .inr ?_
   rcases Bool.or_eq_true_iff.mp h with h | h
   rotate_left
   · simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h
@@ -1057,6 +1079,23 @@ theorem ftruth_implies_any {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f :
     · simp only [dite_true] at h
       rw [ftruth_anyA, h]
       simp
+  · cases h
+  · cases h
+
+/-- A double negation of a proposition has the truth of the proposition. -/
+theorem ftruth_propNot_propNot {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
+    {env : Env} {a : Expr} {r : Bool}
+    (h : ftruthA A G O P f env (.PropNot (.PropNot a)) = .Ok r) :
+    ftruthA A G O P f env a = .Ok r := by
+  rw [ftruthA] at h
+  split at h
+  · next b hb =>
+    rw [ftruthA] at hb
+    split at hb
+    · next c hc =>
+      cases hb; cases h; simpa using hc
+    · cases hb
+    · cases hb
   · cases h
   · cases h
 
@@ -1917,11 +1956,13 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         ftruthA A Gs O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
-      rcases plowP_succ h with ⟨k, hP0, hN0, hsh⟩ | ⟨k, hP0⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
+      rcases plowP_succ h with ⟨a, rfl, hq⟩ | ⟨k, hP0, hN0, hsh⟩ | ⟨k, hP0⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, rfl, hbl, hq⟩ |
         ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
         ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | rfl | hq | hq
+      · -- a double negation
+        exact ihP a p' hq (ftruth_propNot_propNot hh)
       · -- a disjunction that holds, whose operands are nested another way
         have hh : ftruth_anyA A Gs O P f env (propParts k true false p) = .Ok true := by
           simpa [partsTruth] using propParts_truth k (k := true) (neg := false) hh
@@ -2086,11 +2127,13 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
             rcases List.mem_cons.mp he with rfl | he
             · exact h1 m (le_trans (le_max_left _ _) hm)
             · exact h2 m (le_trans (le_max_right _ _) hm) e he
-      rcases plowN_succ h with ⟨k, hq⟩ | ⟨k, hq, hq'⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
+      rcases plowN_succ h with ⟨a, rfl, hq⟩ | ⟨k, hq⟩ | ⟨k, hq, hq'⟩ | ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hsl, hsr, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hsl, hl, hr⟩ | ⟨ps, ps', rfl, hp', hq⟩ |
         ⟨a, s, a', s', rfl, rfl, hq⟩ | ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | ⟨a, rfl, hbl, hq⟩ | hq
+      · -- a double negation
+        exact ihN a p' hq (ftruth_propNot_propNot hh)
       · -- a disjunction that doesn't hold, whose operands are nested another way
         have hh : ftruth_anyA A Gs O P f env (propParts k true false p) = .Ok false := by
           simpa [partsTruth] using propParts_truth k (k := true) (neg := false) hh

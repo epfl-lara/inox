@@ -267,4 +267,89 @@ theorem canonD_map_eq {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value} :
         exact (h2 y hy').symm
       · rw [lookupC_not_mem hx, lookupC_not_mem hy]
 
+/-! ## Normal-form key counts and entry equality for all key types -/
+
+/-- The number of distinct normal-form keys occurring in `xs` and `ys`. -/
+noncomputable def distinctCountC (xs ys : List MapEntry) : Nat :=
+  ((canonDE (xs ++ ys)).map entryKey).dedup.length
+
+theorem dedup_length_eq_of_mem_iff {α : Type} {xs ys : List α} (h : ∀ a, a ∈ xs ↔ a ∈ ys) :
+    xs.dedup.length = ys.dedup.length :=
+  ((List.perm_ext_iff_of_nodup (List.nodup_dedup _) (List.nodup_dedup _)).mpr
+    (by simpa only [List.mem_dedup] using h)).length_eq
+
+theorem distinctCountC_eq_of_mem_iff {xs ys xs' ys' : List MapEntry}
+    (h : ∀ κ, κ ∈ (canonDE (xs ++ ys)).map entryKey ↔ κ ∈ (canonDE (xs' ++ ys')).map entryKey) :
+    distinctCountC xs ys = distinctCountC xs' ys' :=
+  dedup_length_eq_of_mem_iff h
+
+theorem canonDE_append : ∀ xs ys : List MapEntry, canonDE (xs ++ ys) = canonDE xs ++ canonDE ys
+  | [], _ => rfl
+  | .MapEntry k v :: xs, ys => by simp only [List.cons_append, canonDE, canonDE_append xs ys]
+
+theorem distinctCountC_symm (xs ys : List MapEntry) :
+    distinctCountC xs ys = distinctCountC ys xs :=
+  distinctCountC_eq_of_mem_iff fun κ => by
+    simp only [canonDE_append, List.map_append, List.mem_append, or_comm]
+
+theorem distinctCountC_self (xs : List MapEntry) :
+    distinctCountC xs xs = ((canonDE xs).map entryKey).dedup.length :=
+  dedup_length_eq_of_mem_iff fun κ => by
+    simp only [canonDE_append, List.map_append, List.mem_append, or_self]
+
+/-- Lookup agreement on all normal-form keys occurring in `xs` or `ys`, without comparing
+defaults (used when keys cover a finite key type, and together with default equality otherwise). -/
+def mapEntriesEqC (d e : Value) (xs ys : List MapEntry) : Prop :=
+  (∀ x ∈ xs, lookupC (canonDE xs) (canonD (entryKey x)) (canonD d) =
+    lookupC (canonDE ys) (canonD (entryKey x)) (canonD e)) ∧
+  (∀ y ∈ ys, lookupC (canonDE ys) (canonD (entryKey y)) (canonD e) =
+    lookupC (canonDE xs) (canonD (entryKey y)) (canonD d))
+
+theorem mapEntriesEqC_refl (d : Value) (xs : List MapEntry) : mapEntriesEqC d d xs xs :=
+  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+
+theorem mapEntriesEqC_symm {d e : Value} {xs ys : List MapEntry} (h : mapEntriesEqC d e xs ys) :
+    mapEntriesEqC e d ys xs :=
+  ⟨h.2, h.1⟩
+
+theorem mapEntriesEqC_iff_forall_mem {d e : Value} {xs ys : List MapEntry} :
+    mapEntriesEqC d e xs ys ↔
+      ∀ κ ∈ (canonDE (xs ++ ys)).map entryKey,
+        lookupC (canonDE xs) κ (canonD d) = lookupC (canonDE ys) κ (canonD e) := by
+  simp only [mapEntriesEqC, canonDE_append, List.map_append, List.mem_append]
+  constructor
+  · rintro ⟨h1, h2⟩ κ (hκ | hκ)
+    · rw [canonDE_keys] at hκ
+      obtain ⟨_, hk, rfl⟩ := List.mem_map.mp hκ
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
+      exact h1 x hx
+    · rw [canonDE_keys] at hκ
+      obtain ⟨_, hk, rfl⟩ := List.mem_map.mp hκ
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hk
+      exact (h2 y hy).symm
+  · intro h
+    refine ⟨fun x hx => h _ (.inl ?_), fun y hy => (h _ (.inr ?_)).symm⟩
+    · rw [canonDE_keys]; exact List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨x, hx, rfl⟩, rfl⟩
+    · rw [canonDE_keys]; exact List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨y, hy, rfl⟩, rfl⟩
+
+theorem canonD_map_eq_entries {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value} :
+    canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e) ↔
+      canonD d = canonD e ∧ mapEntriesEqC d e xs ys :=
+  canonD_map_eq
+
+theorem mapEntriesEqC_of_forall_keys {U : List Value} {d e : Value} {xs ys : List MapEntry}
+    (hU : ∀ x ∈ xs ++ ys, canonD (entryKey x) ∈ U)
+    (h : ∀ κ ∈ U, lookupC (canonDE xs) κ (canonD d) = lookupC (canonDE ys) κ (canonD e)) :
+    mapEntriesEqC d e xs ys :=
+  ⟨fun x hx => h _ (hU x (List.mem_append_left _ hx)),
+   fun y hy => (h _ (hU y (List.mem_append_right _ hy))).symm⟩
+
+theorem mapEntriesEqC_iff_forall_of_cover {U : List Value} {d e : Value} {xs ys : List MapEntry}
+    (hsub : ∀ x ∈ xs ++ ys, canonD (entryKey x) ∈ U)
+    (hcov : ∀ κ ∈ U, κ ∈ (canonDE (xs ++ ys)).map entryKey) :
+    mapEntriesEqC d e xs ys ↔
+      ∀ κ ∈ U, lookupC (canonDE xs) κ (canonD d) = lookupC (canonDE ys) κ (canonD e) :=
+  ⟨fun h κ hκ => mapEntriesEqC_iff_forall_mem.mp h κ (hcov κ hκ),
+   mapEntriesEqC_of_forall_keys hsub⟩
+
 end Inox

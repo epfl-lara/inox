@@ -81,7 +81,15 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
     ("floating-point", "fraction-and-nan-literal-eq", Seq("RealType", "FPType", "BooleanType")),
     ("quantifiers", "prop-quantifiers-nested", Seq("PropType", "IntegerType", "BooleanType")),
     ("sets", "outside-sets-extensional", Seq("SetType", "FunctionType", "IntegerType", "BooleanType")),
-    ("quotients", "quotient-lambda-capture-tuple-hof", Seq("ADTType", "RefinementType", "FunctionType", "TupleType", "IntegerType", "BooleanType"))
+    ("quotients", "quotient-lambda-capture-tuple-hof", Seq("ADTType", "RefinementType", "FunctionType", "TupleType", "IntegerType", "BooleanType")),
+    ("refinements", "guarded-unint-refinement-chain", Seq("RefinementType", "TupleType", "IntegerType", "BooleanType")),
+    ("adt", "transitive-congruence-hof-adt", Seq("ADTType", "FunctionType", "TupleType", "IntegerType", "BooleanType")),
+    ("quantifiers", "called-predicate-existential-witness", Seq("PropType", "ADTType", "RefinementType", "IntegerType", "BooleanType")),
+    ("sets", "disjunctive-blockers-sets-maps", Seq("SetType", "MapType", "ADTType", "IntegerType", "BooleanType")),
+    ("quantifiers", "drop-inhabty-prop-pi-sigma", Seq("PropType", "RefinementType", "FunctionType", "PiType", "SigmaType", "MapType", "TupleType", "IntegerType", "BooleanType")),
+    ("quotients", "quotient-count-bisim-bag-map", Seq("ADTType", "RefinementType", "BagType", "MapType", "BooleanType", "BVType(unsigned)", "IntegerType")),
+    ("bags", "multi-bag-literal-in-refinement", Seq("BagType", "RefinementType", "IntegerType", "BooleanType")),
+    ("refinements", "lift-conn-left-assume-let", Seq("RefinementType", "IntegerType", "BooleanType"))
   )
 
   private val functionEqualities: Seq[String] = Seq("none", "intensional", "extensional")
@@ -147,7 +155,9 @@ class FeatureMatrixCertificateSuite extends AnyFunSuite {
         if (theory == "functions" ||
             caseName == "quotients-lambda-captures" ||
             caseName == "outside-sets-extensional" ||
-            caseName == "quotient-lambda-capture-tuple-hof") functionEqualities
+            caseName == "quotient-lambda-capture-tuple-hof" ||
+            caseName == "transitive-congruence-hof-adt" ||
+            caseName == "drop-inhabty-prop-pi-sigma") functionEqualities
         else Seq("none")
       for (eqMode <- eqModes) {
         val ftLabel = if (totalFunctions) "total" else "partial"

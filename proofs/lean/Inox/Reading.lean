@@ -490,6 +490,70 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
     | _ => none
 
+/-- The later keys that the condition `i` of the union of the pair of the key `k` compares `k` with:
+`(= k' k)`, or `(or (= k₁ k) … (= kₙ k))` of two or more. -/
+def bagCompares (k : Sexp) : Sexp → Option (List Sexp)
+  | .expr [.atom "=", a, b] => if sexpEq b k then some [a] else none
+  | .expr (.atom "or" :: cs@(_ :: _ :: _)) =>
+    cs.mapM fun
+      | .expr [.atom "=", a, b] => if sexpEq b k then some a else none
+      | _ => none
+  | _ => none
+
+/-- The sort of the empty bag that the unions `s` start from, and their pairs in order, each with
+the later keys that its key is compared with. -/
+def bagSteps : Sexp → Option (Sexp × List (List Sexp × Sexp × Sexp))
+  | .expr [.atom "as", .atom "bag.empty", t] => some (t, [])
+  | .expr [.atom "bag.union", b, .expr [.atom "bag.singleton", k, v]] => do
+    let (t, ps) ← bagSteps b
+    pure (t, ps ++ [([], k, v)])
+  | .expr [.atom "ite", i, b, .expr [.atom "bag.union", b', .expr [.atom "bag.singleton", k, v]]] =>
+    if sexpEq b b' then do
+      let ss ← bagCompares k i
+      let (t, ps) ← bagSteps b
+      pure (t, ps ++ [(ss, k, v)])
+    else none
+  | _ => none
+
+/-- Whether an atom is a literal of a type of literals that Inox's `bagUnions` tells apart: a
+numeral, a Boolean, the unit, a bit-vector or a string. -/
+def litAtom (a : String) : Bool :=
+  (!a.isEmpty && a.all Char.isDigit) || a == "true" || a == "false" || a == "tuple.unit" ||
+    a.startsWith "#b" || (strChars a).isSome
+
+/-- Whether `s` is a literal that Inox's `bagUnions` tells apart from the other literals (`litAtom`,
+a negated numeral, an unsigned bit-vector or a character). -/
+def bagLitS : Sexp → Bool
+  | .atom a => litAtom a
+  | .expr [.atom "-", .atom a] => !a.isEmpty && a.all Char.isDigit
+  | .expr [.atom "!", .atom a, .atom ":unsigned"] => a.startsWith "#b"
+  | .expr [.atom "!", .atom _, .atom ":char"] => true
+  | _ => false
+
+/-- Whether the pairs of the unions are each compared with each later key that isn't a literal
+other than their own literal key, and with later keys only. -/
+def bagStepsOk : List (List Sexp × Sexp × Sexp) → Bool
+  | [] => true
+  | (ss, k, _) :: ps =>
+    let later := ps.map (·.2.1)
+    ss.all (fun s => later.any (sexpEq s)) &&
+      later.all (fun k' => ss.any (sexpEq k') || (bagLitS k' && bagLitS k && !sexpEq k' k)) &&
+      bagStepsOk ps
+
+/-- The pairs of the unions that `s` is, with the sort of their empty bag, when they are the unions
+of two or more pairs that the reader reads back as a bag (`bagStepsOk`). -/
+def bagChain (s : Sexp) : Option (Sexp × List (Sexp × Sexp)) :=
+  match bagSteps s with
+  | some (t, ps@(_ :: _ :: _)) => if bagStepsOk ps then some (t, ps.map (·.2)) else none
+  | _ => none
+
+/-- The bag of the pairs of the unions `s` (`bagChain`), whose element type, keys and values `ty`
+and `rd` read. -/
+def readBagPure (ty : Sexp → Option Ty) (rd : Sexp → Option Expr) (s : Sexp) : Option Expr :=
+  (bagChain s).bind fun (t, ps) => do
+    let qs ← ps.mapM fun (k, v) => do pure (ExprPair.ExprPair (← rd k) (← rd v))
+    pure (.FiniteBag qs (← ty t))
+
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives, lets,
 assumptions, errors, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
@@ -534,8 +598,9 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       | none => do
         pure (.IfExpr (← readPure c ty n (.expr [.atom "fp.isNaN", x]))
           (← readPure c ty n b) (← readPure c ty n d))
-    | .expr [.atom "ite", a, b, d] => do
-      pure (.IfExpr (← readPure c ty n a) (← readPure c ty n b) (← readPure c ty n d))
+    | e@(.expr [.atom "ite", a, b, d]) =>
+      (readBagPure ty (readPure c ty n) e).orElse fun _ => do
+        pure (.IfExpr (← readPure c ty n a) (← readPure c ty n b) (← readPure c ty n d))
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
       match fpToBVOf (.atom x) b with
       | some (w, sg, m) => do pure (.FPToBV w sg (← readPure c ty n m) (← readPure c ty n a))
@@ -586,6 +651,8 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       if c.table.kind k == "uninterpreted" && c.table.unkeyed.contains k then
         some (.UninterpretedCall (c.table.id k) [] [])
       else none
+    | e@(.expr [.atom "bag.union", _, _]) =>
+      (readBagPure ty (readPure c ty n) e).orElse fun _ => readScalar (readPure c ty n) e
     | .expr (.atom f :: args@(_ :: _)) =>
       if c.table.kind f == "function" then do
         pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c ty n)))
@@ -869,63 +936,6 @@ def readSym (c : Ctx) (rd : Sexp → Except String Expr) : Sexp → Option (Exce
   | .expr (.expr [.atom "as", .atom k, _] :: args) =>
     if isSym k && c.table.unkeyed.contains k then some (readKeyed c rd k [] args) else none
   | .expr (.atom k :: args) => if isSym k then some (readCall c rd k args) else none
-  | _ => none
-
-/-- The later keys that the condition `i` of the union of the pair of the key `k` compares `k` with:
-`(= k' k)`, or `(or (= k₁ k) … (= kₙ k))` of two or more. -/
-def bagCompares (k : Sexp) : Sexp → Option (List Sexp)
-  | .expr [.atom "=", a, b] => if sexpEq b k then some [a] else none
-  | .expr (.atom "or" :: cs@(_ :: _ :: _)) =>
-    cs.mapM fun
-      | .expr [.atom "=", a, b] => if sexpEq b k then some a else none
-      | _ => none
-  | _ => none
-
-/-- The sort of the empty bag that the unions `s` start from, and their pairs in order, each with
-the later keys that its key is compared with. -/
-def bagSteps : Sexp → Option (Sexp × List (List Sexp × Sexp × Sexp))
-  | .expr [.atom "as", .atom "bag.empty", t] => some (t, [])
-  | .expr [.atom "bag.union", b, .expr [.atom "bag.singleton", k, v]] => do
-    let (t, ps) ← bagSteps b
-    pure (t, ps ++ [([], k, v)])
-  | .expr [.atom "ite", i, b, .expr [.atom "bag.union", b', .expr [.atom "bag.singleton", k, v]]] =>
-    if sexpEq b b' then do
-      let ss ← bagCompares k i
-      let (t, ps) ← bagSteps b
-      pure (t, ps ++ [(ss, k, v)])
-    else none
-  | _ => none
-
-/-- Whether an atom is a literal of a type of literals that Inox's `bagUnions` tells apart: a
-numeral, a Boolean, the unit, a bit-vector or a string. -/
-def litAtom (a : String) : Bool :=
-  (!a.isEmpty && a.all Char.isDigit) || a == "true" || a == "false" || a == "tuple.unit" ||
-    a.startsWith "#b" || (strChars a).isSome
-
-/-- Whether `s` is a literal that Inox's `bagUnions` tells apart from the other literals (`litAtom`,
-a negated numeral, an unsigned bit-vector or a character). -/
-def bagLitS : Sexp → Bool
-  | .atom a => litAtom a
-  | .expr [.atom "-", .atom a] => !a.isEmpty && a.all Char.isDigit
-  | .expr [.atom "!", .atom a, .atom ":unsigned"] => a.startsWith "#b"
-  | .expr [.atom "!", .atom _, .atom ":char"] => true
-  | _ => false
-
-/-- Whether the pairs of the unions are each compared with each later key that isn't a literal
-other than their own literal key, and with later keys only. -/
-def bagStepsOk : List (List Sexp × Sexp × Sexp) → Bool
-  | [] => true
-  | (ss, k, _) :: ps =>
-    let later := ps.map (·.2.1)
-    ss.all (fun s => later.any (sexpEq s)) &&
-      later.all (fun k' => ss.any (sexpEq k') || (bagLitS k' && bagLitS k && !sexpEq k' k)) &&
-      bagStepsOk ps
-
-/-- The pairs of the unions that `s` is, with the sort of their empty bag, when they are the unions
-of two or more pairs that the reader reads back as a bag (`bagStepsOk`). -/
-def bagChain (s : Sexp) : Option (Sexp × List (Sexp × Sexp)) :=
-  match bagSteps s with
-  | some (t, ps@(_ :: _ :: _)) => if bagStepsOk ps then some (t, ps.map (·.2)) else none
   | _ => none
 
 /-- The bag of the pairs of the unions `s` (`bagChain`), whose keys and values `rd` reads. -/

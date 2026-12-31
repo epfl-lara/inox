@@ -108,4 +108,98 @@ theorem FoKeysB.key {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P (.MapT
 
 end PartsB
 
+/-! ## `FoKeysInf`: maps whose keys satisfy `keysInf` (including infinite ADTs like `List`) -/
+
+/-- `KeyTyInf` at the constructors and sorts of the program `P`. -/
+abbrev FoKeysInf (P : Program) (T : Ty) : Prop := KeyTyInf (pCs P) (pSs P) T
+
+section PartsInf
+variable {P : Program}
+
+theorem FoKeysInf.of_foKeys {T : Ty} (h : FoKeys P T) : FoKeysInf P T := KeyTyInf.of_keyTy h
+
+theorem FoKeysInf.of_foKeysInf {T : Ty} (h : foKeysInf (pCs P) (pSs P) T = true) : FoKeysInf P T :=
+  keyTyInf_of_foKeysInf h
+
+theorem FoKeysInf.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : FoKeysInf P (.ADTType s tps)) : ∀ F ∈ erase_all Fs, FoKeysInf P F :=
+  KeyTyInf.ctorTys hF h
+
+theorem FoKeysInf.tuple {Ts : List Ty} (h : FoKeysInf P (.TupleType Ts)) :
+    ∀ T ∈ Ts, FoKeysInf P T := KeyTyInf.tuple h
+
+theorem FoKeysInf.tuple_cons {T : Ty} {Ts : List Ty} (h : FoKeysInf P (.TupleType (T :: Ts))) :
+    FoKeysInf P T ∧ FoKeysInf P (.TupleType Ts) := KeyTyInf.tuple_cons h
+
+theorem FoKeysInf.set {T : Ty} (h : FoKeysInf P (.SetType T)) : FoKeysInf P T := KeyTyInf.set h
+
+theorem FoKeysInf.refine {x : Id} {T : Ty} {p : Expr} (h : FoKeysInf P (.RefinementType x T p)) :
+    FoKeysInf P T := KeyTyInf.refine h
+
+theorem FoKeysInf.keysInf_self {K V : Ty} (h : FoKeysInf P (.MapType K V)) : keysInf P K = true := by
+  have hk := KeyTyInf.keysInf h
+  cases P; exact hk
+
+theorem FoKeysInf.keysInf {K V k : Ty} {ks : List Value} (h : FoKeysInf P (.MapType K V))
+    (hs : storedOk K k ks = true) : keysInf P k = true := by
+  have hkK : erase k = erase K := by
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hs; exact hs.1
+  rw [keysInf_erase hkK]; exact h.keysInf_self
+
+theorem FoKeysInf.mapK {K V : Ty} (h : FoKeysInf P (.MapType K V)) : FoKeysInf P K :=
+  KeyTyInf.mapK h
+
+theorem FoKeysInf.mapV {K V : Ty} (h : FoKeysInf P (.MapType K V)) : FoKeysInf P V :=
+  KeyTyInf.mapV h
+
+theorem FoKeysInf.key {K V : Ty} (h : FoKeysInf P (.MapType K V)) :
+    FoKeysInf P (.MapType K .UnitType) :=
+  KeyTyInf.map (KeyTyInf.keysInf h) h.mapK KeyTyInf.unit
+
+theorem FoKeysInf.prim {T : Ty} (h : match T with
+    | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
+    | .SigmaType _ _ => False
+    | _ => True) : FoKeysInf P T := by
+  refine KeyTyInf.of_step ?_
+  cases T <;> first | exact trivial | exact h.elim
+
+end PartsInf
+
+section PartsInfB
+variable {P : Program}
+
+/-- `foKeysInf` of a type of the program `P`. -/
+abbrev FoKeysInfB (P : Program) (T : Ty) : Prop := foKeysInf (pCs P) (pSs P) T = true
+
+theorem FoKeysInfB.keys {T : Ty} (h : FoKeysInfB P T) : FoKeysInf P T := FoKeysInf.of_foKeysInf h
+
+theorem FoKeysInfB.of_foKeysB {T : Ty} (h : FoKeysB P T) : FoKeysInfB P T :=
+  foKeysInf_of_foKeys h
+
+theorem FoKeysInfB.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : FoKeysInfB P (.ADTType s tps)) : ∀ F ∈ erase_all Fs, FoKeysInfB P F :=
+  keyInfCTysTop_all.mp (ctorTys_keyInfC hF h)
+
+theorem FoKeysInfB.tuple {Ts : List Ty} (h : FoKeysInfB P (.TupleType Ts)) :
+    ∀ T ∈ Ts, FoKeysInfB P T :=
+  keyInfCTysTop_all.mp (by simpa only [FoKeysInfB, foKeysInf, keyInfCTyTop] using h)
+
+theorem FoKeysInfB.mapK {K V : Ty} (h : FoKeysInfB P (.MapType K V)) : FoKeysInfB P K := by
+  simp only [FoKeysInfB, foKeysInf, keyInfCTyTop, Bool.and_eq_true] at h; exact h.1.2
+
+theorem FoKeysInfB.mapV {K V : Ty} (h : FoKeysInfB P (.MapType K V)) : FoKeysInfB P V := by
+  simp only [FoKeysInfB, foKeysInf, keyInfCTyTop, Bool.and_eq_true] at h; exact h.2
+
+theorem FoKeysInfB.set {T : Ty} (h : FoKeysInfB P (.SetType T)) : FoKeysInfB P T := by
+  simpa only [FoKeysInfB, foKeysInf, keyInfCTyTop] using h
+
+theorem FoKeysInfB.key {K V : Ty} (h : FoKeysInfB P (.MapType K V)) :
+    FoKeysInfB P (.MapType K .UnitType) := by
+  simp only [FoKeysInfB, foKeysInf, keyInfCTyTop, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, trivial⟩
+
+end PartsInfB
+
 end Inox.Joined
