@@ -51,10 +51,18 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
+  private val identifierSet = scala.collection.mutable.HashSet[Identifier]()
   def getId(index: Int): Identifier = synchronized {
-    for (i <- identifiers.size to index) identifiers += FreshIdentifier("x", true)
+    for (i <- identifiers.size to index) {
+      val id = FreshIdentifier("x", true)
+      identifiers += id
+      identifierSet += id
+    }
     identifiers(index)
   }
+
+  /** Whether `id` is one of the identifiers of [[getId]]. */
+  def isNormalized(id: Identifier): Boolean = synchronized { identifierSet(id) }
 }
 
 /** Provides functions to manipulate [[Expressions.Expr]] in cases where
@@ -442,6 +450,22 @@ trait SymbolOps extends TypeOps { self =>
     scope: NormalizationScope,
     lifting: NormalizationLifting
   )(using opts: PurityOptions): (Seq[ValDef], Expr, Seq[(Variable, Expr, Seq[Expr])]) = {
+    // The free variables of `expr` may be the normalized variables of an enclosing lambda, such as
+    // those of a lambda in the normalized body of another one. They have the identifiers that this
+    // normalization gives its own variables (see [[SymbolOps.getId]]), so a dependency would mention
+    // the variable of another one, or of itself, that only has its name: they are renamed for the
+    // normalization, and renamed back in the dependencies.
+    val renamed: Map[Variable, Variable] = (variablesOf(Lambda(args, expr)))
+      .filter(v => SymbolOps.isNormalized(v.id)).map(v => v -> v.freshen).toMap
+    if (renamed.nonEmpty) {
+      val Lambda(args1, expr1) = replaceFromSymbols(renamed, Lambda(args, expr)): @unchecked
+      val back = renamed.map(_.swap)
+      val (bindings, newExpr, deps) = normalizeStructure(args1, expr1, scope, lifting)
+      return (bindings, newExpr, deps.map { case (v, e, conds) =>
+        (v, replaceFromSymbols(back, e), conds.map(replaceFromSymbols(back, _)))
+      })
+    }
+
     val quantified = scope.isInstanceOf[NormalizationScope.Quantifier]
     val inFunction = scope match {
       case NormalizationScope.Function => true
