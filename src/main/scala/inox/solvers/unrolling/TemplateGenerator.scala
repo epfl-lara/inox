@@ -739,11 +739,26 @@ trait TemplateGenerator { self: Templates =>
     val facts = if (renamed.isEmpty) facts0.toSeq else facts0.toSeq.map(exprOps.replaceFromSymbols(renamed, _))
     val substMap = others ++ renamed.map((v, w) => w -> enclosing(v))
 
-    // the facts that hold at `pathVar` let a quantifier lift the subterms that only fail where they
-    // don't (see the lifting in `normalizeStructure`)
-    val (struct, depsByScope) = expr match {
-      case forall: Forall if facts.nonEmpty => normalizeStructure(forall, facts)
-      case _ => normalizeStructure(expr)
+    // A subterm of a quantifier that may fail on its partial operations is lifted under their
+    // definedness (see the lifting in `normalizeStructure`). Where the facts that hold at `pathVar`
+    // imply it, the dependency is encoded as an unconditional one, so that its encoding stays the
+    // same across instantiations.
+    val (struct, depsByScope0) = normalizeStructure(expr)
+    // A condition can also be left out where the dependency never gets stuck without it, though it
+    // may diverge, as a lifted recursive call does (see [[ast.SymbolOps.isPartiallyPure]]).
+    val depsByScope = if (facts.isEmpty || modes.assumeChecked) depsByScope0 else {
+      given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+      val s = simplifier
+      val env = facts.foldLeft(s.initEnv)(_ `withCond` _)
+      def neverStuck(e: Expr, conditions: Seq[Expr]): Boolean = {
+        val called = exprOps.functionCallsOf(e).map(_.id)
+        s.isPure(e, conditions.foldLeft(env)(_ `withCond` _)) &&
+          (called ++ transitiveCallees(called)).forall(s.isPureFunction)
+      }
+      depsByScope0.map { case (v, e, conditions) =>
+        val needed = conditions.filterNot(env `implies` _)
+        (v, e, needed.foldLeft(needed)((cs, c) => if (neverStuck(e, cs.filterNot(_ == c))) cs.filterNot(_ == c) else cs))
+      }
     }
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 

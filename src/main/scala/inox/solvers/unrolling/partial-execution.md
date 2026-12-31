@@ -214,6 +214,9 @@ subterms of its body that don't mention its variables out of it, so that they ar
 subterm that may fail, such as the call of a function with an assumption, is only lifted under
 `--assume-checked`: lifted, its failure would be that of the quantifier, while in the body it only
 makes the instances fail, which then don't count. `∀z. h(m) + z > z` holds where `h(m)` fails.
+A subterm that may only fail on its partial operations, such as `t.left` or `x / y`, is lifted
+under their definedness, `t.is(Node)` or `y != 0`, which an assumption in its place requires:
+`∀z. x / y + z > z` becomes `∀z. assume(y != 0, d) + z > z`, with `d = x / y` where `y != 0`.
 
 **Equal lambdas aren't applied.** Two lambdas that a model makes equal are only compared on their
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input

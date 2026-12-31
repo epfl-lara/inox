@@ -48,3 +48,30 @@
 (assert (not (= m 0)))
 (check-sat)
 (pop 1)
+
+; negated, the quantifier still holds where every instance fails
+(push 1)
+(set-info :status unsat)
+(assert (= m 0))
+(assert (not (forall ((z Int)) (> (+ (div 1 m) z) (+ z 1)))))
+(check-sat)
+(pop 1)
+
+(declare-datatypes ((T 0)) (((Leaf) (Node (left T) (v Int)))))
+(declare-const t T)
+
+; a selector on another constructor fails in each instance
+(push 1)
+(set-info :status sat)
+(assert ((_ is Leaf) t))
+(assert (forall ((z Int)) (> (+ (v t) z) (+ z (v t)))))
+(check-sat)
+(pop 1)
+
+; on its constructor, it doesn't
+(push 1)
+(set-info :status unsat)
+(assert ((_ is Node) t))
+(assert (forall ((z Int)) (> (+ (v t) z) (+ z (v t)))))
+(check-sat)
+(pop 1)
