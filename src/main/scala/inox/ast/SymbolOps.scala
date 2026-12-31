@@ -322,22 +322,16 @@ trait SymbolOps extends TypeOps { self =>
     * is computed assuming that of the functions on its cycles, so all those that `expr` reaches
     * must be pure. */
   def isPartiallyPure(expr: Expr): Boolean = {
-    given PurityOptions = partiallyPure
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val called = exprOps.functionCallsOf(expr).map(_.id)
-    isPure(expr) && (called ++ transitiveCallees(called)).forall(bodyNeverGetsStuck)
+    isPure(expr) && (called ++ transitiveCallees(called)).forall(simplifier.isPureFunction)
   }
-
-  /** Purity as in partial correctness, where the calls of uninterpreted functions may get stuck. */
-  private val partiallyPure = PurityOptions(assumeChecked = false, partial = true)
-
-  /** Whether a call of the function `id` never gets stuck, though it may diverge. */
-  private def bodyNeverGetsStuck(id: Identifier): Boolean = simplifier(using partiallyPure).isPureFunction(id)
 
   /** Whether the evaluation of `expr` never gets stuck where `path` holds, though it may diverge:
     * as [[isPartiallyPure]], but its partial operations, such as `x / y` or `t.left`, may fail
     * where `path` doesn't hold, as `y != 0` or `t.is(Node)`. */
   def isPartiallyPureIn(expr: Expr, path: Path): Boolean = {
-    given PurityOptions = partiallyPure
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val s = simplifier
     def partial(e: Expr) = e match {
       case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) => true
@@ -350,7 +344,7 @@ trait SymbolOps extends TypeOps { self =>
       case Implies(l, r) => mayFail(l, env) || mayFail(r, env `withCond` l)
       case Let(vd, v, b) => mayFail(v, env) || mayFail(b, env `withBinding` (vd -> v))
       case fi: FunctionInvocation =>
-        !(transitiveCallees(fi.id) + fi.id).forall(bodyNeverGetsStuck) || fi.args.exists(mayFail(_, env))
+        !(transitiveCallees(fi.id) + fi.id).forall(s.isPureFunction) || fi.args.exists(mayFail(_, env))
       case Operator(es, _) if partial(e) =>
         (definedness(e).exists(g => !(env `implies` g)) && !s.isPure(e, env)) || es.exists(mayFail(_, env))
       case _: UninterpretedCall => true
