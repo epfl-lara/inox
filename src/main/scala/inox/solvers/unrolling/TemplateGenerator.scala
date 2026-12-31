@@ -704,9 +704,18 @@ trait TemplateGenerator { self: Templates =>
 
   protected def mkExprStructure(
     pathVar: Variable,
-    expr: Expr,
-    substMap: Map[Variable, Encoded]
+    expr0: Expr,
+    substMap0: Map[Variable, Encoded]
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
+    // An expression in the normalized body of a quantifier or lambda mentions the normalized
+    // variables of that one, which have the identifiers that the normalization gives the parameters
+    // and dependencies of the expression too (see [[ast.SymbolOps.getId]]). They are renamed, and
+    // those that it doesn't mention are left out, so that none of its own is encoded as one of them.
+    val (enclosing, others) = substMap0.partition((v, _) => ast.SymbolOps.isNormalized(v.id))
+    val renamed = exprOps.variablesOf(expr0).filter(enclosing.contains).map(v => v -> v.freshen).toOrderedMap
+    val expr = if (renamed.isEmpty) expr0 else exprOps.replaceFromSymbols(renamed, expr0)
+    val substMap = others ++ renamed.map((v, w) => w -> enclosing(v))
+
     val (struct, depsByScope) = normalizeStructure(expr)
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
