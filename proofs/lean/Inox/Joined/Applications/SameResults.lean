@@ -150,7 +150,8 @@ theorem appGraph_same [Inox.Bridge.FunTyping] [ByResults] {cd : Ty → Value →
       unfold isFnType at h
       split at h
       · next Ts U hg =>
-        simp only [Option.map_none, Option.or_none, Option.none_or, Option.bind_none, Option.bind_some, hg]
+        simp only [Option.map_none, Option.or_none, Option.none_or, Option.bind_none, Option.bind_some, hg,
+          Option.some_or]
         exact ⟨_, rfl, sameAt_total fun _ => ⟨_, rfl⟩⟩
       · cases h
     · cases h

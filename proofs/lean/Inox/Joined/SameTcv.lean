@@ -398,7 +398,7 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
   cases hT.step with
   | fo hT hTk =>
     have h1 := (hS.fo (n := 1) (by omega) hT hTk (tr_valTy_r h) (tcv_valTy hc)).mp (hs 1)
-    exact .perm hT hTk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans h1)
+    exact .perm hT hTk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT hTk).trans h1)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
     obtain ⟨_, h1, hy⟩ := tcv_tuple hb
@@ -428,7 +428,7 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).1
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).2
       exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
-    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK (FoKeys.mapK hKk) (fun h => hnf h.1) h
     cases e1
     obtain ⟨_, _, _, _, e1, hy, hd', hoky, hAy⟩ := tcva_map hb
     cases e1
@@ -643,7 +643,7 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
   by_cases hn : 0 < n
   case neg => exact hS.zero (by omega)
   cases hT.step with
-  | fo hT hTk => exact (hS.fo hn hT hTk (tr_valTy h) (tr_valTy_r h)).mpr (tr_fo h hT)
+  | fo hT hTk => exact (hS.fo hn hT hTk (tr_valTy h) (tr_valTy_r h)).mpr (tr_fo h hT hTk)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hxy⟩ := tr_tuple_cases h
     obtain ⟨_, _, e1, e2, hyx⟩ := tr_tuple_cases h'
@@ -681,8 +681,8 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
     exact (hS.eq hn heq hF).mpr ⟨N, hN N (Int.le_refl _)⟩
   | @map K V hK hKk _ hnf _ hE =>
     obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
-    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK (fun h => hnf h.1) h'
+    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK (FoKeys.mapK hKk) (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK (FoKeys.mapK hKk) (fun h => hnf h.1) h'
     cases e1
     obtain ⟨_, _, _, _, e1, hy, he, -⟩ := tcv_map hb
     cases e1

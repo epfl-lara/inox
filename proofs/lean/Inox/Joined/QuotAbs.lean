@@ -80,6 +80,13 @@ theorem countless_kindLowTy {nm : Id → Id} {k : LK} (h : keyKindInf k = true) 
     countless (kindLowTy nm k) = true := by
   cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h <;> rfl
 
+/-- Maps over keys of an infinite kind are no tables. -/
+theorem tabAt_keyKindInf {k : LK} (h : keyKindInf k = true) (A : Option Ty) :
+    Lowered.tabAt A k = none := by
+  have : k.isTab = false := by
+    cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h <;> rfl
+  simp [Lowered.tabAt, Lowered.tabAtB, this]
+
 /-- The constructor `c` of a wrapper is lowered to the only constructor of the datatype that `nm` names,
 of one field of the integers. -/
 def WrapD (D : List Data) (nm : Id → Id) (c : Id) : Prop :=
@@ -260,6 +267,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     simp only [repKind, Bool.and_eq_true] at hk
     have ht : countless (erase (kindLowTy nm k)) = true := by
       rw [erase_frag hT.1]; exact countless_kindLowTy hk.2.2
+    have hAt : Lowered.tabAt A k = none := tabAt_keyKindInf hk.2.2 A
     replace hk := hk.1
     have hfo := repKind_foK hk.1
     obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1 hW.2) hk.2
@@ -285,7 +293,8 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       exact h'.choose_spec
     refine ⟨.MapV (kindLowTy nm k) (kindLowTy nm w) xs' d', ⟨erase_frag hT.1, erase_frag hT.2.1, hT.1,
       hT.2.1, hT.2.2, hd1, hasEs_iff.mpr fun e he => ?_⟩,
-      .map ⟨K.keyTag_countless _ ht, lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h⟩ (fun a' b' => (g a' b').1)
+      .map ⟨K.keyTag_countless _ ht, (mapLooks_none hAt).mpr
+          (lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h)⟩ (fun a' b' => (g a' b').1)
         (fun a' b' => (g a' b').2) (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1)
         (fun a' b' m => (hg a' b' m).2.2) hd2⟩
     obtain ⟨a', b'⟩ := e

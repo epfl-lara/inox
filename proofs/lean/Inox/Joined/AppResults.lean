@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.CallArgs
@@ -10,6 +11,7 @@ public import Inox.Joined.DeepRefs
 public import Inox.Joined.DiffInput
 public import Inox.Joined.PostTyped
 public import Inox.Joined.TotalPred
+public import Inox.Rules.NormSound
 public import Inox.TypedTerms.CollWitness
 public import Inox.TypedTerms.OpenArgs
 public import Inox.TypedTerms.Refuted
@@ -78,7 +80,8 @@ def appTermsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : 
 
 /-- `appTermsOf`, which reads the functions and the sorts of the guards once for all calls. -/
 def appTermsOfOnce (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : List AppTerm :=
-  let T := S.map fun s => (SmtTerm.UConst (nm s.name) (s.toDef D).ty, s)
+  let p := oneObject (S.map fun s => (SmtTerm.UConst (nm s.name) (s.toDef D).ty, s), J)
+  let T := p.1; let J := p.2
   let m := boolTab (J.map Prod.fst)
   J.filterMap fun (g, c) =>
     let h := smtHead c
@@ -89,7 +92,7 @@ def appTermsOfOnce (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)
 
 @[csimp] theorem appTermsOf_eq_once : @appTermsOf = @appTermsOfOnce := by
   funext D S J
-  simp only [appTermsOf, appTermsOfOnce, boolTab_isBool, decide_eq_true_eq, List.find?_map,
+  simp only [appTermsOf, appTermsOfOnce, oneObject_eq, boolTab_isBool, decide_eq_true_eq, List.find?_map,
     Option.map_map, Function.comp_def, Option.map_id']
 
 /-- The function of the link that the application by `s` of a function value of the kind `k` to `n`
@@ -98,7 +101,7 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .code g => if !s.app && decide (s.name = g) &&
       (foDatas D).all (foData D (foDatas D)) &&
       (match s.params.map Prod.snd with
-        | .IntegerType :: As => As.all (qArg (foDatas D))
+        | .IntegerType :: As => As.all (qArgF D (foDatas D))
         | _ => false) then some g else none
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
@@ -334,7 +337,7 @@ theorem appHead_spec {D : List Data} {s : Sig} {n : Nat} {k : LK} {g : Id}
     (h : appHead D s n k = some g) :
     (k = .code g ∧ s.app = false ∧ s.name = g ∧
       (foDatas D).all (foData D (foDatas D)) = true ∧
-      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArg (foDatas D) A = true) ∨
+      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArgF D (foDatas D) A = true) ∨
     k = .fn g n ∧ s.app = true := by
   unfold appHead at h
   split at h
@@ -416,7 +419,8 @@ theorem app_value [G.Reads] [G.Unfolds] [ByResults] (hO : O.Sound) (hty : LogosT
     have hf' := hf
     rw [fcall_graph hgg hn] at hf'
     have hsd : DataOk (dataOf r) := hS.data
-    have hse := trVs_canonDs hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
+    have hse := trVs_canonDs hsd hpd vs1 ws As (fun T h => (qArgF_spec (hqa T h)).1)
+      (fun T h => (qArgF_spec (hqa T h)).2) (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
     rw [hcong _ (.IntV i :: ws) (by simp only [canonDs, hse])] at hf'
     obtain ⟨m, v', hv', hvk'⟩ := hex _ hf'
     exact ⟨m, v', q, hv', hev _ ((hc n).1 s hs hp [] _ _ hvs' hf), hct.1 s hs hp [] _ _ hvs' hf, hvk'⟩
@@ -1134,8 +1138,8 @@ values of the types of their parts are of the erasures of these. -/
 def upErase (tot : Bool) (up : Ty → Bool) : Ty → Bool
   | .RefinementType _ U _ => upErase tot up U
   | .TupleType Ts => upErases tot up Ts
-  | .FunctionType Ts U => !tot || totalFnTy (.FunctionType Ts U)
-  | .PiType ps U => !tot || totalFnTy (.PiType ps U)
+  | .FunctionType Ts U => !tot || totalFnTy (fun _ => false) (.FunctionType Ts U)
+  | .PiType ps U => !tot || totalFnTy (fun _ => false) (.PiType ps U)
   | .SetType T => sameClosed [] (.SetType T) (erase (.SetType T)) || up (.SetType T) || upErase tot up T
   | .BagType T => sameClosed [] (.BagType T) (erase (.BagType T)) || up (.BagType T) || upErase tot up T
   | .MapType K V => sameClosed [] (.MapType K V) (erase (.MapType K V)) || up (.MapType K V) ||
@@ -1166,10 +1170,12 @@ theorem upErase_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     exact (has_type_tuple hO hTW).mpr ⟨vs, rfl, upErases_sound hO hTW h E' hvs⟩
   | .FunctionType Ts U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .PiType ps U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .SetType T, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.or_eq_true] at h
     rcases h with (h | h) | h
@@ -1482,8 +1488,8 @@ theorem appFails_hold [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
 
 /-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
 of the function `g` of the query that it is lowered to has the lowering of this value at the lowerings
-of the arguments. -/
-theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+of the arguments, and the value is of the kind of the call. -/
+theorem def_call_has [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {f g : Id} {ks : List LK} {k : LK}
     {o : Option (List Ty)} (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
@@ -1494,7 +1500,7 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
       (linkCT O (linkCd O R.program) R L)) {n : Int} {a : Value}
     (ha : eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ (ids.map .Variable)) =
       .Ok a) :
-    ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
+    Has (L.sig R).kinds (CodeTy O R L) k a ∧ ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a q
         (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := ids) (vs := ws) hlen
@@ -1520,7 +1526,7 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
     obtain ⟨v1, w1, h1, h2, h3, h4⟩ := lookup_kinds hbs hbs' hvs hvks x k' hk1
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
-  obtain ⟨-, q, hq, m, hm⟩ := hL.truth.value [] Γ _ _ k hlow 0 _ _ hEnv (tyOk_nil _ _) n a
+  obtain ⟨hh, q, hq, m, hm⟩ := hL.truth.value [] Γ _ _ k hlow 0 _ _ hEnv (tyOk_nil _ _) n a
     (Inox.Complete.feval_of_eval hO hRsp hTW ha)
   have hq' := hm m le_rfl
   rw [fevalA] at hq'
@@ -1529,7 +1535,27 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
       simpa [env_vars] using h)
   simp only [hl] at hq'
   rw [hc.1] at hq
-  exact ⟨m, q, hq', hq⟩
+  rw [hc.2] at hh
+  exact ⟨hh, m, q, hq', hq⟩
+
+/-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
+of the function `g` of the query that it is lowered to has the lowering of this value at the lowerings
+of the arguments (`def_call_has`). -/
+theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) {f g : Id} {ks : List LK} {k : LK}
+    {o : Option (List Ty)} (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
+    (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
+    (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
+    (hbs : bind_all ids vs = .Ok bs) (hlen : ids.length = ws.length)
+    (hvs : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs))
+    (hvks : VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
+      (linkCT O (linkCd O R.program) R L)) {n : Int} {a : Value}
+    (ha : eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ (ids.map .Variable)) =
+      .Ok a) :
+    ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a q
+        (linkCT O (linkCd O R.program) R L) :=
+  (def_call_has hO hRsp hTW hL hf hθ hnd hidl hbs hlen hvs hvks ha).2
 
 /-- Where the contract of a function holds and the arguments are of the types of the parameters, its
 call has a value in the input, of the type of the result, under total functions. -/
@@ -1727,6 +1753,28 @@ def appCallIn (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (c : Smt
   S.any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty) &&
     decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
 
+/-- `appCallIn`, which reads the call once for all signatures, and the type of a signature only where the name
+is the one of the call. -/
+def appCallInOnce (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (c : SmtTerm) : Bool :=
+  match smtHead c with
+  | .UConst n T =>
+    let k := (smtArgs c).length
+    S.any fun s => k == s.params.length && (n == nm s.name && decide (T = (s.toDef D).ty)) &&
+      (s.app || ((L.sig R).apps s.name).isSome)
+  | _ => false
+
+@[csimp] theorem appCallIn_eq_once : @appCallIn = @appCallInOnce := by
+  funext R L D S c
+  unfold appCallIn appCallInOnce
+  split
+  · next n T h =>
+    refine congrArg S.any (funext fun s => ?_)
+    rw [h, Bool.eq_iff_iff]
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, SmtTerm.UConst.injEq]
+    tauto
+  · next h =>
+    exact List.any_eq_false.mpr fun s _ => by simp [show smtHead c ≠ _ from fun e => h _ _ e]
+
 /-- The call `c` is one of a function of the query that applies function values, to all its
 arguments. -/
 def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
@@ -1837,19 +1885,58 @@ def argRefs (R : InputRead) (L : Link) (A : List AppTerm) : List (List SmtTerm �
     | some (.FunctionType Ts _), .IntegerType :: As => argRefsOf R L a.G Ts As a.us
     | _, _ => []
 
-/-- The variables of the input of types of function values that mention variables that the query has no terms
-for, such as uninterpreted functions, at the erasure of these types, where the typings give it: always under
-partial functions, and where the parameters have no refinements under total ones (`has_type_erase_isFn`). -/
+/-- The variables of the input of types of function values that have refinements, or that mention variables that
+the query has no terms for, such as uninterpreted functions, at the erasure of these types, where the typings
+give it: always under partial functions, and where the parameters have no refinements under total ones
+(`has_type_erase_isFn`). -/
 def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
   let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r))
   vs.filterMap fun c =>
-    if (ctxOver vs (fvT c.T)).isNone && isFnTy c.T && (!R.total || totalFnTy c.T) then
+    if ((ctxOver vs (fvT c.T)).isNone || !tyEq 100 (erase c.T) c.T) && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
+/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, whose arguments have
+other such constants, with the definitions of these in their places. -/
+def nestedConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let ds := defs.filter fun d => (match d.1 with
+    | .UConst _ .Int => true
+    | _ => false) && (match smtHead d.2 with
+    | .UConst _ _ => true
+    | _ => false)
+  let σ := Inox.Rules.bindsOf ds
+  ds.filterMap fun d => let t := Inox.Rules.normT σ 8 d.2; if t = d.2 then none else some (d.1, t)
+
+theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : DefsOk M defs) :
+    DefsOk M (nestedConsts defs) := by
+  intro p hp
+  unfold nestedConsts at hp
+  extract_lets ds σ at hp
+  obtain ⟨d, hd, hp⟩ := List.mem_filterMap.mp hp
+  dsimp only at hp
+  split at hp
+  · cases hp
+  cases hp
+  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd => h d (List.mem_filter.mp hd).1
+  refine (hds d hd).trans (Inox.Rules.eval_normT (fun e he => ?_) 8 d.2).symm
+  obtain ⟨d', hd', he⟩ := List.mem_filterMap.mp he
+  split at he
+  · next s T hs =>
+    split at he
+    · next hc =>
+      cases he
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      refine ⟨⟨hc.1.1.1, hc.1.2⟩, ?_⟩
+      have := hds d' hd'
+      rw [hs, __smtx_model_eval] at this
+      exact this
+    · cases he
+  · cases he
+
 /-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
-constant that an instance names a lambda with. -/
+constant that an instance names a lambda with, also with the definitions of the constants in these in place (`nestedConsts`). -/
 def aliasRefs (defs : List (SmtTerm × SmtTerm)) (rs : List TRef) : List TRef :=
   let front := rs.map fun t => (([] : List SmtTerm), t)
+  let defs := defs ++ nestedConsts defs
   (close (aliasSteps defs) defs.length front front).filterMap fun (G, t) =>
     if G.isEmpty then some t else none
 
@@ -1857,6 +1944,7 @@ def aliasRefs (defs : List (SmtTerm × SmtTerm)) (rs : List TRef) : List TRef :=
 theorem aliasRefs_hold [FunTyping] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
     {CT : DCodes} {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (hd : DefsOk M defs) {rs : List TRef}
     (h : RefsHold D O P K C CT M rs) : RefsHold D O P K C CT M (aliasRefs defs rs) := by
+  have hd : DefsOk M (defs ++ nestedConsts defs) := List.forall_mem_append.mpr ⟨hd, nestedConsts_ok hd⟩
   intro t ht
   obtain ⟨⟨G, t'⟩, hm, ht⟩ := List.mem_filterMap.mp ht
   simp only [Option.ite_none_right_eq_some, Option.some.injEq, List.isEmpty_iff] at ht
@@ -1873,14 +1961,15 @@ theorem aliasRefs_hold [FunTyping] {D : List Data} {O : Oracle} {P : Program} {K
 under partial functions, and where the parameters have no refinements under total ones
 (`has_type_erase_isFn`). -/
 def eraseRef (R : InputRead) (t : TRef) : Option TRef :=
-  if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy t.T) then
+  if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy R.detTy t.T) then
     some { t with T := erase t.T } else none
 
-/-- The typings of `gs` of function values at types that mention variables without values, at the erasures of
-these (`eraseRef`). -/
+/-- The typings of `gs` of function values at types that have refinements, or that mention variables without
+values, at the erasures of these (`eraseRef`): a script may type the results of a function at the types without
+their refinements too. -/
 def bareRefs (R : InputRead) (gs : List (List SmtTerm × TRef)) : List (List SmtTerm × TRef) :=
   gs.filterMap fun (G, t) =>
-    if (fvT t.T).all (cnames t.ctx).contains then none else (eraseRef R t).map (G, ·)
+    if (fvT t.T).all (cnames t.ctx).contains && tyEq 100 (erase t.T) t.T then none else (eraseRef R t).map (G, ·)
 
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
 those of `openRefs`, of the terms that the script says equal to these (`aliasRefs`), of the terms of the typing symbols (`knownRefs`), of the uninterpreted functions and their results
@@ -2040,6 +2129,24 @@ def typedAppsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List 
     ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
       ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
 
+/-- `typedAppsX`, which reads the link for the predicates once. -/
+def typedAppsXOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
+    (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let c := Thunk.mk fun _ => Inox.TypedTerms.linkPred R r (L.accepted R r)
+  let E := fun tenv ctx p => Inox.TypedTerms.predTr c.get tenv ctx p
+  leafClauses
+    (fun t => typingLeaf D S L.tys (L.fnKindOk R) t ++
+      (erasedLeaf R r L.tys (L.fnKindOk R) t ++
+        (predLeaf E t ++ invLeaf R.sorts E t)))
+    (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
+    let V := linkVals R r L J
+    ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
+      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
+
+@[csimp] theorem typedAppsX_eq_once : @typedAppsX = @typedAppsXOnce := rfl
+
 /-- What the typings `gs` say by the typing symbols of the types of their terms. -/
 def symTypings (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
   leafClauses (typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R)) gs
@@ -2059,6 +2166,7 @@ section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
   (Y : List (List SmtTerm × TRef))
 
+unseal Link.rtypSym in
 theorem linkPred_interps : linkPred { R with interps := is } r L = linkPred R r L := by
   let _ : ByResults := ⟨false, [], []⟩
   unfold linkPred
@@ -2489,7 +2597,7 @@ theorem knownRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.S
 lowerings of arguments of the types of the parameters, hold values of these types. -/
 theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {M : SmtModel} {Gs : List SmtTerm} {t : TRef} {C : Codes} {CT : DCodes}
     {G0 : List SmtTerm} : ∀ {Ts As : List Ty} {us : List SmtTerm} {ys xs xs'' : List Value},
-      canonDs xs'' = canonDs ys →
+      canonAs Ts xs'' = canonAs Ts ys →
       VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' CT →
       List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts → List.Forall₂ (HasV (dataOf r)) ys As →
       us.map (__smtx_model_eval M) = ys.map (trV (dataOf r)) → (Gs, t) ∈ argRefsOf R L G0 Ts As us →
@@ -2501,7 +2609,7 @@ theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW
     match xs'', hvk with
     | x'' :: xs'', hvk =>
     simp only [List.map_cons, VKs] at hvk
-    simp only [canonDs, List.cons.injEq] at hc
+    simp only [canonAs, List.cons.injEq] at hc
     simp only [List.map_cons, List.cons.injEq] at hu
     simp only [argRefsOf] at h
     rcases List.mem_append.mp h with h | h
@@ -2522,7 +2630,9 @@ theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW
       cases paramKind L.τ (L.ds R) L.fg (L.cg R) T <;> simp [fnValK]
     obtain ⟨g, hk'⟩ := hk'
     obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_erase hf) (hT [])
-    obtain rfl := vk_fn_canonD hk' hvk.1 hc.1
+    have hc1 := hc.1
+    rw [canonA_none (tabKeyOf_fn hf), canonA_none (tabKeyOf_fn hf)] at hc1
+    obtain rfl := vk_fn_canonD hk' hvk.1 hc1
     exact ⟨[], trivial, _, _, hu.1, hy, ⟨hT [], vk_all hvk.1⟩, hvk.1⟩
 
 /-- The arguments that `argRefs` lists are function values of the types of the parameters, unless one

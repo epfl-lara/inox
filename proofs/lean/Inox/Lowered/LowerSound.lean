@@ -1216,7 +1216,8 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
             obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
             exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => by
               cases hi : S.invs c
-              · exact hi
+              · have hi' : (S.at []).invs c = none := hi
+                simp [LSig.invTrue, hi']
               · simp [hp, hi] at hpi
           · cases h
         · cases h
@@ -1225,9 +1226,9 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         split at h
         · exact lowerInv_lowers (fun _ _ _ _ h => ih h) (ctorAt_spec hc) h
         rename_i hpi
-        have hni : S.isPartial = true → S.invs c = none := fun hp => by
+        have hni : S.isPartial = true → S.invTrue c es = true := fun hp => by
           cases hi : S.invs c
-          · rfl
+          · simp [LSig.invTrue, hi]
           · simp [hp, hi] at hpi
         have hany : (argsAt (lowerIn S lc n X Γ) es (es.map fun _ => .any)).map
             (fun es' => (Expr.ADT c' [] es', LK.any)) = some (e', k) →
@@ -1422,7 +1423,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
             · next hg =>
               simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨t', ht, a', ha, rfl, rfl⟩ := h
-              exact .mapMerge hg hw.1 hw.2 (ihk ht) (ihk ha) (ih hb)
+              exact .mapMerge hg hw.1.1 hw.1.2 (by simpa using hw.2) rfl (ihk ht) (ihk ha) (ih hb)
             · cases h
           · cases h
         · cases h

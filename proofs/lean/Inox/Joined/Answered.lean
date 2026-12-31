@@ -132,7 +132,7 @@ theorem feval_vars {X : Asm} {n : Int} {Q : Program} {tys : List TypeBinding} : 
       exact h
 
 /-- The calls of the functions that a link without lambdas lowers are lowered on its graph. -/
-theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.calls [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) :
     CallsLowered Gs G O Ps P S C Cd CT A := by
   intro f o g ks k hf _ Θ tps tenv vs vs' hT hθ hv hvs n
@@ -160,26 +160,24 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
     exact ⟨h0, v', m, h1, (e2 m).symm.trans (h2 m (Int.le_refl _))⟩
   · obtain ⟨m, hm⟩ := lowers_stuckC hO hTW H.funs H.ctors H.none hsrc
       hAp.ok
-      (fun f _ _ h => by rw [hS.unints] at h; cases h)
-      (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+      (H.unint.uns hS)
+      H.unint.unsT
       (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
       ⟨H.lam,
-        fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
+        fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
       H.inl
-      hS.refsOk
+      ((H.refs hO hTW hsrc hAp).refsOk hS)
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-      (fun h => absurd hS.urefs h)
-      (fun _ _ => ⟨hAp.stuck,
-        fun f _ _ h => (by rw [hS.unints] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
+      (H.refs hO hTW hsrc hAp).2
+      (H.unint.partialOk hS hAp) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
 query**: the body of this has a value on what the arguments are lowered to, which that of the call is
 lowered to, whether the graph answers the calls of the function or not. -/
-theorem LinkLowers.body [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.body [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) {f g : Id}
     {o : Option (List Ty)} {ks : List LK} {k : LK} (hf : S.funs f o = some (g, ks, k))
     (hn : Gs f = Option.none) {Θ : List (Id × Ty)} {tps : List Ty} {tenv : List TypeBinding}
@@ -203,7 +201,7 @@ theorem LinkLowers.body [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C
 
 /-- A link that lowers the input on a graph that answers none of the functions `A` lowers it on the graph
 that answers these by their results in the input. -/
-theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.answered [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none)
     (hA : ∀ g, A g = true → G g = Option.none)
@@ -214,6 +212,9 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
     lam := fun Θ c e k hl env hTy ws hws n v hv =>
       let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam Θ c e k hl env hTy ws hws n v hv
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
+    unint := fun f θ c g hu hc =>
+      let ⟨w, j, B, gc, h1, h2, h3, h4, h5⟩ := H.unint f θ c g hu hc
+      ⟨w, j, B, gc, h1, h2, h3, ansGraph_some hA h4, h5⟩
     consts := fun g h =>
       let ⟨K, V, hK, h'⟩ := H.consts g h
       ⟨K, V, hK, ansGraph_some hA h'⟩

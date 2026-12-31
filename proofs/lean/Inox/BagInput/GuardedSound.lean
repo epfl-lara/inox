@@ -63,7 +63,7 @@ theorem interpsAgree_nil {A : Ask} {P : Program} (h : pIs P = []) (O₁ : Oracle
   rw [h] at hl; simp [lookup_interpretation] at hl
 
 /-- **The truth of the queries carries from the interpretations to others**, where the checks next to guards hold
-(`queryGuardOk`, `sortsNoEq`): `hq_of_parts` at `Ask.collsNA` of the program of the stand-ins and at the program of
+(`queryGuardOk`, `sortsNoEq`) and `Ask.collsNA` asks for what the semantics admits (`hAd`): `hq_of_parts` at `Ask.collsNA` of the program of the stand-ins and at the program of
 the stand-ins of no interpretations, with what these checks give. -/
 theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRead} {is is' : List Interpretation}
     (hqk : queryGuardOk R0 = true) (hsne : sortsNoEq R0 = true)
@@ -72,6 +72,8 @@ theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRea
     [EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0)]
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
     (hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program)
+    (hAd : ∀ T v, Ask.admitted O ({ R0 with interps := is } : InputRead).program T v →
+      Ask.collsNA O (standInProgram { R0 with interps := is }) T v)
     (hCU : ∀ qa, CollsIn (Ask.collsNA O (standInProgram { R0 with interps := is })) (O.withAnswers qa).unguarded
       (standInNil R0) ({ R0 with interps := is } : InputRead).program)
     (hIT : ∀ qa n, InterpsTypedAt (Ask.collsNA O (standInProgram { R0 with interps := is }))
@@ -90,7 +92,7 @@ theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRea
     ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
       ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
         ∃ n, ftruth noGraph O ({ R0 with interps := is' } : InputRead).program n (.Env [] bs) q = .Ok true := by
-  obtain ⟨hfna, hvp⟩ := queryGuardOk_plain hqk
+  have hfna := queryGuardOk_noAsm hqk
   obtain ⟨-, -, hqc⟩ := queryGuardOk_spec hqk
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) :=
     evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
@@ -103,8 +105,6 @@ theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRea
     (fun _ _ n _ => (interpsAgree_nil rfl _ _ _ _).at n) hI' (fun _ _ n _ => (interpsAgree_nil rfl _ _ _ _).at n)
     (asmsIn_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna)) (GT := queryGT R0) hGT hpa hqc
     (queryGuardOk_hok hqk is)
-    (fun p hp v h => tcva_collsNA_of_admitted (colls_standIn_of_admitted hO.toSoundRest hsne is is) h
-      (noCloV_input hvp (P := ({ R0 with interps := is } : InputRead).program)
-        (pCs_program { R0 with interps := is }) is p hp v h))
+    (fun _ _ _ h => tcva_mono hAd h)
 
 end Inox.BagInput

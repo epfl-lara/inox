@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Rules.LamReach
 public import Inox.Rules.EqTab
 public import Inox.Rules.ReachTab
@@ -750,13 +751,10 @@ theorem lamIterM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCod
     unfold lamIterM lamIter
     simp only [List.foldl_map, h, lamIterM_eq p D S qs hs gs n]
 
-/-- The pairs `J`, where equal terms are one object. -/
-def shareP (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  let m := memoOf id (J.map Prod.fst ++ J.map Prod.snd)
-  J.map fun j => (memoGet id m j.1, memoGet id m j.2)
+/-- The pairs `J`, where the equal parts of the terms are one object. -/
+def shareP (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) := oneObject J
 
-theorem shareP_eq (J : List (SmtTerm × SmtTerm)) : shareP J = J := by
-  simp [shareP, memoGet_eq]
+theorem shareP_eq (J : List (SmtTerm × SmtTerm)) : shareP J = J := oneObject_eq J
 
 /-- A table of what `f` makes of the terms `ts`, each computed when it is read. -/
 def lazyOf {β : Type} (f : SmtTerm → β) (ts : List SmtTerm) : @Std.HashMap SmtTerm (Thunk β) smtBEq _ :=

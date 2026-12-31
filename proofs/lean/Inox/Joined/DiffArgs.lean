@@ -34,26 +34,6 @@ theorem differ_args (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {Ts : Li
   obtain ⟨xs, hxs, hn⟩ := h
   exact ⟨xs, hxs, hn⟩
 
-/-- At first-order types, values that aren't extensionally equal are ones that the equality of the
-semantics finds distinct. -/
-theorem value_eq_of_ext_false (hO : O.Sound) (hEC : O.ExtCoherent) {U : Ty} (hU : FoTy P U)
-    (hUk : FoKeys P U) {a c : Value} (ha : TCV O P U a) (hc : TCV O P U c) (h : O.ext_equal P a c = false) (n : Int) :
-    O.value_eq P n a c = .Ok false := by
-  rw [value_eq_canonD hO.toSoundRest hU hUk (tcv_valTy ha) (tcv_valTy hc)]
-  simp only [Result.Ok.injEq, decide_eq_false_iff_not]
-  intro hd
-  rw [(ext_fo hO hEC hU hUk ha hc).2 hd] at h; cases h
-
-/-- At first-order types, values that the equality of the semantics finds equal, or doesn't compare,
-are of one class. -/
-theorem csame_of_value_eq [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hEC : O.ExtCoherent) (hE : IsExt P)
-    {U : Ty} (hU : FoTy P U) (hUk : FoKeysB P U) {a c : Value} (ha : CVal O P U a) (hc : CVal O P U c)
-    {n : Int} (h : O.value_eq P n a c ≠ .Ok false) : CSame O P U a c := by
-  refine (ext_iff_csame hO hTW hEC hE (.fo hU hUk) ha hc).1 ?_
-  cases he : O.ext_equal P a c
-  · exact absurd (value_eq_of_ext_false hO hEC hU hUk.keys ha.1 hc.1 he n) h
-  · rfl
-
 /-- The applications of `f` and `g` to `xs` differ, functions being partial: one of them has a
 value and the other has none, or both have values of different classes at the type `U` of the
 results. -/
@@ -67,14 +47,19 @@ def WDiff [ByResults] (O : Oracle) (P : Program) (U : Ty) (tot : Bool) (f g : Va
   PDiff O P U f g xs ∧ (tot = true →
     ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ CVal O P U a ∧ CVal O P U c ∧ ¬CSame O P U a c)
 
+theorem WDiff.mono [ByResults] {O : Oracle} {P : Program} {U : Ty} {tot tot' : Bool} {f g : Value} {xs : List Value}
+    (ht : tot' = true → tot = true) (h : WDiff O P U tot f g xs) : WDiff O P U tot' f g xs :=
+  ⟨h.1, fun h' => h.2 (ht h')⟩
+
 theorem PDiff.wdiff [ByResults] {O : Oracle} {P : Program} {U : Ty} {tot : Bool} {f g : Value} {xs : List Value}
-    (h : PDiff O P U f g xs) (hv : tot = true → (∃ a, Has O P f xs a) ∧ ∃ c, Has O P g xs c) :
+    (h : PDiff O P U f g xs) (hv : tot = true → ((∃ a, Has O P f xs a) ↔ ∃ c, Has O P g xs c)) :
     WDiff O P U tot f g xs := by
   refine ⟨h, fun ht => ?_⟩
-  obtain ⟨⟨a, ha⟩, c, hc⟩ := hv ht
-  rcases h with ⟨-, h⟩ | ⟨h, -⟩ | h
-  · exact absurd hc (h c)
-  · exact absurd ha (h a)
+  rcases h with ⟨ha, h⟩ | ⟨h, hc⟩ | h
+  · obtain ⟨c, hc⟩ := (hv ht).1 ha
+    exact absurd hc (h c)
+  · obtain ⟨a, ha⟩ := (hv ht).2 hc
+    exact absurd ha (h a)
   · exact h
 
 /-- Type-checked function values of a type of `ExtIn` that aren't extensionally equal differ at some

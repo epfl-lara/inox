@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.ExtCall
+public import Inox.Joined.ExtArg
 public import Inox.Joined.LamTR
 public import Inox.TypedTerms.PairTypes
 import all Inox.FEval
@@ -98,7 +98,7 @@ theorem ext_refl (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : I
     simp only [erase, Ty.FunctionType.injEq] at hT
     simp only [Ty.FunctionType.sizeOf_spec] at hn
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure hv
-    rw [ext_equal_closure hO hE (hEC P _ _), tcv_params hO.toSoundRest hv]
+    rw [ext_equal_closure hO hE (hEC.out P _ _), tcv_params hO.toSoundRest hv]
     intro xs hx
     have hx' : TCWL O P Ts xs := by
       have := open_tcwl hO hTW hA.1 (openAns_of (qa := O.answer) ⟨hTW.respecting, hTW.detC⟩ hx)
@@ -186,26 +186,62 @@ theorem sameOperands_true (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent
 section
 variable (cs : List Constructor) (ss : List ADTSort) (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef)
 
-/-- The term `e` whose part at the position `i`, the body of a lambda, a branch of a conditional or an argument of a
-tuple or of a datatype, is what `R` gives of it, where the variables have values of the types `Γ`. -/
+/-- The term `e` whose part at the position `i` is what `R` gives of it, where the variables have values of the types
+`Γ`: a part that `e` may not evaluate, or whose results are those of `e`. These are the bodies of lambdas and of lets,
+the parts of conditionals, assumptions and connectives, and the arguments of tuples and of datatypes. -/
 def partStep (R : List (Id × Ty) → Expr → Option Expr) (i : Nat) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
   match i, e with
   | 2, .Lambda ps b =>
-    if parsOk fns cs ss ps then (R (parCtx (ctxTy fns cs ss) Γ ps) b).map (.Lambda ps ·) else none
+    if parsOk ps then (R (parCtx (fun _ => true) Γ ps) b).map (.Lambda ps ·) else none
+  | 2, .Let x v b => (R (stepLetCtx cs ss gt Γ x v) b).map (.Let x v ·)
+  | 1, .IfExpr c a b => (R Γ c).map (.IfExpr · a b)
   | 2, .IfExpr c a b => (R Γ a).map (.IfExpr c · b)
   | 3, .IfExpr c a b => (R Γ b).map (.IfExpr c a ·)
+  | 1, .Assume c a => (R Γ c).map (.Assume · a)
+  | 2, .Assume c a => (R Γ a).map (.Assume c ·)
+  | 1, .Implies c a => (R Γ c).map (.Implies · a)
+  | 2, .Implies c a => (R Γ a).map (.Implies c ·)
+  | i + 1, .And es => (es[i]?).bind fun a => (R Γ a).map fun a' => .And (es.set i a')
+  | i + 1, .Or es => (es[i]?).bind fun a => (R Γ a).map fun a' => .Or (es.set i a')
   | i + 1, .Tuple es => (es[i]?).bind fun a => (R Γ a).map fun a' => .Tuple (es.set i a')
   | i + 1, .ADT c tps es => if noInvCtor cs ss c && noSortEq cs ss c then
       (es[i]?).bind fun a => (R Γ a).map fun a' => .ADT c tps (es.set i a') else none
   | _, _ => none
 
+/-- The term `e` whose operand at the position `i` is what `R` gives of it (`operandTo`), where the variables have
+values of the types `Γ`. -/
+def extOperandStep (R : List (Id × Ty) → Expr → Option Expr) (i : Nat) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
+  match i with
+  | 0 => none
+  | i + 1 => (view e).bind fun p => (p.2[i]?).bind fun a => (R Γ a).bind fun a' =>
+      let e' := p.1 (p.2.set i a')
+      if (operandTo cs ss gt Γ e a a' (p.1 (p.2.set i (.Variable holeId)))).any (exprEq 1000 · e') then some e' else none
+
+/-- The let `.Let x v b` where the value `v` becomes what `R` gives of it (`operandTo`). -/
+def valueStep (R : List (Id × Ty) → Expr → Option Expr) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
+  match e with
+  | .Let x v b => (R Γ v).bind fun v' =>
+      if (operandTo cs ss gt Γ e v v' (.Let x (.Variable holeId) b)).any (exprEq 1000 · (.Let x v' b)) then
+        some (.Let x v' b) else none
+  | _ => none
+
 /-- The term `e` after the step `s` at the position `p` of it, where the variables have values of the types `Γ`: inside
-of the bodies of lambdas, of tuples, of datatypes and of conditionals, with the same results of functions (`lamTo`),
-or with the same values (`typedStep`). -/
+of the bodies of lambdas and any other part, with the same results of functions (`lamTo`), or with the same values
+(`typedStep`). -/
 def lamStep (s : Step) : List Nat → List (Id × Ty) → Expr → Option Expr
   | [], Γ, e => (if lamTo cs ss gt fns 30 Γ [] e s.result then some s.result else none).or
     (typedStep cs ss gt fns Γ e { s with pos := [] })
-  | i :: p, Γ, e => (partStep cs ss fns (lamStep s p) i Γ e).or (typedStep cs ss gt fns Γ e { s with pos := i :: p })
+  | i :: p, Γ, e => ((partStep cs ss gt (lamStep s p) i Γ e).or
+      ((extOperandStep cs ss gt (lamStep s p) i Γ e).or
+        (match i, p with
+          | 1, 0 :: 1 :: q => valueStep cs ss gt (lamStep s q) Γ e
+          | _, _ => none))).or
+    (typedStep cs ss gt fns Γ e { s with pos := i :: p })
+
+/-- The Boolean term `e` after the step `s` at any position of it (`lamStep`). -/
+def boolStep (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
+  if Inox.FMono.propForm e || !inCtx Γ e || !isBoolE cs ss (gt e) Γ e then none else
+    (lamStep cs ss gt fns s s.pos Γ e).bind fun e' => if Inox.FMono.propForm e' then none else some e'
 
 /-- The operand `a` of an extensional equality with `b` after the step `s` at the position `p` of it (`lamStep`), where
 the two are of a type of `argsOk`. -/
@@ -225,10 +261,6 @@ def extStep (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
 
 end
 
-/-- `e'` has the values of `e` up to `SameUpTo`, and only these, where the variables have values of the types `Γ`. -/
-def SameE (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e e' : Expr) : Prop :=
-  ∃ n, ∀ qa E, CtxH O P Γ (.Env [] E) → SameR O P qa n E E e e'
-
 theorem sameR_refl {qa : Question → Bool} (E : List Binding) (e : Expr) : SameR O P qa 0 E E e e :=
   ⟨fun m v h => ⟨m, v, h, rfl⟩, fun m v h => ⟨m, v, h, rfl⟩⟩
 
@@ -240,7 +272,33 @@ theorem sameR_set {qa : Question → Bool} {n : Nat} {E : List Binding} : ∀ {e
     exact .cons hs (forall2_refl (fun a => (sameR_refl E a).mono (Nat.zero_le _)) es)
   | e :: es, i + 1, _, _, h, hs => .cons ((sameR_refl E e).mono (Nat.zero_le _)) (sameR_set (by simpa using h) hs)
 
-theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+/-- The types of the variables in the body of a let, with any answers. -/
+theorem stepLetCtx_any (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+    (Γ : List (Id × Ty)) (x : Id) (v : Expr) (qa : Question → Bool) (n : Int) (w : Value) {vars : List Binding}
+    (hH : CtxH O P Γ (.Env [] vars)) (hw : eval (O.withAnswers qa) P true n (.Env [] vars) v = .Ok w) :
+    CtxH O P (stepLetCtx (pCs P) (pSs P) gt Γ x v) (.Env [] (.Binding x w :: vars)) := by
+  have hd : CtxH O P (dropCtx [x] Γ) (.Env [] (.Binding x w :: vars)) :=
+    ctxH_drop hH fun y hy => by
+      simp only [List.mem_singleton] at hy
+      simp only [lookup_var, hy, dite_false]
+  simp only [stepLetCtx]
+  split
+  · next T hT =>
+    simp only [Option.ite_none_right_eq_some] at hT
+    obtain ⟨hB, hV⟩ := ctxH_bound hH hT.1
+    have hE := evalOk_withAnswers (P := P) hO qa
+    have := tcv_eval_sub hE.rest hE.call n (hG v) hT.2
+      (fun x T a hx ha => tcv_oracle (hV x T a hx ha)) hB tyAgree_nil hw
+    obtain ⟨_, e, hd⟩ := hd
+    cases e
+    refine ⟨_, rfl, fun y U hy => ?_⟩
+    simp only [ibVarTy] at hy
+    split at hy
+    · next e => subst e; cases hy; exact ⟨w, by simp [lookup_var], tcv_oracle this⟩
+    · exact hd y U hy
+  · exact hd
+
+theorem lamStep_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {s : Step} : ∀ (p : List Nat) (Γ : List (Id × Ty)) (e e' : Expr),
       lamStep (pCs P) (pSs P) gt (progFuns P) s p Γ e = some e' → SameE O P Γ e e' := by
   have leaf : ∀ {Γ : List (Id × Ty)} {e e' : Expr} {s : Step},
@@ -248,23 +306,9 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
     obtain ⟨h1, h2⟩ := typedStep_vals (Fs := []) hO hG h
     exact ⟨0, fun qa E hH => ⟨fun m v hv => let ⟨k, hk⟩ := h1 qa _ hH (by simp) m v hv; ⟨k, v, hk, rfl⟩,
       fun m v hv => let ⟨k, hk⟩ := h2 qa _ hH (by simp) m v hv; ⟨k, v, hk, rfl⟩⟩⟩
-  intro p
-  induction p with
-  | nil =>
-    intro Γ e e' h
-    rw [lamStep] at h
-    rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-    · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
-      obtain ⟨hl, rfl⟩ := h
-      exact ⟨30, fun qa E hH => lamTo_same hO hTW hG 30 Γ [] e _ hl qa E E hH fun _ _ _ => by simp [SubV]⟩
-    · exact leaf h
-  | cons i p ih =>
-    intro Γ e e' h0
-    rw [lamStep] at h0
-    rcases Option.or_eq_some_iff.1 h0 with h | ⟨-, h⟩
-    swap
-    · exact leaf h
-    clear h0
+  have part : ∀ {R : List (Id × Ty) → Expr → Option Expr}, (∀ Γ e e', R Γ e = some e' → SameE O P Γ e e') →
+      ∀ (i : Nat) (Γ : List (Id × Ty)) (e e' : Expr), partStep (pCs P) (pSs P) gt R i Γ e = some e' → SameE O P Γ e e' := by
+    intro R ih i Γ e e' h
     unfold partStep at h
     split at h
     · next ps b =>
@@ -272,21 +316,13 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
       obtain ⟨hp, b', hb, rfl⟩ := h
       obtain ⟨n, hs⟩ := ih _ _ _ hb
       refine ⟨n + 1, fun qa E hH => ?_⟩
-      have hp' := hp
-      simp only [parsOk, Bool.and_eq_true] at hp'
       have res : erase_all (O.resolve_all [] (param_types ps)) = erase_all (param_types ps) := by
         rw [Intended.soundRest_resolve_all_eq hO.toSoundRest, tyAgree_map tyAgree_nil]
-        exact Inox.Lowered.tysEqB_eq hp'.2
+        exact Inox.Lowered.tysEqB_eq hp
       have clo := sameN_lams (P := P) hO (n := n) (ps := ps) (ps' := ps) (b := b) (b' := b') (E := E) (F := E)
         rfl rfl fun qa' xs bs bs' hx hb hb' => by
           cases hb.symm.trans hb'
-          have tx : TCWL O P (erase_all (param_types ps)) xs := by
-            rw [res] at hx
-            have := open_tcwl hO hTW (by
-              have h := hp'
-              rw [Inox.Lowered.tysEqB_eq h.2] at h
-              exact h.1) hx
-            rwa [erase_all_erase_all] at this
+          have tx : TCWL O P (erase_all (param_types ps)) xs := by rwa [res] at hx
           exact hs qa' _ (parCtx_typed hH tx hb)
       constructor
       all_goals
@@ -294,6 +330,15 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
         rw [eval] at hv
         cases hv
         exact ⟨0, _, by rw [eval], clo⟩
+    · next x v b =>
+      obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ hb
+      refine ⟨n, fun qa E hH => sameR_let hO fun m w hw => hs qa _ ?_⟩
+      exact stepLetCtx_any hO hG Γ x v qa m w hH hw
+    · next c a b =>
+      obtain ⟨c', hc, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ hc
+      exact ⟨0, fun qa E hH => sameR_iteB hO (hs qa E hH).bools⟩
     · next c a b =>
       obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.1 h
       obtain ⟨n, hs⟩ := ih _ _ _ ha
@@ -302,6 +347,40 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
       obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
       obtain ⟨n, hs⟩ := ih _ _ _ hb
       exact ⟨n, fun qa E hH => sameR_ite hO (sameR_refl E c) ((sameR_refl E a).mono (Nat.zero_le _)) (hs qa E hH)⟩
+    · next c a =>
+      obtain ⟨c', hc, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ hc
+      exact ⟨0, fun qa E hH => sameR_assume hO (hs qa E hH).bools (sameR_refl E a)⟩
+    · next c a =>
+      obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ ha
+      exact ⟨n, fun qa E hH => sameR_assume hO (sameB_refl E c) (hs qa E hH)⟩
+    · next c a =>
+      obtain ⟨c', hc, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ hc
+      exact ⟨0, fun qa E hH => have b := (hs qa E hH).bools
+        have hE := evalOk_withAnswers (P := P) hO qa
+        sameR_vals (implies_to hE b (sameB_refl E a)) (implies_to hE b.symm (sameB_refl E a))⟩
+    · next c a =>
+      obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.1 h
+      obtain ⟨n, hs⟩ := ih _ _ _ ha
+      exact ⟨0, fun qa E hH => have b := (hs qa E hH).bools
+        have hE := evalOk_withAnswers (P := P) hO qa
+        sameR_vals (implies_to hE (sameB_refl E c) b) (implies_to hE (sameB_refl E c) b.symm)⟩
+    · next j es =>
+      simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨a, ha, a', hs, rfl⟩ := h
+      obtain ⟨n, hs⟩ := ih _ _ _ hs
+      exact ⟨0, fun qa E hH => have b := sameB_forall2 ha (hs qa E hH).bools
+        have hE := evalOk_withAnswers (P := P) hO qa
+        sameR_vals (and_to hE b) (and_to hE (forall2_symm (fun _ _ => SameB.symm) b))⟩
+    · next j es =>
+      simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨a, ha, a', hs, rfl⟩ := h
+      obtain ⟨n, hs⟩ := ih _ _ _ hs
+      exact ⟨0, fun qa E hH => have b := sameB_forall2 ha (hs qa E hH).bools
+        have hE := evalOk_withAnswers (P := P) hO qa
+        sameR_vals (or_to hE b) (or_to hE (forall2_symm (fun _ _ => SameB.symm) b))⟩
     · next j es =>
       simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
       obtain ⟨a, ha, a', hs, rfl⟩ := h
@@ -313,12 +392,99 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
       obtain ⟨n, hs⟩ := ih _ _ _ hs
       exact ⟨n + 1, fun qa E hH => sameR_ctor hO hc hq (sameR_set ha (hs qa E hH))⟩
     · cases h
+  have operand : ∀ {R : List (Id × Ty) → Expr → Option Expr}, (∀ Γ e e', R Γ e = some e' → SameE O P Γ e e') →
+      ∀ (i : Nat) (Γ : List (Id × Ty)) (e e' : Expr), extOperandStep (pCs P) (pSs P) gt R i Γ e = some e' → SameE O P Γ e e' := by
+    intro R ih i Γ e e' h
+    unfold extOperandStep at h
+    split at h
+    · cases h
+    next i =>
+    simp only [Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.any_eq_true, Option.some.injEq] at h
+    obtain ⟨⟨op, es⟩, hv, a, ha, a', hs, ⟨e2, h, he⟩, rfl⟩ := h
+    cases exprEq_eq _ _ _ he
+    have hv' := (view_op hv).2 (es.set i a') List.length_set
+    have hi : i < es.length := (List.getElem?_eq_some_iff.1 ha).1
+    exact operandTo_same hO hG h (ih _ _ _ hs) (fun qa m env v h => view_strict hv h a (List.mem_of_getElem? ha))
+      (fun qa m env v h => view_strict hv' h a' (List.mem_set hi _))
+  have value : ∀ {R : List (Id × Ty) → Expr → Option Expr}, (∀ Γ e e', R Γ e = some e' → SameE O P Γ e e') →
+      ∀ (Γ : List (Id × Ty)) (e e' : Expr), valueStep (pCs P) (pSs P) gt R Γ e = some e' → SameE O P Γ e e' := by
+    intro R ih Γ e e' h
+    unfold valueStep at h
+    split at h
+    swap
+    · cases h
+    next x v b =>
+    simp only [Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.any_eq_true, Option.some.injEq] at h
+    obtain ⟨v', hs, ⟨e2, h, he⟩, rfl⟩ := h
+    cases exprEq_eq _ _ _ he
+    have val : ∀ {qa : Question → Bool} {m : Int} {env : Env} {a r : _}, eval (O.withAnswers qa) P true m env (.Let x a b) = .Ok r →
+        ∃ w, eval (O.withAnswers qa) P true m env a = .Ok w := fun {qa m env a r} h => by
+      rw [eval] at h
+      split at h
+      · next hw => exact ⟨_, hw⟩
+      all_goals cases h
+    exact operandTo_same hO hG h (ih _ _ _ hs) (fun _ _ _ _ => val) (fun _ _ _ _ => val)
+  intro p Γ e e' h0
+  induction hp : p.length using Nat.strongRecOn generalizing p Γ e e' with
+  | ind k ih =>
+  subst hp
+  have ih : ∀ q : List Nat, q.length < p.length → ∀ Γ e e', lamStep (pCs P) (pSs P) gt (progFuns P) s q Γ e = some e' →
+      SameE O P Γ e e' := fun q hq Γ e e' h => ih _ hq q Γ e e' h rfl
+  cases p with
+  | nil =>
+    rw [lamStep] at h0
+    rcases Option.or_eq_some_iff.1 h0 with h | ⟨-, h⟩
+    · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+      obtain ⟨hl, rfl⟩ := h
+      exact ⟨30, fun qa E hH => lamTo_same hO hG 30 Γ [] e _ hl qa E E hH fun _ _ _ => by simp [SubV]⟩
+    · exact leaf h
+  | cons i p =>
+    unfold lamStep at h0
+    rcases Option.or_eq_some_iff.1 h0 with h | ⟨-, h⟩
+    swap
+    · exact leaf h
+    rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+    · exact part (ih p (Nat.lt_succ_self _)) _ _ _ _ h
+    rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+    · exact operand (ih p (Nat.lt_succ_self _)) _ _ _ _ h
+    split at h
+    · exact value (ih _ (by simp only [List.length_cons]; omega)) _ _ _ h
+    · cases h
+
+/-- A step at any position of a Boolean term keeps its values. -/
+theorem boolStep_refines (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+    (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {e e' : Expr}
+    (h : boolStep (pCs P) (pSs P) gt (progFuns P) Γ s e = some e') (Fs : List Fact) :
+    RefinesH O P (CtxH O P Γ) Fs e e' := by
+  simp only [boolStep, Option.ite_none_left_eq_some, Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false',
+    Option.bind_eq_some_iff, Option.some.injEq] at h
+  obtain ⟨⟨⟨hp, hi⟩, hb⟩, _, hs, hp', rfl⟩ := h
+  obtain ⟨n, hs⟩ := lamStep_same hO hG _ _ _ _ hs
+  intro m env r _ hH ht
+  obtain ⟨vars, rfl, -⟩ := id hH
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp] at ht
+  obtain ⟨hB, hV, hk⟩ := ctxH_keep ansAsm_mix hH
+  have val : ∃ b, feval noGraph O P m (.Env [] vars) e = .Ok (.BoolV b) := by
+    cases hv : feval noGraph O P m (.Env [] vars) e with
+    | Ok v =>
+      have hv' := hv
+      rw [hk e hi, ← feval_mix] at hv'
+      obtain ⟨b, rfl⟩ := isBoolE_ok hO (hG e) tyAgree_nil hB hV hb m v hv'
+      exact ⟨b, rfl⟩
+    | _ => rw [hv] at ht; simp [Inox.FMono.leafT] at ht
+  obtain ⟨b, hv⟩ := val
+  rw [hv] at ht
+  have : b = r := by simpa [Inox.FMono.leafT] using ht
+  subst this
+  rw [feval_mix] at hv
+  obtain ⟨k, hk⟩ := ((hs (mixAns O P) _ hH).bools b).1 ⟨m, hv⟩
+  exact ⟨k, Inox.FMono.ftruth_of_bool (by rw [← hk]; exact feval_mix _ _ _)⟩
 
 /-- The operand after the step has a value of `SameUpTo`, that is compared alike. -/
-theorem stepSide_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepSide_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {p : List Nat} {a b a' : Expr}
     (h : stepSide (pCs P) (pSs P) gt (progFuns P) Γ s p a b = some a') :
-    ∃ n S T, argTysClosed (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
+    ∃ n S T, partTysOk (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
       ∀ m v w, feval noGraph O P m env a = .Ok v → feval noGraph O P m env b = .Ok w →
         ∃ k v', feval noGraph O P k env a' = .Ok v' ∧ SameUpTo O P n v v' ∧ TCW O P T v ∧ TCW O P T w := by
   simp only [stepSide, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Bool.and_eq_true] at h
@@ -328,7 +494,7 @@ theorem stepSide_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Cal
   obtain ⟨hS, hT⟩ := hA
   obtain ⟨U, hU, hT⟩ := List.any_eq_true.1 hT
   cases ebeq_sound hT
-  obtain ⟨n, hs⟩ := lamStep_same hO hTW hG _ _ _ _ hs
+  obtain ⟨n, hs⟩ := lamStep_same hO hG _ _ _ _ hs
   refine ⟨n, _, _, hS, hU, fun env hH m v w hv hw => ?_⟩
   obtain ⟨vars, rfl, -⟩ := id hH
   have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
@@ -373,7 +539,7 @@ theorem extStep_refines (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (C
   split at h
   · next p a b _ =>
     obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.1 h
-    obtain ⟨n', S, T, hS, hT, hs⟩ := stepSide_same hO hTW hG ha
+    obtain ⟨n', S, T, hS, hT, hs⟩ := stepSide_same hO hG ha
     rw [ftruthA] at ht
     split at ht <;> try cases ht
     next f hf =>
@@ -389,7 +555,7 @@ theorem extStep_refines (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (C
       (mono (Int.le_max_right _ _) hf') (mono (Int.le_max_left _ _) hg)⟩
   · next p a b _ =>
     obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
-    obtain ⟨n', S, T, hS, hT, hs⟩ := stepSide_same hO hTW hG hb
+    obtain ⟨n', S, T, hS, hT, hs⟩ := stepSide_same hO hG hb
     rw [ftruthA] at ht
     split at ht <;> try cases ht
     next f hf =>

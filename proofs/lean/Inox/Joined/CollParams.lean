@@ -165,11 +165,24 @@ theorem ofV_trV_inj {D : List Data} {p : PK} {a b : Value} (ha : p.ofV a) (hb : 
     obtain ⟨y, rfl⟩ := hb
     simp_all [trV]
 
+/-- The sort of a type that counts as infinite where some datatypes do (`countlessW`) is no sort of
+the tables of Logos (`finKey`). -/
+theorem finKey_trT_of_countlessW {W : Id → Bool} {D : List Data} :
+    ∀ {X : Ty}, countlessW W X = true → finKey (trT D X) = false := by
+  intro X h
+  cases X <;> first
+    | rfl
+    | (simp only [trT]; split <;> rfl)
+    | (simp [countlessW] at h)
+    | (cases ‹List Ty› <;> first | rfl | (simp only [trT]; split <;> rfl))
+
 /-- Maps of primitive keys and values that are lowered to maps of one SMT value have one normal
 form. -/
 theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {ss : List ADTSort}
     {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : primKeyTy E = true)
     (hF : primElTy F = true) {p q : PK} (hp : p.ty = erase E) {A0 B0 : Option Ty}
+    (hA0 : A0.any countless = true)
+    (hkf : ∀ T A', K.keyTy T A' → countless T = true → finKey (trT D (erase A')) = false)
     {A B A' B' : Ty} {xs ys : List MapEntry} {d e u' v' : Value}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → OfTy cs ss E a ∧ OfTy cs ss F b)
     (hy : ∀ a b, MapEntry.MapEntry a b ∈ ys → OfTy cs ss E a ∧ OfTy cs ss F b)
@@ -181,13 +194,25 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
     cases u' <;> simp only [VK] at h1; exact ⟨_, _, _, _, rfl⟩
   obtain ⟨a2, b2, vs, d2, rfl⟩ : ∃ a b es d, v' = .MapV a b es d := by
     cases v' <;> simp only [VK] at h2; exact ⟨_, _, _, _, rfl⟩
+  have ht := Lowered.tabAt_countless hA0 p.lk
+  have hfin : ∀ {CT : DCodes} {a b a' b' : Ty} {zs ws : List MapEntry} {f f' : Value},
+      (∀ a b, MapEntry.MapEntry a b ∈ zs → OfTy cs ss E a ∧ OfTy cs ss F b) → OfTy cs ss F f →
+      VK K C (.mmap A0 B0 p.lk q.lk) (.MapV a b zs f) (.MapV a' b' ws f') CT →
+      finKey (trT D (erase a')) = false := by
+    intro CT a b a' b' zs ws f f' hz hf hv
+    obtain ⟨T, hT, hc⟩ := (Option.any_eq_true _ _).mp hA0
+    exact hkf T _ (keyTag_of_prims (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hz a b hm).1).2.1,
+      (primEl_val hF (hz a b hm).2).2.1⟩) (primEl_val hF hf).2.1 hv T hT) hc
+  have hf1 := hfin hx hd h1
+  have hf2 := hfin hy he h2
   replace h1 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
     (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hx a b hm).1).2.1,
-      (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 h1
+      (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 ht h1
   replace h2 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
     (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hy a b hm).1).2.1,
-      (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 h2
+      (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 ht h2
   simp only [trV, SmtValue.Map.injEq] at h
+  rw [mapV_inf hf1, mapV_inf hf2] at h
   have hE' := (primKeyTy_spec hE).1
   have hpE : ∀ {a : Value}, OfTy cs ss E a → p.ofV a := by
     intro a ha
@@ -456,7 +481,8 @@ form. -/
 theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     {cs : List Constructor}
     {ss : List ADTSort} {τ : List (Id × Id)} {ds : Insts} {K : CMap}
-    {C : Codes} {CT CT' : DCodes} :
+    {C : Codes} {CT CT' : DCodes}
+    (hkf : ∀ T A', K.keyTy T A' → countless T = true → finKey (trT D (erase A')) = false) :
     ∀ {T : Ty}, collTy gt cs ss T = true → ∀ {u v u' v' : Value}, OfTy cs ss T u → OfTy cs ss T v →
       VK K C (valK τ ds T) u u' CT → VK K C (valK τ ds T) v v' CT' → trV D u' = trV D v' →
       canonD u = canonD v
@@ -465,7 +491,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee 
     simp only [valK] at h1 h2
     cases hu with
     | refine hu => cases hv with
-      | refine hv => exact coll_canonD hD hT.1 hu hv h1 h2 h
+      | refine hv => exact coll_canonD hD hkf hT.1 hu hv h1 h2 h
   | .SetType E, hT, u, v, u', v', hu, hv, h1, h2, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT
     obtain ⟨p, hp, -⟩ := primEl_ek (τ := τ) (ds := ds) hE
@@ -498,7 +524,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee 
     cases hu with
     | map hk hw hd => cases hv with
       | map hk' hw' hd' =>
-      exact map_trV_canonD hD hT.1.1 hT.2 hpt (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
+      exact map_trV_canonD hD hT.1.1 hT.2 hpt (by simpa using hT.1.2) hkf (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
         (fun a b hm => ⟨hk' a b hm, hw' a b hm⟩) hd hd' h1 h2 h
   | .IntegerType, h, _, _, _, _, _, _, _, _, _ | .BooleanType, h, _, _, _, _, _, _, _, _, _
   | .UnitType, h, _, _, _, _, _, _, _, _, _ | .CharType, h, _, _, _, _, _, _, _, _, _
@@ -519,6 +545,7 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     (hfo : ∀ T, fo T = true → FoTy R.program (erase T)) (hfk : ∀ T, fo T = true → FoKeysB R.program (erase T))
     [EqsTyped R.program A] (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
     {K : CMap} {C : Codes}
+    (hkf : ∀ T A', K.keyTy T A' → countless T = true → finKey (trT D (erase A')) = false)
     {CT : DCodes} {T : Ty} (hA : argL S A τ ds fo T = true)
     (hT : collTy R.stepGt R.ctors R.sorts T = true) {vars : List Binding} {v v' : Value}
     (hv : OfTy R.ctors R.sorts T v) (hk : VK K C (valK τ ds T) v v' CT)
@@ -527,6 +554,6 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hA) h
   obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hA)) hl
   have ho := coll_typed_ofTy hO hTW hT hu
-  exact coll_typed hO hTW hG hR hfo hfk hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
+  exact coll_typed hO hTW hG hR hfo hfk hS hA hT ho hv (coll_canonD hD hkf hT ho hv huk hk he) hu
 
 end Inox.Joined

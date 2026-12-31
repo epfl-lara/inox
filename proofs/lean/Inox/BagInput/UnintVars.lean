@@ -31,8 +31,10 @@ open Logos (Sexp)
 open Inox.Joined (unintsOf calledIn unintApps)
 
 /-- The certificate where the uninterpreted functions that the input is read with as variables are
-variables, in the input and in the encoded program. -/
-def unintsAsVars : Sexp → Sexp
+variables, in the input and in the encoded program, and those without parameters may have no value, as where the input
+is read (`Inox.Joined.guardConstants`). -/
+def unintsAsVars (certificate : Sexp) : Sexp :=
+  match Inox.Joined.guardConstants certificate with
   | .expr items =>
     let definitions := items.flatMap fun
       | .expr (.atom "input" :: rows) => rows.flatMap fun

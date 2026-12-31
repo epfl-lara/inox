@@ -83,7 +83,7 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
       cfV_map fun y hy => cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp hv' y hy).1)] at hc
     have hd := tr_cf hd hT.2.2
     exact canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ =>
-      trm_cf h hT.1 hT.2.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
+      trm_cf h hT.1 hT.2.1.mapK hT.2.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
   | _, _, _, _, .mapS (xs := xs) (ys := ys) _ _ _ h hd hok, hT, hc => by
     have hT := hT.step; simp only [CmpStep] at hT
     have hk : ∀ x ∈ xs, cfV (entryKey x) := fun x hx =>
@@ -97,11 +97,14 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
     refine canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ => ?_⟩
     have hs : ∀ (es : List MapEntry) δ, lookupK κ (clsE κ es) δ = lookupK κ es δ := fun es δ => by
       simp [lookupK, clsE, List.filter_filter]
-    have := trc_cf (h κ) hT.1 hT.2.2 κ hd
+    have := trc_cf (h κ) hT.1 hT.2.1.mapK hT.2.2 κ hd
     rw [hs, hs] at this
     exact this (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
   | _, _, _, _, .refine h, hT, hc => tr_cf h hT.step hc
   | _, _, _, _, .perm _ _ _ _ h, _, _ => h
+  | _, _, _, _, .permK _ _ ha hb h, hT, _ => by
+    have hk := keyTy_of_cmpTy hT
+    rw [← canonK_eq_canonD (noFin_of_keyTy hk ha), ← canonK_eq_canonD (noFin_of_keyTy hk hb)]; exact h
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
@@ -142,14 +145,14 @@ theorem tre_cf : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs 
       · exact h3 p hp
 
 theorem trm_cf : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
-    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → CmpP P V → ∀ (κ : Int) {d d' : Value},
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → FoKeys P K → CmpP P V → ∀ (κ : Int) {d d' : Value},
     ((cfV d ∨ cfV d') → canonD d = canonD d') →
     (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
     canonD (lookupK κ xs d) = canonD (lookupK κ ys d')
-  | _, _, _, _, _, .nil, _, _, κ, _, _, hd, hc => hd hc
-  | _, _, _, _, _, .cons (a := a) (b := b) (c := c) (d := e) (as := as) (bs := bs) h hv t, hK, hV, κ,
+  | _, _, _, _, _, .nil, _, _, _, κ, _, _, hd, hc => hd hc
+  | _, _, _, _, _, .cons (a := a) (b := b) (c := c) (d := e) (as := as) (bs := bs) h hv t, hK, hKc, hV, κ,
       d, d', hd, hc => by
-    have hk : eqKey a = eqKey b := eqKey_eq_iff.mpr (tr_fo h hK)
+    have hk : eqKey a = eqKey b := eqKey_eq_iff.mpr (tr_fo h hK hKc)
     by_cases hκ : eqKey a = κ
     · have e1 : lookupK κ (.MapEntry a c :: as) d = c := by
         rw [lookupK_cons]; exact ite_eq_left hκ
@@ -162,20 +165,20 @@ theorem trm_cf : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l 
       have e2 : lookupK κ (.MapEntry b e :: bs) d' = lookupK κ bs d' := by
         rw [lookupK_cons]; exact ite_eq_right (hk ▸ hκ)
       rw [e1, e2] at hc ⊢
-      exact trm_cf t hK hV κ hd hc
+      exact trm_cf t hK hKc hV κ hd hc
 
 theorem trc_cf : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys →
-    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → CmpP P V → ∀ (κ : Int),
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → FoKeys P K → CmpP P V → ∀ (κ : Int),
     ((cfV d ∨ cfV d') → canonD d = canonD d') →
     (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
     canonD (lookupK κ xs d) = canonD (lookupK κ ys d')
-  | _, _, _, _, _, _, _, .same h, hK, hV, κ, hd, hc => trm_cf h hK hV κ hd hc
-  | _, _, _, _, _, _, _, .left _ _ h, _, hV, κ, hd, hc => by
+  | _, _, _, _, _, _, _, .same h, hK, hKc, hV, κ, hd, hc => trm_cf h hK hKc hV κ hd hc
+  | _, _, _, _, _, _, _, .left _ _ h, _, _, hV, κ, hd, hc => by
     rw [lookupK_cons] at hc ⊢
     split at hc
     · next hk => rw [ite_eq_left hk]; exact tr_cf h hV hc
     · next hk => rw [ite_eq_right hk]; exact hd hc
-  | _, _, _, _, _, _, _, .right _ _ h, _, hV, κ, hd, hc => by
+  | _, _, _, _, _, _, _, .right _ _ h, _, _, hV, κ, hd, hc => by
     rw [lookupK_cons] at hc ⊢
     split at hc
     · next hk => rw [ite_eq_left hk]; exact tr_cf h hV hc
@@ -237,6 +240,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
     exact ⟨key hc hd, key (fun κ => (hc κ).symm) hd.symm⟩
   | _, _, _, _, .refine h => tr_contains_function h
   | _, _, _, _, .perm hT _ ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
+  | _, _, _, _, .permK hT _ ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
 theorem trl_contains_function : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     any_contains_function xs = any_contains_function ys

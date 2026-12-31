@@ -220,7 +220,7 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
     BaseSound Gs G O Ps P C Cd S CT := by
   have hCb : Ctors Ps P S.base :=
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invHead := hC.invHead, invFn := hC.invFn,
       noEq := hC.noEq, wrapInf := hC.wrapInf,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
@@ -236,10 +236,10 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
   · have hl := (lowers_sound S.base n).1 _ _ _ _ h
     rw [show LK.any = propK e by simp [propK, hp]] at hl
     exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc hApp hUn hUnT hGF
-      ⟨hLamC.lam, hLamC.typ, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
+      ⟨hLamC.lam, hLamC.typ, hLamC.app, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
       (by rw [LSig.at_self S.base rfl]; exact hl) hE (tyOk_nil _ _) hr
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc
-    hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
+    hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.app, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
@@ -255,6 +255,13 @@ def LSig.lemSig (S : LSig) : LSig :=
 /-- What `S` keeps of `Ctors` at `S.lemSig`. -/
 theorem Ctors.lemSig {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) : Ctors Ps P S.lemSig :=
   { hC with }
+
+/-- What `S` keeps of `UconstsOk` at `S.lemSig`, which reads no refinements of results. -/
+theorem UconstsOk.lemSig {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : UconstsOk Gs G O Ps S C Cd CT) : UconstsOk Gs G O Ps S.lemSig C Cd CT :=
+  fun f θ c g k hu hg =>
+    let ⟨gc, h1, h2, h3, h4, _⟩ := h f θ c g k hu hg
+    ⟨gc, h1, h2, h3, h4, fun _ _ _ hr => by simp [LSig.uref, LSig.lemSig] at hr⟩
 
 /-- `lowers_eval0` at `S.lemSig`, from what `lowers_eval0` needs at `S` but `Source`, which it
 needs at `S.lemSig`, and what the functions, lemmas and refinements of results that `S.lemSig`

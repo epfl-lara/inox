@@ -3145,7 +3145,7 @@ theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D
     {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hin : intendedCheck r = true)
+    {r : TermSteps} (hin : intendedCheckExt r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -3166,7 +3166,7 @@ theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
   have hnd : (targetsOf r.fresh).Nodup := by
-    simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
+    simp only [intendedCheckExt, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
   have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
@@ -3178,7 +3178,7 @@ theorem holds_factRulesB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hin : intendedCheck r = true)
+    {r : TermSteps} (hin : intendedCheckExt r = true)
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧

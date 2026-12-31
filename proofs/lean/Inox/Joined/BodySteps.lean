@@ -235,6 +235,62 @@ def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (to
 section
 variable {As : Asm} {O : Oracle} {P : Program} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
 
+/-- The steps of `stepRule` keep the value, and both ways where they say so. -/
+theorem stepRule_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {is : List Interpretation}
+    {eqm : FunctionEquality} {ft : FunctionTypes} {s : Step} {q : List Nat} {A : Asm}
+    (hL : Inox.FMono.Lv noGraph O (.Program fns cs ss is eqm ft) A) {part : Bool} {Fs : List Fact} {t t' : Expr}
+    (ht : stepRule fns cs ss s q part Fs t = some t') :
+    Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t t' ∧
+      (bothWays cs ss s.rule Fs t t' = true → Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t') ∧
+      (part = true → Inox.Steps.Both A O (.Program fns cs ss is eqm ft) Fs t t') := by
+  have hex : ∀ {A Fs t t'}, Inox.Steps.Exact.exactCheck cs Fs t t' = true →
+      Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t' :=
+    fun h => Inox.Steps.Exact.exactCheck_equiv h
+  have hA := hL.local hO
+  simp only [stepRule] at ht
+  obtain ⟨r, -, ht⟩ := Option.bind_eq_some_iff.mp ht
+  split at ht
+  · next hc =>
+    cases ht
+    have hv := Inox.Steps.Values.valCheck_refines (A := A) (is := is) (eqm := eqm) (ft := ft)
+      (fns := fns) (cs := cs) (ss := ss) (rule := s.rule) (Fs := Fs) (t := t)
+      (t' := ownNames t r) hO hA
+    have rev : Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) →
+        bothWays cs ss s.rule Fs t (ownNames t r) = true →
+          Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) := fun hr hb =>
+      (Bool.or_eq_true_iff.mp hb).elim (revCheck_equiv rfl hr) hex
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
+    rcases hc with ((hc | ⟨hc, hp⟩) | hc) | hc
+    · exact ⟨refines_of_equiv (hex hc), fun _ => hex hc, fun _ => Inox.Steps.both_of_equiv (hex hc)⟩
+    · refine ⟨hv hc, rev (hv hc), fun h => ?_⟩
+      rcases hp with hp | hp
+      · rw [h] at hp; cases hp
+      · exact Inox.Steps.both_of_equiv (revCheck_equiv rfl (hv hc) hp)
+    · have hk := Inox.Steps.Values.bothCheck_both (A := A) (is := is) (eqm := eqm) (ft := ft) hO hA hc
+      exact ⟨hk.refines, rev hk.refines, fun _ => hk⟩
+    · have hk := mergeP_keeps hO hRsp hTW hL (Fs := Fs) hc
+      exact ⟨hk.1, rev hk.1, hk.2⟩
+  · cases ht
+
+/-- The steps of `stepRuleT` keep the truth of a proposition. -/
+theorem stepRuleT_sim (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {is : List Interpretation}
+    {eqm : FunctionEquality} {ft : FunctionTypes} {s : Step} {q : List Nat} {A : Asm}
+    (hL : Inox.FMono.Lv noGraph O (.Program fns cs ss is eqm ft) A) {part : Bool} {Fs : List Fact} {t t' : Expr}
+    (h : stepRuleT fns cs ss s q part Fs t = some t') :
+    Sim A O (.Program fns cs ss is eqm ft) part Fs t t' := by
+  unfold stepRuleT at h
+  obtain ⟨r, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · next hc =>
+    cases h
+    rcases Bool.or_eq_true_iff.mp hc with hc | hc
+    · exact propLogic_sim (Bool.and_eq_true_iff.mp hc).2
+    · refine matchCheckIn_sim (P := .Program fns cs ss is eqm ft) hO hRsp hTW hL hc fun y hy env hF => ?_
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (List.mem_filter.mp hy).2
+      obtain ⟨w, hw, -⟩ := Inox.Steps.Values.valOf_ok (n := 0) (hL.local hO) _ _ _ hk fun f hf => hF f hf 0
+      exact ⟨w, by simpa only [fevalA] using hw⟩
+  · cases h
+
 theorem bodyStep_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
     {part : Bool} {Fs : List Fact} {s : Step} {e e' : Expr}
@@ -243,62 +299,18 @@ theorem bodyStep_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL
   have hP : ∃ fs is' eqm' ft', Program.Program fns cs ss is eqm ft = .Program fs cs ss is' eqm' ft' :=
     ⟨_, _, _, _, rfl⟩
   have hA := hL.local hO
-  have hex : ∀ {A Fs t t'}, Inox.Steps.Exact.exactCheck cs Fs t t' = true →
-      Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t' :=
-    fun h => Inox.Steps.Exact.exactCheck_equiv h
   obtain ⟨k, -, h⟩ := List.exists_of_findSome?_eq_some h
   dsimp only at h
   generalize s.pos.take (s.pos.length - k) = p at h
   generalize s.pos.drop (s.pos.length - k) = q at h
-  have key : ∀ A, Inox.FMono.Lv noGraph O (.Program fns cs ss is eqm ft) A → ∀ part Fs t t', stepRule fns cs ss s q part Fs t = some t' →
-      Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t t' ∧
-        (bothWays cs ss s.rule Fs t t' = true →
-          Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t t') ∧
-        (part = true → Inox.Steps.Both A O (.Program fns cs ss is eqm ft) Fs t t') := by
-    intro A hL part Fs t t' ht
-    have hA := hL.local hO
-    simp only [stepRule] at ht
-    obtain ⟨r, -, ht⟩ := Option.bind_eq_some_iff.mp ht
-    split at ht
-    · next hc =>
-      cases ht
-      have hv := Inox.Steps.Values.valCheck_refines (A := A) (is := is) (eqm := eqm) (ft := ft)
-        (fns := fns) (cs := cs) (ss := ss) (rule := s.rule) (Fs := Fs) (t := t)
-        (t' := ownNames t r) hO hA
-      have rev : Refines (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) →
-          bothWays cs ss s.rule Fs t (ownNames t r) = true →
-            Equiv (A := A) O (.Program fns cs ss is eqm ft) Fs t (ownNames t r) := fun hr hb =>
-        (Bool.or_eq_true_iff.mp hb).elim (revCheck_equiv rfl hr) hex
-      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
-      rcases hc with ((hc | ⟨hc, hp⟩) | hc) | hc
-      · exact ⟨refines_of_equiv (hex hc), fun _ => hex hc, fun _ => Inox.Steps.both_of_equiv (hex hc)⟩
-      · refine ⟨hv hc, rev (hv hc), fun h => ?_⟩
-        rcases hp with hp | hp
-        · rw [h] at hp; cases hp
-        · exact Inox.Steps.both_of_equiv (revCheck_equiv rfl (hv hc) hp)
-      · have hk := Inox.Steps.Values.bothCheck_both (A := A) (is := is) (eqm := eqm) (ft := ft) hO hA hc
-        exact ⟨hk.refines, rev hk.refines, fun _ => hk⟩
-      · have hk := mergeP_keeps hO hRsp hTW hL (Fs := Fs) hc
-        exact ⟨hk.1, rev hk.1, hk.2⟩
-    · cases ht
+  have key := fun A (hL : Inox.FMono.Lv noGraph O (.Program fns cs ss is eqm ft) A) part Fs t t' h =>
+    stepRule_ok (s := s) (q := q) (part := part) (Fs := Fs) (t := t) (t' := t') hO hRsp hTW hL h
   rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
   · exact ⟨rewriteAt_refines hO hA (fun Fs t t' ht => (key _ hL _ Fs t t' ht).1)
         (fun Fs t t' ht hq => (key _ hL _ Fs t t' ht).2.1 hq) _ _ _ _ h,
       fun hp => Inox.Steps.rewriteAt_both hO hA (fun Fs t t' ht => (key _ hL _ Fs t t' ht).2.2 hp) _ _ _ _ h⟩
   · refine (steps_ok hO hTW ht (fun A hA part Fs t t' h =>
-      have h := key A hA part Fs t t' h; ⟨h.1, h.2.2⟩) (fun A hA part Fs t t' h => ?_) hL _ _ _ _ _ _).1 h
-    unfold stepRuleT at h
-    obtain ⟨r, -, h⟩ := Option.bind_eq_some_iff.mp h
-    split at h
-    · next hc =>
-      cases h
-      rcases Bool.or_eq_true_iff.mp hc with hc | hc
-      · exact propLogic_sim (Bool.and_eq_true_iff.mp hc).2
-      · refine matchCheckIn_sim (P := .Program fns cs ss is eqm ft) hO hRsp hTW hA hc fun y hy env hF => ?_
-        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (List.mem_filter.mp hy).2
-        obtain ⟨w, hw, -⟩ := Inox.Steps.Values.valOf_ok (n := 0) (hA.local hO) _ _ _ hk fun f hf => hF f hf 0
-        exact ⟨w, by simpa only [fevalA] using hw⟩
-    · cases h
+      have h := key A hA part Fs t t' h; ⟨h.1, h.2.2⟩) (fun A hA part Fs t t' h => stepRuleT_sim hO hRsp hTW hA h) hL _ _ _ _ _ _).1 h
 
 theorem bodyStepsD_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))

@@ -84,6 +84,7 @@ def table : List (String × List StepCheck) :=
    ("fold", [⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩,
      ⟨Fold.foldConst, fun hO _ h => Fold.foldConst_refines hO h⟩,
      ⟨FoldId.foldId, fun _ _ h => FoldId.foldId_refines h⟩]),
+   ("evaluate", [⟨Fold.foldConst, fun hO _ h => Fold.foldConst_refines hO h⟩]),
    ("bind", [⟨Data.bindFree, fun _ hA h => Data.bindFree_refines hA h⟩]),
    ("expand", [⟨Data.expandChain, fun _ _ h => Data.expandChain_refines h⟩]),
    ("matchers", [⟨Matchers.matchSet, fun _ _ h => Matchers.matchSet_refines h⟩,

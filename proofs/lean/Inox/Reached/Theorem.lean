@@ -97,7 +97,7 @@ theorem base_true_of_solutionQR {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
     (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
       n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
-      hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+      qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
       QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q)
     {M : SmtModel} (hwf : model_wf M)

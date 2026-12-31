@@ -151,19 +151,19 @@ theorem derivedG_sound (hty : LogosTyping) {p : Paths} {M : SmtModel}
 /-- **The unfoldings under two guards hold** in the intended models where the codes of the lambdas have
 their meaning, and where the guards of `J` imply that its calls have values. -/
 theorem holds_lamUnfoldD (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
-    {J : List (SmtTerm × SmtTerm)}
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    {J : List (SmtTerm × SmtTerm)} {K : SmtModel → Prop}
+    (vals : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
-    (hT : ∀ M, Intended G O P D S Γ env r M → model_wf M → T.Means G O P D S M) {t : Term}
+    (hT : ∀ M, Intended G O P D S Γ env r M → K M → model_wf M → T.Means G O P D S M) {t : Term}
     (h : (dataCheck D && lamUnfoldD (pathsI r) (extend r.base r.fresh)
       (lamCalls r (pathsI r) D S T.run J) D S T.run t) = true) {assums : List Term}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
-      a ∈ assums) : Holds (Intended G O P D S Γ env r) assums t := by
-  intro M hI hsat
+      a ∈ assums) : Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
+  intro M ⟨hI, hK⟩ hsat
   simp only [Bool.and_eq_true] at h
   have hctx := lamCtx C hsub hI hsat
-  have hR := (hT M hI hctx.wf).runs
-  have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR
+  have hR := (hT M hI hK hctx.wf).runs
+  have hJ := inv_lamCalls C hctx (vals M hI hK (lamSat hsub hsat)) hR
   refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
   split at hat
   swap

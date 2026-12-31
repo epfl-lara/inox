@@ -230,6 +230,12 @@ theorem collKey_prim {E : Ty} {p : PK} (h : collKey E = some p) : collPrim E = s
   unfold collKey at h
   split at h <;> cases h <;> rfl
 
+/-- The keys of a type of `collKey` hold no map. -/
+theorem collKey_finFree {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) :
+    finFreeD D E = true := by
+  unfold collKey at h
+  split at h <;> first | rfl | cases h
+
 theorem collKey_inf {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) : KeyInf D E := by
   unfold collKey at h
   split at h
@@ -340,13 +346,27 @@ theorem vk_of_own_prim {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.pri
 theorem lookRel_of_prims {K : CMap} {C : Codes} {CT : DCodes} {k1 k2 : LK} (h1 : k1.primLike = true)
     (h2 : k2.primLike = true) {A0 B0 : Option Ty} {A B A' B' : Ty} {es es' : List MapEntry}
     {d d' : Value} (hes : ∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true)
-    (hd : IsPrim d = true) (h : VK K C (.mmap A0 B0 k1 k2) (.MapV A B es d) (.MapV A' B' es' d') CT) :
+    (hd : IsPrim d = true) (ht : tabAt A0 k1 = none)
+    (h : VK K C (.mmap A0 B0 k1 k2) (.MapV A B es d) (.MapV A' B' es' d') CT) :
     LookRel (fun x y => VK K C k1 x y CT) (fun x y => VK K C k2 x y CT) es d es' d' := by
   simp only [VK] at h
   obtain ⟨u, hu, h⟩ := h
   cases repV_det hu (.map (repVE_prims hes) (.leaf (isLeaf_prim hd)))
   simp only [Own.VK] at h
-  exact lookRel_mono (fun _ _ => vk_of_own_prim h1) (fun _ _ => vk_of_own_prim h2) h.2
+  exact lookRel_mono (fun _ _ => vk_of_own_prim h1) (fun _ _ => vk_of_own_prim h2)
+    ((mapLooks_none ht).mp h.2)
+
+/-- The lowering of a map of primitive keys and values has a stored type of keys of its kind
+(`CMap.KeyTag`). -/
+theorem keyTag_of_prims {K : CMap} {C : Codes} {CT : DCodes} {k1 k2 : LK} {A0 B0 : Option Ty}
+    {A B A' B' : Ty} {es es' : List MapEntry} {d d' : Value}
+    (hes : ∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true)
+    (hd : IsPrim d = true) (h : VK K C (.mmap A0 B0 k1 k2) (.MapV A B es d) (.MapV A' B' es' d') CT) :
+    K.KeyTag A0 A' := by
+  simp only [VK] at h
+  obtain ⟨u, hu, h⟩ := h
+  cases repV_det hu (.map (repVE_prims hes) (.leaf (isLeaf_prim hd)))
+  exact h.1
 
 /-- A map of primitive keys and values of one kind each is related to itself, where the lowering gives its
 stored type of keys (`CMap.KeyTag`). -/
@@ -365,11 +385,19 @@ theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Opti
   refine ⟨_, .map (repVE_prims fun a b hm => ⟨isPrim_ofV (h a b hm).1, isPrim_ofV (h a b hm).2⟩)
     (.leaf (isLeaf_prim (isPrim_ofV hd))), ?_⟩
   simp only [Own.VK]
-  exact ⟨hT, own_vk_pk.mpr ⟨hd, rfl⟩,
-    fun a ha _ => ⟨a, own_vk_pk.mpr ⟨hk a ha, rfl⟩, own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
-    fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), own_vk_pk.mpr ⟨hk a ha, rfl⟩,
-      own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
-    fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+  refine ⟨hT, ?_⟩
+  cases hL : tabAt A p.lk
+  · exact (mapLooks_none hL).mpr ⟨own_vk_pk.mpr ⟨hd, rfl⟩,
+      fun a ha _ => ⟨a, own_vk_pk.mpr ⟨hk a ha, rfl⟩, own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
+      fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), own_vk_pk.mpr ⟨hk a ha, rfl⟩,
+        own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
+      fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+  · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), Own.vk_tab_refl hL (by cases p <;> rfl) ha,
+        by rw [mgetK_prim (tabAt_prim hL ha)]; exact own_vk_pk.mpr ⟨hm a', rfl⟩⟩,
+      fun a ha _ => ⟨a, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (own_vk_pk.mpr ⟨hk a ha, rfl⟩),
+        own_vk_pk.mpr ⟨hk a ha, rfl⟩, by rw [mgetK_prim (isPrim_ofV (hk a ha))]; exact own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
+      fun a ha => Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (own_vk_pk.mpr ⟨hk a ha, rfl⟩),
+      ⟨d, own_vk_pk.mpr ⟨hd, rfl⟩⟩, fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
 
 /-- A set or a map of the query is no primitive value. -/
 theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = true := by
@@ -438,15 +466,21 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
             (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF (hes _ hab).2).2⟩)
         (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF hd).2
         (K.keyTag_stored fun T hT => by cases hT; exact he),
-      hasV_map_of' he he' hFA hFB (collKey_inf hE) hEA hEB (collPrim_any hF hd)
+      hasV_map_of' he he' hFA hFB (.inl (collKey_inf hE)) hEA hEB
+        (collKey_finFree hE) (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
       p, q, rfl, hE, hF, he, he', hd, hes, hn⟩
 
 /-- What a set or a map of the query is related to at its kind, it is related to at `.any`. -/
 theorem collV_any {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {U : Ty} {k : LK}
     (h : CollV v U k) (hv : VK K C k v v' CT) : VK K C .any v v' CT := by
-  refine vk_any.mpr (.kind ?_ hv)
-  rcases collV_cases h with ⟨_, _, _, _, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, -, -, rfl, -⟩ <;> rfl
+  refine vk_any.mpr (.kind ?_ ?_ hv) <;>
+  rcases collV_cases h with ⟨_, _, _, p, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, p, q, -, -, rfl, hp, -⟩
+  · rfl
+  · rfl
+  · cases p <;> rfl
+  · unfold collKey at hp
+    split at hp <;> cases hp <;> cases q <;> rfl
 
 /-- `collV_low` of the lowering along a type. -/
 theorem collV_lowT {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int} {CT : DCodes}

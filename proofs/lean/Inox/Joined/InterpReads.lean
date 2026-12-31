@@ -921,51 +921,32 @@ theorem some_ok_iff {g1 g2 g1' g2' : Int → Result Value} {K K' : Value → Val
     exact ⟨max a b, x, y, ⟨m1 a _ x (le_max_left _ _) ha, m2 b _ y (le_max_right _ _) hb⟩,
       (hK x y ⟨a, ha⟩ ⟨b, hb⟩).2 k⟩
 
-/-- First-order values are the same in both programs alike, with any answers. -/
-theorem sameRW_alike (hO : O.SoundRest) {T : Ty} (hT : FoTy (.Program fs cs ss is eq ft) T) {x y : Value}
-    (hx : valTy cs ss T x = true) (hy : valTy cs ss T y = true) (n : Int) :
-    sameRW O qa (.Program fs cs ss is eq ft) n x y ↔ sameRW O qa' (.Program fs cs ss is' eq ft) n x y := by
-  exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
-    (eqFree_of_fo (P := .Program fs cs ss is eq ft) hT hx) (eqFree_of_fo (P := .Program fs cs ss is eq ft) hT hy))
-
-/-- Values of first-order types, or bags of first-order elements, of type-checked closures, are the
-same in both programs alike, with any answers. -/
-theorem sameRW_alike_cg (hO : O.SoundRest) {T : Ty} (hT : cgTy ss (foSorts cs ss) T = true) {x y : Value}
+/-- Values of the types of `plainNf`, of type-checked closures, are the same in both programs alike, with any
+answers. -/
+theorem sameRW_alike (hO : O.SoundRest) {T : Ty} (hT : nfTy (plainNf cs ss) T = true) {x y : Value}
     (hx : TCVA A (.Program fs cs ss is eq ft) T x) (hy : TCVA A (.Program fs cs ss is eq ft) T y) (n : Int) :
-    sameRW O qa (.Program fs cs ss is eq ft) n x y ↔ sameRW O qa' (.Program fs cs ss is' eq ft) n x y := by
-  cases T with
-  | BagType E =>
-    simp only [cgTy] at hT
-    cases hx with
-    | base h => simp [baseV] at h
-    | @bag _ t xs hxs _ _ =>
-      cases hy with
-      | base h => simp [baseV] at h
-      | @bag _ t' ys hys _ _ =>
-        have hE := fun z (hz : TCVA A (.Program fs cs ss is eq ft) E z) =>
-          eqFree_of_fo (P := .Program fs cs ss is eq ft) hT (tcv_valTy hz)
-        exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
-          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hxs z hz))
-          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hys z hz)))
-  | _ => exact sameRW_alike hO (by simp only [cgTy] at hT; exact hT) (tcv_valTy hx) (tcv_valTy hy) n
+    sameRW O qa (.Program fs cs ss is eq ft) n x y ↔ sameRW O qa' (.Program fs cs ss is' eq ft) n x y :=
+  Bool.eq_iff_iff.mp (same_upto_eqFree hO
+    (eqFree_of_nf (P := .Program fs cs ss is eq ft) _ (Nat.lt_succ_self _) hT hx)
+    (eqFree_of_nf (P := .Program fs cs ss is eq ft) _ (Nat.lt_succ_self _) hT hy))
 
 theorem forall2_alike (hO : O.SoundRest) (n : Int) : ∀ {Ts : List Ty} {vs ws : List Value},
-    cgTys ss (foSorts cs ss) Ts = true → TCVLA A (.Program fs cs ss is eq ft) Ts vs →
+    nfTys (plainNf cs ss) Ts = true → TCVLA A (.Program fs cs ss is eq ft) Ts vs →
     TCVLA A (.Program fs cs ss is eq ft) Ts ws →
     (List.Forall₂ (sameRW O qa (.Program fs cs ss is eq ft) n) vs ws ↔
       List.Forall₂ (sameRW O qa' (.Program fs cs ss is' eq ft) n) vs ws)
   | [], _, _, _, .nil, .nil => iff_of_true .nil .nil
   | _ :: _, _, _, hT, .cons hx hxs, .cons hy hys => by
-    simp only [cgTys, Bool.and_eq_true] at hT
+    simp only [nfTys, Bool.and_eq_true] at hT
     rw [List.forall₂_cons, List.forall₂_cons,
-      sameRW_alike_cg hO hT.1 hx hy n, forall2_alike hO n hT.2 hxs hys]
+      sameRW_alike hO hT.1 hx hy n, forall2_alike hO n hT.2 hxs hys]
 
 include hH hag in
 /-- The definition of the congruence of a closure reads agreeing answers alike, of two closures
 with the same parameter types and the same results at the arguments of these types. -/
 theorem readsAlike_congruent' {ps ps' : List Param} {b b' : Expr} {cenv cenv' : Env} {U : Ty}
-    (hE : cgTys ss (foSorts cs ss) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)
-    (hU : foTy ss (foSorts cs ss) U = true)
+    (hE : nfTys (plainNf cs ss) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)
+    (hU : nfTy (plainNf cs ss) U = true)
     (hTs : TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env [] [])
       (erase_all (Intended.resolveA (env_types cenv) (param_types ps))))
     (hEt : tcbTys cs ss (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)
@@ -1018,8 +999,7 @@ theorem readsAlike_congruent' {ps ps' : List Param} {b b' : Expr} {cenv cenv' : 
       · rw [all_same_iffW, all_same_iffW]
         exact forall2_alike hO.toSoundRest n hE hv hw
       · exact sameRW_alike hO.toSoundRest hU
-          (tcv_valTy (hapt vs n x hv hx))
-          (tcv_valTy (hapt ws m y hw hy)) d
+          (hapt vs n x hv hx) (hapt ws m y hw hy) d
     · obtain ⟨h1, h2⟩ := hasF ws hw
       simp only [h1, h2, Bool.and_false, Bool.false_and, Bool.not_false, Bool.true_or]
   · obtain ⟨h1, h2⟩ := hasF vs hv

@@ -137,6 +137,12 @@ def condOf (K : List Expr) (e : Expr) : Nat → Expr → Bool
     | .Or (a :: es) => condOf K e n a && condOf (.Not a :: K) e n (.Or es)
     | _ => false
 
+/-- Whether `e` holds as `low` says that it does, or that its conjuncts do, `n` deep. -/
+def lowHolds (low : Expr → Bool) : Nat → Expr → Bool
+  | _, .BooleanLiteral true => true
+  | n + 1, .And es => es.all (lowHolds low n) || low (.And es)
+  | _, e => low e
+
 /-- Whether `m`, which says where an expression that is lowered to `b` has no value, is false where
 `b` has one and `K` hold: `low` says that an expression of the query holds then, and `nf` gives the
 function `g` for the one that holds of the arguments at which `g` has no value. -/
@@ -145,7 +151,7 @@ def noFail (low : Expr → Bool) (nf : Id → Option Id) (b : Expr) : Nat → Li
   | n + 1, K, m => known K false m || match m with
     | .Not q => low q
     | .And (a :: ms) => noFail low nf b n K a ||
-        condOf K b 1000 a && noFail low nf b n (a :: K) (.And ms)
+        (condOf K b 1000 a || lowHolds low 100 a) && noFail low nf b n (a :: K) (.And ms)
     | .Or [] => true
     | .Or (a :: ms) => noFail low nf b n K a && noFail low nf b n K (.Or ms)
     | .IfExpr c x y => condOf K b 1000 c && noFail low nf b n (c :: K) x &&
@@ -544,6 +550,30 @@ theorem evs_all {K : List Expr} (hK : ∀ k ∈ K, Evs A G O P env k (.BoolV tru
     obtain ⟨B2, h2⟩ := ih fun k h => hK k (List.mem_cons_of_mem _ h)
     exact ⟨max B1 B2, fun f hf => List.forall_mem_cons.mpr ⟨h1 f (by omega), h2 f (by omega)⟩⟩
 
+theorem lowHolds_ok {low : Expr → Bool}
+    (hl : ∀ q, low q = true → Evs A G O P env q (.BoolV true)) :
+    ∀ (n : Nat) (e : Expr), lowHolds low n e = true → Evs A G O P env e (.BoolV true)
+  | n, e, h => by
+    unfold lowHolds at h
+    split at h
+    · exact ⟨0, fun f _ => by simp only [fevalA]⟩
+    · next n es =>
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · have hall := fun a ha => lowHolds_ok hl n a (List.all_eq_true.mp h a ha)
+        clear h ‹(es.all (lowHolds low n) || low (Expr.And es)) = true›
+        induction es with
+        | nil => exact ⟨0, fun f _ => by simp only [fevalA, feval_andA]⟩
+        | cons a es ih =>
+          obtain ⟨B1, h1⟩ := hall a (.head _)
+          obtain ⟨B2, h2⟩ := ih fun c hc => hall c (.tail _ hc)
+          refine ⟨max B1 B2, fun f hf => ?_⟩
+          have hm := h2 f (by omega)
+          simp only [fevalA] at hm ⊢
+          rw [feval_andA, bool_ok.mpr (h1 f (by omega))]
+          simpa using hm
+      · exact hl _ h
+    · exact hl _ h
+
 /-- Where `b` has a value and `K` hold, what `noFail` accepts is false. -/
 theorem noFail_false (hO : O.Sound) {low : Expr → Bool} {nf : Id → Option Id} {b : Expr} {v : Value}
     (hl : ∀ q, low q = true → Evs A G O P env q (.BoolV true))
@@ -577,7 +607,8 @@ theorem noFail_false (hO : O.Sound) {low : Expr → Bool} {nf : Id → Option Id
         rcases Bool.or_eq_true_iff.mp h with h | h
         · exact .inl (ih hK h)
         · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
-          obtain ⟨c, hc⟩ := hcond _ h1
+          obtain ⟨c, hc⟩ := (Bool.or_eq_true_iff.mp h1).elim (hcond _) fun h1 =>
+            ⟨true, lowHolds_ok hl 100 _ h1⟩
           cases c with
           | false => exact .inl hc
           | true => exact .inr ⟨hc, ih (List.forall_mem_cons.mpr ⟨hc, hK⟩) h2⟩

@@ -68,6 +68,18 @@ theorem vk_canonD (hr : C.Plain)
     (h2 : VK K C k y b CT') (fx : FoV x) (fy : FoV y) : canonD x = canonD y ↔ canonD a = canonD b :=
   Own.vk_canonD hK hE hk ((vk_own hr).mp h1) ((vk_own hr).mp h2) fx fy
 
+/-- First-order values without maps over Booleans or bit-vectors (`noFin`) that are lowered to
+values of one normal form for the equality of maps over finite keys (`canonK`) are of one such
+normal form. -/
+theorem vk_canonK_det (hr : C.Plain)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hE : FoCtors E K.kinds) {k : LK} (hk : foK E k = true) {x a y b : Value} (h1 : VK K C k x a CT)
+    (h2 : VK K C k y b CT') (fx : FoV x) (fy : FoV y) (nx : noFin x = true) (ny : noFin y = true)
+    (na : noFin a = true) (nb : noFin b = true) (h : canonK a = canonK b) : canonK x = canonK y := by
+  rw [canonK_eq_canonD nx, canonK_eq_canonD ny]
+  rw [canonK_eq_canonD na, canonK_eq_canonD nb] at h
+  exact (vk_canonD hr hK hE hk h1 h2 fx fy).mpr h
+
 /-- A value is lowered to what the values of its normal form are. -/
 theorem vk_leftD (hr : C.Plain) (k : LK) : LeftD fun x x' => VK K C k x x' CT := fun x y x' h he =>
   (vk_own hr).mpr (Own.vk_leftD k x y x' ((vk_own hr).mp h) he)
@@ -77,7 +89,8 @@ that the stored key type is lowered to. -/
 theorem vk_mmap_plain (hr : C.Plain) {A0 B0 : Option Ty} {k w : LK} {A B A' B' : Ty}
     {xs ys : List MapEntry} {d e : Value} :
     VK K C (.mmap A0 B0 k w) (.MapV A B xs d) (.MapV A' B' ys e) CT ↔
-      K.KeyTag A0 A' ∧ LookRel (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) xs d ys e := by
+      K.KeyTag A0 A' ∧
+        MapLooks (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) A0 k xs d ys e := by
   simp only [vk_own hr, Own.VK]
 
 mutual

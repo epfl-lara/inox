@@ -4,6 +4,7 @@ module
 public import Inox.Typing
 public import Inox.FSound
 public import Inox.Joined.HeldExpr
+public import Inox.Joined.NfTy
 import all Inox.Semantics
 
 @[expose] public section
@@ -122,17 +123,36 @@ def InvsHeld (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P true fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
-/-- The invariants of the sorts of the program have, on the graph `Gs`, the values that they have in
-the semantics. -/
+/-- An invariant that isn't held (`heldSet`) reads representations of quotients. Those of the invariants of the
+sorts give Booleans (`boolInv`) and are of sorts whose values hold no function but those of their type
+arguments (`nfSorts`), so that what the solver assumes of the quotients says what they read
+(`Inox.Joined.InvsRead`). -/
+def readInvsOk (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Bool :=
+  invsHeldB fs cs ss || ss.all fun
+    | .Sort s _ (some i) _ => (heldSet fs cs ss).contains i || boolInv fs i && (nfSorts (fun _ => true) cs ss).contains s
+    | _ => true
+
+/-- The call of the invariant `i` at the type arguments `θ` is known to have the same value on the graph of a
+program with quotients: the invariant is held, or the type arguments hold no function. -/
+def invArgsOk : Program → Id → List Ty → Bool
+  | .Program fs cs ss _ _ _, i, θ => θ.isEmpty || ss.all (fun | .Sort _ _ _ eq => eq.isNone) ||
+      nfTys (nfSorts (fun _ => true) cs ss) θ || (heldSet fs cs ss).contains i
+
+theorem invArgsOk_nil (P : Program) (i : Id) : invArgsOk P i [] = true := by
+  cases P; rfl
+
+/-- The invariants of the sorts of the program hold on the graph `Gs` of the typed values that they hold of in
+the semantics (`invArgsOk`). -/
 def InvsOn (Gs : Graph) (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
-      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
-        call O P true fuel f targs tenv vs = .Ok r →
-          ∃ m, fcall Gs O P m f targs tenv vs = .Ok r
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs E v,
+        invArgsOk P f (O.resolve_all (env_types E) targs) = true → O.has_type P E v (.ADTType s targs) = true →
+        call O P true fuel f targs (env_types E) [v] = .Ok (.BoolV true) →
+          ∃ m, fcall Gs O P m f targs (env_types E) [v] = .Ok (.BoolV true)
 
 theorem invsOn_noGraph {O : Oracle} {P : Program} (h : InvsHeld O P) : InvsOn noGraph O P := by
   cases P
-  exact fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, h s s0 tps f eq hs _ _ _ _ _ hr⟩
+  exact fun s s0 tps f eq hs fuel targs E v _ _ hr => ⟨fuel, h s s0 tps f eq hs _ _ _ _ _ hr⟩
 
 /-- The predicates of refinements have, in the evaluator of the proofs and in any environment, the
 values that they have in the semantics (`refsHeld`). -/

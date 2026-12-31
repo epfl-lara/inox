@@ -581,7 +581,7 @@ section GraphRespectsBuilders
 
 /-- The empty graph respects equivalent values. -/
 theorem graphRespects_noGraph : GraphRespects noGraph := by
-  refine ⟨fun f g h => ?_, fun _ _ _ => .inl ⟨rfl, rfl⟩, fun _ _ h => ?_⟩
+  refine ⟨fun f g h => ?_, fun _ _ _ => .inl ⟨rfl, rfl⟩, fun _ _ h => ?_, fun _ _ _ h => ?_, fun _ _ h => h⟩
   all_goals simp at h
 
 /-- Packages `GraphRespects Gr` with oracle laws into `FRespects Gr O P`. -/

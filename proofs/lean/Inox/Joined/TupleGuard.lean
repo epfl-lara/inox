@@ -201,7 +201,7 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     cases vk_any.mp hr with
     | prim h => simp [IsPrim] at h
     | tuple hrs => rw [h3 _ hrs]
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases vk_data.mp h
       · simp [VK] at h

@@ -33,7 +33,7 @@ theorem anyR_code (h : ∀ k v v', R k v v' → R' k v v') : ∀ {v v' : Value},
   | _, _, .tuple hs => .tuple (anyRs_code h hs)
   | _, _, .code hj hb => .code hj hb
   | _, _, .prop p p' e e' => .prop p p' e e'
-  | _, _, .kind hk h' => .kind hk (h _ _ _ h')
+  | _, _, .kind hk htf h' => .kind hk htf (h _ _ _ h')
 theorem anyRs_code (h : ∀ k v v', R k v v' → R' k v v') : ∀ {vs vs' : List Value},
     AnyRs K ⟨code, r1⟩ R vs vs' → AnyRs K ⟨code, r2⟩ R' vs vs'
   | _, _, .nil => .nil
@@ -49,7 +49,7 @@ theorem vkF_code (h : ∀ k v v', R k v v' → R' k v v') {k : LK} {v v' : Value
   case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact rels_mono h hv
   case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, rels_mono h hv.2⟩
   case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
-  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, lookRel_mono (h _) (h _) hv.2⟩
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, mapLooks_mono (h _) (h _) hv.2⟩
   case code => cases hv with | mk hj hb => exact .mk hj hb
   case fn =>
     obtain ⟨j, ps, h1, h2⟩ := hv

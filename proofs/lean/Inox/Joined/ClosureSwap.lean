@@ -97,8 +97,8 @@ theorem Oracle.DetC.swap_pi_terminates {env : Env} {f f' : Value} {ps : List Par
     readsAlike_pi_terminates' hH hag hps hE (hap qa qa')
 
 theorem Oracle.DetC.swap_congruent {ps ps' : List Param} {b b' : Expr} {cenv cenv' : Env} {U : Ty} {β : Bool}
-    (hE : cgTys ss (foSorts cs ss) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)
-    (hU : foTy ss (foSorts cs ss) U = true)
+    (hE : nfTys (plainNf cs ss) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)
+    (hU : nfTy (plainNf cs ss) U = true)
     (hTs : TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env [] [])
       (erase_all (Intended.resolveA (env_types cenv) (param_types ps))))
     (hEt : tcbTys cs ss (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true)

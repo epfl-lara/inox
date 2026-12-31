@@ -70,7 +70,7 @@ theorem sameO_fo_oracle {O1 O' : Oracle} {T : Ty}
     (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hKc : FoKeysB P T) {a b : Value}
     (h : SameO (.admitted O P) O1 P T a b) :
     SameO (.admitted O P) O' P T a b := by
-  have hc := sameW_fo (Ws := (· = O1)) rfl hT h
+  have hc := sameW_fo (Ws := (· = O1)) rfl hT hKc.keys h
   have ha := tcv_valTy (sameO_self h).1.1
   have hb := tcv_valTy (sameO_self h).2.1
   exact sameO_tr (.perm hT hKc.keys ha hb hc) (.perm hT hKc.keys hb ha hc.symm)

@@ -187,11 +187,12 @@ def _root_.Inox.Bridge.Paths.reachedLam (p : Paths) (D : List Data) (S : List Si
       (lamAppsIn D qs J K).any fun a =>
         reachesW (substSmt (a.1.subst D a.2)) K c' true (a.1.bodyT D S)
 
-/-- What `g` makes known, in cases of which one holds: what it does by itself, and that with each
-of the blockers of an activation literal that it makes true, or with each of the disjuncts of a
-disjunction that it does, as the guard of a call that Inox makes of those of several branches. -/
+/-- What `g` makes known, and that `true` holds, which guards calls, in cases of which one holds: what
+it does by itself, and that with each of the blockers of an activation literal that it makes true, or
+with each of the disjuncts of a disjunction that it does, as the guard of a call that Inox makes of
+those of several branches. -/
 def _root_.Inox.Bridge.Paths.casesOf (p : Paths) (g : SmtTerm) : List (List (List (SmtTerm × Bool))) :=
-  let K := p.under g
+  let K := p.under g ++ [(.Boolean true, true)]
   [K] :: (p.enab.filter fun x => decide (2 ≤ x.2.length) && decide (known K x.1 = some true)).map
       (fun x => x.2.map fun b => K ++ p.under b) ++
     (K.filter fun k => k.2 && decide (2 ≤ (disjuncts k.1).length)).map
@@ -559,7 +560,9 @@ omit hJ in
 /-- One of the cases of each list of `casesOf` holds. -/
 theorem kSound_casesOf {g : SmtTerm} (hg : __smtx_model_eval M g = SmtValue.Boolean true)
     {Ks : List (List (SmtTerm × Bool))} (h : Ks ∈ p.casesOf g) : ∃ K ∈ Ks, KSound M K := by
-  have hK := kSound_under_prem C.hty hctx hg
+  have hK : KSound M (p.under g ++ [(.Boolean true, true)]) :=
+    kSound_append (kSound_under_prem C.hty hctx hg) fun q hq => by
+      rw [List.mem_singleton.mp hq]; simp only [__smtx_model_eval]
   rcases List.mem_cons.mp h with rfl | h
   · exact ⟨_, List.mem_singleton_self _, hK⟩
   rcases List.mem_append.mp h with h | h

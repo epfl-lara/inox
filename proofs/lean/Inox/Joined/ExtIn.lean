@@ -39,7 +39,7 @@ def inTy [ByResults] (P : Program) (T : Ty) : Bool :=
   toldTy ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P) T ||
     !ByResults.on && (hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T)
 
-/-- As `extTy`, of function types whose parameters are of `inTy`: values of one class at such a type are
+/-- As `extTo`, of function types whose parameters are of `inTy`: values of one class at such a type are
 extensionally equal. Those that aren't are lowered to distinct integers. -/
 def extIn [ByResults] (P : Program) (T : Ty) : Bool := byResults (inTy P) (pCs P) (pSs P) T
 
@@ -97,6 +97,6 @@ theorem have_types_inTy [ByResults] {Ts : List Ty} (hT : ∀ T ∈ Ts, inTy P T 
 
 /-- The types of `extIn` are those of `ext_of_csame`. -/
 theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (h : extIn P T = true) : ExtIn O P T :=
-  byResults_rec (M := ExtIn O P) (fun h hk => .fo h (.of_foKeys hk)) .tuple (fun hTs hU => .fn (argsIn_of hO hTW hR hTs) hU) .adt h
+  resT_of_byResults (fun _ => argsIn_of hO hTW hR) h
 
 end Inox.Joined

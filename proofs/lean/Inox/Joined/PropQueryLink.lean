@@ -104,14 +104,16 @@ theorem blow_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
 /-- The predicate `p.1` of the input is linked to the predicate `p.2.1` of the query, of no type
 parameters, of distinct parameters and of as many parameters as kinds `p.2.2` as it: the body of
 the input is lowered by `K` as a body (`blow`: a proposition under assumptions, a conditional, a
-call...), at both polarities, to that of the query, in the context of the parameters. -/
-def predPairOk (K : PolLow QCtx) (Ps Pqs : List FunDef) (p : Id × Id × List LK) : Bool :=
+call...), at both polarities, to that of the query, in the context of the parameters. Or it is
+what `sb` makes of the body, which keeps its truth (`TruthTo`). -/
+def predPairOk (K : PolLow QCtx) (sb : List Id → List LK → Expr → Expr) (Ps Pqs : List FunDef) (p : Id × Id × List LK) : Bool :=
   match lookup_fun Ps p.1, lookup_fun Pqs p.2.1 with
   | .Ok (.FunDef f0 _ ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == p.1 && g0 == p.2.1 && tp'.isEmpty && decide ps'.Nodup && ps.length == p.2.2.length &&
       ps'.length == p.2.2.length &&
-      K.blow 1001 (false, paramsCtx ps ps' p.2.2) true b b' &&
-      K.blow 1001 (false, paramsCtx ps ps' p.2.2) false b b'
+      (let low := fun b => K.blow 1001 (false, paramsCtx ps ps' p.2.2) true b b' &&
+        K.blow 1001 (false, paramsCtx ps ps' p.2.2) false b b'
+      low b || low (sb ps p.2.2 b))
   | _, _ => false
 
 /-- The lemma `p.1` of the input is linked to the function `p.2.1` of the query, of no type
@@ -148,22 +150,23 @@ theorem lemmaPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id
       · exact hT
   · cases h
 
-theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
-    (h : predPairOk K Ps Pqs p = true) :
-    ∃ tparams ps pts rt b ps' pts' rt' b',
+theorem predPairOk_sound {K : PolLow QCtx} {sb : List Id → List LK → Expr → Expr} {Ps Pqs : List FunDef}
+    {p : Id × Id × List LK} (h : predPairOk K sb Ps Pqs p = true) :
+    ∃ tparams ps pts rt b ps' pts' rt' b' b1,
       lookup_fun Ps p.1 = .Ok (.FunDef p.1 tparams ps pts rt b) ∧
       lookup_fun Pqs p.2.1 = .Ok (.FunDef p.2.1 [] ps' pts' rt' b') ∧ ps'.Nodup ∧
-      ps.length = p.2.2.length ∧ ps'.length = p.2.2.length ∧
-      ∀ c : Bool, K.blow 1001 (false, paramsCtx ps ps' p.2.2) c b b' = true := by
+      ps.length = p.2.2.length ∧ ps'.length = p.2.2.length ∧ (b1 = b ∨ b1 = sb ps p.2.2 b) ∧
+      ∀ c : Bool, K.blow 1001 (false, paramsCtx ps ps' p.2.2) c b1 b' = true := by
   unfold predPairOk at h
   split at h
   · next f0 tp ps pts rt b g0 tp' ps' pts' rt' b' hf hg =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hT⟩, hF⟩ := h
-    refine ⟨tp, ps, pts, rt, b, ps', pts', rt', b', hf, hg, hnd, hl1, hl2, fun c => ?_⟩
-    cases c
-    · exact hF
-    · exact hT
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, h⟩ := h
+    rcases h with ⟨hT, hF⟩ | ⟨hT, hF⟩
+    · exact ⟨tp, ps, pts, rt, b, ps', pts', rt', b', _, hf, hg, hnd, hl1, hl2, .inl rfl, fun c => by
+        cases c; exacts [hF, hT]⟩
+    · exact ⟨tp, ps, pts, rt, b, ps', pts', rt', b', _, hf, hg, hnd, hl1, hl2, .inr rfl, fun c => by
+        cases c; exacts [hF, hT]⟩
   · cases h
 
 /-- An expression lowered (`lower`), where `lowersCheck` accepts its lowering: the expression of
@@ -509,10 +512,13 @@ def qInv (G : Graph) (O : Oracle) (Pq : Program) (K : CMap) (C : Codes)
 /-- The lowering of the propositions of the input is sound where its leaves and the conditions
 that it says hold are, and the expressions are lowered soundly (`lowersCheck`), with the
 predicates of the input and of the query that it links (`predPairOk`) answered by none of the
-graphs, and the calls that `U` unfolds (`hU`) are of functions of the input, whose bodies it gives,
+graphs, their bodies keep their truth where `sb` changes them (`hsb`), and the calls that `U` unfolds (`hU`) are of functions of the input, whose bodies it gives,
 in contexts that relate the environments of the bodies to that of the call. -/
-theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool} (hO : O.Sound)
-    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U Di) Ps Pqs p = true)
+theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool}
+    {sb : List Id → List LK → Expr → Expr} (hO : O.Sound)
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U Di) sb Ps Pqs p = true)
+    (hsb : ∀ ps ks b vs bs, Has T Cd (.tuple ks) (.TupleV vs) → bind_all ps vs = .Ok bs →
+      ∀ tys, TruthTo Gs O (.Program Ps cs ss is eqm ft) (.Env tys bs) b (sb ps ks b))
     (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
     (hleaf : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
       ∀ b e e', leaf γ b e e' = true → ∀ f,
@@ -549,7 +555,7 @@ theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Ex
   obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hLc
   simp only [Bool.and_eq_true, beq_iff_eq] at hpe
   obtain ⟨⟨rfl, rfl⟩, hla⟩ := hpe
-  obtain ⟨tparams, ps, pts, rt, body, ps', pts', rt', body', hf, hg, hnd, hl1, hl2, hlow⟩ :=
+  obtain ⟨tparams, ps, pts, rt, body, ps', pts', rt', body', body1, hf, hg, hnd, hl1, hl2, hb1, hlow⟩ :=
     predPairOk_sound (hpairs p hp)
   refine ⟨p.1, tps, args, rfl, hGs p hp, tparams, ps, body, ⟨pts, rt, hf⟩, ?_⟩
   intro fuel vs hvs
@@ -560,17 +566,20 @@ theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Ex
   obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt1
   obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvrs).2, hl1])
   obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs0
-  refine ⟨(false, paramsCtx ps ps' p.2.2), 1001, body', .Env (bind_types [] [] (env_types env')) bs',
+  refine ⟨(false, paramsCtx ps ps' p.2.2), 1001, body1, body', .Env (bind_types [] [] (env_types env')) bs',
     fun tys bs hbs => ?_, by rw [hblowEq]; exact hlow b, fun h => ?_⟩
   · rw [hbs0] at hbs
     cases hbs
-    exact ⟨fun h => (by cases h), 0, envOk_params hl 0⟩
+    refine ⟨⟨fun h => (by cases h), 0, envOk_params hl 0⟩, ?_⟩
+    rcases hb1 with rfl | rfl
+    · exact .refl _
+    · exact hsb _ _ _ _ _ hHas hbs0 tys
   · exact call_of_body (tparams := []) (tps := []) hO (hG p hp) ⟨pts', rt', hg⟩
       ⟨B', fun m hm => eval_tuple_inv (hB' m hm)⟩ hbs' h
 
 /-- `qLow_okU` with no calls unfolded. -/
 theorem qLow_ok (hO : O.Sound)
-    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq) Ps Pqs p = true)
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq) (fun _ _ b => b) Ps Pqs p = true)
     (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
     (hleaf : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
       ∀ b e e', leaf γ b e e' = true → ∀ f,
@@ -586,7 +595,7 @@ theorem qLow_ok (hO : O.Sound)
         feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v') :
     (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop)).Ok Gs G O
       (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') :=
-  qLow_okU hO hpairs hGs hG hleaf hGq hVal (fun _ _ _ _ _ _ _ h => by cases h)
+  qLow_okU hO hpairs (fun _ _ _ _ _ _ _ _ => .refl _) hGs hG hleaf hGq hVal (fun _ _ _ _ _ _ _ h => by cases h)
 
 /-- The parameters of a function bound to the values of the arguments of a call, whose lowerings
 `lowArgs` accepts, relate to the lowered arguments. -/

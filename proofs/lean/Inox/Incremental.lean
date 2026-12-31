@@ -22,7 +22,7 @@ the values that they give, from nothing. A check that asks entailments of each f
 from the clauses before it, built that cache anew for each fact, over clauses whose number grows
 with the facts. `RCache.extend c K` adds the literals `K` to the cache `c` instead: their subterms
 are added to its table, their roots given their values, and the values propagated from those that
-the cache has. What it checks of the new nodes (`okFrom`) is what `RCache.entails` checks of the
+the cache has. What it checks of the new nodes (`okWith`) is what `RCache.entails` checks of the
 nodes of the fact that it asks, and `RCache.extend_sound` shows that the values of the cache hold
 in the models of its literals. `entailCacheR` asks entailments of any cache, and
 `entailCacheR_sound` shows that what it gives holds where the cache is sound.
@@ -48,7 +48,7 @@ def RCache.extend (c : RCache) (K : List (SmtTerm × Bool)) : RCache :=
   let P : Adj := ⟨addParents T n c.P.P, r.1.excl⟩
   { B := { r.1 with nodes := T }, P
     s := propagate T P (fuelOf T) (assignRoots T (extState c.s n X.size) (r.2.zip K))
-    ok := c.ok && okFrom T n }
+    ok := c.ok && okWith r.1.tys T n }
 
 theorem size_extState (s : PState) (n k : Nat) : (extState s n k).V.size = s.V.size + k := by
   simp [extState]
@@ -61,6 +61,7 @@ theorem RCache.extend_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M
   simp only [RCache.extend, Bool.and_eq_true] at hok
   obtain ⟨hok, hX⟩ := hok
   obtain ⟨hT, hs, hsz⟩ := hc hok
+  rw [okWith_eq] at hX
   have hT' := wf_append hT hX
   refine ⟨hT', propagate_sound hty hwf hT' _ _ (assignRoots_sound _
     (extState_sound hs hsz _ _) (fun q hq => hK q.2 (List.of_mem_zip hq).2)), ?_⟩

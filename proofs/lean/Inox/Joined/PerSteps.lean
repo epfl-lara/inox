@@ -97,7 +97,7 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
   case ADTType s tps =>
     simp only [PerF]
     rcases (em (foI P (.ADTType s tps))).symm with hf | hf
-    · obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, hl⟩ := (perT_adt hf).1 h
+    · obtain ⟨hp, c, xs, ys, Fs, rfl, rfl, hF, hl⟩ := (perT_adt hf).1 h
       cases tb with
       | base h => simp [baseV] at h
       | adt hF1 tb _ hta1 =>
@@ -105,15 +105,15 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
       | base h => simp [baseV] at h
       | adt hF2 tc _ hta2 =>
       cases hta1; cases hta2
-      obtain ⟨rfl, e1⟩ := hR.adt hf h1 hF
-      obtain ⟨rfl, e2⟩ := hR.adt hf h2 hF
+      obtain ⟨rfl, e1⟩ := hR.adt hf hp h1 hF
+      obtain ⟨rfl, e2⟩ := hR.adt hf hp h2 hF
       rw [hF] at hF1 hF2
       cases hF1; cases hF2
       exact .inr ⟨hf, _, _, _, _, rfl, rfl, hF, relL_moved hl tb tc e1 e2⟩
     · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   case SetType T =>
     simp only [PerF]
     rcases (em (foI P (.SetType T))).symm with hf | hf
@@ -125,8 +125,8 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
         (hR.sets hf (hR.symm h1)) (setR_comp (fun _ y _ h h' => ⟨y, h, h'⟩) hs (hR.sets hf h2))⟩
     · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   case MapType K V =>
     simp only [PerF]
     rcases (em (foI P (.MapType K V))).symm with hf | hf
@@ -135,8 +135,8 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
       have hKp := perFo_key hK hKc
       obtain ⟨k3, t3, zs, e, rfl, -, -, s1, s2⟩ := tcv_map tb
       obtain ⟨k4, t4, ws, e', rfl, -, -, s3, s4⟩ := tcv_map tc
-      obtain ⟨r1, c1⟩ := hR.map hf hKp (hR.symm h1)
-      obtain ⟨r2, c2⟩ := hR.map hf hKp h2
+      obtain ⟨r1, c1⟩ := hR.map hf hp hKp (hR.symm h1)
+      obtain ⟨r2, c2⟩ := hR.map hf hp hKp h2
       refine .inr ⟨hf, hK, hKc, k3, t3, zs, e, k4, t4, ws, e', rfl, rfl, ⟨d, d', hd, hR.symm r1, r2⟩,
         ⟨⟨s1, s3⟩, s2, s4⟩, fun κ => ?_⟩
       refine relC_comp (R1 := R) (R2 := fun T x z => ∃ y, PerT S T x y ∧ R T y z) (R3 := MovedRel S R)
@@ -146,14 +146,14 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
         (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hKp (hc κ) (c2 κ)
     · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   all_goals
     have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
       (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 h).2
     simp only [PerF]
-    exact ⟨h.1, tcv_valTy tb, tcv_valTy tc, (hR.fo (perFo_fo h.1) h.2.1 (tcv_valTy tb) h1).symm.trans
-      (h.2.2.2.trans (hR.fo (perFo_fo h.1) h.2.2.1 (tcv_valTy tc) h2))⟩
+    exact ⟨h.1, tcv_valTy tb, tcv_valTy tc, (hR.fo (perFo_foI h.1) h.2.1 (tcv_valTy tb) h1).symm.trans
+      (h.2.2.2.trans (hR.fo (perFo_foI h.1) h.2.2.1 (tcv_valTy tc) h2))⟩
 
 theorem forall2_evA {A : Ask} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVLA A P Ts xs → TCVLA A P Ts ys →
     Inox.Equivalent.EVs xs ys →
@@ -202,8 +202,8 @@ theorem stepsTo_ev [KeepsAdmitted O P] (hO : Runs O P) (lo : Ty → Bool) :
     obtain ⟨_, _, e, -, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
     cases e
     exact setR_evA hx.1 hy.1 h
-  refine ⟨⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf h hF => ?_,
-      fun _ hK h => ?_, fun _ h => setR_imp (fun _ _ h => .inl h) (hsets h), fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩,
+  refine ⟨⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf _ h hF => ?_,
+      fun _ _ hK h => ?_, fun _ h => setR_imp (fun _ _ h => .inl h) (hsets h), fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT.1) h.2.2, fun h hx hr => ?_⟩,
     fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, h.2.1⟩⟩
   · obtain ⟨h1, h2, h⟩ := h
     cases h1 with

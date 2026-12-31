@@ -1,0 +1,12 @@
+; Quantifiers whose bodies assume a condition on none of their variables, of an expression that
+; mentions them: the assumption holds, so the quantifiers do
+(set-option :assume-checked false)
+(set-option :produce-proofs true)
+(set-info :status unsat)
+(declare-const c Int)
+(declare-const holds Bool)
+(assert (= holds (forall ((x Int)) (=> (> x 0) (= (assume (> c 0) (+ c x)) (+ x 1))))))
+(assert (not holds))
+(assert (= c 1))
+(check-sat)
+(get-proof)

@@ -90,7 +90,10 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     (hr : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps →
       R (dc.rules P O) O P Rep (SameTys O) T x y → RepR O P Rep g θ x y)
     (ho : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f)
-    (he : ∀ p ∈ dc.exps, ExpLaw (dc.rules P O) O P Rep (SameTys O) p.1 p.2.1 p.2.2 := by exact nofun) :
+    (hm : ∀ f θ v, Rep f θ v → mayRep P v = true)
+    (he : ∀ p ∈ dc.exps, ExpLaw (dc.rules P O) O P Rep (SameTys O) p.1 p.2.1 p.2.2 := by exact nofun)
+    (hq : dc.detq = true → DetFields O P (fun s ts => dc.E true s && cmpA dc.E true ts) ∧
+      InvDet O P (fun s ts => dc.E true s && cmpA dc.E true ts) := by exact nofun) :
     dc.Laws P O Rep := by
   have key : ∀ {f n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body},
       lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
@@ -116,7 +119,9 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     ctorsDef := fun hm h hx => (hc _ hm h hx).1
     exps := he _
     reps := hr
-    sort := ho }
+    sort := ho
+    mayRep := hm
+    detq := hq }
 
 end
 

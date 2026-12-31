@@ -534,7 +534,7 @@ not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
 Logos are refined as those of the input are (`linkTyped_link`).
 The reals of Inox are the rational numbers, so a quantifier over them has instances only at terms with
 rational values: `ratB`
-([`Inox/Certify/RealConsts.lean`](../Inox/Certify/RealConsts.lean)) accepts those of arithmetic over
+([`Inox/Rules/RatTerms.lean`](../Inox/Rules/RatTerms.lean)) accepts those of arithmetic over
 literals, the variables of the query, the elements of the `Outside` steps, whose values the model
 of the steps takes from `outsideValue` (`Step.Only`), and the constants defined as such terms.
 A quantifier skips the instances whose evaluation gets stuck, which that of a

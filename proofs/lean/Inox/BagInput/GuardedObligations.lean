@@ -18,7 +18,7 @@ what `Ask.admitted` asks of the collections of the one, `Ask.colls` asks of thos
 constructors and the sorts of the input, so where no sort has an equality of its own (`sortsNoEq`, which `guardNoFn`
 asks), their equalities of values agree (`eqAlike_inputs`). The values of types without functions nor
 propositions (`plainTy`), of sorts whose constructors carry none either (`plainSorts`), hold no closures
-(`noCloV_of_tcva`), so neither do those of the variables of an input that `varsPlain` accepts (`noCloV_input`).
+(`noCloV_of_tcva`).
 -/
 
 namespace Inox.BagInput
@@ -93,18 +93,6 @@ theorem eqAlike_inputs {O : Oracle} (hO : O.SoundRest) {R : InputRead} (h : sort
     (hc : pCs P = R.ctors) (hs : pSs P = R.sorts) (hc' : pCs Pe = R.ctors) (hs' : pSs Pe = R.sorts) :
     EqAlike O P Pe :=
   eqAlike_of_noEqs hO (hc.trans hc'.symm) (hs.trans hs'.symm) (by rw [hs]; exact noEqs_of_sortsNoEq h)
-
-/-- **What `Ask.admitted` asks of the collections of the program of the input with interpretations, `Ask.colls` asks
-of those of the program of any stand-ins**, where no sort has an equality of its own. This is `hAd` of `hq_of_parts`
-at `Ask.colls O (standInProgram _)`. -/
-theorem colls_standIn_of_admitted {O : Oracle} (hO : O.SoundRest) {R0 : InputRead} (h : sortsNoEq R0 = true)
-    (is is' : List Interpretation) (T : Ty) (v : Value)
-    (hv : Ask.admitted O ({ R0 with interps := is } : InputRead).program T v) :
-    Ask.colls O (standInProgram { R0 with interps := is' }) T v :=
-  Ask.colls_of_admitted_alike hO
-    (eqAlike_inputs hO (R := { R0 with interps := is }) h (pCs_program _) (pSs_program _)
-      (pCs_standInProgram { R0 with interps := is' }) (pSs_standInProgram _))
-    ((pCs_program _).trans (pCs_standInProgram _).symm) ((pSs_program _).trans (pSs_standInProgram _).symm) hv
 
 section PlainTy
 variable {F : Id → Bool}
@@ -273,13 +261,5 @@ theorem noCloMs_of_tcvma : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs
 end
 
 end
-
-/-- **The values of the variables of an input that `varsPlain` accepts hold no closures**, in any program with its
-constructors. This is `hnc` of `hq_of_parts`. -/
-theorem noCloV_input {O : Oracle} {R0 : InputRead} (h : varsPlain R0 = true) {P : Program} (hc : pCs P = R0.ctors)
-    (is : List Interpretation) :
-    ∀ p ∈ R0.vars, ∀ v, TCV O P (erase (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) v → noCloV v = true :=
-  fun p hp v hv => noCloV_of_tcva (by rw [hc]; exact fnFreeOf_sorts _) hv
-    (plainTy_erase (varsPlain_spec h (List.mem_map.2 ⟨p, hp, rfl⟩)))
 
 end Inox.BagInput

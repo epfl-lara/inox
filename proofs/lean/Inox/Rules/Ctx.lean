@@ -69,7 +69,7 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hcheck : closedCheck r = true
   htrust : r.TrustedHold
   hapart : apart D S Γ r = true
-  hin : intendedCheck r = true
+  hin : intendedCheckExt r = true
   hDr : D = dataOf r
   hSr : S = sigsR r
   hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -90,7 +90,7 @@ theorem RulesCtx.nodup {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     (C : RulesCtx G O P D S Γ env r Rf) : (targetsOf r.fresh).Nodup := by
   have hin := C.hin
-  simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
+  simp only [intendedCheckExt, Bool.and_eq_true, decide_eq_true_eq] at hin
   exact hin.1
 
 /-- A family of facts: the models it is about (`Good`), which the fresh symbols of the steps keep,

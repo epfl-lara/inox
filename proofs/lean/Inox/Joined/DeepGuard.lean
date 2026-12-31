@@ -143,10 +143,11 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
     (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
     (hnd : noDflt R.ctors R.sorts L.jfTy (erase T) = true)
-    (hA : qArg S A = true) (hFA : FragTy D A)
+    (hA : qArg S A = true) (hFA : FragTy D A) (hfA : finFreeD D A = true)
+    (hLt : L.kindsTabFree R = true) (hat : (argK L.τ (L.ds R) (L.cg R) T).tabFree = true)
     (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) (hs : s.ty = some A)
     {k : LK} {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
-    (htg : tagsB (L.sig R) Sk k A = true) {v v' : Value} (tv : TCV O R.program (erase T) v)
+    (htg : tagsB (L.sig R) Sk k A = true) (hkt : k.tabFree = true) {v v' : Value} (tv : TCV O R.program (erase T) v)
     (hv : O.has_type R.program (.Env [] E) v (erase T) = true)
     (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) v v'
       (linkCT O cd R L))
@@ -156,13 +157,15 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
   rw [fnCodes_none hg] at h
   have hw : HasV D (retype D A v') A :=
     hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) codesT_plain hvk
-  obtain ⟨u', he, hu', k', -, u, hu, huk⟩ :=
+  obtain ⟨u', he, hu', k', hkk, u, hu, huk⟩ :=
     typingGB_retype hfn hs hD.nodup hSk (tagsAt_of_tagsB _ _ htg) hw h
-  have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
+  have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)
+    (noFin_hasV hfA hu') (noFin_hasV hfA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv ((vk_own codesT_plain).mp huk)
+  exact typed_of_low hO hTW hC hK (Link.kindsTabFree_spec hLt) (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv
+    ((vk_own codesT_plain).mp huk) (like_tabFree hkk hkt)
     (CT := linkCT O cd R L) (dt := (L.jfTy · = true))
-    (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
+    (coded_of_argN hpl hLt T hN tv ((vk_own codesT_plain).mp hvk) hat) (fun hd => noDflt_ok hd hnd) hc
 end
 
 end Inox.Joined

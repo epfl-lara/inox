@@ -219,16 +219,30 @@ at their type arguments. -/
 def checkAt (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
   C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && C.scoped && coverCheck L C R0 Re
 
+/-- The functions of `erasedOfAt false` in both programs: those that `Coverage.erased` may hold
+(`erasedCheck`). -/
+def erasedBoth (R0 Re : InputRead) : List Id :=
+  (Inox.TypeFree.erasedOfAt false R0.sorted).filter fun f =>
+    (Inox.TypeFree.erasedOfAt false Re.sorted).contains f
+
+/-- The coverage `C` with the functions of both programs that give equivalent values at type arguments and
+at their erasures (`erasedBoth`). -/
+def _root_.Inox.Input.Coverage.withErased (C : Coverage) (R0 Re : InputRead) : Coverage :=
+  { C with erased := erasedBoth R0 Re }
+
+theorem _root_.Inox.Input.Coverage.withErased_ok {C : Coverage} (h : C.Ok) (R0 Re : InputRead) :
+    (C.withErased R0 Re).Ok := h
+
 /-- The names of the encoder of bags in the encoded input `Re` of the certificate, and a coverage of its
 input that `checkAt` accepts: that of `coversRead`, or that where the bodies of functions have values
 (`coversTotal`). -/
 def coverageOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let r := Inox.Input.readInput certificate (some L.N)
-    let C := coversRead r
+    let r := Inox.Input.readInput (Inox.Joined.guardConstants certificate) (some L.N)
+    let C := (coversRead r).withErased R0 Re
     if checkAt L C R0 Re then some (L, C) else
-      let C := coversTotal r
+      let C := (coversTotal r).withErased R0 Re
       if checkAt L C R0 Re then some (L, C) else none
   | none => none
 
@@ -240,11 +254,11 @@ theorem coverageOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : Bag
     split at h
     · next h1 =>
       cases h
-      exact ⟨coversRead_ok _, h1⟩
+      exact ⟨Coverage.withErased_ok (coversRead_ok _) R0 Re, h1⟩
     · split at h
       · next h1 =>
         cases h
-        exact ⟨coversTotal_ok _, h1⟩
+        exact ⟨Coverage.withErased_ok (coversTotal_ok _) R0 Re, h1⟩
       · cases h
   · cases h
 

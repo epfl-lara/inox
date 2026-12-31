@@ -206,23 +206,6 @@ theorem hasX_ev (hs : RespRep P Rep) {S : Shape} {v w : Value} (h : HasX O P F R
 variable (hqa : Respecting QEquiv.SQ O.answer)
 include hqa
 
-/-- The equivalence holds of equivalent representations alike. -/
-theorem eqvH_ev {f : Id} {tps : List Ty} {x x' y : Value} (hx : equiv_value x x' = true)
-    (h : EqvH O P f tps x y) : EqvH O P f tps x' y := by
-  have hv : Equivalent.EVs [x, y] [x', y] := by
-    change equiv_values _ _ = true
-    simp only [Equivalent.values_cons, hx, Equivalent.eqv_refl, Bool.true_and]
-    simp
-  rcases h with ⟨n, hn⟩ | h
-  · have hc := (Equivalent.eqr_iff _ _).1
-      (Equivalent.call_respects (P := P) (gd := false) hR n f tps [] hv)
-    obtain ⟨w, hw, he⟩ := hc.ok hn
-    have := (Equivalent.eqv_iff _ _).1 he
-    simp only [Equivalent.Inv] at this
-    subst this
-    exact .inl ⟨n, hw⟩
-  · exact .inr ((QEquiv.prop_call_iff hR hqa hv).1 h)
-
 /-- Equivalent values are in the same classes of `XEq`. -/
 theorem xeq_ev {a a' b : Value} (h : XEq O P a b) (ha : equiv_value a a' = true) :
     XEq O P a' b := by
@@ -290,10 +273,22 @@ def LeastX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape
   ∃ s tps, HasX O P F Rep (.adt s tps) a ∧ HasX O P F Rep (.adt s tps) x ∧ XEq O P a x ∧
     ∀ y, HasX O P F Rep (.adt s tps) y → XEq O P a y → sizeOf x ≤ sizeOf y
 
-/-- A chosen member of the class of a value under `XEq`, of the least size. -/
+/-- A chosen member of the class of a value under `XEq`, of the least size, and the member that closures capture
+in place of a value (`capRep`). -/
 noncomputable def leastX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) (a : Value) : Value :=
-  Classical.epsilon (LeastX O P F Rep a)
+  withCaps (capRep O P F Rep) (fun a => Classical.epsilon (LeastX O P F Rep a)) a
+
+/-- `ch` chooses the least members of the classes of the values of the shapes of sorts (`leastX`), and those
+that closures capture (`capRep`). It may choose any member of the classes of other values. -/
+def AgreesX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (ch : Value → Value) : Prop :=
+  (∀ s tps a, HasX O P F Rep (.adt s tps) a → ch a = leastX O P F Rep a) ∧
+    ∀ v, ch (.TupleV [v]) = .TupleV [capRep O P F Rep v]
+
+theorem agreesX_leastX {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+    {Rep : Id → List Ty → Value → Prop} : AgreesX O P F Rep (leastX O P F Rep) :=
+  ⟨fun _ _ _ _ => rfl, fun _ => rfl⟩
 
 section
 variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}
@@ -311,11 +306,15 @@ theorem hasX_adt_unique {s s' : Id} {tps tps' : List Ty} {v : Value}
     | adt h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
     | quot h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
 
+theorem leastX_adt {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.adt s tps) a) :
+    leastX O Ps F Rep a = Classical.epsilon (LeastX O Ps F Rep a) := by cases ha <;> rfl
+
 variable (hO : O.Sound) (hL : GLaws O Ps Rep)
 include hO hL
 
 theorem leastX_spec {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.adt s tps) a) :
     LeastX O Ps F Rep a (leastX O Ps F Rep a) := by
+  rw [leastX_adt ha]
   refine Classical.epsilon_spec (p := LeastX O Ps F Rep a) ?_
   have ex : ∀ n x, sizeOf x ≤ n → HasX O Ps F Rep (.adt s tps) x → XEq O Ps a x →
       ∃ z, LeastX O Ps F Rep a z := by
@@ -338,7 +337,7 @@ theorem choiceX_least : ChoiceX O Ps F Rep (leastX O Ps F Rep) where
     obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
     exact ⟨h2, h3⟩
   eq s tps a b ha hb h := by
-    unfold leastX
+    rw [leastX_adt ha, leastX_adt hb]
     congr 1
     funext x
     have go : ∀ {a b : Value}, HasX O Ps F Rep (.adt s tps) a → HasX O Ps F Rep (.adt s tps) b →
@@ -350,7 +349,7 @@ theorem choiceX_least : ChoiceX O Ps F Rep (leastX O Ps F Rep) where
     exact propext ⟨go ha hb h, go hb ha (xeq_symm hO hL ha hb h)⟩
   code hR hqa hs := by
     intro a b hab
-    unfold leastX
+    refine withCaps_ev hab (capRep_ev hR hqa hs) ?_
     congr 1
     funext x
     have go : ∀ {a b : Value}, equiv_value a b = true → LeastX O Ps F Rep a x →
@@ -449,6 +448,8 @@ theorem leastX_eq_least (hO : O.Sound) (hL : Laws O P Rep) : leastX O P F Rep = 
     fun ha hb => xeq_iff_veq hO hG (hasS_boolRep hB ha) (hasS_boolRep hB hb)
   funext a
   unfold leastX least
+  congr 1
+  funext a
   congr 1
   funext x
   apply propext

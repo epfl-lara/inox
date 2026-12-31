@@ -57,9 +57,9 @@ inductive RefSame (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D : Id → L
 theorem RefSame.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
-    (_ : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefSame S N Te D Γ t t' k) : RefSame (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te D Γ t t' k := by
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool}
+    (_ : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefSame S N Te D Γ t t' k) : RefSame (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N Te D Γ t t' k := by
   induction h with
   | base he => exact .base he
   | refine _ hp ih => exact .refine ih hp

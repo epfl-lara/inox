@@ -2,6 +2,7 @@
 module
 
 -- SPDX-License-Identifier: Apache-2.0
+public import Inox.Joined.NoFnTy
 public import Inox.BagInput.MergeTyped
 public import Inox.Joined.Domains
 public import Inox.LocalTyping
@@ -31,7 +32,7 @@ functions, at all arguments as closures check them, only the interpretations the
 * `callsTyped_of_interps`: `CallsTyped` of no variables, where each interpretation, of a type of function
   values, has results that hold no functions and are of the type of its results;
 * `callsTyped_of_foResults`: so of interpretations typed as `InputRead.InterpsTyped` asks, where their
-  results are of first-order types (`foResTy`);
+  results hold no functions (`foResTy`);
 * `callsTyped_merges`: so of interpretations that are merges of maps (`MergeTyped.mergesTypedCheck`),
   whose keys and values are of primitive types or type parameters, at any keys and values.
 
@@ -202,155 +203,26 @@ theorem callsTyped_of_interps {O : Oracle} (hTW : O.Answered) {R : InputRead} (b
     obtain ⟨ps, b, e, rfl, -⟩ := hx
     simp [contains_function] at hc
 
-/-! ## Interpretations of first-order results -/
+/-! ## Interpretations of results without functions -/
 
-section FoTy
-variable {ss : List ADTSort} {E : List Id}
-
-mutual
-theorem foTy_substTy {σ : List (Id × Ty)} (hσ : ∀ x u, σ.lookup x = some u → foTy ss E u = true) :
-    ∀ T, foTy ss E T = true → foTy ss E (Inox.Simplified.substTy σ T) = true
-  | .TypeParameter x, _ => by
-    simp only [Inox.Simplified.substTy]
-    cases h : σ.lookup x with
-    | none => rfl
-    | some u => exact hσ x u h
-  | .TupleType Ts, h => by
-    simp only [foTy] at h; simp only [Inox.Simplified.substTy, foTy]; exact foTys_substTys hσ Ts h
-  | .SetType T, h => by
-    simp only [foTy] at h; simp only [Inox.Simplified.substTy, foTy]; exact foTy_substTy hσ T h
-  | .MapType K W, h => by
-    simp only [foTy, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, foTy, Bool.and_eq_true]
-    exact ⟨foTy_substTy hσ K h.1, foTy_substTy hσ W h.2⟩
-  | .ADTType s tps, h => by
-    simp only [foTy, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTy, foTy, Bool.and_eq_true]
-    exact ⟨h.1, foTys_substTys hσ tps h.2⟩
-  | .RefinementType _ T _, h => by
-    simp only [foTy] at h; simp only [Inox.Simplified.substTy, foTy]; exact foTy_substTy hσ T h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
-  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h => by simp [foTy] at h
-
-theorem foTys_substTys {σ : List (Id × Ty)} (hσ : ∀ x u, σ.lookup x = some u → foTy ss E u = true) :
-    ∀ Ts, foTys ss E Ts = true → foTys ss E (Inox.Simplified.substTys σ Ts) = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [foTys, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substTys, foTys, Bool.and_eq_true]
-    exact ⟨foTy_substTy hσ T h.1, foTys_substTys hσ Ts h.2⟩
-end
-
-theorem foTys_substParams {σ : List (Id × Ty)} (hσ : ∀ x u, σ.lookup x = some u → foTy ss E u = true) :
-    ∀ fs : List Param, foTys ss E (param_types fs) = true →
-      foTys ss E (param_types (Inox.Simplified.substParams σ fs)) = true
-  | [], _ => rfl
-  | .Param _ T :: fs, h => by
-    simp only [param_types, foTys, Bool.and_eq_true] at h
-    simp only [Inox.Simplified.substParams, param_types, foTys, Bool.and_eq_true]
-    exact ⟨foTy_substTy hσ T h.1, foTys_substParams hσ fs h.2⟩
-
-end FoTy
-
-mutual
-/-- The values of first-order types hold no functions. -/
-theorem ofTy_noFun {cs : List Constructor} {ss : List ADTSort} : ∀ {T : Ty} {v : Value},
-    Inox.Simplified.OfTy cs ss T v → foTy ss (foSorts cs ss) T = true → contains_function v = false
-  | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _ | _, _, .char _, _
-  | _, _, .unit, _ | _, _, .fp _ _ _, _ | _, _, .rm _, _ | _, _, .str _, _ | _, _, .tparam _ _, _ => rfl
-  | _, _, .refine h, hT => ofTy_noFun h (by simpa only [foTy] using hT)
-  | _, _, .fn, hT | _, _, .pi, hT | _, _, .prop, hT | _, _, .bag _, hT | _, _, .sigma _, hT => by
-    simp [foTy] at hT
-  | _, _, .tuple h, hT => by
-    simp only [foTy] at hT
-    simp only [contains_function]
-    refine ofTys_noFun h ?_
-    have e : ∀ Ts : List Ty, param_types (Ts.map (Param.Param "")) = Ts := fun Ts => by
-      induction Ts with
-      | nil => rfl
-      | cons T Ts ih => simp only [List.map_cons, param_types, ih]
-    rw [e]; exact hT
-  | _, _, .set h _ _, hT => by
-    simp only [foTy] at hT
-    simp only [contains_function]
-    exact any_no_closure_iff.mpr fun x hx => ofTy_noFun (h x hx) hT
-  | _, _, .map hk hw hd _ _ _, hT => by
-    simp only [foTy, Bool.and_eq_true] at hT
-    simp only [contains_function, Bool.or_eq_false_iff]
-    exact ⟨any_no_closure_map_iff.mpr fun k w hm => ⟨ofTy_noFun (hk k w hm) hT.1,
-      ofTy_noFun (hw k w hm) hT.2⟩, ofTy_noFun hd hT.2⟩
-  | _, _, .adt (tps := tps) (fs := fs) (tparams := tparams) hc _ _ hvs _, hT => by
-    simp only [foTy, Bool.and_eq_true, decide_eq_true_eq] at hT
-    obtain ⟨⟨-, hs⟩, ht⟩ := hT
-    have hf := List.all_eq_true.mp (foSorts_fields cs ss _ hs) _ (lookup_ctor_mem' hc)
-    simp only [bne_self_eq_false, Bool.false_or] at hf
-    simp only [contains_function]
-    exact ofTys_noFun hvs (foTys_substParams (fun x u h => lookup_zip_foTy ht h) fs
-      (foTys_all.mpr fun T hT => List.all_eq_true.mp hf T hT))
-
-theorem ofTys_noFun {cs : List Constructor} {ss : List ADTSort} : ∀ {fs : List Param} {vs : List Value},
-    Inox.Simplified.OfTys cs ss fs vs → foTys ss (foSorts cs ss) (param_types fs) = true →
-      any_contains_function vs = false
-  | _, _, .nil, _ => rfl
-  | _, _, .cons h hr, hT => by
-    simp only [param_types, foTys, Bool.and_eq_true] at hT
-    simp only [any_contains_function, ofTy_noFun h hT.1, ofTys_noFun hr hT.2, Bool.or_false]
-end
-
-/-- The type of function values `T` has results of a first-order type. -/
+/-- The type of function values `T` has results of a type whose values hold no functions (`nfTy`). -/
 def foResTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType _ U | .PiType _ U => foTy ss (foSorts cs ss) U
+  | .FunctionType _ U | .PiType _ U => nfTy (nfSorts (fun _ => true) cs ss) U
   | _ => false
 
-mutual
-/-- A first-order type that mentions no type parameters is one at any type arguments. -/
-theorem foTy_dsubst (σ : Id → Option Ty) {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E T = true →
-    Inox.TypeSubst.dsubst Inox.TypeSubst.unitS T = T → foTy ss E (Inox.TypeSubst.dsubst σ T) = true
-  | .TypeParameter _, _, h => by simp [Inox.TypeSubst.dsubst, Inox.TypeSubst.unitS] at h
-  | .TupleType Ts, hT, h => by
-    simp only [Inox.TypeSubst.dsubst, Ty.TupleType.injEq, foTy] at h hT ⊢
-    exact foTys_dsubsts σ hT h
-  | .SetType T, hT, h => by
-    simp only [Inox.TypeSubst.dsubst, Ty.SetType.injEq, foTy] at h hT ⊢
-    exact foTy_dsubst σ hT h
-  | .MapType K W, hT, h => by
-    simp only [Inox.TypeSubst.dsubst, Ty.MapType.injEq, foTy, Bool.and_eq_true] at h hT ⊢
-    exact ⟨foTy_dsubst σ hT.1 h.1, foTy_dsubst σ hT.2 h.2⟩
-  | .ADTType s Ts, hT, h => by
-    simp only [Inox.TypeSubst.dsubst, Ty.ADTType.injEq, true_and, foTy, Bool.and_eq_true] at h hT ⊢
-    exact ⟨hT.1, foTys_dsubsts σ hT.2 h⟩
-  | .RefinementType _ T _, hT, h => by
-    simp only [Inox.TypeSubst.dsubst, Ty.RefinementType.injEq, true_and, foTy] at h hT ⊢
-    exact foTy_dsubst σ hT h.1
-  | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
-  | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ => by
-    simp only [Inox.TypeSubst.dsubst, foTy]
-  | .BagType _, hT, _ | .FunctionType _ _, hT, _ | .PiType _ _, hT, _ | .SigmaType _ _, hT, _
-  | .PropType, hT, _ => by simp [foTy] at hT
-theorem foTys_dsubsts (σ : Id → Option Ty) {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty},
-    foTys ss E Ts = true → Inox.TypeSubst.dsubsts Inox.TypeSubst.unitS Ts = Ts →
-      foTys ss E (Inox.TypeSubst.dsubsts σ Ts) = true
-  | [], _, _ => by simp only [Inox.TypeSubst.dsubsts, foTys]
-  | T :: Ts, hT, h => by
-    simp only [Inox.TypeSubst.dsubsts, List.cons.injEq, foTys, Bool.and_eq_true] at h hT ⊢
-    exact ⟨foTy_dsubst σ hT.1 h.1, foTys_dsubsts σ hT.2 h.2⟩
-end
-
-/-- The type of function values `T` has results of a first-order type that mentions no type parameters. -/
+/-- The type of function values `T` has results of such a type that mentions no type parameters. -/
 def closedResTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   foResTy cs ss T && match T with
     | .FunctionType _ U | .PiType _ U => Inox.Input.tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS U) U
     | _ => false
 
-/-- Such a type has results of a first-order type at any type arguments. -/
+/-- Such a type has results of a type without functions at any type arguments. -/
 theorem foResTy_tyAt {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : closedResTy cs ss T = true)
     (σ : List (Id × Ty)) : foResTy cs ss (tyAt σ T) = true := by
   simp only [closedResTy, Bool.and_eq_true] at h
   obtain ⟨h, h'⟩ := h
   cases T <;> simp only [foResTy, Bool.false_eq_true] at h <;>
-    simp only [tyAt, Inox.TypeSubst.dsubst, foResTy] <;> exact foTy_dsubst _ h (Inox.Input.tyEq_eq h')
+    simp only [tyAt, Inox.TypeSubst.dsubst, foResTy] <;> exact nfTy_dsubst _ h (Inox.Input.tyEq_eq h')
 
 /-- Arguments of the types of the parameters of a function value as closures check them are arguments
 of it as `ResultsRefined` takes them. -/
@@ -378,10 +250,10 @@ theorem argsOf_of_clo {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : 
     cases hc with
     | cons h t => exact .cons ⟨ofTy_of_tcv h, h⟩ (ih t)
 
-/-- **`CallsTyped` of no variables, where the interpretations are typed and of first-order results**:
+/-- **`CallsTyped` of no variables, where the interpretations are typed and of results without functions**:
 under total functions, the interpretations that `InputRead.InterpsTyped` types have results of the types
 of their results at all arguments, refinements included (`ResultsRefined`), and these hold no functions
-where they are of first-order types (`foResTy`). -/
+where they are of the types of `foResTy`. -/
 theorem callsTyped_of_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R : InputRead}
     (hit : R.InterpsTyped O) (hfo : R.total = true → ∀ T v, R.InterpOf T v → foResTy R.ctors R.sorts T = true)
     (bs : List Binding) : R.CallsTyped O 0 bs := by
@@ -393,12 +265,12 @@ theorem callsTyped_of_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {
   · revert hf
     cases tyAt (tparams.zip tps) T0 <;> simp [foResTy]
   have hargs := argsOf_of_clo hO hFT hx
-  refine ⟨?_, hRR htot xs hargs n r ha⟩
+  refine ⟨?_, hRR (by simp only [InputRead.refinedAt, htot, Bool.true_or]) xs hargs n r ha⟩
   have hFT := hFT.2
   generalize tyAt (tparams.zip tps) T0 = T at *
   cases T <;> simp only [foResTy, Bool.false_eq_true] at hf
-  · exact ofTy_noFun (ofTy_of_base _ ((hFT.2 xs hargs).answer hTA n r ha).1) hf
-  · exact ofTy_noFun (ofTy_of_base _ ((hFT.2 xs hargs).answer hTA n r ha).1) hf
+  · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTA n r ha).1) hf
+  · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTA n r ha).1) hf
 
 end Inox.Joined
 

@@ -140,6 +140,13 @@ theorem repOf_sort (h : ∀ p ∈ ps, ∃ c, sort_equality P c = some p.eq) {f :
   obtain ⟨p, hp, rfl, -⟩ := hx
   exact h p hp
 
+/-- What holds of the representations of each quotient holds of those of the program. -/
+theorem repOf_all {Q : Value → Prop} (h : ∀ p ∈ ps, ∀ R θ x, p.reps R θ x → Q x) (f : Id) (θ : List Ty)
+    (x : Value) (hx : RepOf ps f θ x) : Q x := by
+  rw [RepOf] at hx
+  obtain ⟨p, hp, -, h'⟩ := hx
+  exact h p hp _ _ _ h'
+
 /-- The representations of quotients that are the same for two oracles are the same. -/
 theorem repOf_same {O' : Oracle} {ps' : List (QuotientPart O' P E)}
     (h : List.Forall₂ (fun p q => p.eq = q.eq ∧ p.reps = q.reps) ps ps') : RepOf ps = RepOf ps' := by

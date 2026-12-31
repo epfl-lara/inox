@@ -123,7 +123,7 @@ theorem admitsTyped_of_check {O : Oracle} {R : InputRead} {S : USig} (hO : O.Sou
     obtain ⟨⟨Δ, qs, c⟩, hm, he⟩ := List.mem_map.1 (entryIn_mem h)
     simp only [lamEntry, LambdaEntry.LambdaEntry.injEq] at he
     obtain ⟨rfl, rfl, he⟩ := he
-    exact ⟨Δ, he.symm, progLamsC_eq hS hg ▸ hm⟩
+    exact ⟨Δ, he.symm, List.mem_append_left _ (progLamsC_eq hS hg ▸ hm)⟩
   · exact .inr ⟨h1, h2, h3⟩
 
 end Inox.Joined

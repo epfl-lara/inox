@@ -58,7 +58,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -67,7 +67,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
-  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   generalize varOracle O C R0 Re Ls = O1 at *
   have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
@@ -128,7 +128,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -138,7 +138,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
-  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   have hall : exactFns C = [] → ∀ t v, (varOracle O C R0 Re Ls).admits Re.program t v = true := fun hx t v => by
     rw [varOracle_admits hx]; exact hTWF _ t v
   have hRD := fun hG {a Γ t t' k} => refDetCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf
@@ -330,7 +330,7 @@ theorem encInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   refine instLayers_all (fun I D hI hDc => ?_) _ _ _ fun _ h => by cases h
@@ -397,7 +397,7 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)) {vs : List Value} (hs : Solves O R0 vs) :
     ∃ vs', InputSolution (varOracle O C R0 Re Ls) Re vs' :=
-  solution_at (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) hok h hi hc hU
+  solution_at (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) (encOracle_respects hO hTW hR hne) hok h hi hc hU
     hW
     (varsFwd_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY
       (dataSorts_sound hO hTW hR (hTWF _) hok h hi hc hU hne htot hsc hvs hbl how hel hf hEx hk hY hW) hW hvc)

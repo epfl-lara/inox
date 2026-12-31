@@ -3,6 +3,7 @@ module
 
 public import Inox.Quotient.Steps
 public import Inox.Quotient.Transport
+public import Inox.Quotient.Contract
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -44,10 +45,13 @@ def ExpLaw (t : Tm) (Ts : List ST) (U : ST) : Prop :=
       t.den P (semHolds O P) h [] = some v →
         ∃ w, t.den P (semAll O P) h' [] = some w ∧ R D O P Rep Te U v w
 
+/-- Equivalent code has equivalent results (`Coded`), in a check that relies on it (`Rules.Cls`). -/
+abbrev Rules.Coded : Prop := D.Cls ∧ Inox.Quotient.Coded O P Rep
+
 /-- The values `xs` are related to themselves or, where equivalent code has equivalent results, of the
 classes of values that are. -/
 abbrev Near (Ts : List ST) (xs : List Value) : Prop :=
-  ∃ us, Classes.Sames xs us ∧ (us = xs ∨ Coded O P Rep) ∧ RL D O P Rep Te Ts us us
+  ∃ us, Classes.Sames xs us ∧ (us = xs ∨ D.Coded O P Rep) ∧ RL D O P Rep Te Ts us us
 
 /-- What the rules of the check must satisfy. -/
 structure Rules.Ok : Prop where
@@ -63,11 +67,10 @@ structure Rules.Ok : Prop where
   body : ∀ {f tys Ts U g tparams params ptypes r body}, D.Body f tys Ts U →
     lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
       Ts.length = params.length ∧ J D O P tys (params.zip Ts) body U
-  /-- The interpretations of the uninterpreted functions are checked: those that read the
-  representation of a quotient only pass it to functions with a law. -/
-  interp : ∀ {f θ Ts U g ts params pts r body}, D.Int f θ Ts U →
-    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params pts r body) →
-      Ts.length = params.length ∧ J D O P [] (params.zip Ts) body U ∧ Te [] []
+  /-- The interpretations of the uninterpreted functions are related to themselves, as the closures that
+  they are: their bodies are checked, or have related results on related arguments (`D.Fn`). -/
+  interp : ∀ {f θ Ts U i}, D.Int f θ Ts U → lookup_interpretation (interps P) f θ = .Ok i →
+    ¬ D.Opaque ∧ R D O P Rep Te (.fn Ts U) (Inox.Joined.interpClo i) (Inox.Joined.interpClo i)
   /-- A quantifier is over the same values in related environments, and these are of the types
   that the check gives to its parameters, or of the classes of such values where equivalent code
   has equivalent results. -/
@@ -100,7 +103,7 @@ def Dir (E : Id → List TypeBinding → List ST → ST → Prop) (G G' : Graph)
 related arguments, and the read functions read representations of the same class. -/
 structure Calls (G G' : Graph) : Prop where
   /-- Equivalent code has equivalent results with the graphs, where it has in the program. -/
-  code : Coded O P Rep → CodeOk G O P ∧ CodeOk G' O P
+  code : D.Coded O P Rep → CodeOk G O P ∧ CodeOk G' O P
   law : ∀ f, Dir D O P Rep Te D.Law G G' f
   body : ∀ f, Dir D O P Rep Te D.Body G G' f ∨ (G f = none ∧ G' f = none)
   ctor : ∀ {c tps tys vars g Ts xs ys n v}, D.CLaw c (tag O tys tps) g Ts →
@@ -127,6 +130,12 @@ structure Calls (G G' : Graph) : Prop where
     (D.Fn Ts U f ∧ f' = f) ∨ G.app f ≠ none ∨ G'.app f' ≠ none →
     R D O P Rep Te (.fn Ts U) f f' → RL D O P Rep Te Ts vs vs' → fapply G O P n f vs = .Ok v →
       ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w
+  /-- The graphs answer the uninterpreted functions as the closures of their interpretations. -/
+  unint : Unints P G ∧ Unints P G'
+  /-- Closures capture values that are related where the values of the environment are. -/
+  clo : ∀ ps b e e', ∃ r r' : Value → Value, G.clo (.ClosureV ps b e) = mapCaps r (.ClosureV ps b e) ∧
+    G'.clo (.ClosureV ps b e') = mapCaps r' (.ClosureV ps b e') ∧
+      ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -221,44 +230,29 @@ theorem call_ok {tys tys' : List TypeBinding} {f : Id} {tps : List Ty} {Ts : Lis
   let ⟨_, _, _, _, _, _, hf, hB⟩ := hs
   call_def hO hD hC hA ih hf hB (hD.bind ht) hv h
 
-include hD ih in
-/-- The uninterpreted functions have related results on related arguments. -/
-theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f : Id}
-    {tps : List Ty} {es : List Expr} {Ts : List ST} {U : ST} (hI : D.Int f (tag O tys tps) Ts U)
-    (ht : Te tys tys') (hl : es.length = Ts.length)
-    (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') p.1 p.2) :
-    Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') (.UninterpretedCall f tps es) U := by
-  intro v hv
-  have hg : erase_all (O.resolve_all tys tps) = erase_all (O.resolve_all tys' tps) := hD.tag ht
-  have hok := @Rules.Ok.interp _ _ _ _ _ hD f (tag O tys tps) Ts U
-  rw [fevalA] at hv
-  split at hv <;> try cases hv
-  next xs hxs =>
-  obtain ⟨ys, h1, r⟩ := valsL hl he hxs
-  split at hv
-  · cases hv
-  next hn =>
+/-- The calls of an uninterpreted function are the applications of the closure of its interpretation, where
+the graph answers both alike. -/
+theorem eval_unint {tys : List TypeBinding} {vars : List Binding} {f : Id} {tps : List Ty} {es : List Expr}
+    {A : Asm} {G : Graph} {n : Int} (hu : Unints P G) {i : Interpretation}
+    (hi : lookup_interpretation (interps P) f (tag O tys tps) = .Ok i) {xs : List Value}
+    (hx : feval_listA A G O P n (.Env tys vars) es = .Ok xs) :
+    fevalA A G O P n (.Env tys vars) (.UninterpretedCall f tps es) =
+      fapplyA A G O P n (Inox.Joined.interpClo i) xs := by
+  have hu := hu f (tag O tys tps)
+  rw [hi] at hu
   cases P with
   | Program fs cs ss is eqm ft =>
-  simp only [env_types] at hv
-  split at hv <;> try cases hv
-  next i hi =>
   obtain ⟨g, ts, params, pts, r0, body⟩ := i
-  dsimp only at hv
-  split at hv <;> try cases hv
-  next bs hbs =>
-  obtain ⟨-, hj, ht0⟩ := hok hI hi
-  obtain ⟨bs', hbs', hE⟩ := (EnvR.nil (D := D) (O := O)
-    (P := .Program fs cs ss is eqm ft) (Rep := Rep) (Te := Te)).bind r hbs
-  rw [append_env_nil, append_env_nil, List.append_nil] at hE
-  obtain ⟨w, ⟨N, hN⟩, hw⟩ := (ih (by omega) hj ht0 hE).1 v hv
-  obtain ⟨M, hM⟩ := h1
-  refine ⟨w, ⟨max M (max 1 (N + 1)), fun m hm => ?_⟩, hw⟩
-  have e1 := hM m (by omega)
-  dsimp only at e1 ⊢
-  rw [fevalA, e1]
-  simp only [show ¬ m ≤ 0 by omega, dite_false, env_types, ← hg, hi, hbs']
-  exact hN (m - 1) (by omega)
+  rw [fevalA, hx, fapplyA.eq_def]
+  simp only [tag, interps] at hi hu
+  simp only [env_types, hu]
+  split
+  · cases G.app (Inox.Joined.interpClo (.Interpretation g ts params pts r0 body)) <;> rfl
+  · cases G.app (Inox.Joined.interpClo (.Interpretation g ts params pts r0 body)) with
+    | some a => rfl
+    | none =>
+      simp only [hi, Inox.Joined.interpClo, Inox.Joined.param_ids_interpParams]
+      split <;> simp [append_env_nil]
 
 include hO hC hA ih in
 theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v : Value}
@@ -287,6 +281,51 @@ theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v
     rw [fapplyA, g2]
     simp only [show ¬ m ≤ 0 by omega, dite_false, hbs']
     exact hN (m - 1) (by omega)
+
+/-- An uninterpreted function without an interpretation has no result. -/
+theorem eval_unint_other {tys : List TypeBinding} {vars : List Binding} {f : Id} {tps : List Ty} {es : List Expr}
+    {A : Asm} {G : Graph} {n : Int} (hu : Unints P G)
+    (hi : ∀ i, lookup_interpretation (interps P) f (tag O tys tps) ≠ .Ok i) {xs : List Value}
+    (hx : feval_listA A G O P n (.Env tys vars) es = .Ok xs) {v : Value} :
+    fevalA A G O P n (.Env tys vars) (.UninterpretedCall f tps es) ≠ .Ok v := by
+  have hu := hu f (tag O tys tps)
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  rw [fevalA, hx]
+  simp only [tag, interps] at hi hu
+  simp only [env_types, hu]
+  split
+  · simp
+  · cases h : lookup_interpretation is f (erase_all (O.resolve_all tys tps)) with
+    | Ok i => exact absurd h (hi i)
+    | _ => simp
+
+include hO hD hC hA ih in
+/-- The uninterpreted functions have related results on related arguments. -/
+theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f : Id}
+    {tps : List Ty} {es : List Expr} {Ts : List ST} {U : ST} (hI : D.Int f (tag O tys tps) Ts U)
+    (ht : Te tys tys') (hl : es.length = Ts.length)
+    (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') p.1 p.2) :
+    Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') (.UninterpretedCall f tps es) U := by
+  intro v hv
+  have hg : tag O tys tps = tag O tys' tps := hD.tag ht
+  cases hxs : feval_listA A G O P n (.Env tys vars) es with
+  | OutOfFuel => rw [fevalA, hxs] at hv; cases hv
+  | Stuck => rw [fevalA, hxs] at hv; cases hv
+  | Ok xs =>
+  obtain ⟨ys, h1, r⟩ := valsL hl he hxs
+  cases hi : lookup_interpretation (interps P) f (tag O tys tps) with
+  | OutOfFuel => exact absurd hv (eval_unint_other hC.unint.1 (by simp [hi]) hxs)
+  | Stuck => exact absurd hv (eval_unint_other hC.unint.1 (by simp [hi]) hxs)
+  | Ok i =>
+  rw [eval_unint hC.unint.1 hi hxs] at hv
+  obtain ⟨hn, hR⟩ := hD.interp hI hi
+  obtain ⟨w, ⟨N, hN⟩, hw⟩ := apply_ok hO hC hA ih hn hR r hv
+  obtain ⟨M, hM⟩ := h1
+  refine ⟨w, ⟨max M N, fun m hm => ?_⟩, hw⟩
+  dsimp only
+  rw [eval_unint hC.unint.2 (hg ▸ hi) (hM m (by omega))]
+  exact hN m (by omega)
 
 include hO hA in
 /-- What the truth of `A` constructs, that of the quantifiers does. -/
@@ -701,8 +740,11 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     cases hv
-    exact ⟨_, ev_const fun m => by rw [fevalA]; rfl, r_clo hl hb ht (he.caps hc)
-      (he.capture (.Lambda ps b))⟩
+    obtain ⟨r, r', e1, e2, hr⟩ := hC.clo ps b (capture (.Env tys vs) (.Lambda ps b))
+      (capture (.Env tys' vs') (.Lambda ps b))
+    refine ⟨_, ev_const fun m => by rw [fevalA, e2], ?_⟩
+    rw [e1]
+    exact r_clo hl hb ht (he.capsMap hc hr) ((he.capture (.Lambda ps b)).map hr)
   | app hn _ hl _ ihf ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
@@ -723,10 +765,12 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     obtain ⟨ys, h2, r2⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
     obtain ⟨w, h3, r⟩ := call_ok hO hD hC hA ih hs ht r2 hv
     exact ⟨w, h2.step2 h3 fun m e1 e2 => by rw [fevalA, e1]; exact e2, r⟩
-  | uninterp hI hl _ ihe => exact lf rfl (interp_ok hD ih hI ht hl fun p m => (ihe p m he).1)
+  | uninterp hI hl _ ihe => exact lf rfl (interp_ok hO hD hC hA ih hI ht hl fun p m => (ihe p m he).1)
   | exp hE ht' hi hn _ ihe =>
     exact lf (hi.propForm ht') (exp_ok hO hD hC hA hl hE ht hi hn fun p m => (ihe p m he).1)
-  | setLit _ ihe => exact lf rfl (val_setLit hO hL fun e m => (ihe e m he).1)
+  | setLit _ hk ihe =>
+    exact lf rfl (val_setLit hO hL (fun e m => (ihe e m he).1) hk
+      (by show ∀ u ∈ tag O tys' [_], _; rw [← hD.tag ht]; exact hk))
   | setAdd _ _ iha ihb => exact lf rfl (val_setAdd hO hL (iha he).1 (ihb he).1)
   | setMem _ _ iha ihb => exact lf rfl (val_setMem hO hL (iha he).1 (ihb he).1)
   | setSub _ _ iha ihb => exact lf rfl (val_setSub hO hL (iha he).1 (ihb he).1)
@@ -818,7 +862,7 @@ include hO hL hD hC
 it says they have, by quantifiers that have the same truth in related environments. -/
 theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
     (hA : ∀ xs, (A xs).Le (asmC G O P)) (hT : ∀ xs, Truths D O P Rep Te (A xs) G')
-    (hr : Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
+    (hr : D.Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
     {tys tys' : List TypeBinding} {Γ : List (Id × ST)} {ps : List Param} {b : Expr}
     {vs vs' : List Binding} {r : Bool} (hj : J D O P tys Γ (.Forall ps b) .prop) (ht : Te tys tys')
     (he : EnvR D O P Rep Te Γ vs vs') (h : Insts G O P A (.Env tys vs) ps b r) :
@@ -859,7 +903,7 @@ theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs
 
 /-- The classes of the quantifiers at each depth have the same truth in related environments, where
 equivalent code has equivalent results. -/
-theorem truths_class (hc : Coded O P Rep) :
+theorem truths_class (hc : D.Coded O P Rep) :
     ∀ d : Depth, Truths D O P Rep Te (classA (asmD G O P d)) G'
   | .zero => ⟨fun _ _ _ h => (by rw [classA_zero] at h; cases h),
       fun _ _ _ _ h => (by rw [classA_zero_as] at h; cases h)⟩
@@ -880,7 +924,7 @@ theorem truths_class (hc : Coded O P Rep) :
 theorem truths_depth : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
   | .zero => ⟨fun _ _ _ h => by simp [asmD] at h, fun _ _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
-    by_cases hc : Coded O P Rep
+    by_cases hc : D.Coded O P Rep
     · have hT := truths_class hO hL hD hC hc (.node g)
       have hl := le_classA (hC.code hc).1 (.node g)
       exact ⟨fun hj ht he hr => hT.fa hj ht he (hl.1 _ _ _ _ hr),

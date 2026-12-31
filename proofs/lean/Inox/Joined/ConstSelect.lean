@@ -51,14 +51,30 @@ def readStores (i : SmtTerm) (base : SmtTerm → List (List SmtTerm × SmtTerm))
     else []
   | z => base z
 
+/-- The key `i` of a select of a constant map of the keys `K` is of their sort where it is finite:
+a table of every key of a finite sort has the constant at the keys of that sort only. -/
+def constKeyOk (D : List Data) : Option (Ty × Ty) → SmtTerm → Bool
+  | some (K, _), i => !finKey (trT D (erase K)) || decide (__smtx_typeof i = trT D (erase K))
+  | none, _ => false
+
+/-- The lookup of a constant map of Logos at a key of the sort of its keys, where these are finite,
+or at any key otherwise, is its constant. -/
+theorem mapV_const_lookup {T : SmtType} (d : SmtValue) {x : SmtValue}
+    (hx : finKey T = true → x ∈ Bridge.keysOf T) : __smtx_map_lookup (mapV T d []) x = d := by
+  cases hT : finKey T
+  · rw [mapV_inf hT, mapOf_lookup_any]; rfl
+  · rw [mapV_fin hT, tableOf, mapOf_lookup_any, lookupE_tableEs]
+    simp only [hx hT, ↓reduceIte, lookupE]
+
 /-- The value of the selections from the constant map `z` of the query, with the conditions of `V` of which one
 holds unless this value is one of Inox. -/
-def constValue (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) :
+def constValue (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (i : SmtTerm) :
     SmtTerm → List (List SmtTerm × SmtTerm)
   | .Apply (.UConst g T) a => (sigsR r).filterMap fun s =>
     match s.params.map Prod.snd with
     | [B] =>
-      if (L.mapConsts R s.name).isSome && !s.prop && decide (nm s.name = g) &&
+      if (L.mapConsts R s.name).isSome && constKeyOk (dataOf r) (L.mapConsts R s.name) i &&
+          !s.prop && decide (nm s.name = g) &&
           decide ((s.toDef (dataOf r)).ty = T) then (V.vals B a).map fun N => (N, a)
       else none
     | _ => none
@@ -70,7 +86,7 @@ holds. The conditions on literals that hold in no model are left out. -/
 def constSelects (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (ts : List SmtTerm) :
     List SmtTerm :=
   ((ts.flatMap subterms).flatMap fun
-    | .select z i => (readStores i (constValue R r L V) z).filterMap fun (N, a) =>
+    | .select z i => (readStores i (constValue R r L V i) z).filterMap fun (N, a) =>
       let t := orAll (N.filter (!refuted ·)) (.eq (.select z i) a)
       if __smtx_typeof t = .Bool then some t else none
     | _ => []).eraseDups
@@ -141,10 +157,11 @@ theorem readStores_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {i : 
 /-- What `constValue` gives holds in the models that agree with a graph that answers the functions of
 the constant maps with these. -/
 theorem constValue_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
-    {r : TermSteps} {L : Link} {M : SmtModel} (hcalls : CallsOk G O P (dataOf r) (sigsR r) 2 M)
+    {r : TermSteps} {L : Link} (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
+    (hcalls : CallsOk G O P (dataOf r) (sigsR r) 2 M)
     (hcs : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (constG K V))
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals) (i z : SmtTerm) :
-    ∀ q ∈ constValue R r L V z, (∃ g ∈ q.1, __smtx_model_eval M g = .Boolean true) ∨
+    ∀ q ∈ constValue R r L V i z, (∃ g ∈ q.1, __smtx_model_eval M g = .Boolean true) ∨
       __smtx_model_eval M (.select z i) = __smtx_model_eval M q.2 := by
   intro q hc
   unfold constValue at hc
@@ -162,11 +179,13 @@ theorem constValue_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R : In
   · cases hq
   next hs =>
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hs
-  obtain ⟨⟨⟨hsc, hsp⟩, rfl⟩, rfl⟩ := hs
+  obtain ⟨⟨⟨⟨hsc, hck⟩, hsp⟩, rfl⟩, rfl⟩ := hs
   obtain ⟨N, hN, rfl⟩ := Option.map_eq_some_iff.mp hq
   refine (hvals _ _ _ hN).imp_right fun ⟨x, hvt, hvs⟩ => ?_
   obtain ⟨⟨K0, V0⟩, hKV⟩ := Option.isSome_iff_exists.mp hsc
-  obtain ⟨K, V, -, hfc⟩ := constOk_graph (hcs _ _ _ hKV) (A0 := none) (fun _ h => by cases h) x [] []
+  rw [hKV] at hck
+  obtain ⟨K, V, hK, hfc⟩ := constOk_graph (hcs _ _ _ hKV) (A0 := some K0) (fun _ h => by cases h; rfl) x [] []
+  obtain rfl := hK K0 rfl
   have happ := hcalls.1 s hsm hsp [] [x] _ (hB ▸ .cons hvt .nil) (hfc 2 (by decide))
   have hz : __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef (dataOf r)).ty) a) =
       trV (dataOf r) (.MapV K V [] x) := by
@@ -179,7 +198,9 @@ theorem constValue_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R : In
   simp only
   rw [hz, hvs]
   simp only [trV, __smtx_model_eval_select, __smtx_map_select]
-  rfl
+  refine mapV_const_lookup _ fun hf => mem_keysOf hf ?_
+  simp only [constKeyOk, hf, Bool.not_true, Bool.false_or, decide_eq_true_eq] at hck
+  rw [(hty.1 M i hw (by rw [hck]; intro h0; rw [h0] at hf; simp [finKey] at hf)).1, hck]
 
 /-- The equations of `constSelects` hold in the models that agree with a graph that answers the
 functions of the constant maps with these. -/
@@ -200,7 +221,7 @@ theorem constSelects_hold [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R 
   simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
   obtain ⟨htb, rfl⟩ := hc
   refine orAll_true hty hw htb ?_
-  refine (readStores_ok hty hw (constValue_ok hcalls hcs hvals i) z _ hq).imp holds_not_refuted fun he => ?_
+  refine (readStores_ok hty hw (constValue_ok hty hw hcalls hcs hvals i) z _ hq).imp holds_not_refuted fun he => ?_
   rw [__smtx_model_eval.eq_def]
   simp only
   rw [he]

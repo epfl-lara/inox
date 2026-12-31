@@ -194,7 +194,7 @@ theorem lowDecides_fn
           simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
           subst he
           exact .mk hj1 hb1
-        | kind hk h => rename_i k; cases k <;> simp [LK.coll] at hk <;>
+        | @kind k _ _ hk _ h => cases k <;> simp [LK.coll] at hk <;>
             first | cases vk_data.mp h | simp [VK] at h
     · obtain ⟨_, _, _, j1, _, -, h1, -, -⟩ := vk_code_clo hvk
       cases h1

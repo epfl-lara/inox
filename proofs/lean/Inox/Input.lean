@@ -420,6 +420,10 @@ structure Coverage where
   makes bags of (`bag_elem_type`), so that every typed instance of the function has arguments with an
   equality there (`BagInput.baggedCheck`). -/
   bagged : List (Id × List Id) := []
+  /-- The functions whose calls give equivalent values at type arguments and at their erasures in both
+  programs (`Inox.TypeFree.erasedOfAt`), which the encoder may then call at the erasures of refined type
+  arguments (`Sig.erased`). -/
+  erased : List Id := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -829,6 +833,8 @@ structure Read where
   /-- The uninterpreted functions: their type parameters and the types of their parameters and of
   their results. -/
   unints : List (Id × List Id × List Ty × Ty)
+  /-- The types of the uninterpreted functions, with the refinements inside of them, and those after the encoders. -/
+  unintTys : List (Ty × Ty) := []
   invs : List (Id × Id)
   merge : Option (Id × Id)
   extEq : Bool
@@ -1114,6 +1120,22 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | _ => none
   let encoded := (sectionOf certificate "source-definitions").flatMap splitDatatypes
   let funsOut : List Fun := funsOf cout encoded
+  let declared (c : Ctx) (d : Sexp) : Option (String × Ty) :=
+    let read (tps : List String) (f : String) (params : List Sexp) (ret : Sexp) := do
+      let c := { c with params := tps ++ used }
+      let ts ← params.mapM fun p => (readSortTy c [] 100 p).orElse fun _ => match p with
+        | .expr [.atom _, sort] => readSortTy c [] 100 sort
+        | _ => none
+      pure (f, .FunctionType ts (← readSortTy c [] 100 ret))
+    match d with
+    | .expr [.atom "declare-fun", .atom f, .expr params, ret] => read [] f params ret
+    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr params, ret]]] =>
+      read (tps.filterMap fun | .atom a => some a | _ => none) f params ret
+    | _ => none
+  let unintsOut := encoded.filterMap (declared cout)
+  let unintTys : List (Ty × Ty) := definitions.filterMap fun d => do
+    let (f, T) ← declared cin d
+    some (T, ← unintsOut.lookup f)
   -- a function read on both sides, where its body after the encoders is `body'`; a body whose result has refinements
   -- binds the result to the variable of each, innermost first, and assumes its predicate, as `Inox.Joined.readInput` does
   let readFun (f : Fun) (body' : Sexp) : Option ReadFun := do
@@ -1246,7 +1268,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | .expr [.atom "datatype-equality", .atom sort, .atom f] => some (tin.id sort, tin.id f)
     | _ => none
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
-    unints := unints, invs := invs.map fun (s, f, _) => (s, f.name), eqs := eqs
+    unints := unints, unintTys := unintTys, invs := invs.map fun (s, f, _) => (s, f.name), eqs := eqs
     merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
     varTys := varTys, refTys := refTys
     constraints := (pairs.map fun p => readCon (·.headD (.BooleanLiteral true)) [p]) ++
@@ -1587,14 +1609,19 @@ def wbagChain (N : Names) : Ty → List Ty
   | T => [T]
 
 /-- The encoded types of the refined elements of the bags that the functions of the variables and of the
-quantifiers give: the encoder drops the keys of multiplicity 0 of these bags, which the models of the solver
+quantifiers, and the uninterpreted functions, give: the encoder drops the keys of multiplicity 0 of these bags, which the models of the solver
 may give elements that aren't values of the refined types. -/
 def dropTysOf (R : Read) : List Ty :=
-  let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
+  let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.unintTys.map (base ·.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
   addTys [] (((tys.flatMap fun T => (partsTy T).filterMap fun
     | .FunctionType _ (.BagType B) =>
       if refinedIn R (R.sorts.length + 1) B then some (erase (encTy R.names B)) else none
     | _ => none).flatMap (wbagChain R.names)).filter closedTy)
+where
+  /-- The type of functions without the refinements of the results at the top. -/
+  base : Ty → Ty
+    | .FunctionType ts (.RefinementType _ u _) => base (.FunctionType ts u)
+    | t => t
 
 /-- A name that isn't among `taken`. -/
 def freshId (taken : List Id) (base : Id) : Id :=
@@ -1779,7 +1806,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let refQuants := (quants.filter fun (_, t, _) => !tyEq (erase t) t).map (·.2)
   let preds := dedupPreds <|
     (quants.flatMap fun (C, t, t') => (predsIn N S C.types t t').map fun (L, e) => (L, [], e)) ++
-      (R.varTys.map (·.2) ++ R.refTys ++ refQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
+      (R.varTys.map (·.2) ++ R.refTys ++ R.unintTys ++ refQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
@@ -1933,6 +1960,7 @@ where
       let (C, bad) := coversSkip R cmp top skip
       if bad.isEmpty then C else go n (skip ++ bad)
 
+attribute [local irreducible] dropTysOf in
 theorem coversSkip_ok (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) :
     (coversSkip R cmp top skip).1.Ok := by
   unfold coversSkip

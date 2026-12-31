@@ -102,8 +102,8 @@ theorem chk_free {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)}
     List.all_eq_true] at h
   exact h
 
-theorem chk_noInv {S : LSig} {c : Id} (h : (!S.isPartial || (S.invs c).isNone) = true) :
-    S.isPartial = true → S.invs c = none :=
+theorem chk_noInv {S : LSig} {c : Id} {es : List Expr} (h : (!S.isPartial || S.invTrue c es) = true) :
+    S.isPartial = true → S.invTrue c es = true :=
   fun hp => by simp [hp] at h; exact h
 
 theorem chk_beta {S : LSig} {Γ : Id → Option (Expr × LK)} {ps : List Param} {es : List Expr}
@@ -583,9 +583,10 @@ theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : N
       split at hp
       · next q hq =>
         have hy := List.nodup_cons.mpr ⟨by simpa using hr', hnd⟩
+        obtain ⟨p0, hp0, hto⟩ := typedRefB_spec hp
         rcases underGuard_spec hq with ⟨hug, rfl⟩ | ⟨ts, hug, rfl⟩
-        · exact .weaken (.unintRefLet hu htt hte hg hr hpq (hargs _ _ _ ha) hy hlen hf hp hug) hs
-        · exact .weaken (.unintRefGuardLet hu htt hte hg hr hpq (hargs _ _ _ ha) hy hlen hf hp hug) hs
+        · exact .weaken (.unintRefLet hu htt hte hg hr hpq (hargs _ _ _ ha) hy hlen hf hp0 hug hto) hs
+        · exact .weaken (.unintRefGuardLet hu htt hte hg hr hpq (hargs _ _ _ ha) hy hlen hf hp0 hug hto) hs
       · cases hp
     · cases h
   · next p' r1 r' rys g tpsg c' vs res hb h1 h2 =>
@@ -809,6 +810,60 @@ theorem guardArm_sound {S : LSig} {chk : Expr → Expr → LK → Bool} {Γ : Id
         exact hb
       · cases hat
 
+/-- What `uconstArm` checks of a constant under an assumption. -/
+theorem uconstRef_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {f c : Id} {tps θ tpc : List Ty} {k : LK} {p' : Expr} {prop : Bool}
+    (h : (match S.uconstAt f tps with
+      | some (c0, g) => c0 == c && match S.apps g with
+        | some ([], k0) => Sub k0 k && uconstRef S chk prop f θ k0 (.FunctionInvocation c tpc []) p'
+        | _ => false
+      | none => false) = true) :
+    ∃ g k0, S.uconstAt f tps = some (c, g) ∧ S.apps g = some ([], k0) ∧ Sub k0 k = true ∧
+      ∃ xs r pred, S.uref f θ = some (xs, r, pred) ∧ Inox.FMono.propForm pred = prop ∧
+        (S.isPartial = false ∨ prop = false ∧
+          strictB (fun _ _ => false) 1000 (fun _ => none) (.FunctionInvocation c tpc []) p' = true) ∧
+        chk (refCtx [] [] [] r k0 (.FunctionInvocation c tpc [])) pred p' .any = true := by
+  split at h
+  · next c0 g hu =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    split at h
+    · next k0 hg =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hs, h⟩ := h
+      unfold uconstRef at h
+      split at h
+      · next xs r pred hr =>
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at h
+        exact ⟨g, k0, hu, hg, hs, xs, r, pred, hr, h.1.1, h.1.2, h.2⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem uconstArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    {n : Nat} (h : uconstArm S (lowersCheck S.base n) e e' k = true) : Lowers S Γ e e' k := by
+  unfold uconstArm at h
+  split at h
+  · split at h
+    · next c0 g hu =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      split at h
+      · next k0 hg =>
+        obtain ⟨θ, hu, ht, hte⟩ := uconstAt_spec hu
+        exact .weaken (.uconst hu ht hte hg) h
+      · cases h
+    · cases h
+  · obtain ⟨g, k0, hu, hg, hs, xs, r, pred, hr, hq, hst, hp⟩ := uconstRef_spec h
+    obtain ⟨hu, ht, hte⟩ := uconstAt_at hu
+    exact .weaken (.uconstRef hu ht hte hg hr (by simpa using hq) hp fun h =>
+      (hst.resolve_left (by simp [LSig.at] at h; simp [h])).2) hs
+  · obtain ⟨g, k0, hu, hg, hs, xs, r, pred, hr, hq, hst, hp⟩ := uconstRef_spec h
+    obtain ⟨hu, ht, hte⟩ := uconstAt_at hu
+    exact .weaken (.uconstRefProp hu ht hte hg hr (by simpa using hq) hp
+      (hst.resolve_right fun h => by simp at h)) hs
+  · cases h
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -839,8 +894,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .sbvOf (ih _ _ _ _ h.2)
         · cases h
       rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true,
-        Bool.or_eq_true, Bool.or_eq_true] at h
-      rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
+        Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with (((((((h | h) | h) | h) | h) | h) | h) | h) | h
       rotate_left
       · exact quotArm_sound ih h
       · exact bvIntArm_sound ih h
@@ -851,10 +906,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.notNot hh (ih _ _ _ _ ha)) hs
         · cases h
       · exact ctorArm_sound ih h
+      · exact uconstArm_sound h
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
-          obtain ⟨⟨hp, (⟨kk, hk, hx⟩ | ⟨y, -, hy⟩)⟩, he⟩ := h
+          obtain ⟨⟨hp, (⟨kk, hk, hx⟩ | ⟨y, -, hy⟩) | hr⟩, he⟩ := h
           · rcases hx with hx | hx
             · exact .valTyp hp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
             · split at hx
@@ -868,6 +924,15 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               obtain rfl := LK.eqB_eq _ _ hkk
               exact .varTyp hp hΓy hk (ih _ _ _ _ he)
             · cases hy
+          · split at hr
+            · split at hr
+              · next hg =>
+                simp only [Bool.and_eq_true] at hr
+                obtain ⟨⟨ht, hf⟩, ha⟩ := hr
+                exact .appResTyp hg ht (ih _ _ _ _ hf) (ihs _ _ _ _ ha)
+                  (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) (ih _ _ _ _ he)
+              · cases hr
+            · cases hr
         · next g p e0 =>
           simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
           obtain ⟨⟨⟨hpf, hg⟩, he⟩, hp⟩ := h
@@ -1400,17 +1465,20 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           (fun _ _ _ h => ihs _ _ _ _ h) h
       · exact unintRefLetArm_sound (fun _ _ _ h => ihs _ _ _ _ h) h
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        obtain ⟨⟨hc, hni⟩, h | ⟨hs, ha⟩⟩ := h
+        obtain ⟨⟨hc, hni⟩, h⟩ := h
+        rename_i c tps es c' _ es'
+        replace hni := chk_noInv (by simpa using hni)
+        rcases h with h | ⟨hs, ha⟩
         · split at h
           · next s0 ks hk =>
             simp only [Bool.and_eq_true] at h
             obtain ⟨hs, ha⟩ := h
             obtain ⟨hcl, hk⟩ := kindsAt_spec hk
             exact .weaken (.adtData (ctorAtB_spec hc) hk hcl (ihs _ _ _ _ ha)
-              (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+              hni) hs
           · cases h
         · exact .weaken (.adt (ctorAtB_spec hc) (ihs _ _ _ _ ha) (subAny_map _)
-            (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+            hni) hs
       · split at h
         · next p fields B hv =>
           simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -1606,8 +1674,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
-          obtain ⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩ := h
-          exact .weaken (.mapMerge hg hkk hw (ih _ _ _ _ ht) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+          obtain ⟨⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩, htab⟩ := h
+          exact .weaken (.mapMerge hg hkk hw (by simpa using htab) rfl (ih _ _ _ _ ht) (ih _ _ _ _ ha)
+            (ih _ _ _ _ hb)) hs
         · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h

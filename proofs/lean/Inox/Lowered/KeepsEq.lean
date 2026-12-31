@@ -58,14 +58,14 @@ theorem vk_nil_map {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {d d' : Valu
     (ht : K.KeyTag A A2) (h : VK K C w d d' CT) :
     VK K C (.mmap A B kk w) (.MapV A1 B1 [] d) (.MapV A2 B2 [] d') CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
-  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact ⟨ht, lookRel_nil h⟩⟩
+  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact ⟨ht, Own.mapLooks_nil h⟩⟩
 
 end Lists
 
 /-- What the lowering of the operations that compare values needs, where `E` are the datatypes whose
 equality it keeps, and `F` those whose values may hold function values: the operations on the sets
 of the kinds of `clK` (`el`) and on the maps whose keys are of kinds of `elK` (`get`, `put`,
-`merge`) are kept, the input compares values of the kinds of `elK` (`ns`) and those without
+`merge`, where the map that the merge takes entries from isn't a table) are kept, the input compares values of the kinds of `elK` (`ns`) and those without
 function values inside of the kinds of `clK` (`nsFree`), and the lowered program
 compares constructions by their arguments (`noEq`). What `Cd` asks of
 the elements of sets and the keys of maps is nothing, or that the input finds them distinct
@@ -89,7 +89,7 @@ structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (
           VK K C (.mmap A B kk w) (.MapV A1 B1 ys d) (.MapV A2 B2 ys' d') CT
   merge : ∀ {A B A3 B3 : Option Ty} {kk w : LK} {A1 B1 A2 B2 A4 B4 A5 B5 : Ty}
     {ks ks' : List Value} {xs xs' ys ys' rest zs : List MapEntry} {d d' d2 d2' : Value}
-    {fuel : Int}, elK E kk = true → Pm (fun a b => VH T Cd K C kk a b CT) ks ks' →
+    {fuel : Int}, elK E kk = true → tabAt A3 kk = none → Pm (fun a b => VH T Cd K C kk a b CT) ks ks' →
     Has T Cd (.mmap A3 B3 kk w) (.MapV A4 B4 xs d) →
     VK K C (.mmap A3 B3 kk w) (.MapV A4 B4 xs d) (.MapV A5 B5 xs' d') CT →
     Has T Cd (.mmap A B kk w) (.MapV A1 B1 ys d2) →
@@ -122,7 +122,7 @@ theorem keepsEq_plain (hO : O.Sound)
   have hv : ∀ k v v', VH K.kinds Cd K C k v v' CT ↔ Own.VH K.kinds Cd K C k v v' CT :=
     fun k v v' => and_congr Iff.rfl (vk_own hr)
   refine ⟨fun hk => ?_, fun hk hm rm ha h => ?_, fun hk hm rm ha hv' h => ?_,
-    fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
+    fun hk hA3 hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
     fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, hc⟩
   · simp only [hv]
     exact Own.cl_elRel hO hK hE hF hs hne hP hk
@@ -137,7 +137,7 @@ theorem keepsEq_plain (hO : O.Sound)
     exact ⟨h1, ys', h2, (vk_own hr).mpr h3⟩
   · rw [vk_own hr] at rx ry
     simp only [hv] at hks
-    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hP hc hk hks hx rx hy ry h1 h2
+    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hP hc hk hA3 hks hx rx hy ry h1 h2
     exact ⟨h1, r', z', h2, h3, (vk_own hr).mpr h4⟩
 
 end Inox.Lowered

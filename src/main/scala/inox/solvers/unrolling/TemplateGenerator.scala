@@ -309,6 +309,25 @@ trait TemplateGenerator { self: Templates =>
     rec(tpe)
   })
 
+  private val quotientHolders: MutableMap[Type, Boolean] = MutableOrderedMap.empty
+
+  /** Whether the values of `tpe` are or hold values of quotients, other than those that the
+    * representations of quotients hold: the solver's values of `tpe` may then hold constructions
+    * that are not the representatives of their classes (see [[QuotientTemplates]]). A function
+    * holds none, as its results are typed where it is applied. */
+  protected def holdsQuotient(tpe: Type): Boolean = quotientHolders.getOrElseUpdate(tpe, {
+    val seen = scala.collection.mutable.LinkedHashSet.empty[ADTType]
+    def rec(tpe: Type): Boolean = tpe match {
+      case adt: ADTType => adt.getSort.definition.isQuotient ||
+        (seen.add(adt) && adt.getSort.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))
+      case _: FunctionType | _: PiType => false
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case NAryType(tpes, _) => tpes.exists(rec)
+    }
+    rec(tpe)
+  })
+
   /** The first-order functions of the underlying solver that map the arguments of the calls of a
     * function to the representation that their result, a value of a quotient, is built from. */
   protected val quotientCallFunctions: MutableMap[(Identifier, Seq[Type]), (Identifier, FunctionType)] = MutableOrderedMap.empty
@@ -1690,8 +1709,17 @@ trait TemplateGenerator { self: Templates =>
       Check(implies(w, check.result), implies(member, check.source))
     }
 
+    // The domain of a quantifier that is instantiated holds the values of its type alone: the
+    // values of quotients that these hold are the representatives of their classes, as the values
+    // of the solver are (see [[QuotientTemplates]]). Those that the representation of a quotient
+    // holds are, where the value of the quotient is.
+    def ownClasses(tpe: Type, state: RecursionState): Boolean =
+      inDomain && generator == ContractGenerator && state.representations.isEmpty && holdsQuotient(tpe)
+
+    def unrolls(tpe: Type, state: RecursionState): Boolean = (generator `unroll` tpe) || ownClasses(tpe, state)
+
     def rec(pathVar: Variable, tpe: Type, expr: Expr, state: RecursionState): Check = inCase("type-" + caseName(tpe)) { tpe match {
-      case tpe if !(generator `unroll` tpe) => Check.trivial // nothing to do here!
+      case tpe if !unrolls(tpe, state) => Check.trivial // nothing to do here!
 
       // The typing is stored without being unfolded here, so that `instantiateType` can defer it
       case tpe if generator == FreeGenerator && !inDomain && typesManager.isParameterTyping(tpe) =>
@@ -1837,7 +1865,8 @@ trait TemplateGenerator { self: Templates =>
         val nested = state.representations(adt.id)
         if (generator == FreeGenerator && sort.definition.isQuotient && nested) storeQuotientTyping(pathVar, adt, expr)(enc => QuotientResult(enc(expr)))
         val fieldState = if (sort.definition.isQuotient) state.copy(representations = state.representations + adt.id) else state
-        val quotientInvariant = (Option.when(generator == FreeGenerator && sort.definition.isQuotient && !nested) {
+        val quotientInvariant = (Option.when((generator == FreeGenerator && sort.definition.isQuotient && !nested) ||
+            (sort.definition.isQuotient && ownClasses(tpe, state))) {
             // A free value of a quotient is the class of its representative, which relates it to
             // the values built from representations (see [[QuotientTemplates]]). The class built
             // here is not typed again, so the unfolding stops.
@@ -1846,13 +1875,16 @@ trait TemplateGenerator { self: Templates =>
             storeDefinition(pathVar, abs, quotientClass(adt, expr), expr)
             // the value is registered as itself, so that it is registered once however often it
             // is typed, and it is its own representation
-            storeQuotient(pathVar, adt, expr, expr, built = true)
+            if (generator == FreeGenerator) storeQuotient(pathVar, adt, expr, expr, built = true)
+            // a value at which the quantifier is instantiated is known to be its own representative
+            else storeQuotientTyping(pathVar, adt, expr)(_ => QuotientOwn)
             Equals(expr, abs)
           })
         val invariant = andJoin(quotientInvariant.toSeq ++ sortInvariant)
 
         Check(invariant, invariant) and (
-          if (sort.definition.isInductive && !state.recurseAdt) {
+          if (sort.definition.isQuotient && !(generator `unroll` tpe)) Check.trivial
+          else if (sort.definition.isInductive && !state.recurseAdt) {
             storeType(pathVar, tpe, expr, inDomain, ground, representation = nested)
           } else {
             val newExpr = Variable.fresh("e", BooleanType(), true)
@@ -1871,7 +1903,7 @@ trait TemplateGenerator { self: Templates =>
             } else expr
 
             val stored = for (tcons <- sort.constructors) yield {
-              if (tcons.fields.exists(vd => generator `unroll` vd.tpe)) {
+              if (tcons.fields.exists(vd => unrolls(vd.tpe, fieldState))) {
                 val newBool: Variable = Variable.fresh("b", BooleanType(), true)
                 storeCond(pathVar, newBool)
 
@@ -1937,6 +1969,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(defaultExpr)
           storeExpr(restExpr)
           decompositionKeys += keyExpr
+          decompositionParts ++= Seq(keyExpr, valueExpr, defaultExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteMap(Seq(), defaultExpr, from, to))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
@@ -1974,6 +2007,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(elemExpr)
           storeExpr(restExpr)
           decompositionKeys += elemExpr
+          decompositionParts ++= Seq(elemExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteSet(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
@@ -2014,6 +2048,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(multExpr)
           storeExpr(restExpr)
           decompositionKeys += elemExpr
+          decompositionParts ++= Seq(elemExpr, multExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteBag(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))

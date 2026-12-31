@@ -141,14 +141,17 @@ def ResInj [ByResults] [FunCodes] (O : Oracle) (Ps : Program) (K : CMap)
 
 /-- The lowering of a kind that keeps its equality is injective on the classes of a first-order type,
 at a type whose values the query compares. -/
-theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps) [KeepsAdmitted O Ps]
-    (hEC : O.ExtCoherent) (hE : IsExt Ps) {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
+theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound) {Ps P : Program}
+    {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     {C : Codes} {Cd : Vals} {CT : DCodes} {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     {k : LK} (hEq : EqK O Ps P T Cd K C CT k) {U T' : Ty} (hU : FoTy Ps U) (hUk : FoKeysB Ps U)
     (hT' : EqTy D T') :
     ResInj O Ps K T C Cd CT D k U (HasV D · T') := by
   intro a c x y ka kc ta tc vx vy tx ty he
-  refine csame_of_value_eq hO hTW hEC hE hU hUk ta tc (n := 0) fun hac => ?_
+  refine csame_of_canonD hU hUk ta.1 tc.1 (by_contra fun hn => ?_)
+  have hac : O.value_eq Ps 0 a c = .Ok false := by
+    rw [value_eq_canonD hO.toSoundRest hU hUk.keys (tcv_valTy ta.1) (tcv_valTy tc.1)]
+    simp [hn]
   have h := hEq (fuel := 0) ka kc vx vy hac
   rw [value_eq_hasV hD hO P hPD hT' tx ty] at h
   simp [he] at h
@@ -272,15 +275,15 @@ def resultOf : Ty → Ty
 
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
-values are of one class at the type `p.2.2.2`, if they exist (`sideGuard`); where functions are total (`tot`), both applications
-have values. -/
+values are of one class at the type `p.2.2.2`, if they exist (`sideGuard`); where functions are total (`tot`), or the
+two have values everywhere (`hasTy`), both applications have values. -/
 def DiffAt [ByResults] (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     (p : Expr × Expr × List Id × Ty) : Prop :=
   ∃ k b, feval noGraph O P k (.Env [] bs) (sideGuard (ctorGuard (pCs P)) p.1 p.2.1) = .Ok (.BoolV b) ∧
     (b = true → ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
-    ((∃ Ts U, erase p.2.2.2 = .FunctionType Ts U ∧ WDiff O P U tot fv gv xs) ∨
+    ((∃ Ts U, erase p.2.2.2 = .FunctionType Ts U ∧ WDiff O P U (tot || hasTy p.2.2.2) fv gv xs) ∨
       CSame O P (erase p.2.2.2) fv gv))
 
 /-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
@@ -306,12 +309,16 @@ theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program
   unfold PartAt at h ⊢
   rw [hP, hc, hs]; exact h
 
+/-- At the values `bs` of the variables of the input, the variable `p.1` has the value of the expression `p.2`. -/
+def LetAt (O : Oracle) (P : Program) (bs : List Binding) (p : Id × Expr) : Prop :=
+  ∃ n v, lookup_var bs p.1 = .Ok v ∧ feval noGraph O P n (.Env [] bs) p.2 = .Ok v
+
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
-of `Link.dw` and of the parts of `Link.parts`, and the function values of the first `Link.outer` ones
+of `Link.dw`, of the variables of `Link.lets` and of the parts of `Link.parts`, and the function values of the first `Link.outer` ones
 have results of their types at all arguments, where functions are total (`InputRead.CallsTyped`). -/
 def WitFIn [ByResults] (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
   ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ (∀ d ∈ L.parts, PartAt O R bs d) ∧
-      R.CallsTyped O L.outer bs
+      R.CallsTyped O L.outer bs ∧ ∀ p ∈ L.lets, LetAt O R.program bs p
 
 end Inox.Joined

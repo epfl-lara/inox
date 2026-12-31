@@ -294,7 +294,7 @@ theorem knownV_pars {O : Oracle} {P : Program} {TF : Ty → Option (List Ty)} {i
     {vs : List Value} {bs vars : List Binding} (h : ParsV O P TF Ts vs) (hb : bind_all ids vs = .Ok bs)
     {tys : List TypeBinding} {K : Known} (hK : KnownV (.admitted O P) O P tys K (append_env bs vars)) :
     KnownV (.admitted O P) O P tys (K.pars TF ids Ts) (append_env bs vars) :=
-  ⟨funsV_pars h hb hK.funs, hK.vals, hK.trues⟩
+  ⟨funsV_pars h hb hK.funs, hK.vals, hK.trues, hK.lams⟩
 
 /-- The functions of `W`, at the type arguments that it gives, have only values of its type at every
 argument of the types that it gives, of which Inox types the function values, as Inox types them. -/

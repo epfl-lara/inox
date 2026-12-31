@@ -67,6 +67,15 @@ def ranksIter (cs : List Constructor) (ss : List ADTSort) : Nat → List (Id × 
   | 0, ρ => ρ
   | k + 1, ρ => ranksIter cs ss k (rankStep cs ss ρ)
 
+/-- `ranksIter`, which stops where a step changes nothing. -/
+def ranksIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (ρ : List (Id × Nat)) :
+    List (Id × Nat) :=
+  iterFix (rankStep cs ss) (· == ·) k ρ
+
+@[csimp] theorem ranksIter_eq_once : @ranksIter = @ranksIterOnce := by
+  funext cs ss k ρ
+  exact iterFix_eq (g := ranksIter cs ss) (fun _ => rfl) (fun _ _ => rfl) (fun _ h => eq_of_beq h) k ρ
+
 /-- The ranks of the sorts: as many steps as there are sorts, and one more, from rank `0`. They are
 the ranks of the sorts whose fields are of at most their ranks (`sortOk`). -/
 def sortRanks (cs : List Constructor) (ss : List ADTSort) : List (Id × Nat) :=
@@ -103,6 +112,65 @@ def perSortsIter (cs : List Constructor) (ss : List ADTSort) (ρ : List (Id × N
     Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => perSortsIter cs ss ρ k (E.filter (sortOk cs ss ρ E))
+
+mutual
+/-- `perG`, given the sorts of `foSorts` and of `keySorts`. -/
+def perGW (ss : List ADTSort) (F : List Id) (K : List (Id × Bool)) (E : List Id) : Ty → Bool
+  | .TypeParameter _ => true
+  | .FunctionType Ts U => perGsW ss F K E Ts && perGW ss F K E U
+  | .TupleType Ts => perGsW ss F K E Ts
+  | .ADTType s tps => decide (s ∈ E) && perGsW ss F K E tps
+  | .MapType A V => foTy ss F A && keyCTy K true (.MapType A .UnitType) &&
+      Inox.Local.tpFree A && perGW ss F K E V
+  | .SetType T => foTy ss F T && keyCTy K true T && Inox.Local.tpFree T || perGW ss F K E T
+  | T => foTy ss F T && keyCTy K true T && Inox.Local.tpFree T
+/-- `perGW` of each type. -/
+def perGsW (ss : List ADTSort) (F : List Id) (K : List (Id × Bool)) (E : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => perGW ss F K E T && perGsW ss F K E Ts
+end
+
+mutual
+theorem perG_eq_W (cs : List Constructor) (ss : List ADTSort) (E : List Id) : ∀ T : Ty,
+    perG cs ss E T = perGW ss (foSorts cs ss) (keySorts cs ss) E T
+  | .TypeParameter _ => by simp only [perG, perGW]
+  | .FunctionType Ts U => by simp only [perG, perGW, perG_eq_W cs ss E U, perGs_eq_W cs ss E Ts]
+  | .TupleType Ts => by simp only [perG, perGW, perGs_eq_W cs ss E Ts]
+  | .ADTType _ tps => by simp only [perG, perGW, perGs_eq_W cs ss E tps]
+  | .MapType _ V => by simp only [perG, perGW, foKeys, perG_eq_W cs ss E V]
+  | .SetType T => by simp only [perG, perGW, foKeys, perG_eq_W cs ss E T]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _
+  | .RefinementType _ _ _ => by simp only [perG, perGW, foKeys]
+theorem perGs_eq_W (cs : List Constructor) (ss : List ADTSort) (E : List Id) : ∀ Ts : List Ty,
+    perGs cs ss E Ts = perGsW ss (foSorts cs ss) (keySorts cs ss) E Ts
+  | [] => by simp only [perGs, perGsW]
+  | T :: Ts => by simp only [perGs, perGsW, perG_eq_W cs ss E T, perGs_eq_W cs ss E Ts]
+end
+
+/-- `sortOk`, given the sorts of `foSorts` and of `keySorts`. -/
+def sortOkW (cs : List Constructor) (ss : List ADTSort) (ρ : List (Id × Nat)) (F : List Id)
+    (K : List (Id × Bool)) (E : List Id) (s : Id) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ _ _ eq) => eq.isNone && (sortFieldTys cs s).all fun T =>
+      perGW ss F K E T && decide (rkT ρ T ≤ rkS ρ s)
+  | _ => false
+
+/-- `perSortsIter`, which reads the sorts that `perG` does once, and stops where a round removes
+nothing. -/
+def perSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (ρ : List (Id × Nat)) (k : Nat)
+    (E : List Id) : List Id :=
+  let F := foSorts cs ss
+  let K := keySorts cs ss
+  filterIter (sortOkW cs ss ρ F K) k E
+
+@[csimp] theorem perSortsIter_eq_once : @perSortsIter = @perSortsIterOnce := by
+  funext cs ss ρ k E
+  have h : sortOk cs ss ρ = sortOkW cs ss ρ (foSorts cs ss) (keySorts cs ss) := by
+    funext E s
+    simp only [sortOk, sortOkW, perG_eq_W]
+  rw [filterIter_eq (ok := sortOk cs ss ρ) (g := perSortsIter cs ss ρ) (fun _ => rfl) (fun _ _ => rfl) k E, h]
+  rfl
 
 /-- The sorts that are `sortOk` given these sorts: the greatest such set, computed from all sorts,
 and checked. -/

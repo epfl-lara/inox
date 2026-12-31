@@ -82,14 +82,14 @@ def Op.ends (o : Op) (u : SmtTerm) : SmtTerm → Bool
   | _ => false
 
 /-- The operation of `l` and `r`, grouped to the right: that of the operands of `l` and `r`. A unit
-that ends `l` goes where it ends `r` too. -/
+that ends `l` goes where it is `r` or ends `r` too. -/
 def Op.join (o : Op) (l r : SmtTerm) : SmtTerm :=
   match o, l with
   | .plus, .plus a b => .plus a (Op.join .plus b r)
   | .mult, .mult a b => .mult a (Op.join .mult b r)
   | .and, .and a b => .and a (Op.join .and b r)
   | .or, .or a b => .or a (Op.join .or b r)
-  | o, l => if o.unit l && o.ends l r then r else o.mk l r
+  | o, l => if o.unit l && (decide (r = l) || o.ends l r) then r else o.mk l r
 termination_by structural l
 
 /-- The term with its sums, products, conjunctions and disjunctions grouped to the right, but for
@@ -282,6 +282,18 @@ theorem Op.val_unit {o : Op} {u : SmtTerm} (h : o.unit u = true) (M : SmtModel) 
   · exact congrArg SmtValue.Numeral (Int.one_mul _)
   · exact congrArg SmtValue.Real (by simp [native_rmult, native_rat_to_real])
 
+/-- The operation of a unit with itself is the unit. -/
+theorem Op.val_unit_self {o : Op} {u : SmtTerm} (h : o.unit u = true) (M : SmtModel) :
+    o.val (__smtx_model_eval M u) (__smtx_model_eval M u) = __smtx_model_eval M u := by
+  unfold Op.unit at h
+  split at h
+  all_goals try simp only [Bool.false_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+  all_goals subst h
+  all_goals simp only [Op.val, __smtx_model_eval]
+  all_goals first
+    | rfl
+    | exact congrArg SmtValue.Real (by simp [native_rplus, native_rmult, native_rat_to_real])
+
 /-- A unit that ends the second operand is neutral on the left of the operation. -/
 theorem Op.val_unit_mk {o : Op} {u : SmtTerm} (h : o.unit u = true) (M : SmtModel) (a b : SmtTerm)
     (hb : b = u ∨ o.val (__smtx_model_eval M u) (__smtx_model_eval M b) = __smtx_model_eval M b) :
@@ -314,8 +326,10 @@ theorem Op.eval_join (o : Op) (M : SmtModel) (l r : SmtTerm) :
   case h_5 =>
     split
     · next h =>
-      simp only [Bool.and_eq_true] at h
-      exact (Op.val_ends h.1 M _ h.2).symm
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+      rcases h.2 with rfl | h2
+      · exact (Op.val_unit_self h.1 M).symm
+      · exact (Op.val_ends h.1 M _ h2).symm
     · exact Op.eval_mk _ M _ _
   · next a b =>
     simp only [__smtx_model_eval, Op.eval_join .plus M b r]
@@ -340,8 +354,11 @@ theorem Op.plainHead_join (o : Op) (l r : SmtTerm) : plainHead (o.join l r) = tr
   case h_5 =>
     split
     · next h =>
-      simp only [Bool.and_eq_true] at h
-      cases r <;> first | rfl | simp [Op.ends] at h
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+      obtain ⟨hu, rfl | h⟩ := h
+      · unfold Op.unit at hu
+        split at hu <;> first | rfl | cases hu
+      · cases r <;> first | rfl | simp [Op.ends] at h
     · cases o <;> rfl
   all_goals rfl
 

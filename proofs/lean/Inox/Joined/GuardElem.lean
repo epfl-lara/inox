@@ -73,7 +73,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy τs M T)) {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
-    (htg : tagsB S Sk k (lowTy τs M T) = true)
+    (htg : tagsB S Sk k (lowTy τs M T) = true) (hfT : finFreeD D (lowTy τs M T) = true)
     (hG : G g = some (typingGB m D O Ps S.cmap C' (.Env [] []) k T)) :
     GuardUp G O Ps P S C Cd CT (some g) T (lowTy τs M T) k := by
   have hel : elK E k = true := ekOf_elK hdE hk
@@ -88,7 +88,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   cases like_eq (noFn_foK (elK_foK hel)) hlk
   have hof := ek_ofTy hO hTW hnm hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk
-  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
+  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw (noFin_hasV hfT hv') (noFin_hasV hfT hw)).mp htr
   have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP hrp (hU _) hD hPD (hUr _)
     (fun _ _ _ h => by cases h) hK hE.fo hky
     (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1

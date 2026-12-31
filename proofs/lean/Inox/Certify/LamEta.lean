@@ -66,7 +66,7 @@ def LamSrc.etaOf (R : InputRead) (L : Link) (s : LamSrc) : Expr → Option SmtTe
 def LamSrc.etas (R : InputRead) (L : Link) (s : LamSrc) : List SmtTerm :=
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
-    if s.okB && !L.jfTy (erase (L.dTy R s.h)) && resOkB R Ts U then
+    if s.okB && !L.jfTy (erase (L.dTy R s.h)) && resOkB R U then
       (s.bodies R L Ts).filterMap (s.etaOf R L)
     else []
   | _ => []
@@ -75,9 +75,9 @@ section
 variable [inst : Inox.Bridge.FunTyping]
 
 /-- **A lambda that only applies a function value that it captures has the code of this.** -/
-theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    {L : Link} {D : List Data} {bs : List Binding} {M : SmtModel} {s : LamSrc} {u t : SmtTerm}
+theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {L : Link} [CloOk R L] {D : List Data} {bs : List Binding} {M : SmtModel} {s : LamSrc} {u t : SmtTerm}
     (h : s.Coded R L O D bs M u) (ht : t ∈ s.etas R L) :
     __smtx_model_eval M u = __smtx_model_eval M t := by
   unfold LamSrc.etas at ht
@@ -152,7 +152,7 @@ theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : In
     simp only
     rw [eval_list_vars (Inox.Joined.forall₂_imp_mem (bind_lookups hn.1.1 hbx) fun _ _ _ h => Inox.Lowered.lookup_append_left h)]
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure w) (w p) := by
-    refine csame_of_ev_results hO hTW (resOkB_spec hO hEC hTW hR hU) hs hs'.1
+    refine csame_of_ev_results hO hTW (resOkB_spec hU) hs hs'.1
       (fun {W} hW {n xs r} hx hr => ?_) fun {W} hW {n xs r} hx hr => ?_
     · obtain ⟨m, hm⟩ := (apply_sameBodies hO hG hcm
         (fun bx hbx => LamSrc.ctxH ok (fun p hp => (hv p hp).1.1) hx hbx)
@@ -206,8 +206,7 @@ theorem etaClauses_interps (R : InputRead) (is : List Interpretation) (r : TermS
     simp only [LamSrc.etas, bodies_interps]
     rfl
   funext ns
-  simp only [etaClauses, srcOk2, srcOkB_interps, withRefs_interps, h]
-  rfl
+  simp only [etaClauses, srcOk2_interps, h]
 
 /-- The lambdas `ns` have the codes of the function values that they only apply. -/
 def EtasEq (R : InputRead) (r : TermSteps) (L : Link) (ns : List (LamName LamRef)) (M : SmtModel) : Prop :=
@@ -218,7 +217,7 @@ def EtasEq (R : InputRead) (r : TermSteps) (L : Link) (ns : List (LamName LamRef
 theorem refEtas_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
-    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
+    (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L) (h5 : L'.appTy R = L.appTy R)
     (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) : refEtas R L' = refEtas R L := by
   funext D Γ n
@@ -234,9 +233,9 @@ theorem refEtas_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.
 
 /-- **The lambdas that the query names have the codes of the function values that they only apply**, in the models
 that agree with the graph of the link. -/
-theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -246,7 +245,7 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) : EtasEq R r L0 (lamNamesOf R r L0 C) M := by
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) : EtasEq R r L0 (lamNamesOf R r L0 C) M := by
   intro n hn hg h2 t ht
   have he : refEtas R L0 = refEtas R L := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
@@ -269,8 +268,8 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       next hc =>
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
       exact hc.1
-    exact LamSrc.etas_eq hO hEC hTW (fun on => (hR on).told)
-      (lamNames_coded hO hEC hRsp hTW hR hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h2 s hs hc.1 hc.2) ht
+    exact LamSrc.etas_eq hO hTW
+      (lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C n hn hg (srcOk2_ok h2).1 (srcOk2_ok h2).2 s hs hc.1 hc.2) ht
 
 theorem etaClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {M : SmtModel}
     (hw : model_wf M) {ns : List (LamName LamRef)} (h : EtasEq R r L ns M) :

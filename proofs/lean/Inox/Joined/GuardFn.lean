@@ -67,8 +67,7 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
-      exact ⟨i, [], rfl⟩) ⟨_, fun s Us hd _ => by
-        obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf hd; exact hE, hcoll⟩ n
+      exact ⟨i, [], rfl⟩) ⟨_, fun s Us _ hd => ontoKf_cl hd, hcoll⟩ n
 
 /-- `DataRight` of the datatypes of `kf`, for those of `rightKf` (`kind_right`). -/
 theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -84,11 +83,10 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
     DataRight O (programWithR (dataOf r) Rf eqs extra fe) (dataOf r) (L.sig R).cmap C CT L.kfdom L.nmE
       (L.rightKf R r) L.μ n :=
   have hEl := link_elKinds L R
-  have hCl := link_clKinds L R
-  kind_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) hO hTW hrp (kindsF_link hkf)
+  kind_right (E := (L.sig R).eqSorts) (Q := L.kfP R) hO hTW hrp (kindsF_link hkf)
     (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hcoll hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
     (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
-    (fun _ _ _ _ hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs))
+    (fun _ _ _ _ hks hs => kfP_keys hkf hks hs)
     (fun _ _ _ h => (rightKf_spec h).2.2) n
 
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
@@ -114,7 +112,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ T)) (hct : m.ct = linkCT O cd R L)
     {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
-    (htg : tagsB (L.sig R) Sk k (lowTy L.τs L.μ T) = true)
+    (htg : tagsB (L.sig R) Sk k (lowTy L.τs L.μ T) = true) (hfT : finFreeD D (lowTy L.τs L.μ T) = true)
     (hG : G g = some (typingGB m D O R.program (L.sig R).cmap
       (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) :
     GuardUp G O R.program P (L.sig R) (codesT O R.program cd) Cd (linkCT O cd R L) (some g) T
@@ -122,7 +120,6 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
   obtain ⟨hclT, hnf, hfk, hnk⟩ := gk_spec hk
   obtain ⟨hkf, hkA, hkeys⟩ := fnK_spec hfk
   have hEl := link_elKinds L R
-  have hCl := link_clKinds L R
   intro E' w
   refine ⟨hwf E' w, fun hwt => ⟨_, Inox.Lowered.guardVal_graph hG rfl, fun hb E0 hE0 => ?_⟩⟩
   have hw : HasV D w (lowTy L.τs L.μ T) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
@@ -133,13 +130,13 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
   cases like_eq hnk hlk
   rw [fnCodes_none (fnTyGraph_noFn hnf), hct] at hvk
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
-  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
+  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw (noFin_hasV hfT hv') (noFin_hasV hfT hw)).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
-    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hD hPD (hUr _) hfn hK
+    kA_right (E := (L.sig R).eqSorts) (Q := L.kfP R) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hD hPD (hUr _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
         obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
-      (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
+      (fun c s tps ks hks hs => kfP_keys hkf hks hs) hkA hm
       (Nat.lt_succ_self _) hwt hw hvk hc
   suffices h : O.has_type R.program E0 v T = true from
     ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, fun _ => h⟩

@@ -27,7 +27,8 @@ does, whether the functions of the input are partial or total (`lowers_stuckV`).
 def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
-    unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
+    unints := fun _ => none, unintsT := fun _ _ => none,
+    uconst := fun _ _ => none, inl := fun _ => none,
     gfuns := fun _ => none, lemmas := fun _ => none, urefs := [], total := false, isPartial := true,
     loose := false,
     invFn := fun _ => none, invSep := false }
@@ -86,7 +87,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := fun _ _ h => by simp [LSig.vals] at h, noEq := hC.noEq, wrapInf := hC.wrapInf,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invHead := hC.invHead, invFn := fun _ _ h => by simp [LSig.vals] at h, noEq := hC.noEq, wrapInf := hC.wrapInf,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
@@ -99,10 +100,10 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       holds := fun p h => hSrc.holds p (by simpa [LSig.vals] using h), keeps := hSrc.keeps,
       good := hSrc.good, pre := fun _ h => by simp [LSig.vals] at h,
       call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead,
-      qty := hSrc.qty }
+      qty := hSrc.qty, uconst := uconstsOk_none fun _ _ => rfl }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
-    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool,
+    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, fun _ _ _ _ _ h => by simp [LSig.vals] at h, hLamC.bool,
       LSig.results_none (.inr fun _ => rfl)⟩
     (fun _ _ _ h => by simp [LSig.vals] at h)
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.vals] at h,

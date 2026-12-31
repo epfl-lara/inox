@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ErasedCheck
 public import Inox.BagOwned
 public import Inox.BagInput.SolutionAt
 public import Inox.PairTy
@@ -136,29 +137,6 @@ theorem pairCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : 
       · cases h
     · cases h
 
-/-- The largest part of a list whose elements `p` accepts given this part, in at most `m` steps. -/
-def keepAll {α : Type} (p : List α → α → Bool) : Nat → List α → List α
-  | 0, _ => []
-  | m + 1, G => if G.all (p G) then G else keepAll p m (G.filter (p G))
-
-theorem keepAll_all {α : Type} {p : List α → α → Bool} :
-    ∀ (m : Nat) (G : List α), ∀ e ∈ keepAll p m G, p (keepAll p m G) e = true
-  | 0, _, _, h => by simp [keepAll] at h
-  | m + 1, G, e, h => by
-    unfold keepAll at h ⊢
-    split
-    · next hG => exact List.all_eq_true.1 hG e (by simpa only [hG, ite_true] using h)
-    · next hG => exact keepAll_all m _ e (by rwa [ite_eq_right hG] at h)
-
-theorem keepAll_sub {α : Type} {p : List α → α → Bool} :
-    ∀ (m : Nat) {G : List α} {e : α}, e ∈ keepAll p m G → e ∈ G
-  | 0, _, _, h => by simp [keepAll] at h
-  | m + 1, G, e, h => by
-    unfold keepAll at h
-    split at h
-    · exact h
-    · exact (List.mem_filter.1 (keepAll_sub m h)).1
-
 /-- Whether the sort `e` is encoded as `Inox.Encoded.PairSorts` says, where its fields are of types of
 `pairCheck` for the sorts `G`. -/
 def pairSortCheck (C : Coverage) (Ps P : Program) (D : Nat → Bool) (n : Nat)
@@ -240,7 +218,7 @@ theorem sortsChecked_of (hbl : belowCheck C = true) (hfx : ElemsFixed O C Re) (n
   · obtain ⟨⟨h1, h2⟩, h3, h4⟩ := hf
     exact ⟨checked_move (S := C.sig.noPreds.sig) (S' := sigOf C) rfl (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
         (fun _ _ hd => hd) h2 hk,
-      hfx T k (elemOf_move (S := C.sig.noPreds.sig) (ky := (sigOf C).keyTy) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
+      hfx T k (elemOf_move (S := C.sig.noPreds.sig) (er := (sigOf C).erased) (ky := (sigOf C).keyTy) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
         (fun _ h => foElem_sigOf (C := C) h)
         (fun _ _ h => keyTy_sigOf_map (fun i T hT hf => by rw [hT, elemsAt_lt (foElem_lt hf)]) h) h1 hk) h3 h4⟩
   · rcases hck with ⟨_, rfl, fs, hfs, rfl⟩ | ⟨fs, κs, rfl, hfs, rfl⟩
@@ -326,13 +304,13 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
   have hkyD : ∀ k t, kindBelow (top C) k = true → othersOk (tpOk C) C.sig.arity (pkOkOf C) false k = true →
       (sigOf C).keyTy (fun i T => T = elemsAt C i) k t → C.sig.noPreds.sig.keyTy (fun i T => T = elemsAt C i) k t :=
     fun _ _ hb ho h => keyTy_sigOf_back hel hpk h hb ho
-  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (lt := (sigOf C).lamTys) (et := (sigOf C).elemTys) (ky := (sigOf C).keyTy) (rf := (sigOf C).refine) hA
+  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (er := (sigOf C).erased) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (lt := (sigOf C).lamTys) (et := (sigOf C).elemTys) (ky := (sigOf C).keyTy) (rf := (sigOf C).refine) hA
     (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (quotFo_of (S := C.sig.noPreds) hsig.1.1.1.1.1.1.2) trivial
     kC kP kE (fun _ _ h => keyTy_sigOf_map (fun _ _ h _ => h) h) hkyD
     (KeysK.at (CSig.keysK C.sig.noPreds) hO C.names (elemsAt C)) (KeysK.pure (CSig.keysK C.sig.noPreds) (elemsAt C)) hB
-  refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0
+  refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (er := (sigOf C).erased) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0
       kC kP hkyD (kR s args k hr) ?_,
-    fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0
+    fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (er := (sigOf C).erased) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0
       kC kP hkyD ?_⟩
   · exact C.invs hok hB hFs hTe hr
   · obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
@@ -344,10 +322,10 @@ theorem pairTy_move {S : Sig} {N : Inox.Bags.Names} {T0 T0' : Nat → Ty} {κ κ
     {G : Id → List Ty → Kind → Prop} {n : Nat} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
     {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} {er : Id → Bool} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
     (hb : ∀ i, i < n → kindBelow n (κ i) = true) (hfo : ∀ i, S.foElem i = true → fe i = true) {T : Ty} {k : Kind}
     (h : PairTy S N T0 κ D G T k) :
-    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N T0' κ' D G T k := by
+    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky er) N T0' κ' D G T k := by
   induction h with
   | tparam a => exact fun _ => .tparam a
   | pure h hb' => exact fun _ => .pure h hb'
@@ -405,12 +383,12 @@ theorem pairSorts_of (hbl : belowCheck C = true) (n : Nat) :
 
 /-- The values of the encoded input that relate to typed values of the elements `C.pairs` that quantifiers range
 over, and check, are typed, where the check holds. -/
-theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.Ok)
+theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) {L : BagLink} (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hbl : belowCheck C = true) {n : Nat} (he : elemsCheck C R0 Re n = true) :
     ∀ i ∈ C.pairs, PairE O R0.program Re.program C.names (relAt O C R0 Re) (elemsAt C) (sigOf C) i := by
   intro i hm hq gt v v' hr hv hv'
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO hTW hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO hTW hR hok h hi hc
   by_cases hl : i < top C
   swap
   · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq

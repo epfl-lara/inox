@@ -1,0 +1,16 @@
+; Quantifiers that keep some of their parameters (`drop-variables`, `unused`) where the dropped
+; parameters are of datatypes with a value: the body doesn't mention them
+(set-option :assume-checked false)
+(declare-datatypes ((Lst 0)) (((Nil) (Cons (hd Int) (tl Lst)))))
+(declare-const x Int)
+(set-info :status unsat)
+(push 1)
+(assert (forall ((z Lst) (u Int)) (> (+ x u) u)))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((u Int) (v Lst)) (> (+ x u) u)))
+(assert (< x 0))
+(check-sat)
+(pop 1)

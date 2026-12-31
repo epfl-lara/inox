@@ -103,6 +103,20 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
   function values where that of the input compares their applications.
+- `failInstClauses`: an instance of a quantifier whose body may get stuck holds, or its body gets stuck
+  there, since the quantifier skips such instances. `failBodyP` gives the term that is false exactly where
+  the body has a value. A recursive function may diverge and has no such term, so for its calls `stuckT`
+  ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
+  gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
+  stuck under the facts of the path to it, and `safeE` checks that no others can.
+- `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
+  step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
+  [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
+  the facts that unfold a call into the symbols that name the parts of its body, whatever connectives
+  join them. The predicate must hold or fail at any arguments of its types (`propTotB`,
+  [`Inox/Joined/PredTotal.lean`](../Inox/Joined/PredTotal.lean)): its body is made of connectives,
+  quantifiers, nested ones included, and Boolean expressions that have a value. The quantifiers may range
+  over functions neither directly nor inside of a datatype.
 
 ## The rules theorem, once
 
@@ -177,8 +191,13 @@ the applications of a lambda that captures it are then not those of its body. Th
 - calls of functions of the input that always give a value (`classOf`, `Inox/Joined/Valued.lean`),
   such as a composition of functions, at arguments that it takes. A call that may give no value is
   excluded, since the script says nothing of such a call;
+- applications of function values by the dispatchers of the query, and constructions, fields and operations of such
+  terms (`capApp_spec`, `capCuts`): the default values that a model takes are results of the types of the function
+  values (`appsValued_of`), so that the applications have values of the input;
 - constants that a step of the certificate defines as such a term, such as another lambda that the
   same body creates. The rules ask for these definitions as a guard of the lambda.
+  Where another lambda captures such a constant, the check reads its code with the definition in place
+  (`nestedConsts`, [`AppResults.lean`](../Inox/Joined/AppResults.lean)).
 
 The lambda may capture variables that lets of the body bind, of any types. The query passes the
 function symbol the arguments of the instance only, so the link reads the lambda with these lets
@@ -206,6 +225,16 @@ applications in the places of the operations (`opBodies`). `applyOps_vals` (`Ino
 states that the two bodies have the same values, wherever the operation is and whether the
 evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
 divisions, applications of function values and calls of uninterpreted functions.
+They may be operands of operations on tuples, strings, bitvectors, sets, bags and maps too (`exchangeIn`).
+An operation on constants alone stays in the body, even if it is of the form of such a lambda, so the bodies
+are compared with it as an operation and as an application (`appliedOps`).
+
+A fact then unfolds a lambda to a body that applies another one, `x => x(c) + 1` at `f` to `v(f) + 1` where `v` is
+`x => x(c)`, and Inox compares the lambdas that capture such applications under the guard that these are equal. The
+clauses that say what the bodies are at the applications in the results and in the guards of the facts
+(`lamBodyClauses`, [`Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)) relate the two, and the calls of
+these bodies are among those whose values the check looks for (`lamBodyCalls`,
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)).
 
 **The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
 before it unfolds them, so a lambda of the script may have another body than that of the input:
@@ -232,6 +261,12 @@ lambdas: from the calls that it goes through, an application of a known lambda a
 body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
 covered too.
 
+**The arguments of an application.** An application stands for one of a function value of Inox only where its
+arguments are values of Inox (`argValB`): terms of a sort whose elements all are, captured variables, and calls that
+evaluation goes through. The elements of the sort of the reals aren't, as the reals of Inox are the rational numbers,
+so an argument of this sort is a term of arithmetic over literals and over such variables and calls (`ratB`,
+[`Rules/RatTerms.lean`](../Inox/Rules/RatTerms.lean)).
+
 **Bodies that the solver simplified.** The equation of a lambda that a function creates is that of the
 instance, where captured values may have been folded in: a lambda that captures one value twice, or a
 value that is also a literal of its body, can't be read back from it. The certificate has the
@@ -241,13 +276,16 @@ from there, and from the instance where the two differ.
 **Lambdas that are equal.** Two lambdas of one body are equal where the terms that they capture are
 (`lamPairs_eq`, [`Certify/LamPairs.lean`](../Inox/Certify/LamPairs.lean)): the two bodies are compared
 after the simplification of the input, up to the names of variables, and the pairs of captured terms are
-those that this match pairs. Where the results are function values or hold some, and the input doesn't compare
-functions by their results (`resOkB`), the bodies are compared as the input has them, without the
-simplification. A lambda whose body has a term of the variables that it captures alone, such
+those that this match pairs. Two lambdas with the same results are one, also where these results are functions,
+or tuples and data of functions (`csame_of_ev_results`, [`Joined/SameDeep.lean`](../Inox/Joined/SameDeep.lean)).
+Where the results hold collections of functions (`resOkB`), the bodies are compared as the input has them, without
+the simplification. A lambda whose body has a term of the variables that it captures alone, such
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
 equal where they capture other variables, or where one has a literal in the place of a variable of the
-other: `x => x + 3`, and `x => x + n` where `n` is 3. The terms may also be in lambdas of the body, at any depth
+other: `x => x + 3`, and `x => x + n` where `n` is 3. The certificate prints sums and products without their
+grouping, so `(x + c) + y` is read as `x + (c + y)`, where `x + c` is no term: the operands that a lambda captures
+are grouped again if they are next to each other (`grouped`, [`Joined/SimpSame.lean`](../Inox/Joined/SimpSame.lean)). The terms may also be in lambdas of the body, at any depth
 (`nestOk_same`, [`Certify/LamNest.lean`](../Inox/Certify/LamNest.lean)): evaluation then gives closures that
 capture other values, which are of one class as their results are (`csame_of_at`,
 [`Joined/SameAt.lean`](../Inox/Joined/SameAt.lean)). The lambdas that are compared are those of the query and
@@ -259,6 +297,28 @@ those that a clause names by a call of the function that lifts them (`lamNamesOf
 fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
 [`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
 such an application only once simplified.
+
+**Lambdas that apply what a call returns.** `x => g(1)(x)` captures `g`, and has the results of the lambda `x => h(x)`
+that captures the value `h` of `g(1)`, where evaluation goes through `g(1)`: in the query, where the call of this
+application has a value (`LamSrc.Coded.capture`, [`Certify/LamApps.lean`](../Inox/Certify/LamApps.lean)). The same holds of
+the calls of the functions of the input, under partial functions (`CallsBack`), and of results that aren't functions, whose
+equality the lowering keeps, or sets, maps, tuples and values of datatypes that hold functions, where the type of the term is of such
+a kind (`cloK`, `classOk_same`, [`Certify/CapClass.lean`](../Inox/Certify/CapClass.lean)). What is captured is any term of captured
+values, literals, applications, calls, fields and components of tuples (`LamSrc.capTm`), of conditionals, constructions and tuples
+of these, of operations on scalars, of lambdas that the query names
+([`Certify/CapTm.lean`](../Inox/Certify/CapTm.lean)), and of operations on sets and maps: updates and selections of maps, and
+insertions, unions, intersections, differences, memberships, inclusions and non-empty finite sets, of tests of constructors,
+and of comparisons of values whose equality the lowering keeps
+([`Certify/CapOps.lean`](../Inox/Certify/CapOps.lean)). A term may be captured whole or in parts, so three choices
+are tried (`CapMode`): the terms that only read others, those that build values too, and tests of constructors
+besides, as in a conditional between values of a datatype. The value of each of these in the query is found once for all of them, by
+the translation of the operation on variables (`op_smt`). Constant maps aren't captured as terms. All of this holds in the lambdas
+of the body too: `x => g(1).f(x)` has the code of
+`x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of
+their results are too (`LamSrc.captured`). The typings of the captured values are those of `capDTy`
+([`Certify/CapTypes.lean`](../Inox/Certify/CapTypes.lean)). The lambdas that
+this gives have one code with the function values that they only apply, and with the lambdas that have the same body, under
+the conditions of the calls (`capClauses`).
 
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth
@@ -284,6 +344,8 @@ programs whose functions may not terminate.
   the clauses `(=> b c)` that a later `Enables` rule adds included, and puts the steps that then
   depend on each other next to each other. `Inox/Rules/Model.lean` holds of any steps that have the
   assumptions of the proof as clauses (`closedCheck`), so that nothing relies on the arrangement.
+  The constants of lambdas that a cycle of steps defines have their definitions without the guards, and a
+  target in a cycle that starts calls means the parts of its blockers that are outside of the cycle.
 - **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
   under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).

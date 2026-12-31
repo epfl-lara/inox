@@ -80,7 +80,7 @@ theorem tuple_typed (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : Lis
     simp only [hs, Bool.and_true, Bool.not_eq_eq_eq_not, Bool.not_true, List.isEmpty_eq_false_iff]
     intro h
     exact hn (List.eq_nil_of_length_eq_zero (by simpa [selsE_length] using congrArg List.length h))
-  simp [stepRoot, ht, hc]
+  simp [stepRoot, stepRootV, ht, hc]
 
 /-- The selections of the fields `fs` of `e`, in order. -/
 def selsA (e : Expr) (fs : List Param) : List Expr := fs.map fun p => .ADTSelector e (fieldName p)
@@ -111,7 +111,7 @@ theorem eta_typed_some (fns : List FunDef) (pos : List Nat) (keep : Bool) (Gs : 
     · simp [hk rfl]
   have hc' : adtEtaT cs ss GT keep Γ (.ADT c tps (selsA e fs)) e = true := by
     simp only [adtEtaT, hTt, hTe, Inox.tyBeq_refl, hi, ha, hk', Bool.and_self]
-  simp [stepRoot, hTt, hc']
+  simp [stepRoot, stepRootV, hTt, hc']
 
 /-- D7: the construction of the fields of a term of its type, of a sort without invariant, whose
 first field is a field of no other constructor, is the term, for any type arguments and any term, as

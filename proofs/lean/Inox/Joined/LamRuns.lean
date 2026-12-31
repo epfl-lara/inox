@@ -192,7 +192,7 @@ end
 /-- `nrm` keeps the value of Logos of a value of a type that the semantics compares. -/
 theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
     {v : Value} {T : Ty} (hT : qArg S T = true) (h : HasV D v T) : trV D (nrm v) = trV D v :=
-  (trV_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)).mpr
+  trV_eq_of_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)
     (canonD_nrm v)
 
 mutual
@@ -495,6 +495,8 @@ structure LamLow (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : Lis
   det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
     (L.detSorts R).contains (fun U => foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) U && foKeys (pCs R.program) (pSs R.program) U)
     k (erase U) (sigOf q.eq).ret = true
+  /-- the function values take no maps that are lowered to tables (`tabKeyOf`) -/
+  noTab : ∀ T ∈ Ts, tabKeyOf T = none
 
 /-- The types of the variables of `e` in the body of a lambda, by the kinds of the captured
 variables (`Γ`) and of the parameters `ps`, which are `ys` in the query: those that the kinds tell. -/
@@ -555,7 +557,7 @@ theorem runs_of_answer [ByResults] (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) (hcs : Inox.Subst.ConstsOk G cs vars)
     (hEt : EnvTy D q.ctx (.Env tys vars))
-    (hbody : HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
+    (hbody : Inox.Bridge.HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
     {ws : List Value} (hws : List.Forall₂ (fun u p => HasV D u p.2) ws xs0) {a : Value}
     {gg : List Value → Result Value} (hgg : G h = some gg) (hans : gg (.IntV i :: ws) = .Ok a)
     (haT : HasV D a (sigOf q.eq).ret) :
@@ -586,7 +588,8 @@ theorem runs_of_answer [ByResults] (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound
     exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
-    (hks ▸ hl.args) (hks ▸ hl.keys) hvk hse (List.forall₂_map_right_iff.mpr hws)
+    (hks ▸ hl.args) (hks ▸ hl.keys) hvk
+    ((canonAs_none hl.noTab ws2).symm.trans (hse.trans (canonAs_none hl.noTab _))) (List.forall₂_map_right_iff.mpr hws)
   rw [← hks] at hH hvk'
   replace hwsT : List.Forall₂ (fun u p => HasV D u p.2) ws' xs0 :=
     List.forall₂_map_right_iff.mp hwsT

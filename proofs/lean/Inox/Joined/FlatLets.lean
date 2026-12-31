@@ -186,14 +186,34 @@ def placeLets (a : Expr) : Nat → Expr → Expr
       else e
     | e => e
 
-/-- The construction `e` with the lets among its operands in place whose values it evaluates first,
-with these lets and without them. -/
+mutual
+
+/-- Whether neither of the constructions `e` and `e1` has a value where `a` has none, for the same reason:
+both evaluate `a` before anything else that may fail or not terminate (`firstB`), or before anything else
+but operands that they share, such as a call. -/
+def failsAlike (F : FlatSig) (Γ : FlatCtx) (a : Expr) : Nat → Expr → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, e, e1 => firstB F Γ a 1000 e && firstB F Γ a 1000 e1 || match e, e1 with
+    | .ADT c tps es, .ADT c1 tps1 es1 => decide (c = c1) && tysEqB tps tps1 && failsAlikeL F Γ a n es es1
+    | .Tuple es, .Tuple es1 => failsAlikeL F Γ a n es es1
+    | _, _ => false
+
+/-- `failsAlike` of operands that are evaluated in turn. -/
+def failsAlikeL (F : FlatSig) (Γ : FlatCtx) (a : Expr) : Nat → List Expr → List Expr → Bool
+  | 0, _, _ => false
+  | n + 1, e :: es, e1 :: es1 => failsAlike F Γ a n e e1 || exprEq 1000 e e1 && failsAlikeL F Γ a n es es1
+  | _, _, _ => false
+
+end
+
+/-- The construction `e` with the lets among its operands in place whose values it evaluates first, or after
+operands that have no lets, with these lets and without them (`failsAlike`). -/
 def flatArgs (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => match firstLet 1000 e with
     | some a =>
       let e1 := placeLets a 1000 e
-      if firstB F Γ a 1000 e && firstB F Γ a 1000 e1 then flatArgs F Γ n e1 else e
+      if failsAlike F Γ a 1000 e e1 then flatArgs F Γ n e1 else e
     | none => e
 
 /-- `e` with the lets in place whose values the body evaluates first, `n` deep. -/
@@ -699,6 +719,72 @@ theorem placeLets_eval (hA : Inox.FLocal.ALocal As) {P : Program} {fuel : Int} {
       · rfl
     · rfl
 
+mutual
+
+/-- Two constructions of `failsAlike` have the same result where `a` has no value, which isn't a value. -/
+theorem failsAlike_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
+    (hΓ : Γ.Holds F.K Cd env) {fuel : Int} {a : Expr} {r : Bool}
+    (ha : fevalA As G O Pr fuel env a = noVal r) : ∀ (n : Nat) (e e1 : Expr), failsAlike F Γ a n e e1 = true →
+      fevalA As G O Pr fuel env e = fevalA As G O Pr fuel env e1 ∧ ∀ v, fevalA As G O Pr fuel env e ≠ .Ok v
+  | 0, _, _, h => by simp [failsAlike] at h
+  | n + 1, e, e1, h => by
+    unfold failsAlike at h
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · rw [Bool.and_eq_true] at h
+      rw [firstB_eval hO hF hΓ ha _ _ h.1, firstB_eval hO hF hΓ ha _ _ h.2]
+      exact ⟨rfl, fun v => by cases r <;> simp [noVal]⟩
+    · split at h
+      · next c tps es c1 tps1 es1 =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, ht⟩, h⟩ := h
+        obtain ⟨he, hn⟩ := failsAlikeL_eval hO hF hΓ ha n es es1 h
+        cases tysEqB_eq ht
+        refine ⟨by rw [fevalA, fevalA, he], fun v hv => ?_⟩
+        rw [fevalA] at hv
+        cases hl : feval_listA As G O Pr fuel env es with
+        | Ok vs => exact hn vs hl
+        | Stuck => simp [hl] at hv
+        | OutOfFuel => simp [hl] at hv
+      · next es es1 =>
+        obtain ⟨he, hn⟩ := failsAlikeL_eval hO hF hΓ ha n es es1 h
+        refine ⟨by rw [fevalA, fevalA, he], fun v hv => ?_⟩
+        rw [fevalA] at hv
+        cases hl : feval_listA As G O Pr fuel env es with
+        | Ok vs => exact hn vs hl
+        | Stuck => simp [hl] at hv
+        | OutOfFuel => simp [hl] at hv
+      · cases h
+
+theorem failsAlikeL_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
+    (hΓ : Γ.Holds F.K Cd env) {fuel : Int} {a : Expr} {r : Bool}
+    (ha : fevalA As G O Pr fuel env a = noVal r) : ∀ (n : Nat) (es es1 : List Expr),
+      failsAlikeL F Γ a n es es1 = true →
+      feval_listA As G O Pr fuel env es = feval_listA As G O Pr fuel env es1 ∧
+        ∀ vs, feval_listA As G O Pr fuel env es ≠ .Ok vs
+  | 0, _, _, h => by simp [failsAlikeL] at h
+  | _ + 1, [], _, h => by simp [failsAlikeL] at h
+  | _ + 1, _ :: _, [], h => by simp [failsAlikeL] at h
+  | n + 1, e :: es, e1 :: es1, h => by
+    simp only [failsAlikeL, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨h, h2⟩
+    · obtain ⟨he, hn⟩ := failsAlike_eval hO hF hΓ ha n e e1 h
+      rw [feval_listA, feval_listA, ← he]
+      cases hv : fevalA As G O Pr fuel env e with
+      | Ok v => exact absurd hv (hn v)
+      | Stuck => exact ⟨rfl, fun _ => by simp⟩
+      | OutOfFuel => exact ⟨rfl, fun _ => by simp⟩
+    · cases exprEq_eq _ _ _ h
+      obtain ⟨he, hn⟩ := failsAlikeL_eval hO hF hΓ ha n es es1 h2
+      refine ⟨by rw [feval_listA, feval_listA, he], fun vs hv => ?_⟩
+      rw [feval_listA] at hv
+      cases hl : feval_listA As G O Pr fuel env es with
+      | Ok ws => exact hn ws hl
+      | Stuck => cases hx : fevalA As G O Pr fuel env e <;> simp [hx, hl] at hv
+      | OutOfFuel => cases hx : fevalA As G O Pr fuel env e <;> simp [hx, hl] at hv
+
+end
+
 /-- `flatArgs` has the results of the construction. -/
 theorem flatArgs_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G Pr) {Γ : FlatCtx}
     {env : Env} (hΓ : Γ.Holds F.K Cd env) {fuel : Int} : ∀ (n : Nat) (e : Expr),
@@ -711,11 +797,10 @@ theorem flatArgs_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G P
       simp only
       split
       · next h =>
-        rw [Bool.and_eq_true] at h
         rw [flatArgs_eval hO hA hF hΓ n]
         have hn : ∀ r, fevalA As G O Pr fuel env a = noVal r →
             fevalA As G O Pr fuel env (placeLets a 1000 e) = fevalA As G O Pr fuel env e := fun r ha =>
-          (firstB_eval hO hF hΓ ha _ _ h.2).trans (firstB_eval hO hF hΓ ha _ _ h.1).symm
+          (failsAlike_eval hO hF hΓ ha _ _ _ h).1.symm
         cases ha : fevalA As G O Pr fuel env a with
         | Ok w => exact placeLets_eval hA ha _ _
         | Stuck => exact hn true ha

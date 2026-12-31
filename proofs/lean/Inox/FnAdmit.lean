@@ -34,9 +34,15 @@ for both, and the functions of a type of `G` correspond to those of what the enc
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags
 
+/-- The types of a list, as the set of types at which `encOracle` admits only encodings. -/
+instance : Coe (List (Ty × Kind)) (Set (Ty × Kind)) := ⟨fun l => {p | p ∈ l}⟩
+
+@[simp] theorem mem_listSet {l : List (Ty × Kind)} {p : Ty × Kind} :
+    p ∈ (↑l : Set (Ty × Kind)) ↔ p ∈ l := Iff.rfl
+
 section
 variable (O : Oracle) (Ps P : Program) (N : Names)
-  (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (G : List (Ty × Kind)) (L : List LambdaEntry)
+  (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (G : Set (Ty × Kind)) (L : List LambdaEntry)
 
 /-- The value encodes a function that the input admits at a type of `G`, which the encoder makes `t` of, and that is as
 `FnFits` says. -/
@@ -77,7 +83,7 @@ end
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
-  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {G : List (Ty × Kind)} {L : List LambdaEntry}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {G : Set (Ty × Kind)} {L : List LambdaEntry}
 
 /-- `tagAdmits` is what `O` admits at the types that values have. -/
 theorem tagAdmits_eq {Q : Program} {t : Ty} {f' : Value} (h : ∀ ps U, t ≠ .PiType ps U) :
@@ -90,7 +96,7 @@ theorem tagAdmits_of_ne {Q : Program} (hQ : Q ≠ P) {t : Ty} {f' : Value} :
 
 /-- Where `G` has no types, `tagAdmits` is what `O` admits. -/
 theorem tagAdmits_nil {Q : Program} {t : Ty} {f' : Value} :
-    tagAdmits O P N [] Q t f' = O.admits Q t f' := by
+    tagAdmits O P N ∅ Q t f' = O.admits Q t f' := by
   rw [tagAdmits, ite_eq_right fun ⟨_, _, _, _, _, h⟩ => by simp [ExactAt] at h]
 
 open Classical in

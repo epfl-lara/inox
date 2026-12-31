@@ -46,6 +46,21 @@ theorem ftruth_of_leaf (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env
     · rw [Inox.FLocal.ftruth_capture hA] at h
       exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl A) (by omega) b env').ok h
 
+/-- Where an expression that `ftruth` reads as a leaf evaluates, with some fuel more, as `b` does in
+`env'`, it holds or fails with that fuel where `b` does there. -/
+theorem ftruth_leaf_of (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env env' : Env}
+    {e b : Expr} {r : Bool} (he : Inox.FMono.propForm e = false)
+    (hv : fevalA A G O P (max f 0 + 1) env e = fevalA A G O P (max f 0 + 1) env' b)
+    (h : ftruthA A G O P f env' b = .Ok r) : ftruthA A G O P (max f 0 + 1) env e = .Ok r := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, hv]
+  cases hb : Inox.FMono.propForm b
+  · have h' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl A) (by omega : f ≤ max f 0 + 1) b env').ok h
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hb] at h'; exact h'
+  · rw [Inox.FMono.feval_propForm hb]
+    simp only [Inox.FMono.leafT, hb, show ¬ max f 0 + 1 ≤ 0 by omega, ↓reduceIte]
+    rw [Inox.FLocal.ftruth_capture hA]
+    exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl A) (by omega) b env').ok h
+
 /-- An assumption that `ftruth` decides holds, and its body holds or fails as it does. -/
 theorem ftruth_assume (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env}
     {p b : Expr} {r : Bool} (h : ftruthA A G O P f env (.Assume p b) = .Ok r) :
@@ -101,6 +116,15 @@ theorem ftruth_let (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env : E
   | Ok w => exact ⟨w, rfl, ftruth_of_leaf hO hA rfl (by rw [fevalA, hw]) h⟩
   | Stuck => simp [hw, Inox.FMono.leafT] at hv
   | OutOfFuel => simp [hw, Inox.FMono.leafT] at hv
+
+/-- A binding holds or fails, with some fuel, where its body does in the environment with the value
+that it binds. -/
+theorem ftruth_let_of (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env}
+    {x : Id} {v b : Expr} {w : Value} {r : Bool} (hw : fevalA A G O P f env v = .Ok w)
+    (h : ftruthA A G O P f (env_bind env x w) b = .Ok r) :
+    ftruthA A G O P (max f 0 + 1) env (.Let x v b) = .Ok r :=
+  ftruth_leaf_of hO hA rfl (by
+    rw [fevalA, (Inox.FMono.feval_mono_allA hO (Asm.Le.refl A) (by omega) v env).ok hw]) h
 
 /-- A binding whose variable isn't free in its body holds or fails as its body does. -/
 theorem ftruth_let_unused (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env : Env}

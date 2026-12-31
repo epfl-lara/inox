@@ -20,7 +20,7 @@ import all Logos.Sexp
 /-!
 # Extensional equality at tuples and datatypes with function values
 
-Extensional equality of two function values of a type of `extTy` is the equality of their codes
+Extensional equality of two function values of a type of `extTo` is the equality of their codes
 (`Inox/Joined/ClassKinds.lean`), and that of two values of a first-order type is the equality of the semantics
 (`ext_canonD`), which the lowering keeps (`eqK_of`). A tuple, and a construction of a datatype
 without an equality of its own, are extensionally equal to another where their components are, and

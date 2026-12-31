@@ -2547,7 +2547,7 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
     let T' := tyAt (tparams.zip tps) T
     FunTyped O R T' (interpClosure T' ps b) ∧
       O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
-      (R.total = true → ResultsRefined O R T' (interpClosure T' ps b)) := by
+      ResultsRefined O R T' (interpClosure T' ps b) := by
   simp only [mergesTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hm, hT⟩ := h _ hb
   obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
@@ -2556,7 +2556,7 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
   have hT1 : mergeTyOk wide (partialFns R.program) R.ctors R.sorts (tyAt (tparams.zip tps) T) = true := by
     rw [partialFns_program]; exact hT
   obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
-  exact ⟨h1, h2, fun _ => mergeInterp_refined hO hT1 hn⟩
+  exact ⟨h1, h2, mergeInterp_refined hO hT1 hn⟩
 
 theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Ty → Bool}
     (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
@@ -2566,7 +2566,8 @@ theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpr
   simp only [mergesOnlyCheck, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hu, hi⟩ := h
   refine ⟨hC, fun f T hf => ?_, fun f tparams T hf tps ps _ _ b hb hl =>
-    mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl⟩
+    have h := mergesTyped_of_check (R := { R with interps := is }) hO hadm hi hf hb hl
+    ⟨h.1, h.2.1, fun _ => h.2.2⟩⟩
   have := hu _ hf
   simp at this
 

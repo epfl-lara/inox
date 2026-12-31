@@ -526,8 +526,8 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
     cases vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | tuple hs => exact ⟨_, rfl, anyRs_vks hs⟩
-    | kind hk h =>
-      rename_i k
+    | @kind k _ _ hk _ h =>
+      
       cases k with
       | data _ => cases vk_data.mp h
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
@@ -567,8 +567,8 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     cases vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc, .inl ⟨rfl, rfl⟩⟩, anyRs_vks hs⟩
-    | kind hk h =>
-      rename_i k
+    | @kind k _ _ hk _ h =>
+      
       cases k with
       | data s =>
         obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h
@@ -586,37 +586,41 @@ theorem vk_set {K : CMap} {C : Codes} {A : Option Ty} {e : LK} {b : Ty} {xs : Li
 
 /-- The lookups of the map of the entries `xs` and the default `d`, with the representatives of the
 values of quotients in it, are lowered to those of the entries `xs'` and the default `d'`. -/
-def MapRel (K : CMap) (C : Codes) (a b : LK) (kt vt : Ty) (xs : List MapEntry) (d : Value)
-    (xs' : List MapEntry) (d' : Value) : Prop :=
+def MapRel (K : CMap) (C : Codes) (A : Option Ty) (a b : LK) (kt vt : Ty) (xs : List MapEntry)
+    (d : Value) (xs' : List MapEntry) (d' : Value) : Prop :=
   ∃ ys e, RepV C.rep (.MapV kt vt xs d) (.MapV kt vt ys e) ∧
-    LookRel (Own.VK K C a) (Own.VK K C b) ys e xs' d'
+    MapLooks (Own.VK K C a) (Own.VK K C b) A a ys e xs' d'
 
 /-- The lowering of a map is a map, whose lookups and default are the lowerings of those of the map
 with the representatives of its keys and values. -/
 theorem vk_map {K : CMap} {C : Codes} {A B : Option Ty} {a b : LK} {kt vt : Ty}
     {xs : List MapEntry} {d v' : Value} (h : VK K C (.mmap A B a b) (.MapV kt vt xs d) v') :
-    ∃ kt' vt' xs' d', v' = .MapV kt' vt' xs' d' ∧ MapRel K C a b kt vt xs d xs' d' := by
+    ∃ kt' vt' xs' d', v' = .MapV kt' vt' xs' d' ∧ K.KeyTag A kt' ∧
+      MapRel K C A a b kt vt xs d xs' d' := by
   cases v' <;> simp only [VK] at h
   obtain ⟨u, r, h⟩ := h
   cases r with
   | leaf hl => simp [isLeaf] at hl
-  | map r rd => exact ⟨_, _, _, _, rfl, _, _, .map r rd, by simp only [Own.VK] at h; exact h.2⟩
+  | map r rd =>
+    simp only [Own.VK] at h
+    exact ⟨_, _, _, _, rfl, h.1, _, _, .map r rd, h.2⟩
 
 /-- Where no representatives are chosen, these are the lookups of the map itself. -/
-theorem MapRel.look {K : CMap} {C : Codes} (hr : C.Plain) {a b : LK} {kt vt : Ty}
-    {xs xs' : List MapEntry} {d d' : Value} (h : MapRel K C a b kt vt xs d xs' d') :
-    LookRel (fun x y => VK K C a x y) (fun x y => VK K C b x y) xs d xs' d' := by
+theorem MapRel.look {K : CMap} {C : Codes} (hr : C.Plain) {A : Option Ty} {a b : LK} {kt vt : Ty}
+    {xs xs' : List MapEntry} {d d' : Value} (h : MapRel K C A a b kt vt xs d xs' d') :
+    MapLooks (fun x y => VK K C a x y) (fun x y => VK K C b x y) A a xs d xs' d' := by
   obtain ⟨ys, e, r, h⟩ := h
   rw [hr] at r
   cases repV_own_eq r
   simpa only [vk_own hr] using h
 
-theorem MapRel.default {K : CMap} {C : Codes} {a b : LK} {kt vt : Ty} {xs xs' : List MapEntry}
-    {d d' : Value} (h : MapRel K C a b kt vt xs d xs' d') : VK K C b d d' := by
+theorem MapRel.default {K : CMap} {C : Codes} {A : Option Ty} {a b : LK} {kt vt : Ty}
+    {xs xs' : List MapEntry} {d d' : Value} (ht : tabAt A a = none) (h : MapRel K C A a b kt vt xs d xs' d') :
+    VK K C b d d' := by
   obtain ⟨ys, e, r, h⟩ := h
   cases r with
   | leaf hl => simp [isLeaf] at hl
-  | map _ rd => exact vk_rep.mpr ⟨_, rd, h.1⟩
+  | map _ rd => exact vk_rep.mpr ⟨_, rd, mapLooks_default ht h⟩
 
 /-! ## One step of the typing of a lowered value -/
 
@@ -693,7 +697,8 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     (∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true) ∧
     (∀ x y, MapEntry.MapEntry x y ∈ xs →
       O.has_type P env x u = true ∧ O.has_type P env y w = true) ∧
-    MapRel K C a b kt vt xs d xs' d' ∧ LTyped O P K C env b w d d') ∨
+    K.KeyTag A kt' ∧ MapRel K C A a b kt vt xs d xs' d' ∧
+    (tabAt A a = none → LTyped O P K C env b w d d')) ∨
     -- a map at a kind of no maps: its typing as it is
     ((¬ ∃ A B a b, k = .mmap A B a b) ∧ LTyped O P K C env k (.MapType u w) v v')
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
@@ -774,9 +779,9 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} (hR : C.RepTyped O P)
     by_cases hkm : ∃ A B a b, k = .mmap A B a b
     · obtain ⟨kt, vt, xs, d, rfl, hu, hw, hd, hxs, hdist⟩ := (has_type_map hO hTW).mp h
       obtain ⟨A, B, a, b, rfl⟩ := hkm
-      obtain ⟨kt', vt', xs', d', rfl, hl⟩ := vk_map hk
+      obtain ⟨kt', vt', xs', d', rfl, hA, hl⟩ := vk_map hk
       exact .inl ⟨A, B, a, b, kt, vt, xs, d, kt', vt', xs', d', rfl, rfl, rfl, hu, hw, hdist, hxs,
-        hl, hd, hl.default⟩
+        hA, hl, fun ht => ⟨hd, hl.default ht⟩⟩
     · exact .inr ⟨hkm, h, hk⟩
   | .BagType u, v, v', ⟨h, hk⟩ => ⟨hk, (has_type_bag hO hTW).mp h⟩
   | .ADTType s args, v, v', ⟨h, hk⟩ => by

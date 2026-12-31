@@ -137,7 +137,7 @@ theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR Ws P (.Functi
   | base h => cases a <;> simp [baseV] at h
   | fo _ _ _ _ _ _ _ _ _ hf _ => exact hf
   | clo => exact ⟨_, _, _, rfl⟩
-  | perm hT => simp [foTy] at hT
+  | perm hT | permK hT => simp [foTy] at hT
 
 /-! ## Lowering along erased types -/
 

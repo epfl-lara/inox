@@ -136,6 +136,40 @@ def reachesBody (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : SmtTe
         reachesW (substSmt (bindParams e.params (smtArgs c'))) K c true rhs
     | _ => false
 
+/-- `reachesBody`, which converts only the bodies of the equations of the function of `c'`. -/
+def reachesBodyOnce (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : SmtTerm) : Bool :=
+  let f := smtHead c'
+  let us := smtArgs c'
+  eqs.any fun e => match e.term with
+    | .Apply (.Apply (.UOp .eq) lhs) rhs =>
+      decide (smtHead (__eo_to_smt lhs) = f) && paramsB e.params us &&
+        reachesW (substSmt (bindParams e.params us)) K c true (__eo_to_smt rhs)
+    | t => match __eo_to_smt t with
+      | .eq lhs rhs =>
+        decide (smtHead lhs = f) && paramsB e.params us &&
+          reachesW (substSmt (bindParams e.params us)) K c true rhs
+      | _ => false
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem reachesBody_eq_once : @reachesBody = @reachesBodyOnce := by
+  funext eqs K c c'
+  unfold reachesBody reachesBodyOnce
+  refine congrArg (List.any eqs) (funext fun e => ?_)
+  obtain ⟨t⟩ := e
+  dsimp only
+  split
+  · next h =>
+    split
+    · obtain ⟨rfl, rfl⟩ := SmtTerm.eq.inj h
+      rfl
+    · rw [h]
+  · next h =>
+    split
+    · exact (h _ _ rfl).elim
+    · split
+      · next h' => exact (h _ _ h').elim
+      · rfl
+
 /-- The universal quantifiers that the evaluation of an expression of the query assumes on its
 way: those of its assumptions, and those of the first operands of its conjunctions, disjunctions
 and negations, which it evaluates first. -/
@@ -460,6 +494,33 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   (r.shared.filter ctx.contains).filterMap defBinding
 
+section
+omit [FunTyping] [FunCodes]
+
+/-- A table of terms. -/
+abbrev TermTab := @Std.HashSet SmtTerm smtBEq _
+
+/-- The table with the terms of the list too. -/
+def TermTab.addAll (m : TermTab) (l : List SmtTerm) : TermTab := l.foldl (fun m t => m.insert t) m
+
+theorem TermTab.contains_addAll (t : SmtTerm) : ∀ (l : List SmtTerm) (m : TermTab),
+    (m.addAll l).contains t = (m.contains t || l.contains t)
+  | [], m => by simp [TermTab.addAll]
+  | u :: l, m => by
+    show (TermTab.addAll (m.insert u) l).contains t = _
+    rw [TermTab.contains_addAll t l, @Std.HashSet.contains_insert _ smtBEq _ _
+      (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+      (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), List.contains_cons]
+    have : (@BEq.beq _ smtBEq u t) = (@BEq.beq _ instBEqOfDecidableEq t u) :=
+      Bool.eq_iff_iff.mpr ((smtBEq_iff u t).trans (eq_comm.trans (decide_eq_true_iff (p := t = u)).symm))
+    rw [this]
+    ac_rfl
+
+theorem TermTab.contains_ofList (l : List SmtTerm) (t : SmtTerm) : (TermTab.addAll ∅ l).contains t = l.contains t := by
+  simp [TermTab.contains_addAll]
+
+end
+
 /-- The targets of the `Enables` steps of `r` that a fact `(=> b c)` also has: those of the
 `Enables` rules after the first of their target (`ruleSteps`). Such a target holds where the calls
 that it guards give values (`Inox/Rules/Mixed.lean`), not only where its first blocker does, so
@@ -471,6 +532,21 @@ def cycTargets (r : TermSteps) : List SmtTerm :=
   r.fresh.filterMap fun st => match st with
     | .enables c _ => if ends.contains (__eo_to_smt c) then some (__eo_to_smt c) else none
     | _ => none
+
+/-- `cycTargets`, with a table of the ends of the facts. -/
+def cycTargetsOnce (r : TermSteps) : List SmtTerm :=
+  let ends := TermTab.addAll ∅ (r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) c => some (__eo_to_smt c)
+    | _ => none)
+  r.fresh.filterMap fun st => match st with
+    | .enables c _ => let c' := __eo_to_smt c
+      if ends.contains c' then some c' else none
+    | _ => none
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem cycTargets_eq_once : @cycTargets = @cycTargetsOnce := by
+  funext r
+  simp only [cycTargets, cycTargetsOnce, TermTab.contains_ofList]
 
 /-- What `Paths` reads from the steps of `r`: a definition is read with the shared definitions in
 place, as the clauses of the instances are. -/
@@ -495,7 +571,7 @@ datatypes, the signatures, the variables and the expressions of the query once a
 expression of the query. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
-  let cyc := cycTargets r
+  let cyc := TermTab.addAll ∅ (cycTargets r)
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
@@ -514,14 +590,36 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter (fun q => !hasFnEq D S Γ q) ++
-      ((pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
+    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
+      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
       r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
   funext r
-  simp only [pathsOf, pathsOfOnce, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  simp only [pathsOf, pathsOfOnce, TermTab.contains_ofList, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  rfl
+
+/-- `pathsOf`, without the definitions, the targets and the literals of the steps. -/
+def pathsEv (r : TermSteps) : Paths := { pathsOf r with defs := [], enab := [], K0 := [] }
+
+/-- `pathsEv`, reading what `pathsOfOnce` reads but the steps. -/
+def pathsEvOnce (r : TermSteps) : Paths :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let al := appIdsW S r
+  let qx := queryOf r.tuples al r.query
+  let pq := plainQueryW D S Γ qx
+  { eqs := funEqs r, base := baseEvW r al D S Γ qx pq, defs := [], enab := [], K0 := []
+    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
+      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
+      r.guards }
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem pathsEv_eq_once : @pathsEv = @pathsEvOnce := by
+  funext r
+  rw [pathsEv, pathsOf_eq_once]
   rfl
 
 /-! ## The functions whose calls give values
@@ -865,24 +963,71 @@ def fwdIter (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
   | n + 1, J => fwdIter r p cands n
     (J ++ cands.filter (p.fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
 
-/-- `fwdIter`, of the datatypes `D`, the signatures `S` and the equations `eqs`. -/
-def fwdIterW (D : List Data) (S : List Sig) (eqs : List Equation) (p : Paths)
-    (cands : List (SmtTerm × SmtTerm)) :
+/-- The functions of `eqs` whose bodies call a function at their parameter (`fwdOf`), each with that
+function, as `Paths.fwdCalled` looks them up. -/
+def fwdHeads (D : List Data) (S : List Sig) (eqs : List Equation) : List (SmtTerm × SmtTerm) :=
+  eqs.filterMap fun e => match fwdOf e with
+    | some g => match findSig S g with
+      | some s => if s.app then none else
+        some (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty, .UConst (nm s.name) (s.toDef D).ty)
+      | none => none
+    | none => none
+
+/-- `Paths.fwdCalled`, of the functions `T` (`fwdHeads`). -/
+def Paths.fwdCalledT (p : Paths) (T J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, .Apply h u => T.any fun t => decide (h = t.1) &&
+      ((J.any fun q' => decide (q'.2 = .Apply t.2 u) &&
+          (decide (q'.1 = d) || decide ((q'.1, true) ∈ p.under d))) ||
+        reachedBy p.eqs p.base p.alls J (p.under d) (.Apply t.2 u) ||
+        p.fwdCalledT T J d n (.Apply t.2 u))
+  | _ + 1, _ => false
+
+omit [FunTyping] [FunCodes] in
+theorem Paths.fwdCalledT_eq (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : ∀ (n : Nat) (c : SmtTerm),
+    p.fwdCalledT (fwdHeads D S eqs) J d n c = p.fwdCalled D S eqs J d n c
+  | 0, _ => by simp only [Paths.fwdCalledT, Paths.fwdCalled]
+  | n + 1, c => by
+    by_cases hc : ∃ h u, c = .Apply h u
+    · obtain ⟨h, u, rfl⟩ := hc
+      simp only [Paths.fwdCalledT, Paths.fwdCalled, fwdHeads, List.any_filterMap]
+      congr 1
+      funext e
+      cases fwdOf e with
+      | none => simp
+      | some g =>
+        cases hs : findSig S g with
+        | none => simp [hs]
+        | some s =>
+          cases ha : s.app with
+          | true => simp [hs, ha]
+          | false =>
+            have ih := Paths.fwdCalledT_eq p D S eqs J d n
+            simp only [fwdHeads] at ih
+            simp [hs, ha, ih]
+    · rw [Paths.fwdCalledT, Paths.fwdCalled] <;> exact fun h u e => hc ⟨h, u, e⟩
+
+/-- `fwdIter`, of the functions `T` (`fwdHeads`). -/
+def fwdIterW (T : List (SmtTerm × SmtTerm)) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
-  | n + 1, J => fwdIterW D S eqs p cands n (J ++ cands.filter (p.fwdGuards D S eqs J))
+  | n + 1, J => fwdIterW T p cands n (J ++ cands.filter fun q => p.fwdCalledT T J q.1 4 q.2)
 
 /-- `fwdIter`, reading the datatypes, the signatures and the equations once. -/
 def fwdIterOnce (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) (n : Nat)
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  fwdIterW (dataOf r) (sigsR r) (funEqs r) p cands n J
+  fwdIterW (fwdHeads (dataOf r) (sigsR r) (funEqs r)) p cands n J
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem fwdIter_eq_once : @fwdIter = @fwdIterOnce := by
   funext r p cands n
   induction n with
   | zero => rfl
-  | succ n ih => funext J; exact congrFun ih _
+  | succ n ih =>
+    funext J
+    simp only [fwdIterOnce, fwdIterW, Paths.fwdCalledT_eq]
+    exact congrFun ih _
 
 /-- The calls `J`, and those that the activation literals guard on the paths `p`, among those of
 the facts of `r` and of the clauses of its instances, those of functions whose calls give values,

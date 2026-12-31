@@ -1273,17 +1273,26 @@ theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D)
       have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
         fun e he => ⟨(hes e he).1, (hes e he).2.2.1⟩
       refine ⟨.MapV A B es dv, ?_,
-        hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hdT hes',
+        hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hdT hes',
         ⟨?_, hdn, nodupEs_iff.mpr fun e he => ⟨(hes e he).2.1, (hes e he).2.2.2⟩⟩⟩
-      · have : trV D (.MapV A B es dv) =
-            .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
-          simp only [trV, erase_frag hT.1, hdv]
+      · rcases hT.2.2.1 with hkI | hkF
+        · have : trV D (.MapV A B es dv) =
+              .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
+            simp only [trV, erase_frag hT.1, hdv]
+            rw [mapV_inf hkI.finKey]
+            congr 1
+            apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
+              (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
+            intro x
+            rw [trEs_eq, ← hwsL]
+          rw [this, ← hm]
+        · simp only [trV, erase_frag hT.1, hdv]
+          conv => rhs; rw [← mapV_of_canonical uc hkF.1 h hc]
+          rw [mapV_fin hkF.1, mapV_fin hkF.1]
           congr 1
-          apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
-            (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
-          intro x
+          apply tableOf_ext
+          intro x _
           rw [trEs_eq, ← hwsL]
-        rw [this, ← hm]
       · rw [map_keys_eq]
         simpa [List.map_map, Function.comp_def] using hwsN
     · obtain ⟨i, rfl⟩ := int_of_typeof h
@@ -1569,7 +1578,7 @@ theorem has_type_iff_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List Data
             (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
             fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')] at hdist
           simp only [Result.Ok.injEq, decide_eq_true_eq] at hdist
-          exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hd hes', hdist, hdn,
+          exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hd hes', hdist, hdn,
             fun e he => ⟨(hes2 e he).1.2, (hes2 e he).2.2⟩⟩
         · rintro ⟨hv, hn, hdn, hns⟩
           obtain ⟨A'', B'', es', d', he, hA', hB', -, -, -, hd, hes⟩ := hasV_map hv
@@ -1726,7 +1735,7 @@ theorem hasV_of_has_type_k {ns : List Id} {O : Oracle} (hO : O.Sound) {D : List 
           erase_frag hT.2.1] at h'
         obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
         have hall := map_has_type_mem_w hO hwes hes
-        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2
           (hasV_of_has_type_k hO hD hsd hPD k d B env hdz hsB hT.2.1 hwd hd) fun e he =>
             ⟨hasV_of_has_type_k hO hD hsd hPD k _ A env (hesz e he).1 hsA hT.1 (hall e he).1.1
               (hall e he).1.2,
@@ -1949,7 +1958,7 @@ theorem hasV_of_has_type_kC {ns : List Id} {O : Oracle} (hO : O.Sound) (hTW : O.
           erase_frag hT.2.1] at h'
         obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
         have hall := map_has_type_memC hO hTW hes
-        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+        exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2
           (hasV_of_has_type_kC hO hTW hD hsd hPD k d B env hdz hsB hT.2.1 hd) fun e he =>
             ⟨hasV_of_has_type_kC hO hTW hD hsd hPD k _ A env (hesz e he).1 hsA hT.1 (hall e he).1,
               hasV_of_has_type_kC hO hTW hD hsd hPD k _ B env (hesz e he).2 hsB hT.2.1

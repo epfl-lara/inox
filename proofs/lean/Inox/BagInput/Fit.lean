@@ -448,6 +448,69 @@ def polyBagged (C : Coverage) (f : Id) : Bool :=
   | some xs => xs.all (baggedTP C f)
   | none => false
 
+mutual
+/-- The kinds of scalars, and of tuples, sets and maps of these: they have no functions, and no
+substitution of elements changes them (`kind_scalar`). -/
+def scalarKind : Kind → Bool
+  | .int | .bool | .prim _ => true
+  | .tuple ks => scalarKinds ks
+  | .set k => scalarKind k
+  | .map k v => scalarKind k && scalarKind v
+  | _ => false
+def scalarKinds : List Kind → Bool
+  | [] => true
+  | k :: ks => scalarKind k && scalarKinds ks
+end
+
+mutual
+theorem kind_scalar (σ : Encoded.KSub) : ∀ {k : Kind}, scalarKind k = true → σ.kind k = k
+  | .int, _ | .bool, _ | .prim _, _ => rfl
+  | .tuple ks, h => by
+    simp only [scalarKind] at h; simp only [Encoded.KSub.kind, kinds_scalar σ h]
+  | .set k, h => by
+    simp only [scalarKind] at h; simp only [Encoded.KSub.kind, kind_scalar σ h]
+  | .map k v, h => by
+    simp only [scalarKind, Bool.and_eq_true] at h
+    simp only [Encoded.KSub.kind, kind_scalar σ h.1, kind_scalar σ h.2]
+  | .elem _, h | .bag _, h | .adt _, h | .fn _ _, h | .app _ _, h | .param _, h | .other _, h | .prop, h => by
+    simp [scalarKind] at h
+theorem kinds_scalar (σ : Encoded.KSub) : ∀ {ks : List Kind}, scalarKinds ks = true → σ.kinds ks = ks
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [scalarKinds, Bool.and_eq_true] at h
+    simp only [Encoded.KSub.kinds, kind_scalar σ h.1, kinds_scalar σ h.2]
+end
+
+/-- The kinds of scalars have no functions. -/
+theorem noFn_scalar (S : Sig) {k : Kind} (h : scalarKind k = true) : NoFn S k :=
+  ⟨fun k => scalarKind k = true,
+    { fn := fun _ _ h => by simp [scalarKind] at h
+      elem := fun _ h => by simp [scalarKind] at h
+      prop := fun h => by simp [scalarKind] at h
+      tuple := fun _ _ h => by simpa only [scalarKind, scalarKinds, Bool.and_eq_true] using h
+      adt := fun _ _ _ _ h => by simp [scalarKind] at h
+      app := fun _ _ _ _ _ h => by simp [scalarKind] at h
+      map := fun _ _ h => by simpa only [scalarKind, Bool.and_eq_true] using h
+      set := fun _ h => by simpa only [scalarKind] using h }, h⟩
+
+/-- Whether the function `f` with type parameters has a result of a kind of scalars at the elements of
+these (`scalarKind`), the same at every instance. -/
+def scalarResult (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match C.sig.sig.funs f js with
+      | some e => scalarKind e.2
+      | none => false
+    | none => false
+  | none => false
+
+/-- **The calls at the erasures of refined type arguments**: the function `f` gives equivalent values at
+type arguments and at their erasures (`Coverage.erased`, checked by `erasedCheck`), every typed instance of
+it has type arguments of `okTy` up to refinements (`polyBagged`), and its results are scalars. The encoder
+then takes its calls at any type arguments, at the elements of their erasures (`Encodes.callPoly`). -/
+def erasedCall (C : Coverage) (f : Id) : Bool :=
+  C.erased.contains f && polyBagged C f && scalarResult C f
+
 /-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
 elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
 elements the encoder takes (`okTy`), which every typed call of a function of `polyBagged` has, and those of
@@ -455,7 +518,7 @@ elements the encoder takes (`okTy`), which every typed call of a function of `po
 are then those that no quantifier ranges over (`passOf`). -/
 noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
   (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && (tps.all (okTy C) || polyBagged C g) ||
-    polyPassed C g
+    polyPassed C g || erasedCall C g
 
 /-- The calls of uninterpreted functions that the encoder takes: those of functions without type parameters
 in the coverage, and of the others at type arguments without the datatype of the encoder. The signature has
@@ -485,7 +548,7 @@ parameters can't go through `funsAt` instead: its kinds depend on the instance, 
 asks the entries at type arguments to keep their kinds under substitution. -/
 def valsPlainCheck (C : Coverage) : Bool :=
   C.fnKinds.isEmpty && C.sig.unint.isEmpty ||
-    C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1 || polyPassed C d.1
+    C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1 || polyPassed C d.1 || erasedCall C d.1
 
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
@@ -1224,7 +1287,8 @@ noncomputable def sigOf (C : Coverage) : Sig :=
     keyTy := fun Te => KTy C.sig.arity S.paramKind
       (fun i => if i < top C then S.elemKind i
         else if fnElem C (elemsAt C i) then .other "" else kindOf (K_of C) (elemsAt C i))
-      (fun i T => Te i T ∧ keyElem C i = true) }
+      (fun i T => Te i T ∧ keyElem C i = true)
+    erased := fun f => C.erased.contains f }
 
 /-- The types of the elements of `sigOf`. -/
 noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop :=
@@ -2997,7 +3061,9 @@ def CallFit (C : Coverage) (gt : List Inst) : Prop :=
       some (.Instance nm itps ts u) →
     (∃ is, (sigOf C).funs g is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
       (sigOf C).total g is = true) ∨
-    ((sigOf C).funsAt g tps = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ (sigOf C).totalAt g tps = true)
+    ((sigOf C).funsAt g tps = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ (sigOf C).totalAt g tps = true) ∨
+    (∃ is, (sigOf C).funs g is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ (sigOf C).erased g = true ∧
+      ElemTys (teOf C) is (erase_all tps) ∧ NoFn (sigOf C) (kindOf (K_of C) u) ∧ (sigOf C).total g is = true)
 
 /-- The calls of uninterpreted functions of `Fit` at the instances `gt` in `sigOf C`, with no type
 parameters in scope. -/
@@ -3105,7 +3171,7 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨
         have := h _ (lookup_mem hl)
         simp only [List.isEmpty_iff] at this hne'
         unfold callOkOf
-        rcases this with (h0 | h1) | h1
+        rcases this with ((h0 | h1) | h1) | h1
         · exact absurd h0 hne'
         all_goals simp [h1]
     · cases hp
@@ -3128,7 +3194,7 @@ theorem callFit_at {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
   exact h
 
 theorem callFit_of (hf : FnsFit C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
-    CallFit C gt := fun g _ _ _ _ _ _ hfi => .inr (callFit_at hgt (hf g) hfi)
+    CallFit C gt := fun g _ _ _ _ _ _ hfi => .inr (.inl (callFit_at hgt (hf g) hfi))
 
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
@@ -3144,7 +3210,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       ctor := ?_
       inv := ?_
       sel := ?_
-      call := fun g tps nm itps ts u h1 h2 => (hcall g tps nm itps ts u h1 h2).imp id .inl
+      call := hcall
       ucall := hucall
       bagOp := fun t hok => teOf_eq hel (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_
@@ -3263,9 +3329,10 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
               erase_all_erase_all]
           have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
           rcases hcall g' tps nm itps ts u hco (by rw [subst_nils, erase_all_erase_all]; exact hi') with
-            ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩
+            ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩ | ⟨is, h1, he, h2, -, h3⟩
           · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
           · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
+          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inr ⟨he, h2⟩, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
         · simp at hio'
       obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)
       refine ⟨.bool, .inl rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩

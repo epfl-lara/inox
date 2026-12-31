@@ -131,6 +131,14 @@ def substSmtL (f : native_String → SmtType → SmtTerm) (σ : Thunk (List (nat
   | .leq a b => .leq (substSmtL f σ a) (substSmtL f σ b)
   | .gt a b => .gt (substSmtL f σ a) (substSmtL f σ b)
   | .geq a b => .geq (substSmtL f σ a) (substSmtL f σ b)
+  | .div a b => .div (substSmtL f σ a) (substSmtL f σ b)
+  | .mod a b => .mod (substSmtL f σ a) (substSmtL f σ b)
+  | .select a b => .select (substSmtL f σ a) (substSmtL f σ b)
+  | .set_union a b => .set_union (substSmtL f σ a) (substSmtL f σ b)
+  | .set_inter a b => .set_inter (substSmtL f σ a) (substSmtL f σ b)
+  | .set_minus a b => .set_minus (substSmtL f σ a) (substSmtL f σ b)
+  | .set_member a b => .set_member (substSmtL f σ a) (substSmtL f σ b)
+  | .set_subset a b => .set_subset (substSmtL f σ a) (substSmtL f σ b)
   | .ite c a b => .ite (substSmtL f σ c) (substSmtL f σ a) (substSmtL f σ b)
   | t => substSmt σ.get t
 

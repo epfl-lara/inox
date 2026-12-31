@@ -133,10 +133,10 @@ theorem look_bind {x : Id} {T : ST} {v : Value} : ∀ {ids : List Id} {Ts : List
 /-! ## Two evaluations with the reads of the chosen members -/
 
 /-- Values of the same class satisfy the same invariants. -/
-theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
-    Pos O P v ↔ Pos O P w := by
+theorem pos_class {O : Oracle} {P : Program} (hR : O.Respects) {F : Id → List Ty → Option (List Shape)}
+    {S : Shape} {v w : Value} (h : Classes.Same v w) : Pos O P F S v ↔ Pos O P F S w := by
   induction h with
-  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
+  | step h => exact ⟨fun hv => pos_ev hR hv h, fun hw => pos_ev hR hw (Equivalent.eqv_symm h)⟩
   | symm _ ih => exact ih.symm
   | trans _ _ i1 i2 => exact i1.trans i2
 
@@ -145,7 +145,7 @@ theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (Li
     {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
     {S : Shape} {v w : Value} (h : Classes.Same v w) :
     Good O P F Rep S v ↔ Good O P F Rep S w :=
-  and_congr (hasS_class hR hs h) (pos_class h)
+  and_congr (hasS_class hR hs h) (pos_class hR h)
 
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
@@ -184,12 +184,19 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun hc => ⟨(c1.code hc).1, (c1.code hc).1⟩, fun f => ?_, fun f => ?_, c1.ctor, c1.con,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_, ?_,
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_,
+    ⟨unints_classGraph O P ch A F, unints_classGraph O P ch A F⟩,
+    clo_class hO hL h hch (.inr rfl) (.inr rfl), ?_, ?_,
     fun h => ⟨sel_classGraph_none h, sel_classGraph_none h⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, select_classGraph_plain hq _ _⟩⟩
-  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) hr hv
+  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) hr hv
+    · obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr
+        ((fcall_heldBy hH _ _ _ _).symm.trans hv)
+      obtain ⟨N, hN⟩ := hw
+      exact ⟨w, ⟨N, fun m hm => (fcall_heldBy hH _ _ _ _).trans (hN m hm)⟩, r⟩
   · cases hr : readFn P f with
     | some sel => exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
     | none =>
@@ -291,7 +298,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
           rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
           exact (r_sh.1 hrw).1
-        · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+        · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
           obtain ⟨bu, hbu, eu⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _ hs).1
             bs hbs
           obtain ⟨vu, hvu, hsv⟩ := (eu n0 _).1 _ e4'
@@ -300,7 +307,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
           rw [hbu] at h4; cases h4
           rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
-          exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
+          exact (good_class hc.2.code.oracle hc.2.rep hsv).2 (r_sh.1 hrw).1
       have ha := alike_chosen hch e3 hgood_a
       obtain ⟨c', d', x', y, e11, e12, e13, e14, r⟩ := r_rep_of hO e3
         (.sh ha : R D O P Rep Te _ _ _)
@@ -337,7 +344,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
     intro xs ys b b' h1 h2 h3 n v hn
     rcases hu with rfl | hc
     · exact go h1 h2 h3 n v hn
-    · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+    · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
       obtain ⟨b1, h4, e1⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append xs hs)).1 b h2
       obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
@@ -431,8 +438,8 @@ theorem built_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
     (hQ : HasQuotients P) :
     BuiltChosen O P Rep (least O P (fieldShapes P) Rep) dc.A Bs F I := by
   have hck := checked_prog_classes hc hO hT hL hS hD hF hA hQ

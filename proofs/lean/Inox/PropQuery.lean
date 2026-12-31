@@ -52,14 +52,14 @@ def SolutionQ (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
-        hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q
+        qhOnly D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q
 
 /-- An expression of a solution holds in the reading `QH`. -/
 theorem SolutionQ.qh {Γ : List (Id × Ty)} {bs : List Binding} {q : Expr} {n : Int}
     (hb : ftruth G O P n (Env.Env [] bs) q = .Ok true →
       feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true))
     (h : ftruth G O P n (Env.Env [] bs) q = .Ok true ∨
-        hasFnEq D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q) :
+        qhOnly D S Γ q = true ∧ (inferQ D S Γ q).isSome ∧ QH G O P D S n Γ (Env.Env [] bs) q) :
     QH G O P D S n Γ (Env.Env [] bs) q := by
   rcases h with h | ⟨_, _, h⟩
   · exact .bool (hb h)

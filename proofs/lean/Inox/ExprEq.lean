@@ -1120,6 +1120,14 @@ def tyBeqFast (a b : Ty) : Bool := (tyEqPtr 1000000 a b).1
   funext a b
   exact Bool.eq_iff_iff.mpr (Iff.trans ⟨tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩ (tyEqPtr _ a b).2.symm)
 
+/-- `exprBeq`, where the parts that both expressions hold in memory aren't compared (`tyBeqFast`), nor the
+depth of an expression read first. -/
+def exprBeqFast (a b : Expr) : Bool := (exprEqPtr 1000000 a b).1
+
+@[csimp] theorem exprBeq_eq_fast : @exprBeq = @exprBeqFast := by
+  funext a b
+  exact Bool.eq_iff_iff.mpr (Iff.trans ⟨exprBeq_eq a b, fun h => h ▸ exprBeq_refl a⟩ (exprEqPtr _ a b).2.symm)
+
 /-- Computable structural equality on lists of types. -/
 def tysBeq : List Ty → List Ty → Bool
   | [], [] => true

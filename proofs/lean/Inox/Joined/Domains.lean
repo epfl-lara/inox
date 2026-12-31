@@ -208,14 +208,15 @@ theorem resultsRefined_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} 
     exact hr (by simp only [resultTy, hcs])
 
 /-- Under `CallsTyped`, interpretations of the types of the functions are as the link reads them
-(`InterpsTyped`). -/
+(`InterpsTyped`), where the input says of no function that its results are refined at all arguments. -/
 theorem interpsTyped_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} {bs : List Binding}
-    (hi : R.InterpsOfTypes O) (h : R.CallsTyped O n bs) : R.InterpsTyped O := by
+    (hi : R.InterpsOfTypes O) (h : R.CallsTyped O n bs) (hr0 : R.refined = []) : R.InterpsTyped O := by
   refine ⟨hi.1, hi.2.1, fun f tparams T hf tps ps pts r b hb hl => ?_⟩
   have hv : R.InterpOf (tyAt (tparams.zip tps) T) (interpClosure (tyAt (tparams.zip tps) T) ps b) :=
     ⟨f, tparams, T, tps, ps, pts, r, b, hf, hb, hl, rfl, rfl⟩
   obtain ⟨h1, h2⟩ := hi.2.2 _ _ hv
-  exact ⟨h1, h2, fun htot => resultsRefined_of hO h htot hv h1⟩
+  refine ⟨h1, h2, fun hr => resultsRefined_of hO h ?_ hv h1⟩
+  simpa only [InputRead.refinedAt, hr0, List.contains_nil, Bool.or_false] using hr
 
 /-- `CallsTyped` reads the program of an input, its variables and its uninterpreted functions. -/
 theorem callsTyped_congr {O : Oracle} {R R' : InputRead} {n : Nat} {bs : List Binding}

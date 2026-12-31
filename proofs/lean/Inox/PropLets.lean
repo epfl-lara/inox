@@ -57,14 +57,15 @@ def propSub (x : Id) (v : Expr) : Nat → Expr → Expr
     | e => mapOperands (propSub x v n) e
 
 /-- `e` without the lets of the values that `p` accepts, at the operands of its connectives, whose
-variables only stand for operands of connectives in their bodies, `n` deep. -/
-def inlineProps (p : Expr → Bool) : Nat → Expr → Expr
+variables only stand for operands of connectives in their bodies, and without those of the variables that
+`u` accepts whose bodies don't mention them, `n` deep. -/
+def inlineProps (p : Expr → Bool) (u : Id → Bool) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => match e with
     | .Let x v b =>
-      let r := propSub x v 1000 (inlineProps p n b)
-      if p v && !occurs_free x r then r else .Let x v b
-    | e => mapOperands (inlineProps p n) e
+      let r := propSub x v 1000 (inlineProps p u n b)
+      if (p v || u x && !occurs_free x b) && !occurs_free x r then r else .Let x v b
+    | e => mapOperands (inlineProps p u n) e
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
@@ -265,9 +266,10 @@ theorem propSub_sound (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {f : Int} {env 
           (fun a ha => propSub_sound hO hA x hw n a (operands_free he hx a ha)) h
 
 /-- A constraint holds or fails as it does without its lets of propositions. -/
-theorem inlineProps_sound (hO : O.Sound) (hA : Inox.FLocal.ALocal A) (p : Expr → Bool) {f : Int} :
+theorem inlineProps_sound (hO : O.Sound) (hA : Inox.FLocal.ALocal A) (p : Expr → Bool)
+    {u : Id → Bool} {f : Int} :
     ∀ (n : Nat) (e : Expr) (env : Env) (r : Bool), ftruthA A G O P f env e = .Ok r →
-      ftruthA A G O P f env (inlineProps p n e) = .Ok r
+      ftruthA A G O P f env (inlineProps p u n e) = .Ok r
   | 0, _, _, _, h => by simpa [inlineProps] using h
   | n + 1, e, env, r, h => by
     unfold inlineProps

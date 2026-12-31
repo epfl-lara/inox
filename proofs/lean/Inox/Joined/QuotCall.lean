@@ -34,24 +34,11 @@ set_option linter.unusedSectionVars false
 variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
-/-- A held function has, on a graph that answers none of the held functions, the values that it has in
-the semantics, whether guarded or not. -/
-theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
-    (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} (hf : (heldSet fs cs ss).contains f = true)
-    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
-    (hv : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
-    fcall Gs O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact call_graph_of h.1 (fun _ _ => rfl) hG.1
-    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) he h')
-    f hf tps tenv vs v
-    (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
-
 /-- A call of a function that a link without lambdas lowers, at arguments `es` that have the values `vs`, has in
 the query the lowering of its value at those of the lowerings `es'` of the arguments. -/
 theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -74,21 +61,19 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
     rw [fevalA, hvs]; exact h
   obtain ⟨-, v', h1, B', -, h2⟩ := lowers_eval0 hO hTW hF hC hG hsrc
     hAp.ok
-    (fun f _ _ h => by rw [hS.unints] at h; cases h)
-    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (hUn.uns hS)
+    hUn.unsT
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam,
       fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
-    hS.refsOk
+    (hRf.refsOk hS)
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-    (fun h => absurd hS.urefs h)
-    (fun _ _ => ⟨hAp.stuck,
-      fun f _ _ h => (by rw [hS.unints] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    hRf.2
+    (hUn.partialOk hS hAp)
     (hS.tyOk0 hO) n.toNat hl 0 _ _ hE rfl n (Int.self_le_toNat n) v hv
   refine ⟨v', max n B', h1, fun m hm => ?_⟩
   have h2 := h2 m hm
@@ -97,7 +82,8 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
 
 /-- `call_lowered_args` for a call with one argument. -/
 theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -119,14 +105,15 @@ theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF 
       subst e; cases hz
       exact ⟨x, rfl, hx, x', hvx, fun _ _ => by rw [fevalA]; rfl⟩
     · cases hz
-  exact call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl
+  exact call_lowered_args hO hTW hS hLam hUn hRf hK hM hAp hF hC hG hsrc hInl hf ho hcl
     (es := [.Variable "x"]) (es' := [.Variable "x"]) (.tupleCons (.var rfl) .tupleNil) hE (vs' := [x'])
     (by simp [fevalA, feval_listA, lookup_var, env_vars])
     (fun _ => by simp [fevalA, feval_listA, lookup_var, env_vars]) h
 
 /-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
 theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -155,7 +142,7 @@ theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
         subst e; cases hz
         exact ⟨y, rfl, hy, y', hvy, fun _ _ => by rw [fevalA]; rfl⟩
       · cases hz
-  obtain ⟨v', M, h1, h2⟩ := call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl
+  obtain ⟨v', M, h1, h2⟩ := call_lowered_args hO hTW hS hLam hUn hRf hK hM hAp hF hC hG hsrc hInl hf ho hcl
     (es := [.Variable "x", .Variable "y"]) (es' := [.Variable "x", .Variable "y"])
     (.tupleCons (.var rfl) (.tupleCons (.var rfl) .tupleNil)) hE (vs' := [x', y'])
     (by simp [fevalA, feval_listA, lookup_var, env_vars])
@@ -164,7 +151,8 @@ theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
 
 /-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
 theorem eqv_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -188,7 +176,7 @@ theorem eqv_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps
     | Program fs cs ss is eqs ft =>
       obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
       exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
-  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl hx hy hvx hvy h0
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hLam hUn hRf hK hM hAp hF hC hG hsrc hInl hf ho hcl hx hy hvx hvy h0
   rcases hkr with rfl | rfl
   · obtain ⟨-, rfl⟩ := h1
     exact ⟨m, h2⟩

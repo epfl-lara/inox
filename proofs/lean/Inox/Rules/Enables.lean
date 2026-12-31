@@ -417,8 +417,69 @@ theorem openOr_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm} (h : openOr K = 
     · cases he; exact hk
   · cases he
 
-theorem not_clashK {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) : clashK K = false := by
-  rw [clashK, List.any_eq_false]
+theorem openIte_bool {t g : SmtTerm} (h : openIte t = some g) : __smtx_typeof g = .Bool := by
+  fun_induction openIte t with
+  | case1 c _ _ hc => cases h; exact hc
+  | case2 => cases h
+  | case3 f x ihf ihx => exact (Option.or_eq_some_iff.mp h).elim ihf fun h => ihx h.2
+  | case4 => cases h
+
+theorem openTrue_red {K : List (SmtTerm × Bool)} {x : SmtTerm} (h : openTrue K = some x) :
+    red K x = .Boolean true := by
+  obtain ⟨k, -, hk⟩ := List.exists_of_findSome?_eq_some h
+  split at hk
+  · split at hk
+    · cases hk
+    · exact of_decide_eq_true (p := red K x = .Boolean true)
+        (List.find?_some (p := fun z => decide (red K z = .Boolean true)) hk)
+  · cases hk
+
+/-- One of the terms of `openCase` is true. -/
+theorem openCase_cases (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {c x y : SmtTerm} (h : openCase K c = some (x, y)) :
+    __smtx_model_eval M x = SmtValue.Boolean true ∨ __smtx_model_eval M y = SmtValue.Boolean true := by
+  unfold openCase at h
+  split at h
+  · next g hg =>
+    cases h
+    obtain ⟨b, hb⟩ := Inox.Extend.eval_bool hty hwf (openIte_bool hg)
+    cases b
+    · right
+      simp only [__smtx_model_eval, hb]
+      rfl
+    · exact .inl hb
+  · split at h
+    · next z hz =>
+      cases h
+      have hx := eval_red hty hwf hK x
+      rw [openTrue_red hz] at hx
+      left
+      rw [← hx]
+      simp [__smtx_model_eval]
+    · exact eval_or_cases (hK _ (openOr_mem h))
+
+theorem kSound_caseLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K K' : List (SmtTerm × Bool)}
+    (hK : KSound M K) (hK' : KSound M K') : KSound M (caseLits K K') :=
+  have h := kSound_append hK hK'
+  kSound_append h fun k hk => kSound_unitLits hty hwf h k (List.mem_of_mem_filter hk)
+
+theorem not_clashK (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) : clashK K = false := by
+  rw [clashK, Bool.or_eq_false_iff]
+  refine ⟨?_, List.any_eq_false.mpr fun k hk h => ?_⟩
+  swap
+  · split at h
+    · next x y =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hx := eval_red hty hwf hK x
+      have hy := eval_red hty hwf hK y
+      rw [h.1] at hx
+      rw [h.2] at hy
+      rcases eval_or_cases (hK _ hk) with hv | hv
+      · rw [hv] at hx; simp [__smtx_model_eval] at hx
+      · rw [hv] at hy; simp [__smtx_model_eval] at hy
+    · cases h
+  rw [List.any_eq_false]
   intro k hk h
   have hv := hK k hk
   rcases Bool.or_eq_true_iff.mp h with h | h
@@ -470,10 +531,10 @@ theorem called_of_reachedRed {K : List (SmtTerm × Bool)} (hK : KSound M K) {c :
 theorem called_of_reachedInCases {c : SmtTerm} : ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K →
     reachedInCases (condSrcOf r) p p.norm J c n K = true → Called G O P D S M c
   | 0, K, hK, h => by
-    rw [reachedInCases, not_clashK hK, Bool.false_or] at h
+    rw [reachedInCases, not_clashK hty hM.wf hK, Bool.false_or] at h
     exact called_of_reachedRed hO hTW hty hS hP hEnv hcs hp hM hJ hK h
   | n + 1, K, hK, h => by
-    rw [reachedInCases, not_clashK hK, Bool.false_or, Bool.or_eq_true] at h
+    rw [reachedInCases, not_clashK hty hM.wf hK, Bool.false_or, Bool.or_eq_true] at h
     rcases h with h | h
     · exact called_of_reachedRed hO hTW hty hS hP hEnv hcs hp hM hJ hK h
     split at h
@@ -483,11 +544,11 @@ theorem called_of_reachedInCases {c : SmtTerm} : ∀ (n : Nat) {K : List (SmtTer
         fun t hm ht => by
           have h1 := kSound_under hty hM.wf (kSound_append (kSound_closeK hM.close
             (p.defs.length + p.ones.length) (lits_sound _ true ht)) hM.known)
-          refine called_of_reachedInCases n (kSound_append hK (kSound_append h1 fun k hk => ?_))
+          refine called_of_reachedInCases n (kSound_caseLits hty hM.wf hK (kSound_append h1 fun k hk => ?_))
             (List.all_eq_true.mp h t hm)
           obtain ⟨k', hk', rfl⟩ := List.mem_map.mp hk
           exact (eval_norm hM hty k'.1).trans (h1 k' hk')
-      exact (eval_or_cases (hK _ (openOr_mem ho))).elim (key x (by simp)) (key y (by simp))
+      exact (openCase_cases hty hM.wf hK ho).elim (key x (by simp)) (key y (by simp))
 
 end
 
@@ -533,7 +594,7 @@ theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (h
     · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h
     · exact (called_normCall hM hty).mp
         (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h)
-    · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs rfl hM hJ 8 hK h
+    · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs rfl hM hJ 12 hK h
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it

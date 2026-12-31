@@ -540,7 +540,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
     (hL : O.LamsPure { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
-    (htot : Re.total = true → R0.total = true)
+    (htot : GuardsRefined O C R0 Re is)
     (hd : ∀ f T, (f, [], T) ∈ R0.unintTys → declared_type R0.sorts (erase T) = true) :
     ∀ f T qs pts r c T'' y B q, (f, [], T) ∈ R0.unintTys →
       Interpretation.Interpretation f [] qs pts r c ∈ is → guardCheck C R0 Re f = true → unintTyOf Re f = some T'' →
@@ -557,7 +557,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   have : AdmitsCaptured A O (.Program R0.funs R0.ctors R0.sorts is
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R0.total then .TotalFunctions else .PartialFunctions)) := hc
-  obtain ⟨hte, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hU f T hf, Option.some.injEq] at hT1
   subst hT1
@@ -570,7 +570,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   rw [hxs] at hlq
   obtain ⟨hF, hty, hRR⟩ := hit.2.2 f [] T hf [] qs pts r c hi rfl
   simp only [List.zip_nil_left, tyAt_nil] at hF hty hRR
-  have hRR := hRR (htot hte)
+  have hRR := htot f T qs pts r c hf hi hk
   have hres : O.resolve [] T = T := by rw [Intended.soundRest_resolve_eq hO.toSoundRest, QEquiv.resolveT_nil]
   -- the closure of the interpretation has its results in the guarded program
   have hself : AppAgree O A ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (argTysE T) (interpClosure T qs c) (interpClosure T qs c) ∧
@@ -1197,7 +1197,7 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
             (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true)
     (hTWF : AdmitsChecked O ({ R0 with interps := is } : InputRead).program)
     (hL : O.LamsPure { R0 with interps := is })
-    (htot : Re.total = true → R0.total = true)
+    (htot : GuardsRefined O C R0 Re is)
     (hd : ∀ f T, (f, [], T) ∈ R0.unintTys → declared_type R0.sorts (erase T) = true)
     (hty : ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ T ∈ R0.vars.map (fun p => ({ R0 with interps := is } : InputRead).tyOf p.1 p.2),
       TyC O ({ R0 with interps := is } : InputRead).program

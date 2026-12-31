@@ -33,7 +33,7 @@ def constsBy (cs : List (Id × Ty × Ty)) (G : Graph) : Graph where
 
 variable {cs : List (Id × Ty × Ty)} {G : Graph}
 
-instance [h : G.Unfolds] : (constsBy cs G).Unfolds := ⟨h.app⟩
+instance [h : G.Unfolds] : (constsBy cs G).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance [h : G.Reads] : (constsBy cs G).Reads := ⟨h.sel⟩
 

@@ -37,28 +37,6 @@ open Inox.Simplified (OfTy OfTys substParams)
 variable {L : Link} {R : InputRead}
 
 mutual
-/-- The kinds of elements have maps with first-order keys only, of datatypes of any `F` with those of
-`E`. -/
-theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
-    ∀ {k : LK}, elK E k = true → keysFo E F k = true
-  | .data _, h => hF _ h
-  | .mset _ e, h => keysFo_of_elF hF (k := e) h
-  | .mmap _ _ k w, h => by
-    simp only [elK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_elF hF h.2, Bool.and_self]
-  | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
-  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
-  | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
-theorem keysFos_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
-    ∀ {ks : List LK}, elKs E ks = true → keysFos E F ks = true
-  | [], _ => rfl
-  | k :: ks, h => by
-    simp only [elKs, Bool.and_eq_true] at h
-    simp only [keysFos, keysFo_of_elF hF h.1, keysFos_of_elF hF h.2, Bool.and_self]
-end
-
-mutual
 /-- The kinds of the fields of the datatypes of elements have maps with first-order keys only. -/
 theorem keysFo_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
     ∀ {k : LK}, clK E F k = true → keysFo E F k = true
@@ -87,19 +65,22 @@ theorem kfdom_mem {s : Id} {tps : List Ty} (h : L.kfdom s tps = true) : (s, tps)
 theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s tps = true) :
     ∃ tparams inv eq, lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) ∧
       tparams.length = tps.length ∧ L.srt (L.nmE s tps) = s ∧
-      L.instTargs R (L.nmE s tps) = erase_all tps ∧ (L.sig R).clSorts (L.nmE s tps) = true ∧
+      L.instTargs R (L.nmE s tps) = erase_all tps ∧ L.kfP R (L.nmE s tps) = true ∧
       R.clTy (.ADTType s tps) = true ∧
       ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
         (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy (tparams.zip tps) T) =
           erase (esubst (fun x => (tparams.zip tps).lookup x) T)) ∧
         ∃ ks, L.ctorKinds R c (erase_all tps) = some (L.nmE s tps, ks) ∧
-          kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
+          kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) = some ks ∧
+          keysFos (L.sig R).eqSorts (L.kfP R) ks = true := by
+  have hE : L.kfP R (L.nmE s tps) = true :=
+    Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨_, kfdom_mem hd, beq_self_eq_true _⟩))
   have h := List.all_eq_true.mp h _ (kfdom_mem hd)
-  dsimp only [Link.kfOkAt] at h
+  dsimp only [Link.kfOkAt, Link.kfOkAtBy] at h
   split at h
   · next s' tparams inv eq hs =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, hE⟩, ht⟩, htc⟩, -⟩, hc⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, ht⟩, htc⟩, -⟩, hc⟩ := h
     refine ⟨tparams, inv, eq, hs, hl, hsrt, tysEqB_eq ht, hE, htc, fun c fs hlc => ?_⟩
     have hc := List.all_eq_true.mp hc _ (Inox.Simplified.lookup_ctor_mem hlc).1
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hc
@@ -108,9 +89,9 @@ theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s
     split at hk
     · next i ks ks' h1 h2 =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      obtain ⟨rfl, hk⟩ := hk
+      obtain ⟨⟨rfl, hk⟩, hkey⟩ := hk
       cases LK.eqBs_eq _ _ hk
-      exact ⟨ks, h1, h2⟩
+      exact ⟨ks, h1, h2, hkey⟩
     · cases hk
   · cases h
 
@@ -122,7 +103,7 @@ theorem kindsF_link (h : L.kfOk R = true) :
     exact ⟨tparams, inv, eq, hs, hl⟩
   fwd s tps hd c fs hc := by
     obtain ⟨_, _, _, _, _, _, _, -, -, hk⟩ := kfOk_spec h hd
-    obtain ⟨-, ks, h1, h2⟩ := hk c fs hc
+    obtain ⟨-, ks, h1, h2, -⟩ := hk c fs hc
     exact ⟨ks, h2, h1⟩
   bwd s tps hd c t ks hk := by
     obtain ⟨_, _, _, _, _, hsrt, ht, -⟩ := kfOk_spec h hd
@@ -148,7 +129,7 @@ theorem kFs_link (h : L.kfOk R = true) (s : Id) (tps : List Ty) (hd : L.kfdom s 
     (c : Id) (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ∃ ks, kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
   obtain ⟨_, _, _, _, _, _, _, _, -, hf⟩ := kfOk_spec h hd
-  obtain ⟨-, ks, -, h2⟩ := hf c fs hc
+  obtain ⟨-, ks, -, h2, -⟩ := hf c fs hc
   exact ⟨ks, h2⟩
 
 /-- The datatypes of `kf` are lowered to the datatypes of Logos of the types of their fields. -/
@@ -167,7 +148,7 @@ theorem dataTyF_link {D : List Data}
 
 theorem fnK_spec {T : Ty} {k : LK} (h : L.fnK R T = some k) :
     L.kfOk R = true ∧ kA L.τ L.kfdom L.nmE (L.cgFn R) T = some k ∧
-      keysFo (L.sig R).eqSorts (L.sig R).clSorts k = true := by
+      keysFo (L.sig R).eqSorts (L.kfP R) k = true := by
   unfold Link.fnK at h
   split at h
   · next hk =>
@@ -193,7 +174,6 @@ theorem cgFn_code {O : Oracle}
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
   obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
-  have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
@@ -246,6 +226,47 @@ theorem link_clKinds (L : Link) (R : InputRead) :
     exact kinds_all hk hs (keptList_spec
       (chk := fun F => clK (L.eqList R).contains fun s => (L.eqList R).contains s || F s) hs).2
 
+mutual
+/-- `keysFo` of more datatypes. -/
+theorem keysFo_mono {E F F' : Id → Bool} (hF : ∀ i, F i = true → F' i = true) :
+    ∀ {k : LK}, keysFo E F k = true → keysFo E F' k = true
+  | .data _, h => hF _ h
+  | .mset _ e, h => keysFo_mono hF (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [keysFo, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1.1, keysFo_mono hF h.1.2⟩, keysFo_mono hF h.2⟩
+  | .tuple ks, h => keysFos_mono hF (ks := ks) h
+  | .tupd _ ks, h => keysFos_mono hF (ks := ks) h
+  | .int, h | .bool, h | .real, h | .bv _ _, h | .str, h | .char, h | .unit, h | .wrap _, h
+  | .sbv _, h | .fp _ _, h | .rm, h | .any, h | .prim, h | .code _, h | .fn _ _, h | .truth, h => h
+/-- `keysFos` of more datatypes. -/
+theorem keysFos_mono {E F F' : Id → Bool} (hF : ∀ i, F i = true → F' i = true) :
+    ∀ {ks : List LK}, keysFos E F ks = true → keysFos E F' ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [keysFos, Bool.and_eq_true] at h ⊢
+    exact ⟨keysFo_mono hF h.1, keysFos_mono hF h.2⟩
+end
+
+/-- The kinds of the constructors of the instances of `kfP` have maps with keys of first-order kinds, and
+datatypes of `kfP`. -/
+theorem kfP_keys (hk : L.kfOk R = true) {c i : Id} {tps : List Ty} {ks : List LK}
+    (hks : (L.sig R).kinds c tps = some (i, ks)) (hP : L.kfP R i = true) :
+    keysFos (L.sig R).eqSorts (L.kfP R) ks = true := by
+  rcases Bool.or_eq_true_iff.mp hP with hE | hP
+  · have hCl := link_clKinds L R
+    exact keysFos_mono (fun _ h => Bool.or_eq_true_iff.mpr (.inl h))
+      (keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hE))
+  · obtain ⟨⟨s, Us⟩, hm, hi⟩ := List.any_eq_true.mp hP
+    obtain rfl : L.nmE s Us = i := beq_iff_eq.mp hi
+    have hd : L.kfdom s Us = true := List.any_eq_true.mpr ⟨(s, Us), hm, by
+      simp only [Bool.and_eq_true, beq_self_eq_true, true_and]; exact tysBeq_refl Us⟩
+    obtain ⟨rfl, fs, hc⟩ := (kindsF_link hk).bwd s Us hd c tps ks hks
+    obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨-, ks', h1, -, h3⟩ := hf c fs hc
+    have h1 : (L.sig R).kinds c (erase_all Us) = some (L.nmE s Us, ks') := h1
+    rw [h1] at hks; cases hks; exact h3
+
 /-- The values of a type with a kind, and their normal forms, are related by the kind to what they
 are lowered to along the type. -/
 theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
@@ -261,21 +282,19 @@ theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = som
   obtain ⟨hk, h1, h2⟩ := fnK_spec h
   have hA := kindsF_link hk
   have hEl := link_elKinds L R
-  have hCl := link_clKinds L R
-  have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
-  refine lowA_vk codesT_plain (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := (L.sig R).clSorts)
+  refine lowA_vk codesT_plain (K := (L.sig R).cmap) (E := (L.sig R).eqSorts) (P := L.kfP R)
     (dom := L.kfdom) (nm := L.nmE) (cg := L.cgFn R) (fun s tps hd he c fs hc => ?_)
     (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf) (fun s tps hd c fs hc ks hks => ?_)
-    hK hEl.1 (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE))
+    hK hEl.1 (fun c s tps ks hks hE => kfP_keys hk hks hE)
     (dataVK_of codesT_plain (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
     hC _ y _ (Nat.lt_succ_self _) hy h1 h2
   · obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
-    obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
+    obtain ⟨-, ks, h1, h2, -⟩ := hf c fs hc
     exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩
-  · obtain ⟨_, _, _, _, _, _, _, hE, -, hf⟩ := kfOk_spec hk hd
-    obtain ⟨-, ks', h1, h2⟩ := hf c fs hc
+  · obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨-, ks', -, h2, h3⟩ := hf c fs hc
     rw [h2] at hks; cases hks
-    exact keysFos_of_cl hle (hCl.2.2 _ _ _ _ h1 hE)
+    exact h3
   · obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks, h1, -⟩ := hf c fs hc
     obtain ⟨c', hκ⟩ := link_kinds_κ (L := L) (R := R) h1
@@ -469,7 +488,7 @@ theorem fk_rich {s : Id} {Us : List Ty} {k : LK} (h : L.fk R (.ADTType s Us) = s
     · assumption
     · cases hk
   have h := List.all_eq_true.mp hok _ (kfdom_mem hd)
-  dsimp only [Link.kfOkAt] at h
+  dsimp only [Link.kfOkAt, Link.kfOkAtBy] at h
   split at h
   · simp only [Bool.and_eq_true] at h
     have hr := h.1.2

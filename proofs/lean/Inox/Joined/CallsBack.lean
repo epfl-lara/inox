@@ -233,6 +233,16 @@ theorem assumesQDL_of [ByResults] (htot : R.total = false) (hks : R.keepStuck = 
     hp] at h1
   cases h1
 
+omit [FunTyping] in
+/-- A call of a function of the input on variables is lowered to the call of the function of the query on them. -/
+theorem lowers_call_ids {S : LSig} {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
+    (hf : S.funs f o = some (g, ks, k)) {θ : List Ty} (hθ : ∀ θ', o = some θ' → TysAt [] θ θ')
+    {ids : List Id} (hnd : ids.Nodup) (hidl : ids.length = ks.length) :
+    Lowers (S.at []) (fun x => ((ids.zip ks).lookup x).map fun k => (.Variable x, k))
+      (.FunctionInvocation f θ (ids.map .Variable)) (.FunctionInvocation g [] (ids.map .Variable)) k :=
+  .call hf hθ (lowers_vars (forall2_imp_mem (lookup_zip_kinds hnd hidl) fun x k' _ h => by
+    simp only [h, Option.map_some]))
+
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
@@ -263,9 +273,7 @@ theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O
   have hlow : Lowers (((L.accepted R r).sig R).at []) Γ
       (.FunctionInvocation f θ (ids.map .Variable))
       (.FunctionInvocation g [] (ids.map .Variable)) k :=
-    .call hf' hθ
-      (lowers_vars (forall2_imp_mem (lookup_zip_kinds hnd hidl) fun x k' _ h => by
-        simp only [Γ, h, Option.map_some]))
+    lowers_call_ids hf' hθ hnd hidl
   have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
       (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) 0 Γ
       (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) := by

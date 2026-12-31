@@ -94,6 +94,62 @@ theorem mapFreesIn_iff {ns : List Id} : ∀ {Ts : List Ty}, mapFreesIn ns Ts = t
   | [] => by simp [mapFreesIn]
   | T :: Ts => by simp [mapFreesIn, mapFreesIn_iff (Ts := Ts)]
 
+private theorem forall₂_mem_left' {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
+    (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by
+  induction h with
+  | nil => cases hx
+  | cons h _ ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, .head _, h⟩
+    · obtain ⟨y, hy, r⟩ := ih hx; exact ⟨y, .tail _ hy, r⟩
+
+theorem noFin_prim {v : Value} (h : IsPrim v = true) : noFin v = true := by
+  cases v <;> simp_all [IsPrim, noFin]
+
+/-- A value of a type without maps has no map over Booleans or bit-vectors. -/
+theorem noFin_mapFree {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
+    ∀ (n : Nat) (u : Value) (T : Ty), sizeOf u < n → mapFreeIn ns T = true → HasV D u T →
+      noFin u = true
+  | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, u, T, hs, hT, hu => by
+    rcases fragTy_cases (hasV_fragTy hu) with
+      rfl | rfl | rfl | ⟨sg, bw, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int hu; rfl
+    · obtain ⟨i, rfl⟩ := hasV_bool hu; rfl
+    · obtain ⟨i, rfl⟩ := hasV_real hu; rfl
+    · obtain ⟨x, rfl, _⟩ := hasV_bv hu; rfl
+    · cases u <;> try no_hasV hu
+      rfl
+    · obtain ⟨c, us, d1, i, fs, rfl, hc1, hs1, hus⟩ := hasV_data hu
+      simp only [noFin, noFins_iff]
+      intro x hx
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left' hus hx
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+      refine noFin_mapFree hM n x _ (by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hs
+        omega) ?_ hxU
+      exact hM d1 (findCtor_spec hc1).1 (hs1 ▸ List.contains_iff_mem.mp hT) (_, fs)
+        (List.mem_of_getElem? (findCtor_spec hc1).2) f hf
+    · obtain ⟨B1, us, rfl, -, -, hus⟩ := hasV_set hu
+      simp only [noFin, noFins_iff]
+      intro x hx
+      exact noFin_mapFree hM n x A (by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hs
+        omega) hT (hus x hx)
+    · simp [mapFreeIn] at hT
+    · simp [mapFreeIn] at hT
+    · obtain ⟨us, rfl, hus⟩ := hasV_tuple hu
+      simp only [noFin, noFins_iff]
+      intro x hx
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left' hus hx
+      exact noFin_mapFree hM n x U (by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hs
+        omega) (mapFreesIn_iff.mp hT U hU) hxU
+
 /-- `canonD_of_trV` position by position. -/
 private theorem canonDs_of_trVs {D : List Data} {ns : List Id} {n : Nat}
     (ih : ∀ v u w T, sizeOf v < n → mapFreeIn ns T = true → HasV D u T → HasV D w T →
@@ -125,7 +181,7 @@ theorem canonD_of_trV {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFr
     have ih := canonD_of_trV hD hM n
     have hp : IsPrim u = true → IsPrim w = true → canonD u = canonD w := fun h1 h2 => by
       obtain rfl := canonD_prim_eq h1 hc.symm
-      exact (trV_canonD hD hu hw (.prim h1) (.prim h2)).mp ht
+      exact (trV_canonD hD hu hw (.prim h1) (.prim h2) (noFin_prim h1) (noFin_prim h2)).mp ht
     rcases fragTy_cases (hasV_fragTy hu) with
       rfl | rfl | rfl | ⟨sg, bw, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
@@ -198,6 +254,8 @@ theorem canonD_of_trV {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFr
 theorem trV_of_canonD {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns)
     {v u w : Value} {T : Ty} (hT : mapFreeIn ns T = true) (hE : EqTy D T) (hu : HasV D u T)
     (hw : HasV D w T) (hc : canonD v = canonD u) (ht : trV D v = trV D w) : trV D u = trV D w :=
-  (trV_canonD_eq hD hE hu hw).mpr (canonD_of_trV hD hM _ v u w T (Nat.lt_succ_self _) hT hu hw hc ht)
+  (trV_canonD_eq hD hE hu hw (noFin_mapFree hM _ u T (Nat.lt_succ_self _) hT hu)
+    (noFin_mapFree hM _ w T (Nat.lt_succ_self _) hT hw)).mpr
+    (canonD_of_trV hD hM _ v u w T (Nat.lt_succ_self _) hT hu hw hc ht)
 
 end Inox.Joined

@@ -56,13 +56,13 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
     guardCheck C { R0 with interps := is } Re f = guardCheck C R0 Re f := by
-  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
+  unfold guardCheck guardParamsOk guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
   simp only [guardTyped_interps]
   rfl
 
 theorem guardCheck_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (f : Id) :
     guardCheck C R0 { Re with interps := js } f = guardCheck C R0 Re f := by
-  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
+  unfold guardCheck guardParamsOk guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
   simp only [guardTyped_interps]
   rfl
 
@@ -412,13 +412,19 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
 
 /-! ## The check of a certificate -/
 
-/-- The types of functions in those of the uninterpreted functions of the coverage. -/
+/-- The types of functions in those of the uninterpreted functions of the coverage: of those with type
+parameters, at the elements of the coverage that hold no bags, where `genBelowCheck` checks them. -/
 def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
-  C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
-    | some t => match pkind C [] (erase t) with
-      | some k => fnKindsIn (elemTy C.elems) C.elems (erase t) k
-      | none => []
+  let kindsAt (t : Ty) : List (Ty × Kind) := match pkind C [] (erase t) with
+    | some k => fnKindsIn (elemTy C.elems) C.elems (erase t) k
     | none => []
+  C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
+    | some t => kindsAt t
+    | none => match unintTParams C u.1, unintTyAt R0 u.1 with
+      | some xs, some (ys, t) => (tuplesOf (List.range (top C)) xs.length).flatMap fun is =>
+        let tps := is.map (elemTy C.elems)
+        if noBags C.names tps then kindsAt (tyAt (ys.zip tps) t) else []
+      | _, _ => []
 
 /-- The types of functions in those of the variables of the coverage. -/
 def varKinds (C : Coverage) : List (Ty × Kind) :=
@@ -438,7 +444,7 @@ def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
     pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
   let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
-  gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0 }
+  gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0, erased := erasedBoth R0 Re }
 
 theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
     (varsCover C R0 Re quants).Ok := gate_ok _
@@ -504,6 +510,19 @@ theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.
 noncomputable def withInterps (C : Coverage) (R0 Re : InputRead) : InputRead :=
   { Re with interps := allInterps C R0 Re }
 
+/-- `refinedIn` of the encoded input with the interpretations of the solution is the encoded input of `refinedIn`
+with them. -/
+theorem refinedIn_withInterps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
+    refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re) =
+      { refinedIn C R0 Re with interps := allInterps C { R0 with interps := js } Re } := by
+  have e : guardCheck C { R0 with interps := js } (withInterps C { R0 with interps := js } Re) =
+      guardCheck C R0 Re := by
+    funext f
+    rw [withInterps, guardCheck_interps_r, guardCheck_interps_l]
+  unfold refinedIn
+  rw [e]
+  rfl
+
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function or, where
 quantifiers range over functions or functions take functions, those that admit its lambdas, for all typed
@@ -531,7 +550,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨hok, h⟩ := varsOf_sound h

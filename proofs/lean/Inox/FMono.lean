@@ -924,7 +924,7 @@ end Truth
 /-- The graph of no function. -/
 abbrev _root_.Inox.Semantics.noGraph : Graph := { call := fun _ => none }
 
-instance : noGraph.Unfolds := ⟨fun _ => rfl⟩
+instance : noGraph.Unfolds := ⟨fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩
 
 instance : noGraph.Reads := ⟨fun _ => rfl⟩
 

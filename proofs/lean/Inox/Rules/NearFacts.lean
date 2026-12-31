@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Rules.FailLevels
 public import Inox.Uniq
 import all Inox.Semantics
@@ -23,7 +24,7 @@ A large certificate has thousands of clauses, and a search for a contradiction r
 fact. Most facts need only a few: the definitions of the constants that they name, those of the constants that these
 name in turn, and what the other clauses say of the applications there. `NearTab` finds these clauses in
 tables, and `NearTab.follows` looks for the fact in them alone. The tables hold the places of the
-clauses, so that whatever they give is a clause (`NearTab.mem_near`).
+clauses, so that whatever they give is a clause (`NearTab.mem_at`).
 -/
 
 namespace Inox.Rules
@@ -89,7 +90,7 @@ def NearTab.add (T : NearTab) (t : SmtTerm) : NearTab :=
       named := T.named.add (as.filter fun a => !isApp a) i }
 
 /-- The table of the clauses `C`. -/
-def nearTab (C : List SmtTerm) : NearTab := C.foldl NearTab.add {}
+def nearTab (C : List SmtTerm) : NearTab := (oneObject C).foldl NearTab.add {}
 
 /-- The clauses at the places `is`. -/
 def NearTab.at (T : NearTab) (is : List Nat) : List SmtTerm := is.filterMap (T.clauses[·]?)
@@ -120,10 +121,27 @@ def NearTab.near (T : NearTab) (t : SmtTerm) : List SmtTerm :=
     | _ => []).uniqT).flatMap (T.place.getD · [])
   T.at (is ++ (js ++ (ks ++ (ds ++ gs)))).eraseDups
 
-/-- Whether the fact `t` follows from the clauses near it, where these are not many. -/
+/-- The clauses of the table that the fact `t` or one of its literals is. -/
+def NearTab.same (T : NearTab) (t : SmtTerm) : List SmtTerm :=
+  T.at ((t :: clauseLits t []).flatMap fun u => (T.place.getD u []).take 1)
+
+/-- The conclusion of the clause `t`. -/
+def conclusion : SmtTerm → SmtTerm
+  | .imp _ t => conclusion t
+  | t => t
+
+/-- The definitions of the constants of the conclusion of the fact `t`, all the way down: guards can have the
+definitions of most of the certificate below them. -/
+def NearTab.belowConclusion (T : NearTab) (t : SmtTerm) : List SmtTerm :=
+  let as := (nearAtoms (conclusion t) []).uniqT
+  T.at (T.below 24 as (Std.HashSet.ofList as) as []).2.2.eraseDups
+
+/-- Whether the fact `t` follows from a clause that it or one of its literals is, or from the clauses near it, or
+from the definitions below its conclusion, where these are not many. -/
 def NearTab.follows (T : NearTab) (t : SmtTerm) : Bool :=
-  let C := T.near t
-  decide (C.length ≤ 400) && entailedBy [] C [] t
+  let S := T.same t
+  (!S.isEmpty && entailedBy [] S [] t) ||
+    [T.near t, T.belowConclusion t].any fun C => decide (C.length ≤ 400) && entailedBy [] C [] t
 
 theorem NearTab.mem_add {T : NearTab} {t c : SmtTerm} (h : c ∈ (T.add t).clauses) : c ∈ T.clauses ∨ c = t := by
   have : (T.add t).clauses = T.clauses.push t := by
@@ -143,10 +161,10 @@ theorem mem_nearTab {C : List SmtTerm} {c : SmtTerm} (h : c ∈ (nearTab C).clau
       rcases ih _ h with h | h
       · exact (NearTab.mem_add h).imp_right fun h => by rw [h]; exact List.mem_cons_self
       · exact .inr (List.mem_cons_of_mem _ h)
-  exact (key C {} h).elim (fun h => by simp at h) id
+  exact (key C {} (by rwa [nearTab, oneObject_eq] at h)).elim (fun h => by simp at h) id
 
-/-- The clauses near a fact are ones of the table. -/
-theorem NearTab.mem_near {T : NearTab} {t c : SmtTerm} (h : c ∈ T.near t) : c ∈ T.clauses := by
+/-- The clauses at some places are ones of the table. -/
+theorem NearTab.mem_at {T : NearTab} {is : List Nat} {c : SmtTerm} (h : c ∈ T.at is) : c ∈ T.clauses := by
   obtain ⟨i, -, h⟩ := List.mem_filterMap.mp h
   exact Array.mem_of_getElem? h
 
@@ -154,8 +172,11 @@ theorem NearTab.mem_near {T : NearTab} {t c : SmtTerm} (h : c ∈ T.near t) : c 
 theorem NearTab.follows_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {C : List SmtTerm}
     (hC : ∀ c ∈ C, __smtx_model_eval M c = .Boolean true) {t : SmtTerm}
     (h : (nearTab C).follows t = true) : __smtx_model_eval M t = .Boolean true := by
-  simp only [NearTab.follows, Bool.and_eq_true] at h
-  exact entailedBy_sound hty (fun _ h => absurd h List.not_mem_nil) hw
-    (fun c hc => hC c (mem_nearTab (NearTab.mem_near hc))) (fun _ h => absurd h List.not_mem_nil) h.2
+  simp only [NearTab.follows, Bool.or_eq_true, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.false_eq_true,
+    or_false] at h
+  have key : ∀ is, entailedBy [] ((nearTab C).at is) [] t = true → __smtx_model_eval M t = .Boolean true :=
+    fun is h => entailedBy_sound hty (fun _ h => absurd h List.not_mem_nil) hw
+      (fun c hc => hC c (mem_nearTab (NearTab.mem_at hc))) (fun _ h => absurd h List.not_mem_nil) h
+  exact h.elim (fun h => key _ h.2) fun h => h.elim (fun h => key _ h.2) fun h => key _ h.2
 
 end Inox.Rules

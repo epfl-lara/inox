@@ -943,7 +943,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let (b', kb) ← rec Γ b
     match kb with
     | .mmap A B kk w =>
-      if kk.key && w.key then
+      if kk.key && w.key && !tabAtB A kk then
         match S.mergeOf kk w with
         | some g =>
           if S.merges g kk then do

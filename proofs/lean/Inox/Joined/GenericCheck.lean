@@ -328,8 +328,8 @@ theorem genLams_declared {R : InputRead} {S : USig}
   · exact (genericAt_ok hS h).2 t ht
 
 /-- The bodies of the functions of an input that `genericB` accepts type check generically, with the types of
-uninterpreted functions that the input declares. -/
-theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+uninterpreted functions that the input declares, where its interpretations declare the types of their lambdas. -/
+theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) (hI : InterpsWf R.program) :
     (∃ S, R.SigAgree S ∧ GenericWith R.program S) ∧
       closedTC R.program = true := by
   obtain ⟨S, h1, h2, h4⟩ := hS
@@ -348,7 +348,10 @@ theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
     have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
     simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
     exact (genericAt_ok h2 this.1).1
-  · obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
+  · rcases List.mem_append.1 ht with ht | ht
+    swap
+    · exact hI.lams S h1 t ht
+    obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
     obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
     have := List.all_eq_true.1 h _ hd
     refine ⟨genLams_declared h2 (by
@@ -363,10 +366,11 @@ theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
       simp only [InputRead.opsClosed, hasLam_of_lamIn hx, Bool.not_true, Bool.false_or] at ho
       exact opsE_mono (fun _ h => h) hsig (fun _ h => h) _ ho
 
-/-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
-theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+/-- The bodies of the functions of an input that `genericB` accepts type check generically, where its interpretations declare
+the types of their lambdas. -/
+theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) (hI : InterpsWf R.program) :
     GenericBodies R.program ∧ closedTC R.program = true :=
-  have ⟨⟨S, _, hG⟩, hc⟩ := genericB_with h hS
+  have ⟨⟨S, _, hG⟩, hc⟩ := genericB_with h hS hI
   ⟨⟨S, hG⟩, hc⟩
 
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :

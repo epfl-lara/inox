@@ -187,7 +187,7 @@ theorem fixedAt_entry {xs : List Id} {l : List (Id × List Nat × List Kind × K
 
 /-- `sigOf C` keeps the encodings of `polySig`. -/
 theorem polySig_grows (hfa : AtsOk C) (xs : List Id) : (polySig C xs).sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl,
+  ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl,
     { bag := (sigOf_extends hfa).bag, quant := (sigOf_extends hfa).quant, quantQ := (sigOf_extends hfa).quantQ
       funsAt := fun f tps x h => by
         have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some x from h))).1
@@ -205,7 +205,7 @@ theorem polySig_grows (hfa : AtsOk C) (xs : List Id) : (polySig C xs).sig.Grows 
       unint := fun f is x h => (sigOf_extends hfa).unint f is x (fixedAt_entry (C := C) (xs := xs) h).1
       lam := fun _ _ _ _ => trivial, tys := fun _ _ => trivial
       keys := fun _ _ _ h => keyTy_sigOf_of h
-      keyBack := fun _ N T0 hO _ => (polySig C xs).keysK.at hO N T0 }⟩
+      keyBack := fun _ N T0 hO _ => (polySig C xs).keysK.at hO N T0, erased := fun _ h => by cases h }⟩
 
 /-- Whether `polySig` keeps its kinds where kinds stand for the type parameters `xs`, and the elements without
 type parameters: the kinds of its constructors and type parameters of sorts don't mention `xs`, and neither do
@@ -335,7 +335,7 @@ theorem polySigE_ext (hfa : AtsOk C) (xs : List Id) :
 
 /-- `sigOf C` keeps the encodings of `polySigE`. -/
 theorem polySigE_grows (hfa : AtsOk C) (xs : List Id) : (polySigE C xs).Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl,
+  ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl,
     { bag := fun _ _ h => h, quant := fun _ _ => rfl, quantQ := fun _ h => h
       funsAt := fun f tps x h => by
         have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some x from h))).1
@@ -351,7 +351,7 @@ theorem polySigE_grows (hfa : AtsOk C) (xs : List Id) : (polySigE C xs).Grows (s
       funs := fun f is x h => (sigOf_extends hfa).funs f is x (fixedAt_entry (C := C) (xs := xs) h).1
       flat := (sigOf_extends hfa).flat, total := (sigOf_extends hfa).total, fo := fun _ h => h
       unint := fun f is x h => (sigOf_extends hfa).unint f is x (fixedAt_entry (C := C) (xs := xs) h).1
-      lam := fun _ _ _ _ => trivial, tys := fun _ h => h }⟩
+      lam := fun _ _ _ _ => trivial, tys := fun _ h => h, erased := fun _ h => by cases h }⟩
 
 /-- **The substitution of a lambda fits `polySigE`** at the elements without type parameters, where the
 signature keeps the kinds, into any types of elements with those. -/
@@ -737,7 +737,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 /-- **The closures of the lambdas of the input have encodings, from two certificates**: `Cc` for the
 lambdas without type parameters (`lamsEncCheck`), and `Cp` for those with type parameters
 (`lamsPolyCheck`), with what `LamSubst` asks of the types of their bodies under substitutions. -/
-theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -775,7 +775,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
   · obtain ⟨⟨e, c⟩, hmc, he⟩ := List.mem_map.1 hm1
     simp only at he; subst he
     exact lamsCheckT_sound (L := [.LambdaEntry ps b ctx]) hO (sigOf_grows hfa)
-      (coverCheck_sigOf hO hTW hok h hi hc).2.erased
+      (coverCheck_sigOf hO hTW hR hok h hi hc).2.erased
       (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
       (lamTypedCheck_withSub hcl hlt (env_subst O tys))
       (lamDropCheck_withSub (S := sigOf C) hcl hdc (env_subst O tys)) hT

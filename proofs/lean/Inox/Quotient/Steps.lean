@@ -441,7 +441,8 @@ theorem ve_le {n m : Int} (h : n ≤ m) : ∀ a b, VeLe O P n m a b := value_eq_
 
 theorem val_setA {a : Expr} {S : Shape} (ha : Vl a (.sh (.set S))) {v : Value}
     (h : feval_setA A G O P n env a = .Ok v) : ∃ t xs t' ys, v = .SetV t xs ∧
-      Ev (fun m => feval_set G' O P m env' a) (.SetV t' ys) ∧ SetE O P D.F Rep S xs ys := by
+      Ev (fun m => feval_set G' O P m env' a) (.SetV t' ys) ∧ SetE O P D.F Rep S xs ys ∧
+        SetD O P S t xs ∧ SetD O P S t' ys := by
   rw [feval_setA] at h
   split at h <;> try cases h
   next u hu =>
@@ -472,13 +473,31 @@ omit hO hL in
 theorem BagS.has {S : Shape} {xs : List BagEntry} (h : BagS O P D.F Rep S xs) :
     BagIn (HasS O P D.F Rep S) xs := fun x n m => (h.1 x n m).1
 
-theorem r_set {S : Shape} {t t' : Ty} {xs ys : List Value} (h : SetE O P D.F Rep S xs ys) :
-    Rl (.sh (.set S)) (.SetV t xs) (.SetV t' ys) := .sh ((alike_set hO hL).2 h)
+theorem r_set {S : Shape} {t t' : Ty} {xs ys : List Value} (h : SetE O P D.F Rep S xs ys)
+    (d : SetD O P S t xs) (d' : SetD O P S t' ys) :
+    Rl (.sh (.set S)) (.SetV t xs) (.SetV t' ys) := .sh ((alike_set hO hL).2 ⟨h, d, d'⟩)
 
 theorem r_bag {S : Shape} {t t' : Ty} {xs ys : List BagEntry} (h : BagE O P D.F Rep S xs ys) :
     Rl (.sh (.bag S)) (.BagV t xs) (.BagV t' ys) := .sh ((alike_bag hO hL).2 h)
 
-theorem val_setLit {es : List Expr} {t : Ty} {S : Shape} (he : ∀ e ∈ es, Vl e (.sh S)) :
+omit hO hL in
+/-- The tag of one type is its resolution, erased. -/
+theorem tag_single (hR : O.SoundRest) {tys : List TypeBinding} {t : Ty} :
+    tag O tys [t] = [erase (O.resolve tys t)] := by
+  unfold tag
+  rw [Intended.soundRest_resolve_all_eq hR, Intended.soundRest_resolve_eq hR, Intended.resolveA,
+    Intended.resolveA]
+  rfl
+
+omit hL in
+/-- The type of a set literal is of the shape `S` once resolved, where its tag is. -/
+theorem shape_of_tag {tys : List TypeBinding} {t : Ty} {S : Shape}
+    (h : ∀ u ∈ tag O tys [t], shapeT u = S) : shapeT (erase (O.resolve tys t)) = S :=
+  h _ (by rw [tag_single hO.toSoundRest]; exact List.mem_cons_self)
+
+theorem val_setLit {es : List Expr} {t : Ty} {S : Shape} (he : ∀ e ∈ es, Vl e (.sh S))
+    (ht : ∀ u ∈ tag O (env_types env) [t], shapeT u = S)
+    (ht' : ∀ u ∈ tag O (env_types env') [t], shapeT u = S) :
     Vl (.FiniteSet es t) (.sh (.set S)) := by
   intro v hv
   rw [fevalA] at hv
@@ -493,7 +512,9 @@ theorem val_setLit {es : List Expr} {t : Ty} {S : Shape} (he : ∀ e ∈ es, Vl 
   have h3 := ev_set_insert_all hO.toSoundRest hC (xs := []) nofun r.has.2
   cases h2.det (fun m hm => le_set_insert_all hO (ve_le hO hm)) hz
   exact ⟨_, h1.step2 h3 fun m e1 e2 => by rw [fevalA, e1]; dsimp only; rw [e2],
-    r_set hO hL (SetE.nil.insertAll hO hL r)⟩
+    r_set hO hL (SetE.nil.insertAll hO hL r)
+      (SetD.insertAll ⟨shape_of_tag hO ht, .nil⟩)
+      (SetD.insertAll ⟨shape_of_tag hO ht', .nil⟩)⟩
 
 theorem val_setAdd {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S))) (hb : Vl b (.sh S)) :
     Vl (.SetAdd a b) (.sh (.set S)) := by
@@ -505,7 +526,7 @@ theorem val_setAdd {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S))) (hb : Vl 
   next x hx =>
   split at hv <;> cases hv
   next zs hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL ha hs
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL ha hs
   obtain ⟨y, h2, r2⟩ := hb x hx
   have r2 := r_sh.1 r2
   have hC := cmp_shape (F := D.F) hO hL S
@@ -515,7 +536,7 @@ theorem val_setAdd {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S))) (hb : Vl 
   cases h3.det (fun m hm => le_set_insert hO (ve_le hO hm)) hz
   exact ⟨_, h1.step3 h2 h4 fun m e1 e2 e3 => by
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [set_elems]; rw [e3]; rfl,
-    r_set (t' := t') hO hL (r.insert hO hL r2)⟩
+    r_set (t' := t') hO hL (r.insert hO hL r2) d.insert d'.insert⟩
 
 theorem val_setMem {a b : Expr} {S : Shape} (ha : Vl a (.sh S)) (hb : Vl b (.sh (.set S))) :
     Vl (.ElementOfSet a b) .bool := by
@@ -527,7 +548,7 @@ theorem val_setMem {a b : Expr} {S : Shape} (ha : Vl a (.sh S)) (hb : Vl b (.sh 
   next s hs =>
   split at hv <;> cases hv
   next z hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL hb hs
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL hb hs
   obtain ⟨y, h2, r2⟩ := ha x hx
   have r2 := r_sh.1 r2
   have hC := cmp_shape (F := D.F) hO hL S
@@ -549,8 +570,8 @@ theorem val_setSub {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S))) (hb : Vl 
   next u hu =>
   split at hv <;> cases hv
   next z hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL ha hs
-  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2⟩ := val_setA hO hL hb hu
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL ha hs
+  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2, -, -⟩ := val_setA hO hL hb hu
   have hC := cmp_shape (F := D.F) hO hL S
   simp only [set_elems] at hz
   have h3 := ev_subset hO.toSoundRest (eqB O P) fun x mx y my =>
@@ -572,8 +593,8 @@ theorem val_setUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   next u hu =>
   split at hv <;> cases hv
   next z hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL ha hs
-  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2⟩ := val_setA hO hL hb hu
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL ha hs
+  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2, -, -⟩ := val_setA hO hL hb hu
   have hC := cmp_shape (F := D.F) hO hL S
   simp only [set_elems] at hz
   have h3 := ev_set_insert_all hO.toSoundRest hC r.has.1 r2.has.1
@@ -581,7 +602,7 @@ theorem val_setUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   cases h3.det (fun m hm => le_set_insert_all hO (ve_le hO hm)) hz
   exact ⟨_, h1.step3 h2 h4 fun m e1 e2 e3 => by
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [set_elems]; rw [e3]; rfl,
-    r_set (t' := t') hO hL (r.insertAll hO hL r2)⟩
+    r_set (t' := t') hO hL (r.insertAll hO hL r2) d.insertAll d'.insertAll⟩
 
 theorem val_setInter {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
     (hb : Vl b (.sh (.set S))) : Vl (.SetIntersection a b) (.sh (.set S)) := by
@@ -593,8 +614,8 @@ theorem val_setInter {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   next u hu =>
   split at hv <;> cases hv
   next z hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL ha hs
-  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2⟩ := val_setA hO hL hb hu
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL ha hs
+  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2, -, -⟩ := val_setA hO hL hb hu
   have hC := cmp_shape (F := D.F) hO hL S
   simp only [set_elems] at hz
   have h3 := ev_set_filter hO.toSoundRest hC (keep := true) r2.has.1 r.has.1
@@ -602,7 +623,7 @@ theorem val_setInter {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   cases h3.det (fun m hm => le_set_filter hO (ve_le hO hm)) hz
   exact ⟨_, h1.step3 h2 h4 fun m e1 e2 e3 => by
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [set_elems]; rw [e3]; rfl,
-    r_set (t' := t') hO hL (r.filter hO hL r2 _)⟩
+    r_set (t' := t') hO hL (r.filter hO hL r2 _) (d.filter _) (d'.filter _)⟩
 
 theorem val_setDiff {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
     (hb : Vl b (.sh (.set S))) : Vl (.SetDifference a b) (.sh (.set S)) := by
@@ -614,8 +635,8 @@ theorem val_setDiff {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   next u hu =>
   split at hv <;> cases hv
   next z hz =>
-  obtain ⟨t, xs, t', ys, rfl, h1, r⟩ := val_setA hO hL ha hs
-  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2⟩ := val_setA hO hL hb hu
+  obtain ⟨t, xs, t', ys, rfl, h1, r, d, d'⟩ := val_setA hO hL ha hs
+  obtain ⟨t2, xs2, t2', ys2, rfl, h2, r2, -, -⟩ := val_setA hO hL hb hu
   have hC := cmp_shape (F := D.F) hO hL S
   simp only [set_elems] at hz
   have h3 := ev_set_filter hO.toSoundRest hC (keep := false) r2.has.1 r.has.1
@@ -623,7 +644,7 @@ theorem val_setDiff {a b : Expr} {S : Shape} (ha : Vl a (.sh (.set S)))
   cases h3.det (fun m hm => le_set_filter hO (ve_le hO hm)) hz
   exact ⟨_, h1.step3 h2 h4 fun m e1 e2 e3 => by
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [set_elems]; rw [e3]; rfl,
-    r_set (t' := t') hO hL (r.filter hO hL r2 _)⟩
+    r_set (t' := t') hO hL (r.filter hO hL r2 _) (d.filter _) (d'.filter _)⟩
 
 theorem val_bagLit {es : List ExprPair} {t : Ty} {S : Shape}
     (hk : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh S))
@@ -792,15 +813,6 @@ theorem val_bagUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.bag S)))
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [bag_entries]; rw [e3]; rfl,
     r_bag (t' := t') hO hL (r.add hO hL r2)⟩
 
-omit hO hL in
-/-- The tag of one type is its resolution, erased. -/
-theorem tag_single (hR : O.SoundRest) {tys : List TypeBinding} {t : Ty} :
-    tag O tys [t] = [erase (O.resolve tys t)] := by
-  unfold tag
-  rw [Intended.soundRest_resolve_all_eq hR, Intended.soundRest_resolve_eq hR, Intended.resolveA,
-    Intended.resolveA]
-  rfl
-
 omit hL in
 /-- The key type of a map literal is of `keyOkS` once resolved, where its tag is. -/
 theorem keysOk_of_tag {tys : List TypeBinding} {t : Ty} {K : Shape}
@@ -923,7 +935,7 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   next m hm =>
   split at hv <;> try cases hv
   next q hq =>
-  obtain ⟨t0, ks, t0', ks', rfl, h0, r0⟩ := val_setA hO hL ha hs
+  obtain ⟨t0, ks, t0', ks', rfl, h0, r0, -, -⟩ := val_setA hO hL ha hs
   obtain ⟨m', h1, r0'⟩ := hb m hm
   obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨q', h2, r2'⟩ := hc q hq

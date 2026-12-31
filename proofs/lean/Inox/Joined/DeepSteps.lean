@@ -203,11 +203,11 @@ theorem underFacts_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (h
   · obtain ⟨hf, hk⟩ := List.mem_filter.mp hf
     exact keepIn_hold hO hBA hk (fun y hy => Inox.Bridge.lookup_bind_not vars hb hy) (h f hf m) m
   · have hp : f.Holds O P m (.Env tys (append_env bs vars)) := by
-      refine bodyFacts_hold hO hTW (Fs.filter isNoTys) ps 0 tys vars
-        (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) vs bs m ?_ hvs hb f ?_
+      refine bodyFacts_hold hO hTW (Fs.filter isNoTys) ps m tys vars
+        (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) vs bs m ?_ (Int.le_refl m) hvs hb f ?_
       · intro g hg
         obtain ⟨hg, hn⟩ := List.mem_filter.mp hg
-        have := h g hg 0
+        have := h g hg m
         cases g <;> simp only [isNoTys, Bool.false_eq_true] at hn
         exact this
       · refine List.mem_append_right _ ?_
@@ -670,16 +670,15 @@ theorem simSure_ok {part : Bool} {A : List Expr} {B : List Bool} {t t' : Expr} {
   rw [searchP_eq fun vs h us => simSure_ok h us]
   rfl
 
-theorem propLogic_sim {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
+/-- `propLogic` keeps the results with the same fuel. -/
+theorem propLogic_fuel {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    {part : Bool} {Fs : List Fact} {t t' : Expr} (h : propLogic cs part Fs t t' = true) :
-    Sim A O (.Program fns cs ss is eqm ft) part Fs t t' := by
-  intro env hF
-  suffices H : ∀ fuel r, (ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t = .Ok r →
+    {part : Bool} {Fs : List Fact} {t t' : Expr} (h : propLogic cs part Fs t t' = true) {env : Env}
+    (hF : FHolds A O (.Program fns cs ss is eqm ft) Fs env) :
+    ∀ fuel r, (ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t = .Ok r →
       ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t' = .Ok r) ∧ (part = true →
       ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t' = .Ok r →
-      ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t = .Ok r) from
-    fun r => ⟨fun ⟨m, hm⟩ => ⟨m, (H m r).1 hm⟩, fun hp ⟨m, hm⟩ => ⟨m, (H m r).2 hp hm⟩⟩
+      ftruthA A noGraph O (.Program fns cs ss is eqm ft) fuel env t = .Ok r) := by
   intro fuel r
   generalize hP : Program.Program fns cs ss is eqm ft = P at hF
   unfold propLogic at h
@@ -735,11 +734,27 @@ theorem propLogic_sim {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Cons
     exact ⟨fun he => (hr _ he).elim, fun _ he => (hr' _ he).elim⟩
   · cases hc
 
+theorem propLogic_sim {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {part : Bool} {Fs : List Fact} {t t' : Expr} (h : propLogic cs part Fs t t' = true) :
+    Sim A O (.Program fns cs ss is eqm ft) part Fs t t' := fun _ hF r =>
+  ⟨fun ⟨m, hm⟩ => ⟨m, (propLogic_fuel h hF m r).1 hm⟩,
+    fun hp ⟨m, hm⟩ => ⟨m, (propLogic_fuel h hF m r).2 hp hm⟩⟩
+
 /-! ## Rewriting at a position -/
 
 /-- What takes a step at a position: `part` asks that the term keeps its result both ways, and the
 facts are those that hold there. -/
 abbrev StepRule := Bool → List Fact → Expr → Option Expr
+
+/-- What a step makes of `e`, if it is a proposition where `e` is one: a proposition is its own value,
+and is read with the fuel around it, where any other expression is read with less than its value takes. -/
+def staysProp (e : Expr) (o : Option Expr) : Option Expr := o.filter fun e' => !propForm e || propForm e'
+
+theorem staysProp_some {e e' : Expr} {o : Option Expr} (h : staysProp e o = some e') :
+    o = some e' ∧ (propForm e = true → propForm e' = true) := by
+  obtain ⟨h, h'⟩ := Option.filter_eq_some_iff.mp h
+  exact ⟨h, fun hp => by simpa [hp] using h'⟩
 
 mutual
 /-- `e` after the step that `r` takes at the position `p`, where the facts `Fs` hold: through the
@@ -800,8 +815,8 @@ def prop (cs : List Constructor) (ss : List ADTSort) (r rt : StepRule) (tot : Bo
       (prop cs ss r rt tot n part (Fs ++ propFs cs Fs c false) p b).map (.PropIf c a ·)
     | 1 :: p, .PropEquals a b => (prop cs ss r rt tot n part Fs p a).map (.PropEquals · b)
     | 2 :: p, .PropEquals a b => (prop cs ss r rt tot n part Fs p b).map (.PropEquals a ·)
-    | [], e => (rt part Fs e).or (deep cs ss r rt tot n part Fs [] e)
-    | p, e => deep cs ss r rt tot n part Fs p e
+    | [], e => (rt part Fs e).or (staysProp e (deep cs ss r rt tot n part Fs [] e))
+    | p, e => staysProp e (deep cs ss r rt tot n part Fs p e)
 end
 
 section
@@ -1093,8 +1108,8 @@ theorem steps_at (hO : O.Sound) {r rt : StepRule} {tot : Bool} {A : Asm} (hA : I
         exact (hbin _ .Error _ _ .Error .Error).2.2.2.2.2.2 ((ih _ _ _ _ _).2 ha)
       · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
         · exact hrt _ _ _ _ h
-        · exact sim_of_keeps hO hA ((ih _ _ _ _ _).1 h)
-      · exact sim_of_keeps hO hA ((ih _ _ _ _ _).1 h)
+        · exact sim_of_keeps hO hA ((ih _ _ _ _ _).1 (staysProp_some h).1)
+      · exact sim_of_keeps hO hA ((ih _ _ _ _ _).1 (staysProp_some h).1)
 
 /-- **The steps of `deep` keep the value, and the results if `part`, and those of `prop` the truth**,
 at each level. -/

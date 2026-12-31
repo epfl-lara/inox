@@ -131,12 +131,94 @@ def varSyms (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
       | none => []
     else []
 
+/-- The calls of the typing functions of the link (`Link.typFns`) on the terms of the variables of the
+query whose types are theirs, datatypes whose fields are of `simpleTy` (`typFnsSimple`), where the
+variables are of the kinds of these datatypes. -/
+def typFnVars [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  if typFnsSimple R L.typFns then
+    let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r))
+    vs.filterMap fun c => match c.T with
+      | .ADTType s Ts => match typFnOf L.typFns c.T with
+        | some (g, _) => match (sigsR r).find? (fun s' => s'.name == g) with
+          | some s' => match s'.params.map Prod.snd with
+            | [B] =>
+              if !s'.prop && tyBeq B c.A && LK.eqB c.k (.data (L.nm s (erase_all Ts))) then
+                some (.Apply (.UConst (nm s'.name) (s'.toDef (dataOf r)).ty) c.t)
+              else none
+            | _ => none
+          | none => none
+        | none => none
+      | _ => none
+  else []
+
+/-- The clauses of `typFnVars` hold in the models that agree with the evaluation, where the variables
+of the query hold the lowerings of the values of their types (`VarsHold`). -/
+theorem typFnVars_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound)
+    {R : InputRead} {r : TermSteps} {L : Link} {M : SmtModel} {E : List Binding}
+    (hL : typFnsSimple R L.typFns = true → ∀ tenv v, TrueAtV (asmC G O (linkProgram R r L)) G O R.program
+      (linkProgram R r L) L.typFns L.nm (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) tenv v)
+    (hcalls : ∀ n, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) n M)
+    (hV : VarsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M E
+      ((qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r)))) :
+    ∀ t ∈ typFnVars R r L, __smtx_model_eval M t = .Boolean true := by
+  intro t ht
+  unfold typFnVars at ht
+  split at ht
+  swap
+  · cases ht
+  next hsm =>
+  obtain ⟨c, hm, ht⟩ := List.mem_filterMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next s Ts hT =>
+  split at ht
+  swap
+  · cases ht
+  next g s'' hf =>
+  split at ht
+  swap
+  · cases ht
+  next sg hs =>
+  split at ht
+  swap
+  · cases ht
+  next B hB =>
+  split at ht
+  swap
+  · cases ht
+  next hc =>
+  cases ht
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨hprop, hBA⟩, hk⟩ := hc
+  obtain rfl := tyBeq_eq _ _ hBA
+  obtain ⟨v, w, -, he, hA, ⟨htv, -⟩, hvk⟩ := hV c hm
+  rw [LK.eqB_eq _ _ hk] at hvk
+  rw [hT] at htv hf
+  obtain ⟨f0, hb⟩ := hL hsm [] w v (.ADTType s Ts) g s'' (Env.Env [] E) (.ADTType s Ts) (typFnOf_mem hf)
+    (resolve_nil hO _) htv hvk
+  have hname : sg.name = g := by simpa using List.find?_some hs
+  have hcall : fcall G O (linkProgram R r L) f0 sg.name [] [] [w] = .Ok (.BoolV true) := by
+    rw [hname]; exact hb f0 (Int.le_refl _)
+  have happ := (hcalls f0).1 sg (List.mem_of_find?_eq_some hs) hprop [] [w] _
+    (by rw [hB]; exact .cons hA .nil) hcall
+  rw [show (SmtTerm.Apply (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) c.t)
+      = spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) [c.t] from rfl,
+    eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil, he]
+  simp only [List.map_cons, List.map_nil] at happ
+  rw [happ]
+  rfl
+
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the query,
 of those that mention no variable (`typsX`) and of those that mention variables of the input
-(`depTys`), and those of the types of the variables (`varSyms`). -/
+(`depTys`), and those of the types of the variables (`varSyms`, and `typFnVars` for the typing
+functions of the link). -/
 def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   typsX c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
-    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ varSyms R r L)
+    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
 
 /-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
@@ -179,8 +261,13 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (h
       (fun _ h => fnCodes_none h) (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks t ht
   rcases List.mem_append.mp ht with ht | ht
   swap
-  -- the types of the variables, which the graph reads at the values of the variables that they mention
-  · obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
+  · rcases List.mem_append.mp ht with ht | ht
+    swap
+    -- the calls of the typing functions at the variables
+    · obtain ⟨⟨E, hQT, -⟩, -⟩ := hV
+      exact typFnVars_hold hO hL.typFns hM.1 (varsHold_of hQT hM.2.1) t ht
+    -- the types of the variables, which the graph reads at the values of the variables that they mention
+    obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
     split at ht
     swap
     · cases ht

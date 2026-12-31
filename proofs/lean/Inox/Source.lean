@@ -567,7 +567,10 @@ def kind (D : List Data) : Ty → Option K
     | none => none
   | .MapType A B =>
     match kind D A, kind D B with
-    | some a, some b => if infSort (trT D A) ∧ a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true then some (.map a b) else none
+    | some a, some b =>
+      if (infSort (trT D A) = true ∨ (finKey (trT D A) = true ∧ simpleSort (trT D B) = true)) ∧
+          a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true ∧ finFreeD D A = true then
+        some (.map a b) else none
     | _, _ => none
   | .FunctionType As B =>
     match kinds D As, kind D B with
@@ -708,7 +711,7 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
       split at h
       · rename_i hinf
         exact ⟨fragTy_of_kind' hF A (by rw [ha]; rfl), fragTy_of_kind' hF B (by rw [hb]; rfl),
-          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
+          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2.1, hinf.2.2.2⟩
       · cases h
     · cases h
   | .TupleType Ts, h => by
@@ -2575,28 +2578,32 @@ def isLets : SmtTerm → Bool
   | _ => false
 
 mutual
-/-- Whether the term `t` is read as a proposition (`BackHints.propE` of `backG`), where the hints name
-no predicate, without the expression that it is read as. -/
-def isProp : SmtTerm → Bool
+/-- Whether the term `t` is read as a proposition (`BackHints.propE` of `backG`), without the expression that it is
+read as: where the hints have the functions `apps` and the predicates `qs`, `gl` are the constants that are read as calls, and the predicates are `ps` for `t`
+itself. -/
+def isProp (apps qs : List Id) (gl : Thunk (List native_String)) (ps : List Id) : SmtTerm → Bool
   | .ite (.xor _ (.Boolean false)) _ _ => false
   | .ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _ => false
-  | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp b
-  | .ite _ a b => isProp a || isProp b
+  | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp apps qs gl ps b
+  | .ite _ a b => isProp apps qs gl qs a || isProp apps qs gl qs b
   | .not (.exists _ _ _) => true
-  | .not a => isProp a
-  | .imp a b | .eq a b => isProp a || isProp b
-  | .and a r => isProp a || isPropAnd r
-  | .or a r => isProp a || isPropOr r
+  | .not a => isProp apps qs gl qs a
+  | .imp a b | .eq a b => isProp apps qs gl qs a || isProp apps qs gl qs b
+  | .and a r => isProp apps qs gl qs a || isPropAnd apps qs gl r
+  | .or a r => isProp apps qs gl qs a || isPropOr apps qs gl r
+  | .UConst s _ => ps.contains (idOf s) && gl.get.contains s
+  | .Apply (.DtTester _ _ _) _ | .Apply (.DtSel _ _ _ _) _ => false
+  | .Apply f _ => ps.contains (backHead f) && ((backCtor f).isNone && !apps.contains (backHead f))
   | _ => false
 
 /-- Whether a conjunct of the rest `r` of a conjunction is read as a proposition. -/
-def isPropAnd : SmtTerm → Bool
-  | .and a r => isProp a || isPropAnd r
+def isPropAnd (apps qs : List Id) (gl : Thunk (List native_String)) : SmtTerm → Bool
+  | .and a r => isProp apps qs gl qs a || isPropAnd apps qs gl r
   | _ => false
 
 /-- Whether a disjunct of the rest `r` of a disjunction is read as a proposition. -/
-def isPropOr : SmtTerm → Bool
-  | .or a r => isProp a || isPropOr r
+def isPropOr (apps qs : List Id) (gl : Thunk (List native_String)) : SmtTerm → Bool
+  | .or a r => isProp apps qs gl qs a || isPropOr apps qs gl r
   | _ => false
 end
 
@@ -2621,76 +2628,82 @@ theorem propE_assumeEach (al al' : BackHints) {es : List Expr} (h : es.any isFor
 
 
 mutual
-theorem propE_backG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
-    al.propE (backG tl al gl t) = isProp t := by
+theorem propE_backG {tl} (al al' : BackHints) (gl : Thunk (List native_String)) (t : SmtTerm) :
+    al'.propE (backG tl al gl.get t) = isProp al.apps al.props gl al'.props t := by
   unfold backG
   split
-  case h_1 => split <;> simp [isProp, BackHints.propE, hal]
+  case h_1 => simp only [isProp]; split <;> simp_all [BackHints.propE]
   case h_4 c a x =>
     simp only [isProp]
     split
     · split
-      · next h => exact propE_assumeEach al al h _
+      · next h => exact propE_assumeEach al' al h _
       · rfl
     · split
-      · next h => exact propE_assumeEach al al h _
+      · next h => exact propE_assumeEach al' al h _
       · rfl
-    · exact propE_assumeOf al al _ _
+    · exact propE_assumeOf al' al _ _
   case h_6 c b x h =>
-    rw [propE_backLets, propE_backG hal b, isProp]
+    rw [propE_backLets, propE_backG al al' gl b, isProp]
     exact h
   case h_7 c a b h1 h2 h3 =>
     rw [isProp]
-    · simp only [← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+    · simp only [← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
       split <;> simp_all [BackHints.propE]
     all_goals assumption
   case h_9 a h =>
     rw [isProp]
-    · simp only [← propE_backG (tl := tl) (gl := gl) hal a]
+    · simp only [← propE_backG (tl := tl) al al gl a]
       split <;> simp_all [BackHints.propE]
     assumption
   case h_11 a b =>
-    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+    rw [isProp, ← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
     simp only []
     split <;> simp_all [BackHints.propE]
   case h_12 a b =>
-    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backG (tl := tl) (gl := gl) hal b]
+    rw [isProp, ← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
     simp only []
     split <;> simp_all [BackHints.propE]
   case h_62 a r =>
-    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backAndG (tl := tl) (gl := gl) hal r,
+    rw [isProp, ← propE_backG (tl := tl) al al gl a, ← propE_backAndG (tl := tl) al gl r,
       ← List.any_cons]
     simp only []
     split <;> simp_all [BackHints.propE]
   case h_63 a r =>
-    rw [isProp, ← propE_backG (tl := tl) (gl := gl) hal a, ← propE_backOrG (tl := tl) (gl := gl) hal r,
+    rw [isProp, ← propE_backG (tl := tl) al al gl a, ← propE_backOrG (tl := tl) al gl r,
       ← List.any_cons]
     simp only []
     split <;> simp_all [BackHints.propE]
   all_goals first
-    | simp [isProp, BackHints.propE, hal]; done
+    | simp [isProp, BackHints.propE]; done
     | simp only [isProp]; repeat' split
-      all_goals simp [BackHints.propE, hal]
+      all_goals simp_all [BackHints.propE]
 termination_by sizeOf t
 
-theorem propE_backAndG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
-    (backAndG tl al gl t).any al.propE = isPropAnd t := by
+theorem propE_backAndG {tl} (al : BackHints) (gl : Thunk (List native_String)) (t : SmtTerm) :
+    (backAndG tl al gl.get t).any al.propE = isPropAnd al.apps al.props gl t := by
   unfold backAndG
   split
-  · next a r => rw [List.any_cons, propE_backG hal a, propE_backAndG hal r, isPropAnd]
+  · next a r => rw [List.any_cons, propE_backG al al gl a, propE_backAndG al gl r, isPropAnd]
   · next h => unfold isPropAnd; split <;> simp_all
 termination_by sizeOf t
 
-theorem propE_backOrG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTerm) :
-    (backOrG tl al gl t).any al.propE = isPropOr t := by
+theorem propE_backOrG {tl} (al : BackHints) (gl : Thunk (List native_String)) (t : SmtTerm) :
+    (backOrG tl al gl.get t).any al.propE = isPropOr al.apps al.props gl t := by
   unfold backOrG
   split
-  · next a r => rw [List.any_cons, propE_backG hal a, propE_backOrG hal r, isPropOr]
+  · next a r => rw [List.any_cons, propE_backG al al gl a, propE_backOrG al gl r, isPropOr]
   · next h => unfold isPropOr; split <;> simp_all
 termination_by sizeOf t
 end
 
-/-- `sigOf`, which reads only the form of the body, where its assumptions name no predicate. -/
+/-- Whether the body of `e`, the right side of `t`, is read as a proposition. -/
+def isPropBody (e : Equation) : SmtTerm → Bool
+  | .eq _ rhs =>
+    isProp (e.fns.apps.map fun p => idOf p.1) e.props (Thunk.mk fun _ => (globalsOf e).map Prod.fst) [] rhs
+  | _ => false
+
+/-- `sigOf`, which reads only the form of the body. -/
 def sigOfFast (e : Equation) : Sig :=
   match __eo_to_smt e.term with
   | .eq lhs rhs =>
@@ -2700,40 +2713,29 @@ def sigOfFast (e : Equation) : Sig :=
         | ps => let vs := fnVars e.tuples e.fns
           ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
       ret := retOf e lhs
-      prop := if e.props.isEmpty then
-          match e.source with
-          | none => isProp rhs
-          | some s => match __eo_to_smt s with
-            | .eq _ rhs => isProp rhs
-            | _ => false
-        else ({} : BackHints).propE (bodyOf e)
+      prop := match e.source with
+        | none => isPropBody e (.eq lhs rhs)
+        | some s => isPropBody e (__eo_to_smt s)
       safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }
 
 @[csimp] theorem sigOf_eq_fast : @sigOf = @sigOfFast := by
   funext e
   unfold sigOf
-  have hp (hs : e.props = []) :
-      ({} : BackHints).propE (bodyOf e) = match __eo_to_smt (e.source.getD e.term) with
-      | .eq _ rhs => isProp rhs
-      | _ => false := by
+  have hp : ({} : BackHints).propE (bodyOf e) = isPropBody e (__eo_to_smt (e.source.getD e.term)) := by
     unfold bodyOf
-    rw [hs]
     cases __eo_to_smt (e.source.getD e.term) <;> first
-      | exact (propE_props rfl _).trans (propE_backG (al := { apps := _, vars := _ }) rfl _)
+      | exact propE_backG _ {} (Thunk.mk fun _ => (globalsOf e).map Prod.fst) _
       | rfl
   split
   · next lhs rhs h =>
     simp only [sigOfFast, h]
     congr 1
     · cases e.params <;> rfl
-    · split
-      · next hs =>
-        rw [hp (List.isEmpty_iff.mp hs)]
-        cases hs : e.source with
-        | none => simp only [Option.getD_none, h]
-        | some s => rfl
-      · rfl
+    · rw [hp]
+      cases hs : e.source with
+      | none => simp only [Option.getD_none, h]
+      | some s => rfl
   · next h =>
     unfold sigOfFast
     split
@@ -2745,7 +2747,7 @@ end
 /-- The checks of the refinements of the result of the function of `e`, as expressions of its
 parameters and of the variable of the result (`wrapRefs`). -/
 def refsOf (e : Equation) : List (Id × Expr) :=
-  e.refs.map fun (y, t) => (idOf y,
+  if e.bare then [] else e.refs.map fun (y, t) => (idOf y,
     backG e.tuples
       { apps := e.fns.apps.map fun p => idOf p.1
         vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2)
@@ -2972,6 +2974,333 @@ def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
       | _ => none).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
       r.fns.consts.contains (idOf p.1) || r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
 
+/-! ### The functions of the terms of the certificate, before these are converted
+
+`failHeads`, `typingHeads` and `codeHeads` look for a few functions in all the terms of the certificate, and
+take longer to convert these to SMT terms than to look at them. -/
+
+section
+omit [FunTyping] [FunCodes]
+
+/-- The term `t` is a constant, a constructor or a selector, or a call of one of these. -/
+def appliesConst : Term → Bool
+  | .UConst _ _ | .DtCons _ _ _ | .DtSel _ _ _ _ => true
+  | .Apply f _ => appliesConst f
+  | _ => false
+
+theorem eo_to_smt_applies {f : Term} (h : appliesConst f = true) (a : Term) :
+    __eo_to_smt (.Apply f a) = .Apply (__eo_to_smt f) (__eo_to_smt a) := by
+  iterate 3
+    cases f <;> first | rfl | simp only [appliesConst, Bool.false_eq_true] at h
+    rename_i f _
+  cases f <;> first | rfl | simp only [appliesConst, Bool.false_eq_true] at h
+
+/-- The connective of a term: 1 for `not`, 2 for `and`, 3 for `or`, 4 for `imp`, 5 for `eq`, 6 for `ite`, and 7 for
+others. -/
+def connective : SmtTerm → Nat
+  | .not _ => 1
+  | .and _ _ => 2
+  | .or _ _ => 3
+  | .imp _ _ => 4
+  | .eq _ _ => 5
+  | .ite _ _ _ => 6
+  | _ => 7
+
+/-- The connective of the term that `t` is converted to (`connective`), or 0 where `t` doesn't show it. -/
+def connectiveE : Term → Nat
+  | .Apply (.UOp .not) _ => 1
+  | .Apply (.Apply (.UOp .and) _) _ => 2
+  | .Apply (.Apply (.UOp .or) _) _ => 3
+  | .Apply (.Apply (.UOp .imp) _) _ => 4
+  | .Apply (.Apply (.UOp .eq) _) _ => 5
+  | .Apply (.Apply (.Apply (.UOp .ite) _) _) _ => 6
+  | .UConst _ _ | .Boolean _ | .Numeral _ => 7
+  | .Apply f _ => if appliesConst f then 7 else 0
+  | _ => 0
+
+theorem connectiveE_spec {t : Term} (h : connectiveE t ≠ 0) : connective (__eo_to_smt t) = connectiveE t := by
+  unfold connectiveE at h ⊢
+  split at h <;> try rfl
+  · split at h
+    · next hf => simp only [hf, ite_true, eo_to_smt_applies hf, connective]
+    · exact absurd rfl h
+  · exact absurd rfl h
+
+theorem connectiveE_or {t : Term} (h : connectiveE t = 3) : ∃ x y, t = .Apply (.Apply (.UOp .or) x) y := by
+  unfold connectiveE at h
+  split at h <;> first | exact ⟨_, _, rfl⟩ | cases h | (split at h <;> cases h)
+
+theorem connectiveE_imp {t : Term} (h : connectiveE t = 4) : ∃ x y, t = .Apply (.Apply (.UOp .imp) x) y := by
+  unfold connectiveE at h
+  split at h <;> first | exact ⟨_, _, rfl⟩ | cases h | (split at h <;> cases h)
+
+theorem connectiveE_ite {t : Term} (h : connectiveE t = 6) :
+    ∃ x y z, t = .Apply (.Apply (.Apply (.UOp .ite) x) y) z := by
+  unfold connectiveE at h
+  split at h <;> first | exact ⟨_, _, _, rfl⟩ | cases h | (split at h <;> cases h)
+
+/-- The functions that the conversion of `t` calls whose names are in `p` (`heads`), before those of `acc`. -/
+def headsP (p : native_String → Bool) : Term → List (native_String × SmtType) → List (native_String × SmtType)
+  | .Apply (.UOp .not) a, acc => headsP p a acc
+  | .Apply (.Apply (.UOp .and) a) b, acc | .Apply (.Apply (.UOp .or) a) b, acc
+  | .Apply (.Apply (.UOp .imp) a) b, acc | .Apply (.Apply (.UOp .eq) a) b, acc
+  | .Apply (.Apply (.UOp .plus) a) b, acc | .Apply (.Apply (.UOp .neg) a) b, acc
+  | .Apply (.Apply (.UOp .mult) a) b, acc | .Apply (.Apply (.UOp .lt) a) b, acc
+  | .Apply (.Apply (.UOp .leq) a) b, acc | .Apply (.Apply (.UOp .gt) a) b, acc
+  | .Apply (.Apply (.UOp .geq) a) b, acc => headsP p a (headsP p b acc)
+  | .Apply (.Apply (.Apply (.UOp .ite) c) a) b, acc => headsP p c (headsP p a (headsP p b acc))
+  | .Apply (.UConst i T) a, acc =>
+    let acc := headsP p a acc
+    if p (native_uconst_id i) then (native_uconst_id i, __eo_to_smt_type T) :: acc else acc
+  | .UConst _ _, acc | .DtCons _ _ _, acc | .DtSel _ _ _ _, acc | .Boolean _, acc | .Numeral _, acc => acc
+  | .Apply f a, acc =>
+    if appliesConst f then headsP p f (headsP p a acc)
+    else (heads (__eo_to_smt (.Apply f a))).filter (fun q => p q.1) ++ acc
+  | t, acc => (heads (__eo_to_smt t)).filter (fun q => p q.1) ++ acc
+
+theorem applies_ne_uconst {f : Term} (h : appliesConst f = true) (hn : ∀ i T, f = .UConst i T → False)
+    (s : native_String) (T : SmtType) : __eo_to_smt f ≠ .UConst s T := by
+  cases f <;> try first | exact (hn _ _ rfl).elim | (simp only [appliesConst, Bool.false_eq_true] at h; done)
+  · next f a =>
+    rw [eo_to_smt_applies (show appliesConst f = true from h)]
+    exact fun h => by cases h
+  all_goals
+    show native_ite (__eo_to_smt_reserved_datatype_name _) _ _ ≠ _
+    cases __eo_to_smt_reserved_datatype_name _ <;> exact fun h => by cases h
+
+theorem heads_apply {f : SmtTerm} (h : ∀ s T, f ≠ .UConst s T) (a : SmtTerm) :
+    heads (.Apply f a) = heads f ++ heads a := by
+  cases f <;> first | rfl | exact absurd rfl (h _ _)
+
+theorem headsP_eq (p : native_String → Bool) (t : Term) (acc : List (native_String × SmtType)) :
+    headsP p t acc = (heads (__eo_to_smt t)).filter (fun q => p q.1) ++ acc := by
+  have h2 : ∀ {g : SmtTerm} {a b : Term} {acc l : List (native_String × SmtType)},
+      heads g = heads (__eo_to_smt a) ++ heads (__eo_to_smt b) →
+      l = (heads (__eo_to_smt a)).filter (fun q => p q.1) ++
+        ((heads (__eo_to_smt b)).filter (fun q => p q.1) ++ acc) →
+      l = (heads g).filter (fun q => p q.1) ++ acc := fun hg hl => by
+    rw [hl, hg, List.filter_append, List.append_assoc]
+  fun_induction headsP p t acc
+  case case13 c a b acc ih1 ih2 ih3 =>
+    rw [ih3, ih2, ih1]
+    show _ = (heads (.ite (__eo_to_smt c) (__eo_to_smt a) (__eo_to_smt b))).filter _ ++ acc
+    simp only [heads, List.filter_append, List.append_assoc]
+  case case1 ih => exact ih
+  case case14 i T a acc acc' hp ih =>
+    show _ = (heads (.Apply (.UConst (native_uconst_id i) (__eo_to_smt_type T)) (__eo_to_smt a))).filter _ ++ acc
+    simp only [acc', ih, heads, List.filter_cons, hp, ite_true, List.cons_append]
+  case case15 i T a acc acc' hp ih =>
+    show _ = (heads (.Apply (.UConst (native_uconst_id i) (__eo_to_smt_type T)) (__eo_to_smt a))).filter _ ++ acc
+    simp only [acc', ih, heads, List.filter_cons, hp]
+    rfl
+  case case17 s d i acc =>
+    show _ = (heads (native_ite (__eo_to_smt_reserved_datatype_name s) _ _)).filter _ ++ acc
+    cases __eo_to_smt_reserved_datatype_name s <;> rfl
+  case case18 s d i j acc =>
+    show _ = (heads (native_ite (__eo_to_smt_reserved_datatype_name s) _ _)).filter _ ++ acc
+    cases __eo_to_smt_reserved_datatype_name s <;> rfl
+  case case21 f a acc _ _ _ _ _ _ _ _ _ _ _ _ _ hc hf ih1 ih2 =>
+    refine h2 ?_ (ih2.trans (by rw [ih1]))
+    rw [eo_to_smt_applies hf, heads_apply (applies_ne_uconst hf hc)]
+  all_goals first
+    | (next ih1 ih2 => exact h2 rfl (ih2.trans (by rw [ih1])))
+    | rfl
+
+/-- The constants of the conversion of `t` whose names are in `p` (`consts`), before those of `acc`. -/
+def constsP (p : native_String → Bool) : Term → List (native_String × SmtType) → List (native_String × SmtType)
+  | .Apply (.UOp .not) a, acc => constsP p a acc
+  | .Apply (.Apply (.UOp .and) a) b, acc | .Apply (.Apply (.UOp .or) a) b, acc
+  | .Apply (.Apply (.UOp .imp) a) b, acc | .Apply (.Apply (.UOp .eq) a) b, acc
+  | .Apply (.Apply (.UOp .plus) a) b, acc | .Apply (.Apply (.UOp .neg) a) b, acc
+  | .Apply (.Apply (.UOp .mult) a) b, acc | .Apply (.Apply (.UOp .lt) a) b, acc
+  | .Apply (.Apply (.UOp .leq) a) b, acc | .Apply (.Apply (.UOp .gt) a) b, acc
+  | .Apply (.Apply (.UOp .geq) a) b, acc => constsP p a (constsP p b acc)
+  | .Apply (.Apply (.Apply (.UOp .ite) c) a) b, acc => constsP p c (constsP p a (constsP p b acc))
+  | .Apply (.UConst _ _) a, acc => constsP p a acc
+  | .UConst i T, acc => if p (native_uconst_id i) then (native_uconst_id i, __eo_to_smt_type T) :: acc else acc
+  | .Boolean _, acc | .Numeral _, acc => acc
+  | .Apply f a, acc =>
+    if appliesConst f then constsP p f (constsP p a acc)
+    else (consts (__eo_to_smt (.Apply f a))).filter (fun q => p q.1) ++ acc
+  | t, acc => (consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc
+
+theorem consts_apply {f a : SmtTerm} (h : ∀ s T, f ≠ .UConst s T) :
+    consts (.Apply f a) = consts f ++ consts a := by
+  cases f <;> first | rfl | exact absurd rfl (h _ _)
+
+theorem constsP_eq (p : native_String → Bool) (t : Term) (acc : List (native_String × SmtType)) :
+    constsP p t acc = (consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc := by
+  have h2 : ∀ {g : SmtTerm} {a b : Term} {acc l : List (native_String × SmtType)},
+      consts g = consts (__eo_to_smt a) ++ consts (__eo_to_smt b) →
+      l = (consts (__eo_to_smt a)).filter (fun q => p q.1) ++
+        ((consts (__eo_to_smt b)).filter (fun q => p q.1) ++ acc) →
+      l = (consts g).filter (fun q => p q.1) ++ acc := fun hg hl => by
+    rw [hl, hg, List.filter_append, List.append_assoc]
+  fun_induction constsP p t acc
+  case case13 c a b acc ih1 ih2 ih3 =>
+    rw [ih3, ih2, ih1]
+    show _ = (consts (.ite (__eo_to_smt c) (__eo_to_smt a) (__eo_to_smt b))).filter _ ++ acc
+    simp only [consts, List.filter_append, List.append_assoc]
+  case case1 ih => exact ih
+  case case14 ih => exact ih
+  case case15 i T acc hp =>
+    show _ = (consts (.UConst (native_uconst_id i) (__eo_to_smt_type T))).filter _ ++ acc
+    simp only [consts, List.filter_cons, hp, ite_true, List.filter_nil, List.cons_append, List.nil_append]
+  case case16 i T acc hp =>
+    show _ = (consts (.UConst (native_uconst_id i) (__eo_to_smt_type T))).filter _ ++ acc
+    simp only [consts, List.filter_cons, hp, List.filter_nil]
+    rfl
+  case case19 f a acc _ _ _ _ _ _ _ _ _ _ _ _ _ hc hf ih1 ih2 =>
+    refine h2 ?_ (ih2.trans (by rw [ih1]))
+    rw [eo_to_smt_applies hf, consts_apply (applies_ne_uconst hf hc)]
+  all_goals first
+    | (next ih1 ih2 => exact h2 rfl (ih2.trans (by rw [ih1])))
+    | rfl
+
+/-- `unintHeads`, looking at the terms as they are. -/
+def unintHeadsOnce (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codes.isEmpty then [] else
+  let p := fun s => r.fns.codes.contains (idOf s)
+  r.query.foldr (constsP p) (r.facts.foldr (constsP p) [])
+
+theorem foldr_constsP (p : native_String → Bool) (ts : List Term) (acc : List (native_String × SmtType)) :
+    ts.foldr (constsP p) acc = (ts.flatMap fun t => consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc := by
+  induction ts with
+  | nil => rfl
+  | cons t ts ih => rw [List.foldr_cons, ih, constsP_eq, List.flatMap_cons, List.filter_append, List.append_assoc]
+
+@[csimp] theorem unintHeads_eq_once : @unintHeads = @unintHeadsOnce := by
+  funext r
+  simp only [unintHeads, unintHeadsOnce, foldr_constsP, List.append_nil, List.flatMap_append, List.filter_append]
+
+/-! ### Each of the functions, looking at the terms as they are -/
+
+/-- `callsUnder` of the conversion of a term. -/
+def callsUnderE : Term → List (native_String × SmtType)
+  | .Apply (.Apply (.Apply (.UOp .ite) _) a) b | .Apply (.Apply (.UOp .and) a) b =>
+    callsUnderE a ++ callsUnderE b
+  | t =>
+    match t with
+    | .Apply (.UOp .not) _ | .Apply (.Apply (.UOp .or) _) _ | .Apply (.Apply (.UOp .imp) _) _
+    | .Apply (.Apply (.UOp .eq) _) _ | .UConst _ _ | .Boolean _ | .Numeral _ => []
+    | t => callsUnder (__eo_to_smt t)
+
+theorem callsUnderE_eq (t : Term) : callsUnderE t = callsUnder (__eo_to_smt t) := by
+  fun_induction callsUnderE t
+  case case1 c a b ih1 ih2 => rw [ih1, ih2]; rfl
+  case case2 a b ih1 ih2 => rw [ih1, ih2]; rfl
+  all_goals rfl
+
+/-- The functions of one argument that the branches of `t` apply. -/
+def branchCalls : SmtTerm → List (native_String × SmtType)
+  | .ite _ a b => callsUnder a ++ callsUnder b
+  | _ => []
+
+/-- `branchCalls` of the conversion of a term. -/
+def branchCallsE : Term → List (native_String × SmtType)
+  | .Apply (.Apply (.Apply (.UOp .ite) _) a) b => callsUnderE a ++ callsUnderE b
+  | t => if connectiveE t != 0 then [] else branchCalls (__eo_to_smt t)
+
+theorem branchCallsE_eq (t : Term) : branchCallsE t = branchCalls (__eo_to_smt t) := by
+  unfold branchCallsE
+  split
+  · rw [callsUnderE_eq, callsUnderE_eq]; rfl
+  · next hn =>
+    split
+    · next hc =>
+      have h := connectiveE_spec (by simpa using hc)
+      unfold branchCalls
+      split
+      · next he =>
+        rw [he] at h
+        obtain ⟨x, y, z, hx⟩ := connectiveE_ite h.symm
+        exact (hn x y z hx).elim
+      · rfl
+    · rfl
+
+/-- `typingHeads`, which converts only the definitions with branches. -/
+def typingHeadsOnce (r : TermSteps) : List (native_String × SmtType) :=
+  (r.typingCalls.filterMap fun t => match __eo_to_smt t with
+    | .eq _ (.Apply (.UConst s T) _) => some (s, T)
+    | _ => none) ++ r.fresh.flatMap fun
+      | .define _ rhs => branchCallsE rhs
+      | _ => []
+
+@[csimp] theorem typingHeads_eq_once : @typingHeads = @typingHeadsOnce := by
+  funext r
+  unfold typingHeads typingHeadsOnce
+  refine congrArg _ (congrArg (List.flatMap · r.fresh) (funext fun st => ?_))
+  cases st <;> try rfl
+  exact (branchCallsE_eq _).symm
+
+/-- Whether the clause `t` may be one that `failHeads` reads. -/
+def mayFail : Term → Bool
+  | .Apply (.Apply (.UOp .imp) _) c => match c with
+    | .Apply (.Apply (.UOp .or) x) _ => connectiveE x == 0 || connectiveE x == 1
+    | c => connectiveE c == 0
+  | t => connectiveE t == 0
+
+/-- `failHeads`, which converts only the facts that may be of its form (`mayFail`). -/
+def failHeadsOnce (r : TermSteps) : List (native_String × SmtType) :=
+  r.facts.flatMap fun t => if !mayFail t then [] else match __eo_to_smt t with
+    | .imp _ (.or (.not (.eq fa fb)) (.or (.and (.not _) _) (.Boolean false))) =>
+      ([defOf r fa, defOf r fb].filterMap id).flatMap heads
+    | _ => []
+
+theorem mayFail_spec {t : Term} {g fa fb a b : SmtTerm}
+    (h : __eo_to_smt t = .imp g (.or (.not (.eq fa fb)) (.or (.and (.not a) b) (.Boolean false)))) :
+    mayFail t = true := by
+  have key : ∀ {t : Term} {k : Nat}, connective (__eo_to_smt t) = k → connectiveE t = 0 ∨ connectiveE t = k :=
+    fun {t k} hk => (Decidable.em (connectiveE t = 0)).imp_right fun h0 => (connectiveE_spec h0).symm.trans hk
+  unfold mayFail
+  split
+  · next b' c =>
+    have hc : __eo_to_smt c = .or (.not (.eq fa fb)) (.or (.and (.not a) b) (.Boolean false)) :=
+      (SmtTerm.imp.inj h).2
+    split
+    · next x y =>
+      have hx : __eo_to_smt x = .not (.eq fa fb) := (SmtTerm.or.inj hc).1
+      simpa using key (t := x) (k := 1) (by rw [hx]; rfl)
+    · next hn =>
+      rcases key (t := c) (k := 3) (by rw [hc]; rfl) with h0 | h3
+      · simp [h0]
+      · exact (connectiveE_or h3).elim fun x hx => hx.elim fun y hy => (hn _ _ hy).elim
+  · next hn =>
+    rcases key (t := t) (k := 4) (by rw [h]; rfl) with h0 | h4
+    · simp [h0]
+    · exact (connectiveE_imp h4).elim fun x hx => hx.elim fun y hy => (hn _ _ hy).elim
+
+@[csimp] theorem failHeads_eq_once : @failHeads = @failHeadsOnce := by
+  funext r
+  unfold failHeads failHeadsOnce
+  rw [List.flatMap_map]
+  refine congrArg (List.flatMap · r.facts) (funext fun t => ?_)
+  split
+  · next h => simp [mayFail_spec h]
+  · split <;> rfl
+
+/-- `codeHeads`, looking for its functions in the terms as they are (`headsP`). -/
+def codeHeadsOnce (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codeFails.isEmpty && r.fns.consts.isEmpty then [] else
+    (r.base ++ r.facts ++ r.fresh.filterMap fun st => match st with
+      | .define _ rhs | .defineGuarded _ _ rhs | .defineGuardedR _ _ rhs => some rhs
+      | _ => none).foldr (headsP fun s =>
+        r.fns.consts.contains (idOf s) || r.fns.codeFails.any fun q => q.1 == s || q.2 == s) []
+
+@[csimp] theorem codeHeads_eq_once : @codeHeads = @codeHeadsOnce := by
+  funext r
+  unfold codeHeads codeHeadsOnce
+  refine congrArg (ite _ _) ?_
+  have key : ∀ (p : native_String → Bool) (ts : List Term),
+      (ts.flatMap fun t => heads (__eo_to_smt t)).filter (fun q => p q.1) = ts.foldr (headsP p) [] := by
+    intro p ts
+    induction ts with
+    | nil => rfl
+    | cons t ts ih => rw [List.flatMap_cons, List.filter_append, ih, List.foldr_cons, headsP_eq]
+  exact key (fun s => r.fns.consts.contains (idOf s) || r.fns.codeFails.any fun q => q.1 == s || q.2 == s) _
+
+end
+
 /-- The functions that the hints name as those of the failures of the applications of codes of
 function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
 def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
@@ -3064,7 +3393,7 @@ def freeSorts (r : TermSteps) : List SmtType :=
 /-- The datatypes of the certificate: those that its equations and its lambdas, with the
 sorts of their parameters, its base clauses and its query mention, and those of the sorts of the functions that
 no equation defines (`freeSorts`). Where the script has function values, whose types may mention
-others, those that the certificate declares are too (`TermSteps.sorts`), if the bridge reads them. -/
+others, or compares lambdas, those that the certificate declares are too (`TermSteps.sorts`), if the bridge reads them. -/
 def dataOf (r : TermSteps) : List Data :=
   let datas (Ts : List SmtType) := datasOf r.tuples r.fns.fields
     (((r.equations ++ r.lambdas).flatMap fun e =>
@@ -3271,7 +3600,7 @@ def peqCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
 checks no result, and its body can't get stuck (`safeB`). -/
 def safeCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
   !(sigOf e).safe ||
-    (!(sigOf e).prop && e.refs.isEmpty && safeB D S (sigOf e).params (bodyOf e))
+    (!(sigOf e).prop && (e.refs.isEmpty || e.bare) && safeB D S (sigOf e).params (bodyOf e))
 
 /-- The equation `e` is the translation of the function or of the predicate read from it, whose
 calls never get stuck where it is marked so (`safeCheck`). -/
@@ -3583,15 +3912,21 @@ theorem refsOf_nil_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqChe
   simp only [eqCheckP, hp, ite_true, Bool.and_eq_true, List.isEmpty_iff] at h
   simp [refsOf, h.1.2]
 
+theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
+  simp [refsOf, h]
+
+theorem refsOf_of_bare {e : Equation} (h : e.bare = true) : refsOf e = [] := by
+  simp [refsOf, h]
+
 /-- A function that is marked so checks no result, and its body can't get stuck. -/
 theorem safe_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
-    (hs : (sigOf e).safe = true) : (sigOf e).prop = false ∧ e.refs = [] ∧
+    (hs : (sigOf e).safe = true) : (sigOf e).prop = false ∧ refsOf e = [] ∧
       safeB D S (sigOf e).params (bodyOf e) = true := by
   simp only [eqCheckP, Bool.and_eq_true] at h
   have h := h.2
   simp only [safeCheck, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true',
-    List.isEmpty_iff] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+    Bool.or_eq_true, List.isEmpty_iff] at h
+  exact ⟨h.1.1, h.1.2.elim refsOf_eq_nil refsOf_of_bare, h.2⟩
 
 theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
     {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
@@ -3602,8 +3937,6 @@ theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs
   exact ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩
 
 /-- An equation whose function checks no result has the body read from it as its body. -/
-theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
-  simp [refsOf, h]
 
 theorem hasBody_of_refs {G : Graph} {P : Program} {e : Equation} {ws : List (Id × Expr)}
     {b : Expr} (hb : HasBodyW G P (sigOf e) ws b) (h : ws = []) : HasBody G P (sigOf e) b := by
@@ -3652,7 +3985,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
       swap
       · exact .inr hns
       have hb := hasBody_of_eq R hD hF hS he hGn (extra := extra) (fe := fe)
-      rw [refsOf_eq_nil hr] at hb
+      rw [hr] at hb
       have hq := eqCheck_of_P hc hp
       simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hq.1.2

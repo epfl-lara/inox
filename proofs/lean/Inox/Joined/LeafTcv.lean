@@ -260,7 +260,8 @@ theorem trq_fn_asks {rel : List Ty → Ty → Value → Value → Prop}
     subst hl
     exact ⟨leafAsks_ask.1 h.1, leafAsks_ask.1 h.2⟩
   | _, _, _, _, .base h, _, _, _, hT => by subst hT; simp [baseV] at h
-  | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT | _, _, _, _, .permK hF _ _ _ _, _, _, _, hT => by
+    subst hT; simp [foTy] at hF
   | _, _, _, _, .tuple _, _, _, _, hT | _, _, _, _, .adt _ _ _ _, _, _, _, hT
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT | _, _, _, _, .map _ _ _, _, _, _, hT
@@ -316,7 +317,7 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     · exact tcvm_iff.1 (hv _).1 k w (mem_clsE_self hm)
     · exact tcvm_iff.1 (hv _).2 k w (mem_clsE_self hm)
   | _, _, _, _, .refine h, hL => ⟨.refine (trq_tcv h hL).1, .refine (trq_tcv h hL).2⟩
-  | _, _, _, _, .perm hT _ ha hb _, _ =>
+  | _, _, _, _, .perm hT _ ha hb _, _ | _, _, _, _, .permK hT _ ha hb _, _ =>
     ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT ha, tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT hb⟩
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL

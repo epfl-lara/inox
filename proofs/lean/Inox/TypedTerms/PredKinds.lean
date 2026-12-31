@@ -105,7 +105,8 @@ def relK (atomR : LK → Bool) : Nat → LK → LK → Bool
       | .mset _ e => relK atomR n e e'
       | _ => false
     | .mmap A' _ a' b' => match k with
-      | .mmap A _ a b => (optTyEq A A' || A'.isNone) && Sub a a' && Sub b b'
+      | .mmap A _ a b => (optTyEq A A' || A'.isNone) && Sub a a' && Sub b b' &&
+        tabAtB A a == tabAtB A' a'
       | _ => false
     | k' => Sub k .any && k'.primLike
 
@@ -372,7 +373,7 @@ theorem anyRs_of_tuple {vs : List Value} {w : Value} (h : VK K C .any (.TupleV v
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
-  | @kind k _ _ hk h =>
+  | @kind k _ _ hk _ h =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp h
     all_goals exact h.elim
@@ -423,8 +424,9 @@ theorem relK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR) :
         | leaf h => simp [isLeaf] at h
         | map h1 h2 =>
           exact ⟨_, .map h1 h2,
-            ⟨CMap.keyTag_sub (by simpa using h.1.1) hw.1,
-              lookRel_mono (fun _ _ => Own.vk_sub h.1.2) (fun _ _ => Own.vk_sub h.2) hw.2⟩⟩
+            ⟨CMap.keyTag_sub (by simpa using h.1.1.1) hw.1,
+              mapLooks_sub h.1.1.2 (by simpa using h.2)
+                (mapLooks_mono (fun _ _ => Own.vk_sub h.1.1.2) (fun _ _ => Own.vk_sub h.1.2) hw.2)⟩⟩
       · cases h
     · simp only [Bool.and_eq_true] at h
       rw [any_prim (vk_sub h.1 hw) (has_primLike h.2 hv)]

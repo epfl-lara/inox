@@ -197,7 +197,7 @@ theorem hasQ_clo (hO : O.Sound) {qa : Question → Bool} {ps : List Param} {b : 
 theorem sameN_lams (hO : O.Sound) {n : Nat} {ps ps' : List Param} {b b' : Expr} {E F : List Binding}
     (hT : erase_all (O.resolve_all [] (param_types ps')) = erase_all (O.resolve_all [] (param_types ps)))
     (hl : (param_ids ps).length = (param_ids ps').length)
-    (h : ∀ qa xs bs bs', openAns O (.have_types P (.Env [] []) xs (erase_all (O.resolve_all [] (param_types ps)))) = true →
+    (h : ∀ qa xs bs bs', TCWL O P (erase_all (O.resolve_all [] (param_types ps))) xs →
       bind_all (param_ids ps) xs = .Ok bs → bind_all (param_ids ps') xs = .Ok bs' →
       SameR O P qa n (append_env bs' E) (append_env bs F) b b') :
     SameUpTo O P (n + 1) (.ClosureV ps b (capture (.Env [] F) (.Lambda ps b)))
@@ -351,11 +351,11 @@ theorem sameR_ite (hO : O.Sound) {qa : Question → Bool} {n : Nat} {E F : List 
 
 /-! ## The check -/
 
-/-- The types of the parameters `ps` as the semantics types the arguments of the closures of lambdas outside of
-functions with type parameters, if it gives them values of type-checked closures only. -/
-def parsOk (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (ps : List Param) : Bool :=
-  let Ts := erase_all ((param_types ps).map (esubst fun y => ([] : List (Id × Ty)).lookup y))
-  Ts.all (ctxTy fns cs ss) && Inox.Lowered.tysEqB Ts (erase_all (param_types ps))
+/-- Whether the semantics types the arguments of the closures of lambdas of the parameters `ps`, outside of functions
+with type parameters, as `ps` says. -/
+def parsOk (ps : List Param) : Bool :=
+  Inox.Lowered.tysEqB (erase_all ((param_types ps).map (esubst fun y => ([] : List (Id × Ty)).lookup y)))
+    (erase_all (param_types ps))
 
 /-- Whether the value of `e`, where it has one, doesn't depend on the answers to the questions about assumptions, `n`
 deep: `e` calls no function and has no assumption or quantifier outside of lambdas. -/
@@ -447,11 +447,11 @@ def partsTo (R : List (Id × Ty) → List (Id × Expr) → Expr → Expr → Boo
   | .Lambda ps b, .Lambda ps' b' =>
     (param_ids ps).length == (param_ids ps').length && decide (param_ids ps').Nodup &&
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all (param_types ps')) &&
-      parsOk fns cs ss ps && parsOk fns cs ss ps' &&
+      parsOk ps && parsOk ps' &&
       (fvE (.Lambda ps b)).all (fun x => match σ.lookup x with
         | none => !(param_ids ps').contains x
         | some a => (fvE a).all fun y => !(param_ids ps').contains y) &&
-      R (parCtx (ctxTy fns cs ss) Γ ps') ((param_ids ps).zip ((param_ids ps').map .Variable) ++ σ) b b'
+      R (parCtx (fun _ => true) Γ ps') ((param_ids ps).zip ((param_ids ps').map .Variable) ++ σ) b b'
   | .Tuple es, .Tuple es' => es.length == es'.length && (es.zip es').all fun p => R Γ σ p.1 p.2
   | .ADT c tps es, .ADT d tps' es' => c == d && Inox.Lowered.tysEqB tps tps' && noInvCtor cs ss c && noSortEq cs ss c &&
     es.length == es'.length && (es.zip es').all fun p => R Γ σ p.1 p.2
@@ -625,7 +625,7 @@ theorem vars_eval {X : List Binding} {ids : List Id} (hnd : ids.Nodup) {xs : Lis
 
 /-- **A term has the values of a lambda, up to the results of functions,** where `lamTo` holds, with the values of
 the expressions `σ` for its variables. -/
-theorem lamTo_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
+theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
     ∀ (n : Nat) (Γ : List (Id × Ty)) (σ : List (Id × Expr)) (e e' : Expr),
       lamTo (pCs P) (pSs P) gt (progFuns P) n Γ σ e e' = true → ∀ (qa : Question → Bool) (E F : List Binding),
         CtxH O P Γ (.Env [] E) → (∀ qa, ∀ x ∈ fvE e, SubV (O.withAnswers qa) P E F σ x) → SameR O P qa n E F e e' := by
@@ -752,22 +752,14 @@ theorem lamTo_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨hl, hnd⟩, ht⟩, hp⟩, hp'⟩, hfr⟩, h⟩ := h
       have ht := Inox.Lowered.tysEqB_eq ht
-      have res : ∀ {qs : List Param}, parsOk (progFuns P) (pCs P) (pSs P) qs = true →
+      have res : ∀ {qs : List Param}, parsOk qs = true →
           erase_all (O.resolve_all [] (param_types qs)) = erase_all (param_types qs) := fun {qs} h => by
-        simp only [parsOk, Bool.and_eq_true] at h
         rw [Intended.soundRest_resolve_all_eq hO.toSoundRest, tyAgree_map tyAgree_nil]
-        exact Inox.Lowered.tysEqB_eq h.2
+        exact Inox.Lowered.tysEqB_eq h
       have clo := sameN_lams (P := P) hO (n := n) (ps := ps) (ps' := ps') (b := b) (b' := b') (E := E) (F := F)
         (by rw [res hp, res hp', ht]) hl fun qa' xs bs bs' hx hb hb' => by
-          have tx : TCWL O P (erase_all (param_types ps')) xs := by
-            rw [res hp] at hx
-            have := open_tcwl hO hTW (by
-              have h := hp
-              simp only [parsOk, Bool.and_eq_true] at h
-              rw [Inox.Lowered.tysEqB_eq h.2] at h
-              exact h.1) hx
-            rwa [erase_all_erase_all, ht] at this
-          have hH' := parCtx_typed (ok := ctxTy (progFuns P) (pCs P) (pSs P)) hH tx hb'
+          have tx : TCWL O P (erase_all (param_types ps')) xs := by rwa [res hp, ht] at hx
+          have hH' := parCtx_typed (ok := fun _ => true) hH tx hb'
           refine ih _ _ b b' h qa' _ _ hH' fun qa x hx => ?_
           refine zip_subV (vars_eval hnd hb') hb σ x fun hn => ?_
           have hx' : x ∈ fvE (.Lambda ps b) := fvE_sound _ (by

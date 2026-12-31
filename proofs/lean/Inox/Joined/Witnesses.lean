@@ -8,6 +8,7 @@ public import Inox.LocalTyping
 public import Inox.Joined.Up
 public import Inox.Joined.CollWit
 public import Inox.Joined.SplitConjuncts
+public import Inox.Joined.MetAssumes
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -684,19 +685,14 @@ def gfPredCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (p g' : Expr) : Boo
     | _, _ => false
   | _, _ => false
 
-/-- The assumptions at the top of `e`, which hold where it has a value. -/
-def topAssumes : Expr → List Expr
-  | .Assume p b => p :: topAssumes b
-  | _ => []
-
-/-- The assumptions that hold where `e`, whose variables `Γ` lowers, has a value, with the lowering
-of their variables: those at its top, and, where it is a call of a function without type
-parameters, those at the top of the body of the function. -/
+/-- The assumptions that hold where `e`, whose variables `Γ` lowers, is false, with the lowering
+of their variables: those that it evaluates (`metAssumes`), and, where it is a call of a function
+without type parameters, those that the body of the function evaluates. -/
 def heldAssumes (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) :
     List ((Id → Option (Expr × LK)) × Expr) :=
-  (topAssumes e).map (Γ, ·) ++ match e with
+  (falseFacts e).map (Γ, ·) ++ match e with
     | .FunctionInvocation f [] es => match S.inl f with
-      | some (ps, b) => (topAssumes b).map (inlineCtx Γ ps es, ·)
+      | some (ps, b) => (falseFacts b).map (inlineCtx Γ ps es, ·)
       | none => []
     | _ => []
 
@@ -751,7 +747,7 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : Wits) (ω : Li
     | .Implies (.BooleanLiteral true) b'' => falseCheck S Pi τok cg ω n Γ e b''
     | .Or (b'' :: ms) => falseCheck S Pi τok cg ω n Γ e b'' &&
         noFail (fun q => (heldAssumes S Γ e).any fun (Γ', p) => lowersCheck S 1000 Γ' p q .prim)
-          S.nf b'' 1000 [] (.Or ms)
+          S.nf b'' 1000 (falseKnown b'') (.Or ms)
     | _ => false) ||
     (match e, b' with
     | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
@@ -901,9 +897,9 @@ theorem witV0_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
 /-- What `totalFnTy` gives of a type of function values without refinements. -/
-theorem totalFnTy_shape {T : Ty} (hT : FnShape T) (h : totalFnTy T = true) :
+theorem totalFnTy_shape {D : Ty → Bool} {T : Ty} (hT : FnShape T) (h : totalFnTy D T = true) :
     (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true := by
+      ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, detTy A = true ∨ D A = true := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩ <;> exact totalFnTy_spec h
 
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
@@ -989,7 +985,7 @@ theorem any_witV {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {T : Ty} (h
   · cases vk_any.mp h with
     | prim hp => rfl
     | tuple hs => rw [anys_witV0 hw hs]
-    | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
+    | @kind k _ _ hk _ h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
         | cases vk_data.mp h
         | exact (h : False).elim
   · exact any_prim h (witV0_prim hw)
@@ -2222,7 +2218,7 @@ theorem inv_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Typi
         decide_eq_true_eq] at hu
       obtain ⟨_, _, N, r, hN, hr⟩ := hu
       obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
-      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
+      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ (by rw [hO.resolve_all]; exact invArgsOk_nil _ _) hu0 hN
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := Gs) (O := O)
         (P := .Program fns cs ss is eqs ft) hm f [] (env_types E) [.ADTV c tps vs]).ok hN
@@ -2804,22 +2800,11 @@ def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
         ∃ r', VK S.cmap C k r r' CT ∧ ∃ j gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
           ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
 
-theorem topAssumes_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
-    ∀ {e : Expr} {v : Value}, fevalA A G O P fuel env e = .Ok v → ∀ p ∈ topAssumes e,
-      fevalA A G O P fuel env p = .Ok (.BoolV true)
-  | .Assume q b, v, h, p, hp => by
-    simp only [fevalA] at h
-    split at h
-    · next c hc =>
-      cases c
-      · simp at h
-      · simp only [dite_true] at h
-        simp only [topAssumes, List.mem_cons] at hp
-        rcases hp with rfl | hp
-        · exact Lowered.eval_bool_ok hc
-        · exact topAssumes_ok h p hp
-    · cases h
-    · cases h
+theorem metVal_vt {O : Oracle} {P : Program} {v : Value} {r : Bool}
+    (hvt : Inox.Closures.VT (O := O) (P := P) Gs v r) : MetVal (some r) v := by
+  rcases hvt with rfl | ⟨p, e0, k, rfl, -⟩
+  · exact metVal_bool
+  · exact fun _ _ _ h => by cases h
 
 /-- The parameters `ps` of the body of a function, bound to the values of the arguments `es` of a
 call, are lowered by `inlineCtx`. -/
@@ -2848,7 +2833,7 @@ theorem envOk_inline {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B : I
       fun _ _ => by simp only [fevalA]⟩
   · cases hp
 
-/-- Where `e` has a value, its assumptions (`heldAssumes`) hold where `EnvOk` lowers their
+/-- Where `e` is false, its assumptions (`heldAssumes`) hold where `EnvOk` lowers their
 variables. -/
 theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B : Int}
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -2856,7 +2841,7 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
     (hGi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {e : Expr} {v : Value} {fuel : Int}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (he : feval Gs O Ps fuel env e = .Ok v) :
+    (he : feval Gs O Ps fuel env e = .Ok v) (hv : MetVal (some false) v) :
     ∀ q ∈ heldAssumes S Γ e, ∃ (env0 : Env) (f : Int),
       (env_types env = [] → env_types env0 = []) ∧
       EnvOk G O P S.cmap C S.kinds Cd B q.1 env0 env' CT ∧
@@ -2864,7 +2849,7 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
   intro q hq
   simp only [heldAssumes, List.mem_append, List.mem_map] at hq
   rcases hq with ⟨p, hp, rfl⟩ | hq
-  · exact ⟨env, fuel, id, hE, topAssumes_ok he p hp⟩
+  · exact ⟨env, fuel, id, hE, falseFacts_ok he hv p hp⟩
   · split at hq
     · next f es =>
       split at hq
@@ -2876,7 +2861,7 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
         · next vs hvs =>
           obtain ⟨-, bs, hbs, hbody⟩ := fcall_inv (hGi f ps b hinl) hFS he
           exact ⟨_, _, fun _ => by cases tparams <;> simp [env_types, bind_types],
-            envOk_inline hE hvs hbs, topAssumes_ok hbody p hp⟩
+            envOk_inline hE hvs hbs, falseFacts_ok hbody hv p hp⟩
         · cases he
         · cases he
       · cases hq
@@ -2890,14 +2875,14 @@ theorem heldAssumes_okT {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B 
     (hGi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {e : Expr} {v : Value} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (he : feval Gs O Ps fuel env e = .Ok v) :
+    (he : feval Gs O Ps fuel env e = .Ok v) (hv : MetVal (some false) v) :
     ∀ q ∈ heldAssumes S Γ e, ∃ (env0 : Env) (f : Int), env_types env0 = [] ∧
       EnvOk G O P S.cmap C S.kinds Cd B q.1 env0 env' CT ∧
       feval Gs O Ps f env0 q.2 = .Ok (.BoolV true) := by
   intro q hq
   simp only [heldAssumes, List.mem_append, List.mem_map] at hq
   rcases hq with ⟨p, hp, rfl⟩ | hq
-  · exact ⟨env, fuel, hty, hE, topAssumes_ok he p hp⟩
+  · exact ⟨env, fuel, hty, hE, falseFacts_ok he hv p hp⟩
   · split at hq
     · next f es =>
       split at hq
@@ -2909,7 +2894,7 @@ theorem heldAssumes_okT {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B 
         · next vs hvs =>
           obtain ⟨-, bs, hbs, hbody⟩ := fcall_inv (hGi f ps b hinl) hFS he
           exact ⟨_, _, by simp only [env_types, bind_types_nil], envOk_inline hE hvs hbs,
-            topAssumes_ok hbody p hp⟩
+            falseFacts_ok hbody hv p hp⟩
         · cases he
         · cases he
       · cases hq
@@ -3332,8 +3317,8 @@ theorem false_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
         simp only [Bool.and_eq_true] at h
         obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk n Γ env
           e b'' fuel h0 hty hE h.1 he hw hK
-        obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
-        have hA := heldAssumes_okT hInl hSrc.inl hty hE hev
+        obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
+        have hA := heldAssumes_okT hInl hSrc.inl hty hE hev (metVal_vt hvt)
         obtain ⟨B2, h2⟩ := noFail_false (P := P) (env := env') hO (fun q hq => by
           obtain ⟨⟨Γ', p⟩, hp, hlow⟩ := List.any_eq_true.mp hq
           obtain ⟨env0, f0, hty0, hE0, hf0⟩ := hA _ hp
@@ -3341,7 +3326,8 @@ theorem false_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
             lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 f0.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ hlow) B env0 env' hE0 (by envty) f0 (Int.self_le_toNat f0) _ hf0
           rw [vk_primLike_eq rfl rv] at hm
-          exact ⟨_, hm⟩) hGFs.2.2.1 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
+          exact ⟨_, hm⟩) hGFs.2.2.1 ⟨B1, h1⟩
+          (fun k hk => ⟨B1, fun m hm => falseKnown_met b'' (h1 m hm) k hk⟩) h.2
         refine ⟨max B1 B2, fun f hf => ?_⟩
         have hm := h2 f (by omega)
         simp only [fevalA] at hm ⊢

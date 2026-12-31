@@ -30,7 +30,7 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 open Inox.Quotient (Ev Veq Shape HasS Laws GLaws EqvH XEq BoolRep BoolOn leastX choiceX_least
-  hasX_of_hasS_quot readRep readChosen selChosen QuotientAssumption)
+  hasX_of_hasS_quot readRep readChosen selChosen QuotientAssumption AgreesX)
 
 open Classical in
 /-- A value that `p` holds of, the same one for the same `p`, and nothing where there is none. -/
@@ -307,7 +307,12 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       have h' : ∃ p, P a' b' p := let ⟨a, b, m, r1, r2⟩ := he a' b' m; ⟨(a, b), m, r1, r2⟩
       simp only [g, dite_eq_left h']
       exact h'.choose_spec
-    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
+    have hn : tabAt A k = none := by
+      obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp hr.2.1
+      have : finTag (erase T) = false := by
+        simp only [infKey] at hT; split at hT <;> simp_all [finTag]
+      simp [tabAt, tabAtB, this]
+    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, (mapLooks_none hn).mpr h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
       (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1) (fun a' b' m => (hg a' b' m).2.2)
       hd'⟩
   | @data s c tps ks vs hc h hd ih =>
@@ -575,15 +580,17 @@ theorem select_one {ps : List Param} {f : Id} {v : Value} (h : fieldNames ps = [
   | .Param _ _ :: .Param _ _ :: _, hn => simp [fieldNames] at hn
 
 /-- The graph of the input answers the function that reads the field `sel` of the values of a
-quotient as the lowered program reads the field `f'` of their lowerings (`Source.read`). -/
+quotient as the lowered program reads the field `f'` of their lowerings (`Source.read`), where it reads
+the members that `ch` chooses, the least ones of the classes of the values of the shapes of sorts. -/
 theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
-    (hrep : C.rep = chosenRep O Ps F Rep) {s sel f' : Id} {k : LK}
+    (hrep : C.rep = chosenRep O Ps F Rep) {ch : Value → Value} (hch : AgreesX O Ps F Rep ch)
+    {s sel f' : Id} {k : LK}
     (hf : ∀ c tps ks, K.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ f ps, sort_equality Ps c = some f ∧ CtorIn c ps Ps ∧ fieldNames ps = [sel]) ∧
       ∀ c', K c tps = some c' → ∃ ps, CtorIn c' ps P ∧ fieldNames ps = [f'])
     {v v' : Value} (hv : Has K.kinds Cd (.data s) v) (h : VK K C (.data s) v v' CT) :
-    ∃ r r', readChosen Ps (leastX O Ps F Rep) sel [v] = .Ok r ∧ Has K.kinds Cd k r ∧
+    ∃ r r', readChosen Ps ch sel [v] = .Ok r ∧ Has K.kinds Cd k r ∧
       VK K C k r r' CT ∧ selectOf P v' f' = .Ok r' := by
   obtain ⟨c, tps, vs, c', tps', tps0, ks, vs', rfl, rfl, hc0, hk0, hvs⟩ := vk_data_inv h
   have hH := hv
@@ -592,6 +599,7 @@ theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   obtain ⟨rfl, ⟨f, qs, hq, hin, hns⟩, -⟩ := hf _ _ _ hc
   obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (has_tuple_length hvs0)
   obtain ⟨rfl, -, hsel⟩ := hf _ _ _ hk0
+  have hcx := hch.1 _ _ _ (hasX_of_hasS_quot (hS.shape (hQ.quot hq hc) hH) hq)
   obtain ⟨r, e1, e2, e3, -⟩ := chosen_spec hO hQ hS hL (hQ.quot hq hc) hq hH
   have hread : ∀ z, readRep Ps sel (.ADTV c tps [z]) = .Ok z := by
     intro z
@@ -609,19 +617,23 @@ theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   | tupleCons h1 _ =>
   match vs', hvs with
   | [r'], hvs =>
-  refine ⟨r, r', by simp only [readChosen, hread, e1], h1, hvs.1, ?_⟩
+  refine ⟨r, r', by simp only [readChosen, hread, hcx, e1], h1, hvs.1, ?_⟩
   cases P with
   | Program fns cs ss is eqm ft =>
   obtain ⟨s', hl⟩ := hp
   simp only [selectOf, hl]
   exact select_one hn
 
-/-- What the input constructs on the graph `Gs`, of values of the kinds `T` of the fields, is of the
-values that `Cd` doesn't tell from others by their kinds (`Source.good`). -/
+/-- The constructors that the lowered input constructs: those of `LSig.builds`, and the quotients, whose
+constructions are lowered to calls of `LSig.absf`. -/
+def LSig.Builds (S : LSig) (c : Id) : Prop := S.builds c = true ∨ ∃ tps x, S.absf c tps = some x
+
+/-- What the input constructs on the graph `Gs` with the constructors of `B`, of values of the kinds `T` of
+the fields, is of the values that `Cd` doesn't tell from others by their kinds (`Source.good`). -/
 def ConstructsOk (Gs : Graph) (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Vals) : Prop :=
+    (Cd : Vals) (B : Id → Prop) : Prop :=
   ∀ {A : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {w : Value} {s : Id}
-    {ks : List LK}, A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c tps vs = .Ok w →
+    {ks : List LK}, B c → A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c tps vs = .Ok w →
       T c (erase_all (O.resolve_all (env_types env) tps)) = some (s, ks) →
         Has T Cd (.tuple ks) (.TupleV vs) → Cd.data w
 
@@ -657,6 +669,8 @@ structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : V
     ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ g ps, sort_equality Ps c = some g ∧ CtorIn c ps Ps ∧ fieldNames ps = [f]) ∧
       ∀ c', S.ctors c tps = some c' → ∃ ps, CtorIn c' ps P ∧ fieldNames ps = [f']
+  /-- the signature lowers no uninterpreted functions without parameters -/
+  uconst : ∀ f θ, S.uconst f θ = none
 
 /-- The selection of the chosen member is its read, where the read has a value. -/
 theorem selChosen_of_readChosen {P : Program} {ch : Value → Value} {sel : Id} {v r : Value}
@@ -674,7 +688,7 @@ the quotients are of kinds whose values the lowered program compares (`hE`), as 
 `clSorts`, whose equivalences give Booleans (`hB`), and the values of the kinds of functions are
 closures (`hcl`). -/
 theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
-    (hO : O.Sound) (hC : Ctors Ps P S)
+    {ch : Value → Value} (hch : AgreesX O Ps F Rep ch) (hO : O.Sound) (hC : Ctors Ps P S)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
     (hB : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
@@ -682,7 +696,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
         BoolOn O Ps f tps y z)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk Gs O Ps S.kinds Cd)
+    (hCd : ConstructsOk Gs O Ps S.kinds Cd (LSig.Builds S))
     (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK}, S.invSep = false →
       S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Cd.data (.ADTV c tps vs))
@@ -691,8 +705,8 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
       Veq O Ps x y true → EqvH O Ps f tps x y)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
-    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
-    (hcoll : ∀ xs, Cd.coll xs)
+    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
+    (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
@@ -702,16 +716,17 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (LSig.keysInfIn_cmap hC.wrapInf) hR
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, fun f _ _ h => (by rw [hlem f] at h; cases h), hhold, hkeep,
-    fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty⟩
+    fun hb _ => hCd hb, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
+    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty,
+    uconstsOk_none hS.uconst⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hkeep hcongr hf hc (hE hf hc) hx hd hv⟩
   · obtain ⟨sel, hg, hf⟩ := hS.read f s f' k h
-    exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h⟩
+    exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hch hf hv h⟩
   · obtain ⟨hg, hf⟩ := hS.selRead f s f' k h
     refine ⟨_, hg, fun v v' hv h => ?_⟩
-    obtain ⟨r, r', h1, h2⟩ := read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h
+    obtain ⟨r, r', h1, h2⟩ := read_chosen (K := S.cmap) hO hQ hK hL rfl hch hf hv h
     exact ⟨r, r', selChosen_of_readChosen h1, h2⟩
 
 /-- `source_chosen` of what the solver assumes of a program with quotients, for the graph
@@ -719,7 +734,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
 function values `Ans`, where the quotients of `clSorts` are not classified as propositions (`hP`). -/
 theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
     {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop}
-    {Pr : Id → Prop}
+    {Pr : Id → Prop} {ch ch' : Value → Value} (hch : AgreesX O Ps F Rep ch)
     (hO : O.Sound) (hC : Ctors Ps P S)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
@@ -727,22 +742,22 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
       S.kinds c tps = some (s, ks) → S.clSorts s = true → ¬ Pr f)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) O Ps S.kinds Cd)
+    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps ch A Ans) O Ps S.kinds Cd (LSig.Builds S))
     (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK}, S.invSep = false →
       S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Cd.data (.ADTV c tps vs))
-    (hcall : S.invSep = true → InvSound (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT)
-    (hA : QuotientAssumption Rep O Ps F A vars qs Ans I Pr)
-    (hS : QuotSig (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G Ps P S
-      (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
+    (hcall : S.invSep = true → InvSound (Inox.Quotient.classGraph O Ps ch A Ans) G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT)
+    (hA : QuotientAssumption Rep O Ps F A vars qs Ans I Pr ch')
+    (hS : QuotSig (Inox.Quotient.classGraph O Ps ch A Ans) G Ps P S
+      (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
+    (hG : ∀ s, E s = true → H (.data s)) (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
-      ftruth (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) O Ps m env p = .Ok true)
+      ftruth (Inox.Quotient.classGraph O Ps ch A Ans) O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
-    Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
+    Source (Inox.Quotient.classGraph O Ps ch A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
-  source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
+  source_chosen hch hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
     hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hlem hhold hqty
 
 end

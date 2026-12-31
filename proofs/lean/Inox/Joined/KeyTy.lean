@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.TypeBase
 public import Inox.Joined.KeyCheck
+public import Inox.NormalFormK
 import all Inox.Semantics
 
 @[expose] public section
@@ -483,5 +484,80 @@ theorem KeyTyInf.tuple_iff {Ts : List Ty} :
 theorem KeyTyInf.unit : KeyTyInf cs ss .UnitType := .of_step trivial
 
 end PartsInf
+
+
+/-! ## Maps that may also have keys of Booleans or bit-vectors -/
+
+/-- `KeyStep`, where the keys of maps may also be Booleans or bit-vectors (`finTag`), which the
+semantics compares key by key. The keys themselves, and the elements of sets, are of `KeyTy`. -/
+def KeyStepK (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
+  | .TupleType Ts => ∀ T ∈ Ts, S T
+  | .SetType T => KeyTy cs ss T
+  | .MapType K W => (countless K = true ∨ finTag (erase K) = true) ∧ KeyTy cs ss K ∧ S W
+  | .ADTType s tps => ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
+  | .RefinementType _ T _ => S T
+  | .SigmaType ps T => (∀ x U, Param.Param x U ∈ ps → S U) ∧ S T
+  | _ => True
+
+/-- The types whose maps, in all their parts and in the fields of their datatypes, have keys of
+types that the program counts as infinite or of Booleans or bit-vectors, themselves of `KeyTy`, and
+whose sets have elements of `KeyTy`. The greatest such set of types. -/
+def KeyTyK (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
+  ∃ S : Ty → Prop, S T ∧ ∀ U, S U → KeyStepK cs ss S U
+
+section PartsK
+variable {cs : List Constructor} {ss : List ADTSort}
+
+theorem keyStepK_mono {S S' : Ty → Prop} (h : ∀ T, S T → S' T) : ∀ {T : Ty},
+    KeyStepK cs ss S T → KeyStepK cs ss S' T
+  | .TupleType _, hT => fun T hm => h _ (hT T hm)
+  | .SetType _, hT => hT
+  | .MapType _ _, hT => ⟨hT.1, hT.2.1, h _ hT.2.2⟩
+  | .ADTType _ _, hT => fun c Fs hF F hm => h _ (hT c Fs hF F hm)
+  | .RefinementType _ _ _, hT => h _ hT
+  | .SigmaType _ _, hT => ⟨fun x U hm => h _ (hT.1 x U hm), h _ hT.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .FunctionType _ _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ => trivial
+
+theorem KeyTyK.step {T : Ty} (h : KeyTyK cs ss T) : KeyStepK cs ss (KeyTyK cs ss) T := by
+  obtain ⟨S, hS, hc⟩ := h
+  exact keyStepK_mono (fun U hU => ⟨S, hU, hc⟩) (hc T hS)
+
+theorem KeyTyK.of_step {T : Ty} (h : KeyStepK cs ss (KeyTyK cs ss) T) : KeyTyK cs ss T := by
+  refine ⟨fun U => U = T ∨ KeyTyK cs ss U, .inl rfl, fun U hU => ?_⟩
+  rcases hU with rfl | hU
+  · exact keyStepK_mono (fun _ h => .inr h) h
+  · exact keyStepK_mono (fun _ h => .inr h) hU.step
+
+/-- The types of `KeyTy` are of `KeyTyK`. -/
+theorem keyTyK_of_keyTy {T : Ty} (h : KeyTy cs ss T) : KeyTyK cs ss T := by
+  refine ⟨KeyTy cs ss, h, fun U hU => ?_⟩
+  have hs := hU.step
+  cases U <;> simp only [KeyStep] at hs <;> simp only [KeyStepK]
+  case MapType K W => exact ⟨.inl hs.1, hs.2.1, hs.2.2⟩
+  case SetType T => exact hs
+  all_goals exact hs
+
+theorem KeyTyK.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys cs ss s tps c = some Fs) (h : KeyTyK cs ss (.ADTType s tps)) :
+    ∀ F ∈ erase_all Fs, KeyTyK cs ss F := h.step c Fs hF
+
+theorem KeyTyK.tuple {Ts : List Ty} (h : KeyTyK cs ss (.TupleType Ts)) : ∀ T ∈ Ts, KeyTyK cs ss T :=
+  h.step
+
+theorem KeyTyK.set {T : Ty} (h : KeyTyK cs ss (.SetType T)) : KeyTy cs ss T := h.step
+
+theorem KeyTyK.refine {x : Id} {T : Ty} {p : Expr} (h : KeyTyK cs ss (.RefinementType x T p)) :
+    KeyTyK cs ss T := h.step
+
+theorem KeyTyK.keys {K V : Ty} (h : KeyTyK cs ss (.MapType K V)) :
+    countless K = true ∨ finTag (erase K) = true := h.step.1
+
+theorem KeyTyK.mapK {K V : Ty} (h : KeyTyK cs ss (.MapType K V)) : KeyTy cs ss K := h.step.2.1
+
+theorem KeyTyK.mapV {K V : Ty} (h : KeyTyK cs ss (.MapType K V)) : KeyTyK cs ss V := h.step.2.2
+
+end PartsK
 
 end Inox.Joined

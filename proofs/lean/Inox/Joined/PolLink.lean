@@ -4,6 +4,8 @@ module
 public import Inox.Joined.PredLink
 public import Inox.Simplified
 public import Inox.Joined.Truth
+public import Inox.Joined.TruthTo
+public import Inox.Joined.NeverFails
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -122,6 +124,39 @@ theorem ftruthA_alias_inv (hO : O.Sound) (hAL : Inox.FLocal.ALocal A) {n : Int} 
     simp only [hn, hf, ↓reduceIte] at hvar
     rw [Inox.FLocal.ftruth_capture hAL] at hvar
     exact ⟨n - 1, by omega, hvar⟩
+
+/-- A binding whose body is its variable, or assumes it, has the value of the variable. -/
+theorem fevalA_alias_inv {n : Int} {env : Env} {x : Id} {v c : Expr} (hc : aliasBody x c = true)
+    {u : Value} (h : fevalA A G O P n env (.Let x v c) = .Ok u) : fevalA A G O P n env v = .Ok u := by
+  obtain ⟨w, hw, hb⟩ := fevalA_let_inv h
+  have hl : fevalA A G O P n (env_bind env x w) (.Variable x) = .Ok w := by
+    rw [fevalA]; cases env; simp [env_bind, env_vars, lookup_var]
+  have hvar : fevalA A G O P n (env_bind env x w) (.Variable x) = .Ok u := by
+    unfold aliasBody at hc
+    split at hc
+    · rw [beq_iff_eq] at hc; subst hc; exact hb
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      exact (fevalA_propAssume_inv hb).2
+    · cases hc
+  rw [hl] at hvar
+  rw [hw, hvar]
+
+/-- A binding whose variable isn't free in its body has the value of its body. -/
+theorem fevalA_let_unused (hAL : Inox.FLocal.ALocal A) {n : Int} {env : Env} {x : Id} {v c : Expr}
+    (hx : occurs_free x c = false) {u : Value} (h : fevalA A G O P n env (.Let x v c) = .Ok u) :
+    fevalA A G O P n env c = .Ok u := by
+  obtain ⟨w, -, hb⟩ := fevalA_let_inv h
+  cases env with
+  | Env tys vars =>
+    rw [← hb]
+    refine ((Inox.FLocal.flocal_all hAL _).1 c (Nat.lt_succ_self _) n tys _ _ ?_).symm
+    intro z hz
+    show lookup_var (.Binding x w :: vars) z = lookup_var vars z
+    rw [lookup_var]
+    split
+    · next hzx => subst hzx; simp [hx] at hz
+    · rfl
 
 /-- A binding of the query holds or fails as its body does, where its value is that of the
 variable. -/
@@ -382,12 +417,15 @@ def lows (K : PolLow C) : Nat → C → Bool → List Expr → List Expr → Boo
 /-- Whether the body `e` of a predicate, where its value holds (`b`) or fails (`!b`), is lowered to
 the proposition `e'` of the query, which does so too, in the context `γ`: a proposition under
 assumptions lowered by `low`, a leaf of `L`, a call of `Lc` or that `U` unfolds, a Boolean literal
-lowered to the same literal, an assumption, a conditional lowered to a
+lowered to the same literal, an assumption, also lowered to a conjunction, a binding whose body is its variable
+or doesn't read it, a conditional lowered to a
 form of the query read as a conditional (`qIf`), whose condition is lowered at both polarities and
-branches at that of the conditional, or under an assumption or a binding of the query. -/
+branches at that of the conditional, or under an assumption or a binding of the query, or, where the
+value holds, the condition of an assumption of `true`. Nothing is asked
+where a body fails that never does (`neverFails`), as that of a lemma, which assumes what it proves. -/
 def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
   | 0, _, _, _, _ => false
-  | n + 1, γ, b, e, e' => (pchain e && low K n γ b e e') || K.L γ b e e' ||
+  | n + 1, γ, b, e, e' => (!b && neverFails e) || (pchain e && low K n γ b e e') || K.L γ b e e' ||
     (match e with
       | .FunctionInvocation _ _ _ => K.Lc γ b e e' || (match K.U γ e with
         | some q => blow K n q.1 b q.2 e'
@@ -397,7 +435,9 @@ def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
         | _ => false)
       | .PropAssume p c => (match e' with
         | .PropAssume p' c' => (low K n γ true p p' || K.Gq γ p') && blow K n γ b c c'
+        | .PropAnd [p', c'] => low K n γ true p p' && blow K n γ b c c'
         | _ => false) || (K.Di γ p && blow K n γ b c e')
+      | .Let x v c => (aliasBody x c && blow K n γ b v e') || (!occurs_free x c && blow K n γ b c e')
       | .IfExpr c a d => (match qIf e' with
         | some q => !propForm c && low K n γ true c q.1 && low K n γ false c q.1 &&
             blow K n γ b a q.2.1 &&
@@ -405,7 +445,8 @@ def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
         | none => false)
       | _ => false) ||
     (match e' with
-      | .PropAssume p' c' => K.Gq γ p' && blow K n γ b e c'
+      | .PropAssume p' c' => (K.Gq γ p' && blow K n γ b e c') ||
+          (b && trueLitP c' && blow K n γ true e p')
       | .Let x' v' c' => match K.extQ γ x' v' with
         | some γ' => blow K n γ' b e c'
         | none => false
@@ -430,9 +471,9 @@ variable (K : PolLow C)
 do, at their polarity, and the conditions of `Gq` hold, in the environments that the context
 relates; the contexts of bindings relate the environments that bind the variables to the values of
 the bindings, where the binding of the query has a value from some fuel on; a call of a predicate
-that `Lc` accepts at a polarity calls a function of the input whose body is lowered at that polarity
-(`blow`) to an expression whose truth, in an environment that the context relates to those of the
-body, gives that of the call of the query; and a call that `U` unfolds calls a function of the
+that `Lc` accepts at a polarity calls a function of the input whose body, or one that keeps its truth
+(`TruthTo`), is lowered at that polarity (`blow`) to an expression whose truth, in an environment that
+the context relates to those of the body, gives that of the call of the query; and a call that `U` unfolds calls a function of the
 input whose body it gives, in a context that relates the environments of the body to that of the
 query. -/
 structure Ok (Gs G : Graph) (O : Oracle) (P Pq : Program) : Prop where
@@ -452,8 +493,9 @@ structure Ok (Gs G : Graph) (O : Oracle) (P Pq : Program) : Prop where
     ∃ f tps args, e = .FunctionInvocation f tps args ∧ Gs f = none ∧
       ∃ tparams params body, FunIn f tparams params body P ∧
       ∀ fuel vs, feval_list Gs O P fuel env args = .Ok vs →
-        ∃ γb N b'' env'', (∀ tys bs, bind_all params vs = .Ok bs → K.Inv γb (.Env tys bs) env'') ∧
-          K.blow N γb b body b'' = true ∧
+        ∃ γb N body1 b'' env'', (∀ tys bs, bind_all params vs = .Ok bs →
+            K.Inv γb (.Env tys bs) env'' ∧ TruthTo Gs O P (.Env tys bs) body body1) ∧
+          K.blow N γb b body1 b'' = true ∧
           (EvAt (fun m => ftruth G O Pq m env'' b'') b →
             EvAt (fun m => ftruth G O Pq m env' e') b)
   unfOk : ∀ γ env env', K.Inv γ env env' → ∀ e γb body, K.U γ e = some (γb, body) →
@@ -485,6 +527,19 @@ theorem evAt_assume_true (hO : O.Sound) {env' : Env} {p' : Expr}
   have hm' : m = (m - 1) + 1 := by omega
   rw [hm']
   exact ftruth_propAssume_intro hO (by omega) ⟨N, hN N (le_refl _)⟩ ftruth_true_lit
+
+/-- A conjunction of a condition that holds and of a proposition holds or fails as the latter. -/
+theorem evAt_and (_hO : O.Sound) {env' : Env} {p' c' : Expr} {b : Bool}
+    (hp : EvAt (fun m => ftruth G O Pq m env' p') true)
+    (h : EvAt (fun m => ftruth G O Pq m env' c') b) :
+    EvAt (fun m => ftruth G O Pq m env' (.PropAnd [p', c'])) b := by
+  obtain ⟨N, hN⟩ := hp.both h
+  exact ⟨N, fun m hm => by
+    beta_reduce
+    rw [ftruthA, ftruth_allA, (hN m hm).1]
+    simp only [↓reduceDIte]
+    rw [ftruth_allA, (hN m hm).2]
+    cases b <;> simp [ftruth_allA]⟩
 
 /-- A proposition under the assumption of a proposition of the query that holds. -/
 theorem evAt_assume (hO : O.Sound) {env' : Env} {p' c' : Expr} {b : Bool}
@@ -820,8 +875,9 @@ theorem callB_ok (hK : K.Ok Gs G O P Pq) {γ : C} {env env' : Env} (hI : K.Inv �
     ∃ f tps args, e = .FunctionInvocation f tps args ∧ Gs f = none ∧
       ∃ tparams params body, FunIn f tparams params body P ∧
       ∀ fuel vs, feval_list Gs O P fuel env args = .Ok vs →
-        ∃ γb N b'' env'', (∀ tys bs, bind_all params vs = .Ok bs → K.Inv γb (.Env tys bs) env'') ∧
-          K.blow N γb b body b'' = true ∧
+        ∃ γb N body1 b'' env'', (∀ tys bs, bind_all params vs = .Ok bs →
+            K.Inv γb (.Env tys bs) env'' ∧ TruthTo Gs O P (.Env tys bs) body body1) ∧
+          K.blow N γb b body1 b'' = true ∧
           (EvAt (fun m => ftruth G O Pq m env'' b'') b →
             EvAt (fun m => ftruth G O Pq m env' e') b) := by
   unfold callB at h
@@ -834,7 +890,8 @@ theorem callB_ok (hK : K.Ok Gs G O P Pq) {γ : C} {env env' : Env} (hI : K.Inv �
       obtain ⟨f, tps, args, rfl, hGf, tparams, params, hFI, hInv⟩ :=
         hK.unfOk γ env env' hI e γb body hq
       exact ⟨f, tps, args, rfl, hGf, tparams, params, body, hFI,
-        fun fuel vs hvs => ⟨γb, n, e', env', hInv fuel vs hvs, h, id⟩⟩
+        fun fuel vs hvs => ⟨γb, n, body, e', env',
+          fun tys bs hbs => ⟨hInv fuel vs hvs tys bs hbs, .refl _⟩, h, id⟩⟩
     · cases h
 
 /-- The body of a predicate, a proposition under assumptions, whose value holds or fails when read
@@ -912,13 +969,13 @@ def CallAt (K : PolLow C) (Gs G : Graph) (O : Oracle) (P Pq : Program) (A : Asm)
 
 /-- A body whose value, evaluated with the fuel `jb`, holds or fails when read with the fuel `r`,
 is lowered by `blow` to an expression of the query that holds or fails so from some fuel on, where
-the lowering is sound up to the fuel `r` and the calls that it accepts, evaluated with the fuel `jb`
-or less, are when read with the fuel `r`. -/
+the lowering is sound up to a fuel `R` from both on and the calls that it accepts, evaluated with the
+fuel `jb` or less, are when read with the fuel `r`. -/
 theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
     (hAle : A.Le (asmC Gs O P)) (hAL : Inox.FLocal.ALocal A) (hAs : K.AsOk Gs G O P Pq A)
-    {r : Int} (hr0 : 0 ≤ r) (ih : K.At Gs G O P Pq A r) :
+    {r R : Int} (hr0 : 0 ≤ r) (hrR : r ≤ R) (ih : K.At Gs G O P Pq A R) :
     ∀ (N : Nat) {γ : C} {env env' : Env}, K.Inv γ env env' → ∀ {b : Bool} {e e' : Expr},
-      K.blow N γ b e e' = true → ∀ {jb : Int} {v : Value}, jb ≤ r →
+      K.blow N γ b e e' = true → ∀ {jb : Int} {v : Value}, jb ≤ R →
       (∀ j', j' ≤ jb → K.CallAt Gs G O P Pq A r j') →
       fevalA A Gs O P jb env e = .Ok v →
       leafT (.Ok v) (fun t penv => if propForm t then ftruthA A Gs O P r penv t else .Stuck) =
@@ -931,14 +988,19 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
     intro γ env env' hI b e e' hlow jb v hjb hc hv hr
     unfold blow at hlow
     simp only [Bool.or_eq_true] at hlow
-    rcases hlow with (((hl | hL) | hm) | hq)
+    rcases hlow with ((((hnf | hl) | hL) | hm) | hq)
+    · -- a body that never fails
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hnf
+      obtain ⟨rfl, hnf⟩ := hnf
+      exact (neverFails_sound hO hnf (read_ftruth hO hAle hAL hjb (by omega) hv (read_up hO hrR hr))).elim
     · -- a proposition under assumptions
       simp only [Bool.and_eq_true] at hl
-      have hv' : fevalA A Gs O P r env e = .Ok v :=
+      have hv' : fevalA A Gs O P R env e = .Ok v :=
         (feval_mono_allA hO (Asm.Le.refl _) hjb e env).ok hv
-      exact chain_sound hO hK hAle hAL hAs hr0 ih N hI hl.2 hl.1 hv' hr
+      exact chain_sound hO hK hAle hAL hAs (by omega) ih N hI hl.2 hl.1 hv' (read_up hO hrR hr)
     · -- a leaf
-      exact hK.leafOk γ env env' hI b e e' hL (r + 1) (read_ftruth hO hAle hAL hjb hr0 hv hr)
+      exact hK.leafOk γ env env' hI b e e' hL (R + 1)
+        (read_ftruth hO hAle hAL hjb (by omega) hv (read_up hO hrR hr))
     · split at hm
       · -- a call
         exact hc jb (le_refl _) N γ env env' hI b _ e' hm v hv hr
@@ -965,9 +1027,18 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
             have hpq : EvAt (fun m => ftruth G O Pq m env' p') true :=
               hm.1.elim (fun h => hAs N γ env env' hI p p' h has) (hK.condOk γ env env' hI p')
             exact evAt_assume hO hpq (ihn hI hm.2 hjb hc hvc hr)
+          · rename_i p' c'
+            simp only [Bool.and_eq_true] at hm
+            exact evAt_and hO (hAs N γ env env' hI p p' hm.1 has) (ihn hI hm.2 hjb hc hvc hr)
           · cases hm
         · simp only [Bool.and_eq_true] at hm
           exact ihn hI hm.2 hjb hc hvc hr
+      · -- a binding of the input
+        rename_i x w c
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
+        rcases hm with ⟨hal, hm⟩ | ⟨hx, hm⟩
+        · exact ihn hI hm hjb hc (fevalA_alias_inv hal hv) hr
+        · exact ihn hI hm hjb hc (fevalA_let_unused hAL (by simpa using hx) hv) hr
       · -- a conditional
         rename_i c a d
         obtain ⟨t, hct, hbr⟩ := fevalA_ifExpr_inv hv
@@ -987,8 +1058,16 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
     · split at hq
       · -- an assumption of the query
         rename_i p' c'
-        simp only [Bool.and_eq_true] at hq
-        exact evAt_assume hO (hK.condOk γ env env' hI p' hq.1) (ihn hI hq.2 hjb hc hv hr)
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hq
+        rcases hq with ⟨hg, hq⟩ | ⟨⟨hb, htl⟩, hq⟩
+        · exact evAt_assume hO (hK.condOk γ env env' hI p' hg) (ihn hI hq hjb hc hv hr)
+        · subst hb
+          cases c' with
+          | BooleanLiteral t =>
+            cases t
+            · simp [trueLitP] at htl
+            · exact evAt_assume_true hO (ihn hI hq hjb hc hv hr)
+          | _ => simp [trueLitP] at htl
       · -- a binding of the query
         rename_i x' v' c'
         split at hq
@@ -1008,41 +1087,66 @@ theorem callAt_nonpos (hK : K.Ok Gs G O P Pq) {A : Asm} {r j : Int} (hj : j ≤ 
   omega
 
 /-- A call evaluated with the fuel `j` and read with the fuel `r`, from `j - 1` on: its body is
-evaluated with the fuel `j - 1`, and the calls of the body with less. -/
-theorem callAt_step (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
-    (hAle : A.Le (asmC Gs O P)) (hAL : Inox.FLocal.ALocal A) (hAs : K.AsOk Gs G O P Pq A)
-    {r j : Int} (hr0 : 0 ≤ r) (hj : j ≤ r + 1) (ih : K.At Gs G O P Pq A r)
-    (ihc : ∀ j', j' ≤ j - 1 → K.CallAt Gs G O P Pq A r j') : K.CallAt Gs G O P Pq A r j := by
+evaluated with the fuel `j - 1`, and the calls of the body, or of one that keeps its truth, with less
+or read with less. -/
+theorem callAt_step (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm} (hL : Lv Gs O P A)
+    (hAs : K.AsOk Gs G O P Pq A)
+    {r R j : Int} (hr0 : 0 ≤ r) (hrR : r ≤ R) (hj : j ≤ r + 1) (ih : K.At Gs G O P Pq A R)
+    (ihc : ∀ r' j', Below r (j - 1) r' j' → ∀ j'', j'' ≤ j' → K.CallAt Gs G O P Pq A r' j'') :
+    K.CallAt Gs G O P Pq A r j := by
+  have hAle := hL.le hO
   intro n γ env env' hI b e e' hcb v hv hr
   obtain ⟨f, tps, args, rfl, hGf, tparams, params, body, hFI, hargs⟩ := callB_ok hK hI hcb
   obtain ⟨vs, hvs, hcall⟩ := fevalA_call_inv hv
   have hvs' : feval_list Gs O P j env args = .Ok vs :=
     (le_list (fun a _ => feval_mono_allA hO hAle (le_refl j) a env)).ok hvs
-  obtain ⟨γb, N, b'', env'', hInv, hlow, hwrap⟩ := hargs j vs hvs'
+  obtain ⟨γb, N, body1, b'', env'', hInv, hlow, hwrap⟩ := hargs j vs hvs'
   obtain ⟨_, bs, hbs, hbody⟩ := fcallA_inv' hGf hFI hcall
-  exact hwrap (body_at hO hK hAle hAL hAs hr0 ih N (hInv _ bs hbs) hlow (by omega) ihc hbody hr)
+  obtain ⟨hI', hT⟩ := hInv _ bs hbs
+  obtain ⟨r', j', hB, hb⟩ := hT A hL r (j - 1) b hr0 (by omega) (.of_val hbody hr)
+  obtain ⟨v1, hv1, hr1⟩ := hb.val
+  have hB' := hB
+  obtain ⟨h1, h2, h3, h4⟩ := hB'
+  have hjR : j' ≤ R := by
+    by_cases he : r' = r
+    · have := h4 he; omega
+    · omega
+  exact hwrap (body_at hO hK hAle (hL.local hO) hAs h1 (le_trans h2 hrR) ih N hI' hlow hjR
+    (ihc r' j' hB) hv1 hr1)
 
 /-- The calls that the lowering accepts, evaluated with any fuel up to `r + 1` and read with the
-fuel `r`, are sound where the lowering is sound up to the fuel `r`: by induction on the fuel of
-the evaluation. -/
-theorem callAt_all (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
-    (hAle : A.Le (asmC Gs O P)) (hAL : Inox.FLocal.ALocal A) (hAs : K.AsOk Gs G O P Pq A)
-    {r : Int} (hr0 : 0 ≤ r) (ih : K.At Gs G O P Pq A r) :
-    ∀ j, j ≤ r + 1 → K.CallAt Gs G O P Pq A r j := by
-  suffices h : ∀ m : Nat, ∀ j : Int, j ≤ m → j ≤ r + 1 → K.CallAt Gs G O P Pq A r j from
-    fun j hj => h j.toNat j (Int.self_le_toNat j) hj
-  intro m
-  induction m with
+fuel `r`, are sound where the lowering is sound up to a fuel from `r` on: by induction on the fuel of
+the reading and then on that of the evaluation. -/
+theorem callAt_all (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm} (hL : Lv Gs O P A)
+    (hAs : K.AsOk Gs G O P Pq A) {R : Int} (ih : K.At Gs G O P Pq A R) :
+    ∀ r, 0 ≤ r → r ≤ R → ∀ j, j ≤ r + 1 → K.CallAt Gs G O P Pq A r j := by
+  suffices h : ∀ a : Nat, (a : Int) ≤ R → ∀ (c : Nat) (j : Int), j ≤ c → j ≤ a + 1 →
+      K.CallAt Gs G O P Pq A a j from fun r hr hrR j hj => by
+    have := h r.toNat (by omega) j.toNat j (Int.self_le_toNat j) (by omega)
+    rwa [Int.toNat_of_nonneg hr] at this
+  intro a
+  induction a using Nat.strong_induction_on with
+  | _ a iha =>
+  intro haR c
+  induction c with
   | zero => intro j hj _; exact callAt_nonpos hK (by omega)
-  | succ m ihm =>
-    intro j hj hjr
-    exact callAt_step hO hK hAle hAL hAs hr0 hjr ih (fun j' hj' => ihm j' (by omega) (by omega))
+  | succ c ihc =>
+    intro j hj hja
+    refine callAt_step hO hK hL hAs (by omega) haR hja ih (fun r' j' hB j'' hj'' => ?_)
+    obtain ⟨h1, h2, h3, h4⟩ := hB
+    by_cases he : r' = a
+    · subst he
+      have := h4 rfl
+      exact ihc j'' (by omega) (by omega)
+    · have := iha r'.toNat (by omega) (by omega) j''.toNat j'' (Int.self_le_toNat j'') (by omega)
+      rwa [Int.toNat_of_nonneg h1] at this
 
 /-- The lowering is sound with the assignment `A` at each fuel, by induction on the fuel: a call
 with the fuel `k` is evaluated with the fuel `k` and read with the fuel `k - 1`. -/
-theorem fuel_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
-    (hAle : A.Le (asmC Gs O P)) (hAL : Inox.FLocal.ALocal A) (hAs : K.AsOk Gs G O P Pq A) :
-    ∀ k : Nat, K.At Gs G O P Pq A k := by
+theorem fuel_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm} (hL : Lv Gs O P A)
+    (hAs : K.AsOk Gs G O P Pq A) : ∀ k : Nat, K.At Gs G O P Pq A k := by
+  have hAle := hL.le hO
+  have hAL := hL.local hO
   have step : ∀ k : Int, (0 < k → K.At Gs G O P Pq A (k - 1)) → K.At Gs G O P Pq A k := by
     intro k ih
     refine lowA_sound hO hK hAle hAL hAs (fun n γ env env' hI b e e' hcb f hf hr => ?_)
@@ -1061,7 +1165,7 @@ theorem fuel_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         simpa only [show ¬ f ≤ 0 by omega, ↓reduceIte] using hr
       have ihf : K.At Gs G O P Pq A (f - 1) := fun n' γ' e1 e2 hI' b' x y f' hl hf' hx =>
         ih (by omega) n' γ' e1 e2 hI' b' x y f' hl (by omega) hx
-      exact callAt_all hO hK hAle hAL hAs (by omega) ihf f (by omega) n γ env env' hI b _ e' hcb
+      exact callAt_all hO hK hL hAs ihf (f - 1) (by omega) (le_refl _) f (by omega) n γ env env' hI b _ e' hcb
         v hv hr'
   intro k
   induction k with
@@ -1071,31 +1175,26 @@ theorem fuel_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
       have : ((k + 1 : Nat) : Int) - 1 = (k : Int) := by omega
       rw [this]; exact ih)
 
-theorem asOk_zero : K.AsOk Gs G O P Pq (asmD Gs O P .zero) := by
-  intro n γ env env' _ p p' _ h
-  simp [asmD] at h
-
-theorem asOk_node {g : Env → List Param → Expr → List Value → Depth}
-    (ih : ∀ a b c d, ∀ k : Nat, K.At Gs G O P Pq (asmD Gs O P (g a b c d)) k) :
-    K.AsOk Gs G O P Pq (asmD Gs O P (.node g)) := by
+/-- The conditions of the assumptions that a level says hold do so at one below it. -/
+theorem asOk_mk (hO : O.Sound) {L : Asm → Prop} (hL : ∀ B, L B → Lv Gs O P B)
+    (ih : ∀ B, L B → ∀ k : Nat, K.At Gs G O P Pq B k) : K.AsOk Gs G O P Pq (asmL Gs O P L) := by
   intro n γ env env' hI p p' hl h
-  obtain ⟨m, hm⟩ := asmD_node_as_inv h
-  rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
-  exact ih _ _ _ _ m.toNat n γ env env' hI true p p' m hl (Int.self_le_toNat m) hm
+  obtain ⟨B, hB, m, hm⟩ := (asmL_as_iff hO fun B hB => (hL B hB).le hO).1 h
+  exact ih B hB m.toNat n γ env env' hI true p p' m hl (Int.self_le_toNat m) hm
 
-/-- The lowering is sound at each depth of the assignments of the input, and at each fuel. -/
-theorem at_depth (hO : O.Sound) (hK : K.Ok Gs G O P Pq) :
-    ∀ d : Depth, ∀ k : Nat, K.At Gs G O P Pq (asmD Gs O P d) k := by
-  intro d
-  induction d with
-  | zero => exact fuel_at hO hK (asmD_le_asmC hO _) (Inox.FLocal.asmD_local _) asOk_zero
-  | node g ih =>
-    exact fuel_at hO hK (asmD_le_asmC hO _) (Inox.FLocal.asmD_local _) (asOk_node ih)
+/-- The lowering is sound at each level of the truth of the quantifiers and of the assumptions of the
+input, and at each fuel. -/
+theorem at_level (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm} (hL : Lv Gs O P A) :
+    ∀ k : Nat, K.At Gs G O P Pq A k := by
+  induction hL with
+  | zero => exact fuel_at hO hK .zero fun n γ env env' _ p p' _ h => by cases h
+  | mk L hL hbe hdir ih => exact fuel_at hO hK (.mk L hL hbe hdir) (asOk_mk hO hL ih)
 
-theorem asOk_asmC (hO : O.Sound) (hK : K.Ok Gs G O P Pq) : K.AsOk Gs G O P Pq (asmC Gs O P) := by
-  show K.AsOk Gs G O P Pq (asmD Gs O P (dstar Gs O P))
-  unfold dstar
-  exact asOk_node (fun _ _ _ _ k => at_depth hO hK _ k)
+theorem asOk_level (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm} (hL : Lv Gs O P A) :
+    K.AsOk Gs G O P Pq A := by
+  cases hL with
+  | zero => exact fun n γ env env' _ p p' _ h => by cases h
+  | mk L hL _ _ => exact asOk_mk hO hL fun B hB => at_level hO hK (hL B hB)
 
 /-- The lowering by polarity is sound: where a proposition of the input holds (`b`) or fails
 (`!b`) with some fuel, the one of the query that it is lowered to at that polarity does so from
@@ -1104,7 +1203,7 @@ theorem sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {γ : C} {env env' : Env}
     (hI : K.Inv γ env env') {n : Nat} {b : Bool} {e e' : Expr} (hl : K.low n γ b e e' = true)
     {f : Int} (h : ftruth Gs O P f env e = .Ok b) :
     EvAt (fun m => ftruth G O Pq m env' e') b :=
-  at_depth hO hK (dstar Gs O P) f.toNat n γ env env' hI b e e' f hl (Int.self_le_toNat f) h
+  at_level hO hK (.asmC hO) f.toNat n γ env env' hI b e e' f hl (Int.self_le_toNat f) h
 
 /-- The two-way lowering: where a proposition of the input holds or fails, the one of the query
 that it is lowered to at both polarities does so too. -/
@@ -1128,11 +1227,11 @@ theorem ctruth_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {f : Id} {tparams pa
     EvAt (fun m => ftruth G O Pq m env'' b'') b := by
   obtain ⟨hpos, bs, v, hbs, hbody, hread⟩ := PredLow.ctruthA_body hGf hFI h
   have ihk : K.At Gs G O P Pq (asmC Gs O P) (n - 1) := fun n' γ' e1 e2 hI' b' x y f' hl hf' hx =>
-    at_depth hO hK (dstar Gs O P) (n - 1).toNat n' γ' e1 e2 hI' b' x y f' hl (by omega) hx
-  have hAs := asOk_asmC hO hK
-  exact body_at hO hK (Asm.Le.refl _) Inox.FLocal.asmC_local hAs (by omega) ihk N (hInv _ bs hbs)
+    at_level hO hK (.asmC hO) (n - 1).toNat n' γ' e1 e2 hI' b' x y f' hl (by omega) hx
+  have hAs := asOk_level hO hK (.asmC hO)
+  exact body_at hO hK (Asm.Le.refl _) Inox.FLocal.asmC_local hAs (by omega) (le_refl _) ihk N (hInv _ bs hbs)
     hlow (le_refl _)
-    (fun j' hj' => callAt_all hO hK (Asm.Le.refl _) Inox.FLocal.asmC_local hAs (by omega) ihk j'
+    (fun j' hj' => callAt_all hO hK (.asmC hO) hAs ihk (n - 1) (by omega) (le_refl _) j'
       (by omega))
     hbody hread
 

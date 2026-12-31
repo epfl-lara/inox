@@ -39,16 +39,6 @@ open Eo SmtEval Smtm Logos
 open Inox Inox.Bridge Inox.Joined Inox.Lowered Inox.Rules Inox.Model Inox.Semantics
 open Inox.Extend Inox.TypedTerms Inox.Fresh
 
-/-- The types of the parameters and of the results of the function values that the function `h` of the
-query applies, and the kind of the results, where the results have a value of their type without its
-refinements, and so do the functions. -/
-def dfltTy (R : InputRead) (L : Link) (h : Sig) : Option (List Ty × Ty × LK) :=
-  match L.appTy R h.name, (L.sig R).apps h.name, h.params.map Prod.snd with
-  | some (.FunctionType Ts U), some (ks, k), .IntegerType :: _ =>
-    if !h.fail && ks.length == Ts.length && declared_type R.sorts (erase U) &&
-        inhabitedR (!R.total) R.ctors R.sorts 64 [] true (erase U) then some (Ts, U, k) else none
-  | _, _, _ => none
-
 /-- The typings among `gs` of the terms of the applications that the functions of `ps` say to fail or
 not, without the condition that they don't fail. -/
 def dfltRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (ps : List (Sig × Sig))
@@ -96,25 +86,36 @@ theorem dfltClauses_interps [ByResults] (R : InputRead) (is : List Interpretatio
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
-/-- The value `w` is what a value `v` of the type `U`, without its refinements, is lowered to. -/
-def LowersTo [ByResults] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (U : Ty) (k : LK) (A : Ty)
-    (w : Value) : Prop :=
+/-- The value `v` is a result of an application of a function value that the function `h` of the query
+applies the code of, at arguments of the kinds of the parameters. -/
+def ResOf [ByResults] (O : Oracle) (R : InputRead) (L : Link) (h : Id) (v : Value) : Prop :=
+  ∃ ks k, (L.sig R).apps h = some (ks, k) ∧ ∃ f i B xs xs' n, CodeTy O R L h f ∧
+    codesAt (linkCT O (linkCd O R.program) R L) h (codesT O R.program (linkCd O R.program)) i = some B ∧
+    B f ∧ Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs) ∧
+    VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks xs xs'
+      (linkCT O (linkCd O R.program) R L) ∧ apply O R.program true n f xs = .Ok v
+
+/-- The value `w` is what a value `v` of the type `U`, without its refinements, is lowered to, which is a result
+of an application by the function `h`. -/
+def LowersTo [ByResults] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (U : Ty) (k : LK)
+    (A : Ty) (w : Value) : Prop :=
   HasV (dataOf r) w A ∧ ∃ v, (∀ E, O.has_type R.program (.Env [] E) v (erase U) = true) ∧
-    VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k v w (linkCT O (linkCd O R.program) R L)
+    VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k v w (linkCT O (linkCd O R.program) R L) ∧
+    ResOf O R L h v
 
 open Classical in
 /-- The value of the calls without values of the function `h` of the query. -/
 noncomputable def dfltV [ByResults] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (h : Id) :
     Option Value :=
   if hw : ∃ w, ∃ s ∈ sigsR r, s.name = h ∧ ∃ Ts U k, dfltTy R L s = some (Ts, U, k) ∧
-    LowersTo O R r L U k s.ret w then some hw.choose else none
+    LowersTo O R r L s.name U k s.ret w then some hw.choose else none
 
 theorem dfltV_spec [ByResults] {s : Sig} (hn : ((sigsR r).map Sig.name).Nodup) (hs : s ∈ sigsR r) {Ts : List Ty} {U : Ty} {k : LK}
-    (hd : dfltTy R L s = some (Ts, U, k)) (h : ∃ w, LowersTo O R r L U k s.ret w) :
-    ∃ w, dfltV O R r L s.name = some w ∧ LowersTo O R r L U k s.ret w := by
+    (hd : dfltTy R L s = some (Ts, U, k)) (h : ∃ w, LowersTo O R r L s.name U k s.ret w) :
+    ∃ w, dfltV O R r L s.name = some w ∧ LowersTo O R r L s.name U k s.ret w := by
   obtain ⟨w, hw⟩ := h
   have hx : ∃ w, ∃ s' ∈ sigsR r, s'.name = s.name ∧ ∃ Ts U k, dfltTy R L s' = some (Ts, U, k) ∧
-    LowersTo O R r L U k s'.ret w := ⟨w, s, hs, rfl, Ts, U, k, hd, hw⟩
+    LowersTo O R r L s'.name U k s'.ret w := ⟨w, s, hs, rfl, Ts, U, k, hd, hw⟩
   refine ⟨hx.choose, by simp only [dfltV, hx, ↓reduceDIte], ?_⟩
   obtain ⟨s', hs', he, Ts', U', k', hd', hw'⟩ := hx.choose_spec
   have := sig_eq_of_name hn hs' hs he
@@ -148,7 +149,7 @@ theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound
     {s : Sig} (hs : s ∈ sigsR r) (hpr : s.prop = false) {Ts : List Ty} {U : Ty} {k : LK}
     (hd : dfltTy R L s = some (Ts, U, k)) {A : Ty} {As : List Ty} (hA : s.params.map Prod.snd = A :: As)
     {ws : List Value} (hws : List.Forall₂ (HasV (dataOf r)) ws As) (hca : CodeArgs O R L false s.name ws) :
-    ∃ w, dfltV O R r L s.name = some w ∧ LowersTo O R r L U k s.ret w := by
+    ∃ w, dfltV O R r L s.name = some w ∧ LowersTo O R r L s.name U k s.ret w := by
   refine dfltV_spec hS.nodup hs hd ?_
   unfold dfltTy at hd
   split at hd
@@ -194,7 +195,7 @@ theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound
     obtain ⟨n, v, hv, hvk'⟩ := hex q hq
     have := apply_constV (qa := O.answer) (by rw [apply_with_answer']; exact hv)
     subst this
-    exact hvk'
+    exact ⟨hvk', ks, k, hk, _, _, B, vs, ws, 1, hcd, hj, hB, hHas, hvks, apply_constV_ok (O := O) (P := R.program) _ _ hvl⟩
 
 /-- The typings of `dfltRefs` hold in the models with the default values. -/
 theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
@@ -257,7 +258,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
   rcases codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals hgs hB hws hus.2 with
     ⟨g, hg, h⟩ | ⟨ws', hws', -, hca⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), h⟩
-  obtain ⟨w, hdw, hwA, v, hv, hvk⟩ := dfltV_of hO hRsp hTW hty hS hP hL hfp.memH hfp.propH hd hps' hws' hca
+  obtain ⟨w, hdw, hwA, v, hv, hvk, -⟩ := dfltV_of hO hRsp hTW hty hS hP hL hfp.memH hfp.propH hd hps' hws' hca
   have hfl : p.2.fail = false := by
     unfold dfltTy at hd
     split at hd
@@ -281,6 +282,78 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
   · rw [hz, callT, eval_spine _ _ _ rfl, hev]; exact this
   · rw [hte, hT]; exact hv []
   · exact hk ▸ vk_all hvk
+
+/-- In the models with the default values, the applications of codes have the values of results of their
+types. -/
+theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M) :
+    AppsValued O R r L M := by
+  refine ⟨fun s hs hp ks k hr c hcd j B hj hB vs ws hHas hvks hws => ?_⟩
+  unfold appRes at hr
+  split at hr
+  swap
+  · cases hr
+  next hc =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨hap, hd⟩, hfo⟩, hq⟩ := hc
+  obtain ⟨⟨Ts, U, k0⟩, hd⟩ := Option.isSome_iff_exists.mp hd
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  by_cases hno : NoVal G O (linkProgram R r L) (dataOf r) s (.IntV j :: ws)
+  · cases hps : s.params.map Prod.snd with
+    | nil => rw [hps] at hws; cases hws
+    | cons A As =>
+    have hws0 := hws
+    rw [hps] at hws
+    cases hws with
+    | cons h0 hws =>
+    obtain ⟨w, hdw, hwA, v, -, hvk, ks', k', hk', f, i, B', xs, xs', n, h1, h2, h3, h4, h5, h6⟩ :=
+      dfltV_of hO hRsp hTW hty hS hP hL hs hp hd hps hws (.inr ⟨ks, k, vs, hr, hHas, hvks⟩)
+    rw [hr] at hk'
+    cases hk'
+    have hfl : s.fail = false ∧ k0 = k := by
+      unfold dfltTy at hd
+      split at hd
+      swap
+      · cases hd
+      next hap _ =>
+      split at hd
+      · next hc =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        rw [hr] at hap
+        cases hap
+        cases hd
+        exact ⟨hc.1.1.1, rfl⟩
+      · cases hd
+    obtain ⟨hfl, rfl⟩ := hfl
+    exact ⟨w, hwA, hdf s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,
+      f, i, B', xs, xs', n, h1, h2, h3, h4, h5, h6⟩
+  · unfold NoVal at hno
+    push Not at hno
+    obtain ⟨ws', n, w, hws', he, hsr⟩ := hno
+    refine ⟨w, sres_hasV hO hty hS hP hs hws' hsr, ?_, ?_⟩
+    · rw [he]
+      exact eval_of_sres hcalls hs hws' hsr
+    obtain ⟨gg, hgg, hcan, hex⟩ := hL.apps _ _ _ hr _ hcd _ _ hj hB _ _ hHas hvks
+    have hfc : fcall G O (linkProgram R r L) n s.name [] [] ws' = .Ok w := by
+      rcases hsr with ⟨-, h⟩ | ⟨h0, -⟩
+      · exact h
+      · rw [hap] at h0; cases h0
+    have hn : 0 < n := by
+      by_contra hm
+      rw [fcall_zero (by omega)] at hfc
+      cases hfc
+    rw [Inox.Bridge.fcall_graph hgg (by omega)] at hfc
+    have hce : canonDs (.IntV j :: ws) = canonDs ws' :=
+      trVs_canonDs (dataOk_of_check hsrc'.1.1.1.1) hfo _ _ _
+        (fun T hT => (qArgF_spec (List.all_eq_true.mp hq T hT)).1)
+        (fun T hT => (qArgF_spec (List.all_eq_true.mp hq T hT)).2) (hasVs_iff.mpr hws) (hasVs_iff.mpr hws') he
+    rw [← hcan _ _ hce] at hfc
+    obtain ⟨m, v, hv, hvk⟩ := hex w hfc
+    exact ⟨v, hvk, c, j, B, vs, ws, m, hcd, hj, hB, hHas, hvks, hv⟩
 
 /-- The clauses of `dfltClauses` hold in the models with the default values. -/
 theorem dfltClauses_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)

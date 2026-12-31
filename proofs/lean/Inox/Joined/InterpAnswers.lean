@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.NoFnTy
 public import Inox.Joined.InterpFalse
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -40,16 +41,6 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- First-order types and bags of first-order elements. -/
-def cgTy (ss : List ADTSort) (E : List Id) : Ty → Bool
-  | .BagType T => foTy ss E T
-  | T => foTy ss E T
-
-/-- `cgTy` of each type. -/
-def cgTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
-  | [] => true
-  | T :: Ts => cgTy ss E T && cgTys ss E Ts
-
 section
 variable (O : Oracle) (P P' : Program) (A : Ask)
 
@@ -73,11 +64,11 @@ def primTyC : Ty → Bool
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | _ => false
 
-/-- The function types from `E` to `U` whose values the class compares: of first-order arguments,
-or bags of first-order elements, and first-order results, which the semantics compares without
-answers or applications. -/
+/-- The function types from `E` to `U` whose values the class compares: of arguments and
+results without functions and without data of a sort with an equality of its own (`plainNf`), which the
+semantics compares without answers or applications. -/
 def CongTy (E : List Ty) (U : Ty) : Prop :=
-  cgTys (pSs P) (foSorts (pCs P) (pSs P)) E = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true
+  nfTys (plainNf (pCs P) (pSs P)) E = true ∧ nfTy (plainNf (pCs P) (pSs P)) U = true
 
 mutual
 /-- The expressions whose truth in `env` the class asks: they evaluate alike, to Booleans or to

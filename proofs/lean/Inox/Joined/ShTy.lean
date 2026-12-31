@@ -98,6 +98,14 @@ def shSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat â†’ List Id â†
   | 0, S => S
   | k + 1, S => shSortsIter cs ss k (S.filter (sortFieldsSh cs ss S))
 
+/-- `shSortsIter`, which stops where a round removes nothing. -/
+def shSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsSh cs ss) k E
+
+@[csimp] theorem shSortsIter_eq_once : @shSortsIter = @shSortsIterOnce := by
+  funext cs ss k E
+  exact Inox.Joined.filterIter_eq (g := shSortsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
+
 /-- First-order sorts whose fields are of `shTy` given these sorts: the greatest such set, computed
 from all first-order sorts, and checked. -/
 def shSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=

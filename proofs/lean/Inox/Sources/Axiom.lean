@@ -82,6 +82,36 @@ def axiomB (r : TermSteps) (σ : List (native_String × SmtType × SmtTerm)) (t 
 def axiomSubst (r : TermSteps) (t : Term) : List (native_String × SmtType × SmtTerm) :=
   defsOf r.baseLits (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t))
 
+/-- `axiomB` with the definitions of `axiomSubst`. -/
+def axiomAt (r : TermSteps) (t : Term) : Bool := axiomB r (axiomSubst r t) t
+
+/-- `axiomAt`, which reads the definitions only where `t` has an instance of the quantifier of a
+counterexample. -/
+def axiomAtLazy (r : TermSteps) (t : Term) : Bool :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) e) φ =>
+    let Q := (skolemsJ r).filter fun s => Instantiate.instanceOf s.2.2.1 φ
+    !Q.isEmpty && (decide (__smtx_typeof (__eo_to_smt t) = .Bool) &&
+      let σ := axiomSubst r t
+      Q.any fun s =>
+        substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt s.2.2.2)) &&
+          verify [] r.baseLits (substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt s.2.2.2))))
+  | _ => false
+
+@[csimp] theorem axiomAt_eq_lazy : @axiomAt = @axiomAtLazy := by
+  funext r t
+  unfold axiomAt axiomB axiomAtLazy
+  split
+  · simp only [List.any_filter, Bool.and_assoc]
+    cases h : ((skolemsJ r).filter fun s => Instantiate.instanceOf s.2.2.1 _).isEmpty with
+    | false => rfl
+    | true =>
+      have h := List.filter_eq_nil_iff.mp (List.isEmpty_iff.mp h)
+      simp only [Bool.not_true, Bool.false_and, Bool.and_eq_false_iff]
+      refine .inr (List.any_eq_false.mpr fun s hs => ?_)
+      simp [h s hs]
+  · rfl
+
 /-! ## Soundness -/
 
 theorem defsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)

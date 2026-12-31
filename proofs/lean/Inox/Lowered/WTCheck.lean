@@ -611,7 +611,7 @@ def inferWT (Δ : Id → Option Ty) : Expr → WTM Ty
     let (A, B) ← mapOf S e (← inferWT Δ a)
     let kk ← orFail (S.kindAt A) .noKind e
     let w ← orFail (S.kindAt B) .noKind e
-    req (kk.key && w.key) .compared e
+    req (kk.key && w.key && !tabAtB (S.storedTy A) kk) .compared e
     let g ← orFail (S.mergeOf kk w) .signature e
     req (S.merges g kk) .signature e
     let T ← inferWT Δ t
@@ -1252,8 +1252,8 @@ theorem inferWT_sound : ∀ (e : Expr) (Δ : Id → Option Ty) (T : Ty),
   | .MapMerge t a b, Δ, T, h => by
     simp only [inferWT, bind_ok, pure, Except.pure, Except.ok.injEq] at h
     obtain ⟨U, ha, ⟨A, B⟩, h1, kk, h2, w, h3, _, h4, g, h5, _, h6, V, ht, _, h7, W, hb, _, h8, rfl⟩ := h
-    simp only [req_ok, Bool.and_eq_true] at h4
-    exact .merge ⟨kk, w, orFail_ok.mp h2, orFail_ok.mp h3, h4.1, h4.2, orFail_ok.mp h5, req_ok.mp h6⟩
+    simp only [req_ok, Bool.and_eq_true, Bool.not_eq_true'] at h4
+    exact .merge ⟨kk, w, orFail_ok.mp h2, orFail_ok.mp h3, h4.1.1, h4.1.2, orFail_ok.mp h5, req_ok.mp h6, h4.2⟩
       ((inferWT_sound t Δ V ht).fit h7) ((inferWT_sound a Δ U ha).view (mapOf_ok h1))
       ((inferWT_sound b Δ W hb).fit h8)
   | .RoundNearestTiesToEven, Δ, T, h => by

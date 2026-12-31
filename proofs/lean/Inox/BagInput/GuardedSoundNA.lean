@@ -70,6 +70,8 @@ theorem hq_guarded_na {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : Input
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
     (hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program)
+    (hAd : ∀ T v, Ask.admitted O ({ R0 with interps := is } : InputRead).program T v →
+      Ask.collsNA O (standInProgram { R0 with interps := is }) T v)
     (hI : ∀ qa qa' n, EvAgreeBelow (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (standInNil R0) (fun _ => False) (O.withAnswers qa)
         ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n →
       InterpsAgreeAt (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (O.withAnswers qa)
@@ -84,7 +86,7 @@ theorem hq_guarded_na {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : Input
     ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
       ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
         ∃ n, ftruth noGraph O ({ R0 with interps := is' } : InputRead).program n (.Env [] bs) q = .Ok true := by
-  obtain ⟨hfna, -⟩ := queryGuardOk_plain hqk
+  have hfna := queryGuardOk_noAsm hqk
   have hEq := eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
     (pCs_standInProgram _) (pSs_standInProgram _) (pCs_program _) (pSs_program _)
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
@@ -92,7 +94,7 @@ theorem hq_guarded_na {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : Input
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is }))
       (standInProgram { R0 with interps := is }) :=
     evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
-  exact hq_guarded hO hTA hqk hsne hid hit hU hTWF
+  exact hq_guarded hO hTA hqk hsne hid hit hU hTWF hAd
     (fun qa => collsIn_collsNA_at rfl rfl hO (Oracle.soundRest_withAnswers hO.toSoundRest qa).unguarded hEq)
     (interpsTypedAt_collsNA hO hEq (interpsNA_of_pure hIP) hid hit hL) hI hI' hpa
 

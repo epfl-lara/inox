@@ -7,6 +7,7 @@ public import Inox.QEquiv
 public import Inox.Joined.WitFns
 public import Inox.Joined.LamTR
 public import Inox.Joined.ScopedTyping
+public import Inox.Joined.DetParams
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -262,6 +263,66 @@ theorem detC_params : ∀ {qs : List Param}, detTys (param_types qs) = true → 
 end Det
 
 omit [Inox.Bridge.FunTyping] in
+/-- The types of `detTy` are of `DetAt`, in every program. -/
+theorem detAt_detTy {O : Oracle} {P P' : Program} (hT : O.TypingWF P') {T : Ty} (h : detTy T = true) :
+    DetAt O P T :=
+  ⟨detTy_erase h, fun _ v => detC_detTy hT h v⟩
+
+omit [Inox.Bridge.FunTyping] in
+/-- Whether values are of the types of the parameters of a dependent type, of `DetAt`, is
+determined, and is the same whether the parameters are bound to them or not. -/
+theorem detC_params_det {O : Oracle} {P P' : Program} (hT : O.TypingWF P') : ∀ {qs : List Param},
+    (∀ T ∈ param_types qs, DetAt O P T) → ∀ (vs : List Value) (E E' : List Binding),
+      ∃ β, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs (param_types qs)) β ∧
+        O.DetC QEquiv.SQ (.params_have_types P (.Env [] E') vs qs) β
+  | [], _, [], _, _ => ⟨_, hT.step fun _ _ => rfl, hT.step fun _ _ => rfl⟩
+  | [], _, _ :: _, _, _ => ⟨_, hT.step fun _ _ => rfl, hT.step fun _ _ => rfl⟩
+  | .Param _ _ :: _, _, [], _, _ => ⟨_, hT.step fun _ _ => rfl, hT.step fun _ _ => rfl⟩
+  | .Param x T :: qs, h, v :: vs, E, E' => by
+    have hd : DetAt O P T := h T (by simp [param_types])
+    obtain ⟨b, h1⟩ := hd.2 E v
+    have h1' : O.DetC QEquiv.SQ (.has_type P (.Env [] E') v T) b := by
+      have h2 := h1
+      rw [← hd.1] at h2 ⊢
+      exact h2.inv hT.rhs_sq sq_has_type_erase
+    obtain ⟨c, h3, h4⟩ := detC_params_det hT (qs := qs)
+      (fun U hU => h U (by simp only [param_types]; exact List.mem_cons_of_mem _ hU))
+      vs E (.Binding x v :: E')
+    exact ⟨b && c, hT.step fun qa hqa => by
+      simp only [Oracle.rhsWith, param_types, hqa.2 _ _ h1, hqa.2 _ _ h3], hT.step fun qa hqa => by
+      simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ h1', hqa.2 _ _ h4]⟩
+
+omit [Inox.Bridge.FunTyping] in
+theorem erase_all_detAt {O : Oracle} {P : Program} : ∀ {Ts : List Ty}, (∀ A ∈ Ts, DetAt O P A) →
+    erase_all Ts = Ts
+  | [], _ => rfl
+  | A :: As, h => by
+    simp only [erase_all, (h A List.mem_cons_self).1,
+      erase_all_detAt fun B hB => h B (List.mem_cons_of_mem _ hB)]
+
+omit [Inox.Bridge.FunTyping] in
+/-- A closure that terminates on the arguments of the types of the parameters of a dependent type
+of function values, of `DetAt`, terminates on the arguments of their types. -/
+theorem fterm_of_pterm_det {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+    {E : List Binding} {f : Value} {qs : List Param} (hq : ∀ T ∈ param_types qs, DetAt O P T)
+    (h : O.pi_terminates P (.Env [] E) f qs = true) :
+    O.function_terminates P (.Env [] E) f (param_types qs) = true := by
+  have hd : O.DetC QEquiv.SQ (.pi_terminates P (.Env [] E) f qs) true := hTW.det hO h
+  refine hTW.detC (.function_terminates P (.Env [] E) f (param_types qs)) true
+    (hTW.step fun qa hqa => ?_)
+  have hr := hd.rhs hqa
+  obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+  cases ft with
+  | PartialFunctions => rfl
+  | TotalFunctions =>
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hr ⊢
+    intro vs
+    obtain ⟨β, h1, h2⟩ := detC_params_det hTW hq vs E E
+    rw [hqa.2 _ _ h1]
+    rw [← hqa.2 _ _ h2]
+    exact hr vs
+
+omit [Inox.Bridge.FunTyping] in
 /-- A closure that terminates on the arguments of the types of the parameters of a dependent type
 of function values, of types of `detTy`, terminates on the arguments of their types. -/
 theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
@@ -288,7 +349,7 @@ theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
 types, is of its erasure. -/
 theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {qs : List Param} {W : Ty} {v : Value}
-    (hP : R.total = true → detTys (param_types qs) = true)
+    (hP : R.total = true → ∀ A ∈ param_types qs, detTy A = true ∨ R.detTy A = true)
     (h : O.has_type R.program (.Env [] vars) v (.PiType qs W) = true) :
     O.has_type R.program (.Env [] vars) v (erase (.PiType qs W)) = true := by
   (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -336,8 +397,10 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
       · cases ht : R.total
         · exact Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht])
-        · rw [erase_params_types, detTys_erase (hP ht)]
-          exact fterm_of_pterm hO hTW (hP ht) hterm.1
+        · have hq : ∀ A ∈ param_types qs, DetAt O R.program A := fun A hA =>
+            (hP ht A hA).elim (detAt_detTy hTW) (detAt_detParamTy hO hTW.toAnswered)
+          rw [erase_params_types, erase_all_detAt hq]
+          exact fterm_of_pterm_det hO hTW hq hterm.1
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
         erase_all_erase_all]
@@ -349,7 +412,7 @@ theorem has_type_erase_fn {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
     (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (hTot : R.total = true → (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true)
+      ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, detTy A = true ∨ R.detTy A = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) (E : List Binding) :
     O.has_type R.program (.Env [] E) v (erase T) = true := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
@@ -380,7 +443,7 @@ theorem fnShape_baseTy : ∀ {T : Ty}, isFnTy T = true →
 environment without types, is of its erasure in every environment without types. -/
 theorem has_type_erase_isFn {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
-    (hT : isFnTy T = true) (hTot : R.total = true → totalFnTy T = true)
+    (hT : isFnTy T = true) (hTot : R.total = true → totalFnTy R.detTy T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true)
     (E : List Binding) : O.has_type R.program (.Env [] E) v (erase T) = true := by
   rw [erase_baseTy T]

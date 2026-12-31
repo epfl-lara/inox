@@ -409,13 +409,13 @@ theorem keepsEq_reps (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none)
     (hP : K.KeysInfIn P) (hR : RepsOk O Ps P K.kinds Cd C.rep) (hown : OwnHalts O Ps K.kinds Cd F)
-    (hc : ∀ xs, Cd.coll xs) : KeepsEq O Ps P K.kinds Cd K C CT E F := by
+    (hc : Cd.CollOk O Ps) : KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hs : ∀ {G : Id → Bool}, NoOwnEq G K.kinds P := fun c _ _ _ _ _ => hne c
   have hq : ∀ {k n}, clK E F k = true →
       EqTo O Ps P n fun v w => Has K.kinds Cd k v ∧ RepV C.rep v w := eqTo_rep hO hE hF hne hR
   have hH := eqHalts_of hO hE hF hown hR.clo
   refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
-    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, .true_ok hc⟩
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, hc⟩
   · rintro n x x' y y' r ⟨hx, rx⟩ ⟨hy, ry⟩ h
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨v, rv, hv⟩ := vk_rep.mp ry
@@ -455,10 +455,10 @@ theorem keepsEq_reps (hO : O.Sound)
     obtain ⟨r1, r2⟩ := repVE_of_pwe hw
     refine ⟨?_, ys', g2, vk_rep.mpr ⟨_, .map r1 hd.2, g3⟩⟩
     cases hm with
-    | mmap _ _ h3 hA hB hn =>
+    | mmap _ _ h3 hA hB hn hx1 =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
-        (map_put_pd hO.toSoundRest hn h) (hc _)
-  · intro A B A3 B3 kk w A1 B1 A2 B2 A4 B4 A5 B5 ks ks' xs xs' ys ys' rest zs d d' d2 d2' fuel hk hks
+        (map_put_pd hO.toSoundRest hn h) (hc.map_put hO h hx1)
+  · intro A B A3 B3 kk w A1 B1 A2 B2 A4 B4 A5 B5 ks ks' xs xs' ys ys' rest zs d d' d2 d2' fuel hk hA3 hks
       hx rx hy ry h1 h2
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨us, e, rfl, px, hd⟩ := map_rep hx ru
@@ -481,14 +481,14 @@ theorem keepsEq_reps (hO : O.Sound)
         obtain ⟨l', r', hr'⟩ := vk_rep.mp hr.2
         obtain ⟨l, hl, r⟩ := m1 k hm
         exact ⟨l, hl, has_repV hR r hr.1, repV_det r' r ▸ hr'⟩
-    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne hP (.true_ok fun _ => trivial) hk hls'
+    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne hP (.true_ok fun _ => trivial) hk hA3 hls'
       (has_repV hR ru hx) hu (has_repV hR rv hy) hv g1 g2
     obtain ⟨r1, r2⟩ := repVE_of_pwe pz
     refine ⟨?_, rest', zs', g3, g4, vk_rep.mpr ⟨_, .map r1 hd2.2, g5⟩⟩
     cases hy with
-    | mmap _ _ h3 hA hB hn =>
+    | mmap _ _ h3 hA hB hn hy1 =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
-        (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2) (hc _)
+        (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2) (hc.map_take hO h2 (hc.map_without hO h1 hy1))
 
 end Keep
 

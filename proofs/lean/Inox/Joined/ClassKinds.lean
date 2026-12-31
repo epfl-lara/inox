@@ -61,7 +61,7 @@ theorem Stands.code_eq {q : Ty → Option Value} {T : Ty} {v w : Value} {j : Int
 lowers to their values in the query: the value of the kind of an integer that stands for them
 (`Stands`) at the erasure of the type `Tk k` of the kind, a type of functions
 whose values are compared by their results (`ResultTy`), and at which they are values that the classes speak
-of (`CVal`). At the types of `ExtT`,
+of (`CVal`). At the types of `ExtTo`,
 extensional equality is the equality of classes, and that of codes where `q` has no value (`noQ`). -/
 def RelK (O : Oracle) (P : Program) (Tk : LK → Ty) (q : Ty → Option Value) (k : LK) (v v' : Value) :
     Prop :=
@@ -106,11 +106,11 @@ theorem relK_ext_of_code [KeepsAdmitted O P] {Tk : LK → Ty} {q : Ty → Option
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
 their lowered integer codes are equal. -/
 theorem relK_code_eq [KeepsAdmitted O P] {Tk : LK → Ty} {q : Ty → Option Value} {g : Id}
-    {v w : Value} {i j : Int} (hT : ExtT O P (erase (Tk (.code g))))
+    {v w : Value} {i j : Int} (hT : ExtTo O P (erase (Tk (.code g))))
     (hv : RelK O P Tk q (.code g) v (.IntV i)) (hw : RelK O P Tk q (.code g) w (.IntV j))
     (hq : q (erase (Tk (.code g))) = none) : O.ext_equal P v w = true ↔ i = j := by
   refine ⟨fun h => ?_, fun h => ?_⟩
-  · have := relK_eq hO hTW hEC hE hT.extTo hv hw hq hq h
+  · have := relK_eq hO hTW hEC hE hT hv hw hq hq h
     simpa using this
   · obtain ⟨⟨_, hi, si⟩, -, -, tv⟩ := hv
     obtain ⟨⟨_, hj, sj⟩, -, -, tw⟩ := hw

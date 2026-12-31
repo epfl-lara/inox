@@ -148,6 +148,54 @@ def silents (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps
   (Q.map (fun p => (p, none)) ++
     (freeArgs r).filterMap fun p => (choiceTerm D Γ r p).map fun u => (p, some u)).filter (silentOk D S Γ r)
 
+/-- `unusedOk`, from the names `names` in the base clauses, the terms `B` of these and the constants `F` of the
+steps. -/
+def unusedOkT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (names : Std.HashSet native_String)
+    (B F : List SmtTerm) (p : native_String × SmtType) : Bool :=
+  decide (Unreserved p.1) &&
+  (!names.contains p.1 || B.all fun t => !mentions p.1 p.2 t) &&
+  S.all (fun g => !decide (nm g.name = p.1 ∧ (g.toDef D).ty = p.2)) &&
+  Γ.all (fun q => !decide (nm q.1 = p.1 ∧ trT D q.2 = p.2)) &&
+  F.all fun c => !decide (c = .UConst p.1 p.2)
+
+theorem unusedOkT_eq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps)
+    (p : native_String × SmtType) :
+    unusedOkT D S Γ (addClauseNames {} r.base) (r.base.map __eo_to_smt)
+      (r.fresh.map fun st => __eo_to_smt st.const) p = unusedOk D S Γ r p := by
+  have h : (!(addClauseNames {} r.base).contains p.1 ||
+      (r.base.map __eo_to_smt).all fun t => !mentions p.1 p.2 t) =
+      r.base.all fun t => !mentions p.1 p.2 (__eo_to_smt t) := by
+    rw [List.all_map]
+    cases hn : (addClauseNames {} r.base).contains p.1 with
+    | true => rfl
+    | false =>
+      symm
+      simp only [contains_addClauseNames, Bool.or_eq_false_iff, List.any_eq_false,
+        Bool.not_eq_true] at hn
+      simpa using fun t ht => mentions_of_mentionsName (T := p.2) _ (hn.2 t ht)
+  rw [unusedOkT, unusedOk, h, List.all_map]
+  rfl
+
+/-- `silents`, which translates the base clauses once for all symbols. -/
+def silentsOnce (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :
+    List ((native_String × SmtType) × Option SmtTerm) :=
+  let choices := choiceNames r
+  let names := addClauseNames {} r.base
+  let B := r.base.map __eo_to_smt
+  let F := r.fresh.map fun st => __eo_to_smt st.const
+  let Q := ((boolApps r).map Prod.fst).eraseDups.filter fun p => !choices.contains p.1
+  (Q.map (fun p => (p, none)) ++
+    (freeArgs r).filterMap fun p => (choiceTerm D Γ r p).map fun u => (p, some u)).filter fun p =>
+      unusedOkT D S Γ names B F p.1 && match p.2 with
+        | none => boolFn p.1.2
+        | some u => decide (p.1.2 ≠ SmtType.None) && decide (__smtx_typeof u = p.1.2) && queryTerm D Γ r u
+
+@[csimp] theorem silents_eq_once : @silents = @silentsOnce := by
+  funext D S Γ r
+  unfold silents silentsOnce
+  simp only [unusedOkT_eq]
+  rfl
+
 /-- The applications of the symbols of `silents` are false, and the constants of `silents` that have
 terms are equal to these. -/
 def silentClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :

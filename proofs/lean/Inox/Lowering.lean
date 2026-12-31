@@ -240,6 +240,9 @@ structure Tables where
   /-- the uninterpreted functions of the input that the session calls as a variable of function
   type, with the function of the script that applies it and that variable (`interpretedCalls`) -/
   interpreted : Std.HashMap String (Sexp × Sexp) := {}
+  /-- the uninterpreted functions without parameters, each with the variable of the script that is its
+  value (`interpretedConsts`) -/
+  constants : Std.HashMap String Sexp := {}
   /-- the equality functions of the datatypes of the sources: `(datatype-equality S f)` -/
   equalities : Std.HashSet String := {}
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
@@ -302,6 +305,18 @@ def interpretedCalls (lowering : List Sexp) : List (String × Sexp × Sexp) :=
   let dispatchers := pairs "dispatchers"
   (pairs "interpretations").filterMap fun (u, v) => (dispatchers.lookup u).map (u, ·, v)
 
+/-- The uninterpreted functions without parameters that `declarations` declare, each with the variable of the
+script that the lowering witness gives as its interpretation: `(interpretations (u v) ..)`. -/
+def interpretedConsts (declarations lowering : List Sexp) : List (String × Sexp) :=
+  let consts := declarations.filterMap fun
+    | .expr [.atom "declare-fun", .atom f, .expr [], _] => some f
+    | _ => none
+  if consts.isEmpty then [] else lowering.flatMap fun
+    | .expr (.atom "interpretations" :: ps) => ps.filterMap fun
+      | .expr [.atom u, v] => if consts.contains u then some (u, v) else none
+      | _ => none
+    | _ => []
+
 /-- The tables of a certificate: its `script` (with that of its templates), its session's
 `solverSymbols`, and its source `declarations` (the `source-definitions`) and `sourceSymbols`. -/
 def Tables.make (script solverSymbols declarations sourceSymbols lowering : List Sexp) :
@@ -325,6 +340,7 @@ def Tables.make (script solverSymbols declarations sourceSymbols lowering : List
     sources := Std.HashMap.ofList (sources.map fun e => (e.name, e)),
     definitions,
     interpreted := Std.HashMap.ofList (interpretedCalls lowering),
+    constants := Std.HashMap.ofList (interpretedConsts declarations lowering),
     declared := Std.HashSet.ofList declared,
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
@@ -632,7 +648,10 @@ partial def lower (bound : Std.HashSet String) (e : Sexp) : Lower Sexp := do
           refuse s!"the variable {a} of the sources is {s.kind} {" ".intercalate s.descriptions} in the session"
         pure e
       | none => pure e
-    | none => t.symbol e none
+    | none => match t.symbol e none, t.constants[a]? with
+      | .ok f, _ => pure f
+      | .error _, some v => pure v
+      | .error why, none => refuse why
   | .expr [.atom "!", x, .atom ":unsigned"] => lower bound x
   | .expr [.atom "!", x, .atom ":signed"] => lower bound x
   | .expr [.atom "!", x, .atom ":char"] => lower bound x

@@ -81,10 +81,13 @@ structure InnerLam where
 /-- The type of a captured variable of the kind `k`, where the kind tells it, and the classes speak of
 its values. -/
 def capKTy (R : InputRead) (L : Link) (k : LK) : Option Ty :=
-  (kindVTy R L k).bind fun T => if !ByResults.on ||
-      foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase T) &&
-        foKeys (pCs R.program) (pSs R.program) (erase T) ||
+  (capDTy R L k).bind fun T => if !ByResults.on || perTy R.program (erase T) ||
       (match k with | .code _ | .fn _ _ => true | _ => false) then some T else none
+
+theorem capKTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    capKTy { R with interps := is } L = capKTy R L := by
+  funext k
+  simp only [capKTy, capDTy_interps, perTy_interps]
 
 /-- The types of the variables that the body of `s` with the variables of `Hs` in the place of its lambdas
 reads. -/
@@ -139,7 +142,7 @@ def innerPairs (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) (
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
         !L.jfTy (erase (L.dTy R s1.h)) &&
-        resOkB R Ts U &&
+        resOkB R U &&
         s1.okB && s2.okB && !(topLams 1000 s1.b).isEmpty && !(topLams 1000 s2.b).isEmpty then
       let c2s := sameBodies R (s2.tys R L Ts) (s2.facts R L Ts) s2.ps s2.b
       (sameBodies R (s1.tys R L Ts) (s1.facts R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
@@ -175,11 +178,11 @@ def LamSrc.Vals (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List D
   ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p) ∧
     HasV D (v p) p.ty ∧ __smtx_model_eval M p.tm = trV D (v p) ∧
-    (s.qry p.src = true → ∃ u, lookup_var bs p.id = .Ok u ∧ (v p = u ∨ EqTy D p.ty))
+    (s.qry p.src = true → ∃ u, lookup_var bs p.id = .Ok u ∧ (v p = u ∨ EqTyF D p.ty))
 
 /-- `v'` are the values `v` of the variables that `s` captures, up to the equality of Logos. -/
 def LamSrc.SameV (s : LamSrc) (D : List Data) (v v' : LiftCap → Value) : Prop :=
-  ∀ p ∈ s.caps, v' p = v p ∨ EqTy D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p)
+  ∀ p ∈ s.caps, v' p = v p ∨ EqTyF D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p)
 
 /-- The values of the variables of `s2` that are paired with variables of `s1` whose terms are equal can
 be those of these. -/
@@ -196,7 +199,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
   simp only [LamSrc.okB, Bool.and_eq_true, decide_eq_true_eq] at hn2
   have pair : ∀ x y, IdPair.IdPair x y ∈ xs → ∃ p1 ∈ s1.caps, ∃ p2 ∈ s2.caps, p1.src = x ∧ p2.src = y ∧
       s1.kd x = s2.kd y ∧ p1.ty = p2.ty ∧ trV D (v1 p1) = trV D (v2 p2) ∧
-      (EqTy D p1.ty ∨ v1 p1 = v2 p2) := by
+      (EqTyF D p1.ty ∨ v1 p1 = v2 p2) := by
     intro x y hm
     obtain ⟨t, h⟩ := Option.isSome_iff_exists.mp (hp _ hm)
     have htt := ht t (List.mem_filterMap.mpr ⟨_, hm, h⟩)
@@ -222,7 +225,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
     · rw [← e1, ← e2]
       exact htt fun r => by rw [e2]; exact trV_ne_regLanV D _ r
     · rcases hc with hc | ⟨⟨q1, q2⟩, hid⟩
-      · exact .inl (eqTy_of_check hD hc)
+      · exact .inl ⟨eqTy_of_check hD hc.1, hc.2⟩
       · obtain ⟨u1, a1, b1⟩ := l1 q1
         obtain ⟨u2, a2, b2⟩ := l2 q2
         rw [hid, a2] at a1
@@ -234,7 +237,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
         · exact .inl b1
   have hw : ∀ p2 ∈ s2.caps, ∃ w v, (CapVal (L.sig R) (codesT O R.program (linkCd O R.program))
         (CodeTy O R L) (linkCT O (linkCd O R.program) R L) s2.kd p2.src w v ∧
-        HasV D v p2.ty ∧ (v = v2 p2 ∨ EqTy D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
+        HasV D v p2.ty ∧ (v = v2 p2 ∨ EqTyF D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
       ∀ x, IdPair.IdPair x p2.src ∈ xs → ∃ p1 ∈ s1.caps, p1.src = x ∧ w = w1 p1 := by
     intro p2 m2
     by_cases hx : ∃ x, IdPair.IdPair x p2.src ∈ xs
@@ -362,36 +365,36 @@ theorem innerVal_eq {Hs : List InnerLam} (hn : (Hs.map InnerLam.x).Nodup) (f : I
   simp [innerVal, this]
 
 /-- A value of the kind `k` is of the type that `capKTy` tells, one that the classes speak of. -/
-theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} {k : LK} {T : Ty}
+theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] {k : LK} {T : Ty}
     (hk : capKTy R L k = some T) {v : Value} (hv : Has (L.sig R).kinds (CodeTy O R L) k v) :
     SelfT O R.program (erase T) v := by
   obtain ⟨T', hT, hk⟩ := Option.bind_eq_some_iff.mp hk
   rw [Option.ite_none_right_eq_some] at hk
   obtain ⟨hc, hk⟩ := hk
   cases hk
-  have ht := (tcv_of_has (plainSorts_ok L R) hv).1 _ hT
+  have ht := (tcv_of_cap hv).1 _ hT
   refine selfT_of_tcv ht fun on => ?_
-  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  simp only [Bool.or_eq_true, Bool.not_eq_true'] at hc
   have key : ∀ {g : Id}, L.appTy R g = some T → CodeTy O R L g v → PerS O R.program (erase T) v v := by
     intro g hg h
     have := (codeTy_val h).2 on
     simpa only [Link.dTy, hg, Option.getD_some] using this
   rcases hc with (hc | hc) | hc
   · rw [on] at hc; cases hc
-  · exact perT_self_fo hc.1 hc.2 ht
+  · exact (per_of_cap hv on).1 _ hT hc
   · split at hc
-    · exact key (by simpa only [kindVTy, kindVTyOf] using hT) (by cases hv; assumption)
-    · exact key (by simpa only [kindVTy, kindVTyOf] using hT) (by cases hv; assumption)
+    · exact key (by simpa only [capDTy, capTyOf, kindVTyOf] using hT) (by cases hv; assumption)
+    · exact key (by simpa only [capDTy, capTyOf, kindVTyOf] using hT) (by cases hv; assumption)
     · cases hc
 
 /-- **Lambdas whose terms of `innerTerms` are equal have one code.** -/
-theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+theorem innerTerms_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.At R L O D bs M u1) (h2 : s2.At R L O D bs M u2) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s1.h = some (.FunctionType Ts U)) (hclo : s1.clo = s2.clo) (hh : s1.h = s2.h)
     (hlen : s1.ps.length = s2.ps.length) (hqf : L.jfTy (erase (L.dTy R s1.h)) = false)
-    (hU : resOkB R Ts U = true)
+    (hU : resOkB R U = true)
     (ok1 : s1.okB = true) (ok2 : s2.okB = true) {c1 c2 : Expr}
     (hc1 : c1 ∈ sameBodies R (s1.tys R L Ts) (s1.facts R L Ts) s1.ps s1.b)
     (hc2 : c2 ∈ sameBodies R (s2.tys R L Ts) (s2.facts R L Ts) s2.ps s2.b) {Hs : List InnerLam}
@@ -534,7 +537,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
       (s2.closure w') := by
     rw [hf1, hf2]
     refine .trans ?_ (.trans mid ?_)
-    · refine csame_of_apply hO hTW (resOkB_spec hO hEC hTW (fun on => (hR on).told) hU) F1 G1 (g1 := .ClosureV s1.ps t1 (.Env [] (V (fun h => lamVal E1 h.l1) E1)))
+    · refine csame_of_apply hO hTW (resOkB_spec hU) F1 G1 (g1 := .ClosureV s1.ps t1 (.Env [] (V (fun h => lamVal E1 h.l1) E1)))
         (fun w ys hys r => ?_) (fun _ _ _ _ => Iff.rfl) (clo_ev_cap fun z _ => ?_)
       · rw [apply_sameBodies hO (fun e => stepGt_ext (instsOf_ok hO hTW) e) hc1
           (fun bx hbx => by rw [← hE1]; exact LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
@@ -549,7 +552,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
           exact hev1 h hm
         · rw [hVn _ _ _ hz, hVn _ _ _ hz]
           exact Inox.Equivalent.RR.refl_ev _
-    · refine .symm (csame_of_apply hO hTW (resOkB_spec hO hEC hTW (fun on => (hR on).told) hU) F2 G2
+    · refine .symm (csame_of_apply hO hTW (resOkB_spec hU) F2 G2
         (g1 := .ClosureV s2.ps t2 (.Env [] (V (fun h => lamVal E2 h.l2) E2)))
         (fun w ys hys r => ?_) (fun _ _ _ _ => Iff.rfl) (Inox.Equivalent.eqv_symm ?_))
       · rw [apply_sameBodies hO (fun e => stepGt_ext (instsOf_ok hO hTW) e) hc2
@@ -581,8 +584,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
   rw [he1, he2, hclo, hh, hlen, hj]
 
 /-- **Lambdas whose terms of `innerPairs` are equal have one code.** -/
-theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+theorem innerPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.okB = true → s1.At R L O D bs M u1)
     (h2 : s2.okB = true → s2.At R L O D bs M u2) {Ns : List NamedSrc}
@@ -609,14 +612,14 @@ theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
   split at hts
   · cases hts
   obtain ⟨Hs, hHs, hts⟩ := Option.bind_eq_some_iff.mp hts
-  refine innerTerms_eq hO hEC hTW hR hD (h1 ok1) (h2 ok2) hT hclo hh hlen hqf hU ok1 ok2 hc1 hc2 (fun h hm => ?_) hts ht
+  refine innerTerms_eq hO hTW hR hD (h1 ok1) (h2 ok2) hT hclo hh hlen hqf hU ok1 ok2 hc1 hc2 (fun h hm => ?_) hts ht
   obtain ⟨m1, m2⟩ := findInner_mem hHs h hm
   exact ⟨(hNs _ m1).1, (hNs _ m2).1, (hNs _ m1).2, (hNs _ m2).2⟩
 
 end
 
 theorem innerPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
-    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L)
+    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L)
     (h5 : L'.appTy R = L.appTy R) (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (D : List Data) :
     innerPairs R L' D = innerPairs R L D := by
   have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
@@ -641,12 +644,18 @@ theorem innerPairs_interps (R : InputRead) (is : List Interpretation) (L : Link)
     innerPairs { R with interps := is } L D = innerPairs R L D := by
   have h : ∀ s : LamSrc, s.facts { R with interps := is } L = s.facts R L := fun s => by
     funext Ts
-    simp only [LamSrc.facts, kindClass_congr (R := R) (R' := { R with interps := is }) (L := L)
+    simp only [LamSrc.facts, LamSrc.tys, capDTy_interps, kindClass_congr (R := R) (R' := { R with interps := is }) (L := L)
       (L' := L) rfl rfl rfl]
+  have h' : ∀ s : LamSrc, s.tys { R with interps := is } L = s.tys R L := fun s => by
+    funext Ts
+    simp only [LamSrc.tys, capDTy_interps]
+  have hT : innerTerms { R with interps := is } L D = innerTerms R L D := by
+    funext s1 s2 Ts U c1 c2 Hs
+    unfold innerTerms innerCtx capKTy
+    simp only [capDTy_interps, perTy_interps]
     rfl
-  have h' : ∀ s : LamSrc, s.tys { R with interps := is } L = s.tys R L := fun _ => rfl
   funext Ns s1 s2
-  simp only [innerPairs, sameBodies_interps, h, h']
+  simp only [innerPairs, sameBodies_interps, h, h', hT]
   rfl
 
 end Inox.Certify

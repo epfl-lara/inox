@@ -62,7 +62,7 @@ abbrev CovDet (O : Oracle) (C : Coverage) (R0 Re : InputRead) (m : Option Nat) (
     m a Γ t t' k
 
 /-- The predicates of `quantPredCheck` have the same truth, which is determined, where the variables relate. -/
-theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (Γ : List (Id × Kind)) (k : Kind) (x : Id) (p p' : Expr)
     (hq : quantPredCheck C Γ k x p p' = true) (vars vars' : List Binding) (v v' : Value)
@@ -74,7 +74,7 @@ theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hok : C.Ok) (h : cover
         O.holds Re.program (.Env [] (.Binding x v' :: vars')) p' := by
   have hcov := tysAt_cover hO hT hok h hi hc (Q := (sigOf C).quant)
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO hT hok h hi hc
+  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO hT hR hok h hi hc
   have hFn := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   obtain ⟨V, hE, hL⟩ := hΓ
@@ -163,7 +163,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rwa [r0] at this
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   have hS := sigOf_grows hfa
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -178,8 +178,8 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       OwnedBack (varOracle O C R0 Re Ls) R0.program (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i :=
     fun i hi => ⟨own_of_check hbl hB hfx how i hi,
       ownedBack_of_checkedAt hbl hfx hB.toBaseCore (List.all_eq_true.1 how i hi)⟩
-  have both := fun i hm => And.intro (elems_of_check hO1 hT1 hok h hi hc hbl hel i hm)
-    (elemsBack_of_check hO1 hT1 hok h hi hc hbl hel hW i hm)
+  have both := fun i hm => And.intro (elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel i hm)
+    (elemsBack_of_check hO1 hT1 hR1 hok h hi hc hbl hel hW i hm)
   have hel0 : elemsOk C.plain = true := by
     have h0 := h
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
@@ -293,7 +293,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun t k hft het => by rw [r0]; exact hpS t k hft het)
     hAd hW hft
   simp only [r0] at hal hdet hbk hp
-  have pred := quantPred_alike hO1 hT1 hok h hi hc hU
+  have pred := quantPred_alike hO1 hT1 hR1 hok h hi hc hU
   have hk' := hk.keeps
   clear hf hk hO hTW hR hTWF hs1 hrel hveq hro had1 hae hlS hcov0 hadm hfw hAY
   generalize varOracle O C R0 Re Ls = O1 at *
@@ -580,8 +580,9 @@ theorem detInstCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           e.2.2.2.2 := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  have hB := (coverCheck_sigOf_fixed hO1 hT1 hok h hi hc).2.1.toBaseCore
-  have pred := quantPred_alike hO1 hT1 hok h hi hc hU []
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  have hB := (coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc).2.1.toBaseCore
+  have pred := quantPred_alike hO1 hT1 hR1 hok h hi hc hU []
   have rd := fun {m0 : Option Nat} hD' {a G G' k} hr => refDetOf_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel
     hpl hf hk hkS hG hYs hY hJ hJs hJf
     (fun hr => refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
@@ -695,7 +696,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   obtain ⟨-, -, hfa, hTe, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hs : FnTyping.SameFns R0.program Re.program := by
@@ -705,7 +706,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
-  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
+  have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   rintro Te Γ k t t' ⟨L0, hm, rfl⟩ tys tys' hT
   refine TypedFwd.at ?_ Γ
   have hw := List.all_eq_true.1 hfw _ hm

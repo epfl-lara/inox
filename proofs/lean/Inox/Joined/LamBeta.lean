@@ -357,6 +357,130 @@ def refinedBy (Fs : List Fact) (e : Expr) : Option Expr := Fs.findSome? fun
   | .refines a a' => if exprEq 1000 a e then some a' else none
   | _ => none
 
+/-- The operand of `e` at the position `i`, and `e` with `a'` in its place: of the operations on tuples, strings,
+bitvectors, sets, bags and maps, in which `rewriteAt` rewrites nothing. -/
+def kidSet (a' : Expr) : Nat → Expr → Option (Expr × Expr)
+  | 1, .TupleSelect a i => some (a, .TupleSelect a' i)
+  | 1, .StringLength a => some (a, .StringLength a')
+  | 1, .BVNot a => some (a, .BVNot a')
+  | 1, .BVToInt a => some (a, .BVToInt a')
+  | 1, .BVUnsignedToSigned a => some (a, .BVUnsignedToSigned a')
+  | 1, .BVSignedToUnsigned a => some (a, .BVSignedToUnsigned a')
+  | 1, .BVNarrowingCast a w => some (a, .BVNarrowingCast a' w)
+  | 1, .BVWideningCast a w => some (a, .BVWideningCast a' w)
+  | 1, .IntToBV s w a => some (a, .IntToBV s w a')
+  | 1, .FiniteMap [] a T U => some (a, .FiniteMap [] a' T U)
+  | 1, .MapApply a b => some (a, .MapApply a' b)
+  | 2, .MapApply b a => some (a, .MapApply b a')
+  | 1, .SetAdd a b => some (a, .SetAdd a' b)
+  | 2, .SetAdd b a => some (a, .SetAdd b a')
+  | 1, .ElementOfSet a b => some (a, .ElementOfSet a' b)
+  | 2, .ElementOfSet b a => some (a, .ElementOfSet b a')
+  | 1, .SubsetOf a b => some (a, .SubsetOf a' b)
+  | 2, .SubsetOf b a => some (a, .SubsetOf b a')
+  | 1, .SetIntersection a b => some (a, .SetIntersection a' b)
+  | 2, .SetIntersection b a => some (a, .SetIntersection b a')
+  | 1, .SetUnion a b => some (a, .SetUnion a' b)
+  | 2, .SetUnion b a => some (a, .SetUnion b a')
+  | 1, .SetDifference a b => some (a, .SetDifference a' b)
+  | 2, .SetDifference b a => some (a, .SetDifference b a')
+  | 1, .BagAdd a b => some (a, .BagAdd a' b)
+  | 2, .BagAdd b a => some (a, .BagAdd b a')
+  | 1, .MultiplicityInBag a b => some (a, .MultiplicityInBag a' b)
+  | 2, .MultiplicityInBag b a => some (a, .MultiplicityInBag b a')
+  | 1, .BagIntersection a b => some (a, .BagIntersection a' b)
+  | 2, .BagIntersection b a => some (a, .BagIntersection b a')
+  | 1, .BagUnion a b => some (a, .BagUnion a' b)
+  | 2, .BagUnion b a => some (a, .BagUnion b a')
+  | 1, .BagDifference a b => some (a, .BagDifference a' b)
+  | 2, .BagDifference b a => some (a, .BagDifference b a')
+  | 1, .StringConcat a b => some (a, .StringConcat a' b)
+  | 2, .StringConcat b a => some (a, .StringConcat b a')
+  | 1, .BVAnd a b => some (a, .BVAnd a' b)
+  | 2, .BVAnd b a => some (a, .BVAnd b a')
+  | 1, .BVOr a b => some (a, .BVOr a' b)
+  | 2, .BVOr b a => some (a, .BVOr b a')
+  | 1, .BVXor a b => some (a, .BVXor a' b)
+  | 2, .BVXor b a => some (a, .BVXor b a')
+  | 1, .BVShiftLeft a b => some (a, .BVShiftLeft a' b)
+  | 2, .BVShiftLeft b a => some (a, .BVShiftLeft b a')
+  | 1, .BVAShiftRight a b => some (a, .BVAShiftRight a' b)
+  | 2, .BVAShiftRight b a => some (a, .BVAShiftRight b a')
+  | 1, .BVLShiftRight a b => some (a, .BVLShiftRight a' b)
+  | 2, .BVLShiftRight b a => some (a, .BVLShiftRight b a')
+  | 1, .MapUpdated a b c => some (a, .MapUpdated a' b c)
+  | 2, .MapUpdated b a c => some (a, .MapUpdated b a' c)
+  | 3, .MapUpdated b c a => some (a, .MapUpdated b c a')
+  | 1, .MapMerge a b c => some (a, .MapMerge a' b c)
+  | 2, .MapMerge b a c => some (a, .MapMerge b a' c)
+  | 3, .MapMerge b c a => some (a, .MapMerge b c a')
+  | 1, .SubString a b c => some (a, .SubString a' b c)
+  | 2, .SubString b a c => some (a, .SubString b a' c)
+  | 3, .SubString b c a => some (a, .SubString b c a')
+  | i + 1, .Tuple es => match es.drop i with
+    | a :: post => some (a, .Tuple (es.take i ++ a' :: post))
+    | [] => none
+  | i + 1, .FiniteSet es T => match es.drop i with
+    | a :: post => some (a, .FiniteSet (es.take i ++ a' :: post) T)
+    | [] => none
+  | _, _ => none
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem feval_list_set {n : Int} {env : Env} {a a' : Expr}
+    (h : ∀ w, feval noGraph O P n env a = .Ok w → feval noGraph O P n env a' = .Ok w) (post : List Expr) :
+    ∀ (pre : List Expr) {r : List Value}, feval_list noGraph O P n env (pre ++ a :: post) = .Ok r →
+      feval_list noGraph O P n env (pre ++ a' :: post) = .Ok r
+  | [], r, hr => by
+    simp only [List.nil_append, feval_listA] at hr ⊢
+    split at hr
+    · next w hw => rw [h w hw]; exact hr
+    · cases hr
+    · cases hr
+  | b :: pre, r, hr => by
+    simp only [List.cons_append, feval_listA] at hr ⊢
+    split at hr
+    · split at hr
+      · next hl => rw [feval_list_set h post pre hl]; exact hr
+      · cases hr
+      · cases hr
+    · cases hr
+    · cases hr
+
+set_option maxHeartbeats 2000000 in
+/-- An operation has its value with another operand that has the value of the one in its place. -/
+theorem kidSet_feval {a' : Expr} {i : Nat} {e a e' : Expr} (hs : kidSet a' i e = some (a, e')) {n : Int} {env : Env}
+    {v : Value} (h : ∀ w, feval noGraph O P n env a = .Ok w → feval noGraph O P n env a' = .Ok w)
+    (hv : feval noGraph O P n env e = .Ok v) : feval noGraph O P n env e' = .Ok v := by
+  unfold kidSet at hs
+  split at hs
+  case h_58 | h_59 =>
+    split at hs
+    · next hd =>
+      cases hs
+      have he := List.take_append_drop _ _ |>.symm.trans (congrArg _ hd)
+      rw [he] at hv
+      rw [fevalA] at hv ⊢
+      split at hv
+      · next hl => rw [feval_list_set h _ _ hl]; exact hv
+      all_goals cases hv
+    · cases hs
+  all_goals cases hs
+  all_goals
+    cases hw : feval noGraph O P n env a with
+    | Ok w =>
+      have h' := h w hw
+      simp only [fevalA, feval_setA, feval_bagA, feval_stringA, feval_intA, hw] at hv
+      simp only [fevalA, feval_setA, feval_bagA, feval_stringA, feval_intA, h']
+      exact hv
+    | _ =>
+      simp only [fevalA, feval_setA, feval_bagA, feval_stringA, feval_intA, hw] at hv
+      repeat' split at hv
+      all_goals cases hv
+
+end
+
 /-- `b` with `t'` in the place of `t`, at the position `p`. -/
 def exchange (t t' : Expr) : List Nat → Expr → Option Expr
   | 2 :: p, .Let x v b => (exchange t t' p b).map (.Let x v)
@@ -419,26 +543,6 @@ theorem exchange_up (hO : O.Sound) {t t' : Expr}
 
 end
 
-/-! ## The operations of a body that the query applies as lambdas -/
-
-/-- The application, to operands of `t`, of the lambda of the parameters `ps` whose body `b` is the
-operation of `t`, where some of its operands are the parameters. -/
-def asApplied (ps : List Param) (b t : Expr) : Option Expr :=
-  match opArgs t, opArgs b with
-  | some es, some es' =>
-    let xs := (es'.zip es).filterMap fun
-      | (.Variable x, e) => some (x, e)
-      | _ => none
-    ((param_ids ps).mapM fun x => xs.lookup x).map (.Application (.Lambda ps b))
-  | _, _ => none
-
-/-- `b` with `t'` in the place of `t` at the position `p`, where `t'` is the application of a lambda
-that is the operation of `t`. -/
-def applyAt (t t' : Expr) (p : List Nat) (b : Expr) : Option Expr :=
-  if betaB t t' then
-    (exchange t t' p b).filter fun b' => (exchange t' t p b').any (exprEq 1000 · b)
-  else none
-
 /-- The operands of an operation, with a number for it: those of `Inox.Lowered.kids`, and of the operations
 of sets, bags, maps, tuples and floating-point numbers. An operation that compares sets extensionally has
 the number of the plain one. It only finds what names may stand for, which checks accept or not. -/
@@ -489,6 +593,91 @@ def operands : Expr → Option (Nat × List Expr)
   | .FPIsNormal a => some (92, [a])
   | .FPIsSubnormal a => some (93, [a])
   | e => Inox.Lowered.kids e
+
+/-- The subterm of `e` at a position of `exchange` or `kidSet`. -/
+def subIn : List Nat → Expr → Option Expr
+  | [], e => some e
+  | 1 :: 0 :: 1 :: p, .Let _ v _ => subIn p v
+  | i :: p, e => match e, i with
+    | .Let _ _ b, 2 => subIn p b
+    | .Application f _, 1 => subIn p f
+    | .Application _ es, i + 2 => es[i]?.bind (subIn p)
+    | .FunctionInvocation _ _ es, i + 1 | .UninterpretedCall _ _ es, i + 1 | .ADT _ _ es, i + 1
+    | .And es, i + 1 | .Or es, i + 1 => es[i]?.bind (subIn p)
+    | .IfExpr c a b, i + 1 => [c, a, b][i]?.bind (subIn p)
+    | .Assume q a, i + 1 => [q, a][i]?.bind (subIn p)
+    | .IsConstructor a _, 1 | .ADTSelector a _, 1 => subIn p a
+    | e, i + 1 => match operands e with
+      | some (_, es) => es[i]?.bind (subIn p)
+      | none => none
+    | _, 0 => none
+
+/-- `exchange`, also in the operands of the operations of `kidSet`, up to `n` in each other. -/
+def exchangeIn (t t' : Expr) : Nat → List Nat → Expr → Option Expr
+  | 0, p, b => exchange t t' p b
+  | n + 1, p, b => (exchange t t' p b).or ((List.range p.length).findSome? fun k =>
+      match p.drop k, subIn (p.take k) b with
+      | i :: q, some s => (kidSet s i s).bind fun (a, _) => (exchangeIn t t' n q a).bind fun a' =>
+          (kidSet a' i s).bind fun (a0, s') => if exprEq 1000 a a0 then exchange s s' (p.take k) b else none
+      | _, _ => none)
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- `exchange_up` for `exchangeIn`. -/
+theorem exchangeIn_up (hO : O.Sound) {t t' : Expr}
+    (h : ∀ n env w, feval noGraph O P n env t = .Ok w → ∃ m, feval noGraph O P m env t' = .Ok w) :
+    ∀ (k : Nat) (p : List Nat) (b b' : Expr), exchangeIn t t' k p b = some b' → ∀ {n : Int} {env : Env} {v : Value},
+      feval noGraph O P n env b = .Ok v → ∃ m, feval noGraph O P m env b' = .Ok v
+  | 0, p, b, b', hb, n, env, v, hv => exchange_up hO h p b b' hb hv
+  | k + 1, p, b, b', hb, n, env, v, hv => by
+    rw [exchangeIn, Option.or_eq_some_iff] at hb
+    rcases hb with hb | ⟨-, hb⟩
+    · exact exchange_up hO h p b b' hb hv
+    · obtain ⟨j, -, hb⟩ := List.exists_of_findSome?_eq_some hb
+      split at hb
+      · next i q s _ _ =>
+        obtain ⟨⟨a, _⟩, -, hb⟩ := Option.bind_eq_some_iff.mp hb
+        obtain ⟨a', ha', hb⟩ := Option.bind_eq_some_iff.mp hb
+        obtain ⟨⟨a0, s'⟩, hs, hb⟩ := Option.bind_eq_some_iff.mp hb
+        dsimp only at ha' hs hb
+        split at hb
+        · next he =>
+          cases exprEq_eq _ _ _ he
+          refine exchange_up hO (fun n env w hw => ?_) _ b b' hb hv
+          by_cases ha : ∃ u, feval noGraph O P n env a = .Ok u
+          · obtain ⟨u, hu⟩ := ha
+            obtain ⟨m, hm⟩ := exchangeIn_up hO h k q a a' ha' hu
+            refine ⟨max n m, kidSet_feval hs (fun u' hu' => ?_)
+              ((feval_mono_all hO (show n ≤ max n m by omega) _ _).ok hw)⟩
+            rw [(feval_mono_all hO (show n ≤ max n m by omega) _ _).ok hu] at hu'
+            cases hu'
+            exact (feval_mono_all hO (show m ≤ max n m by omega) _ _).ok hm
+          · exact ⟨n, kidSet_feval hs (fun u hu => absurd ⟨u, hu⟩ ha) hw⟩
+        · cases hb
+      · cases hb
+
+end
+
+/-! ## The operations of a body that the query applies as lambdas -/
+
+/-- The application, to operands of `t`, of the lambda of the parameters `ps` whose body `b` is the
+operation of `t`, where some of its operands are the parameters. -/
+def asApplied (ps : List Param) (b t : Expr) : Option Expr :=
+  match opArgs t, opArgs b with
+  | some es, some es' =>
+    let xs := (es'.zip es).filterMap fun
+      | (.Variable x, e) => some (x, e)
+      | _ => none
+    ((param_ids ps).mapM fun x => xs.lookup x).map (.Application (.Lambda ps b))
+  | _, _ => none
+
+/-- `b` with `t'` in the place of `t` at the position `p`, where `t'` is the application of a lambda
+that is the operation of `t`. -/
+def applyAt (t t' : Expr) (p : List Nat) (b : Expr) : Option Expr :=
+  if betaB t t' then
+    (exchangeIn t t' 100 p b).filter fun b' => (exchangeIn t' t 100 p b').any (exprEq 1000 · b)
+  else none
 
 /-- The operations of `e` that aren't in a lambda, to the depth `n`, with their positions. -/
 def opsIn : Nat → Expr → List (List Nat × Expr)
@@ -564,11 +753,11 @@ theorem applyOps_vals (hO : O.Sound) {ms : List (Expr → Option Expr)} : ∀ (k
         cases exprEq_eq _ _ _ he
         constructor
         · intro hv
-          obtain ⟨m, hm⟩ := exchange_up hO (fun _ _ _ h => beta_up hO hB h) p b b' h1 hv
+          obtain ⟨m, hm⟩ := exchangeIn_up hO (fun _ _ _ h => beta_up hO hB h) _ p b b' h1 hv
           exact (applyOps_vals hO k b').1 hm
         · intro hv
           obtain ⟨m, hm⟩ := (applyOps_vals hO k b').2 hv
-          exact exchange_up hO (fun n _ _ h => ⟨n, beta_down hO hB h⟩) p b' b h2 hm
+          exact exchangeIn_up hO (fun n _ _ h => ⟨n, beta_down hO hB h⟩) _ p b' b h2 hm
       · cases hb
     · exact ⟨fun h => ⟨n, h⟩, fun h => ⟨n, h⟩⟩
 

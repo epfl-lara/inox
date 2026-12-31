@@ -65,6 +65,43 @@ theorem noColls_canonDs : ∀ (xs : List Value), NoColls (canonDs xs) ↔ NoColl
 end
 
 mutual
+theorem noColl_canonK : ∀ (v : Value), NoColl (canonK v) ↔ NoColl v
+  | .TupleV xs => by simp only [canonK, NoColl]; exact noColls_canonKs xs
+  | .ADTV c t xs => by simp only [canonK, NoColl]; exact noColls_canonKs xs
+  | .SetV _ _ => by simp [canonK, NoColl]
+  | .MapV _ _ _ _ => by simp only [canonK]; split <;> simp [NoColl]
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonK]
+theorem noColls_canonKs : ∀ (xs : List Value), NoColls (canonKs xs) ↔ NoColls xs
+  | [] => by simp [canonKs]
+  | x :: xs => by simp only [canonKs, NoColls]; rw [noColl_canonK x, noColls_canonKs xs]
+end
+
+mutual
+/-- Values without collections hold no maps over Booleans or bit-vectors. -/
+theorem noFin_of_noColl : ∀ {v : Value}, NoColl v → noFin v = true
+  | .TupleV _, h | .ADTV _ _ _, h => by simp only [NoColl] at h; simp only [noFin]; exact noFins_of_noColls h
+  | .SetV _ _, h | .MapV _ _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [NoColl] at h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .ClosureV _ _ _, _ => by
+    simp [noFin]
+theorem noFins_of_noColls : ∀ {vs : List Value}, NoColls vs → noFins vs = true
+  | [], _ => by simp [noFins]
+  | _ :: _, h => by simp only [noFins, Bool.and_eq_true]; exact ⟨noFin_of_noColl h.1, noFins_of_noColls h.2⟩
+end
+
+/-- Values without collections of the same key-aware normal form have the same normal form. -/
+theorem canonD_of_canonK_noColl {a b : Value} (hN : NoColl a ∨ NoColl b) (h : canonK a = canonK b) :
+    NoColl a ∧ NoColl b ∧ canonD a = canonD b := by
+  have hN' : NoColl a ∧ NoColl b := by
+    rcases hN with hN | hN
+    · exact ⟨hN, (noColl_canonK b).mp (h ▸ (noColl_canonK a).mpr hN)⟩
+    · exact ⟨(noColl_canonK a).mp (h ▸ (noColl_canonK b).mpr hN), hN⟩
+  refine ⟨hN'.1, hN'.2, ?_⟩
+  rw [← canonK_eq_canonD (noFin_of_noColl hN'.1), ← canonK_eq_canonD (noFin_of_noColl hN'.2)]
+  exact h
+
+mutual
 /-- Plain values hold no collections. -/
 theorem noColl_of_plain : ∀ {v : Value}, Plain v → NoColl v
   | .TupleV _, h | .ADTV _ _ _, h => by
@@ -150,6 +187,9 @@ theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → P
     rcases hp with hp | hp
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
+  | _, _, a, b, .permK _ _ ha hb h, hp => by
+    obtain ⟨hNa, -, h⟩ := canonD_of_canonK_noColl (hp.imp noColl_of_plain noColl_of_plain) h
+    exact eq_of_canonD_noColl a b _ hNa ha hb h
   | _, _, _, _, .mapS .., hp | _, _, _, _, .setS .., hp => by simp [Plain] at hp
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
@@ -233,6 +273,7 @@ theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → 
   | _, _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, _, .refine h => noColl_tr h
   | _, _, a, b, .perm _ _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
+  | _, _, a, b, .permK _ _ _ _ h => by rw [← noColl_canonK a, h, noColl_canonK b]
   | _, _, _, _, .clo (hsd := _) .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
 theorem noColls_trl : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
@@ -418,6 +459,9 @@ theorem lowerT_cstepN
   | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
   | _, _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
   | _, _, a, b, _, .perm _ _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
+  | _, _, a, b, _, .permK _ _ ha hb h, _, _, _, hN => by
+    obtain ⟨-, -, h⟩ := canonD_of_canonK_noColl (.inl hN) h
+    rw [eq_of_canonD_noColl a b _ hN ha hb h]
 /-- `lowerT_cstepN` position by position. -/
 theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
@@ -477,6 +521,9 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
       | base _ => rfl
       | perm _ _ ha hb hc =>
         exact eq_of_canonD_noColl a b _ (by cases a <;> simp_all [valTy, baseV, NoColl]) ha hb hc
+      | permK _ _ ha hb hc =>
+        obtain ⟨hNa, -, hc⟩ := canonD_of_canonK_noColl (.inl (by cases a <;> simp_all [valTy, baseV, NoColl])) hc
+        exact eq_of_canonD_noColl a b _ hNa ha hb hc
     · have hv := tcv_valTy (SelfT.tcv h0)
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
       exact ((Inox.Equivalent.eqv_iff _ _).1 h).symm

@@ -37,6 +37,7 @@ structure ApplyOnly (S : LSig) : Prop where
   gfuns : ∀ f, S.gfuns f = none
   lams : ∀ c, S.lams c = none
   valKinds : ∀ t, S.valKinds t = []
+  apptyp : ∀ g t, S.apptyp g t = false
   urefs : S.urefs = []
   merges : ∀ g kk, S.merges g kk = false
   consts : ∀ g, S.consts g = false

@@ -66,7 +66,10 @@ def enablesI (r : TermSteps) (t : Term) : Bool :=
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
 itself where `rhs` is `true`; a target `c` that means its blockers holds only where one of them
-does, `(=> c (or b ...))`; and the literal `c` of a hypothesis is false, `(not c)`. -/
+does, `(=> c (or b ...))`; the literal `c` of a hypothesis is false, `(not c)`; and a constant `c` that
+stands for a term `rhs` where a guard holds, as the representative of a lambda does, stands for it
+everywhere, `(= rhs c)`, so that the other terms that it stands for, under guards of their own, equal it
+where they equal `rhs`. -/
 def onlyClauses (r : TermSteps) : List SmtTerm :=
   let sem := semTargets r
   r.fresh.filterMap fun st => match st with
@@ -80,6 +83,20 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
     | .hypothesis c _ _ => some (.not (__eo_to_smt c))
+    | .defineGuardedR c _ rhs =>
+      if __smtx_typeof (.eq (__eo_to_smt rhs) (__eo_to_smt c)) = .Bool then
+        some (.eq (__eo_to_smt rhs) (__eo_to_smt c))
+      else none
+    | _ => none
+
+/-- The definitions of the constants which stand for a term under a guard (`Step.defineGuardedR`), and which are this
+term everywhere, as `onlyClauses` says. -/
+def repClauses (r : TermSteps) : List SmtTerm :=
+  r.fresh.filterMap fun
+    | .defineGuardedR c _ rhs =>
+      if __smtx_typeof (.eq (__eo_to_smt rhs) (__eo_to_smt c)) = .Bool then
+        some (.eq (__eo_to_smt c) (__eo_to_smt rhs))
+      else none
     | _ => none
 
 section Theorem
@@ -87,6 +104,21 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The clauses of `onlyClauses` hold in the intended models of the clauses of the steps. -/
+theorem repClauses_sound {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
+    (hI : Intended G O P D S Γ env r M) : ∀ c ∈ repClauses r, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
+  have ho := hI.2 st hst
+  split at hc
+  · next a g rhs =>
+    split at hc
+    · cases hc
+      have he : __smtx_model_eval M (__eo_to_smt rhs) = __smtx_model_eval M (__eo_to_smt a) := ho
+      simp only [__smtx_model_eval, he]
+      exact Inox.Fresh.eval_eq_self _
+    · cases hc
+  · cases hc
+
 theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     {M : SmtModel} {assums : List Term} (hnd : (targetsOf r.fresh).Nodup)
     (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
@@ -123,6 +155,13 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     have hf : __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean false := ho
     simp only [__smtx_model_eval, hf]
     rfl
+  case defineGuardedR a g rhs =>
+    split at hc
+    · cases hc
+      have he : __smtx_model_eval M (__eo_to_smt rhs) = __smtx_model_eval M (__eo_to_smt a) := ho
+      simp only [__smtx_model_eval, he]
+      exact Inox.Fresh.eval_eq_self _
+    · cases hc
   rename_i a g rhs
   split at hc
   · next hT =>

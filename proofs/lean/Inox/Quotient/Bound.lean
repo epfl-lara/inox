@@ -17,7 +17,8 @@ A quantifier ranges over the values that aren't determined to lack the types of 
 check accepts it when these values are related to themselves (`rl_bound`) and are the same in related
 environments (`sq_bound`):
 
-- the values of a type without functions, whose sorts have no invariant, either have the type or
+- the values of a type without functions, whose sorts have fields of such types and invariants that hold or
+  not for all oracles (`DetFields`, `InvDet`), as those of sorts without invariant, either have the type or
   don't (`wfc_det`), and those that have it are related to themselves (`r_near_type`);
 - the function values of a function type obey the discipline, which the oracle asks of those that it
   admits (`ReadDiscipline`), whether or not their typing is determined.
@@ -127,6 +128,32 @@ theorem detBs_mem : ∀ {ts : List Ty}, detBs W ts = true → ∀ t ∈ ts, detB
     rcases List.mem_cons.1 ht with rfl | ht
     · exact h.1
     · exact detBs_mem h.2 t ht
+
+variable {W' : Id → List Ty → Bool}
+
+mutual
+/-- The types of data whose sorts are of `W` are of data whose sorts are of a larger `W'`. -/
+theorem detB_mono (hW : ∀ s ts, W s ts = true → W' s ts = true) : ∀ {t : Ty}, detB W t = true → detB W' t = true
+  | .TupleType ts, h => by simp only [detB] at h ⊢; exact detBs_mono hW h
+  | .SetType t, h | .BagType t, h => by simp only [detB] at h ⊢; exact detB_mono hW h
+  | .MapType t u, h => by
+    simp only [detB, Bool.and_eq_true] at h ⊢
+    exact ⟨detB_mono hW h.1, detB_mono hW h.2⟩
+  | .ADTType s ts, h => by
+    simp only [detB, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, hW s ts h.2⟩
+  | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h
+  | .PropType, h => by simp [detB] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ => rfl
+theorem detBs_mono (hW : ∀ s ts, W s ts = true → W' s ts = true) :
+    ∀ {ts : List Ty}, detBs W ts = true → detBs W' ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [detBs, Bool.and_eq_true] at h ⊢
+    exact ⟨detB_mono hW h.1, detBs_mono hW h.2⟩
+end
 end
 
 theorem simpleA_mem : ∀ {ts : List Ty}, simpleA ts = true → ∀ t ∈ ts, simpleT t = true
@@ -846,9 +873,9 @@ section
 variable {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0)
 include hT
 
-theorem wfc_det (hO : O.SoundRest) {W : Id → List Ty → Bool} (hW : DetSorts P W) {v : Value} {t : Ty}
-    {vs : List Binding} (h : detB W t = true) : O.WFC (.has_type P (.Env [] vs) v t) :=
-  (both_det hT hT (.refl O) hO hW.fields hW.inv h).wfc
+theorem wfc_det (hO : O.SoundRest) {W : Id → List Ty → Bool} (hWF : DetFields O P W) (hWI : InvDet O P W)
+    {v : Value} {t : Ty} {vs : List Binding} (h : detB W t = true) : O.WFC (.has_type P (.Env [] vs) v t) :=
+  (both_det hT hT (.refl O) hO hWF hWI h).wfc
 
 /-- The values that the typing of parameters doesn't rule out are not ruled out by the types that
 the parameters resolve to. -/
@@ -874,14 +901,15 @@ variable {E : Bool → Id → Bool} {W : List (Id × List Ty)} {V : Id → List 
   {Te : List TypeBinding → List TypeBinding → Prop}
   (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
   (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x) (hC : SortsCmp E P)
-  (hW : SortsOk E P fun s ts => (s, ts) ∈ W) (hV : DetSorts P V) (hF : D.F = fieldShapes P)
+  (hW : SortsOk E P fun s ts => (s, ts) ∈ W) (hVF : DetFields O P V) (hVI : InvDet O P V)
+  (hF : D.F = fieldShapes P)
   (hFT : ∀ c s θ ts, ctorSort P c = some s → (s, θ) ∈ W → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
   (hQ : HasQuotients P) {C : Prop} {q : Bool}
   (hR : q = true → ClassDiscipline E C D O P Rep Te)
-include hO hT hL hS hC hW hV hF hFT hQ hR
+include hO hT hL hS hC hW hVF hVI hF hFT hQ hR
 
-omit hO hT hL hS hC hW hF hFT hQ hR in
+omit hO hT hL hS hC hW hVI hF hFT hQ hR in
 /-- The values of the types whose typing is determined hold no function value. -/
 theorem det_holds {t : Ty} {v f : Value} (h : HasE O P t v) (ht : detB V t = true)
     (hf : Holds v f) : False := by
@@ -909,7 +937,7 @@ theorem det_holds {t : Ty} {v f : Value} (h : HasE O P t v) (ht : detB V t = tru
     simp only [ctorSort] at hs
     obtain ⟨k, fs, hk⟩ : ∃ k fs, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) := by
       cases P; simp only [ctors] at hs ⊢; split at hs <;> simp_all
-    exact ih _ m (detBs_mem ((hV _ _ _ _ _ (by simp only [detB, Bool.and_eq_true] at ht; exact ht.2) hk).2.2 _ hf') _
+    exact ih _ m (detBs_mem ((hVF _ _ _ _ _ (by simp only [detB, Bool.and_eq_true] at ht; exact ht.2) hk).2 _ hf') _
       (List.of_mem_zip m).2) hf
   | clo => simp [detB] at ht
   | prop => simp [detB] at ht
@@ -927,9 +955,9 @@ theorem r_open {v : Value} {t : Ty} (hb : bndB E W V q t = true)
       (fun _ _ _ _ _ _ _ h => h.elim) hT (env := .Env [] []) (T := t) (v := v)
     rw [e] at this
     suffices h : O.has_type P (.Env [] []) v t = true from this (okB_ok hk) h fun f hf =>
-      det_holds hV (e ▸ hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ _ t (Nat.lt_succ_self _) h)
+      det_holds hVF (e ▸ hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ _ t (Nat.lt_succ_self _) h)
         hd hf
-    obtain ⟨β, d⟩ := wfc_det hT hO.toSoundRest hV (v := v) (vs := []) hd
+    obtain ⟨β, d⟩ := wfc_det hT hO.toSoundRest hVF hVI (v := v) (vs := []) hd
     cases β
     · exact absurd d h
     · exact hT.detC _ _ d
@@ -964,7 +992,7 @@ theorem rl_bound {tys : List TypeBinding} {bs : List Binding} {ps : List Param} 
   | cons h1 _ ih =>
     intro p hp
     rcases List.mem_cons.1 hp with rfl | hp
-    · exact r_open hO hT hL hS hC hW hV hF hFT hQ hR (hb _ (.head _)) h1
+    · exact r_open hO hT hL hS hC hW hVF hVI hF hFT hQ hR (hb _ (.head _)) h1
     · exact ih (fun t m => hb t (.tail _ m)) p hp
 
 end

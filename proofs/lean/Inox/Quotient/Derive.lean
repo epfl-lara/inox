@@ -3,6 +3,7 @@ module
 
 public import Inox.Quotient.Contract
 public import Inox.Quotient.Fundamental
+public import Inox.Quotient.Held
 import all Inox.Semantics
 
 @[expose] public section
@@ -277,16 +278,18 @@ structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty �
   /-- The representations are those of equivalences of the program. -/
   sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
   /-- The invariants of the constructors with a law, and of those that templates build values with,
-  are answered. -/
+  are answered, or read no representation where no function that they call is answered
+  (`HeldBy`). -/
   inv : ∀ {c θ k s fs n tparams i eq}, (∃ g Ts, D.CLaw c θ g Ts) ∨ D.Con c θ →
     lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
-        ∃ θ', A i = some θ' ∧ tag O [] θ' = θ
+        (∃ θ', A i = some θ' ∧ tag O [] θ' = θ) ∨ HeldBy P A i
   /-- The read functions are only called to read. -/
   noRead : ∀ {f sel}, readFn P f = some sel →
     A f = none ∧ ∀ tys Ts U, ¬ D.Body f tys Ts U ∧ ¬ D.Law f tys Ts U
-  /-- The functions with a law are answered. -/
-  answered : ∀ {f tys Ts U}, D.Law f tys Ts U → A f ≠ none
+  /-- The functions with a law are answered, or read no representation where no function that they
+  call is answered (`HeldBy`). -/
+  answered : ∀ {f tys Ts U}, D.Law f tys Ts U → A f ≠ none ∨ HeldBy P A f
   /-- The functions that are answered are called at the type arguments that `A` gives them. -/
   inst : ∀ {f θ g tparams params ptypes r body tys Ts U}, A f = some θ →
     lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
@@ -300,7 +303,10 @@ structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty �
       ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧ R D O P Rep Te U v w
   /-- The function values are answered as their class, where equivalent code has equivalent
   results. -/
-  fnClass : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  fnClass : D.Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  /-- Where a function value is answered, only closures are related to themselves whatever their code. -/
+  fnClo : (∃ v, F v) → ¬ D.Opaque ∧ (∀ {Ts U f}, D.Fn Ts U f → ∃ ps b e, f = .ClosureV ps b e) ∧
+    ∀ f θ v, Rep f θ v → mayRep P v = true
 
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
@@ -376,16 +382,11 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
   have hO := h.code.sound
   have hC : FEquivalent.AsmRespects (asmC noGraph O P) (asmC noGraph O P) :=
     asmD_code h.code (dstar noGraph O P)
-  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_,
-    fun s g hg v w hv => ?_⟩ }
-  case refine_3 =>
-    simp only [classGraph, readGraph] at hg
-    split at hg <;> cases hg
-    have h1 := readRep_ev (P := P) s hv
-    simp only [selChosen, hch.code h.code.oracle h.rep hv]
-    cases ha : readRep P s v <;> cases hb : readRep P s w <;> rw [ha, hb] at h1 <;>
-      first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _ | exact .inr (selectField_ev s hv)
-  case refine_2 =>
+  have happ : ∀ f f', equiv_value f f' = true → ((classGraph O P ch A F).app f = none ∧
+      (classGraph O P ch A F).app f' = none) ∨ ∃ g g', (classGraph O P ch A F).app f = some g ∧
+        (classGraph O P ch A F).app f' = some g' ∧ ∀ vs ws, Equivalent.EVs vs ws →
+          FEquivalent.RL Equivalent.EV (g vs) (g' ws) := by
+    intro f f' hf
     by_cases ha : F f
     case neg =>
       have hb : ¬ F f' := fun hb => ha (hF (Equivalent.eqv_symm hf) hb)
@@ -407,6 +408,41 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
       cases e1
       exact .inr e
     · exact .inl rfl
+  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, happ, fun s g hg v w hv => ?_,
+    fun f θ g hg vs ws hv => ?_, fun v w hv => ?_⟩ }
+  case refine_4 =>
+    have hw : ∀ v : Value, capMem P ch v = if isCap P v then capDeep P (capRep O P D.F Rep) v else v := fun v => by
+      simp only [capMem, funext (capOf_with hch.cap)]
+    have hm : ∀ {v w : Value}, equiv_value v w = true → equiv_value (capMem P ch v) (capMem P ch w) = true := by
+      intro v w h1
+      rw [hw, hw, isCap_ev h1]
+      split
+      · exact capDeep_ev (fun h2 => by
+          rw [capRep_ev h.code.oracle h.ans h.rep h2]; exact Equivalent.eqv_refl _) h1
+      · exact h1
+    simp only [classGraph]
+    by_cases hf : F v
+    · rw [ite_eq_left hf, ite_eq_left (hF hv hf)]
+      exact mapCaps_ev hm hv
+    · rw [ite_eq_right hf, ite_eq_right fun hf' => hf (hF (Equivalent.eqv_symm hv) hf')]
+      exact hv
+  case refine_3 =>
+    simp only [classGraph, resultUnints] at hg
+    split at hg
+    · next i _ =>
+      rcases happ _ _ (Equivalent.eqv_refl (Inox.Joined.interpClo i)) with ⟨h1, -⟩ | ⟨g1, g2, h1, h2, h3⟩
+      · cases h1.symm.trans hg
+      · cases h1.symm.trans hg
+        cases h2.symm.trans hg
+        exact h3 _ _ hv
+    · cases hg
+  case refine_2 =>
+    simp only [classGraph, readGraph] at hg
+    split at hg <;> cases hg
+    have h1 := readRep_ev (P := P) s hv
+    simp only [selChosen, hch.code h.code.oracle h.ans h.rep hv]
+    cases ha : readRep P s v <;> cases hb : readRep P s w <;> rw [ha, hb] at h1 <;>
+      first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _ | exact .inr (selectField_ev s hv)
   simp only [classGraph, Option.or_eq_some_iff] at hg
   rcases hg with hg | ⟨-, hg⟩
   · simp only [readGraph, Option.map_eq_some_iff] at hg
@@ -416,7 +452,7 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
     | [v], [w], hv =>
       simp only [Equivalent.EVs, Equivalent.values_cons, Bool.and_eq_true] at hv
       have h1 := readRep_ev (P := P) sel hv.1
-      simp only [readChosen, hch.code h.code.oracle h.rep hv.1]
+      simp only [readChosen, hch.code h.code.oracle h.ans h.rep hv.1]
       cases ha : readRep P sel v <;> cases hb : readRep P sel w <;> rw [ha, hb] at h1 <;>
         first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _
     | _ :: _ :: _, _ :: _ :: _, _ => exact .inr trivial
@@ -446,6 +482,260 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
       rw [h2]; exact .inr e
     | OutOfFuel => exact .inl rfl
     | Stuck => rw [e] at h1; dsimp only at h1; split at h1 <;> cases h1
+
+/-- Lists of equal values are equal. -/
+theorem veq_all (hO : O.Sound) : ∀ {xs ys : List Value}, xs.length = ys.length →
+    (∀ p ∈ xs.zip ys, Veq O P p.1 p.2 true) → Ev (fun n => O.values_eq P n xs ys) true
+  | [], [], _, _ => ⟨0, fun n _ => by dsimp only; rw [hO.values_eq]⟩
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
+  | x :: xs, y :: ys, hl, h => by
+    obtain ⟨N, h1⟩ := h (x, y) (.head _)
+    obtain ⟨M, h2⟩ := veq_all hO (xs := xs) (ys := ys) (by simpa using hl) fun p hp => h p (.tail _ hp)
+    refine ⟨max N M, fun n hn => ?_⟩
+    dsimp only at h1 h2 ⊢
+    rw [hO.values_eq]
+    simp only [h1 n (by omega), h2 n (by omega), dite_true]
+
+/-- A value of a shape is alike the one where the members of the classes of the values that it holds replace
+these. -/
+theorem capDeep_alike (hO : O.Sound) (hL : Laws O P Rep) {F : Id → List Ty → Option (List Shape)} {r : Value → Value}
+    (hr : ∀ {S v}, Good O P F Rep S v → Alike O P F Rep S v (r v)) : ∀ (n : Nat) {S : Shape} {v : Value}, sizeOf v < n →
+      Good O P F Rep S v → Alike O P F Rep S v (capDeep P r v) := by
+  intro n
+  induction n with
+  | zero => intro S v h; exact absurd h (Nat.not_lt_zero _)
+  | succ n ih =>
+  intro S v hn hv
+  -- the values that a value holds
+  have key : ∀ {xs : List Value} {ss : List Shape}, (∀ x ∈ xs, sizeOf x < n) → xs.length = ss.length →
+      (∀ p ∈ xs.zip ss, Good O P F Rep p.2 p.1) → (∀ p ∈ (capDeeps P r xs).zip ss, Good O P F Rep p.2 p.1) ∧
+        ∀ p ∈ xs.zip (capDeeps P r xs), Veq O P p.1 p.2 true := by
+    intro xs
+    induction xs with
+    | nil => intro ss _ _ _; exact ⟨fun _ h => by simp [capDeeps] at h, fun _ h => by cases h⟩
+    | cons x xs ihx =>
+      intro ss h1 h2 h3
+      cases ss with
+      | nil => simp at h2
+      | cons s ss =>
+      have a := ih (h1 x (.head _)) (h3 (x, s) (.head _))
+      obtain ⟨b1, b2⟩ := ihx (ss := ss) (fun y hy => h1 y (.tail _ hy)) (by simpa using h2)
+        fun p hp => h3 p (.tail _ hp)
+      refine ⟨fun p hp => ?_, fun p hp => ?_⟩ <;> rcases List.mem_cons.1 hp with rfl | hp
+      · exact a.2.1
+      · exact b1 p hp
+      · exact a.2.2
+      · exact b2 p hp
+  have hlen : ∀ xs, (capDeeps P r xs).length = xs.length := fun xs => by rw [capDeeps_eq, List.length_map]
+  cases v with
+  | SetV b xs => simpa only [capDeep] using hr hv
+  | BagV b xs => simpa only [capDeep] using hr hv
+  | TupleV xs =>
+    simp only [capDeep]
+    split
+    · exact alike_refl hO hL hv
+    obtain ⟨h1, h2⟩ := id hv
+    cases h1 with
+    | base h => cases h
+    | @tuple ss _ hl h1 =>
+    cases h2 with
+    | base h => cases h
+    | tuple h2 =>
+    obtain ⟨a, b⟩ := key (xs := xs) (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp only [Value.TupleV.sizeOf_spec] at hn; omega) hl
+      fun p hp => ⟨h1 p hp, h2 p hp⟩
+    refine ⟨hv, ⟨.tuple (by rw [hlen, hl]) fun p hp => (a p hp).1, .tuple fun p hp => (a p hp).2⟩, ?_⟩
+    obtain ⟨N, h⟩ := veq_all (P := P) hO (hlen xs).symm b
+    exact ⟨N, fun n hn => by dsimp only; rw [ve_tuple hO.toSoundRest]; exact h n hn⟩
+  | ADTV c θ xs =>
+    simp only [capDeep]
+    split
+    · exact hr hv
+    next hq =>
+    split
+    swap
+    · exact alike_refl hO hL hv
+    next hi =>
+    simp only [Bool.and_eq_true] at hi
+    obtain ⟨h1, h2⟩ := id hv
+    cases h1 with
+    | base h => cases h
+    | quot _ h _ => rw [h] at hq; exact absurd rfl hq
+    | @adt s _ _ ss _ hs he hF hl h1 =>
+    cases h2 with
+    | base h => cases h
+    | quot h => rw [h] at hq; exact absurd rfl hq
+    | adt _ h2 =>
+    obtain ⟨a, b⟩ := key (xs := xs) (fun x hx => by have := List.sizeOf_lt_of_mem hx; simp only [Value.ADTV.sizeOf_spec] at hn; omega) hl
+      fun p hp => ⟨h1 p hp, h2 ss hF p hp⟩
+    refine ⟨hv, ⟨.adt hs he hF (by rw [hlen, hl]) fun p hp => (a p hp).1,
+      .adt (valid_noInv hi.1) fun ss' hF' p hp => ?_⟩, ?_⟩
+    · rw [hF] at hF'; cases hF'; exact (a p hp).2
+    · obtain ⟨N, h⟩ := veq_all (P := P) hO (hlen xs).symm b
+      exact ⟨N, fun n hn => by dsimp only; rw [ve_adt_none hO.toSoundRest he, ite_eq_left rfl]; exact h n hn⟩
+  | _ => simpa only [capDeep] using alike_refl hO hL hv
+
+/-- Values that are related are so where members of the classes of the values that they hold replace these. -/
+theorem r_capRep (hO : O.Sound) (hL : Laws O P Rep) (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f)
+    (hm : ∀ f θ v, Rep f θ v → mayRep P v = true)
+    (hn : ¬ D.Opaque) (hF : ∀ {Ts U f}, D.Fn Ts U f → ∃ ps b e, f = .ClosureV ps b e) {T : ST} {a b : Value}
+    (h : R D O P Rep Te T a b) : ∀ {r r' : Value → Value},
+      (∀ v, r v = v ∨ r v = capDeep P (capRep O P D.F Rep) v) →
+      (∀ v, r' v = v ∨ r' v = capDeep P (capRep O P D.F Rep) v) → R D O P Rep Te T (r a) (r' b) := by
+  have hG := hL.glaws hO
+  have hB := hL.boolEqvs hO
+  have hc : ∀ {S v}, Good O P D.F Rep S v → Alike O P D.F Rep S v (capRep O P D.F Rep v) := fun {S v} hv => by
+    obtain ⟨-, h2, h3⟩ := capRep_alike hO hG (S := S) (v := v) ⟨hasS_boolRep hB hv.1, hv.2⟩
+    exact ⟨hv, ⟨hasS_of_boolRep h2.1, h2.2⟩, h3⟩
+  have hr : ∀ {q : Value → Value}, (∀ v, q v = v ∨ q v = capDeep P (capRep O P D.F Rep) v) →
+      ∀ {S v}, Good O P D.F Rep S v → Alike O P D.F Rep S v (q v) := fun {q} hq {S v} hv => by
+    rcases hq v with e | e <;> rw [e]
+    · exact alike_refl hO hL hv
+    · exact capDeep_alike hO hL hc _ (Nat.lt_succ_self _) hv
+  have hp0 : ∀ {f θ v}, Rep f θ v → RepR O P Rep f θ v v := fun {f θ v} hv => by
+    obtain ⟨c, hc⟩ := hs hv
+    exact ⟨hv, hv, hL.refl c f θ v hc hv⟩
+  have hp1 : ∀ {f θ v}, Rep f θ v → RepR O P Rep f θ v (capRep O P D.F Rep v) := fun {f θ v} hv => by
+    obtain ⟨c, hc⟩ := hs hv
+    have h := (capRep_same (F := D.F) hO hG v).2.2.2 c f θ hc
+    exact ⟨hv, h.1.1 hv, (h.2 hv).bool (hB c f θ _ _ hc hv (h.1.1 hv))⟩
+  have hp : ∀ {q : Value → Value}, (∀ v, q v = v ∨ q v = capDeep P (capRep O P D.F Rep) v) →
+      ∀ {f θ v}, Rep f θ v → RepR O P Rep f θ v (q v) := fun {q} hq {f θ v} hv => by
+    rcases hq v with e | e <;> rw [e]
+    · exact hp0 hv
+    · have hm := hm f θ v hv
+      cases v with
+      | SetV => simpa only [capDeep] using hp1 hv
+      | BagV => simpa only [capDeep] using hp1 hv
+      | TupleV => simpa only [capDeep, hm, ite_true] using hp0 hv
+      | ADTV =>
+        simp only [capDeep, hm, Bool.not_true, Bool.and_false, Bool.false_eq_true, ite_false]
+        split
+        · exact hp1 hv
+        · exact hp0 hv
+      | _ => simpa only [capDeep] using hp0 hv
+  have hid : ∀ v : Value, (fun w => w) v = v ∨ (fun w => w) v = capDeep P (capRep O P D.F Rep) v := fun _ => .inl rfl
+  have hdp : ∀ v : Value, capDeep P (capRep O P D.F Rep) v = v ∨
+      capDeep P (capRep O P D.F Rep) v = capDeep P (capRep O P D.F Rep) v := fun _ => .inr rfl
+  -- where values are related position by position, the members of those that one holds replace these or not
+  have all : ∀ {Ts : List ST} {xs ys : List Value} {r r' : Value → Value},
+      (∀ (i : Nat) T a b, Ts[i]? = some T → xs[i]? = some a → ys[i]? = some b → R D O P Rep Te T (r a) (r' b)) →
+      ∀ (i : Nat) T a b, Ts[i]? = some T → (xs.map r)[i]? = some a → (ys.map r')[i]? = some b → R D O P Rep Te T a b := by
+    intro Ts xs ys r r' h i T a b h1 h2 h3
+    rw [List.getElem?_map, Option.map_eq_some_iff] at h2 h3
+    obtain ⟨a', h2, rfl⟩ := h2
+    obtain ⟨b', h3, rfl⟩ := h3
+    exact h i T a' b' h1 h2 h3
+  -- a tuple or a construction is replaced as the values that it holds are, or stays
+  have tup : ∀ {q : Value → Value}, (∀ v, q v = v ∨ q v = capDeep P (capRep O P D.F Rep) v) → ∀ xs,
+      ∃ q' : Value → Value, (∀ v, q' v = v ∨ q' v = capDeep P (capRep O P D.F Rep) v) ∧ q (.TupleV xs) = .TupleV (xs.map q') :=
+    fun {q} hq xs => by
+      rcases hq (.TupleV xs) with e | e
+      · exact ⟨_, hid, by rw [e]; simp⟩
+      · simp only [capDeep] at e
+        split at e
+        · exact ⟨_, hid, by rw [e]; simp⟩
+        · exact ⟨_, hdp, by rw [e, capDeeps_eq]⟩
+  have adt : ∀ {q : Value → Value}, (∀ v, q v = v ∨ q v = capDeep P (capRep O P D.F Rep) v) → ∀ {c θ xs},
+      sort_equality P c = none → ∃ q' : Value → Value, (∀ v, q' v = v ∨ q' v = capDeep P (capRep O P D.F Rep) v) ∧
+        q (.ADTV c θ xs) = .ADTV c θ (xs.map q') ∧ (noInvCtor P c = true ∨ xs.map q' = xs) :=
+    fun {q} hq {c θ xs} hc => by
+      rcases hq (.ADTV c θ xs) with e | e
+      · exact ⟨_, hid, by rw [e]; simp, .inr (by simp)⟩
+      · simp only [capDeep, hc, Option.isSome_none, Bool.false_eq_true, ite_false] at e
+        split at e
+        · next hi =>
+          simp only [Bool.and_eq_true] at hi
+          exact ⟨_, hdp, by rw [e, capDeeps_eq], .inl hi.1⟩
+        · exact ⟨_, hid, by rw [e]; simp, .inr (by simp)⟩
+  induction h with
+  | sh h =>
+    intro r r' h1 h2
+    exact .sh (alike_trans hO hL (alike_symm hO hL (hr h1 h.1)) (alike_trans hO hL h (hr h2 h.2.1)))
+  | tup a1 a2 a3 ih =>
+    intro r r' h1 h2
+    obtain ⟨q, b1, e1⟩ := tup h1 _
+    obtain ⟨q', b2, e2⟩ := tup h2 _
+    rw [e1, e2]
+    exact .tup (by rw [List.length_map, a1]) (by rw [List.length_map, a2])
+      (all fun i T a b c1 c2 c3 => ih i T a b c1 c2 c3 b1 b2)
+  | adt a0 a1 a2 a3 a4 a5 a6 a7 ih =>
+    intro r r' h1 h2
+    obtain ⟨q, b1, e1, i1⟩ := adt h1 a1
+    obtain ⟨q', b2, e2, i2⟩ := adt h2 a1
+    rw [e1, e2]
+    exact .adt a0 a1 a2 (by rw [List.length_map, a3]) (by rw [List.length_map, a4])
+      (all fun i T a b c1 c2 c3 => ih i T a b c1 c2 c3 b1 b2)
+      (i1.elim valid_noInv fun e => e.symm ▸ a6) (i2.elim valid_noInv fun e => e.symm ▸ a7)
+  | raw a0 a1 a2 a3 a4 a5 ih =>
+    intro r r' h1 h2
+    obtain ⟨q, b1, e1, -⟩ := adt h1 a1
+    obtain ⟨q', b2, e2, -⟩ := adt h2 a1
+    rw [e1, e2]
+    exact .raw a0 a1 a2 (by rw [List.length_map, a3]) (by rw [List.length_map, a4])
+      (all fun i T a b c1 c2 c3 => ih i T a b c1 c2 c3 b1 b2)
+  | map l q a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 =>
+    intro r r' h1 h2
+    rw [show r _ = _ from (h1 _).elim id id, show r' _ = _ from (h2 _).elim id id]
+    exact .map l q a1 a2 a3 a4 a5 a6 a7 a8 a9 a10
+  | clo Γ τ a1 a2 a3 a4 a5 a6 a7 =>
+    intro r r' h1 h2
+    rw [show r _ = _ from (h1 _).elim id id, show r' _ = _ from (h2 _).elim id id]
+    exact .clo Γ τ a1 a2 a3 a4 a5 a6 a7
+  | opq h =>
+    intro r r' h1 h2
+    obtain ⟨ps, b, e, rfl⟩ := hF (h.resolve_left hn)
+    rw [show r _ = _ from (h1 _).elim id id, show r' _ = _ from (h2 _).elim id id]
+    exact .opq h
+  | prop Γ τ a1 a2 a3 a4 a5 a6 =>
+    intro r r' h1 h2
+    rw [show r _ = _ from (h1 _).elim id id, show r' _ = _ from (h2 _).elim id id]
+    exact .prop Γ τ a1 a2 a3 a4 a5 a6
+  | rep h =>
+    intro r r' h1 h2
+    obtain ⟨c, hc⟩ := hs h.1
+    obtain ⟨p1, p2, n, p3⟩ := hp h1 h.1
+    obtain ⟨-, q2, k, q3⟩ := hp h2 h.2.1
+    obtain ⟨m, p4⟩ := hL.symm c _ _ _ _ _ hc p1 p2 p3
+    obtain ⟨-, hb, i, h3⟩ := h
+    obtain ⟨j, h4⟩ := hL.trans c _ _ _ _ _ _ _ hc p2 p1 hb p4 h3
+    exact .rep ⟨p2, q2, hL.trans c _ _ _ _ _ _ _ hc p2 hb q2 h4 q3⟩
+  | both _ _ i1 i2 =>
+    intro r r' h1 h2
+    exact .both (i1 h1 h2) (i2 h1 h2)
+
+/-- The closures of the graph capture values that are related where those of the environment are. -/
+theorem clo_class (hO : O.Sound) (hL : Laws O P Rep) (h : Checked D O P Rep Te A F) (hch : Choice O P D.F Rep ch)
+    {G G' : Graph} (hG : G = noGraph ∨ G = classGraph O P ch A F) (hG' : G' = noGraph ∨ G' = classGraph O P ch A F)
+    (ps : List Param) (b : Expr) (e e' : Env) :
+    ∃ r r' : Value → Value, G.clo (.ClosureV ps b e) = mapCaps r (.ClosureV ps b e) ∧
+      G'.clo (.ClosureV ps b e') = mapCaps r' (.ClosureV ps b e') ∧
+        ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w) := by
+  by_cases hF : ∃ v, F v
+  · have key : ∀ {G : Graph}, (G = noGraph ∨ G = classGraph O P ch A F) → ∀ v, ∃ r : Value → Value,
+        G.clo v = mapCaps r v ∧ ∀ w, r w = w ∨ r w = capDeep P (capRep O P D.F Rep) w := by
+      intro G hG v
+      have hid : ∃ r : Value → Value, v = mapCaps r v ∧
+          ∀ w, r w = w ∨ r w = capDeep P (capRep O P D.F Rep) w :=
+        ⟨fun w => w, (mapCaps_id v).symm, fun _ => .inl rfl⟩
+      rcases hG with rfl | rfl
+      · exact hid
+      · by_cases hv : F v
+        · refine ⟨capMem P ch, by simp only [classGraph, ite_eq_left hv], fun w => ?_⟩
+          simp only [capMem, funext (capOf_with hch.cap)]
+          cases isCap P w <;> simp
+        · simp only [classGraph, ite_eq_right hv]; exact hid
+    obtain ⟨r, e1, h1⟩ := key hG (.ClosureV ps b e)
+    obtain ⟨r', e2, h2⟩ := key hG' (.ClosureV ps b e')
+    obtain ⟨hn, hc, hm⟩ := h.fnClo hF
+    exact ⟨r, r', e1, e2, fun T v w hr => r_capRep hO hL h.sort hm hn hc hr h1 h2⟩
+  · have key : ∀ {G : Graph}, (G = noGraph ∨ G = classGraph O P ch A F) → ∀ v,
+        G.clo v = mapCaps (fun w => w) v := by
+      intro G hG v
+      rw [mapCaps_id]
+      rcases hG with rfl | rfl
+      · rfl
+      · simp only [classGraph, ite_eq_right fun hv => hF ⟨v, hv⟩]
+    exact ⟨_, _, key hG _, key hG' _, fun _ _ _ hr => hr⟩
 
 section
 variable (hO : O.Sound) (hL : Laws O P Rep) (h : Checked D O P Rep Te A F)
@@ -566,7 +856,7 @@ theorem select_classGraph_plain {sel c : Id} (hq : sort_equality P c = none) (tp
 include hL in
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
-  code h := ⟨h.code, h.code⟩
+  code h := ⟨h.2.code, h.2.code⟩
   law := h.law hO
   body _ := .inr ⟨rfl, rfl⟩
   ctor hc hr hv := h.ctor hc hr (inv_self hv)
@@ -577,6 +867,8 @@ theorem calls_self : Calls D O P Rep Te noGraph noGraph where
     obtain ⟨hD, rfl⟩ := ha.resolve_right fun h => h.elim (fun h => h rfl) fun h => h rfl
     obtain ⟨m, w, hw, r⟩ := h.fnRes hn hD hr hv
     exact ⟨w, ⟨m, fun m' hm => (fapply_mono_all hO hm _ _).ok hw⟩, r⟩
+  unint := ⟨.of_unfolds P, .of_unfolds P⟩
+  clo _ _ _ _ := ⟨fun w => w, fun w => w, (mapCaps_id _).symm, (mapCaps_id _).symm, fun _ _ _ hr => hr⟩
   read := by
     intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs hr
@@ -620,13 +912,18 @@ theorem inv_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List
     (hv : fconstruct (classGraph O P ch A F) O P n (.Env tys vars) c tps xs = .Ok v) :
     InvHolds O P c (tag O tys tps) xs := by
   intro k s fs m tparams inv eq hk hs
-  obtain ⟨θ', hA, ht⟩ := h.inv hc hk hs
-  have hnr : readFn P inv = none := by
-    cases hr : readFn P inv with
-    | none => rfl
-    | some sel => rw [(h.noRead hr).1] at hA; cases hA
-  have ans := fun n' r => (classGraph_answered (F := F) (ch := ch) (X := asmC (classGraph O P ch A F) O P)
-    (n := n') (tps := tps) (tys := tys) (vs := [.ADTV c (tag O tys tps) xs]) (v := r) hnr hA hO).1
+  have ans : ∀ n' r, fcallA (asmC (classGraph O P ch A F) O P) (classGraph O P ch A F) O P n' inv tps tys
+      [.ADTV c (tag O tys tps) xs] = .Ok r → ∃ θ' tys' m, tag O tys' θ' = tag O tys tps ∧
+        fcall noGraph O P m inv θ' tys' [.ADTV c (tag O tys tps) xs] = .Ok r := by
+    intro n' r hr
+    rcases h.inv hc hk hs with ⟨θ', hA, ht⟩ | hH
+    · have hnr : readFn P inv = none := by
+        cases hr : readFn P inv with
+        | none => rfl
+        | some sel => rw [(h.noRead hr).1] at hA; cases hA
+      obtain ⟨-, m, hm⟩ := (classGraph_answered (F := F) (ch := ch) hnr hA hO).1 hr
+      exact ⟨θ', [], m, ht, hm⟩
+    · exact ⟨tps, tys, n', rfl, (fcall_heldBy hH _ _ _ _).symm.trans hr⟩
   cases P with
   | Program fs' cs ss is eqm ft =>
   simp only [ctors, sorts] at hk hs
@@ -634,8 +931,8 @@ theorem inv_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List
   simp only [hk, hs, env_types] at hv
   split at hv <;> try cases hv
   next r hr =>
-  obtain ⟨-, m, hm⟩ := ans _ _ hr
-  refine ⟨θ', [], m, r, ht, hm, ?_⟩
+  obtain ⟨θ', tys', m, ht, hm⟩ := ans _ _ hr
+  refine ⟨θ', tys', m, r, ht, hm, ?_⟩
   split at hv
   · exact .inl rfl
   · exact .inr ⟨_, _, rfl⟩
@@ -646,7 +943,12 @@ theorem build_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : Li
     Ev (fun m => fconstruct (classGraph O P ch A F) O P m (.Env tys vars) c tps xs)
       (.ADTV c (tag O tys tps) xs) :=
   construct_of hv fun {k s fs n tparams i eq} hk hs H => by
-    obtain ⟨θ', hA, ht⟩ := h.inv (.inr hc) hk hs
+    rcases h.inv (.inr hc) hk hs with ⟨θ', hA, ht⟩ | hH
+    swap
+    · obtain ⟨m, r, h1, h2⟩ := H tps tys rfl
+      refine ⟨r, ⟨m, fun m' hm => ?_⟩, h2⟩
+      dsimp only; rw [fcall_heldBy hH]
+      exact (fcall_mono_all hO hm _ _ _ _).ok h1
     have hnr : readFn P i = none := by
       cases hr : readFn P i with
       | none => rfl
@@ -670,14 +972,20 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf hE ht hr hv
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
-  refine ⟨fun hc => ⟨hc.code, classGraph_code hch hc (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
+  refine ⟨fun hc => ⟨hc.2.code, classGraph_code hch hc.2 (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
     (calls_self hO hL h).ctor, fun _ hv => inv_self hv,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_, ?_, ?_,
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_,
+    ⟨.of_unfolds P, unints_classGraph O P ch A F⟩,
+    clo_class hO hL h hch (.inl rfl) (.inr rfl), ?_, ?_,
     fun h => ⟨rfl, sel_classGraph_none h⟩,
     fun hq => ⟨Graph.select_reads _ _ _ _, select_classGraph_plain hq _ _⟩⟩
-  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) hr hv
+  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) hr hv
+    · obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr hv
+      obtain ⟨N, hN⟩ := hw
+      exact ⟨w, ⟨N, fun m hm => (fcall_heldBy hH _ _ _ _).trans (hN m hm)⟩, r⟩
   · cases hr : readFn P f with
     | some sel =>
       exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
@@ -753,13 +1061,17 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
       hE.elim (fun h' => ((h.inst hA hf).1 h').imp id .inl)
         fun h' => ((h.inst hA hf).2 h').imp id .inr
     exact calls_ok hO hL h.ok (calls_self hO hL h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
-  refine ⟨fun hc => ⟨classGraph_code hch hc (h.fnClass hc), hc.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
-    fun _ hv => build_self hO hv, ?_, ?_, ?_, ?_,
+  refine ⟨fun hc => ⟨classGraph_code hch hc.2 (h.fnClass hc), hc.2.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
+    fun _ hv => build_self hO hv, ?_, ?_, ⟨unints_classGraph O P ch A F, .of_unfolds P⟩,
+    clo_class hO hL h hch (.inr rfl) (.inl rfl), ?_, ?_,
     fun h => ⟨sel_classGraph_none h, rfl⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, Graph.select_reads _ _ _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) ht hr hv
+    · exact calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr
+        ((fcall_heldBy hH _ _ _ _).symm.trans hv)
   · cases hr : readFn P f with
     | some sel =>
       exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
@@ -861,9 +1173,9 @@ theorem readsChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {vars 
     exact ((fundamental hO hL h.ok (calls_chosen hO hL h hch) n hj (h.refl []) he).2 hT b hb).at
   rcases hu with rfl | hc
   · exact key hbs hb
-  · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.code [] _ hs).1 bs hbs
+  · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.2.code [] _ hs).1 bs hbs
     obtain ⟨m, hm⟩ := key hbu ((e1 n q).2 b hb)
-    obtain ⟨bs2, h2, e2⟩ := (bindSame_class (classGraph_code hch hc (h.fnClass hc)) [] _ hs).2 bu hbu
+    obtain ⟨bs2, h2, e2⟩ := (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) [] _ hs).2 bu hbu
     rw [hbs] at h2; cases h2
     exact ⟨m, (e2 m q).2 b hm⟩
 
@@ -921,11 +1233,11 @@ theorem bodiesChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} (hT :
     · simp only [hf, hbs] at hn
       rcases hu with rfl | hc
       · exact go hbs _ v hn
-      · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.code (bind_types tparams θ []) _ hs).1 bs hbs
+      · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.2.code (bind_types tparams θ []) _ hs).1 bs hbs
         obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
         obtain ⟨m, w1, hw1, hw⟩ := go hbu _ v1 hv1
         obtain ⟨bs2, h2, e2⟩ :=
-          (bindSame_class (classGraph_code hch hc (h.fnClass hc)) (bind_types tparams θ []) _ hs).2 bu hbu
+          (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) (bind_types tparams θ []) _ hs).2 bu hbu
         rw [hbs] at h2; cases h2
         obtain ⟨w, hw2, s2⟩ := (e2 _ _).1 w1 hw1
         exact ⟨m, w, hw2, .code s1 hw s2⟩
@@ -935,10 +1247,10 @@ theorem bodiesChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} (hT :
       rcases hu with rfl | hc
       · exact back hbs m w hm
       · obtain ⟨bu, hbu, e1⟩ :=
-          (bindSame_class (classGraph_code hch hc (h.fnClass hc)) (bind_types tparams θ []) _ hs).1 bs hbs
+          (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) (bind_types tparams θ []) _ hs).1 bs hbs
         obtain ⟨w1, hw1, -⟩ := (e1 _ _).1 w hm
         obtain ⟨N, v1, hv1⟩ := back hbu m w1 hw1
-        obtain ⟨bs2, h2, e2⟩ := (bindSame_class hc.code (bind_types tparams θ []) _ hs).2 bu hbu
+        obtain ⟨bs2, h2, e2⟩ := (bindSame_class hc.2.code (bind_types tparams θ []) _ hs).2 bu hbu
         rw [hbs] at h2; cases h2
         obtain ⟨v, hv, -⟩ := (e2 _ _).1 v1 hv1
         exact ⟨N, v, hv⟩

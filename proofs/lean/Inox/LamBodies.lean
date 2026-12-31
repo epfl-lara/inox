@@ -805,15 +805,15 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
 
 /-- An equality of such lambdas holds. -/
 theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    (h : lamEq ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
+    (h : lamEq ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) :
     ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
       ftruthA A G O P m env (.BooleanLiteral true) := by
   have hd := lamEq_det hO hE h env
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
@@ -873,7 +873,7 @@ theorem lamEq_det_wf (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' :
 
 /-- An equality of two α-renamed lambdas holds under `lamEq_det_wf`'s hypotheses. -/
 theorem lamEq_truth_wf (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    (hr : lamRenS [] ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env)
+    (hr : lamRenS [] ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env)
     (hWF : ∀ ws, O.WF (.have_types P noEnv ws
       (erase_all (O.resolve_all (env_types (capture env (.Lambda ps b))) (param_types ps)))))
     (hSelf : ∀ qa ws,
@@ -887,9 +887,11 @@ theorem lamEq_truth_wf (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b'
   have hd := lamEq_det_wf hO hE hr env hWF hSelf
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by
+    rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by
+    rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
@@ -3801,15 +3803,15 @@ theorem lamEqP_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : E
       | Stuck | OutOfFuel => rw [hcs] at hx; cases hx
 
 theorem lamEqP_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    (h : lamEqP ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
+    (h : lamEqP ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) :
     ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
       ftruthA A G O P m env (.BooleanLiteral true) := by
   have hd := lamEqP_det hO hE h env
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
@@ -3954,15 +3956,15 @@ theorem lamEqD_det (hO : O.Sound) (hE : IsExt P) {fns : List FunDef} {cs : List 
 theorem lamEqD_truth (hO : O.Sound) (hE : IsExt P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {ps ps' : List Param} {b b' : Expr}
-    (h : lamEqD cs ss ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
+    (h : lamEqD cs ss ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) :
     ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
       ftruthA A G O P m env (.BooleanLiteral true) := by
   have hd := lamEqD_det hO hE hP h env
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
@@ -4242,7 +4244,7 @@ theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : 
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step)
     (Fs : List Fact) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s Fs p e = some e' →
-      ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
+      ∀ (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) (m0 : Int), (∀ f ∈ Fs, f.Holds O P m0 env) →
         ftruthA A G O P m env e = ftruthA A G O P m env e'
   | p, e, e', h => by
     unfold stepL at h
@@ -4252,53 +4254,53 @@ theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : 
         cases h
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
         rcases hc.2 with (hl | hl) | hl
-        · exact fun _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hl _ _ _ _
-        · exact fun _ _ _ _ _ _ => lamEqP_truth hO (hfe hc.1.1.1) hl _ _ _ _
-        · exact fun _ _ _ _ _ _ => lamEqD_truth hO (hfe hc.1.1.1) hP hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEqP_truth hO (hfe hc.1.1.1) hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEqD_truth hO (hfe hc.1.1.1) hP hl _ _ _ _
       · cases h
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).1
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).2
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      intro A G _ m env m0 hF
+      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA, Graph.clo_unfolds], by rw [fevalA, Graph.clo_unfolds],
         bodyRw_spec hO hP hb env hF⟩) (.inl rfl)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      intro A G _ m env m0 hF
+      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA, Graph.clo_unfolds], by rw [fevalA, Graph.clo_unfolds],
         bodyRw_spec hO hP hb env hF⟩)
     · cases h
 termination_by p => p.length
@@ -4310,7 +4312,7 @@ theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs :
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step)
     (Fs : List Fact) :
     ∀ (p : List Nat) (e e' : Expr), stepLF cs ss fns fe s Fs p e = some e' →
-      ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
+      ∀ (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) (m0 : Int), (∀ f ∈ Fs, f.Holds O P m0 env) →
         ftruthA A G O P m env e = ftruthA A G O P m env e'
   | p, e, e', h => by
     unfold stepLF at h
@@ -4320,53 +4322,53 @@ theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs :
         cases h
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
         rcases hc.2 with (hl | hl) | hl
-        · exact fun _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hl _ _ _ _
-        · exact fun _ _ _ _ _ _ => lamEqP_truth hO (hfe hc.1.1.1) hl _ _ _ _
-        · exact fun _ _ _ _ _ _ => lamEqD_truth hO (hfe hc.1.1.1) hP hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEqP_truth hO (hfe hc.1.1.1) hl _ _ _ _
+        · exact fun _ _ _ _ _ _ _ => lamEqD_truth hO (hfe hc.1.1.1) hP hl _ _ _ _
       · cases h
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       have ih := stepLF_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).1
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       have ih := stepLF_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).2
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
+      intro A G _ m env m0 hF
       rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      intro A G _ m env m0 hF
+      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA, Graph.clo_unfolds], by rw [fevalA, Graph.clo_unfolds],
         bodyRwF_spec hO hP hb env hF⟩) (.inl rfl)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      intro A G _ m env m0 hF
+      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA, Graph.clo_unfolds], by rw [fevalA, Graph.clo_unfolds],
         bodyRwF_spec hO hP hb env hF⟩)
     · cases h
 termination_by p => p.length
@@ -4377,24 +4379,29 @@ theorem isExt_of_funEq (h : funEq P = true) : IsExt P := by
   cases eq <;> simp_all [funEq, IsExt]
 
 theorem refinesT_of_truth {Fs : List Fact} {e e' : Expr}
-    (h : ∀ A G m env, ftruthA A G O P m env e = ftruthA A G O P m env e') : RefinesT O P Fs e e' :=
-  fun fuel env _ _ ht => ⟨fuel, (h _ _ fuel env) ▸ ht⟩
+    (h : ∀ (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env), ftruthA A G O P m env e = ftruthA A G O P m env e') : RefinesT O P Fs e e' :=
+  fun fuel env _ _ ht => ⟨fuel, (h _ noGraph fuel env) ▸ ht⟩
 
 end
 
 /-- `evaluate`: a term without free variables, which may call the functions `fns`, is the literal
-`t'` wherever it has a value (`ClosedEval.ceval`). -/
-def closedCheck (cs : List Constructor) (fns : List FunDef) (t t' : Expr) : Bool :=
-  match Inox.ClosedEval.ceval fns cs 300 .nil t with
-  | .lit v => (Inox.ClosedEval.litE v).any (Inox.Lowered.exprEq 1000 · t')
-  | _ => false
+`t'` wherever it has a value (`ClosedEval.ceval`), as an equality of values of datatypes and of tuples is
+(`ClosedEval.ceq`). -/
+def closedCheck (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (t t' : Expr) : Bool :=
+  (match Inox.ClosedEval.ceval fns cs 300 .nil t with
+    | .lit v => (Inox.ClosedEval.litE v).any (Inox.Lowered.exprEq 1000 · t')
+    | _ => false) ||
+  match t, t' with
+  | .Equals a b, .BooleanLiteral r =>
+    Inox.ClosedEval.ceq cs ss (Inox.ClosedEval.ceval fns cs 300 .nil a) (Inox.ClosedEval.ceval fns cs 300 .nil b) == some r
+  | _, _ => false
 
 /-- `e` after the step `s`, where it evaluates a call of functions of the program
 (`closedCheck`). -/
-def stepE (cs : List Constructor) (fns : List FunDef) (Fs : List Fact) (s : Step) (e : Expr) :
+def stepE (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (Fs : List Fact) (s : Step) (e : Expr) :
     Option Expr :=
   if s.rule == "evaluate" then
-    rewriteAt (fun _ t => if closedCheck cs fns t s.result then some s.result else none)
+    rewriteAt (fun _ t => if closedCheck cs ss fns t s.result then some s.result else none)
       (fun _ _ _ => false) Fs s.pos e
   else none
 
@@ -4407,7 +4414,7 @@ def stepXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe :
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   ((((stepX cs ss fns fe Fs e s0).or (stepLF cs ss fns fe s0 Fs s0.pos e)).or
     (Inox.PropContext.stepC cs ss fns fe Fs e s0)).or (Inox.Steps.OpLams.stepO cs ss fe s0 s0.pos e)).or
-      (stepE cs fns Fs s0 e)
+      (stepE cs ss fns Fs s0 e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepXL`). -/
 def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -4418,22 +4425,25 @@ def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
 section
 variable {O : Oracle} {P : Program}
 
-theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+/-- A term and the literal that it evaluates to. -/
+theorem closedCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (s : Step) (e e1 : Expr)
-    (h : stepE cs fns Fs s e = some e1) : RefinesT O P Fs e e1 := by
-  unfold stepE at h
-  split at h
-  swap
-  · cases h
-  refine refinesT_of (S := false) hO (refinesX_of (rewriteAt_refines hO Inox.FLocal.asmC_local
-    (fun Fs t t' ht => ?_) (fun _ _ _ _ hq => by cases hq) Fs s.pos e e1 h))
-  split at ht
-  swap
-  · cases ht
-  next hc =>
-  cases ht
+    (hP : P = .Program fns cs ss is eqm ft) {t t' : Expr} (hc : closedCheck cs ss fns t t' = true) (Fs : List Fact) :
+    Inox.Simplified.Refines (A := asmC noGraph O P) O P Fs t t' := by
   unfold closedCheck at hc
+  rcases Bool.or_eq_true _ _ ▸ hc with hc | hc
+  swap
+  · split at hc
+    · next a b r _ =>
+      intro fuel env w _ hw
+      obtain ⟨tys, vars⟩ := env
+      obtain ⟨x, y, s, hx, hy, hs, rfl⟩ := Inox.Simplified.eval_equals_ok hw
+      subst hP
+      have ev := fun e v => Inox.ClosedEval.ceval_sound hO (fns := fns) (cs := cs) (ss := ss) (is := is) (eqm := eqm) (ft := ft) rfl 300 .nil e fuel tys vars v
+        (by simp [Inox.ClosedEval.RepE])
+      cases Inox.ClosedEval.ceq_ok hO (beq_iff_eq.1 hc) (ev a x hx) (ev b y hy) hs
+      simp [fevalA]
+    · cases hc
   split at hc
   swap
   · cases hc
@@ -4447,6 +4457,23 @@ theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   rw [hv] at this
   cases (by simpa [Inox.ClosedEval.Rep] using this : w = v)
   exact Inox.ClosedEval.litE_eval hl fuel _
+
+theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (s : Step) (e e1 : Expr)
+    (h : stepE cs ss fns Fs s e = some e1) : RefinesT O P Fs e e1 := by
+  unfold stepE at h
+  split at h
+  swap
+  · cases h
+  refine refinesT_of (S := false) hO (refinesX_of (rewriteAt_refines hO Inox.FLocal.asmC_local
+    (fun Fs t t' ht => ?_) (fun _ _ _ _ hq => by cases hq) Fs s.pos e e1 h))
+  split at ht
+  swap
+  · cases ht
+  next hc =>
+  cases ht
+  exact closedCheck_refines hO hP hc Fs
 
 theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -4463,7 +4490,7 @@ theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns 
   · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
     · exact stepX_refines hO hR hTW hP hfe Fs s0 e e1 h
     · exact fun fuel env _ hF ht => ⟨fuel, (stepLF_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h))
-        s0 Fs _ e e1 h _ _ fuel env fuel hF) ▸ ht⟩
+        s0 Fs _ e e1 h _ noGraph fuel env fuel hF) ▸ ht⟩
   · exact Inox.PropContext.stepC_refines hO hR hTW hP hfe Fs s0 e e1 h
 
 end

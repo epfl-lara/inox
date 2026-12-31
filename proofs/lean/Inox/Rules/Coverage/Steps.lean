@@ -35,8 +35,8 @@ This module characterizes `freshStep` and `stepsFreshB` for these kinds, and pro
   `clausesIT_enables_of_blocker`).
 
 The exact `mem_clausesOfIT_*` lemmas also record membership of the bare clauses (including plain
-`Define` and `Root`) in `clausesOfIT`. What remains unproved is that `ruleSteps` on the full proof
-emits these steps in a fresh order for Inox's output.
+`Define` and `Root`) in `clausesOfIT`. `Introduced.lean` proves that `ruleSteps` makes these steps of
+the rules, and that `orderSteps` puts them in an order in which they are fresh where there is one.
 -/
 
 namespace Inox.Rules.Coverage

@@ -336,6 +336,10 @@ trait Templates
     * the decomposition of each free collection with all the free collections of its type. */
   private[unrolling] val decompositionKeys: MutableSet[Expr] = LinkedHashSet.empty
 
+  /** The symbols that the decompositions of collection types pick, such as `e` and `rest` in
+    * `s == Set(e) ++ rest`: no clause defines them. */
+  private[unrolling] val decompositionParts: MutableSet[Expr] = LinkedHashSet.empty
+
   /** Template instantiations
     *
     * [[Template]] instances, when provided with concrete arguments and a

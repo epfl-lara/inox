@@ -58,7 +58,7 @@ end
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
   {A : Id → Bool}
 
-instance [h : G.Unfolds] : (ansGraph Gs G O Ps P S C Cd CT A).Unfolds := ⟨h.app⟩
+instance [h : G.Unfolds] : (ansGraph Gs G O Ps P S C Cd CT A).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance [h : G.Reads] : (ansGraph Gs G O Ps P S C Cd CT A).Reads := ⟨h.sel⟩
 
@@ -145,5 +145,8 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
   read := h.read
   selRead := h.selRead
   qty := hq
+  uconst f θ c g k hu hg :=
+    let ⟨gc, h1, h2⟩ := h.uconst f θ c g k hu hg
+    ⟨gc, ansGraph_some hA h1, h2⟩
 
 end Inox.Lowered

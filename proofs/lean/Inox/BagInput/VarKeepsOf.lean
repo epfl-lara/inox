@@ -67,7 +67,7 @@ theorem keeps_varOracle_in {S : USig} (hLL : LamsListed O R0.program S)
     (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program) :
     Keeps (varOracle O C R0 Re Ls) R0.program (fun t => HasTyOk (pSs R0.program) t = true ∧ EqCov R0.program (erase t)) :=
   keeps_lamsListed (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne)
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP hF
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP.wf hF
 
 /-- `InKeeps`, where the types of functions of the coverage are of `HasTyOk`. -/
 theorem inKeeps_of_plain {S : USig}
@@ -84,11 +84,11 @@ theorem inKeeps_of_plain {S : USig}
 omit hO hTA hR hne in
 /-- The oracle of the encoded input lists its lambdas where `lamsListedB` accepts `Ls`. -/
 theorem lamsListed_varOracle {S : USig}
-    (hS : Re.SigAgree S)
+    (hS : Re.SigAgree S) (hIP : InterpsPure Re.program)
     (hLs : lamsListedB Re Ls = true) : LamsListed (varOracle O C R0 Re Ls) Re.program S := by
   intro ps b ctx
   rw [show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]
-  exact lamsListed_of_check hS hLs ps b ctx
+  exact lamsListed_of_check hS hIP hLs ps b ctx
 
 /-- Evaluation makes admissible closures in the encoded input, where `lamsListedB` accepts `Ls`. -/
 theorem evalAdmits_varOracle {S : USig}
@@ -98,7 +98,7 @@ theorem evalAdmits_varOracle {S : USig}
     EvalAdmits (.admissible (varOracle O C R0 Re Ls) Re.program) Re.program :=
   evalAdmits_lamsListed (varOracle_sound hO hTA hR hne).toSoundRest
     (distinctEv_of_respecting (varOracle_sound hO hTA hR hne).toSoundRest
-      (encOracle_answered hO hTA hR hne).respecting) (lamsListed_varOracle hS hLs) hG hcl hIP
+      (encOracle_answered hO hTA hR hne).respecting) (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf
 
 omit hO hTA hR hne in
 /-- The oracle of the encoded input has no opaque closures where `O` has none and no type of functions is of
@@ -117,12 +117,12 @@ theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hAL : O.Admit
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
     (encOracle_answered hO hTA hR hne)
-    (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hLs)
+    (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hIP hLs)
       fun t v h => by rw [varOracle_admits hx]; exact h).joined.orOpaque
-    (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hLs)
+    (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hIP hLs)
       fun t v h => by rw [varOracle_admits hx]; exact h).joined.ev
     (noOpaque_varOracle hx hOp).ev
-    (lamsListed_varOracle hS hLs) hG hcl hIP
+    (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf
 
 /-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of
 the coverage are of `HasTyOk`. -/
@@ -177,7 +177,7 @@ theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop}
   have hD : DistinctEv (varOracle O C R0 Re Ls) R0.program :=
     distinctEv_of_respecting hV.toSoundRest hTA'.respecting
   have := evalAdmits_lamsListed hV.toSoundRest hD
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP.wf
   keeps_of_admissible_cl hV hTA' hD hQ
 
 /-- `evalAdmits_varOracle` gives `Keeps` for a predicate closed under the unfolding of the

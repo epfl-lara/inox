@@ -459,12 +459,15 @@ object Checker {
       val definedAs = scala.collection.mutable.Map[SExpr, List[(Option[SExpr], SExpr, Set[SExpr])]]()
 
       // The facts that the witnesses are shown from: the clauses of the `Define` rules and of the
-      // instances that define no symbol, such as the bodies of functions, which hold however the
-      // symbols that instances define are defined. The blockers that they define as conjunctions
+      // instances that define no symbol, such as the bodies of functions, and those of the
+      // `Unreachable` rules, which hold however the symbols that instances define are defined. The blockers that they define as conjunctions
       // of literals are the values of these blockers.
       val blockers = scala.collection.mutable.Map[SExpr, SExpr]()
-      // the blockers that the `Enables` rules of a blocker say hold where it does
+      // what holds where a blocker does: the blockers that its `Enables` rules enable, and that the
+      // calls under it don't fail, as its `Unreachable` rules say
       val enabled = scala.collection.mutable.Map[SExpr, List[SExpr]]()
+      // what holds everywhere: that the calls of the `Unreachable` rules under no blocker don't fail
+      val always = scala.collection.mutable.Set[SExpr]()
       // the blockers that enable a blocker, which only holds where one of them does
       val enablers = scala.collection.mutable.Map[SExpr, Set[SExpr]]()
       // an equation holds where all its guards do, such as the equation of the result of a call
@@ -484,6 +487,10 @@ object Checker {
             enabled(b) = target :: enabled.getOrElse(b, Nil)
             enablers(target) = enablers.getOrElse(target, Set.empty) + b
           case _ =>
+        }
+        if (kind == "Unreachable") for (i <- indices.map(index(_, clauses.size, "the script"))) clauses(i) match {
+          case SList(List(Atom("=>"), b, literal)) => enabled(b) = literal :: enabled.getOrElse(b, Nil)
+          case literal => always += literal
         }
         if (fact) for (i <- indices.map(index(_, clauses.size, "the script"))) clauses(i) match {
           case SList(List(Atom("="), b: Atom, v @ SList(Atom("and") :: _))) => blockers(b) = v
@@ -525,7 +532,7 @@ object Checker {
           frontier = for {
             t <- frontier
             (gs, l, r) <- normalEquations
-            if gs.forall(g => blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
+            if gs.forall(g => always(g) || blocker.exists(entails(_, g))) && !Sources.mentions(l, symbol.asInstanceOf[Atom]) &&
               !Sources.mentions(r, symbol.asInstanceOf[Atom])
             next <- (if (l == t) List(r) else Nil) ++ (if (r == t) List(l) else Nil)
             if seen.add(next)
@@ -534,8 +541,9 @@ object Checker {
         seen(target)
       }
       // what holds where `b` does: the literals of the conjunctions that hold, the blockers that they
-      // enable, and the only blockers that enable them
-      def implied(b: SExpr): Set[SExpr] = implications.getOrElseUpdate(b, {
+      // enable, the only blockers that enable them, and, with `several`, what holds where each of the
+      // blockers that enable them does
+      def closure(b: SExpr, several: Boolean): Set[SExpr] = {
         val holding = scala.collection.mutable.LinkedHashSet[SExpr](b)
         var frontier = List(b)
         while (frontier.nonEmpty) frontier = for {
@@ -543,11 +551,16 @@ object Checker {
           y <- (blockers.get(x) match {
             case Some(SList(Atom("and") :: xs)) => xs
             case _ => Nil
-          }) ++ enabled.getOrElse(x, Nil) ++ enablers.get(x).filter(_.size == 1).toList.flatten
+          }) ++ enabled.getOrElse(x, Nil) ++ (enablers.get(x) match {
+            case Some(bs) if bs.size == 1 => bs.toList
+            case Some(bs) if several => bs.map(closure(_, false)).reduce(_ intersect _).toList
+            case _ => Nil
+          })
           if holding.add(y)
         } yield y
         holding.toSet
-      })
+      }
+      def implied(b: SExpr): Set[SExpr] = implications.getOrElseUpdate(b, closure(b, true))
       // `b` entails `x`: `x` holds where `b` does, or is the conjunction of literals that do
       def entails(b: SExpr, x: SExpr, depth: Int = 0): Boolean = depth < 64 && (implied(b)(x) || (blockers.get(x) match {
         case Some(SList(Atom("and") :: xs)) => xs.forall(entails(b, _, depth + 1))

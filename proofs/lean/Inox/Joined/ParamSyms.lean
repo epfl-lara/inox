@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.OpenNoFun
 public import Inox.Joined.AlphaTypes
 public import Inox.Joined.CollParams
 public import Inox.Joined.EraseKinds
@@ -47,6 +48,23 @@ open Inox.Simplified (OfTy OfTys)
 
 theorem totalFns_program (R : InputRead) : totalFns R.program = R.total := by
   cases h : R.total <;> simp [totalFns, InputRead.program, h]
+
+/-- A function value of the type `T` is one of a type of `widerFnTy`, whose contracts are on its parameters. -/
+theorem typed_of_widerFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T' T : Ty}
+    (h : widerFnTy R T' T = true) {E : List Binding} {v : Value}
+    (hv : O.has_type R.program (.Env [] E) v T = true) : O.has_type R.program (.Env [] E) v T' = true := by
+  unfold widerFnTy at h
+  split at h
+  · next As U =>
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+    obtain ⟨⟨he, hU⟩, hA⟩ := h
+    rw [← Inox.Lowered.tyEq_eq _ _ _ he] at hv
+    refine fn_typed_of_wider hO hTW (Inox.Encoded.erasedSorts_bare hO) (fun A hm => ?_)
+      (freeFnTy_sound (totalFns_program R ▸ hU)) hv
+    exact (hA A hm).imp (fun h => domCheck_sound (totalFns_program R ▸ h)) (Inox.Encoded.noFunCheck_sound A)
+  · simp only [Bool.and_eq_true] at h
+    rw [← Inox.Lowered.tyEq_eq _ _ _ h.2] at hv
+    exact typed_of_freeFnTy hO hTW (totalFns_program R ▸ h.1) hv
 
 theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true) :
     isFnTy T = true := by
@@ -215,7 +233,9 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
       (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
         (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
           rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true ∧
-          ∀ g k U, L.tys.find? (·.1 == t) = some (g, k, U) → tagsB (L.sig R) Sk k A = true) →
+          finFreeD D A = true ∧ (argK L.τ (L.ds R) (L.cg R) T).tabFree = true ∧ L.kindsTabFree R = true ∧
+          ∀ g k U, L.tys.find? (·.1 == t) = some (g, k, U) →
+            tagsB (L.sig R) Sk k A = true ∧ k.tabFree = true) →
       List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
         L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) vs (param_types ps) →
       VKs (L.sig R).cmap (codesT O R.program cd) ((param_types ps).map (L.parKind R)) vs vs'
@@ -300,9 +320,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1))] at hbv
           have hbv := typingGS_of_typingGB hbv
           by_cases hcl : collTy R.stepGt R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (stepGt_sub hO hTW) (dsIn_link L R) (richIn_link L R fun _ h => h)
+          · exact coll_param_typed (K := (L.sig R).cmap) hO hTW (stepGt_sub hO hTW) (dsIn_link L R) (richIn_link L R fun _ h => h)
               (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => InputRead.fo_fo h)
-              (fun _ h => InputRead.fo_keys h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+              (fun _ h => InputRead.fo_keys h) (plainSorts_ok L R) hD
+              (fun _ _ hk hc => finKey_trT_of_countlessW (hk hc)) hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
             have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
@@ -311,7 +332,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
               codesT_plain hdt.1 hd2.2 hd2.1 hB hvT hk hbv
         · -- an argument that holds function values
           have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
-          obtain ⟨hN, hqA, hFA, hrA, htgs⟩ := hE T List.mem_cons_self hdd t A h1 hty
+          obtain ⟨hN, hqA, hFA, hrA, hfA, hat, hLt, htgs⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
           obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩, hQe⟩ := hdd
           have hP : Inox.Typing.PartialFns R.program := by
@@ -323,7 +344,8 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
-            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty hSk (htgs g k U hf) tv
+            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hfA hLt hat hrA hty hSk
+            (htgs g k U hf).1 (htgs g k U hf).2 tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 

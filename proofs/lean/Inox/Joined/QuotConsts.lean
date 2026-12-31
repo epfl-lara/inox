@@ -58,7 +58,7 @@ noncomputable def mergesBy (mg : List MergeEntry) (G : Graph) : Graph where
 section
 variable {mg : List MergeEntry} {G : Graph}
 
-instance [h : G.Unfolds] : (mergesBy mg G).Unfolds := ⟨h.app⟩
+instance [h : G.Unfolds] : (mergesBy mg G).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance [h : G.Reads] : (mergesBy mg G).Reads := ⟨h.sel⟩
 

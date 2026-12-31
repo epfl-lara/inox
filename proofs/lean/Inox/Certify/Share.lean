@@ -44,16 +44,16 @@ def isEncoders : Sexp → Bool
   | .expr (.atom "encoders" :: _) => true
   | _ => false
 
-/-- `certificate` with the sections that the input isn't read from changed by `f`, but for the functions of the
+/-- `certificate` with the sections that the input isn't read from changed by `f`, given their names, but for the functions of the
 encoders. -/
-def mapSections (f : List Sexp → List Sexp) : Sexp → Sexp
+def mapSections (f : String → List Sexp → List Sexp) : Sexp → Sexp
   | .expr sections => .expr <| sections.map fun
     | .expr (.atom a :: rest) => .expr (.atom a :: if inputSections.contains a then rest else
-        rest.filter isEncoders ++ (f rest).filter (!isEncoders ·))
+        rest.filter isEncoders ++ (f a rest).filter (!isEncoders ·))
     | s => s
   | s => s
 
-theorem sectionOf_mapSections (f : List Sexp → List Sexp) (certificate : Sexp) {name : String}
+theorem sectionOf_mapSections (f : String → List Sexp → List Sexp) (certificate : Sexp) {name : String}
     (h : inputSections.contains name = true) :
     sectionOf (mapSections f certificate) name = sectionOf certificate name := by
   cases certificate with
@@ -69,7 +69,7 @@ theorem sectionOf_mapSections (f : List Sexp → List Sexp) (certificate : Sexp)
       · subst ha; simp only [h, ite_true]
       · simp only [beq_iff_eq, ha, ite_false]
 
-theorem encoderSymbols_mapSections (f : List Sexp → List Sexp) (certificate : Sexp) :
+theorem encoderSymbols_mapSections (f : String → List Sexp → List Sexp) (certificate : Sexp) :
     Inox.Input.encoderSymbols (mapSections f certificate) = Inox.Input.encoderSymbols certificate := by
   have key : ∀ {β : Type} (g : Sexp → List β), (∀ s, isEncoders s = false → g s = []) → ∀ xs ys : List Sexp,
       (xs.filter isEncoders ++ ys.filter (!isEncoders ·)).flatMap g = xs.flatMap g := by
@@ -106,7 +106,7 @@ theorem encoderSymbols_mapSections (f : List Sexp → List Sexp) (certificate : 
       · simp only [beq_iff_eq, ha, ite_false]
 
 /-- The input is read from the sections of `inputSections`, and the functions of the encoders. -/
-theorem readInputKinds_mapSections (f : List Sexp → List Sexp) (certificate : Sexp) :
+theorem readInputKinds_mapSections (f : String → List Sexp → List Sexp) (certificate : Sexp) :
     readInputKinds (mapSections f certificate) = readInputKinds certificate := by
   have h1 := sectionOf_mapSections f certificate (name := "input") rfl
   have h2 := sectionOf_mapSections f certificate (name := "simplifications") rfl
@@ -114,7 +114,7 @@ theorem readInputKinds_mapSections (f : List Sexp → List Sexp) (certificate : 
   have h4 := sectionOf_mapSections f certificate (name := "source-definitions") rfl
   have hi : Inox.Input.instInput (mapSections f certificate) = Inox.Input.instInput certificate := by
     simp only [Inox.Input.instInput, h1, h2, h3, h4, encoderSymbols_mapSections]
-  unfold readInputKinds
+  unfold readInputKinds readInputKindsRaw
   rw [hi]
 
 /-- The names of datatypes, of their constructors and of their fields, with those that stand for
@@ -191,7 +191,7 @@ def tupleRenaming (certificate : Sexp) : Renaming :=
 sorts. -/
 def shareTuples (certificate : Sexp) : Sexp :=
   let ren := tupleRenaming certificate
-  mapSections (if ren.isEmpty then id else fun items =>
+  mapSections (if ren.isEmpty then fun _ => id else fun _ items =>
     ((items.map (renameSexp ren)).filter (!noDatatypes ·)).map dropEmpty) certificate
 
 /-- The input that a certificate reads is that of `shareTuples` of it. -/

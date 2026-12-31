@@ -54,13 +54,14 @@ set_option linter.unusedSectionVars false
 
 /-- How a quotient of the query is stated in the script: the datatype `d` of the quotient, with the
 constructor at index `i` and the type `T` of its one field, and the signatures of the class
-function `sg` and of the equivalence `sf`. -/
+function `sg` and of the equivalence `sf`, which is one of the query where `hasF` is true. -/
 structure ClassShape where
   d : Data
   i : Nat
   T : Ty
   sg : Sig
   sf : Sig
+  hasF : Bool := true
 
 /-- The types whose SMT values are those of values (`typed_invB`): ones that reach no reals. -/
 def valTyB (D : List Data) (T : Ty) : Bool :=
@@ -68,17 +69,17 @@ def valTyB (D : List Data) (T : Ty) : Bool :=
 
 /-- The shape of the quotient `q` in the datatypes `D` and the signatures `S`, where it has the one
 that the clauses need: its datatype has the constructor `q.c` of one field, the class function is a
-function of the datatype, and the equivalence a function of two values of the field. -/
+function of the datatype, and the equivalence, where the query has it, a function of two values of the field. -/
 def classShape (D : List Data) (S : List Sig) (q : ClassSig) : Option ClassShape :=
   match findCtor D q.c with
   | some (d, i, [(_, T)]) =>
-    match S.find? (·.name == q.g), S.find? (·.name == q.f) with
+    match S.find? (·.name == q.g), (if q.hasF then S.find? (·.name == q.f) else S.find? (·.name == q.g)) with
     | some sg, some sf =>
       if decide (d.name = q.d) && !sg.prop &&
           tyBeq (.TupleType (sg.params.map Prod.snd)) (.TupleType [.ADTType q.d []]) &&
-          tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D &&
-          valTyB D (.ADTType q.d []) && valTyB D T && (!q.prop || sf.prop) then
-        some ⟨d, i, T, sg, sf⟩
+          (!q.hasF || tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T])) && dataCheck D &&
+          valTyB D (.ADTType q.d []) && valTyB D T && (!q.hasF || !q.prop || sf.prop) then
+        some ⟨d, i, T, sg, sf, q.hasF⟩
       else none
     | _, _ => none
   | _ => none
@@ -107,6 +108,16 @@ def ClassShape.rep (D : List Data) (k : ClassShape) (a : SmtTerm) : SmtTerm :=
 /-- The equivalence of `a` and `b`. -/
 def ClassShape.eqv (D : List Data) (k : ClassShape) (a b : SmtTerm) : SmtTerm :=
   spine (ClassShape.head D k.sf) [a, b]
+
+/-- The items `l`, where the query has a function for the equivalence, to compare them with others. -/
+def ClassShape.paired {α : Type} (k : ClassShape) (l : List α) : List α := if k.hasF then l else []
+
+theorem ClassShape.mem_paired {α : Type} {k : ClassShape} {l : List α} {a : α} (h : a ∈ k.paired l) :
+    k.hasF = true ∧ a ∈ l := by
+  unfold ClassShape.paired at h
+  split at h
+  · next hf => exact ⟨hf, h⟩
+  · cases h
 
 /-- Collects the subterms of `t` under the Boolean connectives and applications. -/
 def quotSubterms : SmtTerm → List SmtTerm
@@ -155,7 +166,7 @@ def quotClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : Li
     let cs := classItems D q k ts
     let vs := varItems D q k Γ
     let items := cs ++ vs
-    items.flatMap (fun a => items.map fun b => .eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) ++
+    (k.paired items).flatMap (fun a => items.map fun b => .eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) ++
       vs.map (fun p => .eq p.1 (k.cls D p.1)) ++
       cs.map (fun a => .eq (k.cls D a.1) a.1)
 
@@ -185,10 +196,10 @@ def quotCallOk (D : List Data) (Γ : List (Id × Ty)) (ks : List (ClassSig × Cl
   ks.any fun (q, k) => if !q.full then
     let vs := varItems D q k Γ
     vs.any (fun a => decide (c = k.cls D a.1)) ||
-      !k.sf.prop && vs.any fun a => vs.any fun b => decide (c = k.eqv D a.2 b.2)
+      k.hasF && !k.sf.prop && vs.any fun a => vs.any fun b => decide (c = k.eqv D a.2 b.2)
   else match smtArgs c with
     | [a] => decide (c = k.cls D a) && decide (__smtx_typeof a = trT D (.ADTType q.d []))
-    | [a, b] => !k.sf.prop && decide (c = k.eqv D a b) && decide (__smtx_typeof a = trT D k.T) &&
+    | [a, b] => k.hasF && !k.sf.prop && decide (c = k.eqv D a b) && decide (__smtx_typeof a = trT D k.T) &&
         decide (__smtx_typeof b = trT D k.T)
     | _ => false
 
@@ -218,7 +229,8 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
     ∃ x, findCtor D q.c = some (k.d, k.i, [(x, k.T)]) ∧ k.d.name = q.d ∧
       k.sg ∈ S ∧ k.sg.name = q.g ∧ k.sg.prop = false ∧
       k.sg.params.map Prod.snd = [.ADTType q.d []] ∧
-      k.sf ∈ S ∧ k.sf.name = q.f ∧ k.sf.params.map Prod.snd = [k.T, k.T] ∧
+      (k.hasF = true → k.sf ∈ S) ∧ (k.hasF = true → k.sf.name = q.f) ∧
+      (k.hasF = true → k.sf.params.map Prod.snd = [k.T, k.T]) ∧
       dataCheck D = true ∧ valTyB D (.ADTType q.d []) = true ∧
       valTyB D k.T = true := by
   unfold classShape at h
@@ -232,14 +244,32 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
         simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
         obtain ⟨⟨⟨⟨⟨⟨⟨hd, hgp⟩, hgs⟩, hfs⟩, hD⟩, hv1⟩, hv2⟩, -⟩ := hcond
         have hgs := tyBeq_eq _ _ hgs
-        have hfs := tyBeq_eq _ _ hfs
         injection hgs with hgs
-        injection hfs with hfs
         have hg' := List.find?_some hg
-        have hf' := List.find?_some hf
-        simp only [beq_iff_eq] at hg' hf'
-        exact ⟨x, hc, hd, List.mem_of_find?_eq_some hg, hg', hgp, hgs,
-          List.mem_of_find?_eq_some hf, hf', hfs, hD, hv1, hv2⟩
+        simp only [beq_iff_eq] at hg'
+        refine ⟨x, hc, hd, List.mem_of_find?_eq_some hg, hg', hgp, hgs,
+          fun h => ?_, fun h => ?_, fun h => ?_, hD, hv1, hv2⟩
+        · have h : q.hasF = true := h
+          rw [h] at hf
+          exact List.mem_of_find?_eq_some hf
+        · have h : q.hasF = true := h
+          rw [h] at hf
+          simpa using List.find?_some hf
+        · have h : q.hasF = true := h
+          rw [h] at hfs
+          have hfs := tyBeq_eq _ _ (((Bool.or_eq_true _ _).mp hfs).resolve_left (by simp))
+          injection hfs
+      · cases h
+    · cases h
+  · cases h
+
+/-- The shape has the function of the equivalence where the quotient has it. -/
+theorem classShape_hasF {q : ClassSig} {k : ClassShape} (h : classShape D S q = some k) : k.hasF = q.hasF := by
+  unfold classShape at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
       · cases h
     · cases h
   · cases h
@@ -329,7 +359,8 @@ theorem eval_cls {q : ClassSig} {k : ClassShape} (hg : k.sg ∈ S) (hgn : k.sg.n
 
 /-- The equivalence of a quotient whose equivalence is a predicate is one of the signatures. -/
 theorem classShape_prop {q : ClassSig} {k : ClassShape} (h : classShape D S q = some k)
-    (hp : q.prop = true) : k.sf.prop = true := by
+    (he : k.hasF = true) (hp : q.prop = true) : k.sf.prop = true := by
+  rw [classShape_hasF h] at he
   unfold classShape at h
   split at h
   · split at h
@@ -337,7 +368,8 @@ theorem classShape_prop {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
       · next hcond =>
         cases h
         simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hcond
-        rcases hcond.2 with h | h
+        rcases hcond.2 with (h | h) | h
+        · rw [he] at h; cases h
         · rw [hp] at h; cases h
         · exact h
       · cases h
@@ -444,16 +476,16 @@ theorem varItems_ok {q : ClassSig} {k : ClassShape} (hk : classShape D S q = som
 
 /-- The clause of two items holds. -/
 theorem pair_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
-    (hq : ClassOk G O P D q) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
+    (hq : ClassOk G O P D q) (hkf : k.hasF = true) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
     (hPC : ∀ m, PCallsOk G O P D S m M)
     {a b : SmtTerm × SmtTerm} (ha : ItemOk G O P D q M a) (hb : ItemOk G O P D q M b) :
     __smtx_model_eval M (.eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) = .Boolean true := by
   obtain ⟨fx, hc, -, -, -, -, -, hf, hfn, hfs, -, -, -⟩ := classShape_spec hk
   obtain ⟨xa, wa, hxa, hca, hwa, -, hea, hra⟩ := ha
   obtain ⟨xb, wb, hxb, hcb, hwb, -, heb, hrb⟩ := hb
-  obtain ⟨n, β, hn, hβ⟩ := hq.eqv xa xb wa wb hxa hxb hca hcb
-  have he := eval_eqv hf hfn hfs hC hPC (hasV_field hc hxa) (hasV_field hc hxb)
-    (hn.imp_right fun h => ⟨classShape_prop hk h.1, h.2⟩) hra hrb
+  obtain ⟨n, β, hn, hβ⟩ := hq.eqv (classShape_hasF hk ▸ hkf) xa xb wa wb hxa hxb hca hcb
+  have he := eval_eqv (hf hkf) (hfn hkf) (hfs hkf) hC hPC (hasV_field hc hxa) (hasV_field hc hxb)
+    (hn.imp_right fun h => ⟨classShape_prop hk hkf h.1, h.2⟩) hra hrb
   have hiff : trV D wa = trV D wb ↔ β = true := hβ.symm
   simp only [__smtx_model_eval, hea, heb, he, eval_eq_trV']
   cases β <;> simp_all [__smtx_model_eval_eq, native_veq]
@@ -493,7 +525,8 @@ theorem quotClausesWith_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : E
         ItemOk G O P D q M it := fun it h => (List.mem_append.mp h).elim (hcs it) (hvs it)
     simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hc
     rcases hc with (⟨a, ha, b, hb, rfl⟩ | ⟨p, hp, rfl⟩) | ⟨a, ha, rfl⟩
-    · exact pair_holds hk (hok q hq) hC hPC (hall a (List.mem_append.mpr ha))
+    · obtain ⟨hkf, ha⟩ := ClassShape.mem_paired ha
+      exact pair_holds hk (hok q hq) hkf hC hPC (hall a ha)
         (hall b (List.mem_append.mpr hb))
     · exact (cls_holds hk hC (hvs p hp)).2
     · exact (cls_holds hk hC (hcs a ha)).1
@@ -541,17 +574,17 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
   · next hfull =>
     have hvs := varItems_ok hk hq (hvars q hq') hV
     simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, decide_eq_true_eq] at hc
-    rcases hc with ⟨a, ha, rfl⟩ | ⟨hfp, a, ha, b, hb, rfl⟩
+    rcases hc with ⟨a, ha, rfl⟩ | ⟨⟨hkf, hfp⟩, a, ha, b, hb, rfl⟩
     · obtain ⟨x, w, -, -, hv, ⟨n, w', hn, -⟩, hea, -⟩ := hvs a ha
       exact ⟨k.sg, hg, [a.1], [w], rfl, by simp [hea], by rw [hgs]; exact .cons hv .nil, n, w',
         .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
     · obtain ⟨x, v, hx, hv, -, -, -, hea⟩ := hvs a ha
       obtain ⟨y, w, hy, hw, -, -, -, heb⟩ := hvs b hb
-      obtain ⟨n, β, hn, -⟩ := (hok q hq').eqv x y v w hx hy hv hw
-      replace hn := hn.resolve_right fun h => by simp [classShape_prop hk h.1] at hfp
-      exact ⟨k.sf, hsf, [a.2, b.2], [x, y], rfl, by simp [hea, heb],
-        by rw [hfs]; exact .cons (hasV_field hf hx) (.cons (hasV_field hf hy) .nil), n, _,
-        .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
+      obtain ⟨n, β, hn, -⟩ := (hok q hq').eqv (classShape_hasF hk ▸ hkf) x y v w hx hy hv hw
+      replace hn := hn.resolve_right fun h => by simp [classShape_prop hk hkf h.1] at hfp
+      exact ⟨k.sf, hsf hkf, [a.2, b.2], [x, y], rfl, by simp [hea, heb],
+        by rw [hfs hkf]; exact .cons (hasV_field hf hx) (.cons (hasV_field hf hy) .nil), n, _,
+        .inl ⟨hfp, by rw [hfn hkf]; exact hn⟩⟩
   next hfull =>
   simp only [Bool.not_eq_true', Bool.not_eq_false] at hfull
   split at hc
@@ -564,7 +597,7 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
       .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
   · next a b _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨hfp, hc⟩, ha⟩, hb⟩ := hc
+    obtain ⟨⟨⟨⟨hkf, hfp⟩, hc⟩, ha⟩, hb⟩ := hc
     obtain ⟨x, hx, hea⟩ := val_of_typed hty hD hvT hw ha
     obtain ⟨y, hy, heb⟩ := val_of_typed hty hD hvT hw hb
     have hcx : ∀ {x}, HasV (dataOf r) x k.T →
@@ -572,10 +605,10 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
       fun h => hd ▸ hasV_adt hf (.cons h .nil)
     obtain ⟨v, hv, -, -⟩ := hq.total hfull _ (hcx hx)
     obtain ⟨w, hw, -, -⟩ := hq.total hfull _ (hcx hy)
-    obtain ⟨n, β, hn, -⟩ := hq.eqv x y v w (hcx hx) (hcx hy) hv hw
-    replace hn := hn.resolve_right fun h => by simp [classShape_prop hk h.1] at hfp
-    exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
-      by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
+    obtain ⟨n, β, hn, -⟩ := hq.eqv (classShape_hasF hk ▸ hkf) x y v w (hcx hx) (hcx hy) hv hw
+    replace hn := hn.resolve_right fun h => by simp [classShape_prop hk hkf h.1] at hfp
+    exact ⟨k.sf, hsf hkf, [a, b], [x, y], hc, by simp [hea, heb],
+      by rw [hfs hkf]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn hkf]; exact hn⟩⟩
   · cases hc
 
 /-- The calls of `quotCalls` have values. -/

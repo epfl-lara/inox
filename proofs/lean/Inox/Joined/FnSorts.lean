@@ -460,7 +460,14 @@ theorem has_fnSorts [ByResults] {R : InputRead} {L : Link} {Cd : Vals} {F : List
       have := hfs' _ hm
       simp only [Bool.or_eq_true, Bool.and_eq_true, Link.instSub, hs] at this
       rw [← htp] at this
-      rcases this with (hp | ⟨⟨⟨harr, hok⟩, hk⟩, hty⟩) | hsub
+      rcases this with ((hp | ⟨⟨⟨harr, hok⟩, hk⟩, hty⟩) | hsub) | hany
+      rotate_right
+      · -- a field of no kind of its own
+        generalize L.fieldKind R i
+          (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0)) = k at hany ⊢
+        cases k with
+        | any => exact ⟨.any _, fun _ _ _ _ _ => .other (by simp) (by simp)⟩
+        | _ => simp at hany
       · -- a field without function values
         have hS' := List.all_eq_true.mpr hS
         rw [fieldKind_nfn L R hri (notRich_plain hS' hp) (nfn_of_plainField hp), fieldKindOf]

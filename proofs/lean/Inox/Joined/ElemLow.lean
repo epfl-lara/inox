@@ -345,10 +345,49 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
     cases he
     exact ⟨b, (h a b hab).2.2⟩
 
+/-- `lookRel_map` at a table over the keys `L`, where each key of `L` is related to some key and
+only keys of `L` are related to keys. -/
+theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List Value}
+    (hLp : ∀ a ∈ L, IsPrim a = true) (hLr : ∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a')
+    (hLm : ∀ a a', Rk a a' → a' ∈ L) {la lb : Value → Value} {es : List MapEntry} {d : Value}
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ Rk a (la a) ∧ Rw b (lb b)) (hd : Rw d (lb d)) :
+    TabRel Rk Rw L es d (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) := by
+  obtain ⟨-, h2, h3, h4⟩ := lookRel_map hk h hd
+  rw [tabRel_iff hLp]
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨d, hd⟩, h4⟩
+  · obtain ⟨a, fa, ra⟩ := hLr a' ha
+    by_cases h0 : ∃ b ∈ entryKeys es, canonD b = canonD a
+    · obtain ⟨b, hb, e⟩ := h0
+      obtain ⟨w, hm⟩ := entryKeys_mem hb
+      obtain ⟨fb, rb, -⟩ := h b w hm
+      have e' : canonD (la b) = canonD a' := (hk _ _ _ _ fb fa rb ra).mp e
+      have hm' : MapEntry.MapEntry (la b) (lb w) ∈
+          es.map fun e => MapEntry.MapEntry (la (entryKey e)) (lb (entryVal e)) :=
+        List.mem_map.mpr ⟨_, hm, rfl⟩
+      obtain ⟨a0, f0, r0, rw0⟩ := h3 (la b) (mem_entryKeys hm')
+      have e0 : canonD a0 = canonD a := ((hk _ _ _ _ f0 fb r0 rb).mpr rfl).trans e
+      rw [mget_congr e0, mget_congr e'] at rw0
+      exact ⟨a, fa, ra, rw0⟩
+    · refine ⟨a, fa, ra, ?_⟩
+      have h0' : ¬∃ b ∈ entryKeys (es.map fun e => MapEntry.MapEntry (la (entryKey e))
+          (lb (entryVal e))), canonD b = canonD a' := by
+        rintro ⟨b', hb', e'⟩
+        obtain ⟨w', hm'⟩ := entryKeys_mem hb'
+        obtain ⟨⟨b, w⟩, hm, he⟩ := List.mem_map.mp hm'
+        simp only [MapEntry.MapEntry.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        obtain ⟨fb, rb, -⟩ := h b w hm
+        exact h0 ⟨b, mem_entryKeys hm, (hk _ _ _ _ fb fa rb ra).mpr e'⟩
+      rw [mget_none h0, mget_none h0']; exact hd
+  · obtain ⟨a', ra, r⟩ := h2 a ha hn
+    exact ⟨a', hLm _ _ ra, ra, r⟩
+  · obtain ⟨a, -, ra, -⟩ := h3 a' ha
+    exact hLm _ _ ra
+
 /-- A set of primitive values is lowered to itself. -/
 theorem any_set_prims {K : CMap} {C : Codes} {CT : DCodes} {b : Ty} {xs : List Value}
     (h : ∀ x ∈ xs, IsPrim x = true) : VK K C .any (.SetV b xs) (.SetV b xs) CT :=
-  vk_any.mpr (.kind (k := .mset none .prim) rfl
+  vk_any.mpr (.kind (k := .mset none .prim) rfl rfl
     ⟨fun x hx => ⟨x, hx, h x hx, rfl⟩, fun x hx => ⟨x, hx, h x hx, rfl⟩⟩)
 
 /-- A map between primitive values is lowered to itself. -/
@@ -373,7 +412,7 @@ theorem any_map_prims {K : CMap} {C : Codes} {CT : DCodes} {kt vt : Ty} {es : Li
       obtain ⟨a, b⟩ := e
       exact fun h => .cons (.leaf (isLeaf_prim (h a b (.head _)).1))
         (.leaf (isLeaf_prim (h a b (.head _)).2)) (ih fun a b hm => h a b (.tail _ hm))
-  exact vk_any.mpr (.kind (k := .mmap none none .prim .prim) rfl
+  exact vk_any.mpr (.kind (k := .mmap none none .prim .prim) rfl rfl
     ⟨_, .map (hr h) (.leaf (isLeaf_prim hd)), K.keyTag_none _, this⟩)
 
 section Elems
@@ -686,11 +725,11 @@ theorem ek_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss 
   | .MapType A B, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw _ =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     refine (vk_own hr).mpr ?_
     simp only [lowC, Own.VK]
-    refine ⟨LowKeys.keyTag A, ?_⟩
+    refine ⟨LowKeys.keyTag A, (mapLooks_none (tabAt_countless (by simpa using hc) _)).mpr ?_⟩
     exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; Own.vk_keepsD hK hE' (ekOf_foK hdE hk))
       (fun a b hm => ⟨ek_foV hD hE hk (hes a b hm).1,
         (vk_own hr).mp (ek_vk hr hD hE hK hk (hes a b hm).1),
@@ -753,7 +792,9 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     rw [lowTy_sigma]
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ek_eqTys hF h.1
-  | .SetType A, h => ek_eqTy hF (A := A) h
+  | .SetType A, h => by
+    simp only [ekTyOk, Bool.and_eq_true] at h
+    exact ek_eqTy hF (A := A) h.1
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     have h1 := ek_eqTy hF h.1.1
@@ -808,10 +849,12 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
     rw [lowTy_sigma]
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frags hF h.1, h.2⟩
-  | .SetType A, h => ⟨ek_frag hF (A := A) h, .inl (ek_eq hF h)⟩
+  | .SetType A, h => by
+    simp only [ekTyOk, Bool.and_eq_true] at h
+    exact ⟨ek_frag hF (A := A) h.1, .inl (ek_eq hF h.1)⟩
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
-    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
+    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, Or.inl h.2.1, ek_eq hF h.1.1, ek_eq hF h.1.2, h.2.2⟩
   | .BagType _, h
   | .PropType, h => by simp [ekTyOk] at h
 termination_by A => 2 * sizeOf A
@@ -900,7 +943,7 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
   | .SetType A, _, h, hok, _, hy => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
-    have hok : ekTyOk D τ τs M A = true := hok
+    have hok : ekTyOk D τ τs M A = true := by simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.1
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eq hF hok)⟩,
       hasVall_iff.mpr fun z hz => ?_⟩
@@ -912,10 +955,10 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     simp only [ekTyOk, Bool.and_eq_true] at hok
-    obtain ⟨⟨hA, hB⟩, hi⟩ := hok
+    obtain ⟨⟨hA, hB⟩, hi, hff⟩ := hok
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
-      ⟨hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
+      ⟨Or.inl hi, ek_eq hF hA, ek_eq hF hB, hff⟩, ek_hasV hF hD hw hB hd,
       hasEs_iff.mpr fun en hen => ?_⟩
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
@@ -940,30 +983,245 @@ termination_by As => 2 * sizeOf As - 1
 decreasing_by all_goals sigma_dec
 end
 
+/-! ## Maps over keys of a finite tag -/
+
+theorem tabK_spec {A B : Ty} {e : LK} (h : tabK τ ds A B = some e) :
+    ∃ k w, ekOf τ ds A = some k ∧ ekOf τ ds B = some w ∧ finTag (erase A) = true ∧
+      e = .mmap (some (erase A)) (some (erase B)) k w := by
+  unfold tabK at h
+  split at h <;> cases h
+  next hk hw hc => exact ⟨_, _, hk, hw, hc, rfl⟩
+
+/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors or of characters,
+whose tables are over all the values of the lowered type. -/
+theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab = true →
+    finTag (lowTy τs M A) = true ∧ k.tabKeys = tagKeys (lowTy τs M A)
+  | .BooleanType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+  | .BVType s w, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    cases s <;> simp_all [LK.isTab, LK.tabKeys, lowTy, finTag]
+  | .RefinementType _ T _, _, h, ht => by
+    simpa only [lowTy] using ekOf_tabKeys (A := T) h ht
+  | .CharType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+  | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht
+  | .UnitType, _, h, ht | .RoundingModeType, _, h, ht => by cases h; simp [LK.isTab] at ht
+  | .FPType _ _, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    simp [LK.isTab] at ht
+  | .TypeParameter _, _, h, ht => by
+    obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .ADTType s Us, _, h, ht => by
+    simp only [ekOf] at h
+    split at h
+    · cases h; simp [LK.isTab] at ht
+    · split at h <;> cases h; simp [LK.isTab] at ht
+  | .TupleType _, _, h, ht => by
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .SigmaType ps U, _, h, ht => by
+    rw [ekOf_sigma] at h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .SetType _, _, h, ht => by
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .MapType A B, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    simp [LK.isTab] at ht
+  | .BagType _, _, h, _ | .FunctionType _ _, _, h, _ | .PropType, _, h, _ | .PiType _ _, _, h, _ => by
+    simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+
+/-- The maps of a type of `tabK` are of its kind, whatever `Cd.coll` asks. -/
+theorem tab_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {A B : Ty} {e : LK}
+    (h : tabK τ ds A B = some e) {x : Value} (hx : OfTy cs ss (.MapType A B) x) :
+    Has K.kinds { Cd with coll := fun _ => True } e x := by
+  obtain ⟨k, w, hk, hw, -, rfl⟩ := tabK_spec h
+  cases hx with
+  | map h1 h2 hd hA hB hn =>
+    exact .mmap (fun a b hm => ek_hasT hD hk (h1 a b hm)) (fun a b hm => ek_hasT hD hw (h2 a b hm))
+      (ek_hasT hD hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
+      (prims_distinct_ofTy (fun x hm => by
+        obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
+      trivial
+
+/-- The maps of a type of `tabK` are of its kind, where `Cd.coll` holds of their sets and maps. -/
+theorem tab_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {A B : Ty} {e : LK}
+    (h : tabK τ ds A B = some e) {x : Value} (hx : OfTy cs ss (.MapType A B) x)
+    (hc : HasColls Cd.coll x) : Has K.kinds Cd e x :=
+  has_of_colls (Cd := { Cd with coll := fun _ => True }) (Cd' := Cd) (fun _ _ h => h) (fun _ h => h)
+    (tab_hasT hD h hx) hc
+
+/-- A map of a type of `tabK` is related by its kind to what it is lowered to: a table where the
+kind is one (`tabAt`), and by its lookups otherwise. -/
+theorem tab_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {A B : Ty} {e : LK}
+    (h : tabK τ ds A B = some e) {y : Value} (hy : Rep cs ss (.MapType A B) y) :
+    VK K C e y (lowC cs ss cd K τ τs M (.MapType A B) y) CT := by
+  obtain ⟨k, w, hk, hw, -, rfl⟩ := tabK_spec h
+  obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
+  refine (vk_own hr).mpr ?_
+  simp only [lowC, Own.VK]
+  have hKeep := let ⟨_, hdE, hE'⟩ := hE
+    Own.vk_keepsD (C := C) (CT := CT) hK hE' (ekOf_foK hdE hk)
+  have hlk := fun a b hm => (⟨ek_foV hD hE hk (hes a b hm).1,
+      (vk_own hr).mp (ek_vk hr hD hE hK hk (hes a b hm).1),
+      (vk_own hr).mp (ek_vk hr hD hE hK hw (hes a b hm).2)⟩ :
+    FoV a ∧ Own.VK K C _ a (lowC cs ss cd K τ τs M A a) CT ∧
+      Own.VK K C _ b (lowC cs ss cd K τ τs M B b) CT)
+  have hld := (vk_own hr).mp (ek_vk hr hD hE hK hw hd)
+  refine ⟨LowKeys.keyTag A, ?_⟩
+  cases hL : Lowered.tabAt (some (erase A)) k
+  · exact (mapLooks_none hL).mpr (lookRel_map hKeep hlk hld)
+  · exact (mapLooks_some hL).mpr (tabRel_map hKeep (fun _ => tabAt_prim hL)
+      (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, r⟩)
+      (fun _ _ r => Own.vk_tab_mem hL r) hlk hld)
+
+/-- `tab_vk` of the normal form of a map. -/
+theorem tab_vk_canon [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {A B : Ty} {e : LK}
+    (h : tabK τ ds A B = some e) {x : Value} (hx : OfTy cs ss (.MapType A B) x) :
+    VK K C e x (lowC cs ss cd K τ τs M (.MapType A B) (canonD x)) CT :=
+  vk_leftD hr e _ _ _ (tab_vk hr hD hE hK h (rep_canon hx)) (canonD_idem x)
+
+/-- The maps of a type of `tabK` and `tabTyOk` are lowered to maps of the bridge over finite keys. -/
+theorem tab_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {A B : Ty} {e : LK}
+    (h : tabK τ ds A B = some e) (hok : tabTyOk D τ τs M (.MapType A B) = true) {y : Value}
+    (hy : Rep cs ss (.MapType A B) y) :
+    HasV D (lowC cs ss cd K τ τs M (.MapType A B) y) (lowTy τs M (.MapType A B)) := by
+  obtain ⟨k, w, hk, hw, -, -⟩ := tabK_spec h
+  obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, hfk⟩, hss⟩, hff⟩ := hok
+  simp only [lowC, lowTy, HasV]
+  refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
+    ⟨Or.inr ⟨hfk, hss⟩, ek_eq hF hA, ek_eq hF hB, hff⟩, ek_hasV hF hD hw hB hd,
+    hasEs_iff.mpr fun en hen => ?_⟩
+  obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
+  exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
+
+/-- The lowered type of a map of `tabK` and `tabTyOk` is compared by the semantics. -/
+theorem tab_eq (hF : FoData D) {A B : Ty} (hok : tabTyOk D τ τs M (.MapType A B) = true) :
+    EqTy D (lowTy τs M (.MapType A B)) := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, -⟩, -⟩, -⟩ := hok
+  have h1 := ek_eqTy hF hA
+  have h2 := ek_eqTy hF hB
+  exact ⟨⟨h1.1, h2.1⟩, .inr ⟨hF, ⟨h1.2, h2.2⟩⟩⟩
+
+/-- The lowered type of a map of `tabK` and `tabTyOk` is one of the bridge, over finite keys. -/
+theorem tab_frag (hF : FoData D) {A B : Ty} (hok : tabTyOk D τ τs M (.MapType A B) = true) :
+    FragTy D (lowTy τs M (.MapType A B)) := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, hfk⟩, hss⟩, hff⟩ := hok
+  exact ⟨ek_frag hF hA, ek_frag hF hB, Or.inr ⟨hfk, hss⟩, ek_eq hF hA, ek_eq hF hB, hff⟩
+
 /-! ## Variables of sets and maps -/
 
-theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T = some k := by
-  cases T <;> first
-    | exact h
-    | cases h
-    | (simp only [smKind] at h; split at h <;> first | exact h | cases h)
+/-- The kind of a variable of a set or a map is that of `ekOf`, or that of a map of `tabK`. -/
+theorem smKind_cases {T : Ty} {k : LK} (h : smKind τ ds T = some k) :
+    ekOf τ ds T = some k ∨ ∃ A B, T = .MapType A B ∧ ekOf τ ds T = none ∧ tabK τ ds A B = some k := by
+  cases T with
+  | SetType _ => exact .inl h
+  | MapType A B =>
+    simp only [smKind] at h
+    cases he : ekOf τ ds (.MapType A B) with
+    | some e => rw [he] at h; exact .inl (by simpa using h)
+    | none => rw [he] at h; exact .inr ⟨A, B, rfl, rfl, by simpa using h⟩
+  | ADTType s Us =>
+    simp only [smKind] at h
+    split at h
+    · exact .inl h
+    · cases h
+  | _ => cases h
 
-/-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
-and is related by it to its value of the query (`lowerQ`). -/
+/-- The kind of the values of a type of sets or maps is that of `smKind`. -/
+theorem valK_sm {T : Ty} {k : LK} (hs : smKind τ ds T = some k)
+    (hT : ∀ s Us, T ≠ .ADTType s Us) : valK τ ds T = k := by
+  cases T with
+  | SetType A => simp only [smKind] at hs; simp only [valK, hs, Option.getD_some]
+  | MapType A B =>
+    simp only [smKind] at hs
+    cases he : ekOf τ ds (.MapType A B) with
+    | some e => rw [he] at hs; cases hs; simp only [valK, he, Option.getD_some]
+    | none => rw [he] at hs; simp only [Option.none_or] at hs; simp only [valK, he, hs, Option.getD_some, Option.getD_none]
+  | ADTType s Us => exact absurd rfl (hT s Us)
+  | _ => cases hs
+
+/-- The kinds of `smKind` are those of first-order values, maps over keys of a finite tag included. -/
+theorem smKind_fovK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true)
+    {T : Ty} {k : LK} (h : smKind τ ds T = some k) : fovK E k = true := by
+  rcases smKind_cases h with he | ⟨A, B, rfl, -, ht⟩
+  · exact fovK_of_foK (ekOf_foK hdE he)
+  · obtain ⟨k0, w, hk, hw, -, rfl⟩ := tabK_spec ht
+    simp only [fovK, fovK_of_foK (ekOf_foK hdE hk), fovK_of_foK (ekOf_foK hdE hw), Bool.and_self]
+
+/-- A variable of the input of a set or a map of `smKind` has the kind of its type. -/
+theorem sm_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {T : Ty} {k : LK}
+    (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) (hc : HasColls Cd.coll v) :
+    Has K.kinds Cd k v := by
+  rcases smKind_cases hs with he | ⟨A, B, rfl, -, ht⟩
+  · exact ek_has hD he hv hc
+  · exact tab_has hD ht hv hc
+
+/-- A variable of the input of a set or a map is related by its kind to its lowering. -/
+theorem sm_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
+    (hs : smKind τ ds T = some k) {y : Value} (hy : Rep cs ss T y) :
+    VK K C k y (lowC cs ss cd K τ τs M T y) CT := by
+  rcases smKind_cases hs with he | ⟨A, B, rfl, -, ht⟩
+  · exact ek_vk hr hD hE hK he hy
+  · exact tab_vk hr hD hE hK ht hy
+
+/-- `sm_vk` of the normal form of a variable. -/
+theorem sm_vk_canon [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
+    (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
+    (hs : smKind τ ds T = some k) {x : Value} (hx : OfTy cs ss T x) :
+    VK K C k x (lowC cs ss cd K τ τs M T (canonD x)) CT :=
+  vk_leftD hr k _ _ _ (sm_vk hr hD hE hK hs (rep_canon hx)) (canonD_idem x)
+
+/-- A variable of the input of a set or a map of elements of `ekOf`, or of a map of `tabK`, has the
+kind of its type, and is related by it to its value of the query (`lowerQ`). -/
 theorem sm_env [LowKeys K τs M] {fk : Ty → Option LK} (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
     (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
     (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) (hc : HasColls Cd.coll v) :
     Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds fk T v) CT := by
-  refine ⟨ek_has hD (smKind_ek hs) hv hc, ?_⟩
+  refine ⟨sm_has hD hs hv hc, ?_⟩
   simp only [lowerQ, hs, Option.isSome_some, ite_true]
-  exact ek_vk hr hD hE hK (smKind_ek hs) (rep_self hv)
+  exact sm_vk hr hD hE hK hs (rep_self hv)
+
+/-- The types of `smTyOk`: of `ekTyOk` where `ekOf` gives the kind, and of `tabTyOk` otherwise. -/
+def SmTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty × Id)) (T' : Ty) :
+    Prop :=
+  (ekOf τ ds T').isSome = true ∧ ekTyOk D τ τs M T' = true ∨
+    ekOf τ ds T' = none ∧ tabTyOk D τ τs M T' = true
 
 theorem smTyOk_spec {T' T : Ty} (h : smTyOk D τ τs ds M T' T = true) :
-    ∃ k, smKind τ ds T' = some k ∧ T = lowTy τs M T' ∧ ekTyOk D τ τs M T' = true := by
+    ∃ k, smKind τ ds T' = some k ∧ T = lowTy τs M T' ∧ SmTyOk D τ τs ds M T' := by
   simp only [smTyOk, Bool.and_eq_true] at h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1.1
-  exact ⟨k, hk, (Inox.Lowered.tyEq_eq _ _ _ h.1.2).symm, h.2⟩
+  refine ⟨k, hk, (Inox.Lowered.tyEq_eq _ _ _ h.1.2).symm, ?_⟩
+  have h2 := h.2
+  split at h2
+  · next he => exact .inl ⟨he, h2⟩
+  · next he => exact .inr ⟨by simpa using he, h2⟩
+
+/-- A variable of the input of a set or a map of `smTyOk` is lowered to a value of its lowered type. -/
+theorem sm_hasV_low (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {T : Ty} {k : LK}
+    (hs : smKind τ ds T = some k) (hok : SmTyOk D τ τs ds M T) {y : Value} (hy : Rep cs ss T y) :
+    HasV D (lowC cs ss cd K τ τs M T y) (lowTy τs M T) := by
+  rcases smKind_cases hs with he | ⟨A, B, rfl, he, ht⟩
+  · rcases hok with ⟨-, hok⟩ | ⟨he', -⟩
+    · exact ek_hasV hF hD he hok hy
+    · rw [he] at he'; cases he'
+  · rcases hok with ⟨he', -⟩ | ⟨-, hok⟩
+    · rw [he] at he'; cases he'
+    · exact tab_hasV hF hD ht hok hy
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
@@ -972,7 +1230,7 @@ theorem sm_hasV {fk : Ty → Option LK} (hF : FoData D) (hD : DataHasV cd K cs s
     HasV D (lowerQ cs ss cd K τ τs M ds fk T' v) T := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
-  exact ek_hasV hF hD (smKind_ek hk) hok (rep_self hv)
+  exact sm_hasV_low hF hD hk hok (rep_self hv)
 
 end Elems
 end Inox.Joined

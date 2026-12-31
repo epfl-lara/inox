@@ -98,37 +98,4 @@ theorem tightTys_of_fo : ∀ {Ts : List Ty}, foTys ss (foSorts cs ss) Ts = true 
     simp only [tightTys, tightTy_of_fo h.1, tightTys_of_fo h.2, Bool.and_self]
 end
 
-mutual
-/-- Whether every function value of the type `T` that type checks is the same as itself as a function (`up`),
-or two that are the same as functions have the same results (`perS_sameRes`): function values that needn't
-terminate, of `looseUp`, take arguments of types of the second sort to results of the first, and the others
-take those of the first to results of the second. The parts of `T` that are no functions nor tuples are
-first-order. -/
-def selfResTy (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) (up : Bool) : Ty → Bool
-  | .FunctionType Ts U => (!up || looseUp lo (.FunctionType Ts U)) &&
-      (selfResTys lo cs ss (!up) Ts && selfResTy lo cs ss up U)
-  | .TupleType Ts => selfResTys lo cs ss up Ts
-  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
-/-- `selfResTy` of each type. -/
-def selfResTys (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) (up : Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => selfResTy lo cs ss up T && selfResTys lo cs ss up Ts
-end
-
-theorem selfResTys_iff {up : Bool} : ∀ {Ts : List Ty}, selfResTys lo cs ss up Ts = true ↔
-    ∀ T ∈ Ts, selfResTy lo cs ss up T = true
-  | [] => by simp [selfResTys]
-  | T :: Ts => by simp [selfResTys, selfResTys_iff (Ts := Ts)]
-
-/-- Whether `T` is a type of functions whose function values needn't terminate, and are the same as themselves as
-functions (`selfResTy`). -/
-def selfFn (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => selfResTy lo cs ss true (.FunctionType Ts U)
-  | _ => false
-
-theorem selfFn_loose {lo : List Ty} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : selfFn lo cs ss T = true) : looseUp lo T = true := by
-  cases T <;> simp only [selfFn, selfResTy, Bool.false_eq_true, Bool.and_eq_true, Bool.not_true, Bool.false_or] at h
-  exact h.1
-
 end Inox.Joined

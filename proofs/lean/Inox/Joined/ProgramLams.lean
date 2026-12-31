@@ -24,8 +24,9 @@ import all Inox.Semantics
 
 The semantics admits the closures of the lambdas that its oracle lists for the program
 (`O.lambdas P`), each with the types of its free variables. `progLams P` lists those that
-evaluating the bodies of the functions of `P` and of its interpretations comes to, and those that
-evaluating the bodies of these lambdas comes to: the list is closed (`progLams_closed`). The types
+evaluating the bodies of the functions of `P` comes to, the interpretations of `P` with bodies that are not
+pure and the lambdas that evaluating these comes to, and those that evaluating the bodies of these lambdas
+comes to: the list is closed (`listedLams_closed`). The types
 of the variables that `let` binds are those that the type check gives, which don't depend on the
 instances of functions that it reads (`tcE_unique`).
 
@@ -221,54 +222,44 @@ theorem mem_genLams {P : Program} {S : USig} {Γ : List (Id × Ty)} {e : Expr}
     x ∈ genLams P S Γ e ↔ Generic P S Γ e ∧ x ∈ lamsAll P S Γ e := by
   unfold genLams; split <;> simp_all
 
-/-- The lambdas that evaluating the bodies of functions and interpretations of `P` that type check
-generically with the types of `S` comes to, directly or in the bodies of others. -/
-noncomputable def progLamsWith (P : Program) (S : USig) : List (List (Id × Ty) × List Param × Expr) :=
-  (progFuns P).flatMap (fun | .FunDef _ _ ids pts _ body => genLams P S (ids.zip (erase_all pts)) body) ++
-    (pIs P).flatMap fun | .Interpretation _ _ ps pts _ body => genLams P S (ps.zip (erase_all pts)) body
-
-/-- The lambdas of `progLamsWith` are those that evaluating some body that type checks generically comes
-to. -/
-theorem mem_progLamsWith {P : Program} {S : USig} {x : List (Id × Ty) × List Param × Expr} (h : x ∈ progLamsWith P S) :
-    ∃ Γ e, Generic P S Γ e ∧ x ∈ lamsAll P S Γ e ∧ genLams P S Γ e ⊆ progLamsWith P S := by
-  rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
-  · obtain ⟨_, _, _, _, _, _⟩ := d
-    exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
-      List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hd, hy⟩)⟩
-  · obtain ⟨_, _, _, _, _, _⟩ := d
-    exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
-      List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hd, hy⟩)⟩
-
-/-- The lambdas of the functions of a program, which `progLamsWith` lists before those of the
-interpretations. -/
+/-- The lambdas that evaluating the bodies of the functions of `P` that type check generically with the
+types of `S` comes to, directly or in the bodies of others. -/
 noncomputable def funLamsWith (P : Program) (S : USig) : List (List (Id × Ty) × List Param × Expr) :=
   (progFuns P).flatMap fun | .FunDef _ _ ids pts _ body => genLams P S (ids.zip (erase_all pts)) body
 
+/-- The lambdas of the interpretations of `P` whose bodies are not pure, such as those with quantifiers:
+the interpretation as a lambda itself, whose closure is the value of its uninterpreted function
+(`interpClosure`), and those that evaluating its body comes to. The closures of the lambdas of pure bodies
+are admitted without a list, by the other case of `value_checks`. -/
+noncomputable def interpLamsWith (P : Program) (S : USig) : List (List (Id × Ty) × List Param × Expr) :=
+  (pIs P).flatMap fun
+    | .Interpretation _ _ ps pts _ body =>
+      if pure_expr (pSs P) body then [] else genLams P S [] (.Lambda (zip_params ps (erase_all pts)) body)
+
 /-- The lambdas that `Oracle.listing` lists, and that `LamsListed` asks an oracle to list: those of the
-functions of the program, not those of its interpretations. The closures that evaluating the body of
-an interpretation makes are admitted by the other case of `value_checks` alone, as closures of pure
-lambdas without type bindings (`InterpsPure`). So an interpretation whose body has quantifiers
-(`pure_expr`) is outside of the theorems. To list the lambdas of the interpretations too, this is
-`progLamsWith`, and the interpretations no longer need to be pure. -/
+functions of the program, and those of its interpretations whose bodies are not pure. -/
 noncomputable def listedLams (P : Program) (S : USig) : List (List (Id × Ty) × List Param × Expr) :=
-  funLamsWith P S
+  funLamsWith P S ++ interpLamsWith P S
 
-theorem listedLams_sub {P : Program} {S : USig} {x : List (Id × Ty) × List Param × Expr}
-    (h : x ∈ listedLams P S) : x ∈ progLamsWith P S :=
-  List.mem_append_left _ h
-
-/-- The lambdas of `listedLams` are those that evaluating some body that type checks generically comes
+/-- The lambdas of `listedLams` are those that evaluating some expression that type checks generically comes
 to. -/
 theorem mem_listedLams {P : Program} {S : USig} {x : List (Id × Ty) × List Param × Expr}
     (h : x ∈ listedLams P S) :
     ∃ Γ e, Generic P S Γ e ∧ x ∈ lamsAll P S Γ e ∧ genLams P S Γ e ⊆ listedLams P S := by
-  obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
-  obtain ⟨_, _, _, _, _, _⟩ := d
-  exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy => List.mem_flatMap.2 ⟨_, hd, hy⟩⟩
+  rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
+  · obtain ⟨_, _, _, _, _, _⟩ := d
+    exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy => List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hd, hy⟩)⟩
+  · obtain ⟨f, us, qs, pts, r, body⟩ := d
+    dsimp only at hm
+    split at hm
+    · cases hm
+    · next hp =>
+      exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
+        List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hd, by dsimp only; rw [ite_eq_right hp]; exact hy⟩)⟩
 
 /-- The interpretations of `P` have pure bodies, without quantifiers, and those whose evaluation comes
 to lambdas have parameters of declared types: the closures of these lambdas are admitted as closures
-of pure lambdas, without listing them. -/
+of pure lambdas, without listing them, so none is listed (`interpLamsWith_pure`). -/
 def InterpsPure (P : Program) : Prop :=
   ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P →
     pure_expr (pSs P) body = true ∧
@@ -283,20 +274,48 @@ def TysDeclared (P : Program) (S : USig) : Prop :=
       declared_type (pSs P) r = true) ∧
     ∀ f, declared_type (pSs P) (erase (S f).2.2) = true
 
+/-- What the lambda `t` has to declare to be listed: it only captures variables of declared types, since no
+closure of one that captures a proposition is admitted. Where its body comes to lambdas itself, the functions
+that it calls have results, and the fields that it selects types, that mention only their own type parameters:
+the type bindings of a closure are any, so they may bind an uninterpreted sort, which the variables that hold
+the results of functions don't follow, and the lambdas inside may capture these. -/
+abbrev LamDeclares (P : Program) (S : USig) (t : List (Id × Ty) × List Param × Expr) : Prop :=
+  declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true ∧
+    ((∃ GT σ Γ Δ ps b, LamIn P GT σ Γ t.2.2 Δ ps b) → opsE (fnFits P) (sigFits S) (selFits P) t.2.2 = true)
+
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically,
-where `S` declares the types of uninterpreted functions, which their interpretations have, and these
-lambdas only capture variables of declared types: no closure of one that captures a proposition is
-admitted. Where the body of such a lambda comes to lambdas itself, the functions that it calls have results,
-and the fields that it selects types, that mention only their own type parameters: the type bindings of a
-closure are any, so they may bind an uninterpreted sort, which the variables that hold the results of
-functions don't follow, and the lambdas inside may capture these. The program declares its types (`TysDeclared`). -/
+where `S` declares the types of uninterpreted functions, which their interpretations have, and the listed lambdas declare
+their types (`LamDeclares`). The program declares its types (`TysDeclared`). -/
 def GenericWith (P : Program) (S : USig) : Prop :=
   SigsOk P S ∧ (∀ g nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
       (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → Generic P S (ids.zip (erase_all pts)) body) ∧
-    (∀ t ∈ listedLams P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true ∧
-      ((∃ GT σ Γ Δ ps b, LamIn P GT σ Γ t.2.2 Δ ps b) → opsE (fnFits P) (sigFits S) (selFits P) t.2.2 = true)) ∧
-    TysDeclared P S
+    (∀ t ∈ listedLams P S, LamDeclares P S t) ∧ TysDeclared P S
+
+/-- The lambdas of the interpretations of `P` declare their types: where the evaluation of a pure body comes
+to lambdas, the parameters of the interpretation are of declared types, and the lambdas of the other bodies
+declare theirs (`LamDeclares`), whatever types of the uninterpreted functions the interpretations have. -/
+structure InterpsWf (P : Program) : Prop where
+  params : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P →
+    pure_expr (pSs P) body = true → (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) →
+      declared_types (pSs P) (erase_all pts) = true
+  lams : ∀ S, SigsOk P S → ∀ t ∈ interpLamsWith P S, LamDeclares P S t
+
+/-- No lambda of an interpretation is listed where their bodies are pure. -/
+theorem interpLamsWith_pure {P : Program} (h : InterpsPure P) (S : USig) : interpLamsWith P S = [] := by
+  refine List.flatMap_eq_nil_iff.2 fun i hi => ?_
+  obtain ⟨f, us, qs, pts, r, body⟩ := i
+  dsimp only
+  rw [ite_eq_left (h _ _ _ _ _ _ hi).1]
+
+/-- The listed lambdas are those of the functions where the bodies of the interpretations are pure. -/
+theorem listedLams_pure {P : Program} (h : InterpsPure P) (S : USig) : listedLams P S = funLamsWith P S := by
+  rw [listedLams, interpLamsWith_pure h, List.append_nil]
+
+/-- Pure interpretations declare the types of their lambdas. -/
+theorem InterpsPure.wf {P : Program} (h : InterpsPure P) : InterpsWf P where
+  params _ _ _ _ _ _ hi _ := (h _ _ _ _ _ _ hi).2
+  lams S _ t ht := by rw [interpLamsWith_pure h] at ht; cases ht
 
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically, for
 some types of its uninterpreted functions, which their interpretations have. -/
@@ -312,8 +331,8 @@ theorem genSig_spec {P : Program} (h : GenericBodies P) : GenericWith P (genSig 
   rw [dite_eq_left h]
   exact h.choose_spec
 
-/-- The lambdas that `Oracle.listing` lists: those that evaluating the bodies of the functions of `P`
-that type check generically comes to, directly or in the bodies of others (`listedLams`). -/
+/-- The lambdas that `Oracle.listing` lists (`listedLams`), with the types of uninterpreted functions by which
+the bodies of `P` type check generically. -/
 noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param × Expr) :=
   listedLams P (genSig P)
 
@@ -341,30 +360,48 @@ theorem progLams_fn {P : Program} {S : USig} (hG : GenericWith P S)
     (hg : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body))
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT [] (ids.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ listedLams P S :=
-  List.mem_flatMap.2 ⟨_, lookup_fun_mem hg,
-    mem_genLams.2 ⟨hG.2.1 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩
+  List.mem_append_left _ (List.mem_flatMap.2 ⟨_, lookup_fun_mem hg,
+    mem_genLams.2 ⟨hG.2.1 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
 
-theorem progLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
+theorem erase_all_none : ∀ Ts : List Ty, erase_all (Ts.map (esubst fun _ => none)) = erase_all Ts
+  | [] => rfl
+  | T :: Ts => by simp only [List.map_cons, erase_all, esubst_none, erase_erase, erase_all_none Ts]
+
+/-- The context of the body of an interpretation as a lambda. -/
+theorem lamCtx_zip (Γ : List (Id × Ty)) : ∀ (qs : List Id) (Ts : List Ty),
+    lamCtx (zip_params qs (erase_all Ts)) Γ = qs.zip (erase_all Ts) ++ Γ
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | q :: qs, T :: Ts => by
+    have h := lamCtx_zip Γ qs Ts
+    simp only [lamCtx] at h
+    simp only [lamCtx, erase_all, zip_params, param_ids, param_types, erase_erase, List.zip_cons_cons,
+      List.cons_append, h]
+
+/-- The lambdas that evaluating the body of an interpretation comes to are listed where it is not pure. -/
+theorem listedLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
     (hGT : GTSig P S GT) {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
-    {body : Expr} (hf : Interpretation.Interpretation f us qs pts r body ∈ pIs P) {T : Ty}
+    {body : Expr} (hf : Interpretation.Interpretation f us qs pts r body ∈ pIs P)
+    (hp : pure_expr (pSs P) body = false) {T : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts)) body = some T)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
-    (h : LamIn P GT [] (qs.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLamsWith P S :=
-  List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hf,
-    mem_genLams.2 ⟨⟨GT, T, hGT, hT⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
+    (h : LamIn P GT [] (qs.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ listedLams P S := by
+  have hc : lamCtx (zip_params qs (erase_all pts)) [] = qs.zip (erase_all pts) := by
+    rw [lamCtx_zip, List.append_nil]
+  refine List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hf, ?_⟩)
+  dsimp only
+  rw [ite_eq_right (by simp [hp])]
+  have hL : tcE (pCs P) (pSs P) GT [] [] (.Lambda (zip_params qs (erase_all pts)) body) = some (.FunctionType
+      (erase_all ((param_types (zip_params qs (erase_all pts))).map (esubst fun x => List.lookup x []))) T) := by
+    simp only [tcE]
+    rw [show (fun x => List.lookup x []) = fun _ : Id => (none : Option Ty) from rfl, erase_all_none, show (param_ids (zip_params qs (erase_all pts))).zip _ ++ [] = _ from hc, hT]
+    rfl
+  refine mem_genLams.2 ⟨⟨GT, _, hGT, hL⟩, .tail _ (?_ : _ ∈ lamsOf P S _ (lamCtx _ []) body)⟩
+  rw [hc]
+  exact lamsOf_of_lamIn hGT h (by simp only [Expr.Lambda.sizeOf_spec]; omega)
 
-/-- Evaluating the body of a lambda of `progLams P`, in the context of its free variables, comes to
-lambdas of `progLams P` alone. -/
-theorem progLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
-    (hGT : GTSig P S GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
-    (h0 : (Δ0, ps0, b0) ∈ progLamsWith P S)
-    (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFrees Δ0 ps0 b0))) b0 Δ ps b) :
-    (Δ, ps, b) ∈ progLamsWith P S := by
-  obtain ⟨Γ, e, hg, hm, hs⟩ := mem_progLamsWith h0
-  obtain ⟨_, h1, h2⟩ := lamsOf_body (Nat.lt_succ_self _) hm
-  exact hs (mem_genLams.2 ⟨hg, h2 (lamsOf_of_lamIn hGT h h1)⟩)
-
-/-- `progLams_closed` for the lambdas that an oracle lists. -/
+/-- Evaluating the body of a listed lambda, in the context of its free variables, comes to listed lambdas
+alone. -/
 theorem listedLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
     (hGT : GTSig P S GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
     (h0 : (Δ0, ps0, b0) ∈ listedLams P S)
@@ -397,10 +434,8 @@ theorem mem_lamEntries {P : Program} {ps : List Param} {b : Expr} {ctx : List Pa
     exact List.mem_map.2 ⟨_, h, rfl⟩
 
 /-- The oracle that the theorems about answers are of: it answers as the semantics defines, and admits
-the closures of the lambdas that evaluating the bodies of the functions of a program comes to
-(`listedLams`), besides those of pure lambdas. It doesn't list the lambdas of the interpretations:
-the closures that they make are admitted as closures of pure lambdas only, so the theorems are about
-interpretations with pure bodies (`InterpsPure`), without quantifiers. -/
+the closures of the lambdas that evaluating the bodies of the functions of a program comes to, and those
+of its interpretations with bodies that are not pure (`listedLams`), besides those of pure lambdas. -/
 noncomputable def _root_.Inox.Semantics.Oracle.listing : Oracle :=
   admitting (fun _ _ _ => true) lamEntries
 

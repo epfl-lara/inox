@@ -129,7 +129,7 @@ theorem zip_map_erase : ∀ (qs : List Id) (Ts : List Ty),
   | _ :: _, [] => by simp [erase_all]
   | q :: qs, T :: Ts => by simp [erase_all, zip_map_erase qs Ts]
 
-/-- Evaluating the body of an interpretation at an instance comes to lambdas of `progLams P`, in
+/-- Evaluating the body of an interpretation that is not pure at an instance comes to listed lambdas, in
 contexts whose types are those of the listed ones without refinements. -/
 theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)}
@@ -137,10 +137,10 @@ theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : clos
     {f : Id} (hf : q.1 = .UninterpretedFun f)
     {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
-      .Ok (.Interpretation f' us qs pts r body))
+      .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = false)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b) :
-    ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst [] Δ0 Δ := by
+    ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst [] Δ0 Δ := by
   have hS := hG
   have hm := lookup_interpretation_mem' hl
   obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, hT⟩ := hGT.unint hq hf
@@ -153,7 +153,7 @@ theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : clos
   obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of hsig hsig
     (opsFit_free (fun _ hx => by simp at hx) hcl hS.1)) h (opsE_true _)
     (ctxSubst_zip qs (by rw [hTs, esubsts_nil])) hT0
-  exact ⟨Δ0, progLams_interp hsig hm hT0 h0', hr⟩
+  exact ⟨Δ0, listedLams_interp hsig hm hp hT0 h0', hr⟩
 
 /-- The types of a context, with the type parameters replaced and refinements removed. -/
 theorem ctx_type_subst_ctx (sub : List Param) (x : Id) : ∀ ctx : List Param,
@@ -348,10 +348,10 @@ theorem zip_erase_all_erased {ids : List Id} {Ts : List Ty} :
     ∀ x U, ibVarTy (ids.zip (erase_all Ts)) x = some U → erase U = U :=
   fun _ _ h => erased_of_mem_erase_all (mem_of_zip_some h)
 
-/-- The bodies of the lambdas of `progLams P` type check generically in the context of their
+/-- The bodies of the listed lambdas type check generically in the context of their
 parameters and free variables. -/
 theorem progLams_typed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} {Δ : List (Id × Ty)}
-    {ps : List Param} {b : Expr} (h : (Δ, ps, b) ∈ progLamsWith P S) :
+    {ps : List Param} {b : Expr} (h : (Δ, ps, b) ∈ listedLams P S) :
     ∃ GT0 U, GTSig P S GT0 ∧
       tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFrees Δ ps b))) b = some U := by
   rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
@@ -360,8 +360,11 @@ theorem progLams_typed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} 
     obtain ⟨U, hU⟩ := lamsOf_typed hO h0 _ zip_erase_all_erased hT0 hm
     exact ⟨GT0, U, h0, hU⟩
   · obtain ⟨f, us, qs, pts, r, body⟩ := d
+    dsimp only at hm
+    split at hm
+    · cases hm
     obtain ⟨⟨GT0, T0, h0, hT0⟩, hm⟩ := mem_genLams.1 hm
-    obtain ⟨U, hU⟩ := lamsOf_typed hO h0 _ zip_erase_all_erased hT0 hm
+    obtain ⟨U, hU⟩ := lamsOf_typed hO h0 _ (fun _ _ h => by simp [ibVarTy] at h) hT0 hm
     exact ⟨GT0, U, h0, hU⟩
 
 /-- Evaluating the body of a listed lambda, in a context whose types are those of the listed one
@@ -374,7 +377,7 @@ theorem lamIn_listed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program}
     {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFrees Δ0 ps b))) Γ)
     {qs : List Param} {c : Expr} (h : LamIn P GT σ Γ b Δ qs c) :
     ∃ Δ1, (Δ1, qs, c) ∈ listedLams P S ∧ CtxSubst σ Δ1 Δ := by
-  obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO (listedLams_sub hl)
+  obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO hl
   obtain ⟨Δ1, h1, hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hG.1) (opsFit_closed P S σ)) h
     (progLams_ops hG hl ⟨_, _, _, _, _, _, h⟩) hC hU0
   exact ⟨Δ1, listedLams_closed h0 hl h1, hr⟩

@@ -139,14 +139,17 @@ noncomputable def tableOf (T : SmtType) (z : SmtValue) (f : SmtValue → SmtValu
 
 /-- The default of a map over keys of a sort of `finKey` is canonical where it is the default of
 its sort. -/
+theorem finKey_finite (uc : SmtUSortDom) {T : SmtType} (hT : finKey T = true) :
+    __smtx_is_finite_type uc T = true := by
+  cases T with
+  | Bool => simp [__smtx_is_finite_type, __smtx_type_bounded, native_not]
+  | BitVec w => simp [__smtx_is_finite_type, __smtx_type_bounded, native_not, native_or]
+  | _ => simp [finKey] at hT
+
 theorem default_fin_canonical (uc : SmtUSortDom) {T : SmtType} (hT : finKey T = true) {z : SmtValue}
     (hz : z = __smtx_type_default (__smtx_typeof_value z)) (hzc : __smtx_value_canonical uc z = true) :
     __smtx_map_canonical uc (.default T z) = true := by
-  have hfin : __smtx_is_finite_type uc T = true := by
-    cases T with
-    | Bool => simp [__smtx_is_finite_type, __smtx_type_bounded, native_not]
-    | BitVec w => simp [__smtx_is_finite_type, __smtx_type_bounded, native_not, native_or]
-    | _ => simp [finKey] at hT
+  have hfin := finKey_finite uc hT
   simp only [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hfin,
     ↓reduceIte, hzc, Bool.and_true]
   simp [native_veq, ← hz]
@@ -256,6 +259,44 @@ theorem map_eq_tableOf (uc : SmtUSortDom) {A B : SmtType} (hA : finKey A = true)
     intro e he hex
     exact hx (hex ▸ mem_keysOf hA (hks e he).1)
 
+/-- The map of a map of the semantics of keys of the sort `T`, with the default `d` and the entries
+`es`: its table where the sort is of `finKey`, else the map of its entries. -/
+noncomputable def mapV (T : SmtType) (d : SmtValue) (es : List (SmtValue × SmtValue)) : SmtMap :=
+  if finKey T then tableOf T (__smtx_type_default (__smtx_typeof_value d)) (fun k => lookupE d k es)
+  else mapOf T d es
+
+theorem mapV_inf {T : SmtType} (h : finKey T = false) (d : SmtValue)
+    (es : List (SmtValue × SmtValue)) : mapV T d es = mapOf T d es := by
+  simp [mapV, h]
+
+theorem mapV_fin {T : SmtType} (h : finKey T = true) (d : SmtValue)
+    (es : List (SmtValue × SmtValue)) :
+    mapV T d es = tableOf T (__smtx_type_default (__smtx_typeof_value d)) (fun k => lookupE d k es) := by
+  simp [mapV, h]
+
+theorem finKey_of_infSort {T : SmtType} (h : infSort T = true) : finKey T = false := by
+  cases T <;> simp_all [infSort, finKey]
+
+
+/-- A canonical map over keys of a sort of `finKey` is the map `mapV` of its default and entries. -/
+theorem mapV_of_canonical (uc : SmtUSortDom) {A B : SmtType} (hA : finKey A = true) {m : SmtMap}
+    (ht : __smtx_typeof_value (.Map m) = .Map A B)
+    (hc : __smtx_value_canonical uc (.Map m) = true) :
+    mapV A (__smtx_map_get_default m) (entries m) = m := by
+  obtain ⟨_, hdc, _, _⟩ := map_inv uc ht hc
+  have hz : __smtx_type_default (__smtx_typeof_value (__smtx_map_get_default m)) =
+      __smtx_map_get_default m := by
+    simp only [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite,
+      finKey_finite uc hA, ↓reduceIte, Bool.and_eq_true, native_veq, decide_eq_true_eq] at hdc
+    exact hdc.1.symm
+  have ht' := ht
+  have hc' := hc
+  simp only [__smtx_typeof_value] at ht'
+  simp only [__smtx_value_canonical] at hc'
+  obtain ⟨_, _, hlook, _⟩ := map_entries_inv uc A B m ht' hc'
+  rw [mapV_fin hA, hz]
+  conv => rhs; rw [map_eq_tableOf uc hA ht hc]
+  exact tableOf_ext fun k _ => (hlook k).symm
 end Inox.Bridge
 
 namespace Inox.Bridge
@@ -306,5 +347,187 @@ theorem simpleSort_default : ∀ {T : SmtType}, simpleSort T = true →
       simp only [native_ite, hv, Bool.false_eq_true, ↓reduceIte]
       simp [__smtx_value_canonical, __smtx_map_canonical, __smtx_map_default_canonical, native_and,
         native_ite, native_veq, hB1, hB2 uc]
+
+/-- The default of the sort of a value of a `simpleSort` is a canonical default of the maps over
+keys of a sort of `finKey`. -/
+theorem default_table_canonical (uc : SmtUSortDom) {T B : SmtType} (hT : finKey T = true)
+    (hB : simpleSort B = true) :
+    __smtx_map_canonical uc (.default T (__smtx_type_default B)) = true := by
+  obtain ⟨h1, h2⟩ := simpleSort_default hB
+  exact default_fin_canonical uc hT (by rw [h1]) (h2 uc)
+
+theorem lookupE_ok {P : SmtValue → Prop} {d x : SmtValue} {es : List (SmtValue × SmtValue)}
+    (hd : P d) (hes : ∀ e ∈ es, P e.2) : P (lookupE d x es) := by
+  rcases lookupE_mem d x es with h | ⟨e, he, h⟩
+  · rw [h]; exact hd
+  · rw [h]; exact hes e he
+
+/-- The table of a map over keys of a sort of `finKey`, whose values are of a `simpleSort`, is of
+its sort, and canonical. -/
+theorem mapV_fin_ok (uc : SmtUSortDom) {T B : SmtType} (hT : finKey T = true) (hB : simpleSort B = true)
+    {d : SmtValue} {es : List (SmtValue × SmtValue)} (hd : __smtx_typeof_value d = B)
+    (hdc : __smtx_value_canonical uc d = true)
+    (hes : ∀ e ∈ es, __smtx_typeof_value e.2 = B ∧ __smtx_value_canonical uc e.2 = true) :
+    __smtx_typeof_value (.Map (mapV T d es)) = .Map T B ∧
+      __smtx_value_canonical uc (.Map (mapV T d es)) = true := by
+  rw [mapV_fin hT, hd]
+  obtain ⟨h1, _⟩ := simpleSort_default hB
+  exact ⟨tableOf_typeof h1 fun k _ => lookupE_ok (P := fun v => __smtx_typeof_value v = B) hd
+      fun e he => (hes e he).1,
+    tableOf_canonical uc (default_table_canonical uc hT hB) fun k _ =>
+      lookupE_ok (P := fun v => __smtx_value_canonical uc v = true) hdc fun e he => (hes e he).2⟩
+
+/-! ## The values of a canonical table -/
+
+/-- The map `m` has an entry of the key `i` with the value `e`. -/
+def MEnt : SmtMap → SmtValue → SmtValue → Prop
+  | .cons j e1 m, i, e => (j = i ∧ e1 = e) ∨ MEnt m i e
+  | .default _ _, _, _ => False
+
+/-- The values of the entries of a canonical map are canonical. -/
+theorem ment_canonical (uc : SmtUSortDom) : ∀ {m : SmtMap} {i e : SmtValue},
+    __smtx_map_canonical uc m = true → MEnt m i e → __smtx_value_canonical uc e = true
+  | .cons j e1 m, i, e, hc, h => by
+    simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hc
+    simp only [MEnt] at h
+    rcases h with ⟨-, rfl⟩ | h
+    · exact hc.1.1.1.2
+    · exact ment_canonical uc hc.1.1.2 h
+  | .default _ _, _, _, _, h => by simp only [MEnt] at h
+
+/-- The leaf of the default of a canonical map is canonical. -/
+theorem leaf_canonical (uc : SmtUSortDom) : ∀ {m : SmtMap},
+    __smtx_map_canonical uc m = true → __smtx_map_canonical uc (smt_map_default_leaf m) = true
+  | .cons _ _ m, hc => by
+    simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hc
+    simpa only [smt_map_default_leaf] using leaf_canonical uc (m := m) hc.1.1.2
+  | .default _ _, hc => hc
+
+/-- An update gives its key its value, unless it is the default. -/
+theorem ment_update_new (ed : SmtValue) : ∀ (m : SmtMap) (i e : SmtValue), e ≠ ed →
+    MEnt (__smtx_map_update_aux ed m i e) i e
+  | .cons j e1 m, i, e, h => by
+    have ih := ment_update_new ed m i e h
+    simp only [__smtx_map_update_aux, __smtx_map_update_aux_no_default, native_ite, native_veq,
+      decide_eq_true_eq, Ne.symm h, ↓reduceIte]
+    split
+    · simp [MEnt]
+    · split
+      · simp [MEnt]
+      · exact .inr ih
+  | .default _ _, i, e, h => by
+    simp [__smtx_map_update_aux, __smtx_map_update_aux_no_default, native_ite, native_veq,
+      Ne.symm h, MEnt]
+
+/-- An update keeps the entries of the other keys. -/
+theorem ment_update_old (ed : SmtValue) : ∀ (m : SmtMap) (i e2 j e1 : SmtValue), j ≠ i →
+    MEnt m j e1 → MEnt (__smtx_map_update_aux ed m i e2) j e1
+  | .cons k e3 m, i, e2, j, e1, hji, h => by
+    have ih := ment_update_old ed m i e2 j e1 hji
+    simp only [MEnt] at h
+    simp only [__smtx_map_update_aux, __smtx_map_update_aux_no_default, native_ite, native_veq,
+      decide_eq_true_eq]
+    split
+    · rename_i hk
+      subst hk
+      rcases h with ⟨rfl, -⟩ | h
+      · exact absurd rfl hji
+      · split
+        · exact h
+        · exact .inr h
+    · split
+      · split
+        · exact h
+        · exact .inr h
+      · rcases h with h | h
+        · exact .inl h
+        · exact .inr (ih h)
+  | .default _ _, _, _, _, _, _, h => by simp only [MEnt] at h
+
+/-- The map of entries of distinct keys has an entry of each of them whose value is not the
+default. -/
+theorem ment_mapOf (A : SmtType) (d : SmtValue) : ∀ (es : List (SmtValue × SmtValue)),
+    (es.map Prod.fst).Nodup → ∀ p ∈ es, p.2 ≠ d → MEnt (mapOf A d es) p.1 p.2
+  | [], _, _, hp, _ => absurd hp List.not_mem_nil
+  | q :: es, hn, p, hp, hd => by
+    rw [mapOf]
+    simp only [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact ment_update_new d _ _ _ hd
+    · exact ment_update_old d _ _ _ _ _ (fun h => hn.1 (h ▸ List.mem_map_of_mem hp))
+        (ment_mapOf A d es hn.2 p hp hd)
+
+theorem keysOf_nodup (T : SmtType) : (keysOf T).Nodup := by
+  cases T with
+  | Bool => simp [keysOf]
+  | BitVec w =>
+    simp only [keysOf]
+    refine List.Nodup.map (fun a b h => ?_) List.nodup_range
+    simp only [SmtValue.Binary.injEq, true_and] at h
+    exact Int.ofNat.inj h
+  | _ => simp [keysOf]
+
+/-- A canonical table has a canonical default and canonical values at every key. -/
+theorem tableOf_values_canonical (uc : SmtUSortDom) {T : SmtType} {z : SmtValue}
+    {f : SmtValue → SmtValue} (hc : __smtx_map_canonical uc (tableOf T z f) = true) :
+    __smtx_map_canonical uc (.default T z) = true ∧
+      ∀ k ∈ keysOf T, __smtx_value_canonical uc (f k) = true := by
+  have hl : __smtx_map_canonical uc (.default T z) = true := by
+    have := leaf_canonical uc hc
+    rwa [tableOf, mapOf_leaf] at this
+  refine ⟨hl, fun k hk => ?_⟩
+  by_cases hz : f k = z
+  · rw [hz]
+    simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hl
+    exact hl.2
+  · refine ment_canonical uc hc (ment_mapOf T z _ ?_ (k, f k) ?_ hz)
+    · simpa [tableEs, List.map_map, Function.comp_def] using keysOf_nodup T
+    · simpa [tableEs] using hk
+
+/-- The store of a key in the map of entries is the map of the entries with that of the key first,
+where the map is canonical if its keys are of a finite sort. -/
+theorem store_mapV (uc : SmtUSortDom) {T : SmtType} {d x v : SmtValue}
+    {es : List (SmtValue × SmtValue)}
+    (hc : finKey T = true → __smtx_value_canonical uc (.Map (mapV T d es)) = true)
+    (hx : finKey T = true → x ∈ keysOf T) (hv : finKey T = true → __smtx_value_canonical uc v = true) :
+    __smtx_model_eval_store (.Map (mapV T d es)) x v = .Map (mapV T d ((x, v) :: es)) := by
+  cases hT : finKey T
+  · rw [mapV_inf hT, mapV_inf hT, store_eq]
+  have hc := hc hT
+  rw [mapV_fin hT] at hc ⊢
+  simp only [__smtx_value_canonical] at hc
+  obtain ⟨hz, hf⟩ := tableOf_values_canonical uc hc
+  rw [store_tableOf uc hz hf (hx hT) (hv hT), mapV_fin hT]
+  congr 1
+  apply tableOf_ext
+  intro k _
+  simp only [lookupE]
+  by_cases hk : k = x
+  · simp [hk]
+  · simp [hk, Ne.symm hk]
+
+/-- A store keeps the map of entries canonical if its keys are of a finite sort. -/
+theorem mapV_cons_canonical (uc : SmtUSortDom) {T : SmtType} {d x v : SmtValue}
+    {es : List (SmtValue × SmtValue)}
+    (hc : finKey T = true → __smtx_value_canonical uc (.Map (mapV T d es)) = true)
+    (hv : finKey T = true → __smtx_value_canonical uc v = true) :
+    finKey T = true → __smtx_value_canonical uc (.Map (mapV T d ((x, v) :: es))) = true := by
+  intro hT
+  have hc := hc hT
+  rw [mapV_fin hT] at hc ⊢
+  simp only [__smtx_value_canonical] at hc ⊢
+  obtain ⟨hz, hf⟩ := tableOf_values_canonical uc hc
+  refine tableOf_canonical uc hz fun k hk => ?_
+  simp only [lookupE]
+  split
+  · exact hv hT
+  · exact hf k hk
+
+/-- The leaf of the map of entries is of the sort of its keys. -/
+theorem mapV_leaf (T : SmtType) (d : SmtValue) (es : List (SmtValue × SmtValue)) :
+    ∃ z, smt_map_default_leaf (mapV T d es) = .default T z := by
+  cases hT : finKey T
+  · exact ⟨d, by rw [mapV_inf hT, mapOf_leaf]⟩
+  · exact ⟨_, by rw [mapV_fin hT, tableOf, mapOf_leaf]⟩
 
 end Inox.Bridge

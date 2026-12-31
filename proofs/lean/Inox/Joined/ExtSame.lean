@@ -41,7 +41,7 @@ def HasQ (O : Oracle) (P : Program) (qa : Question → Bool) (f : Value) (xs : L
 /-! ## The values -/
 
 /-- The values `v` and `w` are the same, up to the results of the functions in them, `n` deep, with any answers to
-the questions about assumptions. -/
+the questions about assumptions. Functions have such results at all arguments of type-checked closures. -/
 def SameUpTo (O : Oracle) (P : Program) : Nat → Value → Value → Prop
   | 0, v, w => v = w
   | n + 1, v, w => v = w ∨
@@ -52,7 +52,7 @@ def SameUpTo (O : Oracle) (P : Program) : Nat → Value → Value → Prop
       erase_all (O.resolve_all (env_types e') (param_types ps')) =
         erase_all (O.resolve_all (env_types e) (param_types ps)) ∧
       ∀ (qa : Question → Bool) (xs : List Value),
-        openAns O (.have_types P (.Env [] []) xs (erase_all (O.resolve_all (env_types e) (param_types ps)))) = true →
+        TCWL O P (erase_all (O.resolve_all (env_types e) (param_types ps))) xs →
         (∀ m r, apply (O.withAnswers qa) P true m v xs = .Ok r →
           ∃ k r', apply (O.withAnswers qa) P true k w xs = .Ok r' ∧ SameUpTo O P n r r') ∧
         ∀ m r', apply (O.withAnswers qa) P true m w xs = .Ok r' →
@@ -78,9 +78,27 @@ theorem sameN_mono {n m : Nat} (h : n ≤ m) {v w : Value} (hs : SameUpTo O P n 
   | refl => exact hs
   | step _ ih => exact sameN_succ ih
 
+theorem forall2_symm {α : Type} {R S : α → α → Prop} (h : ∀ a b, R a b → S b a) :
+    ∀ {xs ys : List α}, List.Forall₂ R xs ys → List.Forall₂ S ys xs
+  | _, _, .nil => .nil
+  | _, _, .cons a t => .cons (h _ _ a) (forall2_symm h t)
+
+theorem sameN_symm : ∀ {n : Nat} {v w : Value}, SameUpTo O P n v w → SameUpTo O P n w v
+  | 0, _, _, h => Eq.symm h
+  | n + 1, _, _, h => by
+    rcases h with h | ⟨xs, ys, h1, h2, h⟩ | ⟨c, tps, xs, ys, h1, h2, h3, h⟩ | ⟨ps, b, e, ps', b', e', h1, h2, h3, h⟩
+    · exact .inl h.symm
+    · exact .inr (.inl ⟨ys, xs, h2, h1, forall2_symm (fun _ _ => sameN_symm) h⟩)
+    · exact .inr (.inr (.inl ⟨c, tps, ys, xs, h2, h1, h3, forall2_symm (fun _ _ => sameN_symm) h⟩))
+    · refine .inr (.inr (.inr ⟨ps', b', e', ps, b, e, h2, h1, h3.symm, fun qa xs hx => ?_⟩))
+      have h := h qa xs (h3 ▸ hx)
+      refine ⟨fun m r hr => ?_, fun m r hr => ?_⟩
+      · obtain ⟨k, r', hk, hs⟩ := h.2 m r hr; exact ⟨k, r', hk, sameN_symm hs⟩
+      · obtain ⟨k, r', hk, hs⟩ := h.1 m r hr; exact ⟨k, r', hk, sameN_symm hs⟩
+
 /-- What `SameUpTo` says of closures. -/
 def SameClo (O : Oracle) (P : Program) (n : Nat) (f g : Value) (Ts : List Ty) : Prop :=
-  ∀ (qa : Question → Bool) (xs : List Value), openAns O (.have_types P (.Env [] []) xs Ts) = true →
+  ∀ (qa : Question → Bool) (xs : List Value), TCWL O P Ts xs →
     (∀ r, HasQ O P qa f xs r → ∃ r', HasQ O P qa g xs r' ∧ SameUpTo O P n r r') ∧
     ∀ r', HasQ O P qa g xs r' → ∃ r, HasQ O P qa f xs r ∧ SameUpTo O P n r r'
 
@@ -139,20 +157,20 @@ def reachTys (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → L
 
 /-- Whether `S` has the types of the parts of its types (`partsOfTy`), and the semantics types only values of
 type-checked closures at the types of the arguments of its functions. -/
-def argTysClosed (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (S : List Ty) : Bool :=
+def partTysOk (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (S : List Ty) : Bool :=
   S.all fun T => (partsOfTy cs ss T).all (fun U => S.any (ebeq U)) &&
     match T with
     | .FunctionType Ts _ => Ts.all (ctxTy fns cs ss) && Inox.Lowered.tysEqB (erase_all Ts) Ts
     | .RefinementType _ _ _ => false
     | _ => true
 
-/-- `T` has only functions whose arguments the semantics types as `argTysClosed` says. -/
+/-- `T` has only functions whose arguments the semantics types as `partTysOk` says. -/
 def argsOk (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  argTysClosed fns cs ss (reachTys cs ss 20 [T]) && (reachTys cs ss 20 [T]).any (ebeq T)
+  partTysOk fns cs ss (reachTys cs ss 20 [T]) && (reachTys cs ss 20 [T]).any (ebeq T)
 
-theorem closedTys_part {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {S : List Ty}
-    (h : argTysClosed fns cs ss S = true) {T U : Ty} (hT : T ∈ S) (hU : U ∈ partsOfTy cs ss T) : U ∈ S := by
-  simp only [argTysClosed, List.all_eq_true, Bool.and_eq_true] at h
+theorem partTysOk_part {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {S : List Ty}
+    (h : partTysOk fns cs ss S = true) {T U : Ty} (hT : T ∈ S) (hU : U ∈ partsOfTy cs ss T) : U ∈ S := by
+  simp only [partTysOk, List.all_eq_true, Bool.and_eq_true] at h
   obtain ⟨V, hV, he⟩ := List.any_eq_true.1 ((h T hT).1 U hU)
   rwa [ebeq_sound he]
 
@@ -291,7 +309,7 @@ theorem alike_of_rhs (hTW : O.Answered) {f g f' g' : Value} (h : ∀ qa, O.Consi
 
 /-- **The extensional equality of values with the same results is determined alike**, with the same answer. -/
 theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
-    (hS : argTysClosed (progFuns P) (pCs P) (pSs P) S = true) : ∀ (n : Nat) {T : Ty}, T ∈ S →
+    (hS : partTysOk (progFuns P) (pCs P) (pSs P) S = true) : ∀ (n : Nat) {T : Ty}, T ∈ S →
     ∀ {f f' g g' : Value}, TCW O P T f → TCW O P T g → SameUpTo O P n f f' → SameUpTo O P n g g' → DetAlike O P f g f' g'
   | 0, _, _, _, _, _, _, _, _, hf, hg => by cases hf; cases hg; exact fun _ h => h
   | n + 1, T, hT, f, f', g, g', tf, tg, hf, hg => by
@@ -324,7 +342,7 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
       obtain ⟨ys', rfl, hy⟩ := sameN_tuple hg
       refine alike_of_rhs hTW fun qa hqa => ?_
       simp only [Oracle.rhsWith]
-      exact all_ext_alike hTW hqa (lists (fun U hU => closedTys_part hS hT (by simpa [partsOfTy] using hU)) tx ty hx hy)
+      exact all_ext_alike hTW hqa (lists (fun U hU => partTysOk_part hS hT (by simpa [partsOfTy] using hU)) tx ty hx hy)
         hx.length_eq hy.length_eq
     | adt hF tx heq hta =>
       rename_i s tps c t xs Fs _
@@ -355,7 +373,7 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
       · exact ⟨fun h => absurd h.1 hcd, fun h => absurd h.1 hcd⟩
       subst hcd
       obtain rfl : Fs = Gs := by rw [hF] at hG; exact Option.some.inj hG
-      have hm : ∀ U ∈ erase_all Fs, U ∈ S := fun U hU => closedTys_part hS hT (by
+      have hm : ∀ U ∈ erase_all Fs, U ∈ S := fun U hU => partTysOk_part hS hT (by
         have hc : ∃ s' fs, Constructor.Constructor c s' fs ∈ pCs P := by
           unfold ctorTys at hF
           split at hF
@@ -378,7 +396,7 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
       have pg := tcv_params hO.toSoundRest tg
       rw [pf] at ht1 hf
       rw [pg] at ht2 hg
-      have hU : U ∈ S := closedTys_part hS hT (by simp [partsOfTy])
+      have hU : U ∈ S := partTysOk_part hS hT (by simp [partsOfTy])
       have hA : Ts.all (ctxTy (progFuns P) (pCs P) (pSs P)) = true ∧ erase_all Ts = Ts := by
         have := List.all_eq_true.1 hS _ hT
         simp only [Bool.and_eq_true] at this
@@ -405,8 +423,8 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
       all_goals
         have ho := openAns_of hqa hx
         have tx : TCWL O P Ts xs := by have := open_tcwl hO hTW hA.1 ho; rwa [hA.2] at this
-        obtain ⟨f1, f2⟩ := hf qa xs ho
-        obtain ⟨g1, g2⟩ := hg qa xs ho
+        obtain ⟨f1, f2⟩ := hf qa xs tx
+        obtain ⟨g1, g2⟩ := hg qa xs tx
       · rcases h xs hx with ⟨h1, h2⟩ | ⟨r, y, h1, h2, h3⟩
         · refine .inl ⟨fun r hr => ?_, fun r hr => ?_⟩
           · obtain ⟨r', hr', -⟩ := f2 r hr; exact h1 r' hr'

@@ -436,6 +436,64 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
         exact h fuel (h1 (hf i hfo hi))
       passed := fun i hi v v' h => rel_passed (hp i hi) h }, fun i v v' h => ?_⟩
     exact rel_lift hO hN hP up keyS key h
+
+/-- The kinds without functions (`foKind`) whose elements are first-order are of `NoFnKinds`. -/
+theorem noFnKinds_fo {A : Id → Bool} (hA : S.fo A) :
+    NoFnKinds S (fun k => foKind A k = true ∧ elemsFo S.foElem k = true) where
+  fn _ _ h := by simp [foKind] at h
+  elem _ h := by simpa only [elemsFo] using h.2
+  prop h := by simp [foKind] at h
+  tuple _ _ h := by
+    simp only [foKind, foKinds, elemsFo, elemsFos, Bool.and_eq_true] at h
+    exact ⟨⟨h.1.1, h.2.1⟩, ⟨h.1.2, h.2.2⟩⟩
+  adt c s fs hc h := by
+    have := hA.1 c s fs hc (by simpa only [foKind] using h.1)
+    exact ⟨by simpa only [foKind] using this.1, by simpa only [elemsFo] using this.2⟩
+  app c s fs ks hc h := by
+    obtain ⟨h1, h3⟩ := h
+    simp only [foKind, Bool.and_eq_true] at h1
+    exact ⟨by simp only [foKind, substFields_snd]; exact foKinds_subst h1.2 _ (hA.2 _ _ _ hc h1.1).1,
+      by simp only [elemsFo, substFields_snd]
+         exact elemsFos_subst (by simpa only [elemsFo] using h3) _ (hA.2 _ _ _ hc h1.1).2⟩
+  map _ _ h := by
+    simp only [foKind, elemsFo, Bool.and_eq_true] at h
+    exact ⟨⟨h.1.1, h.2.1⟩, ⟨h.1.2, h.2.2⟩⟩
+  set _ h := ⟨by simpa only [foKind] using h.1, by simpa only [elemsFo] using h.2⟩
+
+/-- The equality of values of a program respects their equivalence, where the oracle does. -/
+theorem veq_ev_eq (hR : O.Respects) {a b a' b' : Value} (ha : Inox.Equivalent.EV a a')
+    (hb : Inox.Equivalent.EV b b') : veq O P a' b' = veq O P a b := by
+  unfold veq
+  congr 1
+  exact propext (exists_congr fun fuel => by rw [Inox.Equivalent.value_eq_eq (P := P) (fuel := fuel) hR ha hb])
+
+/-- **The elements of bags of every stage respect the equivalence of values**, where they are
+first-order: their kinds have no functions. -/
+theorem stage_ev (hR : O.Respects) {A : Id → Bool} (hA : S.fo A)
+    (hfo : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true) :
+    ∀ n i, S.foElem i = true → ∀ a b a' b', stage O Ps P N T0 S κ n i a b →
+      Inox.Equivalent.EV a a' → Inox.Equivalent.EV b b' → stage O Ps P N T0 S κ n i a' b'
+  | 0, _, _, _, _, _, _, h, _, _ => h.elim
+  | n + 1, i, hi, _, _, _, _, h, ha, hb =>
+    rel_ev hR (noFnKinds_fo hA) (stage_ev hR hA hfo n)
+      (fun _ _ _ _ _ _ ha hb => veq_ev_eq hR ha hb) h (hfo i hi) ha hb
+
+/-- The elements of bags respect the equivalence of values where they are first-order. -/
+theorem elems_ev (hR : O.Respects) {A : Id → Bool} (hA : S.fo A)
+    (hfo : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true)
+    (i : Nat) (hi : S.foElem i = true) (a b a' b' : Value) (h : elems O Ps P N T0 S κ i a b)
+    (ha : Inox.Equivalent.EV a a') (hb : Inox.Equivalent.EV b b') : elems O Ps P N T0 S κ i a' b' :=
+  let ⟨n, h⟩ := h
+  ⟨n, stage_ev hR hA hfo n i hi a b a' b' h ha hb⟩
+
+/-- **A function of `Sig.erased` is of `ErasedFn`** for the elements of bags and their equality, where
+its calls give equivalent values at type arguments and at their erasures in both programs and the
+oracle respects the equivalence of values. -/
+theorem erasedFn_elems (hR : O.Respects) {A : Id → Bool} (hA : S.fo A)
+    (hfo : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true) {f : Id}
+    (hC : ∀ As, Inox.TypeFree.CallsErased As noGraph O Ps f ∧ Inox.TypeFree.CallsErased As noGraph O P f) :
+    ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f :=
+  ⟨hR, elems_ev hR hA hfo, fun _ _ _ _ _ _ ha hb => veq_ev_eq hR ha hb, hC⟩
 end
 
 end Inox.Encoded

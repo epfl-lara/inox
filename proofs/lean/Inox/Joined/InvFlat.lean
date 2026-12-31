@@ -13,8 +13,7 @@ import all Inox.Semantics
 
 The values that a solver compares are typed whatever is assumed (`InvDet`), where the invariants of their
 sorts have the same results on every value without functions. `invsFlat` checks this of the invariants of
-the instances `W`, with the functions that `autoInvs` finds. A construction checks the invariant of its
-sort, also where the input is read on a graph that answers other functions (`construct_holds`).
+the instances `W`, with the functions that `autoInvs` finds.
 -/
 
 namespace Inox.Joined
@@ -90,50 +89,5 @@ theorem callsAlike_flat (hO : O.SoundRest) (h : invsFlat P W = true) {s n i : Id
     exact fun {_ _ _ _ _ _ _ _} => checkInvs_calls h1 hO (Inox.Quotient.checkInvs_sort h1 hl).1 h3 θ hv
 
 end
-
-/-- What is constructed on a graph that answers none of the held functions, whatever is known of what is
-assumed, is the value of the constructor, whose invariant holds in the program. -/
-theorem construct_holds {O : Oracle} {Gs : Graph} {A : Asm} {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
-    (h : heldOk fns cs ss = true) (hG : HeldOn Gs fns cs ss)
-    {n : Int} {tps : List Ty} {tys : List TypeBinding}
-    {vars : List Binding} {c : Id} {xs : List Value} {v : Value}
-    (hv : fconstructA A Gs O (.Program fns cs ss is eqs ft) n (.Env tys vars) c tps xs = .Ok v) :
-    v = .ADTV c (tag O tys tps) xs ∧ InvHolds O (.Program fns cs ss is eqs ft) c (tag O tys tps) xs := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  obtain ⟨h1, h2⟩ := h
-  rw [fconstructA] at hv
-  simp only [env_types] at hv
-  unfold InvHolds
-  simp only [ctors, sorts]
-  split at hv <;> try cases hv
-  next c1 hc =>
-  obtain ⟨k, s, fs⟩ := c1
-  dsimp only at hv
-  split at hv <;> try cases hv
-  next d hs =>
-  obtain ⟨m, ys, inv, eq⟩ := d
-  cases inv with
-  | none =>
-    cases hv
-    refine ⟨rfl, fun _ _ _ _ _ _ _ h1 h2 => ?_⟩
-    rw [hc] at h1; cases h1
-    rw [hs] at h2; cases h2
-  | some i =>
-    dsimp only at hv
-    split at hv <;> try cases hv
-    next r hr =>
-    have e : v = .ADTV c (tag O tys tps) xs ∧ (r = .BoolV true ∨ ∃ t e, r = .PropV t e) := by
-      split at hv
-      · cases hv; exact ⟨rfl, .inl rfl⟩
-      · cases hv; exact ⟨rfl, .inr ⟨_, _, rfl⟩⟩
-      · cases hv
-    refine ⟨e.1, fun _ _ _ _ _ _ _ h3 h4 => ?_⟩
-    rw [hc] at h3; cases h3
-    rw [hs] at h4; cases h4
-    refine ⟨tps, tys, n, r, rfl, ?_, e.2⟩
-    have hi := List.all_eq_true.mp h2 i (lookup_sort_inv hs)
-    exact call_graph_of h1 hG.1 (fun _ _ => rfl)
-      (fun _ _ _ he _ h' => held_graph h1 h2 hG.1 (fun _ _ => rfl) (fun s hs => ⟨hG.2 s hs, rfl⟩) he h') i hi tps tys _ r hr
 
 end Inox.Joined

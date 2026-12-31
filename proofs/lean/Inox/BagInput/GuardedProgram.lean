@@ -23,7 +23,8 @@ the program `G` with the guarded ones. Nothing that types a value reads the bodi
 `instances_ok`, and the guarded body of an interpretation types as its original body does (`tcE_guardWrap_inv`): so
 the type check of the guarded program accepts the tables that the guarded program does (`gtOk_of_guarded`), and the
 values that the guarded program admits, the program admits (`admitted_of_guarded`, `Ask.admitted_of_guarded`). The
-lambdas of the two programs are the same (`genSig_guardInterps`, `listedLams_interps`), so evaluation keeps what the
+lambdas of the two programs are the same where the interpretations are pure (`genSig_guardInterps`,
+`listedLams_interps`), so evaluation keeps what the
 semantics admits in the guarded program where it does in the program (`keepsAdmitted_guarded`).
 
 * `tcE_ctxErased`: the type of a pure expression depends on the types of its variables only up to erasure;
@@ -307,11 +308,11 @@ theorem lamsOf_interps : ∀ n Γ e, lamsOf (.Program fs cs ss is eqv ft) S n Γ
       funext fun Γ => funext fun e => lamsOf_interps n Γ e
     cases e <;> simp only [lamsOf, hl, hs]
 
-theorem listedLams_progs :
-    listedLams (.Program fs cs ss is eqv ft) S = listedLams (.Program fs cs ss js eqv ft) S := by
+theorem funLamsWith_progs :
+    funLamsWith (.Program fs cs ss is eqv ft) S = funLamsWith (.Program fs cs ss js eqv ft) S := by
   have h : lamsOf (.Program fs cs ss is eqv ft) S = lamsOf (.Program fs cs ss js eqv ft) S :=
     funext fun n => funext fun Γ => funext fun e => lamsOf_interps n Γ e
-  unfold listedLams funLamsWith genLams lamsAll
+  unfold funLamsWith genLams lamsAll
   rw [h]
   rfl
 
@@ -320,11 +321,14 @@ end
 section
 variable {C : Coverage} {R0 Re : InputRead}
 
-/-- The lambdas that the oracle lists are those of the bodies of the functions, which the interpretations don't change. -/
-theorem listedLams_interps (is js : List Interpretation) (S : USig) :
+/-- The lambdas that the oracle lists are those of the bodies of the functions where the interpretations are pure,
+which the interpretations don't change. -/
+theorem listedLams_interps {is js : List Interpretation} (hi : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hj : InterpsPure ({ R0 with interps := js } : InputRead).program) (S : USig) :
     listedLams ({ R0 with interps := is } : InputRead).program S = listedLams ({ R0 with interps := js } : InputRead).program S := by
+  rw [listedLams_pure hi, listedLams_pure hj]
   unfold InputRead.program
-  exact listedLams_progs
+  exact funLamsWith_progs
 
 theorem closedTC_interps (is js : List Interpretation) :
     closedTC ({ R0 with interps := is } : InputRead).program = closedTC ({ R0 with interps := js } : InputRead).program :=
@@ -354,8 +358,10 @@ theorem sigsOk_guardInterps (is : List Interpretation) (S : USig) :
     obtain ⟨qs, c, hi, -, -⟩ := mem_guardInterps hm
     exact h2 f us qs pts r c (by rw [pIs_program]; exact hi)
 
-/-- The guarded program types its bodies generically with the types that the program does, and conversely. -/
-theorem genericWith_guardInterps (is : List Interpretation) (S : USig) :
+/-- The guarded program types its bodies generically with the types that the program does, and conversely, where the
+interpretations are pure. -/
+theorem genericWith_guardInterps {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (S : USig) :
     GenericWith ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S ↔
       GenericWith ({ R0 with interps := is } : InputRead).program S := by
   constructor
@@ -365,7 +371,7 @@ theorem genericWith_guardInterps (is : List Interpretation) (S : USig) :
         lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
           (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩,
       fun t ht =>
-        let ⟨hd, ho⟩ := h3 t ((listedLams_interps (R0 := R0) is (guardInterps C R0 Re is) S) ▸ ht)
+        let ⟨hd, ho⟩ := h3 t ((listedLams_interps hIP (interpsPure_guardInterps hIP) S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
             (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩⟩,
@@ -376,34 +382,37 @@ theorem genericWith_guardInterps (is : List Interpretation) (S : USig) :
         lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
           (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩,
       fun t ht =>
-        let ⟨hd, ho⟩ := h3 t ((listedLams_interps (R0 := R0) (guardInterps C R0 Re is) is S) ▸ ht)
+        let ⟨hd, ho⟩ := h3 t ((listedLams_interps (interpsPure_guardInterps hIP) hIP S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
             (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩⟩,
       h4⟩
 
-theorem genericBodies_guardInterps (is : List Interpretation) :
+theorem genericBodies_guardInterps {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
     GenericBodies ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ↔
       GenericBodies ({ R0 with interps := is } : InputRead).program :=
-  exists_congr fun S => genericWith_guardInterps is S
+  exists_congr fun S => genericWith_guardInterps hIP S
 
 /-- **The guarded program has the signatures of the program.** -/
-theorem genSig_guardInterps (is : List Interpretation) :
+theorem genSig_guardInterps {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
     genSig ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program =
       genSig ({ R0 with interps := is } : InputRead).program := by
   have h : GenericWith ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program =
       GenericWith ({ R0 with interps := is } : InputRead).program :=
-    funext fun S => propext (genericWith_guardInterps is S)
+    funext fun S => propext (genericWith_guardInterps hIP S)
   unfold genSig GenericBodies
   rw [h]
 
 /-- **The guarded program lists the lambdas of the program.** -/
-theorem progLams_guardInterps (is : List Interpretation) :
+theorem progLams_guardInterps {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
     progLams ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program =
       progLams ({ R0 with interps := is } : InputRead).program := by
   unfold progLams
-  rw [genSig_guardInterps]
-  exact listedLams_interps _ _ _
+  rw [genSig_guardInterps hIP]
+  exact listedLams_interps (interpsPure_guardInterps hIP) hIP _
 
 /-- **Evaluation keeps what the semantics admits in the guarded program**, for an oracle that lists the lambdas of the
 programs and admits every closure, where the program types its bodies generically, is closed and has pure
@@ -419,7 +428,7 @@ theorem keepsAdmitted_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
   have hAC := (hAll ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program).listed.checked
     hO.toSoundRest (hLL _) fun _ _ h => h
   exact keepsAdmitted_lamsListed hO hTA hAC.joined.orOpaque hAC.joined.ev (noOpaque_of_typingWF hTW).ev (hLL _)
-    (genSig_spec ((genericBodies_guardInterps is).2 hGB)) hcl (interpsPure_guardInterps hIP)
+    (genSig_spec ((genericBodies_guardInterps hIP).2 hGB)) hcl (interpsPure_guardInterps hIP).wf
 
 end
 
@@ -595,18 +604,19 @@ variable {C : Coverage} {R0 Re : InputRead}
 
 /-- The guarded program lists, as a membership test, the lambdas that the program lists, for an oracle that lists the
 lambdas of the programs. -/
-theorem mem_lambdas_guarded {O : Oracle} (hLL : ∀ Q, LamsListed O Q (genSig Q)) (is : List Interpretation)
-    (ps : List Param) (b : Expr) (ctx : List Param) :
+theorem mem_lambdas_guarded {O : Oracle} (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (ps : List Param) (b : Expr) (ctx : List Param) :
     mem_lambda ps b ctx (O.lambdas ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) =
       mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) := by
   apply Bool.eq_iff_iff.2
-  rw [hLL _ ps b ctx, hLL _ ps b ctx, genSig_guardInterps, listedLams_interps (guardInterps C R0 Re is) is]
+  rw [hLL _ ps b ctx, hLL _ ps b ctx, genSig_guardInterps hIP, listedLams_interps (interpsPure_guardInterps hIP) hIP]
 
 /-- **The oracle's lambdas of the guarded program are pure where those of the program are**, for an oracle that lists
 the lambdas of the programs. -/
 theorem lamsPure_guarded {O : Oracle} (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (h : O.LamsPure { R0 with interps := is }) : O.LamsPure { R0 with interps := guardInterps C R0 Re is } :=
-  fun ps b ctx hm => h ps b ctx (by rw [← mem_lambdas_guarded hLL]; exact hm)
+  fun ps b ctx hm => h ps b ctx (by rw [← mem_lambdas_guarded hLL hIP]; exact hm)
 
 /-- **The instances that the guarded program accepts, the program accepts**, where its interpretations are pure: the
 body of an interpretation types as its guarded body does (`tcE_guardWrap_inv`). -/
@@ -712,7 +722,7 @@ theorem admitted_of_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.Adm
     (h : admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v = true) :
     admitted O ({ R0 with interps := is } : InputRead).program t v = true := by
   simp only [admitted, Bool.and_eq_true] at h ⊢
-  refine ⟨admissible_of_guarded hO hIP hD (mem_lambdas_guarded hLL is) h.1, ?_⟩
+  refine ⟨admissible_of_guarded hO hIP hD (mem_lambdas_guarded hLL hIP) h.1, ?_⟩
   cases v with
   | ClosureV ps b env => simp [hAll _ _ _]
   | _ => exact h.2
@@ -785,7 +795,7 @@ theorem guardedProgram_facts {C : Coverage} {R0 Re : InputRead} {O : Oracle} (hO
         Ask.admitted O ({ R0 with interps := is } : InputRead).program T v) ∧
       O.LamsPure { R0 with interps := guardInterps C R0 Re is } :=
   ⟨keepsAdmitted_guarded hO hTA hAll hLL hGB hcl hIP, fun _ => gtOk_of_guarded hO.toSoundRest hIP,
-    Ask.admitted_of_guarded_noEq hO.toSoundRest hAll hLL hN hIP, lamsPure_guarded hLL hL⟩
+    Ask.admitted_of_guarded_noEq hO.toSoundRest hAll hLL hN hIP, lamsPure_guarded hLL hIP hL⟩
 
 /-! ## The guarded program accepts the tables of the program, with the instances of the guards -/
 
@@ -1116,7 +1126,7 @@ theorem admitted_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.Admits
     (h : admitted O ({ R0 with interps := is } : InputRead).program t v = true) :
     admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v = true := by
   simp only [admitted, Bool.and_eq_true] at h ⊢
-  refine ⟨admissible_guarded hO hIP hid hU hD (fun ps b ctx => (mem_lambdas_guarded hLL is ps b ctx).symm) h.1, ?_⟩
+  refine ⟨admissible_guarded hO hIP hid hU hD (fun ps b ctx => (mem_lambdas_guarded hLL hIP ps b ctx).symm) h.1, ?_⟩
   cases v with
   | ClosureV ps b env => simp [hAll _ _ _]
   | _ => exact h.2

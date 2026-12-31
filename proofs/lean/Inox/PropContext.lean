@@ -181,7 +181,7 @@ def stepC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
   let s := renameStep e s0
   rewriteC (bodyFacts cs ss) (fun Fs Cs t => (if (s.rule == "unused" && unusedCheck t s.result) ||
       (s.rule == "logic" && (propLogicCheck cs Fs t s.result || propCtxCheck Fs Cs t s.result)) ||
-      Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
+      Inox.Steps.InhabProg.truthCheckP cs ss 20 false s.rule Fs t s.result then some s.result
     else none).or (dropAssume s t)) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) (dropAssume s) Fs []
     s.pos e
 
@@ -793,7 +793,8 @@ theorem stepC_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns :
     · exact refinesC_of (unusedCheck_refinesT hO hc.2)
     · exact refinesC_of (propLogicCheck_refinesT hO hP hc)
     · exact propCtxCheck_refines hO hc
-    · exact refinesC_of (Inox.Steps.truthCheck_refines hO (fun h => by cases h) hTW hc)
+    · exact refinesC_of (Inox.Steps.InhabProg.truthCheckP_refines hO (by subst hP; rfl) (by subst hP; rfl)
+        (fun h => by cases h) hTW hc)
   · cases ht
 
 end

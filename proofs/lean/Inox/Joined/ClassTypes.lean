@@ -40,7 +40,8 @@ def ck (cs : List Constructor) (ss : List ADTSort) (G : Id â†’ Bool) (Fn : LK â†
       G i && (foTy ss (foSorts cs ss) (.ADTType s tps) && foKeys cs ss (.ADTType s tps))
   | .mset A k, .SetType T => ck cs ss G Fn D k T ||
       foK G (.mset A k) && (foTy ss (foSorts cs ss) (.SetType T) && foKeys cs ss (.SetType T))
-  | .mmap A B k w, .MapType K V => foK G k && (keyTy K && countless K) && ck cs ss G Fn D w V ||
+  | .mmap A B k w, .MapType K V =>
+      foK G k && A.any countless && (keyTy K && countless K) && ck cs ss G Fn D w V ||
       foK G (.mmap A B k w) && (foTy ss (foSorts cs ss) (.MapType K V) && foKeys cs ss (.MapType K V))
   | k, .FunctionType Ts U => Fn k (.FunctionType Ts U)
   | k, T => foK G k && (foTy ss (foSorts cs ss) T && foKeys cs ss T)

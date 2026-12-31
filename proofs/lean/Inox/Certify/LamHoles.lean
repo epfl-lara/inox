@@ -60,9 +60,9 @@ section
 variable [ByResults] {O : Oracle}
 
 /-- **The function values of two lambdas, one of whose bodies the steps make another that matches a term**
-(`m1`) that evaluates in `V1` as the body of the other in `V2`, are of one class (`ResOk`). -/
+(`m1`) that evaluates in `V1` as the body of the other in `V2`, are of one class (`DeepTy`). -/
 theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    (hG : ∀ e, GTSub R.program (R.stepGt e)) {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U)
+    (hG : ∀ e, GTSub R.program (R.stepGt e)) {Ts : List Ty} {U : Ty} (hU : DeepTy R.program U)
     {Γ : List (Id × Ty)} {F : List Inox.Simplified.Fact} {ps : List Param}
     {b c m1 m2 : Expr} (hc : c ∈ sameBodies R Γ F ps b) {xs : List IdPair}
     (hp : pair_expr [] [] [] (.Lambda ps c) (.Lambda ps m1) = some xs) {vs V1 V2 : List Binding}
@@ -284,7 +284,7 @@ theorem cpTerm_val {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {M : SmtModel
   have hev := ev (G := noGraph) (P := P0) hO hty hS0 (n := 0) (by
       refine ⟨fun c d i fs h => ?_, fun c k h => ?_⟩
       · simp [findCtor] at h
-      · simp [lookup_ctor] at h) (by simp [CallTy]) hty0 (.Env [] (cpEnv cp v)) u
+      · simp [lookup_ctor] at h) (by simp [Bridge.CallTy]) hty0 (.Env [] (cpEnv cp v)) u
     (fun x T hx w hw => by
       rw [cpCtx_lookup] at hx
       obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hx
@@ -428,7 +428,7 @@ structure Template.Vals (t : Template) (s : LamSrc) (D : List Data) (v ws w' : L
 /-- The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of, where the closures of the two are of one class. -/
 theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {L : Link}
+    {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U)) {t : Template}
@@ -516,7 +516,7 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
   let us (p : LiftCap) : Value := if K p then v' p else v p
   have hws : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (ws p) (us p) ∧
-      (us p = v p ∨ EqTy D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
+      (us p = v p ∨ EqTyF D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
     intro p hp
     by_cases hK : K p
     · have := hw' p (hkeep p hp hK.1 hK.2)
@@ -571,12 +571,11 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
 
 /-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of.** -/
-theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResTold O R.program) {L : Link}
+theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U))
-    (hU : resOkB R Ts U = true)
+    (hU : resOkB R U = true)
     {c : Expr} (hc : c ∈ sameBodies R (s.tys R L Ts) (s.facts R L Ts) s.ps s.b) {t : Template}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
   simp only [Template.ok, Bool.and_eq_true] at ht
@@ -595,7 +594,7 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
   · cases hxs
   next xs hxs' =>
   rw [Template.pairsOk, List.all_eq_true] at hxs
-  refine csame_of_evals hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) hc
+  refine csame_of_evals hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hU) hc
     (lamPairsOf_eq hxs')
     (V1 := cpEnv (t.cps s) v ++ env_vars (capture (.Env [] (s.vars ws)) (.Lambda s.ps s.b)))
     hs1 hself
@@ -829,7 +828,7 @@ def Template.kinds (t : Template) : List HoleKind :=
 def LamSrc.lifts (R : InputRead) (L : Link) (s : LamSrc) : List (List HoleKind × LamSrc) :=
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
-    if resOkB R Ts U then
+    if resOkB R U then
       (s.bodies R L Ts).filterMap fun c =>
         let t := templateOf s c
         if t.ok R L s Ts U c then some (t.kinds, t.lift s) else none
@@ -848,9 +847,9 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
       (srcPairs R L D (fun s _ => [s.b]) t1 t2).map fun ts => (ts.filter fun t => t.1 != t.2).eraseDups
     else []
 
-theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
   unfold LamSrc.lifts at hq
@@ -869,12 +868,12 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
   · cases hq
   next ht =>
   cases hq
-  exact h.lift hO hEC hTW hR hD hty hw hT hU hc ht
+  exact h.lift hO hTW hD hty hw hT hU hc ht
 
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
-theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {ts : List (SmtTerm × SmtTerm)} (hts : ts ∈ liftPairs R L D s1 s2)
@@ -888,8 +887,8 @@ theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
   swap
   · cases hts
   obtain ⟨ts', hts', rfl⟩ := List.mem_map.mp hts
-  refine srcPairs_eq hO hEC hTW hR hD (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h1 hm1)
-    (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
+  refine srcPairs_eq hO hTW hD (LamSrc.lifts_coded hO hTW hD hty hw h1 hm1)
+    (LamSrc.lifts_coded hO hTW hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
   · rw [List.mem_singleton.mp hc]
     exact .head _
   · by_cases he : t.1 = t.2
@@ -943,7 +942,7 @@ theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (
 theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
-    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
+    (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L) (h5 : L'.appTy R = L.appTy R)
     (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
   have hs : letSrc? R L' D = letSrc? R L D := by
@@ -975,8 +974,7 @@ def refPairs (R : InputRead) (r : TermSteps) (L : Link) (n1 n2 : LamRef) :
 theorem refPairs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     refPairs { R with interps := is } r L = refPairs R r L := by
   funext n1 n2
-  simp only [refPairs, srcOk2, srcOkB_interps, withRefs_interps, lamPairs_interps]
-  rfl
+  simp only [refPairs, srcOk2_interps, lamPairs_interps]
 
 end
 

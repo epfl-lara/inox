@@ -140,14 +140,16 @@ theorem call_graph_of_eq (hB : heldFuns Q fs B = true) (hG : ∀ f, B.contains f
   | Stuck => rfl
   | OutOfFuel => rfl
 
-theorem construct_graph_eq (hI : (invNames ss).all B.contains = true)
+theorem construct_graph_eq (hI : CtorsHeld Q B cs ss)
     (hcall : ∀ f, B.contains f = true → ∀ tps tenv vs,
       (fcallA A G O P n f tps tenv vs) = (fcallA A' G' O P n f tps tenv vs))
-    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    (env : Env) {c : Id} (hc : Q c = true) (tps : List Ty) (vs : List Value) :
     (fconstructA A G O P n env c tps vs) = (fconstructA A' G' O P n env c tps vs) := by
   refine sub_of_eq (by rw [fconstructA]) (by rw [fconstructA]) ?_
   dsimp only
-  cases lookup_ctor cs c with
+  have hi := hI c hc
+  unfold invIn at hi
+  cases hk : lookup_ctor cs c with
   | Ok k =>
     obtain ⟨_, s, _⟩ := k
     dsimp only
@@ -158,8 +160,7 @@ theorem construct_graph_eq (hI : (invNames ss).all B.contains = true)
       | none => rfl
       | some inv =>
         dsimp only
-        have hm : B.contains inv = true :=
-          List.all_eq_true.mp hI inv (lookup_sort_inv hs)
+        have hm : B.contains inv = true := by simpa [hk, hs] using hi
         eq_step (hcall inv hm _ _ _)
     | Stuck => rfl
     | OutOfFuel => rfl
@@ -196,13 +197,13 @@ macro "graph_auto_eq" : tactic => `(tactic| repeat' (first
       have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | eq_step (hcall _ (by simp only [he]) _ _ _)
-  | exact construct_graph_eq hI hcall _ _ _ _
-  | eq_step (construct_graph_eq hI hcall _ _ _ _)
+  | exact construct_graph_eq hI hcall _ (by simp only [he]) _ _
+  | eq_step (construct_graph_eq hI hcall _ (by simp only [he]) _ _)
   | (split <;> rename_i heq <;> (try rw [heq]) <;> try dsimp only)
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem held_graph_step_eq (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem held_graph_step_eq (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     (hpred : 0 < n → ∀ e env, heldE Q B e = true →
@@ -223,7 +224,7 @@ theorem held_graph_step_eq (hB : heldFuns Q fs B = true) (hI : (invNames ss).all
 end
 
 theorem held_graph_k_eq {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE Q B e = true →
@@ -235,7 +236,7 @@ theorem held_graph_k_eq {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eq
 /-- **A held expression has equal results on any two graphs** that answer none of the functions that
 it may call. -/
 theorem held_graph_eq {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool}
-    {B : List Id} (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    {B : List Id} (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {n : Int} {env : Env} {e : Expr} (he : heldE Q B e = true) :

@@ -232,13 +232,31 @@ def tyOfE (S : TySig) : Nat → List (Id × Ty) → Expr → Option Ty
     | .MapMerge _ a b => either a b
     | .Error => none
 
+/-- `S` where the calls of the functions of `props` are propositions. -/
+def TySig.withProps (S : TySig) (props : List Id) : TySig :=
+  { S with fns := S.fns.map fun (f, tps, U) => (f, tps, if props.contains f then .PropType else U) }
+
+/-- Whether `e` applies a function value whose results are propositions, as the type of the function
+value says (`tyOfE`), maybe under bindings, assumptions and conditionals. -/
+def appliesProp (S : TySig) : List (Id × Ty) → Expr → Bool
+  | Γ, .Application f _ => match tyOfE S 1000 Γ f with
+    | some (.FunctionType _ .PropType) | some (.PiType _ .PropType) => true
+    | _ => false
+  | Γ, .IfExpr _ a b | Γ, .PropIf _ a b => appliesProp S Γ a || appliesProp S Γ b
+  | Γ, .Assume _ b | Γ, .PropAssume _ b => appliesProp S Γ b
+  | Γ, .Let x a b => appliesProp S (match tyOfE S 1000 Γ a with
+    | some T => (x, T) :: Γ
+    | none => Γ) b
+  | _, _ => false
+
 /-- `e` with the connectives, conditionals, equalities and assumptions over propositions read as
 propositional ones (`Inox.Input.isProp`), where the calls of the functions of `props` are
 propositions, as are the variables of `vars`, which lets around `e` bind to propositions. With
 `ext`, where the solver compares functions by their values, its equalities of values of types that
 contain functions are also read as `ExtEquals`, its memberships of such values in sets as
 `ExtElementOfSet` and its inclusions of sets of such values as `ExtSubsetOf`, which are
-propositions too. So are those of values of types that hold quotients of `eqs`, the sorts with their
+propositions too. So are applications of function values whose results are propositions (`appliesProp`),
+and those of values of types that hold quotients of `eqs`, the sorts with their
 equivalences, whose equivalences are of `props`. Otherwise, an expression without calls of functions
 of `props` and without lets of propositions is read as it is. -/
 def propify (ext : Bool) (eqs : List (Id × Id)) (S : TySig) (props : List Id) :
@@ -254,21 +272,36 @@ def propify (ext : Bool) (eqs : List (Id × Id)) (S : TySig) (props : List Id) :
     let fnTy : Expr → Bool := fun a => match tyOfE S 1000 Γ a with
       | some T => hasFn S.ctors ext pq false 100 [] T
       | none => false
+    let isProp : Expr → Bool := fun a =>
+      Inox.Input.isProp a props vars || appliesProp (S.withProps props) Γ a
     match e with
     | .Equals a b =>
       let a' := go a
       let b' := go b
-      if Inox.Input.isProp a' props vars || Inox.Input.isProp b' props vars then .PropEquals a' b'
+      if isProp a' || isProp b' then .PropEquals a' b'
       else if fnTy a || fnTy b then .ExtEquals a' b'
       else .Equals a' b'
     | .ElementOfSet a s => if fnTy a || fnTy s then .ExtElementOfSet (go a) (go s) else .ElementOfSet (go a) (go s)
     | .SubsetOf a b => if fnTy a || fnTy b then .ExtSubsetOf (go a) (go b) else .SubsetOf (go a) (go b)
-    | .Not a => Inox.Input.mkNot (go a) props vars
-    | .And es => Inox.Input.mkAnd (es.attach.map fun ⟨x, _⟩ => go x) props vars
-    | .Or es => Inox.Input.mkOr (es.attach.map fun ⟨x, _⟩ => go x) props vars
-    | .Implies a b => Inox.Input.mkImplies (go a) (go b) props vars
-    | .IfExpr c a b => Inox.Input.mkIte (go c) (go a) (go b) props vars
-    | .Assume p b => Inox.Input.mkAssume (go p) (go b) props vars
+    | .Not a =>
+      let a' := go a
+      if isProp a' then .PropNot a' else .Not a'
+    | .And es =>
+      let es' := es.attach.map fun ⟨x, _⟩ => go x
+      if es'.any isProp then .PropAnd es' else .And es'
+    | .Or es =>
+      let es' := es.attach.map fun ⟨x, _⟩ => go x
+      if es'.any isProp then .PropOr es' else .Or es'
+    | .Implies a b =>
+      let a' := go a
+      let b' := go b
+      if isProp a' || isProp b' then .PropImplies a' b' else .Implies a' b'
+    | .IfExpr c a b =>
+      let c' := go c
+      if isProp c' then .PropIf c' (go a) (go b) else .IfExpr c' (go a) (go b)
+    | .Assume p b =>
+      let p' := go p
+      if isProp p' then .PropAssume p' (go b) else .Assume p' (go b)
     | .PropNot a => .PropNot (go a)
     | .PropAnd es => .PropAnd (es.attach.map fun ⟨x, _⟩ => go x)
     | .PropOr es => .PropOr (es.attach.map fun ⟨x, _⟩ => go x)
@@ -277,12 +310,12 @@ def propify (ext : Bool) (eqs : List (Id × Id)) (S : TySig) (props : List Id) :
     | .PropIf c a b => .PropIf (go c) (go a) (go b)
     | .PropAssume p b => .PropAssume (go p) (go b)
     | .Let x a b =>
-      let Γ' := match tyOfE S 1000 Γ a with
+      let a' := go a
+      let Γ' := match tyOfE (S.withProps props) 1000 Γ a' with
         | some T => (x, T) :: Γ
         | none => Γ
-      let a' := go a
       .Let x a' (propify ext eqs S props n Γ' b
-        (Inox.Input.isProp.letVars x (Inox.Input.isProp a' props vars) vars))
+        (Inox.Input.isProp.letVars x (isProp a') vars))
     | .Forall ps b => .Forall ps (under ps b)
     | .Lambda ps b => .Lambda ps (under ps b)
     | .Application f args => .Application (go f) (args.attach.map fun ⟨x, _⟩ => go x)
@@ -379,7 +412,8 @@ def propFuns (ext : Bool) (eqs : List (Id × Id)) (S : TySig)
   | 0, props => props
   | n + 1, props =>
     let props' := bodies.filterMap fun (f, Γ, b) =>
-      if props.contains f || Inox.Input.isProp (propify ext eqs S props 1000 Γ b) props then some f
+      let b' := propify ext eqs S props 1000 Γ b
+      if props.contains f || Inox.Input.isProp b' props || appliesProp (S.withProps props) Γ b' then some f
       else none
     if props'.length == props.length then props else propFuns ext eqs S bodies n props'
 

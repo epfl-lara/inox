@@ -151,6 +151,25 @@ theorem distinct_ev : ∀ {xs ys : List Value}, equiv_values xs ys = true →
     obtain ⟨n, hn⟩ := h1 a (List.mem_of_getElem? ha)
     exact ⟨n, by rw [← Equivalent.value_eq_eq hR h.1 e]; exact hn⟩
 
+/-- `distinct_ev`, of the elements that hold no function. -/
+theorem free_distinct_ev : ∀ {xs ys : List Value}, equiv_values xs ys = true →
+    List.Pairwise (fun a b => contains_function a = false → contains_function b = false →
+      ∃ n, O.value_eq P n b a = .Ok false) xs →
+    List.Pairwise (fun a b => contains_function a = false → contains_function b = false →
+      ∃ n, O.value_eq P n b a = .Ok false) ys
+  | [], [], _, _ => .nil
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | x :: xs, y :: ys, h, hp => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := List.pairwise_cons.1 hp
+    refine List.pairwise_cons.2 ⟨fun b hb f1 f2 => ?_, free_distinct_ev h.2 h2⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hb
+    obtain ⟨a, ha, e⟩ := (values_at h.2).2 i b hi
+    obtain ⟨n, hn⟩ := h1 a (List.mem_of_getElem? ha)
+      ((Equivalent.contains_function_eqv h.1).trans f1) ((Equivalent.contains_function_eqv e).trans f2)
+    exact ⟨n, by rw [← Equivalent.value_eq_eq hR e h.1]; exact hn⟩
+
 /-- Equivalent values have the same shapes. -/
 theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape}
     {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
@@ -218,23 +237,22 @@ theorem valid_class {c : Id} {θ : List Ty} {xs ys : List Value} (h : Classes.Sa
   | symm _ ih => exact ih.symm
   | trans _ _ i1 i2 => exact i1.trans i2
 
-omit hR in
-theorem pos_ev {v w : Value} (h : Pos O P v)
-    (hw : equiv_value v w = true) : Pos O P w := by
+theorem pos_ev {F : Id → List Ty → Option (List Shape)} {S : Shape} {v w : Value} (h : Pos O P F S v)
+    (hw : equiv_value v w = true) : Pos O P F S w := by
   induction h generalizing w with
-  | @base v k hk =>
+  | @base S v k hk =>
     have := (Equivalent.eqv_iff _ _).1 hw
     cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
       (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
   | tuple _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .tuple fun y hy => ?_
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
-    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
-    exact ih x (List.mem_of_getElem? hx) e
-  | set _ ih =>
-    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .set fun y hy => ?_
+    refine .tuple fun p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := (values_at h).2 i _ a
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
+  | set ht hd _ ih =>
+    obtain ⟨u, ws, rfl, et, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set (et ▸ ht) (free_distinct_ev hR h hd) fun y hy => ?_
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
     obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
     exact ih x (List.mem_of_getElem? hx) e
@@ -254,10 +272,10 @@ theorem pos_ev {v w : Value} (h : Pos O P v)
       exact ih2 k' v' m e2
   | adt hv _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .adt (.equiv h hv) fun y hy => ?_
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
-    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
-    exact ih x (List.mem_of_getElem? hx) e
+    refine .adt (.equiv h hv) fun ss hs p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := (values_at h).2 i _ a
+    exact ih ss hs (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
   | quot h0 =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     exact .quot h0

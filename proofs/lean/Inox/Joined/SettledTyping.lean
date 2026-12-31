@@ -4,6 +4,7 @@ module
 public import Inox.Joined.BoolInv
 public import Inox.Joined.RefinedTyping
 public import Inox.Joined.Up
+public import Inox.Joined.SettledDefs
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -40,27 +41,6 @@ open Inox.QaFree
 /-- The question holds by determination where it isn't determined not to. -/
 def Settled (O : Oracle) (q : Question) : Prop :=
   openAns O q = true → O.DetC QEquiv.SQ q true
-
-mutual
-/-- Types without function values, of the sorts `S`, whose refinements are predicates of `ok`. -/
-def settledTy (ok : Expr → Bool) (S : List Id) : Ty → Bool
-  | .FunctionType _ _ | .PiType _ _ => false
-  | .TupleType Ts => settledTys ok S Ts
-  | .SetType T | .BagType T => settledTy ok S T
-  | .MapType K V => settledTy ok S K && settledTy ok S V
-  | .ADTType s Ts => S.contains s && settledTys ok S Ts
-  | .RefinementType _ T p => settledTy ok S T && ok p
-  | .SigmaType ps T => settledPs ok S ps && settledTy ok S T
-  | _ => true
-/-- `settledTy` of each type. -/
-def settledTys (ok : Expr → Bool) (S : List Id) : List Ty → Bool
-  | [] => true
-  | T :: Ts => settledTy ok S T && settledTys ok S Ts
-/-- `settledTy` of the type of each parameter. -/
-def settledPs (ok : Expr → Bool) (S : List Id) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => settledTy ok S T && settledPs ok S ps
-end
 
 /-- The types bound in an environment of types, and in the environments of their bindings, are of
 `settledTy`. -/
@@ -343,9 +323,6 @@ section
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {F : Id → Bool}
 
-/-- The predicates that read no answers and give Booleans, as their syntax shows. -/
-def settledPred (fns : List FunDef) (F : Id → Bool) (p : Expr) : Bool := qaFree F p && boolExpr fns p
-
 theorem settled_holds (hO : O.Sound) (hT : O.Answered)
     (hF : QaProg F (.Program fns cs ss is eqs ft)) {p : Expr} (hp : settledPred fns F p = true)
     (E : Env) : Settled O (.holds (.Program fns cs ss is eqs ft) E p) := fun h => by
@@ -384,10 +361,6 @@ theorem settled_invariant (hO : O.Sound) (hT : O.Answered)
   refine hT.step fun qa' _ => ?_
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
   exact ⟨n, _, key qa', rfl⟩
-
-/-- The fields of the constructors of the sorts `S` are of `settledTy`. -/
-def settledFields (ok : Expr → Bool) (S : List Id) (cs : List Constructor) : Bool :=
-  cs.all fun | .Constructor _ s fs => !S.contains s || settledPs ok S fs
 
 /-- What `SettledProg` asks, by the syntax of the program. -/
 theorem settledProg_ok (hO : O.Sound) (hT : O.Answered)

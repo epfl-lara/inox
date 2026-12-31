@@ -159,7 +159,7 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
           (fun a ha' => no_closure_hasV hT.2.2.2.1 (hk a ha'))
           fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')] at hdist
         simp only [Result.Ok.injEq, decide_eq_true_eq] at hdist
-        exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hd hes', hdist, hdn,
+        exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hd hes', hdist, hdn,
           fun e he => ⟨(hes e he).1.2, (hes e he).2.2⟩⟩
       · rintro ⟨hv, hn, hdn, hns⟩
         obtain ⟨A'', B'', es', d', he, hA', hB', -, -, -, hd, hes⟩ := hasV_map hv
@@ -241,7 +241,7 @@ theorem QBindTy.hasV_C (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
         erase_frag hT.2.1] at h'
       obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
       have hall := map_has_type_memC hO hTW hes
-      exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+      exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2
         (QBindTy.hasV_C hO hTW hD hPD hb hT.2.1 hd) fun e he =>
           ⟨QBindTy.hasV_C hO hTW hD hPD ha hT.1 (hall e he).1,
             QBindTy.hasV_C hO hTW hD hPD hb hT.2.1 (hall e he).2⟩
@@ -295,17 +295,26 @@ theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
     obtain ⟨es, hes, rfl⟩ := exists_allP hex
     have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
       fun e he => ⟨(hes e he).1, (hes e he).2.2.1⟩
-    refine ⟨.MapV A B es dv, ?_, hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hdT hes',
+    refine ⟨.MapV A B es dv, ?_, hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hdT hes',
       ⟨?_, hdn, nodupEs_iff.mpr fun e he => ⟨(hes e he).2.1, (hes e he).2.2.2⟩⟩⟩
-    · have : trV D (.MapV A B es dv) =
-          .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
-        simp only [trV, erase_frag hT.1, hdv]
+    · rcases hT.2.2.1 with hkI | hkF
+      · have : trV D (.MapV A B es dv) =
+            .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
+          simp only [trV, erase_frag hT.1, hdv]
+          rw [mapV_inf hkI.finKey]
+          congr 1
+          apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
+            (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
+          intro x
+          rw [trEs_eq, ← hwsL]
+        rw [this, ← hm]
+      · simp only [trV, erase_frag hT.1, hdv]
+        conv => rhs; rw [← mapV_of_canonical uc hkF.1 h hc]
+        rw [mapV_fin hkF.1, mapV_fin hkF.1]
         congr 1
-        apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
-          (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
-        intro x
+        apply tableOf_ext
+        intro x _
         rw [trEs_eq, ← hwsL]
-      rw [this, ← hm]
     · rw [map_keys_eq]
       simpa [List.map_map, Function.comp_def] using hwsN
 

@@ -1,0 +1,10 @@
+(set-info :status unsat)
+; The result type of an uninterpreted function on a quotient holds of each of its calls.
+(declare-datatype Rat ((rat (num (Tuple Int Int)))))
+(define-fun eqv ((x (Tuple Int Int)) (y (Tuple Int Int))) Bool (= ((_ tuple.select 0) x) ((_ tuple.select 0) y)))
+(datatype-equality Rat eqv)
+(define-fun nn ((q Rat)) Int ((_ tuple.select 0) (num q)))
+(declare-fun h ((q Rat)) (! Int :var r :restrict (>= r (nn q))))
+(declare-const q Rat)
+(assert (< (h q) (nn q)))
+(check-sat)

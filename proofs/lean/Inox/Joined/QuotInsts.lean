@@ -22,9 +22,7 @@ import all Inox.Semantics
 
 The instances of the datatypes that the link of an input lowers (`allInsts`), those of them whose
 values are typed where their fields are (`quotInsts`), as these are of flat types (`flatTyB`), and the
-kinds of these (`typedInsts`). The others have a field of sets or maps of values that aren't primitive:
-the typing of such a set asks for elements that the program finds different, which the lowering doesn't
-follow.
+kinds of these (`typedInsts`). The others have a field of bags, or of maps of values that aren't primitive.
 -/
 
 namespace Inox.Joined
@@ -34,11 +32,11 @@ open Inox.Quotient (ctorSort fieldTysB allCtors detBs inList)
 /-! ## Flat types -/
 
 mutual
-/-- The type holds no collection but sets and maps of integers, Booleans, strings and unsigned bit-vectors, and its
-widths, formats and arities are those of values. -/
+/-- The type holds no bag, its maps are of integers, Booleans, strings and unsigned bit-vectors, and its widths,
+formats and arities are those of values. Its sets may be of any such type. -/
 def flatTyB (ss : List ADTSort) : Ty → Bool
   | .TupleType ts => flatTysB ss ts
-  | .SetType A => (collPrim A).isSome && HasTyOk ss A
+  | .SetType A => flatTyB ss A
   | .MapType A B => ((collPrim A).isSome && HasTyOk ss A) && ((collPrim B).isSome && HasTyOk ss B)
   | .BagType _ => false
   | T => HasTyOk ss T
@@ -61,7 +59,7 @@ theorem flatTyB_ok {ss : List ADTSort} : ∀ {T : Ty}, flatTyB ss T = true → H
   | .TupleType ts, h => by
     simp only [flatTyB] at h; simp only [HasTyOk]; exact flatTysB_ok h
   | .SetType _, h => by
-    simp only [flatTyB, Bool.and_eq_true] at h; simp only [HasTyOk]; exact h.2
+    simp only [flatTyB] at h; simp only [HasTyOk]; exact flatTyB_ok h
   | .MapType _ _, h => by
     simp only [flatTyB, Bool.and_eq_true] at h
     simp only [HasTyOk, h.1.2, h.2.2, Bool.and_self]

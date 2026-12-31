@@ -8,6 +8,7 @@ public import Inox.BagInput.GuardedInterpsHyps
 public import Inox.BagInput.GuardedProgram
 public import Inox.BagInput.GuardHoldsNA
 public import Inox.BagInput.GuardedClasses
+public import Inox.BagInput.GuardRefined
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -70,6 +71,7 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) :
     unintDeclCheck C R0 = true ∧ (Re.total = true → R0.total = true) ∧
@@ -82,7 +84,7 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq] at hK
   obtain ⟨-, -, hg0, -, hb0, -⟩ := hK
-  obtain ⟨hGB, hcl⟩ := genericB_ok hg0 hfit
+  obtain ⟨hGB, hcl⟩ := genericB_ok hg0 hfit hIP.wf
   have hGw0 := genSig_spec hGB
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at hv
@@ -91,7 +93,7 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
   refine ⟨hud, fun he => by rw [htot]; exact he, fun hu ps b ctx hm => ?_, hGB, hcl⟩
   have hL : LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 := by
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
-    rw [← progLamsC_eq hAg hb0] at hl
+    rw [listedLams_pure hIP, ← progLamsC_eq hAg hb0] at hl
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
   simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
   exact hlp.resolve_left hu _ (lamsCertOf_lams C R0 (withMerges C Re) hL)
@@ -136,7 +138,8 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     ∀ c ∈ R0.contracts, ∀ vs,
       Inox.Lowered.ParamsTyped O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.Env [] []) vs c.ps →
         Inox.Lowered.ParamsTyped O ({ R0 with interps := is } : InputRead).program (.Env [] []) vs c.ps := by
-  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hfit hit
+  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hIP hfit hit
+  have htot := guardsRefined_of (C := C) hO hTA (hAA _) hit (unintTyOf_of_decl hud) htot
   have hL := hLP (unint_ne_of_guarded hud hu)
   have hsne : sortsNoEq R0 = true := by
     simp only [guardsUnused, List.all_eq_false, Bool.not_eq_eq_eq_not, Bool.not_true] at hu
@@ -146,14 +149,14 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
   have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
-  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hL
+  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hIP hL
   have hadm := admitted_guarded_eq (C := C) (Re := Re) hO.toSoundRest hAA hLL hIP hid (unintTyOf_of_decl hud)
     (fun n xs => (distinct_values_of_alike hO.toSoundRest
       (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
         (pCs_program { R0 with interps := guardInterps C R0 Re is })
         (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
   obtain ⟨hqk, hfc⟩ := hchk
-  have hfna := (queryGuardOk_plain hqk).1
+  have hfna := queryGuardOk_noAsm hqk
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=
@@ -235,7 +238,8 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   cases hu : guardsUnused C R0 Re
   case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid hIP hfit hit
   case false =>
-  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hfit hit
+  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hIP hfit hit
+  have htot := guardsRefined_of (C := C) hO hTA (hAA _) hit (unintTyOf_of_decl hud) htot
   have hL := hLP (unint_ne_of_guarded hud hu)
   have hsne : sortsNoEq R0 = true := by
     simp only [guardsUnused, List.all_eq_false, Bool.not_eq_eq_eq_not, Bool.not_true] at hu
@@ -245,14 +249,14 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
-  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hL
+  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hIP hL
   have hadm := admitted_guarded_eq (C := C) (Re := Re) hO.toSoundRest hAA hLL hIP hid (unintTyOf_of_decl hud)
     (fun n xs => (distinct_values_of_alike hO.toSoundRest
       (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
         (pCs_program { R0 with interps := guardInterps C R0 Re is })
         (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
   obtain ⟨hqk, hfc, hcu, hcv, hcc⟩ := hchk hu
-  have hfna := (queryGuardOk_plain hqk).1
+  have hfna := queryGuardOk_noAsm hqk
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=

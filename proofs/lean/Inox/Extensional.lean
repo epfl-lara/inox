@@ -209,27 +209,30 @@ theorem ExtEqn.of_wfc (hO : O.Sound) (hT : O.Answered) {a b : Value}
   rw [with_answer_eqs.2.2.2]
   exact e
 
-/-- Where the program compares functions by their values, two closures are equal where, at each
-list of arguments of the types of the parameters of the first, neither has a value, or both have
-values that are equal. -/
-theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    {env env' : Env} (hw : ExtEqn O P (.ClosureV ps b env) (.ClosureV ps' b' env')) :
-    O.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env') = true ↔
+/-- The definition of the extensional equality of two closures, where the program compares functions by
+their values, with answers `qa` that may be `true` to more extensional equalities than those of the oracle:
+at each list of arguments of the types of the parameters of the first, neither has a value, or both have
+values that are equal by `qa`. -/
+theorem ext_rhs_closure (hO : O.Sound) (hE : IsExt P) {qa : Question → Bool} (hqa : ExtLe O.answer qa)
+    {ps ps' : List Param} {b b' : Expr} {env env' : Env} :
+    O.rhsWith qa (.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env')) = true ↔
       ∀ vs, O.have_types P noEnv vs
           (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
         ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
           (∀ a, ¬Has O P (.ClosureV ps' b' env') vs a)) ∨
         ∃ a c, Has O P (.ClosureV ps b env) vs a ∧ Has O P (.ClosureV ps' b' env') vs c ∧
-          O.ext_equal P a c = true := by
+          qa (.ext_equal P a c) = true := by
+  have hap : ∀ n f vs, apply_with O qa P true n f vs = apply O P true n f vs := fun n f vs => by
+    rw [← apply_with_answer']; exact (apply_with_congr' (fun _ => hqa.guard) n f vs).symm
+  have hty : ∀ env vs ts, qa (.have_types P env vs ts) = O.have_types P env vs ts :=
+    fun _ _ _ => (hqa.1 _ (by simp [Question.IsExt])).symm
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   simp only [IsExt] at hE
   subst hE
-  change O.answer (.ext_equal _ _ _) = true ↔ _
-  rw [hw]
   simp only [Oracle.rhsWith]
   simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
     decide_eq_false_iff_not]
-  simp only [apply_with_answer', answer_have_types, answer_ext_equal]
+  simp only [hap, hty]
   refine forall_congr' fun vs => ?_
   constructor
   · rintro (h | h | ⟨n, a, c, ⟨ha, hc⟩, he⟩) hvs
@@ -245,6 +248,22 @@ theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b
           ⟨(apply_mono_all hO (Int.le_max_left n m) _ vs).ok hn,
             (apply_mono_all hO (Int.le_max_right n m) _ vs).ok hm⟩, he⟩)
     · exact .inl (by simpa using hvs)
+
+/-- Where the program compares functions by their values, two closures are equal where, at each
+list of arguments of the types of the parameters of the first, neither has a value, or both have
+values that are equal. -/
+theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
+    {env env' : Env} (hw : ExtEqn O P (.ClosureV ps b env) (.ClosureV ps' b' env')) :
+    O.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env') = true ↔
+      ∀ vs, O.have_types P noEnv vs
+          (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
+        ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
+          (∀ a, ¬Has O P (.ClosureV ps' b' env') vs a)) ∨
+        ∃ a c, Has O P (.ClosureV ps b env) vs a ∧ Has O P (.ClosureV ps' b' env') vs c ∧
+          O.ext_equal P a c = true := by
+  change O.answer (.ext_equal _ _ _) = true ↔ _
+  rw [hw]
+  exact ext_rhs_closure hO hE ⟨fun _ _ => rfl, fun _ _ _ h => h⟩
 
 /-- Values of `BaseV` are equal where `value_eq` compares them equal. -/
 theorem ext_equal_base (hO : O.Sound) {a : Value} (ha : BaseV a) (c : Value) :

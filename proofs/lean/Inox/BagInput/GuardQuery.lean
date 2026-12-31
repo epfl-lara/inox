@@ -48,30 +48,21 @@ theorem funsNoAsm_spec {R : InputRead} (h : funsNoAsm R = true) {g : Id} {tps : 
     AsmsOk (fun _ => False) body :=
   noAsm_sound _ body (Nat.lt_succ_self _) (List.all_eq_true.1 h _ hf)
 
-/-- The variables of `R` hold no functions nor propositions, so that what is asked of their values is asked of
-collections only. -/
-def varsPlain (R : InputRead) : Bool :=
-  (queryCtx R).all fun p => plainTy (fnFreeOf R).contains p.2
-
-theorem varsPlain_spec {R : InputRead} (h : varsPlain R = true) {x : Id} {T : Ty} (hx : (x, T) ∈ queryCtx R) :
-    plainTy (fnFreeOf R).contains T = true :=
-  List.all_eq_true.1 h _ hx
-
 /-- The queries of `R` type check as propositions in the context of its variables, with the classes of the
 types of their quantifiers checked, and their leaves assume no propositions; its functions assume none either
-(`funsNoAsm`), and its variables hold no functions (`varsPlain`). -/
+(`funsNoAsm`). -/
 def queryGuardOk (R : InputRead) : Bool :=
   hasTyFieldsB R.program && (queryCtx R).all (fun p => HasTyOk R.sorts p.2) &&
   (R.query.all fun q =>
     tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q) &&
-  funsNoAsm R && varsPlain R && (queryCtx R).all (fun p => eqCovB R.program (erase p.2))
+  funsNoAsm R && (queryCtx R).all (fun p => eqCovB R.program (erase p.2))
 
 theorem queryGuardOk_spec {R : InputRead} (h : queryGuardOk R = true) :
     hasTyFieldsB R.program = true ∧ (∀ p ∈ queryCtx R, HasTyOk R.sorts p.2 = true) ∧
     ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q =
       true ∧ qNoAsm q = true := by
   simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2⟩
 
 /-- What `queryGuardOk` says of the types of the variables, at any interpretations: `hok` of `hq_of_parts`. -/
 theorem queryGuardOk_hok {R0 : InputRead} (h : queryGuardOk R0 = true) (is : List Interpretation) :
@@ -81,8 +72,8 @@ theorem queryGuardOk_hok {R0 : InputRead} (h : queryGuardOk R0 = true) (is : Lis
   intro p hp
   have hm : (p.1, R0.tyOf p.1 p.2) ∈ queryCtx R0 := List.mem_map.2 ⟨p, hp, rfl⟩
   simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
-  have h1 := h.1.1.1.1.1
-  have h2 := h.1.1.1.1.2 _ hm
+  have h1 := h.1.1.1.1
+  have h2 := h.1.1.1.2 _ hm
   have h3 := h.2 _ hm
   simp only [Bool.and_eq_true]
   refine ⟨⟨?_, ?_⟩, ?_⟩
@@ -90,9 +81,9 @@ theorem queryGuardOk_hok {R0 : InputRead} (h : queryGuardOk R0 = true) (is : Lis
   · unfold InputRead.program; exact h2
   · unfold InputRead.program at h3 ⊢; exact h3
 
-theorem queryGuardOk_plain {R : InputRead} (h : queryGuardOk R = true) : funsNoAsm R = true ∧ varsPlain R = true := by
+theorem queryGuardOk_noAsm {R : InputRead} (h : queryGuardOk R = true) : funsNoAsm R = true := by
   simp only [queryGuardOk, Bool.and_eq_true] at h
-  exact ⟨h.1.1.2, h.1.2⟩
+  exact h.1.2
 
 theorem guardCheck_false_of_unused {C : Coverage} {R0 Re : InputRead} (h : guardsUnused C R0 Re = true) (f : Id) :
     guardCheck C R0 Re f = false := by

@@ -96,15 +96,15 @@ def bodiesGeneric (R : InputRead) : Bool :=
   R.funs.all fun
     | .FunDef _ _ ids pts _ body => !hasLam 1000 body || genericAt R (ids.zip (erase_all pts)) body
 
-/-- `listedLams`, computed. -/
+/-- `funLamsWith`, computed: the listed lambdas, where the bodies of the interpretations are pure. -/
 def progLamsC (R : InputRead) : List (List (Id × Ty) × List Param × Expr) :=
   R.funs.flatMap fun | .FunDef _ _ ids pts _ body => genLamsC R (ids.zip (erase_all pts)) body
 
 theorem progLamsC_eq {R : InputRead} {S : USig}
     (hS : R.SigAgree S) (h : bodiesGeneric R = true) :
-    progLamsC R = listedLams R.program S := by
+    progLamsC R = funLamsWith R.program S := by
   simp only [bodiesGeneric, List.all_eq_true] at h
-  unfold progLamsC listedLams funLamsWith
+  unfold progLamsC funLamsWith
   refine List.flatMap_congr fun d hd => ?_
   obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
   exact genLamsC_eq hS (h _ hd)
@@ -141,15 +141,16 @@ def lamsListedB (R : InputRead) (Ls : List LambdaEntry) : Bool :=
     ((progLamsC R).map lamEntry).all fun | .LambdaEntry ps b ctx => entryIn ps b ctx Ls
 
 /-- **The entries that `lamsListedB` accepts are, as a membership test, those of the lambdas of the
-input**, with the types of uninterpreted functions that it declares. -/
+input**, with the types of uninterpreted functions that it declares, where the bodies of its interpretations are
+pure. -/
 theorem lamsListed_of_check {R : InputRead} {S : USig}
-    (hS : R.SigAgree S) {Ls : List LambdaEntry}
+    (hS : R.SigAgree S) (hIP : InterpsPure R.program) {Ls : List LambdaEntry}
     (h : lamsListedB R Ls = true) :
     ∀ ps b ctx, mem_lambda ps b ctx Ls = true ↔
       ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams R.program S := by
   simp only [lamsListedB, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hg, h1⟩, h2⟩ := h
-  rw [← progLamsC_eq hS hg]
+  rw [listedLams_pure hIP, ← progLamsC_eq hS hg]
   have hE : ∀ ps b ctx, mem_lambda ps b ctx ((progLamsC R).map lamEntry) = true ↔
       ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ progLamsC R := fun ps b ctx => by
     rw [mem_lambda_iff]
@@ -172,8 +173,8 @@ theorem lamsListed_of_check {R : InputRead} {S : USig}
 
 /-- `lamsListed_of_check`, for an oracle that lists the entries. -/
 theorem lamsListed_of_lists {O : Oracle} {R : InputRead} {S : USig}
-    (hS : R.SigAgree S)
+    (hS : R.SigAgree S) (hIP : InterpsPure R.program)
     (h : lamsListedB R (O.lambdas R.program) = true) : LamsListed O R.program S :=
-  lamsListed_of_check hS h
+  lamsListed_of_check hS hIP h
 
 end Inox.Joined

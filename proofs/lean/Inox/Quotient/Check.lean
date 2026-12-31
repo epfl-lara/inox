@@ -593,7 +593,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
     | none => none
   | .FiniteSet es t =>
     match K.ty t with
-    | .sh S => if allT Γ (isT (.sh S)) es then some (.sh (.set S)) else none
+    | .sh S => if allT Γ (isT (.sh S)) es && (K.tg [t]).all (fun u => (shapeT u).same S) then some (.sh (.set S)) else none
     | _ => none
   | .SetAdd a b =>
     match setOf (infer Γ false a) with
@@ -1176,8 +1176,10 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
     split at h
     case h_2 => cases h
     split at h <;> cases h
-    next hs => exact .setLit fun e he =>
-      (allT_sound hK Γ es hs e he).2 _ (isT_eq (allT_sound hK Γ es hs e he).1)
+    next hs =>
+    simp only [Bool.and_eq_true] at hs
+    exact .setLit (fun e he => (allT_sound hK Γ es hs.1 e he).2 _ (isT_eq (allT_sound hK Γ es hs.1 e he).1))
+      (by rw [hK.tg]; exact fun u hu => Shape.same_eq (List.all_eq_true.1 hs.2 u hu))
   | .SetAdd a b, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h

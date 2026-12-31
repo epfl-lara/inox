@@ -1139,7 +1139,7 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   refine ⟨hvT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV]
   rw [trV_map_retag (B := B) xs d hA' hA]
-  exact trV_select hS.data hA hkA hd hxs x
+  exact trV_select_ok hS.data hA hkA hd hxs hxT
 
 /-- The agreement for the update of a map. -/
 private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k w : Expr}
@@ -1163,10 +1163,10 @@ private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D 
   rename_i ys hys
   cases he
   obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
-  refine ⟨hasV_map_of' hA' hB' hA hB hkA hEM.1 hEM.2 hd hysT, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_map_of' hA' hB' hA hB hkA hEM.1 hEM.2.1 hEM.2.2 hd hysT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
   rw [trV_map_retag (B := B) xs d hA' hA, trV_map_retag (B := B) ys d hA' hA]
-  exact trV_store hS.data hA hkA hd hxs hysT hxT hyT hl
+  exact trV_store_ok hS.data hA hkA hd hxs hysT hxT hyT hl
 
 end EvCases
 

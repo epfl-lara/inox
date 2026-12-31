@@ -161,7 +161,7 @@ theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P 
       fun h hR => ⟨fun x hm => let ⟨y, hm', h⟩ := h.1 x hm; ⟨y, hm', hR x y (hx x hm).selfT (hy y hm').selfT h⟩,
         fun y hm => let ⟨x, hm', h⟩ := h.2 y hm; ⟨x, hm', hR x y (hx x hm').selfT (hy y hm).selfT h⟩⟩
     by_cases hf : foI P (.SetType T)
-    · obtain ⟨h1, h2⟩ := canonD_set_eq.mp (csame_fo hf.1 (.step h0))
+    · obtain ⟨h1, h2⟩ := canonD_set_eq.mp (csame_fo hf.1 hf.2 (.step h0))
       exact mk (R := fun x y => canonD x = canonD y) ⟨fun x hm => (h1 x hm).imp fun _ h => ⟨h.1, h.2.symm⟩, h2⟩
         fun _ _ h1 h2 h => csame_of_fo (by simpa only [FoTy, foTy] using hf.1) (FoKeys.set hf.2) h1 h2 h
     rcases h with h | h
@@ -182,7 +182,7 @@ theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P 
       exact mk (evs_setR he) fun x y sx sy h => .step ⟨sx, sy, .inr h⟩
 
 /-- The defaults of maps of one class are of one class. -/
-theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a b) :
+theorem csame_map_dflt {K V : Ty} (hc : countless K = true) {a b : Value} (h : CSame O P (.MapType K V) a b) :
     ∃ k t xs d k' t' ys d', a = .MapV k t xs d ∧ b = .MapV k' t' ys d' ∧ CSame O P V d d' := by
   induction h with
   | symm _ ih =>
@@ -201,7 +201,7 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
     refine ⟨k, t, xs, d, k', t', ys, d', rfl, rfl, ?_⟩
     by_cases hf : foI P (.MapType K V)
     · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV hd.selfT hd'.selfT
-        (canonD_map_iff.mp (csame_fo hf.1 (.step h0))).1
+        (canonD_map_iff.mp (csame_fo hf.1 hf.2 (.step h0))).1
     rcases h with h | h
     · cases h with
       | tr l hl h1 h2 =>
@@ -210,6 +210,7 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
           cases h with
           | base h => simp [baseV] at h
           | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+          | permK hF hk ha hb hc' => exact (permK_map_inf hc hF hk ha hb hc').1
           | map _ hd _ => exact hd
           | mapS _ _ _ _ hd _ => exact hd
         exact .step ⟨hd.selfT, hd'.selfT, .inl (.tr l hl (dr h1) (dr h2))⟩
@@ -239,7 +240,7 @@ theorem lookupK_relC {R : Ty → Value → Value → Prop} {K V : Ty} {κ : Int}
   · exact h
 
 /-- Maps of one class give values of one class to each class of keys. -/
-theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : CSame O P (.MapType K V) a b) :
+theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) (hc : countless K = true) {a b : Value} (h : CSame O P (.MapType K V) a b) :
     ∃ k t xs d k' t' ys d', a = .MapV k t xs d ∧ b = .MapV k' t' ys d' ∧
       ∀ κ, CSame O P V (lookupK κ xs d) (lookupK κ ys d') := by
   induction h with
@@ -264,7 +265,7 @@ theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : 
       · rw [h]; exact (hz _ _ hm).2.selfT
     by_cases hf : foI P (.MapType K V)
     · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV (lk hx hd) (lk hy hd')
-        ((canonD_map_iff.mp (csame_fo hf.1 (.step h0))).2 κ)
+        ((canonD_map_iff.mp (csame_fo hf.1 hf.2 (.step h0))).2 κ)
     rcases h with h | h
     · cases h with
       | tr l hl h1 h2 =>
@@ -273,7 +274,8 @@ theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : 
           cases h with
           | base h => simp [baseV] at h
           | perm hF hk => exact absurd ⟨hF, hk⟩ hf
-          | map h hd _ => exact lookupK_rel (.same (trm_cls (perFo_fo hKp) h κ)) hd
+          | permK hF hk ha hb hc' => exact (permK_map_inf hc hF hk ha hb hc').2 κ
+          | map h hd _ => exact lookupK_rel (.same (trm_cls (perFo_fo hKp) (perFo_keys hKp) h κ)) hd
           | mapS _ _ _ h hd _ => exact lookupK_rel (h κ) hd
         exact .step ⟨lk hx hd, lk hy hd', .inl (.tr l hl (dr h1) (dr h2))⟩
       | per on h =>
