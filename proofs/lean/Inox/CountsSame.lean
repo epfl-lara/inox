@@ -1492,4 +1492,42 @@ theorem keysInf_sameBy {ρ : Id → Id} {S : Id → Bool} {Ps P : Program}
   simp only [keysInf]
   rw [← renameTy_erase, bounded_count_sameBy H C 1 (inS_erase ht)]
 
+/-- Any ADT type that `count_upto` counts has a sort with no equality. -/
+theorem count_upto_adt_no_eq {ss : List ADTSort} {cs : List Constructor} {k c m : Int}
+    {s : Id} {tps : List Ty} (h : count_upto ss cs k c (.ADTType s tps) = some m) :
+    ∃ n tparams inv, lookup_sort ss s = .Ok (.Sort n tparams inv none) := by
+  rw [count_upto] at h
+  cases hl : lookup_sort ss s with
+  | Stuck => rw [hl] at h; cases h
+  | OutOfFuel => rw [hl] at h; cases h
+  | Ok sd =>
+    obtain ⟨n, tparams, inv, eqv⟩ := sd
+    cases eqv with
+    | none => exact ⟨n, tparams, inv, rfl⟩
+    | some f => rw [hl] at h; cases h
+
+/-- Any ADT type that `bounded_count` counts has a sort with no equality. -/
+theorem bounded_count_adt_no_eq {ss : List ADTSort} {cs : List Constructor} {c m : Int}
+    {s : Id} {tps : List Ty} (h : bounded_count ss cs c (.ADTType s tps) = some m) :
+    ∃ n tparams inv, lookup_sort ss s = .Ok (.Sort n tparams inv none) := by
+  rw [bounded_count_eq] at h
+  unfold boundedCount at h
+  cases hd : keyDepth ss cs (sortDepths ss cs) (.ADTType s tps) with
+  | none => rw [hd] at h; cases h
+  | some d =>
+    rw [hd] at h
+    exact count_upto_adt_no_eq h
+
+/-- Any constructor of a counted ADT type has `sort_equality P cid = none`. -/
+theorem bounded_count_ctor_no_eq {P : Program} {c m : Int} {s cid c' : Id}
+    {tps : List Ty} {fields : List Param}
+    (h : bounded_count (progSorts P) (progCtors P) c (.ADTType s tps) = some m)
+    (hc : lookup_ctor (progCtors P) cid = .Ok (.Constructor c' s fields)) :
+    sort_equality P cid = none := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+    simp only [progSorts, progCtors] at h hc
+    obtain ⟨n, tparams, inv, hs⟩ := bounded_count_adt_no_eq h
+    simp only [sort_equality, hc, hs]
+
 end Inox.CountsSame

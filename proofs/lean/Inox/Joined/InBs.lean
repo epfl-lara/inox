@@ -230,7 +230,7 @@ theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := b
 theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R r L := by
   funext c e e'
   unfold quantProp
-  rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
+  rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs, refinements_inBs]
   rfl
 
 theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :

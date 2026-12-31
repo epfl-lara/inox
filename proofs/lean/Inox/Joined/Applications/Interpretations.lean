@@ -532,6 +532,7 @@ theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   funext c e e'
   unfold quantProp
   rw [sig_interps, plowIn_interps, lowM_interps, guardElem_interps, freeElem_interps]
+  rw [refs_interps]
   rfl
 
 theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

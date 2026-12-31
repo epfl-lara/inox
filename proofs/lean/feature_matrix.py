@@ -519,6 +519,144 @@ MATRIX_CASES = [
 (assert (not (= (@ ((_ tuple.select 1) (pack a)) x) (+ x (num (rep a))))))""",
         FUNCTION_EQUALITIES,
     ),
+    (
+        "guarded-unint-refinement-chain",
+        "refinements",
+        ("RefinementType", "TupleType", "IntegerType", "BooleanType"),
+        ("UninterpretedCall", "FunctionInvocation", "Tuple", "TupleSelect",
+         "GreaterThan", "GreaterEquals", "And", "Not", "Equals"),
+        """(declare-fun g ((! Int :var x :restrict (> x 0))) (! Int :var r :restrict (>= r 0)))
+(declare-fun h ((! Int :var y :restrict (>= y 0))) (! Int :var s :restrict (> s 0)))
+(define-fun pair ((x (! Int :var v :restrict (> v 0)))) (Tuple Int Int)
+  (tuple (g x) (h (g x))))
+(declare-const a Int)
+(assert (and (> a 0) (not (and (>= ((_ tuple.select 0) (pair a)) 0)
+                                (> ((_ tuple.select 1) (pair a)) 0)))))""",
+        ("none",),
+    ),
+    (
+        "transitive-congruence-hof-adt",
+        "adt",
+        ("ADTType", "FunctionType", "TupleType", "IntegerType", "BooleanType"),
+        ("ADT", "ADTSelector", "Tuple", "TupleSelect", "Lambda", "Application",
+         "FunctionInvocation", "Equals", "Plus", "And", "Not"),
+        """(declare-datatypes ((Box 0)) (((MkBox (unbox Int)))))
+(declare-const a Int)
+(declare-const b Int)
+(declare-const c Int)
+(define-fun step ((f (-> Int Int)) (x Int)) Int (f (unbox (MkBox x))))
+(assert (and (= a b) (= b c)
+             (not (= (tuple (MkBox a) (step (lambda ((z Int)) (+ z 1)) a))
+                     (tuple (MkBox c) (+ c 1))))))""",
+        FUNCTION_EQUALITIES,
+    ),
+    (
+        "called-predicate-existential-witness",
+        "quantifiers",
+        ("PropType", "ADTType", "RefinementType", "IntegerType", "BooleanType"),
+        ("Forall", "PropNot", "PropAnd", "FunctionInvocation", "ADT", "ADTSelector",
+         "GreaterEquals", "Equals"),
+        """(declare-datatypes ((Wrap 0)) (((MkWrap (val (! Int :var v :restrict (>= v 0)))))))
+(define-fun isPos ((w Wrap)) Bool (>= (val w) 0))
+(declare-const n Int)
+(assert (and (>= n 0)
+             (not (exists ((w Wrap)) (and (isPos w) (= (val w) n))))))""",
+        ("none",),
+    ),
+    (
+        "disjunctive-blockers-sets-maps",
+        "sets",
+        ("SetType", "MapType", "ADTType", "IntegerType", "BooleanType"),
+        ("FiniteSet", "SetAdd", "ElementOfSet", "FiniteMap", "MapApply",
+         "MapUpdated", "MapMerge", "ADT", "ADTSelector", "IsConstructor",
+         "IfExpr", "Or", "And", "Not", "Equals"),
+        """(declare-datatypes ((Opt 0)) (((None) (Some (get Int)))))
+(declare-const s (Set Int))
+(declare-const m (Array Int Int))
+(declare-const k (Array Int Int))
+(declare-const o Opt)
+(declare-const x Int)
+(assert (or (and (is-Some o) (= (get o) x) (not (member x (insert s (get o)))))
+            (and (not (is-Some o)) (not (is-None o)))
+            (and (member x s)
+                 (not (= (select (map.merge s (store m x 1) k) x)
+                         (ite (member x s) 1 (select k x)))))))""",
+        ("none",),
+    ),
+    (
+        "drop-inhabty-prop-pi-sigma",
+        "quantifiers",
+        ("PropType", "RefinementType", "FunctionType", "PiType", "SigmaType",
+         "MapType", "TupleType", "IntegerType", "BooleanType"),
+        ("Forall", "PropImplies", "PropAnd", "PropNot", "Lambda", "Application",
+         "TupleSelect", "MapApply", "MapUpdated", "BooleanLiteral",
+         "IntegerLiteral", "GreaterEquals", "Equals"),
+        """(declare-const x Int)
+(declare-const m (Array Int Bool))
+(declare-const p (Tuple (! Int :var k :restrict (>= k 0)) Bool))
+(assert (and (forall ((q Bool) (u (! Int :var v :restrict (= v v)))
+                      (f (-> (! Int :var a) (! Int :var r :restrict (= r r))))
+                      (t (Tuple (! Int :var w) Bool))
+                      (n (Array Int Int)))
+               (=> (and (>= x 0) (not (not true)))
+                   (= (select (store m x true) x) (@ (lambda ((z Int)) true) ((_ tuple.select 0) p)))))
+             (>= x 0)
+             (not (= (select (store m x true) x) true))))""",
+        FUNCTION_EQUALITIES,
+    ),
+    (
+        "quotient-count-bisim-bag-map",
+        "quotients",
+        ("ADTType", "RefinementType", "BagType", "MapType", "BooleanType",
+         "BVType", "IntegerType"),
+        ("ADT", "ADTSelector", "FiniteBag", "BagAdd", "MultiplicityInBag",
+         "FiniteMap", "MapApply", "MapUpdated", "FunctionInvocation",
+         "BVLiteral", "Times", "GreaterThan", "GreaterEquals", "Equals"),
+        """(declare-datatype Ratio ((ratio (num Int) (den (! Int :var d :restrict (> d 0))))))
+(declare-datatype Frac ((frac (rep Ratio))))
+(define-fun same ((a Ratio) (b Ratio)) Bool (= (* (num a) (den b)) (* (num b) (den a))))
+(datatype-equality Frac same)
+(declare-const a Frac)
+(declare-const b Frac)
+(declare-const bg (Bag (! Int :var e :restrict (>= e 0))))
+(declare-const mb (Array (_ BitVec 2) Bool))
+(assert (and (= (num (rep a)) 1) (= (den (rep a)) 2)
+             (= (num (rep b)) 2) (= (den (rep b)) 4)
+             (= a b)
+             (not (and (= (bag.multiplicity 0 (bag.insert bg 0))
+                          (+ (bag.multiplicity 0 bg) 1))
+                       (= (select (store mb #b01 true) #b01) true)))))""",
+        ("none",),
+    ),
+    (
+        "multi-bag-literal-in-refinement",
+        "bags",
+        ("BagType", "RefinementType", "IntegerType", "BooleanType"),
+        ("FiniteBag", "BagUnion", "MultiplicityInBag", "FunctionInvocation",
+         "Equals", "Plus", "IntegerLiteral"),
+        """(define-fun hasTwo ((b (! (Bag Int) :var x :restrict
+  (= x (bag.union (bag.union (as bag.empty Int) (bag.singleton 1 1)) (bag.singleton 2 1))))))
+  Int
+  (+ (bag.multiplicity 1 b) (bag.multiplicity 2 b)))
+(declare-const b (Bag Int))
+(assert (and (= b (bag.union (bag.union (as bag.empty Int) (bag.singleton 1 1)) (bag.singleton 2 1)))
+             (not (= (hasTwo b) 2))))""",
+        ("none",),
+    ),
+    (
+        "lift-conn-left-assume-let",
+        "refinements",
+        ("RefinementType", "IntegerType", "BooleanType"),
+        ("Assume", "Let", "And", "Or", "Not", "Implies", "Error",
+         "Plus", "GreaterThan", "GreaterEquals", "BooleanLiteral", "IntegerLiteral"),
+        """(declare-const x Int)
+(declare-const y Int)
+(assert (not (=> (and (assume (>= x 0) (> (+ x 1) 0)) (>= y 0))
+                 (let ((s (+ x y)))
+                   (or (and (>= s 0) (not (and false (error "dead" Bool))))
+                       false)))))""",
+        ("none",),
+    ),
 ]
 
 

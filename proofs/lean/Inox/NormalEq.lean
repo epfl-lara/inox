@@ -184,6 +184,362 @@ theorem value_eq_map_c {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
 
 end Coll
 
+/-! ## All key types (infinite and finite) via `distinctCountC` and `keysCoverC` -/
+
+theorem append_entries_eq : ∀ xs ys : List MapEntry, append_entries xs ys = xs ++ ys
+  | [], _ => rfl
+  | e :: xs, ys => by simp only [append_entries, List.cons_append, append_entries_eq xs ys]
+
+theorem dedup_length_cons_not_mem {α : Type} {a : α} {xs : List α} (ha : a ∉ xs) :
+    (a :: xs).dedup.length = xs.dedup.length + 1 := by
+  have hp : (a :: xs).dedup.Perm (a :: xs.dedup) :=
+    (List.perm_ext_iff_of_nodup (List.nodup_dedup _)
+      (List.nodup_cons.mpr ⟨by simpa only [List.mem_dedup] using ha, List.nodup_dedup _⟩)).mpr
+      fun x => by simp only [List.mem_dedup, List.mem_cons]
+  rw [hp.length_eq, List.length_cons]
+
+theorem nodup_length_le_of_subset {α : Type} : ∀ {K U : List α},
+    K.Nodup → (∀ a ∈ K, a ∈ U) → K.length ≤ U.length
+  | [], _, _, _ => Nat.zero_le _
+  | a :: K, U, hnd, hsub => by
+    have haU := hsub a List.mem_cons_self
+    have hK := List.nodup_cons.mp hnd
+    have h1 := List.length_erase_of_mem haU
+    have h2 := List.length_pos_of_mem haU
+    have ih := nodup_length_le_of_subset hK.2 (U := U.erase a) fun x hx =>
+      (List.mem_erase_of_ne (by rintro rfl; exact hK.1 hx)).mpr (hsub x (List.mem_cons_of_mem _ hx))
+    simp only [List.length_cons]
+    omega
+
+theorem subset_of_nodup_subset_le {α : Type} {K U : List α}
+    (hK : K.Nodup) (hsub : ∀ a ∈ K, a ∈ U) (hle : U.length ≤ K.length) :
+    ∀ a ∈ U, a ∈ K := by
+  intro a ha
+  by_contra hna
+  have h1 := nodup_length_le_of_subset (List.nodup_cons.mpr ⟨hna, hK⟩) (U := U) fun x hx =>
+    (List.mem_cons.mp hx).elim (fun h => h ▸ ha) (hsub x)
+  simp only [List.length_cons] at h1
+  omega
+
+/-- Whether the distinct normal-form keys of `xs` and `ys` reach the count that `P` computes for
+the key type `k`, matching `keys_cover` when `O.value_eq` compares keys by `canonD`. -/
+noncomputable def keysCoverC (P : Program) (k : Ty) (xs ys : List MapEntry) : Bool :=
+  match P with
+  | .Program _ cs ss _ _ _ =>
+    match bounded_count ss cs 1 (erase k) with
+    | none => false
+    | some _ =>
+      let m : Int := Int.ofNat (distinctCountC xs ys)
+      match bounded_count ss cs (m + 1) (erase k) with
+      | some c => decide (c ≤ m)
+      | none => false
+
+theorem keysCoverC_symm (P : Program) (k : Ty) (xs ys : List MapEntry) :
+    keysCoverC P k xs ys = keysCoverC P k ys xs := by
+  cases P; simp only [keysCoverC, distinctCountC_symm]
+
+theorem keysCoverC_erase {P : Program} {k k' : Ty} (h : erase k = erase k')
+    (xs ys : List MapEntry) : keysCoverC P k xs ys = keysCoverC P k' xs ys := by
+  cases P; simp only [keysCoverC, h]
+
+theorem keysCoverC_keysInf {P : Program} {k : Ty} (hk : keysInf P k = true)
+    (xs ys : List MapEntry) : keysCoverC P k xs ys = false := by
+  cases P
+  simp only [keysInf, Option.isNone_iff_eq_none] at hk
+  simp only [keysCoverC, hk]
+
+/-- Exact semantic map equality in terms of normal forms for all key types (infinite and finite):
+either the defaults have equal normal forms or the distinct normal-form keys cover `bounded_count`,
+and lookups agree on all keys occurring in `xs` or `ys`. -/
+def mapEqC (P : Program) (k : Ty) (xs : List MapEntry) (d : Value)
+    (ys : List MapEntry) (e : Value) : Prop :=
+  (canonD d = canonD e ∨ keysCoverC P k xs ys = true) ∧ mapEntriesEqC d e xs ys
+
+theorem mapEqC_refl (P : Program) (k : Ty) (xs : List MapEntry) (d : Value) :
+    mapEqC P k xs d xs d :=
+  ⟨.inl rfl, mapEntriesEqC_refl d xs⟩
+
+theorem mapEqC_symm {P : Program} {k : Ty} {xs ys : List MapEntry} {d e : Value}
+    (h : mapEqC P k xs d ys e) : mapEqC P k ys e xs d :=
+  ⟨h.1.imp Eq.symm (by rw [keysCoverC_symm]; exact id), mapEntriesEqC_symm h.2⟩
+
+theorem mapEqC_erase {P : Program} {k k' : Ty} (h : erase k = erase k')
+    {xs ys : List MapEntry} {d e : Value} :
+    mapEqC P k xs d ys e ↔ mapEqC P k' xs d ys e := by
+  simp only [mapEqC, keysCoverC_erase h]
+
+theorem mapEqC_of_canonD {P : Program} {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (h : canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e)) : mapEqC P k xs d ys e := by
+  obtain ⟨hd, hm⟩ := canonD_map_eq_entries.mp h
+  exact ⟨.inl hd, hm⟩
+
+theorem mapEqC_iff_canonD_of_uncovered {P : Program} {k t k' t' : Ty}
+    {xs ys : List MapEntry} {d e : Value} (hcov : keysCoverC P k xs ys = false) :
+    mapEqC P k xs d ys e ↔ canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e) := by
+  simp only [mapEqC, hcov, Bool.false_eq_true, or_false, canonD_map_eq_entries]
+
+theorem mapEqC_iff_canonD_of_keysInf {P : Program} {k t k' t' : Ty}
+    {xs ys : List MapEntry} {d e : Value} (hk : keysInf P k = true) :
+    mapEqC P k xs d ys e ↔ canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e) :=
+  mapEqC_iff_canonD_of_uncovered (keysCoverC_keysInf hk xs ys)
+
+theorem mapEqC_iff_entries_of_cover {P : Program} {k : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hcov : keysCoverC P k xs ys = true) : mapEqC P k xs d ys e ↔ mapEntriesEqC d e xs ys := by
+  simp only [mapEqC, hcov, or_true, true_and]
+
+/-- For a finite key type whose exact universe of normal-form keys is `U` (without duplicates) and
+where `keysCoverC` fires iff `distinctCountC` reaches `U.length`, `mapEqC` coincides with
+extensional lookup agreement on every key in `U`. -/
+theorem mapEqC_iff_ext_of_card {P : Program} {k : Ty} {U : List Value}
+    {xs ys : List MapEntry} {d e : Value}
+    (hU_nodup : U.Nodup)
+    (hU_sub : ∀ x ∈ xs ++ ys, canonD (entryKey x) ∈ U)
+    (hcov_iff : keysCoverC P k xs ys = true ↔ U.length ≤ distinctCountC xs ys) :
+    mapEqC P k xs d ys e ↔
+      ∀ κ ∈ U, lookupC (canonDE xs) κ (canonD d) = lookupC (canonDE ys) κ (canonD e) := by
+  let K := ((canonDE (xs ++ ys)).map entryKey).dedup
+  have hK_nd : K.Nodup := List.nodup_dedup _
+  have hK_sub : ∀ κ ∈ K, κ ∈ U := by
+    intro κ hκ
+    rw [List.mem_dedup, canonDE_keys] at hκ
+    obtain ⟨_, hk, rfl⟩ := List.mem_map.mp hκ
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
+    exact hU_sub x hx
+  by_cases hc : keysCoverC P k xs ys = true
+  · rw [mapEqC_iff_entries_of_cover hc]
+    refine mapEntriesEqC_iff_forall_of_cover hU_sub fun κ hκ => ?_
+    have hmemK := subset_of_nodup_subset_le hK_nd hK_sub (hcov_iff.mp hc) κ hκ
+    exact List.mem_dedup.mp hmemK
+  · have hcf : keysCoverC P k xs ys = false := Bool.eq_false_iff.mpr hc
+    rw [mapEqC_iff_canonD_of_uncovered (t := .UnitType) (k' := k) (t' := .UnitType) hcf,
+      canonD_map_eq_entries]
+    constructor
+    · rintro ⟨hd, hm⟩ κ _
+      by_cases hx : κ ∈ (canonDE (xs ++ ys)).map entryKey
+      · exact mapEntriesEqC_iff_forall_mem.mp hm κ hx
+      · simp only [canonDE_append, List.map_append, List.mem_append, not_or] at hx
+        rw [lookupC_not_mem hx.1, lookupC_not_mem hx.2, hd]
+    · intro h
+      refine ⟨?_, mapEntriesEqC_of_forall_keys hU_sub h⟩
+      have hlt : ¬ (U.length ≤ K.length) := fun hle => hc (hcov_iff.mpr hle)
+      have hex : ∃ κ ∈ U, κ ∉ K := by
+        by_contra hall
+        exact hlt (nodup_length_le_of_subset hU_nodup fun κ hκ => by
+          by_contra hκn
+          exact hall ⟨κ, hκ, hκn⟩)
+      obtain ⟨κ, hκU, hκnK⟩ := hex
+      have hκn : κ ∉ (canonDE (xs ++ ys)).map entryKey := by
+        simpa only [K, List.mem_dedup] using hκnK
+      simp only [canonDE_append, List.map_append, List.mem_append, not_or] at hκn
+      have := h κ hκU
+      rwa [lookupC_not_mem hκn.1, lookupC_not_mem hκn.2] at this
+
+theorem mapEqC_trans_of_card {P : Program} {k : Ty} {U : List Value}
+    {xs ys zs : List MapEntry} {d e f : Value}
+    (hU_nodup : U.Nodup)
+    (hx : ∀ x ∈ xs, canonD (entryKey x) ∈ U)
+    (hy : ∀ y ∈ ys, canonD (entryKey y) ∈ U)
+    (hz : ∀ z ∈ zs, canonD (entryKey z) ∈ U)
+    (hcov_xy : keysCoverC P k xs ys = true ↔ U.length ≤ distinctCountC xs ys)
+    (hcov_yz : keysCoverC P k ys zs = true ↔ U.length ≤ distinctCountC ys zs)
+    (hcov_xz : keysCoverC P k xs zs = true ↔ U.length ≤ distinctCountC xs zs)
+    (h1 : mapEqC P k xs d ys e) (h2 : mapEqC P k ys e zs f) :
+    mapEqC P k xs d zs f := by
+  have sub2 : ∀ {a b : List MapEntry}, (∀ u ∈ a, canonD (entryKey u) ∈ U) →
+      (∀ u ∈ b, canonD (entryKey u) ∈ U) → ∀ u ∈ a ++ b, canonD (entryKey u) ∈ U :=
+    fun ha hb u hu => (List.mem_append.mp hu).elim (ha u) (hb u)
+  rw [mapEqC_iff_ext_of_card hU_nodup (sub2 hx hy) hcov_xy] at h1
+  rw [mapEqC_iff_ext_of_card hU_nodup (sub2 hy hz) hcov_yz] at h2
+  rw [mapEqC_iff_ext_of_card hU_nodup (sub2 hx hz) hcov_xz]
+  exact fun κ hκ => (h1 κ hκ).trans (h2 κ hκ)
+
+section AllMaps
+variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}
+include hO
+
+/-- Where `O.value_eq` compares keys by `canonD`, `distinct_keys` counts the new distinct
+normal-form keys added to `acc`. -/
+theorem distinct_keys_c : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ x ∈ es, ∀ y ∈ acc, O.value_eq P n y (entryKey x) =
+      .Ok (decide (canonD y = canonD (entryKey x)))) →
+    (∀ x ∈ es, ∀ y ∈ es, O.value_eq P n (entryKey y) (entryKey x) =
+      .Ok (decide (canonD (entryKey y) = canonD (entryKey x)))) →
+    ∃ m : Nat, distinct_keys O P n acc es = .Ok (Int.ofNat m) ∧
+      m + (canonDs acc).dedup.length = (canonDs acc ++ (canonDE es).map entryKey).dedup.length
+  | [], acc, _, _ => ⟨0, by simp [distinct_keys], by simp [canonDE, Nat.zero_add]⟩
+  | .MapEntry k v :: es, acc, hacc, hes => by
+    have hs := set_contains_c hO (xs := acc) (v := k) fun y hy =>
+      hacc (.MapEntry k v) List.mem_cons_self y hy
+    by_cases hk : ∃ y ∈ acc, canonD y = canonD k
+    · obtain ⟨m, hm, hlen⟩ := distinct_keys_c
+        (fun x hx y hy => hacc x (List.mem_cons_of_mem _ hx) y hy)
+        (fun x hx y hy => hes x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))
+      have hk' : canonD k ∈ canonDs acc := by
+        rw [canonDs_eq_map]; obtain ⟨y, hy, hyk⟩ := hk; exact List.mem_map.mpr ⟨y, hy, hyk⟩
+      refine ⟨m, by simp only [distinct_keys, hs, decide_eq_true hk, dite_true, hm], ?_⟩
+      rw [hlen]
+      refine dedup_length_eq_of_mem_iff fun a => ?_
+      simp only [canonDE, List.map_cons, entryKey, List.mem_append, List.mem_cons]
+      constructor
+      · intro ha
+        rcases ha with ha | ha
+        · exact .inl ha
+        · exact .inr (.inr ha)
+      · rintro (ha | rfl | ha)
+        · exact .inl ha
+        · exact .inl hk'
+        · exact .inr ha
+    · obtain ⟨m, hm, hlen⟩ := distinct_keys_c (acc := k :: acc)
+        (fun x hx y hy => (List.mem_cons.mp hy).elim
+          (fun hy' => hy' ▸ hes x (List.mem_cons_of_mem _ hx) (.MapEntry k v) List.mem_cons_self)
+          (hacc x (List.mem_cons_of_mem _ hx) y))
+        (fun x hx y hy => hes x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))
+      have hnk : canonD k ∉ canonDs acc := by
+        rw [canonDs_eq_map]; rintro hmem
+        obtain ⟨y, hy, hyk⟩ := List.mem_map.mp hmem
+        exact hk ⟨y, hy, hyk⟩
+      refine ⟨m + 1, ?_, ?_⟩
+      · simp only [distinct_keys, hs, decide_eq_false hk, Bool.false_eq_true, dite_false, hm]
+        rfl
+      · have hstep : (canonDs (k :: acc)).dedup.length = (canonDs acc).dedup.length + 1 := by
+          simp only [canonDs]; exact dedup_length_cons_not_mem hnk
+        have hperm : (canonDs (k :: acc) ++ (canonDE es).map entryKey).dedup.length =
+            (canonDs acc ++ (canonDE (.MapEntry k v :: es)).map entryKey).dedup.length := by
+          refine dedup_length_eq_of_mem_iff fun a => ?_
+          simp only [canonDs, canonDE, List.map_cons, entryKey, List.cons_append,
+            List.mem_append, List.mem_cons]
+          constructor
+          · rintro (rfl | ha | ha)
+            · exact .inr (.inl rfl)
+            · exact .inl ha
+            · exact .inr (.inr ha)
+          · rintro (ha | rfl | ha)
+            · exact .inr (.inl ha)
+            · exact .inl rfl
+            · exact .inr (.inr ha)
+        omega
+
+theorem distinct_keys_c_append {xs ys : List MapEntry}
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y)))) :
+    distinct_keys O P n [] (append_entries xs ys) = .Ok (Int.ofNat (distinctCountC xs ys)) := by
+  rw [append_entries_eq]
+  obtain ⟨m, hm, hlen⟩ := distinct_keys_c hO (es := xs ++ ys) (acc := [])
+    (fun _ _ _ hy => by cases hy) (fun x hx y hy => hks y hy x hx)
+  simp only [canonDs, List.dedup_nil, List.length_nil, Nat.add_zero, List.nil_append] at hlen
+  rwa [show m = distinctCountC xs ys from hlen] at hm
+
+/-- Where `O.value_eq` compares keys by `canonD`, `keys_cover` agrees with `keysCoverC`. -/
+theorem keys_cover_c {k : Ty} {xs ys : List MapEntry}
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y)))) :
+    keys_cover O P n k xs ys = .Ok (keysCoverC P k xs ys) := by
+  have hd := distinct_keys_c_append hO (n := n) hks
+  cases P with
+  | Program _ cs ss _ _ _ =>
+    simp only [keys_cover, keysCoverC]
+    cases bounded_count ss cs 1 (erase k) with
+    | none => rfl
+    | some _ =>
+      dsimp only
+      rw [hd]
+      dsimp only
+      cases bounded_count ss cs (Int.ofNat (distinctCountC xs ys) + 1) (erase k) <;> rfl
+
+/-- **All-types canonical map equality**: for ANY key type `k` (infinite primitives, infinite ADTs
+like `List`, and finite key types alike), where `O.value_eq` compares keys and values by their
+normal forms, `O.value_eq` on maps equals `mapEqC`. -/
+theorem value_eq_map_c_all {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
+    (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
+      O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
+    O.value_eq P n (.MapV k t xs d) (.MapV k' t' ys e) =
+      .Ok (decide (mapEqC P k xs d ys e)) := by
+  have hkk : ∀ ks : List MapEntry, (∀ z ∈ ks, z ∈ xs ++ ys) → ∀ z ∈ ks,
+      (∀ x ∈ xs, O.value_eq P n (entryKey x) (entryKey z) =
+        .Ok (decide (canonD (entryKey x) = canonD (entryKey z)))) ∧
+      (∀ y ∈ ys, O.value_eq P n (entryKey y) (entryKey z) =
+        .Ok (decide (canonD (entryKey y) = canonD (entryKey z)))) := by
+    intro ks hks' z hz
+    exact ⟨fun x hx => hks x (List.mem_append_left _ hx) z (hks' z hz),
+      fun y hy => hks y (List.mem_append_right _ hy) z (hks' z hz)⟩
+  have hEntries : ∀ (hc : canonD d = canonD e ∨ keysCoverC P k xs ys = true),
+      (match O.same_entries P n xs xs d ys e with
+       | .Ok l => if _ : l = true then O.same_entries P n ys xs d ys e else .Ok false
+       | .Stuck => .Stuck
+       | .OutOfFuel => .OutOfFuel) =
+        .Ok (decide (mapEqC P k xs d ys e)) := by
+    intro hc
+    rw [same_entries_c hO hvs (hkk xs fun z hz => List.mem_append_left _ hz)]
+    dsimp only
+    by_cases h1 : ∀ x ∈ xs, lookupC (canonDE xs) (canonD (entryKey x)) (canonD d) =
+        lookupC (canonDE ys) (canonD (entryKey x)) (canonD e)
+    · rw [dite_eq_left (decide_eq_true h1)]
+      rw [same_entries_c hO hvs (hkk ys fun z hz => List.mem_append_right _ hz)]
+      congr 1; rw [decide_eq_decide]
+      constructor
+      · intro h2; exact ⟨hc, h1, fun y hy => (h2 y hy).symm⟩
+      · intro h y hy; exact (h.2.2 y hy).symm
+    · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h1)]
+      congr 1; rw [eq_comm, decide_eq_false_iff_not]
+      exact fun h => h1 h.2.1
+  rw [hO.value_eq]; dsimp only
+  rw [hvs d e (.inl rfl) (.inl rfl)]; dsimp only
+  by_cases hd : canonD d = canonD e
+  · rw [dite_eq_left (decide_eq_true hd)]
+    exact hEntries (.inl hd)
+  · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd)]
+    rw [keys_cover_c hO hks]; dsimp only
+    by_cases hcov : keysCoverC P k xs ys = true
+    · rw [dite_eq_left hcov]
+      exact hEntries (.inr hcov)
+    · rw [dite_eq_right hcov]
+      congr 1; rw [eq_comm, decide_eq_false_iff_not]
+      exact fun h => h.1.elim hd hcov
+
+/-- Canonical map equality for any key type `k` with `keysInf P k = true` (including infinite
+ADTs such as `List`). -/
+theorem map_eq_canonD_keysInf {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : keysInf P k = true)
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
+    (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
+      O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
+    O.value_eq P n (.MapV k t xs d) (.MapV k' t' ys e) =
+      .Ok (decide (canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e))) := by
+  rw [value_eq_map_c_all hO hks hvs,
+    decide_eq_decide.mpr (mapEqC_iff_canonD_of_keysInf hk)]
+
+/-- Canonical map equality for any key type `k` (including finite key types) when the keys of
+`xs` and `ys` do not cover `bounded_count`. -/
+theorem map_eq_canonD_uncovered {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hcov : keysCoverC P k xs ys = false)
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
+    (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
+      O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
+    O.value_eq P n (.MapV k t xs d) (.MapV k' t' ys e) =
+      .Ok (decide (canonD (.MapV k t xs d) = canonD (.MapV k' t' ys e))) := by
+  rw [value_eq_map_c_all hO hks hvs,
+    decide_eq_decide.mpr (mapEqC_iff_canonD_of_uncovered hcov)]
+
+/-- Canonical key-by-key map equality for finite key types when the keys of `xs` and `ys` cover
+`bounded_count`: defaults are ignored and lookups are compared on all keys in `xs ++ ys`. -/
+theorem map_eq_canonD_count {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hcov : keysCoverC P k xs ys = true)
+    (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
+      .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
+    (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
+      O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
+    O.value_eq P n (.MapV k t xs d) (.MapV k' t' ys e) =
+      .Ok (decide (mapEntriesEqC d e xs ys)) := by
+  rw [value_eq_map_c_all hO hks hvs,
+    decide_eq_decide.mpr (mapEqC_iff_entries_of_cover hcov)]
+
+end AllMaps
+
+
 /-! ## Results of the operations
 
 Where the equality gives a result on the values it compares, so do the operations on collections,

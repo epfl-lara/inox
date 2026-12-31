@@ -825,4 +825,50 @@ theorem verify_imp_congEq_quant_defs (eqs : List Equation) {K : List (SmtTerm ×
       (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h3)
       hnq1 hrq1 hnd1 hrd1 hnd2 hrd2))
 
+private theorem forall₂_congB_of_inConj_mem {K : List (SmtTerm × Bool)} {p : Term}
+    {as bs : List Term}
+    (hargs : List.Forall₂ (fun a b =>
+      inConj (Inox.Extend.mkEq a b) p = true ∧
+      __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
+    List.Forall₂
+      (fun a b => congB (withUnits (lits (red K (__eo_to_smt p)) true ++ lits (__eo_to_smt p) true ++ K)) a b = true)
+      (as.map __eo_to_smt) (bs.map __eo_to_smt) := by
+  induction hargs with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons (congB_under_of_inConj_mem h.1 h.2.1 h.2.2) ih
+
+/-- `verify` accepts `(=> p (= (f as...) (f bs...)))` when each argument equality `(= a b)`
+appears as a conjunct of the non-`or` antecedent `p` (with no consistency premise needed). -/
+theorem verify_imp_congEq_apps_same_of_inConj_mem (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p : Term} {f : SmtTerm} {as bs : List Term}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hxy : __smtx_typeof (.eq ((as.map __eo_to_smt).foldl .Apply f)
+      ((bs.map __eo_to_smt).foldl .Apply f)) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (hargs : List.Forall₂ (fun a b =>
+      inConj (Inox.Extend.mkEq a b) p = true ∧
+      __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
+    verify eqs K (.imp (__eo_to_smt p) (.eq ((as.map __eo_to_smt).foldl .Apply f)
+      ((bs.map __eo_to_smt).foldl .Apply f))) = true :=
+  verify_imp_congEq_apps_same eqs hp hxy hnor (forall₂_congB_of_inConj_mem hargs)
+
+/-- `verify` accepts `(=> p (= (f as...) (g bs...)))` when `(= f g)` and every argument equality
+appear as conjuncts of the non-`or` antecedent `p` (with no consistency premise needed). -/
+theorem verify_imp_congEq_apps_of_inConj_mem (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p f g : Term} {as bs : List Term}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hxy : __smtx_typeof (.eq ((as.map __eo_to_smt).foldl .Apply (__eo_to_smt f))
+      ((bs.map __eo_to_smt).foldl .Apply (__eo_to_smt g))) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (hf : plainHead (__eo_to_smt f) = true) (hg : plainHead (__eo_to_smt g) = true)
+    (hfg_in : inConj (Inox.Extend.mkEq f g) p = true)
+    (hf_n : __smtx_typeof (__eo_to_smt f) ≠ .None) (hf_r : __smtx_typeof (__eo_to_smt f) ≠ .RegLan)
+    (hargs : List.Forall₂ (fun a b =>
+      inConj (Inox.Extend.mkEq a b) p = true ∧
+      __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
+    verify eqs K (.imp (__eo_to_smt p) (.eq ((as.map __eo_to_smt).foldl .Apply (__eo_to_smt f))
+      ((bs.map __eo_to_smt).foldl .Apply (__eo_to_smt g)))) = true :=
+  verify_imp_congEq_apps_of eqs hp hxy hnor hf hg
+    (congB_under_of_inConj_mem hfg_in hf_n hf_r) (forall₂_congB_of_inConj_mem hargs)
+
 end Inox.Rules.Coverage

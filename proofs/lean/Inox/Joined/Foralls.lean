@@ -6778,8 +6778,8 @@ def guardCalls : Nat → Expr → List (Id × Id)
   | n + 1, .And es => es.flatMap (guardCalls n)
   | n + 1, .Not e => guardCalls n e
   | n + 1, .Assume g e | n + 1, .PropAssume g e => guardCalls n g ++ guardCalls n e
-  | _, .Forall _ (.Implies (.And gs) _) => gs.filterMap guardCall
-  | _, .Forall _ (.Implies g _) => (guardCall g).toList
+  | _, .Forall _ (.Implies (.And gs) _) | _, .Forall _ (.PropImplies (.And gs) _) => gs.filterMap guardCall
+  | _, .Forall _ (.Implies g _) | _, .Forall _ (.PropImplies g _) => (guardCall g).toList
   | _, _ => []
 
 /-- The typing symbol `g` of `tys` is one of the type `T`, up to the names of its variables, at a kind
@@ -8159,9 +8159,9 @@ def LetCtx.under (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option 
     fun x => (dt (declParams ps) c.Δ x).filter fun T => (((declParams ps).lookup x).isNone || !isFnTy T),
     false⟩
 
-/-- The conclusion of an implication, or the expression itself. -/
+/-- The conclusion of an implication (Boolean or propositional), or the expression itself. -/
 def concl : Expr → Expr
-  | .Implies _ b => b
+  | .Implies _ b | .PropImplies _ b => b
   | b => b
 
 /-- The typings of `tysD` that a quantifier in the context `c` may be guarded by: those of the
@@ -8170,17 +8170,186 @@ def LetCtx.depTys (c : LetCtx) (tysD : List (Id × LK × Ty × List (Id × Expr)
     List (Id × LK × Ty × List (Id × Expr)) :=
   if c.top then tysD else []
 
+/-- The body `b` of a quantifier under the guards `gs`: a Boolean implication for a Boolean body
+(`underGuards`), and a propositional implication when `b` is a proposition. -/
+def underGuardsP (gs : List Expr) (b : Expr) : Expr :=
+  if gs.isEmpty then b
+  else if Inox.FMono.propForm b then .PropImplies (andOfE gs) b
+  else .Implies (andOfE gs) b
+
+/-- Strips pairs of propositional negations (`PropNot`). -/
+def stripPropNotNot : Nat → Expr → Expr
+  | n + 1, .PropNot (.PropNot a) => stripPropNotNot n a
+  | _, e => e
+
+/-- Extracts the universal quantifier premise `q1` and conclusion `r` from an input proposition
+equivalent to `q1 ∨ r` (an implication `(¬q1) ==> r` or a disjunction `q1 ∨ r`, unwrapping pairs
+of propositional negations). -/
+def impDisj? : Expr → Option (Expr × Expr)
+  | .PropImplies l r =>
+    match stripPropNotNot 100 l with
+    | .PropNot a => match stripPropNotNot 100 a with
+      | .Forall ts bt => some (.Forall ts bt, r)
+      | _ => none
+    | _ => none
+  | .PropOr [l, r] =>
+    match stripPropNotNot 100 l with
+    | .Forall ts bt => some (.Forall ts bt, r)
+    | _ => none
+  | _ => none
+
+/-- Extracts `(q1', r', isProp)` from a query disjunction whose first disjunct is a universal
+quantifier `q1'` (directly in `PropOr`, or assumed as `PropAssume q1' true` in `Or`). -/
+def disjBody? : Expr → Option (Expr × Expr × Bool)
+  | .PropOr [.Forall ts' bt', r']
+  | .PropImplies (.BooleanLiteral true) (.PropOr [.Forall ts' bt', r']) =>
+    some (.Forall ts' bt', r', true)
+  | .Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r']
+  | .Implies (.BooleanLiteral true) (.Or [.PropAssume (.Forall ts' bt') (.BooleanLiteral true), r']) =>
+    some (.Forall ts' bt', r', false)
+  | _ => none
+
+/-- Whether no variable of `xs` occurs free in `e`. -/
+def noFreeIn (xs : List Id) (e : Expr) : Bool :=
+  xs.all fun x => !occurs_free x e
+
+mutual
+/-- Collects candidate bindings for variables in `xs` by matching strict subterms of `p` against
+`t`. -/
+def matchVars (xs : List Id) : Expr → Expr → List (Id × Expr)
+  | .Variable y, t => if xs.contains y then [(y, t)] else []
+  | .Application f as, .Application f' as' => matchVars xs f f' ++ matchVarsL xs as as'
+  | .FunctionInvocation _ _ as, .FunctionInvocation _ _ as' => matchVarsL xs as as'
+  | .Equals a b, .Equals a' b' => matchVars xs a a' ++ matchVars xs b b'
+  | .Not a, .Not a' => matchVars xs a a'
+  | .ADT _ _ as, .ADT _ _ as' => matchVarsL xs as as'
+  | .IsConstructor a _, .IsConstructor a' _ => matchVars xs a a'
+  | .ADTSelector a _, .ADTSelector a' _ => matchVars xs a a'
+  | .Tuple as, .Tuple as' => matchVarsL xs as as'
+  | .TupleSelect a _, .TupleSelect a' _ => matchVars xs a a'
+  | .ElementOfSet a s, .ElementOfSet a' s' => matchVars xs a a' ++ matchVars xs s s'
+  | .SubsetOf a b, .SubsetOf a' b' => matchVars xs a a' ++ matchVars xs b b'
+  | .MapApply m k, .MapApply m' k' => matchVars xs m m' ++ matchVars xs k k'
+  | .MapUpdated m k v, .MapUpdated m' k' v' =>
+    matchVars xs m m' ++ matchVars xs k k' ++ matchVars xs v v'
+  | _, _ => []
+
+/-- `matchVars` across aligned argument lists. -/
+def matchVarsL (xs : List Id) : List Expr → List Expr → List (Id × Expr)
+  | a :: as, b :: bs => matchVars xs a b ++ matchVarsL xs as bs
+  | _, _ => []
+end
+
+mutual
+/-- Whether `r'` is obtained from `c'` by replacing each variable in `σ` with its expression,
+recursing strictly through constructors that `feval` evaluates eagerly in all operands. -/
+def substMatch (σ : List (Id × Expr)) : Expr → Expr → Bool
+  | .Variable y, t => match σ.lookup y with
+    | some w => Inox.Lowered.exprEq 1000 w t
+    | none => match t with | .Variable z => y == z | _ => false
+  | .Application f as, .Application f' as' => substMatch σ f f' && substMatchL σ as as'
+  | .FunctionInvocation f tps as, .FunctionInvocation f' tps' as' =>
+    f == f' && Inox.Lowered.tysEqB tps tps' &&
+      (σ.map Prod.fst).all (fun x => !occurs_free_types x tps) && substMatchL σ as as'
+  | .Equals a b, .Equals a' b' => substMatch σ a a' && substMatch σ b b'
+  | .Not a, .Not a' => substMatch σ a a'
+  | .ADT c tps as, .ADT c' tps' as' =>
+    c == c' && Inox.Lowered.tysEqB tps tps' &&
+      (σ.map Prod.fst).all (fun x => !occurs_free_types x tps) && substMatchL σ as as'
+  | .IsConstructor a c, .IsConstructor a' c' => c == c' && substMatch σ a a'
+  | .ADTSelector a s, .ADTSelector a' s' => s == s' && substMatch σ a a'
+  | .Tuple as, .Tuple as' => substMatchL σ as as'
+  | .TupleSelect a i, .TupleSelect a' i' => i == i' && substMatch σ a a'
+  | .ElementOfSet a s, .ElementOfSet a' s' => substMatch σ a a' && substMatch σ s s'
+  | .SubsetOf a b, .SubsetOf a' b' => substMatch σ a a' && substMatch σ b b'
+  | .MapApply m k, .MapApply m' k' => substMatch σ m m' && substMatch σ k k'
+  | .MapUpdated m k v, .MapUpdated m' k' v' =>
+    substMatch σ m m' && substMatch σ k k' && substMatch σ v v'
+  | a, b => Inox.Lowered.exprEq 1000 a b && noFreeIn (σ.map Prod.fst) a
+
+/-- `substMatch` across aligned argument lists. -/
+def substMatchL (σ : List (Id × Expr)) : List Expr → List Expr → Bool
+  | [], [] => true
+  | a :: as, b :: bs => substMatch σ a b && substMatchL σ as bs
+  | _, _ => false
+end
+
+/-- Extracts a strict-position substitution `σ` witnessing `c0[σ] = r'` for the distinct
+parameters `ts'`, with each witness expression free of `param_ids ts'` and every parameter
+occurring free in `c0`. -/
+def witnessSubst (ts' : List Param) (c0 r' : Expr) : Option (List (Id × Expr)) :=
+  let xs := param_ids ts'
+  let raw := matchVars xs c0 r'
+  let σ := xs.filterMap fun x => (raw.lookup x).map (x, ·)
+  if decide xs.Nodup && decide (σ.map Prod.fst = xs) &&
+      σ.all (fun p => noFreeIn xs p.2 && occurs_free p.1 c0) &&
+      substMatch σ c0 r' then
+    some σ
+  else none
+
+mutual
+/-- Whether `T` is a query bridge type whose `HasV` values directly satisfy `O.has_type` (and
+conversely) under `PlainData D ns P` with `witPlainFields` (primitives, unrefined datatypes in
+`ns` whose fields are also `witPlainB`, and registered tuples of them). -/
+def witPlainB (D : List Data) (ns : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType => true
+  | .BVType _ w => decide (0 < w)
+  | .ADTType s [] => ns.contains s && (findData D s).isSome
+  | .TupleType Ts => witPlainBs D ns Ts && (findTuple D (trTs D Ts)).isSome
+  | _ => false
+
+/-- `witPlainB` across a list of tuple component types. -/
+def witPlainBs (D : List Data) (ns : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => witPlainB D ns T && witPlainBs D ns Ts
+end
+
+/-- The fields of the constructors `Rf` doesn't refine, of the datatypes of `ns`, are all of
+`witPlainB D ns` types. -/
+def witPlainFields (D : List Data) (Rf : List Refinement) (ns : List Id) : Bool :=
+  D.all fun d => !ns.contains d.name ||
+    d.ctors.all fun c => Rf.all (·.1 != c.1) && c.2.all fun f => witPlainB D ns f.2
+
+/-- The datatypes of `D` whose values reach no refined field and whose fields are all of
+`witPlainB D` types. -/
+def witPlainNames (D : List Data) (Rf : List Refinement) : List Id :=
+  (fun ns => (D.filter fun d => ns.contains d.name &&
+    d.ctors.all fun c => Rf.all (·.1 != c.1) && c.2.all fun f => witPlainB D ns f.2).map
+      (·.name))^[D.length + 1] (D.map (·.name))
+
+/-- Whether each witness expression in `σ` is well-typed at its corresponding parameter type in
+`ts'` within query context `Γq`, and each parameter type is directly typed from `HasV` under
+`PlainData D ns P` with `witPlainFields`. -/
+def witParamTyOk (D : List Data) (Sq : List Sig) (ns : List Id) (Γq : List (Id × Ty)) :
+    List Param → List (Id × Expr) → Bool
+  | [], [] => true
+  | .Param x T' :: ts', (y, w') :: σ =>
+    x == y && witPlainB D ns T' &&
+      (match Inox.Bridge.infer D Sq Γq w' with
+      | some k => Inox.Lowered.tyEq 1000 k.ty T'
+      | none => false) &&
+      witParamTyOk D Sq ns Γq ts' σ
+  | _, _ => false
+
+/-- The body `bt'` of a negated-existential quantifier as `.Not c0` or `.PropNot c0`. -/
+def negBody? : Expr → Option Expr
+  | .Not c0 | .PropNot c0 => some c0
+  | _ => none
+
 /-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
 of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
 `guardedParamsD` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
-it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
+it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels), or to a
+disjunction (`PropOr` or `Or`) whose first disjunct is the lowered quantifier premise and whose second
+is the lowered conclusion witnessed by a strict substitution (`witnessSubst`). The
 parameters have names that no other variable of the query has. Outside of all bindings, a parameter of
 a type of function values that mentions the variables `vs` of the input may be guarded by a typing symbol of
 `tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. -/
 def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
     (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
-    (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
+    (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Rf : List Refinement)
+    (Sq : List Sig) (Γt : List (Id × Ty))
     (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
     Nat → LetCtx → Expr → Expr → Bool
   | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
@@ -8190,10 +8359,29 @@ def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id 
       | some (qs', ks, gs) =>
         let g := guardsE (param_ids qs') gs
         let b' := if g.isEmpty then e' else concl e'
+        let recCheck := lowerForallP S dt M tys tysD vs ge fe D Rf Sq Γt plow n
+        let c' := c.under dt ps (param_ids qs') ks
+        let ns := witPlainNames D Rf
         decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
-          Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
-          !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
-          plow (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow n) (c.under dt ps (param_ids qs') ks) b b'
+          ((Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
+            !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
+            plow recCheck c' b b') ||
+          (Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuardsP g b')) &&
+            witPlainFields D Rf ns &&
+            (qs'.map pparam).all (fun p => witPlainB D ns p.2) &&
+            match impDisj? b, disjBody? b' with
+            | some (q1, r), some (.Forall ts' bt', r', _) =>
+              match negBody? bt' with
+              | some c0 =>
+                match witnessSubst ts' c0 r' with
+                | some σ =>
+                  witParamTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ &&
+                    !Inox.Bridge.hasFnEq D Sq Γt r' && evalShape true r' &&
+                    recCheck c' q1 (.PropAssume (.Forall ts' bt') (.BooleanLiteral true)) &&
+                    plow recCheck c' r r'
+                | none => false
+              | none => false
+            | _, _ => false))
       | none => false
   | _, _, _, _ => false
 
@@ -8214,7 +8402,7 @@ def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx �
 /-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
 def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
   lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys L.tysD (R.vars.map Prod.fst)
-    (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
+    (L.guardElem R r) (L.freeElem R r) (dataOf r) (L.refinements R) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it

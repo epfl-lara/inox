@@ -3908,15 +3908,26 @@ def witParams : List Ty → List Param
   | [] => []
   | T :: Ts => .Param "w" T :: witParams Ts
 
-/-- An expression whose value is of the type `T`: a literal. -/
+/-- An expression whose value is of the type `T`: an `inert_expr` literal. -/
 def baseWitness : Ty → Option Expr
   | .IntegerType => some (.IntegerLiteral 0)
   | .BooleanType => some (.BooleanLiteral true)
+  | .UnitType => some .UnitLiteral
   | _ => none
 
-/-- An expression whose value is of the type `T`: a literal, or a constant function. -/
+/-- An expression whose value is of the type `T`: a literal, an empty set or bag, or a constant
+function returning a `baseWitness` type. -/
 def witness : Ty → Option Expr
   | .FunctionType Ts U => (baseWitness U).map (.Lambda (witParams Ts))
+  | .PropType => some (.BooleanLiteral true)
+  | .CharType => some (.CharLiteral 0)
+  | .StringType => some (.StringLiteral [])
+  | .RoundingModeType => some .RoundNearestTiesToEven
+  | .RealType => some (.FractionLiteral 0 1)
+  | .BVType s w => some (.BVLiteral s w 0)
+  | .FPType e s => some (.FPLiteral e s 0)
+  | .SetType u => some (.FiniteSet [] u)
+  | .BagType u => some (.FiniteBag [] u)
   | T => baseWitness T
 
 /-- The types of the parameters have values. -/
@@ -3974,6 +3985,16 @@ theorem witParams_length : ∀ Ts : List Ty, (witParams Ts).length = Ts.length
   | [] => rfl
   | _ :: Ts => by simp [witParams, witParams_length Ts]
 
+private theorem pow2_pos_aux' : ∀ (k : Nat) (n : Int), n.toNat = k → 0 < pow2 n
+  | 0, n, h => by unfold pow2; simp [show n ≤ 0 by omega]
+  | k + 1, n, h => by
+    have := pow2_pos_aux' k (n - 1) (by omega)
+    unfold pow2
+    simp [show ¬n ≤ 0 by omega]
+    omega
+
+private theorem pow2_pos_aux (n : Int) : 0 < pow2 n := pow2_pos_aux' _ n rfl
+
 theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
     ∃ v, fevalA As noGraph O P fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P env' v T) true := by
@@ -3982,6 +4003,7 @@ theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T 
   split at h
   · cases h; exact ⟨.IntV 0, by simp only [fevalA], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h; exact ⟨.BoolV true, by simp only [fevalA], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.UnitV, by simp only [fevalA], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
 theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
@@ -3998,6 +4020,7 @@ theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T
   split at h
   · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.UnitV, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
 open Classical in
@@ -4086,6 +4109,34 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl))
     simp only [Oracle.rhsWith, henv, hP, decide_true, Bool.true_and,
       hqa _ _ hfh, hqa _ _ hft, hcg, hadm]
+  · exact ⟨.BoolV true, fun _ _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  · exact ⟨.CharV 0, fun _ _ => Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]⟩
+  · exact ⟨.StringV [], fun _ _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  · exact ⟨.RoundingModeV .RNE, fun _ _ => Oracle.Det.leaf fun _ _ => rfl⟩
+  · refine ⟨.RealV 0 1, fun _ _ => Oracle.Det.leaf fun _ _ => ?_⟩
+    have ha : abs (0 : Int) = 0 := by decide
+    have hg1 : gcd (1 : Int) 0 = 1 := by unfold gcd; simp
+    have hg : gcd (0 : Int) 1 = 1 := by unfold gcd; simp [hg1]
+    simp [Oracle.rhsWith, prim_has_type, ha, hg]
+  · next s ws =>
+    exact ⟨.BVV s ws 0, fun _ _ => Oracle.Det.leaf fun _ _ => by
+      simp [Oracle.rhsWith, prim_has_type, pow2_pos_aux]⟩
+  · next e s =>
+    exact ⟨.FPV e s 0, fun _ _ => Oracle.Det.leaf fun _ _ => by
+      simp [Oracle.rhsWith, prim_has_type, fp_canonical, fp_nan, fp_frac, pow2_pos_aux]⟩
+  · next u =>
+    refine ⟨.SetV (O.resolve tys u) [], fun env' henv => Oracle.Det.step fun qa hqa => ?_⟩
+    have h0 : O.Det (.all_have_type P env' [] u) true := Oracle.Det.leaf fun _ _ => rfl
+    have hdis : ∃ fuel : Int, decide (distinct_values O P fuel [] = .Ok true) = true :=
+      ⟨0, by simp [distinct_values]⟩
+    simp only [Oracle.rhsWith, henv, hqa _ _ h0, decide_eq_true hdis, decide_true, Bool.and_self]
+  · next u =>
+    refine ⟨.BagV (O.resolve tys u) [], fun env' henv => Oracle.Det.step fun qa hqa => ?_⟩
+    have h0 : O.Det (.bag_has_type P env' [] u) true := Oracle.Det.leaf fun _ _ => rfl
+    have hdis : ∃ fuel : Int,
+        decide (distinct_values O P fuel (bag_elems []) = .Ok true) = true :=
+      ⟨0, by simp [bag_elems, distinct_values]⟩
+    simp only [Oracle.rhsWith, henv, hqa _ _ h0, decide_eq_true hdis, decide_true, Bool.and_self]
   · obtain ⟨v, _, ht⟩ := baseWitness_typed (As := asmC noGraph O P) (P := P) hO h 0 (.Env tys [])
     exact ⟨v, fun env' _ => ht env'⟩
 

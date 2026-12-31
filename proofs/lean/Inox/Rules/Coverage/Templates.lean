@@ -61,20 +61,25 @@ This module extends [`Instance.lean`](Instance.lean), [`Decreases.lean`](Decreas
 
 ## Named gaps
 
-* For `CaptureTemplate`, the `Rule.Decreases(b, d, None)` clause has no `unless` literal; the
-  well-founded ordering of a function captured by a lambda is not proved in Lean (it holds under
-  intensional equality by size, not under extensional equality).
+* For `CaptureTemplate`, the `Rule.Decreases(b, (< (order f) (order c)), None)` clause has no
+  `unless` literal; well-founded ordering of a function captured by a lambda holds under
+  intensional equality (by size), not under extensional equality (where `() => f()` agrees with
+  `f` on every input, so `order f < order c` would contradict `order f = order c`). When the
+  clause follows from `Derives`/`DerivesG`/`StepChain`/`entailedBy` or transitive `Inox.congB`,
+  it is accepted by `capture_decreases_*` / `capture_order_eq_*`.
 * For `QuotientReadTemplate(tpe, false)`, the `FreeGenerator` typing clauses rely on the typing
   meanings (including `quotientInvariant`, `sortInvariant`, and recursive `storeType` typings,
   sharing the `type-adttype guarded` gap of `Instance.lean`).
-* For `QuotientPairTemplate`, the equivalence `(= (= a1 a2) (eqv (rep a1) (rep a2)))` is not
-  generally derivable from `red` alone unless base literals or definitions identify the two sides.
+* For `QuotientPairTemplate`, the equivalence `(= (= a1 a2) (eqv (rep a1) (rep a2)))` is accepted
+  when derivable via `red`, live transitive `Inox.congB` (including `quotientPair_eq_trans_defs_coveredITX`),
+  `setSplit`, `clash`, or `clausesIT`; it is not generally derivable from `red` alone.
 * For `QuotientHalfTemplate` / `QuotientPointTemplate` / `QuotientTieTemplate`, equivalences
   whose bodies quantify (`equivalenceOf`) inherit the quantifier-instance gaps of `Instance.lean`,
   `Axiom.lean`, and `Counterexample.lean`.
 * For `valueTemplate`, `eqInstS` checks a single step of the defining equation (`eqInstB`) at a
-  started or reached call; it does not directly prove multi-step evaluation performed by
-  `evaluator.eval` when `value` differs from the unfolded body of `tfd` under `substSmt`.
+  started or reached call; `RedEqChain`, `BoolEqChain`, `DerivesG`, and transitive `Inox.congB`
+  cover multi-step reduction, Boolean, guarded, and equality chains, while arbitrary multi-step
+  `evaluator.eval` beyond those remains unproved.
 * As in `Instance.lean`, `GapUnknown`, `GapSubstStable`, Boolean typing premises
   `__smtx_typeof _ = .Bool`, and `Lits` guard premises remain explicit hypotheses.
 -/
@@ -1717,5 +1722,262 @@ theorem capture_decreases_entailedBy_clausesIT {r : TermSteps} {Rf : List Inox.B
   Inox.Rules.clausesIT_of_base (by
     unfold Inox.Rules.clausesBaseIT
     simp only [hent, Bool.true_or])
+
+/-! ### Transitive congruence, `DerivesG`, and multi-step chains (Wave 10) -/
+
+theorem RedEqChain.trans {K : List (SmtTerm × Bool)} :
+    ∀ {x y z : SmtTerm}, RedEqChain K x y → RedEqChain K y z → RedEqChain K x z
+  | _, _, _, .refl, hyz => hyz
+  | _, _, _, .step hxy hrest, hyz => .step hxy (hrest.trans hyz)
+
+theorem RedEqChain.symm {K : List (SmtTerm × Bool)} :
+    ∀ {x y : SmtTerm}, RedEqChain K x y → RedEqChain K y x
+  | _, _, .refl => .refl
+  | _, _, .step hxy hrest => hrest.symm.trans (.step hxy.symm .refl)
+
+theorem BoolEqChain.derivesG_fwd {C : List SmtTerm} {b : SmtTerm} :
+    ∀ {x z : SmtTerm}, BoolEqChain C x z → DerivesG C b x → DerivesG C b z
+  | _, _, .refl, hx => hx
+  | _, _, .stepL hmem hrest, hx => hrest.derivesG_fwd (.clause hmem (.eqL .self hx))
+  | _, _, .stepR hmem hrest, hx => hrest.derivesG_fwd (.clause hmem (.eqR .self hx))
+
+/-- `coveredITX` accepts a multi-step `valueTemplate` equation `(=> b (= lhs rhs))` across a
+composed `RedEqChain` (`lhs → mid → rhs`) for any sort/type under every live guard leaf. -/
+theorem valueTemplate_eq_red_trans_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs mid rhs : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hchain : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      GapUnknown K' [.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)] ∧
+        RedEqChain K' (subst2 (instSubst r defs) lhs) mid ∧
+        RedEqChain K' mid (subst2 (instSubst r defs) rhs))) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  valueTemplate_eq_red_chain_coveredITX hi hc hb hcl hbt het fun l hl hf =>
+    ⟨(hchain l hl hf).1, (hchain l hl hf).2.1.trans (hchain l hl hf).2.2⟩
+
+/-- `coveredITX` accepts a `valueTemplate` equation `(=> b (= lhs rhs))` across a two-step
+equality chain `(= lhs mid)` and `(= mid rhs)` for any non-`RegLan` sort, with no consistency
+premise needed. -/
+theorem valueTemplate_eq_chain2_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs rhs mid : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hnl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .None)
+    (hrl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .RegLan)
+    (hnm : __smtx_typeof mid ≠ .None) (hrm : __smtx_typeof mid ≠ .RegLan)
+    (hmem : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      (SmtTerm.eq (subst2 (instSubst r defs) lhs) mid, true) ∈ K' ∧
+        (SmtTerm.eq mid (subst2 (instSubst r defs) rhs), true) ∈ K')) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf =>
+    congB_of_chain2 (hmem l hl hf).1 (hmem l hl hf).2 hnl hrl hnm hrm
+
+/-- Symmetric right-oriented variant of `valueTemplate_eq_chain2_coveredITX`. -/
+theorem valueTemplate_eq_chain2_right_coveredITX {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {defs cs : List Term}
+    (hi : (defs, cs) ∈ r.instances) {c : Term} (hc : c ∈ cs)
+    (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs rhs mid : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hnl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .None)
+    (hrl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .RegLan)
+    (hnm : __smtx_typeof mid ≠ .None) (hrm : __smtx_typeof mid ≠ .RegLan)
+    (hmem : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      (SmtTerm.eq (subst2 (instSubst r defs) lhs) mid, true) ∈ K' ∧
+        (SmtTerm.eq (subst2 (instSubst r defs) rhs) mid, true) ∈ K')) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf =>
+    congB_of_chain2_right (hmem l hl hf).1 (hmem l hl hf).2 hnl hrl hnm hrm
+
+/-- `coveredITX` accepts a `valueTemplate` equation `(=> b (= lhs rhs))` across definitions
+`(= lhs d1)`, `(= rhs d2)`, and `(= d1 d2)` for any non-`RegLan` sort, with no consistency
+premise needed. -/
+theorem valueTemplate_eq_trans_defs_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs rhs d1 d2 : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hnl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .None)
+    (hrl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .RegLan)
+    (hnd1 : __smtx_typeof d1 ≠ .None) (hrd1 : __smtx_typeof d1 ≠ .RegLan)
+    (hnd2 : __smtx_typeof d2 ≠ .None) (hrd2 : __smtx_typeof d2 ≠ .RegLan)
+    (hmem : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      (SmtTerm.eq (subst2 (instSubst r defs) lhs) d1, true) ∈ K' ∧
+        (SmtTerm.eq (subst2 (instSubst r defs) rhs) d2, true) ∈ K' ∧
+        (SmtTerm.eq d1 d2, true) ∈ K')) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf =>
+    congB_trans_defs (hmem l hl hf).1 (hmem l hl hf).2.1 (hmem l hl hf).2.2
+      hnl hrl hnd1 hrd1 hnd2 hrd2
+
+/-- `coveredITX` accepts a multi-argument `valueTemplate` equation `(=> b (= (f as...) (f bs...)))`
+for any sort/type whenever each argument pair is equated by live transitive `Inox.congB`. -/
+theorem valueTemplate_eq_cong_apps_same_coveredITX {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {defs cs : List Term}
+    (hi : (defs, cs) ∈ r.instances) {c : Term} (hc : c ∈ cs)
+    (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b f : SmtTerm} {as bs : List SmtTerm}
+    (hcl : __eo_to_smt c = .imp b (.eq (as.foldl .Apply f) (bs.foldl .Apply f)))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) (as.foldl .Apply f))
+      (subst2 (instSubst r defs) (bs.foldl .Apply f))) = .Bool)
+    (hsl : subst2 (instSubst r defs) (as.foldl .Apply f) =
+      (as.map (subst2 (instSubst r defs))).foldl .Apply (subst2 (instSubst r defs) f))
+    (hsr : subst2 (instSubst r defs) (bs.foldl .Apply f) =
+      (bs.map (subst2 (instSubst r defs))).foldl .Apply (subst2 (instSubst r defs) f))
+    (hargs : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      List.Forall₂ (fun x y => Inox.congB K' x y = true)
+        (as.map (subst2 (instSubst r defs))) (bs.map (subst2 (instSubst r defs))))) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf => by
+    rw [hsl, hsr]
+    exact congB_apps_same _ (hargs l hl hf)
+
+/-- `clausesIT` accepts a `valueTemplate` equation `(=> b (= lhs rhs))` for any sort/type via
+`DerivesG` (including peeling arbitrary non-`false` guards refuted by `isFalseP`). -/
+theorem valueTemplate_eq_derivesG_clausesIT {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b lhs rhs : Term}
+    (hd : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b)
+      (__eo_to_smt (Inox.Extend.mkEq lhs rhs)))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (he : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq lhs rhs)) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true :=
+  clausesIT_of_hornFact (by rw [eo_to_smt_mkImp]; exact hornFact_of_derivesG hd hb he)
+
+/-- `clausesIT` accepts a multi-step Boolean `valueTemplate` evaluation chain combining `DerivesG`
+and `BoolEqChain`. -/
+theorem valueTemplate_bool_eval_chainG_clausesIT {r : TermSteps}
+    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm}
+    {b start val : Term}
+    (hstart : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b) (__eo_to_smt start))
+    (hchain : BoolEqChain (Inox.Rules.clausesOfIT r Rf typed X)
+      (__eo_to_smt start) (__eo_to_smt val))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hv : __smtx_typeof (__eo_to_smt val) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b val) = true :=
+  clausesIT_of_hornFact (by
+    rw [eo_to_smt_mkImp]
+    exact hornFact_of_derivesG (hchain.derivesG_fwd hstart) hb hv)
+
+/-- `coveredITX` accepts a `QuotientPairTemplate` equivalence `(=> b (= lhs rhs))` across
+definitions `(= lhs d1)`, `(= rhs d2)`, and `(= d1 d2)` via live transitive `Inox.congB`, with no
+consistency premise needed. -/
+theorem quotientPair_eq_trans_defs_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs rhs d1 d2 : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hnl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .None)
+    (hrl : __smtx_typeof (subst2 (instSubst r defs) lhs) ≠ .RegLan)
+    (hnd1 : __smtx_typeof d1 ≠ .None) (hrd1 : __smtx_typeof d1 ≠ .RegLan)
+    (hnd2 : __smtx_typeof d2 ≠ .None) (hrd2 : __smtx_typeof d2 ≠ .RegLan)
+    (hmem : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      (SmtTerm.eq (subst2 (instSubst r defs) lhs) d1, true) ∈ K' ∧
+        (SmtTerm.eq (subst2 (instSubst r defs) rhs) d2, true) ∈ K' ∧
+        (SmtTerm.eq d1 d2, true) ∈ K')) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf =>
+    congB_trans_defs (hmem l hl hf).1 (hmem l hl hf).2.1 (hmem l hl hf).2.2
+      hnl hrl hnd1 hrd1 hnd2 hrd2
+
+/-- `coveredITX` accepts `(=> b (= (ord f1) (ord f2)))` whenever live transitive `Inox.congB`
+equates `f1` and `f2` under every live guard leaf. -/
+theorem capture_order_eq_congB_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b ord f1 f2 : SmtTerm}
+    (hcl : __eo_to_smt c = .imp b (.eq (.Apply ord f1) (.Apply ord f2)))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq
+      (.Apply (subst2 (instSubst r defs) ord) (subst2 (instSubst r defs) f1))
+      (.Apply (subst2 (instSubst r defs) ord) (subst2 (instSubst r defs) f2))) = .Bool)
+    (hcong : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      Inox.congB K' (subst2 (instSubst r defs) f1) (subst2 (instSubst r defs) f2) = true)) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het fun l hl hf =>
+    congB_app_same (hcong l hl hf)
+
+/-- `coveredITX` accepts `(=> b (= (ord f1) (ord f2)))` across definitions `(= f1 d1)`,
+`(= f2 d2)`, and `(= d1 d2)` via live transitive `Inox.congB`, with no consistency premise. -/
+theorem capture_order_eq_trans_defs_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b ord f1 f2 d1 d2 : SmtTerm}
+    (hcl : __eo_to_smt c = .imp b (.eq (.Apply ord f1) (.Apply ord f2)))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq
+      (.Apply (subst2 (instSubst r defs) ord) (subst2 (instSubst r defs) f1))
+      (.Apply (subst2 (instSubst r defs) ord) (subst2 (instSubst r defs) f2))) = .Bool)
+    (hn1 : __smtx_typeof (subst2 (instSubst r defs) f1) ≠ .None)
+    (hr1 : __smtx_typeof (subst2 (instSubst r defs) f1) ≠ .RegLan)
+    (hnd1 : __smtx_typeof d1 ≠ .None) (hrd1 : __smtx_typeof d1 ≠ .RegLan)
+    (hnd2 : __smtx_typeof d2 ≠ .None) (hrd2 : __smtx_typeof d2 ≠ .RegLan)
+    (hmem : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      (SmtTerm.eq (subst2 (instSubst r defs) f1) d1, true) ∈ K' ∧
+        (SmtTerm.eq (subst2 (instSubst r defs) f2) d2, true) ∈ K' ∧
+        (SmtTerm.eq d1 d2, true) ∈ K')) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  capture_order_eq_congB_coveredITX hi hc hb hcl hbt het fun l hl hf =>
+    congB_trans_defs (hmem l hl hf).1 (hmem l hl hf).2.1 (hmem l hl hf).2.2
+      hn1 hr1 hnd1 hrd1 hnd2 hrd2
+
+/-- `coveredITX` accepts a `CaptureTemplate` `Rule.Decreases(b, (= lhs rhs), None)` clause via
+live transitive `Inox.congB`. -/
+theorem capture_decreases_congEq_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {b lhs rhs : SmtTerm} (hcl : __eo_to_smt c = .imp b (.eq lhs rhs))
+    (hbt : __smtx_typeof (subst2 (instSubst r defs) b) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (hcong : Lits r.baseLits (subst2 (instSubst r defs) b) (fun K' =>
+      Inox.congB K' (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs) = true)) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_congEq hi hc hb hcl hbt het hcong
+
+/-- `clausesIT` accepts a `CaptureTemplate` `Rule.Decreases(b, d, None)` clause via `DerivesG`. -/
+theorem capture_decreases_derivesG {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (h : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b) (__eo_to_smt d))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_derivesG h hb hd
+
+/-- `clausesIT` accepts a `CaptureTemplate` `Rule.Decreases(b, d, None)` clause by composing a
+`StepChain` with an extended chain `DerivesG`. -/
+theorem capture_decreases_transG {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b b' d : Term}
+    (hchain : StepChain r b b')
+    (hd : DerivesG (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt b') (__eo_to_smt d))
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hdt : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_transG hchain hd hb hdt
+
+/-- `clausesIT` accepts a `CaptureTemplate` `Rule.Decreases(b, d, None)` clause when
+`Step.defineGuarded d b true` is in `r.fresh`. -/
+theorem capture_decreases_of_defineGuarded {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hs : Step.defineGuarded d b (.Boolean true) ∈ r.fresh)
+    (hb : __smtx_typeof (__eo_to_smt b) = .Bool)
+    (hd : __smtx_typeof (__eo_to_smt d) = .Bool) :
+    Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  clausesIT_decreases_plain_of_defineGuarded hs hb hd
+
+/-- `coveredITX` accepts a `CaptureTemplate` `Rule.Decreases(b, d, None)` clause whenever
+`Inox.entailedBy` accepts it against `clausesOfIT` and `r.baseLits`. -/
+theorem capture_decreases_entailedBy_coveredITX {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {b d : Term}
+    (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+      (__eo_to_smt (Inox.Extend.mkImp b d)) = true) :
+    Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp b d) = true :=
+  coveredITX_of_clausesIT (capture_decreases_entailedBy_clausesIT hent)
 
 end Inox.Rules.Coverage

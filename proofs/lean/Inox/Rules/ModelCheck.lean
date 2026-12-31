@@ -370,4 +370,95 @@ def closedCheck (r : TermSteps) : Bool :=
   let all := Std.HashSet.ofList (extend r.base r.steps ++ r.trusted)
   r.assums.all all.contains
 
+/-! ## Stratified blocks with arbitrary-sort value definitions -/
+
+/-- Whether `t` mentions none of the typed constants `cs`. -/
+def mentionsNoneOf (cs : List (native_String × SmtType)) (t : SmtTerm) : Bool :=
+  cs.all fun p => !mentions p.1 p.2 t
+
+/-- Attempts to decompose `rem` into alternating strata of acyclic arbitrary-sort value definitions
+(`T ≠ .None ∧ T ≠ .RegLan`) and monotone Boolean blocks (including non-call `Enables` targets and
+semantic call targets), using `n` rounds. -/
+def stratifyFrom (sem : Term → Bool) (names : Std.HashSet native_String) :
+    Nat → List Step → List BlockStratum → Option (List BlockStratum)
+  | 0, [], acc => some acc.reverse
+  | 0, _ :: _, _ => none
+  | _, [], acc => some acc.reverse
+  | n + 1, rem, acc =>
+    let remConsts := rem.filterMap anyStepConst
+    let readyIdx := rem.findIdx? fun st =>
+      (valStepConst st).isSome &&
+        st.parts.all (fun p => mentionsNoneOf remConsts (__eo_to_smt p)) &&
+        valStepFreshB st names
+    match readyIdx with
+    | some i =>
+      match rem[i]? with
+      | some st =>
+        stratifyFrom sem (addClauseNames names st.clauses) n (rem.eraseIdx i) (.val st :: acc)
+      | none => none
+    | none =>
+      if blockFreshB sem rem names then
+        some (acc.reverse ++ [.bool rem])
+      else
+        let bools := rem.filter fun st => (cycleStepConst st).isSome
+        let vals := rem.filter fun st => (cycleStepConst st).isNone
+        let valConsts := vals.filterMap anyStepConst
+        if !bools.isEmpty && !vals.isEmpty &&
+            bools.all (fun st => st.parts.all (fun p => mentionsNoneOf valConsts (__eo_to_smt p))) &&
+            blockFreshB sem bools names then
+          stratifyFrom sem (addClauseNames names (bools.flatMap Step.clauses)) n vals
+            (.bool bools :: acc)
+        else
+          none
+
+/-- Decomposes a mixed block of arbitrary-sort value definitions and Boolean steps into alternating
+strata accepted by `strataFreshB`. -/
+def stratifyBlock (sem : Term → Bool) (block : List Step) (names : Std.HashSet native_String) :
+    Option (List BlockStratum) :=
+  stratifyFrom sem names block.length block []
+
+/-- Generalized `blocksOkB` that additionally accepts blocks decomposed by `stratifyBlock` into
+alternating strata of arbitrary-sort value definitions (`T ≠ .None ∧ T ≠ .RegLan`) and monotone
+Boolean cycles (including non-call `Enables` targets). -/
+def valBlocksOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+    Std.HashSet native_String → List Step → List Term → List (List Step) → Bool
+  | _, _, _, [] => true
+  | names, done, assums, b :: bs =>
+    (((match b with
+      | [st] => freshB st names && enablesOkB s p0 cands cyc done assums st &&
+        blockersBefore cyc assums st
+      | _ => false) ||
+      (blockFreshB (isCyc cyc) b names && b.all (enablesOkB s p0 cands cyc (done ++ b) assums))) ||
+      match stratifyBlock (isCyc cyc) b names with
+      | some strata => strataFreshB (isCyc cyc) strata names &&
+          b.all (enablesOkB s p0 cands cyc (done ++ b) assums)
+      | none => false) &&
+    valBlocksOkB s p0 cands cyc (addClauseNames names (b.flatMap Step.clauses)) (done ++ b)
+      (assums ++ b.flatMap Step.clauses) bs
+
+/-- Every sequence of blocks accepted by `blocksOkB` is also accepted by `valBlocksOkB`. -/
+theorem blocksOkB_imp_valBlocksOkB (s : CondSrc) (p0 : Paths)
+    (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+    ∀ (names : Std.HashSet native_String) (done : List Step) (assums : List Term)
+      (blocks : List (List Step)),
+      blocksOkB s p0 cands cyc names done assums blocks = true →
+      valBlocksOkB s p0 cands cyc names done assums blocks = true
+  | _, _, _, [], _ => rfl
+  | names, done, assums, b :: bs, h => by
+    simp only [blocksOkB, valBlocksOkB, Bool.and_eq_true] at h ⊢
+    exact ⟨by simp [h.1], blocksOkB_imp_valBlocksOkB s p0 cands cyc _ _ _ bs h.2⟩
+
+/-- Generalized `intendedCheck` using `valBlocksOkB` to support stratified arbitrary-sort value
+definitions interleaved with monotone Boolean cycles. -/
+def intendedCheckExt (r : TermSteps) : Bool :=
+  decide (targetsOf r.fresh).Nodup &&
+    valBlocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r)
+      (addClauseNames {} r.base) [] r.base (blocksOf r.fresh)
+
+/-- Every certificate accepted by `intendedCheck` is also accepted by `intendedCheckExt`. -/
+theorem intendedCheck_imp_intendedCheckExt {r : TermSteps} (h : intendedCheck r = true) :
+    intendedCheckExt r = true := by
+  simp only [intendedCheck, intendedCheckExt, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, blocksOkB_imp_valBlocksOkB _ _ _ _ _ _ _ _ h.2⟩
+
 end Inox.Rules

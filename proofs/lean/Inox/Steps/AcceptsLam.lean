@@ -14,11 +14,12 @@ Converse acceptance theorems showing that the checks in `Inox.LamBodies`, `Inox.
 and `Inox.Steps.Exact` accept the intended simplification steps:
 
 - `LamBodies`: `ffragF` membership helpers (`Lambda`, `FunctionInvocation` in `ffragFns`, `Let`,
-  `IfExpr`, `Assume`, arithmetic), `bodyStep` / `bodyRw` / `bodyRwF` acceptance (via both
-  `Exact.exactCheck` and `ruleCheck`/`stepCheck` + `revCheck`), `stepL` / `stepLF` acceptance for
-  `lamEq` and propositional traversal (`PropNot`, `PropAnd`, `PropOr`, `PropImplies`, `PropEquals`,
-  `PropIf`, left/right `ExtEquals` lambda bodies), `lamEq` / `ibResD` helpers, and `stepXL`
-  dispatch.
+  `IfExpr`, `Assume`, arithmetic, all floating-point, bag, and map ops), `bodyStep` / `bodyRw` /
+  `bodyRwF` acceptance (via both `Exact.exactCheck` and `ruleCheck`/`stepCheck` + `revCheck`),
+  `stepL` / `stepLF` acceptance for `lamEq` / `lamEqP` / `lamEqD` and propositional traversal
+  (`PropNot`, `PropAnd`, `PropOr`, `PropImplies`, `PropEquals`, `PropIf`, left/right `ExtEquals`
+  lambda bodies), `lamEq` / `lamEqP` / `lamEqD` / `ibResD` / `primResD` / `dataResD` helpers, and
+  `stepXL` dispatch.
 - `OpLams`: `inOrder` constructors, `opStep_of_refines`, `opCheck_accepts`, and
   `stepO_accepts_root`.
 - `Exact`: `exactCheck` acceptance for `letInline`, `tester`, `trueAssume`, `litIte`, `assumeAnd`,
@@ -49,7 +50,22 @@ theorem ffragF_mono {cs : List Constructor} {ss : List ADTSort} {B B' : List Id}
          | exact ⟨ffragF_mono hsub n _ h.1, ffragF_mono hsub n _ h.2⟩
          | exact ⟨⟨ffragF_mono hsub n _ h.1.1, ffragF_mono hsub n _ h.1.2⟩,
              ffragF_mono hsub n _ h.2⟩
+         | exact ⟨⟨⟨ffragF_mono hsub n _ h.1.1.1, ffragF_mono hsub n _ h.1.1.2⟩,
+             ffragF_mono hsub n _ h.1.2⟩, ffragF_mono hsub n _ h.2⟩
          | exact fun a ha => ffragF_mono hsub n a (h a ha)
+         | exact fun p hp => by
+             cases p with
+             | ExprPair a b =>
+               have hp' := (Bool.and_eq_true _ _).mp (h _ hp)
+               exact (Bool.and_eq_true _ _).mpr
+                 ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩
+         | exact ⟨fun p hp => by
+             cases p with
+             | ExprPair a b =>
+               have hp' := (Bool.and_eq_true _ _).mp (h.1 _ hp)
+               exact (Bool.and_eq_true _ _).mpr
+                 ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩,
+             ffragF_mono hsub n _ h.2⟩
          | exact ⟨h.1, fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
          | exact ⟨List.contains_iff_mem.mpr (hsub _ (List.contains_iff_mem.mp h.1)),
              fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩)
@@ -74,7 +90,19 @@ theorem ffragF_depth_mono {cs : List Constructor} {ss : List ADTSort} {B : List 
          first
          | exact ⟨ih _ h.1, ih _ h.2⟩
          | exact ⟨⟨ih _ h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
+         | exact ⟨⟨⟨ih _ h.1.1.1, ih _ h.1.1.2⟩, ih _ h.1.2⟩, ih _ h.2⟩
          | exact fun a ha => ih a (h a ha)
+         | exact fun p hp => by
+             cases p with
+             | ExprPair a b =>
+               have hp' := (Bool.and_eq_true _ _).mp (h _ hp)
+               exact (Bool.and_eq_true _ _).mpr ⟨ih a hp'.1, ih b hp'.2⟩
+         | exact ⟨fun p hp => by
+             cases p with
+             | ExprPair a b =>
+               have hp' := (Bool.and_eq_true _ _).mp (h.1 _ hp)
+               exact (Bool.and_eq_true _ _).mpr ⟨ih a hp'.1, ih b hp'.2⟩,
+             ih _ h.2⟩
          | exact ⟨h.1, fun a ha => ih a (h.2 a ha)⟩)
 
 theorem ffragF_lambda (cs : List Constructor) (ss : List ADTSort) (B : List Id) (n : Nat)
@@ -115,6 +143,202 @@ theorem ffragF_mod {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n 
     {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
     ffragF cs ss B (n + 1) (.Modulo a b) = true := by
   simp [ffragF, ha, hb]
+
+theorem ffragF_fp_add {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a b : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true)
+    (hb : ffragF cs ss B n b = true) : ffragF cs ss B (n + 1) (.FPAdd rm a b) = true := by
+  simp [ffragF, hr, ha, hb]
+
+theorem ffragF_fp_sub {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a b : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true)
+    (hb : ffragF cs ss B n b = true) : ffragF cs ss B (n + 1) (.FPSub rm a b) = true := by
+  simp [ffragF, hr, ha, hb]
+
+theorem ffragF_fp_mul {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a b : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true)
+    (hb : ffragF cs ss B n b = true) : ffragF cs ss B (n + 1) (.FPMul rm a b) = true := by
+  simp [ffragF, hr, ha, hb]
+
+theorem ffragF_fp_div {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a b : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true)
+    (hb : ffragF cs ss B n b = true) : ffragF cs ss B (n + 1) (.FPDiv rm a b) = true := by
+  simp [ffragF, hr, ha, hb]
+
+theorem ffragF_fp_fma {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm e1 e2 e3 : Expr} (hr : ffragF cs ss B n rm = true) (h1 : ffragF cs ss B n e1 = true)
+    (h2 : ffragF cs ss B n e2 = true) (h3 : ffragF cs ss B n e3 = true) :
+    ffragF cs ss B (n + 1) (.FPFMA rm e1 e2 e3) = true := by
+  simp [ffragF, hr, h1, h2, h3]
+
+theorem ffragF_finite_bag {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {ps : List ExprPair} {base : Ty}
+    (hps : ∀ p ∈ ps, match p with
+      | .ExprPair a b => ffragF cs ss B n a = true ∧ ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FiniteBag ps base) = true := by
+  simp only [ffragF, List.all_eq_true]
+  intro p hp; cases p; exact (Bool.and_eq_true _ _).mpr (hps _ hp)
+
+theorem ffragF_bag_add {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.BagAdd a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_multiplicity_in_bag {cs : List Constructor} {ss : List ADTSort} {B : List Id}
+    {n : Nat} {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.MultiplicityInBag a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_bag_union {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.BagUnion a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_bag_intersection {cs : List Constructor} {ss : List ADTSort} {B : List Id}
+    {n : Nat} {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.BagIntersection a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_bag_difference {cs : List Constructor} {ss : List ADTSort} {B : List Id}
+    {n : Nat} {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.BagDifference a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_finite_map {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {ps : List ExprPair} {d : Expr} {kt vt : Ty}
+    (hps : ∀ p ∈ ps, match p with
+      | .ExprPair a b => ffragF cs ss B n a = true ∧ ffragF cs ss B n b = true)
+    (hd : ffragF cs ss B n d = true) :
+    ffragF cs ss B (n + 1) (.FiniteMap ps d kt vt) = true := by
+  simp only [ffragF, Bool.and_eq_true, List.all_eq_true]
+  exact ⟨fun p hp => by cases p; exact (Bool.and_eq_true _ _).mpr (hps _ hp), hd⟩
+
+theorem ffragF_map_apply {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.MapApply a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_map_updated {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {m k v : Expr} (hm : ffragF cs ss B n m = true) (hk : ffragF cs ss B n k = true)
+    (hv : ffragF cs ss B n v = true) : ffragF cs ss B (n + 1) (.MapUpdated m k v) = true := by
+  simp [ffragF, hm, hk, hv]
+
+theorem ffragF_map_merge {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {mask m1 m2 : Expr} (hmask : ffragF cs ss B n mask = true)
+    (h1 : ffragF cs ss B n m1 = true) (h2 : ffragF cs ss B n m2 = true) :
+    ffragF cs ss B (n + 1) (.MapMerge mask m1 m2) = true := by
+  simp [ffragF, hmask, h1, h2]
+
+theorem ffragF_fp_equals {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPEquals a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_uminus {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPUMinus a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_abs {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPAbs a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_max {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPMax a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_min {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPMin a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_round {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPRound rm a) = true := by
+  simp [ffragF, hr, ha]
+
+theorem ffragF_sqrt {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {rm a : Expr} (hr : ffragF cs ss B n rm = true) (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.Sqrt rm a) = true := by
+  simp [ffragF, hr, ha]
+
+theorem ffragF_fp_cast {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {e s : Int} {rm a : Expr} (hr : ffragF cs ss B n rm = true)
+    (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPCast e s rm a) = true := by
+  simp [ffragF, hr, ha]
+
+theorem ffragF_fp_to_bv {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {w : Int} {sg : Bool} {rm a : Expr} (hr : ffragF cs ss B n rm = true)
+    (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPToBV w sg rm a) = true := by
+  simp [ffragF, hr, ha]
+
+theorem ffragF_fp_from_binary {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {e s : Int} {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPFromBinary e s a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_to_real {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPToReal a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_lt {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPLessThan a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_gt {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPGreaterThan a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_le {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPLessEquals a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_ge {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
+    ffragF cs ss B (n + 1) (.FPGreaterEquals a b) = true := by
+  simp [ffragF, ha, hb]
+
+theorem ffragF_fp_is_zero {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsZero a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_infinite {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsInfinite a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_nan {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsNaN a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_negative {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsNegative a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_positive {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsPositive a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_normal {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsNormal a) = true := by
+  simp [ffragF, ha]
+
+theorem ffragF_fp_is_subnormal {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
+    {a : Expr} (ha : ffragF cs ss B n a = true) :
+    ffragF cs ss B (n + 1) (.FPIsSubnormal a) = true := by
+  simp [ffragF, ha]
 
 /-! ## `ibResD` and `lamEq` acceptance -/
 
@@ -162,6 +386,145 @@ theorem lamEq_of {ps ps' : List Param} {b b' : Expr}
     (hb : ibResD 100 (param_ids ps) b = true) :
     lamEq ps b ps' b' = true := by
   simp [lamEq, hR, List.all_eq_true.mpr hT, ibRes, hb]
+
+/-! ## `primResD`, `lamEqP`, `dataResD`, and `lamEqD` acceptance -/
+
+theorem primResD_var {n : Nat} {xs : List Id} {x : Id} (hx : x ∈ xs) :
+    primResD (n + 1) xs (.Variable x) = true := by
+  simp [primResD, hx]
+
+theorem primResD_if {n : Nat} {xs : List Id} {c a b : Expr}
+    (ha : primResD n xs a = true) (hb : primResD n xs b = true) :
+    primResD (n + 1) xs (.IfExpr c a b) = true := by
+  simp [primResD, ha, hb]
+
+theorem primResD_assume {n : Nat} {xs : List Id} {p a : Expr} (ha : primResD n xs a = true) :
+    primResD (n + 1) xs (.Assume p a) = true := by
+  simp [primResD, ha]
+
+theorem primResD_let {n : Nat} {xs : List Id} {x : Id} {v b : Expr}
+    (hv : primResD n xs v = true) (hb : primResD n (x :: xs) b = true) :
+    primResD (n + 1) xs (.Let x v b) = true := by
+  simp [primResD, hv, hb]
+
+theorem lamEqP_of {ps ps' : List Param} {b b' : Expr}
+    (hR : Inox.Steps.RenameLam.lamRenS [] ps b ps' b' = true)
+    (hT : ∀ T ∈ param_types ps, primT T = true)
+    (hb : primResD 100 (param_ids ps) b = true) :
+    lamEqP ps b ps' b' = true := by
+  simp [lamEqP, hR, List.all_eq_true.mpr hT, hb]
+
+theorem dataResD_var {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {x : Id} (hx : x ∈ dvs) : dataResD cs ss (n + 1) pvs dvs (.Variable x) = true := by
+  simp [dataResD, hx]
+
+theorem dataResD_tuple {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {es : List Expr} (h : ∀ e ∈ es, dataResD cs ss n pvs dvs e = true) :
+    dataResD cs ss (n + 1) pvs dvs (.Tuple es) = true := by
+  simp [dataResD, List.all_eq_true.mpr h]
+
+theorem dataResD_finite_set {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {es : List Expr} {base : Ty}
+    (h : ∀ e ∈ es, dataResD cs ss n pvs dvs e = true) :
+    dataResD cs ss (n + 1) pvs dvs (.FiniteSet es base) = true := by
+  simp [dataResD, List.all_eq_true.mpr h]
+
+theorem dataResD_tuple_select {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {t : Expr} {i : Int} (ht : dataResD cs ss n pvs dvs t = true) :
+    dataResD cs ss (n + 1) pvs dvs (.TupleSelect t i) = true := by
+  simp [dataResD, ht]
+
+theorem dataResD_adt_selector {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {t : Expr} {sel : Id} (ht : dataResD cs ss n pvs dvs t = true) :
+    dataResD cs ss (n + 1) pvs dvs (.ADTSelector t sel) = true := by
+  simp [dataResD, ht]
+
+theorem dataResD_map_apply {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {t k : Expr} (ht : dataResD cs ss n pvs dvs t = true) :
+    dataResD cs ss (n + 1) pvs dvs (.MapApply t k) = true := by
+  simp [dataResD, ht]
+
+theorem dataResD_adt {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {c : Id} {tps : List Ty} {es : List Expr} (hc : noEqCtor cs ss c = true)
+    (hes : ∀ e ∈ es, dataResD cs ss n pvs dvs e = true) :
+    dataResD cs ss (n + 1) pvs dvs (.ADT c tps es) = true := by
+  simp [dataResD, hc, List.all_eq_true.mpr hes]
+
+theorem dataResD_finite_bag {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {ps : List ExprPair} {base : Ty}
+    (hps : ∀ p ∈ ps, match p with | .ExprPair k _ => primResD n pvs k = true) :
+    dataResD cs ss (n + 1) pvs dvs (.FiniteBag ps base) = true := by
+  simp only [dataResD, List.all_eq_true]
+  intro p hp; cases p; exact hps _ hp
+
+theorem dataResD_bag_add {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {b e : Expr} (hb : primBagD n pvs b = true)
+    (he : primResD n pvs e = true) :
+    dataResD cs ss (n + 1) pvs dvs (.BagAdd b e) = true := by
+  simp [dataResD, hb, he]
+
+theorem dataResD_finite_map {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {ps : List ExprPair} {d : Expr} {kt vt : Ty}
+    (hd : primResD n pvs d = true)
+    (hps : ∀ p ∈ ps, match p with
+      | .ExprPair k v => primResD n pvs k = true ∧ primResD n pvs v = true) :
+    dataResD cs ss (n + 1) pvs dvs (.FiniteMap ps d kt vt) = true := by
+  simp only [dataResD, Bool.and_eq_true, List.all_eq_true]
+  exact ⟨hd, fun p hp => by cases p; exact (Bool.and_eq_true _ _).mpr (hps _ hp)⟩
+
+theorem dataResD_map_updated {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {m k v : Expr} (hm : primMapD n pvs m = true)
+    (hk : primResD n pvs k = true) (hv : primResD n pvs v = true) :
+    dataResD cs ss (n + 1) pvs dvs (.MapUpdated m k v) = true := by
+  simp [dataResD, hm, hk, hv]
+
+theorem dataResD_map_merge {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+    {pvs dvs : List Id} {mask m1 m2 : Expr} (hmask : primSetD n pvs mask = true)
+    (h1 : primMapD n pvs m1 = true) (h2 : primMapD n pvs m2 = true) :
+    dataResD cs ss (n + 1) pvs dvs (.MapMerge mask m1 m2) = true := by
+  simp [dataResD, hmask, h1, h2]
+
+theorem dataResD_if {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {c a b : Expr} (ha : dataResD cs ss n pvs dvs a = true)
+    (hb : dataResD cs ss n pvs dvs b = true) :
+    dataResD cs ss (n + 1) pvs dvs (.IfExpr c a b) = true := by
+  simp [dataResD, ha, hb]
+
+theorem dataResD_assume {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {p a : Expr} (ha : dataResD cs ss n pvs dvs a = true) :
+    dataResD cs ss (n + 1) pvs dvs (.Assume p a) = true := by
+  simp [dataResD, ha]
+
+theorem dataResD_let {cs : List Constructor} {ss : List ADTSort} {n : Nat} {pvs dvs : List Id}
+    {x : Id} {v b : Expr} (hpv : primResD n pvs v = true) (hdv : dataResD cs ss n pvs dvs v = true)
+    (hb : dataResD cs ss n (x :: pvs) (x :: dvs) b = true) :
+    dataResD cs ss (n + 1) pvs dvs (.Let x v b) = true := by
+  simp [dataResD, hpv, hdv, hb]
+
+theorem lamEqD_of {cs : List Constructor} {ss : List ADTSort} {ps ps' : List Param} {b b' : Expr}
+    (hR : Inox.Steps.RenameLam.lamRenS [] ps b ps' b' = true)
+    (hnd : nodupIds (param_ids ps) = true)
+    (hT : ∀ T ∈ param_types ps, dataParamT cs ss T = true)
+    (hb : dataResD cs ss 100
+      ((ps.filter fun | .Param _ T => primT T).map fun | .Param x _ => x)
+      ((ps.filter fun | .Param _ T => plainDataT cs ss T).map fun | .Param x _ => x) b = true) :
+    lamEqD cs ss ps b ps' b' = true := by
+  have heq : ∀ (f g : Param → Bool) (m₁ m₂ : Param → Id),
+      (∀ p, f p = g p) → (∀ p, m₁ p = m₂ p) →
+      (ps.filter f).map m₁ = (ps.filter g).map m₂ := fun _ _ _ _ hf hm => by
+    rw [funext hf, funext hm]
+  have hdata : ∀ (f g : Param → Bool) (m₁ m₂ : Param → Id)
+      (f' g' : Param → Bool) (m₁' m₂' : Param → Id),
+      (∀ p, f p = g p) → (∀ p, m₁ p = m₂ p) →
+      (∀ p, f' p = g' p) → (∀ p, m₁' p = m₂' p) →
+      dataResD cs ss 100 ((ps.filter f).map m₁) ((ps.filter f').map m₁') b =
+      dataResD cs ss 100 ((ps.filter g).map m₂) ((ps.filter g').map m₂') b :=
+    fun _ _ _ _ _ _ _ _ hf hm hf' hm' => by
+      rw [heq _ _ _ _ hf hm, heq _ _ _ _ hf' hm']
+  simp only [lamEqD, hR, hnd, List.all_eq_true.mpr hT, Bool.true_and]
+  exact (hdata _ _ _ _ _ _ _ _
+    (fun p => by cases p; rfl) (fun p => by cases p; rfl)
+    (fun p => by cases p; rfl) (fun p => by cases p; rfl)).trans hb
 
 /-! ## `bodyStep`, `bodyRw`, `bodyRwF`, `stepL`, `stepLF`, and `stepXL` acceptance -/
 
@@ -255,6 +618,30 @@ theorem stepL_lamEq (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
 
 theorem stepLF_lamEq (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
     (Fs : List Fact) {ps ps' : List Param} {b b' : Expr} (h : lamEq ps b ps' b' = true) :
+    stepLF cs ss fns true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
+      (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
+  simp [stepLF, LamBodies.isTrue, h]
+
+theorem stepL_lamEqP (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    {ps ps' : List Param} {b b' : Expr} (h : lamEqP ps b ps' b' = true) :
+    stepL cs ss true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
+      (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
+  simp [stepL, LamBodies.isTrue, h]
+
+theorem stepLF_lamEqP (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
+    (Fs : List Fact) {ps ps' : List Param} {b b' : Expr} (h : lamEqP ps b ps' b' = true) :
+    stepLF cs ss fns true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
+      (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
+  simp [stepLF, LamBodies.isTrue, h]
+
+theorem stepL_lamEqD (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    {ps ps' : List Param} {b b' : Expr} (h : lamEqD cs ss ps b ps' b' = true) :
+    stepL cs ss true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
+      (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
+  simp [stepL, LamBodies.isTrue, h]
+
+theorem stepLF_lamEqD (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
+    (Fs : List Fact) {ps ps' : List Param} {b b' : Expr} (h : lamEqD cs ss ps b ps' b' = true) :
     stepLF cs ss fns true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
       (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
   simp [stepLF, LamBodies.isTrue, h]
