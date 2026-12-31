@@ -147,8 +147,14 @@ for "`f(a)` fails", which the encoding builds as follows:
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
   The same holds of uninterpreted functions, whose interpretation in a model may fail: the
-  simplifier only drops their calls under `--assume-checked` (`SimplifierWithPC`), so that
-  `∀w. f(w) == 0 && false` keeps the model `f = x => error`.
+  simplifier only drops their calls under `--assume-checked` (`PurityOptions.partialCalls`), so
+  that `∀w. f(w) == 0 && false` keeps the model `f = x => error`. Those without parameters stand
+  for values of their result types (`TemplateGenerator.uninterpretedConstants`), which have no
+  failure predicate, so each has a failure literal of its own, which an assumption of the source
+  of its calls reads (`uninterpretedConstantFailures`), and its model is `() => error` where the
+  literal holds. Divergence needs nothing of the kind: a call that diverges has no value, so a
+  formula that holds where an interpretation diverges also holds where it gets stuck instead, and
+  the models that the solver gives never diverge.
 - The templates of formulas (the query, typing constraints, equalities) assert that their failure
   literals are false, and that the calls and applications on their paths don't fail. The paths that
   fail are then infeasible, as they were before failures had literals.

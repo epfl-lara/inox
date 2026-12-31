@@ -535,6 +535,11 @@ abstract class AbstractUnrollingSolver private
         (id, tps.map(decode(_))) -> decode(tpe)
       }.toOrderedMap
       val constants = templates.model.uninterpretedConstants.map { case (id, tps) => (id, tps.map(decode(_))) }
+      val constantFailures = templates.model.uninterpretedConstantFailures.toSeq.map { case ((id, tps), (_, failsT)) =>
+        (id, tps.map(decode(_))) -> failsT
+      }.toOrderedMap
+      def constantFails(key: (Identifier, Seq[Type])): Boolean =
+        constantFailures.get(key).exists(failsT => eval(failsT, BooleanType()) == Some(BooleanLiteral(true)))
       def restore(e: Expr): Expr = exprOps.postMap {
         case Application(f: Variable, args) if byFunction contains f =>
           val (id, tps) = byFunction(f)
@@ -548,7 +553,10 @@ abstract class AbstractUnrollingSolver private
       val uninterpretedVs = uninterpreted.collect { case (key, (f, fT)) if !partialModel.interpretations.contains(key) =>
         val tpe = uninterpretedTypes.getOrElse(key, f.getType)
         key -> exprOps.replaceFromSymbols(extracted, (tpe, constants(key)) match {
-          // The calls of constants are their values
+          // The calls of constants are their values, unless they fail (see
+          // [[TemplateGenerator.uninterpretedConstantFailures]])
+          case (FunctionType(Seq(), to), true) if constantFails(key) =>
+            Lambda(Seq.empty, Error(to, "Call of a failing uninterpreted function"))
           case (FunctionType(Seq(), to), true) => Lambda(Seq.empty, extract(fT, to))
           case _ => extract(fT, tpe)
         })
@@ -2797,7 +2805,13 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     private lazy val evalModel: targetProgram.Model = {
       val functions = templates.model.uninterpretedFunctions.toSeq.flatMap {
         case (key, (_, fT: t.Variable)) => model.vars.get(fT.toVal).map { value =>
-          key -> (if (templates.model.uninterpretedConstants(key)) t.Lambda(Seq.empty, value) else value)
+          val fails = templates.model.uninterpretedConstantFailures.get(key).exists {
+            case (_, failsT: t.Variable) => model.vars.get(failsT.toVal).contains(t.BooleanLiteral(true))
+            case _ => false
+          }
+          key -> (if (!templates.model.uninterpretedConstants(key)) value
+            else if (fails) t.Lambda(Seq.empty, t.Error(value.getType(using targetProgram.symbols), "Call of a failing uninterpreted function"))
+            else t.Lambda(Seq.empty, value))
         }
         case _ => None
       }

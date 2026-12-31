@@ -4,6 +4,7 @@
 ; functions are total, and the instances don't fail.
 (set-option :assume-checked false)
 (declare-fun f (Int) Int)
+(declare-fun c () Int)
 
 ; the call may fail, so the conjunction isn't `false`
 (push 1)
@@ -52,8 +53,57 @@
 (check-sat)
 (pop 1)
 
+; an uninterpreted function without parameters may fail too, and its model is then
+; `c = () => error`
+(push 1)
+(set-info :status sat)
+(assert (forall ((w Int)) (and (= c 0) false)))
+(check-sat)
+(pop 1)
+
+; a binding of its call is evaluated, so it isn't dropped
+(push 1)
+(set-info :status sat)
+(assert (forall ((w Int)) (let ((u c)) false)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(declare-const b Bool)
+(assert (= b (forall ((w Int)) (and (= c 0) false))))
+(assert b)
+(check-sat)
+(pop 1)
+
+; where the formula evaluates the call, it has a value
+(push 1)
+(set-info :status sat)
+(assert (= c 3))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (not (= c 0)))
+(assert (forall ((w Int)) (and (= c 0) false)))
+(check-sat)
+(pop 1)
+
 (set-option :assume-checked true)
 (set-info :inox-may-be-unknown true)
+
+(push 1)
+(set-info :status unsat)
+(assert (forall ((w Int)) (and (= c 0) false)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (forall ((w Int)) (let ((u c)) false)))
+(check-sat)
+(pop 1)
 
 (push 1)
 (set-info :status unsat)

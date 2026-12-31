@@ -199,6 +199,10 @@ trait SolverFacades { self: Templates =>
     /** @see [[TemplateGenerator.uninterpretedConstants]] */
     def uninterpretedConstants: scala.collection.Set[(Identifier, Seq[Type])] = self.uninterpretedConstants
 
+    /** @see [[TemplateGenerator.uninterpretedConstantFailures]] */
+    def uninterpretedConstantFailures: scala.collection.Map[(Identifier, Seq[Type]), (Variable, Encoded)] =
+      self.uninterpretedConstantFailures
+
     /** @see [[TemplateGenerator.uninterpretedTypes]] */
     def uninterpretedTypes: scala.collection.Map[(Identifier, Seq[Type]), Type] = self.uninterpretedTypes
 

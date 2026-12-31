@@ -241,6 +241,20 @@ trait TemplateGenerator { self: Templates =>
     * the calls (as for any value, some solvers can't extract the results of nullary functions). */
   protected val uninterpretedConstants: MutableSet[(Identifier, Seq[Type])] = LinkedHashSet.empty
 
+  /** Under partial functions, the literal of each of [[uninterpretedConstants]] that says that its
+    * call fails, as its interpretation in a model may: unlike the applications of free functions,
+    * a constant has no failure predicate (see [[PartialFunctions.appFailure]]). Its model is then
+    * a function that fails. */
+  protected val uninterpretedConstantFailures: MutableMap[(Identifier, Seq[Type]), (Variable, Encoded)] = MutableOrderedMap.empty
+
+  private def constantFailure(uc: UninterpretedCall): Variable =
+    uninterpretedConstantFailures.getOrElseUpdate(uc.id -> uc.tps, {
+      val v = Variable.fresh("fails", BooleanType(), true)
+      val vT = encodeSymbol(v)
+      uninterpretedSubst(v) = vT
+      (v, vT)
+    })._1
+
   /** The free functions of the uninterpreted functions that the model interprets, whose applications
     * are calls that unfold the interpretation, as calls of the functions of the program unfold their
     * bodies (see [[FunctionTemplates]]). Their interpretations may then be recursive. */
@@ -402,7 +416,12 @@ trait TemplateGenerator { self: Templates =>
             val (app, resTpe) = uninterpretedApplication(uc, f, args)
             guarded(args, app, resTpe)
           }
-        Some(Assume(freeTyping(f.tpe, f), body))
+        // under partial functions, the call of a constant fails where its failure literal holds
+        // (see [[uninterpretedConstantFailures]])
+        val failing =
+          if (modes.partialFunctions && uninterpretedConstants(id -> tps)) Assume(Not(constantFailure(uc)), body)
+          else body
+        Some(Assume(freeTyping(f.tpe, f), failing))
       // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]]),
       // which holds of the values of its arguments: they are evaluated once, before it
       case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
@@ -1177,6 +1196,8 @@ trait TemplateGenerator { self: Templates =>
         val newExpr = Variable.fresh("uc", resTpe.getType, true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, app)
+        if (modes.partialFunctions && uninterpretedConstants(id -> tps))
+          storeFailure(pathVar, Not(constantFailure(uc)))
 
         // The result only lies in its type where the arguments lie in the types of the parameters.
         // Membership checks use their own templates, so they stay out of a function body's own
