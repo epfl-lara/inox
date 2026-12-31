@@ -322,25 +322,22 @@ trait SymbolOps extends TypeOps { self =>
     * is computed assuming that of the functions on its cycles, so all those that `expr` reaches
     * must be pure. */
   def isPartiallyPure(expr: Expr): Boolean = {
-    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    given PurityOptions = partiallyPure
     val called = exprOps.functionCallsOf(expr).map(_.id)
-    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall(bodyNeverGetsStuck)
+    isPure(expr) && (called ++ transitiveCallees(called)).forall(bodyNeverGetsStuck)
   }
 
-  private def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
+  /** Purity as in partial correctness, where the calls of uninterpreted functions may get stuck. */
+  private val partiallyPure = PurityOptions(assumeChecked = false, partial = true, partialCalls = true)
 
-  /** Whether a call of the function `id` never gets stuck, though it may diverge: its body is pure
-    * where functions are partial and calls no uninterpreted function. */
-  private def bodyNeverGetsStuck(id: Identifier): Boolean = {
-    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
-    simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
-  }
+  /** Whether a call of the function `id` never gets stuck, though it may diverge. */
+  private def bodyNeverGetsStuck(id: Identifier): Boolean = simplifier(using partiallyPure).isPureFunction(id)
 
   /** Whether the evaluation of `expr` never gets stuck where `path` holds, though it may diverge:
     * as [[isPartiallyPure]], but its partial operations, such as `x / y` or `t.left`, may fail
     * where `path` doesn't hold, as `y != 0` or `t.is(Node)`. */
   def isPartiallyPureIn(expr: Expr, path: Path): Boolean = {
-    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    given PurityOptions = partiallyPure
     val s = simplifier
     def partial(e: Expr) = e match {
       case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) => true
