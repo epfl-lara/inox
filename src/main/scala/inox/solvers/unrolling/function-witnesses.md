@@ -563,6 +563,14 @@ query, so they are inert there as the `e_p` are (Lemma W1). The `n_p` are handle
 R2 apply to the checks under them. A query that is only satisfiable with lambdas equal whose
 comparison stays undecided isn't answered.
 
+Under `none`, that can go on forever. When a lambda captures a function, its body may only differ
+from the other one's with the captured function left free, so the probes never refute the models
+that make them equal, and the distinguishing inputs that could refute the query are only
+instantiated when extraction needs them, which these models never reach:
+`k(λx. k(wr2(λy. x + y))) ≠ k(λx. k(λy. y + x))`, with `wr2(q) = λx. q(x)`, unrolled forever. So
+once a pair has been probed three times and a model makes it equal again, the answer is UNKNOWN
+(`UnrollingSolver.maxLambdaProbes`). Under `extensional`, the lazy witnesses of the pair refute it.
+
 Instantiating lambda witnesses eagerly, with each new lambda, doesn't terminate. A witness can
 create lambdas on the spot (eg. in the typing constraints of application results, as in Stainless's
 encoded programs), and each new lambda is compared to all earlier lambdas of its type. In
