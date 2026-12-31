@@ -455,11 +455,11 @@ trait SymbolOps extends TypeOps { self =>
     // normalization gives its own variables (see [[SymbolOps.getId]]), so a dependency would mention
     // the variable of another one, or of itself, that only has its name: they are renamed for the
     // normalization, and renamed back in the dependencies.
-    val renamed: Map[Variable, Variable] = (variablesOf(Lambda(args, expr)))
-      .filter(v => SymbolOps.isNormalized(v.id)).map(v => v -> v.freshen).toMap
+    val renamed = variablesOf(Lambda(args, expr)).toSeq
+      .filter(v => SymbolOps.isNormalized(v.id)).map(v => v -> v.freshen).toOrderedMap
     if (renamed.nonEmpty) {
       val Lambda(args1, expr1) = replaceFromSymbols(renamed, Lambda(args, expr)): @unchecked
-      val back = renamed.map(_.swap)
+      val back = renamed.toSeq.map(_.swap).toOrderedMap
       val (bindings, newExpr, deps) = normalizeStructure(args1, expr1, scope, lifting)
       return (bindings, newExpr, deps.map { case (v, e, conds) =>
         (v, replaceFromSymbols(back, e), conds.map(replaceFromSymbols(back, _)))
