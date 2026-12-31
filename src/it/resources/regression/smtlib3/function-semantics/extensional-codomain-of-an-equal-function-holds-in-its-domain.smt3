@@ -1,0 +1,34 @@
+; Under `assume-checked`, the codomain of a function is assumed at its own applications, which
+; the front-end has checked to lie in its domain, but not at those of another function that is
+; equal to it: `g` applies at every integer, and `G` only maps the positive ones to positive ones.
+(set-option :function-equality extensional)
+(set-option :assume-checked true)
+
+(define-type Pos () (! Int :var x :restrict (> x 0)))
+
+(declare-const G (-> Pos Pos))
+(declare-const g (-> Int Int))
+
+; outside of the domain of `G`
+(push 1)
+(assert (= G g))
+(assert (<= (@ g 0) 0))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; inside of it
+(push 1)
+(assert (= G g))
+(assert (<= (@ g 1) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; at an application of `G` itself
+(push 1)
+(declare-const n Pos)
+(assert (<= (@ G n) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
