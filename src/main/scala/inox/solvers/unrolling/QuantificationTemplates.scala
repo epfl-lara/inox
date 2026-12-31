@@ -850,14 +850,24 @@ trait QuantificationTemplates { self: Templates =>
       clauses.toSeq
     }
 
+    /** Whether an instance of this axiom is being made right away, further up the stack. */
+    private var instantiating: Boolean = false
+
     private def instantiateSubsts(candidates: Seq[Candidate]): Clauses = {
       val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
       for (Candidate(bs, subst, delay) <- candidates if !substBlockers.get(this -> subst).exists(b => OrderedSet(b) == bs)) {
-        if (delay > 0) {
-          updateDeferred(_.deferSubst(this, currentGeneration + delay + (if (defer) 2 else 0), bs, subst))
+        // An instance that is made right away instantiates the matchers of its body right away too,
+        // and these can make another instance right away (e.g. `∀x. g(x) <= g(x + 1)` makes the
+        // instance at `c + 1` from that at `c`, through `g(c + 1)`, then that at `c + 1 + 1`, …).
+        // An instance that the matchers of another instance of the axiom ask for waits for the
+        // next generation instead, so that each unrolling only makes finitely many instances.
+        if (delay > 0 || instantiating) {
+          updateDeferred(_.deferSubst(this, currentGeneration + (delay max 1) + (if (defer) 2 else 0), bs, subst))
         } else {
-          clauses ++= instantiateSubst(bs, subst, defer = false)
+          instantiating = true
+          try clauses ++= instantiateSubst(bs, subst, defer = false)
+          finally instantiating = false
         }
       }
 
