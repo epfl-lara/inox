@@ -339,7 +339,7 @@ trait SymbolOps extends TypeOps { self =>
   /** Whether the evaluation of `expr` never gets stuck where `path` holds, though it may diverge:
     * as [[isPartiallyPure]], but its partial operations, such as `x / y` or `t.left`, may fail
     * where `path` doesn't hold, as `y != 0` or `t.is(Node)`. */
-  def neverGetsStuckUnder(expr: Expr, path: Path): Boolean = {
+  def isPartiallyPureIn(expr: Expr, path: Path): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val s = simplifier
     def partial(e: Expr) = e match {
@@ -624,7 +624,7 @@ trait SymbolOps extends TypeOps { self =>
           // quantifier, it would make the quantifier fail instead. One that may only diverge, such
           // as a recursive call, is lifted as before, and so is one that only fails where the
           // `facts` that hold at the quantifier don't, such as `t.left` where `t` is a `Node`.
-          lazy val isCalled = !inFunction && (opts.assumeChecked || neverGetsStuckUnder(e, Path.empty.withConds(facts) merge path)) &&
+          lazy val isCalled = !inFunction && (opts.assumeChecked || isPartiallyPureIn(e, Path.empty.withConds(facts) merge path)) &&
             args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
