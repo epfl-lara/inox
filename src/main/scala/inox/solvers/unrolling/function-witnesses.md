@@ -569,9 +569,12 @@ Under `none`, that can go on forever. When a lambda captures a function, its bod
 from the other one's with the captured function left free, so the probes never refute the models
 that make them equal, and the distinguishing inputs that could refute the query are only
 instantiated when extraction needs them, which these models never reach:
-`k(λx. k(wr2(λy. x + y))) ≠ k(λx. k(λy. y + x))`, with `wr2(q) = λx. q(x)`, unrolled forever. So
-once a pair has been probed three times and a model makes it equal again, the answer is UNKNOWN
-(`UnrollingSolver.maxLambdaProbes`). Under `extensional`, the lazy witnesses of the pair refute it.
+`k(λx. k(wr2(λy. x + y))) ≠ k(λx. k(λy. y + x))`, with `wr2(q) = λx. q(x)`, unrolled forever. The
+models may also make two lambdas equal without needing it, with probes that don't converge either:
+`e => e < a` and `e => e < b`, with new values of `a` and `b` in each model (Stainless's
+`InductTacticTest`). So once a pair has been probed three times and a model makes it equal again,
+the model checks keep it apart for a round, and when a model of a later round makes it equal again,
+the answer is UNKNOWN (`UnrollingSolver.maxLambdaProbes`). Under `extensional`, the lazy witnesses of the pair refute it.
 
 Instantiating lambda witnesses eagerly, with each new lambda, doesn't terminate. A witness can
 create lambdas on the spot (eg. in the typing constraints of application results, as in Stainless's
