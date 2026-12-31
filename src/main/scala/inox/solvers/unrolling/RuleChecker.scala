@@ -459,7 +459,7 @@ trait RuleChecker { self: Templates =>
     * kinds never are. A symbol of the block is monotone in them, and other terms where they mention
     * none of them. */
   private def monoBreaks(all: Seq[Step], cycle: Seq[Encoded]): Seq[(String, Step)] = {
-    val in = cycle.toSet
+    val in = cycle.toOrderedSet
     def none(e: Encoded): Boolean = !constantsOf(e).exists(_.exists(in))
     def pos(e: Encoded): Boolean = if (in(e)) true else shapeOf(e) match {
       case Some(Shape.Not(x)) => neg(x)
@@ -495,7 +495,7 @@ trait RuleChecker { self: Templates =>
     * blocker, or of the plain definition of an operand, that mention a symbol of a loop, each with
     * its kind ([[cutKind]]) and its step. */
   private def cutConjuncts(all: Seq[Step], cycles: Seq[Seq[Encoded]]): Seq[(String, Encoded, Step)] = {
-    val loops = cycles.flatten.toSet
+    val loops = cycles.flatten.toOrderedSet
     def operands(e: Encoded): Seq[Encoded] = shapeOf(e) match {
       case Some(Shape.And(xs)) => xs.flatMap(operands)
       case _ => Seq(e)
@@ -511,8 +511,8 @@ trait RuleChecker { self: Templates =>
     * lambdas, the literal `differ` of a comparison of two functions, or something else. */
   private def cutKind(part: Encoded): String = {
     val name = asString(part).takeWhile(c => c != '$' && c != '!')
-    if (constantsOf(part).contains(Set(part)) && (name == "b_free" || name == "differ")) name
-    else if (constantsOf(part).contains(Set(part))) s"other symbol ($name)"
+    if (constantsOf(part).contains(OrderedSet(part)) && (name == "b_free" || name == "differ")) name
+    else if (constantsOf(part).contains(OrderedSet(part))) s"other symbol ($name)"
     else "other term"
   }
 

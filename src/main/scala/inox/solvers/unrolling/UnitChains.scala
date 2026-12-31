@@ -242,7 +242,7 @@ object ChainCheck {
       if (left > 0 || cycles > 0 && orderSamples.size < 20) orderSamples ++= sample.map(s => (if (left > 0) "LEFT " else "") + s.take(1500))
     }
 
-  private val cuts = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+  private val cuts = MutableOrderedMap.empty[String, (Int, mutable.ArrayBuffer[String])]
 
   /** Records a conjunct of kind `kind` that is left out of the blocker of a target that starts a
     * template, in a loop (see `cutLoops` in `proofs/lean/Inox/Rules/Arrange.lean`). */
@@ -254,7 +254,7 @@ object ChainCheck {
     }
 
   private var monoBlocks = 0
-  private val monoKinds = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+  private val monoKinds = MutableOrderedMap.empty[String, (Int, mutable.ArrayBuffer[String])]
 
   /** Records a block of steps that depend on each other, with the kinds of its steps that aren't
     * monotone in its symbols (`blockMonoB` in `proofs/lean/Inox/Rules/Blocks.lean`). */
