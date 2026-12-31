@@ -200,6 +200,12 @@ that the solver instantiates it with only holds there vacuously: `∀z. assume(x
 refuted by an instance below `x`, which no term of the query gives, so the query is `Unknown` rather
 than UNSAT. Under `--assume-checked`, the instance at `x` refutes it.
 
+**Subterms that may fail stay in their quantifier.** The normalization of a quantifier lifts the
+subterms of its body that don't mention its variables out of it, so that they are encoded once. A
+subterm that may fail, such as the call of a function with an assumption, is only lifted under
+`--assume-checked`: lifted, its failure would be that of the quantifier, while in the body it only
+makes the instances fail, which then don't count. `∀z. h(m) + z > z` holds where `h(m)` fails.
+
 **Equal lambdas aren't applied.** Two lambdas that a model makes equal are only compared on their
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input
 (e.g. `p == ((x: BigInt) => x + y == (x: BigInt) => x - y)` with `p` true). Model checks reject such

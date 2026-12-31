@@ -1,0 +1,33 @@
+; A subterm of the body of a quantifier that doesn't mention its variables fails in each instance,
+; which then doesn't count, as in a pi type (see `partial-execution.md`): the quantifier holds,
+; and doesn't fail, where every instance fails
+(set-option :assume-checked false)
+(declare-const m Int)
+
+; the call of a function whose assumption doesn't hold
+(push 1)
+(set-info :status sat)
+(define-fun-rec h ((n Int)) Int (assume (>= n 0) n))
+(assert (< m 0))
+(assert (forall ((z Int)) (> (+ (h m) z) z)))
+(check-sat)
+(pop 1)
+
+; the same, where the assumption quantifies
+(push 1)
+(set-info :status sat)
+(define-fun-rec h2 ((n Int)) Int (assume (forall ((z Int)) (>= (+ z n) z)) n))
+(assert (< m 0))
+(assert (forall ((z Int)) (> (+ (h2 m) z) z)))
+(check-sat)
+(pop 1)
+
+; where the call doesn't fail, the instances count
+(push 1)
+(set-info :status unsat)
+(define-fun-rec h3 ((n Int)) Int (assume (>= n 0) n))
+(assert (= m 0))
+(assert (forall ((z Int)) (> (+ (h3 m) z) z)))
+(check-sat)
+(pop 1)
+

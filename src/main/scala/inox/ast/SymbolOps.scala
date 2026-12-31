@@ -585,8 +585,12 @@ trait SymbolOps extends TypeOps { self =>
             !containsUnliftable(e)                 && // expressions containing uninterpreted calls, errors or assumptions can't be lifted
             (!inFunction || !containsRecursive(e))    // recursive functions can't be lifted from lambdas
 
-          // Whether the expression is guaranteed to be called, typically in foralls
-          val isCalled = !inFunction && args.forall(vd => hasInstance(vd.tpe) contains true)
+          // Whether the expression is guaranteed to be called, typically in foralls. Unless the
+          // front-end has checked that assumptions hold, an impure expression may also fail, and
+          // its failure only makes the instances of the quantifier fail, which then don't count,
+          // as in a pi type (see `partial-execution.md`): lifted out of the quantifier, it would
+          // make the quantifier fail instead.
+          val isCalled = !inFunction && opts.assumeChecked && args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
           else if (isLocal(e, path, true) && isPure(e)) Some(Seq())
