@@ -1856,7 +1856,7 @@ abstract class AbstractUnrollingSolver private
 
           // the model was only requested to check the lambdas that it makes equal (see [[validate]])
           case SatWithModel(model) if !getModel || ignoreModels =>
-            if (decideEquatedLambdas(model)) ModelCheck
+            if (decideEquatedLambdas(model)) { if (undecidedLambdas) CheckResult.cast(Unknown) else ModelCheck }
             else if (config.withModel) CheckResult(config.cast(SatWithModel(emptyModel)))
             else CheckResult.cast(Sat)
 
@@ -1949,6 +1949,18 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
+    /** Without function equality, how many times a pair of lambdas that the models keep making equal
+      * is applied to an input on which their bodies differ before the solver gives up on the query.
+      * The probes needn't converge: when a lambda captures a function, its body may only differ from
+      * the other one with the captured function left free, and the probes then never refute the model.
+      * Under `extensional`, the distinguishing inputs of the lambdas, which are unfolded lazily, can
+      * still refute the query, but under `none` they are only instantiated when model extraction needs
+      * them, which these models never reach (see [[UnfoldingModes.onDemandLambdaWitnesses]]). */
+    private val maxLambdaProbes = 3
+
+    /** Whether the last [[decideEquatedLambdas]] gave up on a pair of lambdas (see [[maxLambdaProbes]]). */
+    private var undecidedLambdas = false
+
     /** Decides the equality of the lambdas that `umodel` makes equal although their equality doesn't
       * follow from their structure, by comparing their bodies (see [[WitnessTemplates.lambdaComparison]]):
       *  - if no solution makes the bodies differ on some input, the lambdas are extensionally equal,
@@ -1961,6 +1973,7 @@ abstract class AbstractUnrollingSolver private
       *    [[unroll]]).
       * Returns whether `umodel` is discarded, which is when it can't keep some of them equal. */
     private def decideEquatedLambdas(umodel: underlying.Model): Boolean = {
+      undecidedLambdas = false
       val wrapped = wrapModel(umodel)
       val pairs = templates.witnesses.equatedLambdas(
         e => wrapped.modelEval(e, t.BooleanType()) == Some(t.BooleanLiteral(true)))
@@ -1973,7 +1986,10 @@ abstract class AbstractUnrollingSolver private
         }.flatMap((c, tpe) => wrapped.modelEval(c, tpe).map(c -> _)))
         if (!agreeEverywhere(p) && (fixed.isEmpty || !agreeWith(p, fixed))) {
           discarded = true
-          if (!templates.witnesses.canProbe(p) || !probe(p, fixed)) {
+          if (functionEquality == FunctionEquality.None && templates.witnesses.probeCount(p) >= maxLambdaProbes) {
+            reporter.debug(" - The comparison of the lambdas doesn't converge")
+            undecidedLambdas = true
+          } else if (!templates.witnesses.canProbe(p) || !probe(p, fixed)) {
             for (cl <- templates.witnesses.keepApart(p)) assertClause(cl)
           }
         }
@@ -2178,8 +2194,9 @@ abstract class AbstractUnrollingSolver private
         CheckResult.cast(Unknown)
       } else if (templates.witnesses.hasLambdaPairs && decideEquatedLambdas(umodel)) {
         // unless equality is intensional, the model made lambdas equal whose bodies we had to compare
-        // (see [[WitnessTemplates.lambdaDistinctions]]), so we look for a model again
-        ModelCheck
+        // (see [[WitnessTemplates.lambdaDistinctions]]), so we look for a model again, unless that
+        // comparison doesn't converge (see [[maxLambdaProbes]])
+        if (undecidedLambdas) CheckResult.cast(Unknown) else ModelCheck
       } else if (equalCaptures(umodel).nonEmpty) {
         // the unrolling left out the clauses that relate these lambdas to the functions they capture
         // (see [[LambdaTemplates.equalCaptures]]), so the model needs them before it can be trusted

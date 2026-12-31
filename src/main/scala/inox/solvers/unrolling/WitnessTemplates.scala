@@ -167,8 +167,13 @@ trait WitnessTemplates { self: Templates =>
     * given `terms`. */
   protected def probeLambdas(p: LambdaPair, args: Seq[Expr], terms: Map[Variable, Encoded]): Clauses = {
     probedLambdas += p
+    probeCounts += p -> (probeCount(p) + 1)
     newLambdas(instantiateProbe(p.cond, p.t1.tpe, p.f1, p.f2, args, terms))
   }
+
+  /** How many times the lambdas of `p` were applied to an input on which they differ (see
+    * [[probeLambdas]]), over all the rounds of the unfolding. */
+  protected def probeCount(p: LambdaPair): Int = probeCounts.getOrElse(p, 0)
 
   /** The equality literals of the pending distinguishing inputs, along with their depth.
     *
@@ -318,11 +323,14 @@ trait WitnessTemplates { self: Templates =>
     /** The pairs of lambdas that were applied to an input on which they differ in the current round. */
     private[WitnessTemplates] val probedLambdas = new IncrementalSet[LambdaPair]
 
+    /** The number of probes of each pair of lambdas, over all the rounds (see [[probeCount]]). */
+    private[WitnessTemplates] val probeCounts = new IncrementalMap[LambdaPair, Int]
+
     /** The lambdas that the comparisons and probes of the current round created (see [[canProbe]]). */
     private[WitnessTemplates] val comparedLambdas = new IncrementalSet[LambdaTemplate]
 
     val incrementals: Seq[IncrementalState] =
       Seq(witnessFunctions, witnessDepths, appDepths, witnessArguments, witnessInputs, definedLiterals, pendingWitnesses,
-        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, comparedLambdas)
+        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, probeCounts, comparedLambdas)
   }
 }
