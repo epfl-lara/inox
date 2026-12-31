@@ -743,21 +743,60 @@ trait TemplateGenerator { self: Templates =>
     // definedness (see the lifting in `normalizeStructure`). Where the facts that hold at `pathVar`
     // imply it, the dependency is encoded as an unconditional one, so that its encoding stays the
     // same across instantiations.
-    val (struct, depsByScope0) = normalizeStructure(expr)
+    val (struct0, depsByScope0) = normalizeStructure(expr)
     // A condition can also be left out where the dependency never gets stuck without it, though it
     // may diverge, as a lifted recursive call does (see [[ast.SymbolOps.isPartiallyPure]]).
-    val depsByScope = if (facts.isEmpty || modes.assumeChecked) depsByScope0 else {
+    val (struct, depsByScope) = if (facts.isEmpty || modes.assumeChecked) (struct0, depsByScope0) else {
       given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
       val s = simplifier
       val env = facts.foldLeft(s.initEnv)(_ `withCond` _)
+      def implied(c: Expr): Boolean = (env `implies` c) || (c match {
+        case Implies(l, r) => implied(r) || (env `implies` not(l))
+        case And(es) => es.forall(implied)
+        case _ => false
+      })
       def neverStuck(e: Expr, conditions: Seq[Expr]): Boolean = {
         val called = exprOps.functionCallsOf(e).map(_.id)
         s.isPure(e, conditions.foldLeft(env)(_ `withCond` _)) &&
           (called ++ transitiveCallees(called)).forall(s.isPureFunction)
       }
-      depsByScope0.map { case (v, e, conditions) =>
-        val needed = conditions.filterNot(env `implies` _)
+      // The assumptions of guards that the facts imply are left out of the structure.
+      val values = depsByScope0.map { case (v, e, _) => v -> e }.toMap
+      val struct = exprOps.postMap {
+        case Assume(g, b) if implied(exprOps.replaceFromSymbols(values, g)) => Some(b)
+        case _ => None
+      } (struct0)
+      val used = exprOps.variablesOf(struct)
+      val kept = depsByScope0.filter((v, _, _) => used(v)).map { case (v, e, conditions) =>
+        val needed = conditions.filterNot(implied)
         (v, e, needed.foldLeft(needed)((cs, c) => if (neverStuck(e, cs.filterNot(_ == c))) cs.filterNot(_ == c) else cs))
+      }
+      // The variables of the structure are numbered again, as though the assumptions left out had
+      // never been lifted, so that the structure is the same as that of an equal body without them.
+      if (struct == struct0) (struct, kept) else {
+        def indices(e: Expr): Seq[Int] = {
+          val ids = scala.collection.mutable.ArrayBuffer[Int]()
+          exprOps.preTraversal {
+            case v: Variable => ids ++= ast.SymbolOps.normalizedIndex(v.id)
+            case Lambda(ps, _) => ids ++= ps.flatMap(p => ast.SymbolOps.normalizedIndex(p.id))
+            case Forall(ps, _) => ids ++= ps.flatMap(p => ast.SymbolOps.normalizedIndex(p.id))
+            case Let(vd, _, _) => ids ++= ast.SymbolOps.normalizedIndex(vd.id)
+            case _ =>
+          } (e)
+          ids.toSeq
+        }
+        val before = indices(struct0).distinct.sorted
+        val after = indices(struct).distinct.sorted
+        val renaming = after.zip(before).collect {
+          case (i, j) if i != j => ast.SymbolOps.getId(i) -> ast.SymbolOps.getId(j)
+        }.toMap
+        val renamer = new ConcreteSelfTransformer {
+          type Env = Unit
+          override def transform(id: Identifier, env: Env): Identifier = renaming.getOrElse(id, id)
+        }
+        (renamer.transform(struct, ()), kept.map { case (v, e, cs) =>
+          (renamer.transform(v, ()).asInstanceOf[Variable], e, cs)
+        })
       }
     }
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap

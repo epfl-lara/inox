@@ -329,35 +329,34 @@ trait SymbolOps extends TypeOps { self =>
 
   /** The conditions under which the evaluation of `expr` never gets stuck, though it may diverge,
     * where these can be told: the definedness of its partial operations, such as `y != 0` for
-    * `x / y` or `t.is(Node)` for `t.left`. `None` if `expr` may get stuck otherwise, or evaluates a
-    * partial operation only under a condition, as in a branch of an `if`. As for [[isPartiallyPure]],
-    * the functions that `expr` calls must be pure. */
+    * `x / y` or `t.is(Node)` for `t.left`, under the conditions on the way to them, as
+    * `x >= 0 ==> y != 0` in `if (x >= 0) x / y else 0`. `None` if `expr` may get stuck otherwise.
+    * As for [[isPartiallyPure]], the functions that `expr` calls must be pure. */
   def partialGuards(expr: Expr): Option[Seq[Expr]] = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
     val s = simplifier
-    def all(es: Seq[Expr], conditional: Boolean): Option[Seq[Expr]] =
-      es.foldLeft(Option(Seq.empty[Expr])) { (acc, e) => acc.flatMap(gs => rec(e, conditional).map(gs ++ _)) }
-    def rec(e: Expr, conditional: Boolean): Option[Seq[Expr]] = e match {
+    def seq(es: Seq[(Expr, Seq[Expr])]): Option[Seq[Expr]] =
+      es.foldLeft(Option(Seq.empty[Expr])) { case (acc, (e, cs)) => acc.flatMap(gs => rec(e, cs).map(gs ++ _)) }
+    // the operands of a connective, each under the conditions that the ones before it give
+    def connective(es: Seq[Expr], cs: Seq[Expr], next: Expr => Expr): Option[Seq[Expr]] =
+      seq(es.zip(es.inits.toSeq.reverse).map { case (e, before) => e -> (cs ++ before.map(next)) })
+    def rec(e: Expr, cs: Seq[Expr]): Option[Seq[Expr]] = e match {
       case _: Lambda | _: Variable | _: Literal[?] => Some(Seq())
-      case IfExpr(c, t, el) => all(Seq(c), conditional).flatMap(gs => all(Seq(t, el), true).map(gs ++ _))
-      case And(es) => all(es.take(1), conditional).flatMap(gs => all(es.tail, true).map(gs ++ _))
-      case Or(es) => all(es.take(1), conditional).flatMap(gs => all(es.tail, true).map(gs ++ _))
-      case Implies(l, r) => all(Seq(l), conditional).flatMap(gs => all(Seq(r), true).map(gs ++ _))
-      case Let(vd, v, b) => for (gv <- rec(v, conditional); gb <- rec(b, conditional))
+      case IfExpr(c, t, el) => seq(Seq(c -> cs, t -> (cs :+ c), el -> (cs :+ not(c))))
+      case And(es) => connective(es, cs, identity)
+      case Or(es) => connective(es, cs, not)
+      case Implies(l, r) => seq(Seq(l -> cs, r -> (cs :+ l)))
+      case Let(vd, v, b) => for (gv <- rec(v, cs); gb <- rec(b, cs))
         yield gv ++ gb.map(g => if (variablesOf(g)(vd.toVariable)) Let(vd, v, g) else g)
       case fi: FunctionInvocation =>
-        if ((transitiveCallees(fi.id) + fi.id).forall(s.isPureFunction)) all(fi.args, conditional) else None
+        if ((transitiveCallees(fi.id) + fi.id).forall(s.isPureFunction)) seq(fi.args.map(_ -> cs)) else None
       case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) =>
         val Operator(es, _) = e: @unchecked
-        definedness(e) match {
-          case Some(g) if conditional => None
-          case Some(g) => all(es, conditional).map(g +: _)
-          case None => all(es, conditional)
-        }
+        seq(es.map(_ -> cs)).map(gs => definedness(e).map(g => implies(andJoin(cs), g)).toSeq ++ gs)
       case _ if isImpureExpr(e) => None
-      case Operator(es, _) => all(es, conditional)
+      case Operator(es, _) => seq(es.map(_ -> cs))
     }
-    rec(expr, false)
+    rec(expr, Seq())
   }
 
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
