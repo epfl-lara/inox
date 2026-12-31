@@ -426,7 +426,7 @@ trait SimplifierWithPC extends Transformer { self =>
     // interpretation can't fail (see [[solvers.PurityOptions]])
     case uc @ UninterpretedCall(id, tps, args, tpe) =>
       val (rargs, pargs) = args.map(simplify(_, path)).unzip
-      val pure = !opts.partialCalls && hasInstance(uc.getTpe(stripRefinements = false), opts.assumeChecked) == Some(true)
+      val pure = opts.assumeChecked && hasInstance(uc.getTpe(stripRefinements = false), true) == Some(true)
       (UninterpretedCall(id, tps, rargs, tpe).copiedFrom(uc), pargs.foldLeft(pure)(_ && _))
 
     // the constructors simplify the negation of a connective, and arithmetic on literals

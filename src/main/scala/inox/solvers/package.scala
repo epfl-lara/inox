@@ -16,18 +16,15 @@ package object solvers {
     *                are where their bodies don't get stuck otherwise (see
     *                [[ast.SymbolOps.isPartiallyPure]], which also checks the functions that the
     *                purity of each assumes)
-    * @param partialCalls whether the calls of uninterpreted functions may get stuck, as they may
-    *                     where functions are partial: their interpretation in a model may fail
-    *                     (see `partial-execution.md`). The options of a context say so unless it
-    *                     assumes that everything is checked. Without it, as in the purity checks
-    *                     of closures and model values, a call is pure where its result type has
-    *                     values. */
-  case class PurityOptions(assumeChecked: Boolean, partial: Boolean = false, partialCalls: Boolean = false)
+    *
+    * Unless `assumeChecked`, the calls of uninterpreted functions may get stuck, as their
+    * interpretation in a model may fail where functions are partial (see `partial-execution.md`). */
+  case class PurityOptions(assumeChecked: Boolean, partial: Boolean = false)
 
   object PurityOptions {
     def apply(ctx: Context) = {
       val assumeChecked = ctx.options.findOptionOrDefault(optAssumeChecked)
-      new PurityOptions(assumeChecked, partialCalls = !assumeChecked)
+      new PurityOptions(assumeChecked)
     }
 
     def assumeChecked = new PurityOptions(true)

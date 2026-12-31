@@ -147,7 +147,7 @@ for "`f(a)` fails", which the encoding builds as follows:
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
   The same holds of uninterpreted functions, whose interpretation in a model may fail: the
-  simplifier only drops their calls under `--assume-checked` (`PurityOptions.partialCalls`), so
+  simplifier only drops their calls under `--assume-checked` (`PurityOptions.assumeChecked`), so
   that `∀w. f(w) == 0 && false` keeps the model `f = x => error`. Those without parameters stand
   for values of their result types (`TemplateGenerator.uninterpretedConstants`), which have no
   failure predicate, so each has a failure literal of its own, which an assumption of the source

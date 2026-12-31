@@ -328,7 +328,7 @@ trait SymbolOps extends TypeOps { self =>
   }
 
   /** Purity as in partial correctness, where the calls of uninterpreted functions may get stuck. */
-  private val partiallyPure = PurityOptions(assumeChecked = false, partial = true, partialCalls = true)
+  private val partiallyPure = PurityOptions(assumeChecked = false, partial = true)
 
   /** Whether a call of the function `id` never gets stuck, though it may diverge. */
   private def bodyNeverGetsStuck(id: Identifier): Boolean = simplifier(using partiallyPure).isPureFunction(id)
