@@ -705,18 +705,27 @@ trait TemplateGenerator { self: Templates =>
   protected def mkExprStructure(
     pathVar: Variable,
     expr0: Expr,
-    substMap0: Map[Variable, Encoded]
+    substMap0: Map[Variable, Encoded],
+    facts0: Set[Expr] = OrderedSet.empty
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
     // An expression in the normalized body of a quantifier or lambda mentions the normalized
     // variables of that one, which have the identifiers that the normalization gives the parameters
     // and dependencies of the expression too (see [[ast.SymbolOps.getId]]). They are renamed, and
     // those that it doesn't mention are left out, so that none of its own is encoded as one of them.
+    // The facts are renamed alike.
     val (enclosing, others) = substMap0.partition((v, _) => ast.SymbolOps.isNormalized(v.id))
-    val renamed = exprOps.variablesOf(expr0).filter(enclosing.contains).map(v => v -> v.freshen).toOrderedMap
+    val mentioned = exprOps.variablesOf(expr0) ++ facts0.flatMap(exprOps.variablesOf)
+    val renamed = mentioned.filter(enclosing.contains).map(v => v -> v.freshen).toOrderedMap
     val expr = if (renamed.isEmpty) expr0 else exprOps.replaceFromSymbols(renamed, expr0)
+    val facts = if (renamed.isEmpty) facts0.toSeq else facts0.toSeq.map(exprOps.replaceFromSymbols(renamed, _))
     val substMap = others ++ renamed.map((v, w) => w -> enclosing(v))
 
-    val (struct, depsByScope) = normalizeStructure(expr)
+    // the facts that hold at `pathVar` let a quantifier lift the subterms that only fail where they
+    // don't (see the lifting in `normalizeStructure`)
+    val (struct, depsByScope) = expr match {
+      case forall: Forall if facts.nonEmpty => normalizeStructure(forall, facts)
+      case _ => normalizeStructure(expr)
+    }
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
     // the dependencies that aren't simple, which the source of their clauses is of, when the
@@ -1114,6 +1123,8 @@ trait TemplateGenerator { self: Templates =>
         // where its failure literal is equal to its negation.
         val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
         storeFailure(pathVar, e)
+        // the evaluation that follows on the path only goes on where the assumption holds
+        pathFacts(pathVar) = factsOf(pathVar) ++ conjuncts(cond)
         rec(pathVar, body, pol)
 
       case a @ Assume(cond, body) =>
@@ -1400,7 +1411,7 @@ trait TemplateGenerator { self: Templates =>
             val forall = Forall(conjArgs, conj)
             pol match {
               case Some(p) =>
-                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst)
+                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst, facts = factsOf(pathVar))
                 registerQuantification(template)
                 // the literal that stands for the quantifier of the conjunct in the source
                 if (!p) storeMeaning(res, forall)
@@ -1408,13 +1419,13 @@ trait TemplateGenerator { self: Templates =>
                 // templates' (see [[QuantificationTemplate]])
                 (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
               case None =>
-                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
+                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst, facts = factsOf(pathVar))
 
                 val inst = Variable.fresh("neg-inst", BooleanType(), true)
                 storeExpr(inst)
                 iff(inst, res, "negated-instance")
 
-                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true)
+                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true, facts = factsOf(pathVar))
                 registerQuantification(negTemplate)
                 registerQuantification(posTemplate)
                 storeMeaning(res, forall)

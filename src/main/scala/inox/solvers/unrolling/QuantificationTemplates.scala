@@ -283,10 +283,11 @@ trait QuantificationTemplates { self: Templates =>
       pol: Boolean,
       forall: Forall,
       substMap: Map[Variable, Encoded],
-      defer: Boolean = false
+      defer: Boolean = false,
+      facts: Set[Expr] = OrderedSet.empty
     ): (Expr, QuantificationTemplate) = {
       val (Forall(args, body), structure, depSubst) =
-        mkExprStructure(pathVar._1, forall, substMap): @unchecked
+        mkExprStructure(pathVar._1, forall, substMap, facts): @unchecked
 
       val quantifiers = args.map(_.toVariable).toOrderedSet
       val idQuantifiers: Seq[Variable] = args.map(_.toVariable)

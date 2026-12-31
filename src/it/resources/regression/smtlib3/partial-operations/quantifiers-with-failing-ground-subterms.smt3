@@ -31,3 +31,20 @@
 (check-sat)
 (pop 1)
 
+
+; a partial operation fails in each instance as well
+(push 1)
+(set-info :status sat)
+(assert (= m 0))
+(assert (forall ((z Int)) (> (+ (div 1 m) z) (+ z 1))))
+(check-sat)
+(pop 1)
+
+; where the path to the quantifier guards it, the operation doesn't fail
+(push 1)
+(set-info :status unsat)
+(define-fun-rec q ((n Int)) Bool (ite (= n 0) true (forall ((z Int)) (> (+ (div n n) z) (+ z 1)))))
+(assert (q m))
+(assert (not (= m 0)))
+(check-sat)
+(pop 1)

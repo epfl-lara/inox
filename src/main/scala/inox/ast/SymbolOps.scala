@@ -320,11 +320,47 @@ trait SymbolOps extends TypeOps { self =>
     * must be pure. */
   def isPartiallyPure(expr: Expr): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
-    def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
     val called = exprOps.functionCallsOf(expr).map(_.id)
-    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall { id =>
-      simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall(isPartiallyPureFunction)
+  }
+
+  private def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
+
+  private def isPartiallyPureFunction(id: Identifier): Boolean = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+  }
+
+  /** Whether the evaluation of `expr` never gets stuck where `path` holds, though it may diverge:
+    * as [[isPartiallyPure]], but its partial operations, such as `x / y` or `t.left`, may fail
+    * where `path` doesn't hold, as `y != 0` or `t.is(Node)`. */
+  def isPartiallyPureIn(expr: Expr, path: Path): Boolean = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    val s = simplifier
+    def partial(e: Expr) = e match {
+      case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) => true
+      case _ => false
     }
+    def mayFail(e: Expr, env: s.Env): Boolean = e match {
+      case IfExpr(c, t, el) => mayFail(c, env) || mayFail(t, env `withCond` c) || mayFail(el, env `withCond` not(c))
+      case And(es) => es.foldLeft((false, env)) { case ((res, env), e) => (res || mayFail(e, env), env `withCond` e) }._1
+      case Or(es) => es.foldLeft((false, env)) { case ((res, env), e) => (res || mayFail(e, env), env `withCond` not(e)) }._1
+      case Implies(l, r) => mayFail(l, env) || mayFail(r, env `withCond` l)
+      case Let(vd, v, b) => mayFail(v, env) || mayFail(b, env `withBinding` (vd -> v))
+      case fi: FunctionInvocation =>
+        !(transitiveCallees(fi.id) + fi.id).forall(isPartiallyPureFunction) || fi.args.exists(mayFail(_, env))
+      case Operator(es, _) if partial(e) =>
+        (definedness(e).exists(g => !(env `implies` g)) && !s.isPure(e, env)) || es.exists(mayFail(_, env))
+      case _: UninterpretedCall => true
+      case _ if isImpureExpr(e) => true
+      case Operator(es, _) => es.exists(mayFail(_, env))
+    }
+    val env = path.elements.foldLeft(s.initEnv) {
+      case (env, Path.CloseBound(vd, e)) => env `withBinding` (vd -> e)
+      case (env, Path.OpenBound(vd)) => env `withBound` vd
+      case (env, Path.Condition(cond)) => env `withCond` cond
+    }
+    (env `implies` BooleanLiteral(false)) || !mayFail(expr, env)
   }
 
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
@@ -448,7 +484,8 @@ trait SymbolOps extends TypeOps { self =>
     args: Seq[ValDef],
     expr: Expr,
     scope: NormalizationScope,
-    lifting: NormalizationLifting
+    lifting: NormalizationLifting,
+    facts: Seq[Expr] = Seq.empty
   )(using opts: PurityOptions): (Seq[ValDef], Expr, Seq[(Variable, Expr, Seq[Expr])]) = {
     // The free variables of `expr` may be the normalized variables of an enclosing lambda, such as
     // those of a lambda in the normalized body of another one. They have the identifiers that this
@@ -586,11 +623,14 @@ trait SymbolOps extends TypeOps { self =>
             (!inFunction || !containsRecursive(e))    // recursive functions can't be lifted from lambdas
 
           // Whether the expression is guaranteed to be called, typically in foralls. Unless the
-          // front-end has checked that assumptions hold, an impure expression may also fail, and
-          // its failure only makes the instances of the quantifier fail, which then don't count,
-          // as in a pi type (see `partial-execution.md`): lifted out of the quantifier, it would
-          // make the quantifier fail instead.
-          val isCalled = !inFunction && opts.assumeChecked && args.forall(vd => hasInstance(vd.tpe) contains true)
+          // front-end has checked that assumptions hold, an expression that may get stuck, such as
+          // a call that assumes something, only makes the instances of the quantifier fail, which
+          // then don't count, as in a pi type (see `partial-execution.md`): lifted out of the
+          // quantifier, it would make the quantifier fail instead. One that may only diverge, such
+          // as a recursive call, is lifted as before, and so is one that only fails where the
+          // `facts` that hold at the quantifier don't, such as `t.left` where `t` is a `Node`.
+          lazy val isCalled = !inFunction && (opts.assumeChecked || isPartiallyPureIn(e, Path.empty.withConds(facts) merge path)) &&
+            args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
           else if (isLocal(e, path, true) && isPure(e)) Some(Seq())
@@ -752,11 +792,15 @@ trait SymbolOps extends TypeOps { self =>
 
   /** Normalizes `forall` for structural equality, like lambdas with `NormalizationLifting.Pure`. Its
     * E-matching patterns and (possibly refined) parameter types are preserved. */
-  def normalizeStructure(forall: Forall)(using PurityOptions): (Forall, Seq[(Variable, Expr, Seq[Expr])]) = {
+  def normalizeStructure(forall: Forall)(using PurityOptions): (Forall, Seq[(Variable, Expr, Seq[Expr])]) =
+    normalizeStructure(forall, Seq.empty)
+
+  /** Normalizes `forall` as above, where `facts`, which don't mention its parameters, hold. */
+  def normalizeStructure(forall: Forall, facts: Seq[Expr])(using PurityOptions): (Forall, Seq[(Variable, Expr, Seq[Expr])]) = {
     val fresh = freshenLocals(forall).asInstanceOf[Forall]
     val isInstantiated = fresh.params.forall(vd => hasInstance(vd.tpe) == Some(true))
-    val (args, body, subst) =
-      normalizeStructure(fresh.params, fresh.body, NormalizationScope.Quantifier(isInstantiated), NormalizationLifting.Pure)
+    val (args, body, subst) = normalizeStructure(fresh.params, fresh.body,
+      NormalizationScope.Quantifier(isInstantiated), NormalizationLifting.Pure, facts)
     (Forall(args, body), subst)
   }
 
