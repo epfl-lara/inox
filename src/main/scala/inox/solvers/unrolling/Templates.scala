@@ -558,9 +558,11 @@ trait Templates
       instantiation(aVar, (this.args zip args).toOrderedMap + (pathVar._2 -> Left(aVar)))
 
     /** Instantiates the contents under `aVar`, where `baseSubst` gives the values of their symbols,
-      * of which those of `fresh` are fresh symbols that the instance makes. */
-    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg], fresh: Seq[Encoded] = Seq.empty): Instantiation =
-      new Instantiation(this, aVar, baseSubst, fresh)
+      * of which those of `fresh` are fresh symbols that the instance makes. The instance is made
+      * right away by instances of the axioms `chain` (see [[Axiom.instantiateSubsts]]). */
+    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg], fresh: Seq[Encoded] = Seq.empty,
+                      chain: Set[Axiom] = OrderedSet.empty): Instantiation =
+      new Instantiation(this, aVar, baseSubst, fresh, chain)
 
     def merge(
       condVars   : Map[Variable, Encoded],
@@ -1006,7 +1008,8 @@ trait Templates
     contents: TemplateContents,
     aVar: Encoded,
     baseSubst: Map[Encoded, Arg],
-    fresh: Seq[Encoded] = Seq.empty
+    fresh: Seq[Encoded] = Seq.empty,
+    chain: Set[Axiom] = OrderedSet.empty
   ) {
     private val matcherSubst = baseSubst.collect { case (c, Right(m)) => c -> m }
     private var subst: Map[Encoded, Arg] = baseSubst
@@ -1074,7 +1077,7 @@ trait Templates
       val (others, positives) = contents.quantifications.partition(_.polarity.isNegative)
       for (q <- others ++ positives) {
         val substQuant = q.substitute(mkSubstituter(substitution), matcherSubst)
-        val (map, cls, fresh) = instantiateQuantification(substQuant)
+        val (map, cls, fresh) = instantiateQuantification(substQuant, chain)
         subst ++= map.view.mapValues(Left(_)).toOrderedMap
         if (fresh) made ++= map.keys
         buffer ++= cls
@@ -1113,7 +1116,7 @@ trait Templates
     def clauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
+      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _, chain)
     ): Clauses = substClauses ++ itemClauses(failure, exempt, onMatcher)
 
     /** Instantiates the clauses and the items of the contents under their blockers: first the calls
@@ -1126,7 +1129,7 @@ trait Templates
     def itemClauses(
       failure: Option[Encoded] = None,
       exempt: App => Boolean = _ => false,
-      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _)
+      onMatcher: (Encoded, Matcher) => Clauses = instantiateMatcher(_, _, chain)
     ): Clauses = {
       val literals = contents.failures.getOrElse(Seq.empty)
 
