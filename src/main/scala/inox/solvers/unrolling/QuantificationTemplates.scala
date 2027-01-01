@@ -283,10 +283,11 @@ trait QuantificationTemplates { self: Templates =>
       pol: Boolean,
       forall: Forall,
       substMap: Map[Variable, Encoded],
-      defer: Boolean = false
+      defer: Boolean = false,
+      facts: Set[Expr] = OrderedSet.empty
     ): (Expr, QuantificationTemplate) = {
       val (Forall(args, body), structure, depSubst) =
-        mkExprStructure(pathVar._1, forall, substMap): @unchecked
+        mkExprStructure(pathVar._1, forall, substMap, facts): @unchecked
 
       val quantifiers = args.map(_.toVariable).toOrderedSet
       val idQuantifiers: Seq[Variable] = args.map(_.toVariable)
@@ -535,16 +536,19 @@ trait QuantificationTemplates { self: Templates =>
   // Due to a Scala 3 bug, if we name the following two methods the same, we encounter a strange error.
   // The following open ticket should be related to our problems:
   // https://github.com/lampepfl/dotty/issues/11226
-  def instantiateMatcher(blocker: Encoded, matcher: Matcher): Clauses = {
+  /** Instantiates the axioms at `matcher`, which instances of the axioms `chain` made right away
+    * (see [[Axiom.instantiateSubsts]]). */
+  def instantiateMatcher(blocker: Encoded, matcher: Matcher, chain: Set[Axiom] = OrderedSet.empty): Clauses = {
     // first instantiate sub-matchers
     val subs = matcher.args.collect { case Right(m) =>
-      instantiateMatcher0(OrderedSet(blocker), m, false)
+      instantiateMatcher0(OrderedSet(blocker), m, false, chain)
     }.flatten
 
-    subs ++ instantiateMatcher0(OrderedSet(blocker), matcher, false)
+    subs ++ instantiateMatcher0(OrderedSet(blocker), matcher, false, chain)
   }
 
-  private def instantiateMatcher0(blockers: Set[Encoded], matcher: Matcher, defer: Boolean = false): Clauses = {
+  private def instantiateMatcher0(blockers: Set[Encoded], matcher: Matcher, defer: Boolean = false,
+                                  chain: Set[Axiom] = OrderedSet.empty): Clauses = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
     val (matcherBlocker, isNew) = matcherBlockers.get(matcher) match {
@@ -574,7 +578,7 @@ trait QuantificationTemplates { self: Templates =>
 
     if (isNew) {
       reporter.debug(" -> instantiating matcher " + matcherBlocker + " ==> " + matcher)
-      for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer)
+      for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer, chain)
     }
 
     clauses.toSeq
@@ -752,7 +756,7 @@ trait QuantificationTemplates { self: Templates =>
       allQuorums.foldLeft(Seq[Set[Matcher]]())((qs,q) => if (qs.exists(_ subsetOf q)) qs else qs :+ q)
     }
 
-    def instantiate(b: Encoded, m: Matcher, defer: Boolean = false): Clauses = {
+    def instantiate(b: Encoded, m: Matcher, defer: Boolean = false, chain: Set[Axiom] = OrderedSet.empty): Clauses = {
       if (!keys.exists(correspond(_, matcherKey(m)).nonEmpty)) return Seq.empty
 
       generationCounter += 1
@@ -808,7 +812,7 @@ trait QuantificationTemplates { self: Templates =>
         addGround(q, Ground(OrderedSet(b), m.args(i), initGens))
       }
 
-      instantiateSubsts(candidates)
+      instantiateSubsts(candidates, chain)
     }
 
     def hasAllGrounds: Boolean = quantified.forall(q => groundsOf(q).nonEmpty)
@@ -850,21 +854,31 @@ trait QuantificationTemplates { self: Templates =>
       clauses.toSeq
     }
 
-    private def instantiateSubsts(candidates: Seq[Candidate]): Clauses = {
+    /** Instantiates the substitutions of `candidates`, which come from a matcher that instances of the
+      * axioms `chain` made right away, each from a matcher or a quantifier that the one before made. */
+    private def instantiateSubsts(candidates: Seq[Candidate], chain: Set[Axiom] = OrderedSet.empty): Clauses = {
       val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
       for (Candidate(bs, subst, delay) <- candidates if !substBlockers.get(this -> subst).exists(b => OrderedSet(b) == bs)) {
-        if (delay > 0) {
-          updateDeferred(_.deferSubst(this, currentGeneration + delay + (if (defer) 2 else 0), bs, subst))
+        // An instance that is made right away instantiates the matchers of its body right away too,
+        // and these can make another instance right away (e.g. `∀x. g(x) <= g(x + 1)` makes the
+        // instance at `c + 1` from that at `c`, through `g(c + 1)`, then that at `c + 1 + 1`, …).
+        // An instance that a matcher asks for, which an instance of the axiom made right away (possibly
+        // through instances of other axioms, or of a quantifier in its body), waits for the next
+        // generation instead, so that each unrolling only makes finitely many instances.
+        if (delay > 0 || chain(this)) {
+          updateDeferred(_.deferSubst(this, currentGeneration + (delay max 1) + (if (defer) 2 else 0), bs, subst))
         } else {
-          clauses ++= instantiateSubst(bs, subst, defer = false)
+          clauses ++= instantiateSubst(bs, subst, defer = false, chain)
         }
       }
 
       clauses.toSeq
     }
 
-    def instantiateSubst(bs: Set[Encoded], subst: Map[Encoded, Arg], defer: Boolean = false): Clauses = {
+    def instantiateSubst(bs: Set[Encoded], subst: Map[Encoded, Arg], defer: Boolean = false,
+                         chain: Set[Axiom] = OrderedSet.empty): Clauses = {
+      val inner = ListSet.from(chain) + this
       val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
       val substBlocker = substBlockers.get(this -> subst) match {
@@ -879,7 +893,7 @@ trait QuantificationTemplates { self: Templates =>
           clauses ++= enablerClauses
 
           val baseSubst = subst + (contents.pathVar._2 -> Left(enabler))
-          val instantiation = contents.instantiation(enabler, baseSubst)
+          val instantiation = contents.instantiation(enabler, baseSubst, chain = inner)
           val msubst = instantiation.msubst
           val substituter = instantiation.substituter
           registerBlockers(substituter)
@@ -894,7 +908,7 @@ trait QuantificationTemplates { self: Templates =>
             if (b != guard) {
               updateDeferred(_.deferMatcher(currentGeneration + 1, sb, sm))
             } else {
-              clauses ++= instantiateMatcher0(sb, sm, defer = defer)
+              clauses ++= instantiateMatcher0(sb, sm, defer = defer, inner)
             }
           }
 
@@ -999,7 +1013,8 @@ trait QuantificationTemplates { self: Templates =>
   /** The values of the symbols of `template`, the clauses of its instantiation, and whether the
     * values are fresh: a quantifier whose structure is that of a quantifier instantiated before has
     * the values of that quantifier. */
-  def instantiateQuantification(template: QuantificationTemplate): (Map[Encoded, Encoded], Clauses, Boolean) = {
+  /** Instantiates `template`, which instances of the axioms `chain` made right away. */
+  def instantiateQuantification(template: QuantificationTemplate, chain: Set[Axiom] = OrderedSet.empty): (Map[Encoded, Encoded], Clauses, Boolean) = {
     templates.get(template.structure).orElse {
       templates.collectFirst { case (s, t) if s `subsumes` template.structure => t }
     }.map { case (tmpl, inst) =>
@@ -1029,13 +1044,13 @@ trait QuantificationTemplates { self: Templates =>
           state.update(s => s.copy(waitingMatchers = Vector.empty))
 
           for ((m,b) <- matcherBlockers.toList) {
-            clauses ++= axiom.instantiate(b, m)
+            clauses ++= axiom.instantiate(b, m, chain = chain)
           }
 
           // the reads of the collections that the matchers of the query miss (see [[CollectionReads]])
           val start = newTemplate.contents.pathVar._2
           for (m <- newTemplate.collections.keys) {
-            clauses ++= instantiateMatcher0(OrderedSet(start), m)
+            clauses ++= instantiateMatcher0(OrderedSet(start), m, chain = chain)
           }
           for ((tpe, sets, bags) <- newTemplate.collections.outside) {
             val element = encodeSymbol(Variable.fresh("outside", tpe, true))
@@ -1046,7 +1061,7 @@ trait QuantificationTemplates { self: Templates =>
             }
             clauses ++= Rule.Outside(start, element, tpe, sets, bags).clauses
             for (m <- sets.map(read(_, SetType(tpe), ElementOfSet(_, _))) ++ bags.map(read(_, BagType(tpe), MultiplicityInBag(_, _)))) {
-              clauses ++= instantiateMatcher0(OrderedSet(start), m)
+              clauses ++= instantiateMatcher0(OrderedSet(start), m, chain = chain)
             }
           }
 
@@ -1060,7 +1075,7 @@ trait QuantificationTemplates { self: Templates =>
           // this will call `instantiateMatcher` on all matchers in `newTemplate.matchers`
           // the instance defines the literal of the quantifier's instances, while the counterexample
           // is what the quantifier being false gives, which no clause of the instance defines
-          val instantiation = newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap, Seq(insts._2))
+          val instantiation = newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap, Seq(insts._2), chain)
           clauses ++= Rule.Instance(instantiation, InstanceOf.Counterexample(freshQuants, failure.map(instantiation.substituter))).clauses
 
           (instT, OrderedMap(insts._2 -> instT))

@@ -1,0 +1,27 @@
+; The instance of the outer quantifier at `x - 1` makes a counterexample `k` of the inner one, where
+; `(p k)` matches the outer quantifier again. The instance at `k` waits for the next unrolling, so
+; that these instances don't make one another without end (this didn't terminate).
+(push 1)
+(declare-const x Int)
+(declare-fun p (Int) Bool)
+(assert (forall ((j Int)) (or (>= j x) (p j) (exists ((k Int)) (and (not (p k)) (> k j))))))
+(assert (not (p (- x 1))))
+(assert (forall ((k Int)) (=> (not (p k)) (<= k (- x 1)))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; The first assertion has a counterexample, and the last one is a quantifier as above (from Kuwahara
+; et al., ESOP 2014)
+(push 1)
+(declare-const x Int)
+(declare-fun p (Int) Bool)
+(assert (not (forall ((j Int)) (not (and (< j x) (not (p j))
+  (forall ((k Int)) (=> (not (p k)) (<= k j))))))))
+(assert (p x))
+(assert (p (- x 1)))
+(assert (forall ((j Int)) (not (and (< j (- x 1)) (not (p j))
+  (forall ((k Int)) (=> (not (p k)) (<= k j)))))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

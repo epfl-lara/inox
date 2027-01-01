@@ -58,7 +58,7 @@ trait WitnessTemplates { self: Templates =>
   }
 
   /** Registers the lambdas of `t1` and `t2`, which are both defined when `cond` holds, as only equal
-    * under extensional equality when they agree on every input (see [[lambdaDistinctions]]).
+    * when they agree on every input, unless function equality is intensional (see [[lambdaDistinctions]]).
     * `closuresEqual` is the equality of their closures when they have the same body, under which
     * they are equal (see [[Rule.LambdaEquality]]). */
   private[unrolling] def registerLambdaPair(cond: Encoded, t1: LambdaTemplate, t2: LambdaTemplate, closuresEqual: Option[Encoded]): Unit =
@@ -167,7 +167,20 @@ trait WitnessTemplates { self: Templates =>
     * given `terms`. */
   protected def probeLambdas(p: LambdaPair, args: Seq[Expr], terms: Map[Variable, Encoded]): Clauses = {
     probedLambdas += p
+    probeCounts += p -> (probeCount(p) + 1)
     newLambdas(instantiateProbe(p.cond, p.t1.tpe, p.f1, p.f2, args, terms))
+  }
+
+  /** How many times the lambdas of `p` were applied to an input on which they differ (see
+    * [[probeLambdas]]), over all the rounds of the unfolding. */
+  protected def probeCount(p: LambdaPair): Int = probeCounts.getOrElse(p, 0)
+
+  /** Records that the probes of the lambdas of `p` reached their bound once (see
+    * [[UnrollingSolver.maxLambdaProbes]]), and returns whether they had already. */
+  protected def boundLambdas(p: LambdaPair): Boolean = {
+    val before = boundedLambdas(p)
+    boundedLambdas += p
+    before
   }
 
   /** The equality literals of the pending distinguishing inputs, along with their depth.
@@ -318,11 +331,17 @@ trait WitnessTemplates { self: Templates =>
     /** The pairs of lambdas that were applied to an input on which they differ in the current round. */
     private[WitnessTemplates] val probedLambdas = new IncrementalSet[LambdaPair]
 
+    /** The number of probes of each pair of lambdas, over all the rounds (see [[probeCount]]). */
+    private[WitnessTemplates] val probeCounts = new IncrementalMap[LambdaPair, Int]
+
+    /** The pairs of lambdas whose probes reached their bound (see [[boundLambdas]]). */
+    private[WitnessTemplates] val boundedLambdas = new IncrementalSet[LambdaPair]
+
     /** The lambdas that the comparisons and probes of the current round created (see [[canProbe]]). */
     private[WitnessTemplates] val comparedLambdas = new IncrementalSet[LambdaTemplate]
 
     val incrementals: Seq[IncrementalState] =
       Seq(witnessFunctions, witnessDepths, appDepths, witnessArguments, witnessInputs, definedLiterals, pendingWitnesses,
-        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, comparedLambdas)
+        lambdaPairs, distinctLambdas, apartLambdas, lambdaComparisons, equalLambdas, probedLambdas, probeCounts, boundedLambdas, comparedLambdas)
   }
 }

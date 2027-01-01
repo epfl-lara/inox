@@ -422,10 +422,12 @@ trait SimplifierWithPC extends Transformer { self =>
       val (rargs, pargs) = args.map(simplify(_, path)).unzip
       (FunctionInvocation(id, tps, rargs).copiedFrom(fi), pargs.foldLeft(isPureFunction(id))(_ && _))
 
-    // A call may only be dropped when its return type has values
+    // A call may only be dropped when its return type has values, and when its function's
+    // interpretation can't fail (see [[solvers.PurityOptions]])
     case uc @ UninterpretedCall(id, tps, args, tpe) =>
       val (rargs, pargs) = args.map(simplify(_, path)).unzip
-      (UninterpretedCall(id, tps, rargs, tpe).copiedFrom(uc), pargs.foldLeft(hasInstance(uc.getTpe(stripRefinements = false), opts.assumeChecked) == Some(true))(_ && _))
+      val pure = opts.assumeChecked && hasInstance(uc.getTpe(stripRefinements = false), true) == Some(true)
+      (UninterpretedCall(id, tps, rargs, tpe).copiedFrom(uc), pargs.foldLeft(pure)(_ && _))
 
     // the constructors simplify the negation of a connective, and arithmetic on literals
     case n @ Not(e)   => recordedCons("logic", simplifyAndCons(Seq(e), path, es => not(es.head).copiedFrom(n)), path)

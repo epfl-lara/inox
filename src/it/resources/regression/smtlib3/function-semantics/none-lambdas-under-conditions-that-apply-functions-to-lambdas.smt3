@@ -1,0 +1,25 @@
+; The lambdas that the bodies of the outer lambdas pass to `kb` have the same type as the outer
+; lambdas, and a model may give an inner lambda the value of an outer one before the applications
+; of that value are dispatched to the inner lambda's body. To tell the inner lambdas apart, the
+; extraction of `kb` then used the distinguishing input of the outer lambdas, on which the results
+; are those of the outer bodies, and these queries were SAT. The lambdas of each pair agree on
+; every input, so they are UNSAT.
+(set-option :function-equality none)
+(declare-const k (-> (-> Int Int) Int))
+(declare-const kb (-> (-> Int Int) Bool))
+(set-info :status unsat)
+(push 1)
+(assert (not (= (@ k (lambda ((x Int)) (ite (@ kb (lambda ((y Int)) (+ x y))) 1 0)))
+                (@ k (lambda ((x Int)) (ite (@ kb (lambda ((y Int)) (+ y x))) 1 0))))))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (not (= (@ k (lambda ((x Int)) (ite (> x 0) (ite (@ kb (lambda ((y Int)) (+ x y))) 1 0) 0)))
+                (@ k (lambda ((x Int)) (ite (> x 0) (ite (@ kb (lambda ((y Int)) (+ y x))) 1 0) 0))))))
+(check-sat)
+(pop 1)
+; The inner lambdas differ, and so may the outer ones
+(set-info :status sat)
+(assert (not (= (@ k (lambda ((x Int)) (ite (@ kb (lambda ((y Int)) (+ x y))) 1 0)))
+                (@ k (lambda ((x Int)) (ite (@ kb (lambda ((y Int)) (- y x))) 1 0))))))
+(check-sat)

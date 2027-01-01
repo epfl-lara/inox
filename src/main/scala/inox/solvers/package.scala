@@ -15,12 +15,17 @@ package object solvers {
     *                may diverge but never gets stuck counts as pure, which recursive calls then
     *                are where their bodies don't get stuck otherwise (see
     *                [[ast.SymbolOps.isPartiallyPure]], which also checks the functions that the
-    *                purity of each assumes) */
+    *                purity of each assumes)
+    *
+    * Unless `assumeChecked`, the calls of uninterpreted functions may get stuck, as their
+    * interpretation in a model may fail where functions are partial (see `partial-execution.md`). */
   case class PurityOptions(assumeChecked: Boolean, partial: Boolean = false)
 
   object PurityOptions {
-    def apply(ctx: Context) =
-      new PurityOptions(ctx.options.findOptionOrDefault(optAssumeChecked))
+    def apply(ctx: Context) = {
+      val assumeChecked = ctx.options.findOptionOrDefault(optAssumeChecked)
+      new PurityOptions(assumeChecked)
+    }
 
     def assumeChecked = new PurityOptions(true)
     def unchecked = new PurityOptions(false)

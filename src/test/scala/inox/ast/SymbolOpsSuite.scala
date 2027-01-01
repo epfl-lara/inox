@@ -267,4 +267,25 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
       case other => fail(s"unexpected $other")
     }
   }
+
+  test("Normalizing a normalized lambda gives it back, also inside another one") {
+    import solvers.PurityOptions
+    import SymbolOps.NormalizationLifting
+    given PurityOptions = PurityOptions.unchecked
+    val (vx, vy) = (ValDef.fresh("x", IntegerType()), ValDef.fresh("y", IntegerType()))
+    val z = Variable.fresh("z", IntegerType())
+    // `z + 1` is lifted out of both lambdas, and the inner one captures the outer parameter
+    val inner = Lambda(Seq(vy), Plus(Plus(vy.toVariable, vx.toVariable), Plus(z, IntegerLiteral(1))))
+    val outer = Lambda(Seq(vx), Application(inner, Seq(Plus(z, IntegerLiteral(1)))))
+    for (l <- Seq(inner, outer); lifting <- Seq(NormalizationLifting.Simple, NormalizationLifting.Pure)) {
+      val (nl, _) = normalizeStructure(l, lifting)
+      assert(normalizeStructure(nl, lifting)._1 == nl, nl)
+    }
+    // the inner lambda of the normalized outer one has the outer parameter as a free variable, after
+    // which none of its own variables is named, except the dependency that is that variable
+    val (Lambda(Seq(px), Application(nInner: Lambda, _)), _) = normalizeStructure(outer, NormalizationLifting.Simple): @unchecked
+    val (Lambda(params, _), deps) = normalizeStructure(nInner, NormalizationLifting.Simple)
+    assert(!params.exists(_.id == px.id))
+    assert(deps.forall { case (v, e, _) => v.id != px.id || e == px.toVariable })
+  }
 }

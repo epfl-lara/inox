@@ -1,0 +1,25 @@
+; A let keeps the inner quantifier apart from the outer one. The normalizations of both give their
+; variables the same names, but they are different variables: `w = 0` and `z = 2` satisfy the first
+; assertion (this was answered UNSAT, with one variable for both)
+(push 1)
+(set-info :status sat)
+(assert (not (forall ((w Int)) (let ((x (* w w)))
+  (forall ((z Int)) (or (= (* z z) x) (= (* z z) (+ x 1))))))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(declare-fun f (Int) Int)
+(set-info :status sat)
+(assert (not (forall ((w Int)) (let ((x (f w)))
+  (forall ((z Int)) (or (= (f z) x) (= (f z) (+ x 1))))))))
+(check-sat)
+(pop 1)
+
+; The second counterexample needs values of its own for the inner quantifier too
+(push 1)
+(set-info :status sat)
+(assert (not (forall ((w Int) (v Int)) (let ((x (+ w v)))
+  (forall ((z Int)) (or (= z x) (= (+ z 1) x) (= z v)))))))
+(check-sat)
+(pop 1)

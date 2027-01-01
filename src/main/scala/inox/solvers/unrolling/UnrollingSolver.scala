@@ -324,6 +324,11 @@ abstract class AbstractUnrollingSolver private
     * needed to be non-failing (see [[WitnessTemplates.definedWitness]]). */
   private var requestedDefined: Set[Encoded] = OrderedSet.empty
 
+  /** Whether the last extracted model compares values with functions, because no distinguishing
+    * input told some arguments of an extracted function apart. Without function equality, such a
+    * model doesn't mean anything (see `function-witnesses.md`, §9). */
+  private var comparedFunctions: Boolean = false
+
   protected var failures: ListBuffer[Throwable] = new ListBuffer
   protected var abort: Boolean = false
 
@@ -530,6 +535,11 @@ abstract class AbstractUnrollingSolver private
         (id, tps.map(decode(_))) -> decode(tpe)
       }.toOrderedMap
       val constants = templates.model.uninterpretedConstants.map { case (id, tps) => (id, tps.map(decode(_))) }
+      val constantFailures = templates.model.uninterpretedConstantFailures.toSeq.map { case ((id, tps), (_, failsT)) =>
+        (id, tps.map(decode(_))) -> failsT
+      }.toOrderedMap
+      def constantFails(key: (Identifier, Seq[Type])): Boolean =
+        constantFailures.get(key).exists(failsT => eval(failsT, BooleanType()) == Some(BooleanLiteral(true)))
       def restore(e: Expr): Expr = exprOps.postMap {
         case Application(f: Variable, args) if byFunction contains f =>
           val (id, tps) = byFunction(f)
@@ -543,7 +553,10 @@ abstract class AbstractUnrollingSolver private
       val uninterpretedVs = uninterpreted.collect { case (key, (f, fT)) if !partialModel.interpretations.contains(key) =>
         val tpe = uninterpretedTypes.getOrElse(key, f.getType)
         key -> exprOps.replaceFromSymbols(extracted, (tpe, constants(key)) match {
-          // The calls of constants are their values
+          // The calls of constants are their values, unless they fail (see
+          // [[TemplateGenerator.uninterpretedConstantFailures]])
+          case (FunctionType(Seq(), to), true) if constantFails(key) =>
+            Lambda(Seq.empty, Error(to, "Call of a failing uninterpreted function"))
           case (FunctionType(Seq(), to), true) => Lambda(Seq.empty, extract(fT, to))
           case _ => extract(fT, tpe)
         })
@@ -1250,7 +1263,10 @@ abstract class AbstractUnrollingSolver private
                 other -> cond
               }
               if (conds.forall((other, cond) => cond.isDefined || interchangeable(other))) andJoin(conds.flatMap(_._2))
-              else Equals(v.toVariable, exArg)
+              else {
+                comparedFunctions = true
+                Equals(v.toVariable, exArg)
+              }
             }
 
           /* A test that holds when `x` is the model value `a`, and fails when it is `b`, if the model
@@ -1856,7 +1872,7 @@ abstract class AbstractUnrollingSolver private
 
           // the model was only requested to check the lambdas that it makes equal (see [[validate]])
           case SatWithModel(model) if !getModel || ignoreModels =>
-            if (decideEquatedLambdas(model)) ModelCheck
+            if (decideEquatedLambdas(model)) { if (undecidedLambdas) CheckResult.cast(Unknown) else ModelCheck }
             else if (config.withModel) CheckResult(config.cast(SatWithModel(emptyModel)))
             else CheckResult.cast(Sat)
 
@@ -1949,6 +1965,21 @@ abstract class AbstractUnrollingSolver private
       }
     }
 
+    /** Without function equality, how many times a pair of lambdas that the models keep making equal
+      * is applied to an input on which their bodies differ before the models are made to keep them
+      * apart for a round, and, if a model of a later round makes them equal again, before the solver
+      * gives up on the query. The models may make them equal without needing it: the probes of
+      * `e => e < a` and `e => e < b` only rule out one pair of values of `a` and `b` each.
+      * The probes needn't converge: when a lambda captures a function, its body may only differ from
+      * the other one with the captured function left free, and the probes then never refute the model.
+      * Under `extensional`, the distinguishing inputs of the lambdas, which are unfolded lazily, can
+      * still refute the query, but under `none` they are only instantiated when model extraction needs
+      * them, which these models never reach (see [[UnfoldingModes.onDemandLambdaWitnesses]]). */
+    private val maxLambdaProbes = 3
+
+    /** Whether the last [[decideEquatedLambdas]] gave up on a pair of lambdas (see [[maxLambdaProbes]]). */
+    private var undecidedLambdas = false
+
     /** Decides the equality of the lambdas that `umodel` makes equal although their equality doesn't
       * follow from their structure, by comparing their bodies (see [[WitnessTemplates.lambdaComparison]]):
       *  - if no solution makes the bodies differ on some input, the lambdas are extensionally equal,
@@ -1961,6 +1992,7 @@ abstract class AbstractUnrollingSolver private
       *    [[unroll]]).
       * Returns whether `umodel` is discarded, which is when it can't keep some of them equal. */
     private def decideEquatedLambdas(umodel: underlying.Model): Boolean = {
+      undecidedLambdas = false
       val wrapped = wrapModel(umodel)
       val pairs = templates.witnesses.equatedLambdas(
         e => wrapped.modelEval(e, t.BooleanType()) == Some(t.BooleanLiteral(true)))
@@ -1973,7 +2005,16 @@ abstract class AbstractUnrollingSolver private
         }.flatMap((c, tpe) => wrapped.modelEval(c, tpe).map(c -> _)))
         if (!agreeEverywhere(p) && (fixed.isEmpty || !agreeWith(p, fixed))) {
           discarded = true
-          if (!templates.witnesses.canProbe(p) || !probe(p, fixed)) {
+          if (functionEquality == FunctionEquality.None && templates.witnesses.probeCount(p) >= maxLambdaProbes) {
+            // the models may still not need them equal: they are first kept apart for a round
+            if (templates.witnesses.bound(p)) {
+              reporter.debug(" - The comparison of the lambdas doesn't converge")
+              undecidedLambdas = true
+            } else {
+              reporter.debug(" - Keeping apart lambdas whose comparison doesn't converge")
+              for (cl <- templates.witnesses.keepApart(p)) assertClause(cl)
+            }
+          } else if (!templates.witnesses.canProbe(p) || !probe(p, fixed)) {
             for (cl <- templates.witnesses.keepApart(p)) assertClause(cl)
           }
         }
@@ -2177,9 +2218,10 @@ abstract class AbstractUnrollingSolver private
         // Extracting and validating a large model takes time: skip them once interrupted
         CheckResult.cast(Unknown)
       } else if (templates.witnesses.hasLambdaPairs && decideEquatedLambdas(umodel)) {
-        // under extensional equality, the model made lambdas equal whose bodies we had to compare
-        // (see [[WitnessTemplates.lambdaDistinctions]]), so we look for a model again
-        ModelCheck
+        // unless equality is intensional, the model made lambdas equal whose bodies we had to compare
+        // (see [[WitnessTemplates.lambdaDistinctions]]), so we look for a model again, unless that
+        // comparison doesn't converge (see [[maxLambdaProbes]])
+        if (undecidedLambdas) CheckResult.cast(Unknown) else ModelCheck
       } else if (equalCaptures(umodel).nonEmpty) {
         // the unrolling left out the clauses that relate these lambdas to the functions they capture
         // (see [[LambdaTemplates.equalCaptures]]), so the model needs them before it can be trusted
@@ -2193,6 +2235,7 @@ abstract class AbstractUnrollingSolver private
         requestedWitnesses = OrderedMap.empty
         exposedWitnesses = OrderedSet.empty
         requestedDefined = OrderedSet.empty
+        comparedFunctions = false
         (try { Some(withEmptyTypes(extractTotalModel(umodel), umodel)) } catch {
           case NoSimpleValue(tpe) =>
             if (!silentErrors) {
@@ -2241,6 +2284,10 @@ abstract class AbstractUnrollingSolver private
       } else if (checkModels && valid) {
         sat
       } else if (abort) {
+        unknown
+      } else if (comparedFunctions && functionEquality == FunctionEquality.None) {
+        // the evaluator would reject the model (see [[comparedFunctions]])
+        if (!silentErrors) reporter.error("The model compares functions, which no distinguishing input tells apart")
         unknown
       } else if (checkModels && !valid && templates.unfolding.hasDeferred) {
         // The model may not satisfy the bodies of exactly typed functions, whose calls it only
@@ -2758,7 +2805,13 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     private lazy val evalModel: targetProgram.Model = {
       val functions = templates.model.uninterpretedFunctions.toSeq.flatMap {
         case (key, (_, fT: t.Variable)) => model.vars.get(fT.toVal).map { value =>
-          key -> (if (templates.model.uninterpretedConstants(key)) t.Lambda(Seq.empty, value) else value)
+          val fails = templates.model.uninterpretedConstantFailures.get(key).exists {
+            case (_, failsT: t.Variable) => model.vars.get(failsT.toVal).contains(t.BooleanLiteral(true))
+            case _ => false
+          }
+          key -> (if (!templates.model.uninterpretedConstants(key)) value
+            else if (fails) t.Lambda(Seq.empty, t.Error(value.getType(using targetProgram.symbols), "Call of a failing uninterpreted function"))
+            else t.Lambda(Seq.empty, value))
         }
         case _ => None
       }

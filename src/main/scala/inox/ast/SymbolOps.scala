@@ -51,10 +51,21 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
+  private val indices: MutableMap[Identifier, Int] = MutableOrderedMap.empty
   def getId(index: Int): Identifier = synchronized {
-    for (i <- identifiers.size to index) identifiers += FreshIdentifier("x", true)
+    for (i <- identifiers.size to index) {
+      val id = FreshIdentifier("x", true)
+      identifiers += id
+      indices(id) = i
+    }
     identifiers(index)
   }
+
+  /** The index of `id` if it is one of the identifiers of [[getId]]. */
+  def normalizedIndex(id: Identifier): Option[Int] = synchronized { indices.get(id) }
+
+  /** Whether `id` is one of the identifiers of [[getId]]. */
+  def isNormalized(id: Identifier): Boolean = normalizedIndex(id).isDefined
 }
 
 /** Provides functions to manipulate [[Expressions.Expr]] in cases where
@@ -312,11 +323,40 @@ trait SymbolOps extends TypeOps { self =>
     * must be pure. */
   def isPartiallyPure(expr: Expr): Boolean = {
     given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
-    def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
     val called = exprOps.functionCallsOf(expr).map(_.id)
-    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall { id =>
-      simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+    isPure(expr) && (called ++ transitiveCallees(called)).forall(simplifier.isPureFunction)
+  }
+
+  /** The conditions under which the evaluation of `expr` never gets stuck, though it may diverge,
+    * where these can be told: the definedness of its partial operations, such as `y != 0` for
+    * `x / y` or `t.is(Node)` for `t.left`, under the conditions on the way to them, as
+    * `x >= 0 ==> y != 0` in `if (x >= 0) x / y else 0`. `None` if `expr` may get stuck otherwise.
+    * As for [[isPartiallyPure]], the functions that `expr` calls must be pure. */
+  def partialGuards(expr: Expr): Option[Seq[Expr]] = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    val s = simplifier
+    def seq(es: Seq[(Expr, Seq[Expr])]): Option[Seq[Expr]] =
+      es.foldLeft(Option(Seq.empty[Expr])) { case (acc, (e, cs)) => acc.flatMap(gs => rec(e, cs).map(gs ++ _)) }
+    // the operands of a connective, each under the conditions that the ones before it give
+    def connective(es: Seq[Expr], cs: Seq[Expr], next: Expr => Expr): Option[Seq[Expr]] =
+      seq(es.zip(es.inits.toSeq.reverse).map { case (e, before) => e -> (cs ++ before.map(next)) })
+    def rec(e: Expr, cs: Seq[Expr]): Option[Seq[Expr]] = e match {
+      case _: Lambda | _: Variable | _: Literal[?] => Some(Seq())
+      case IfExpr(c, t, el) => seq(Seq(c -> cs, t -> (cs :+ c), el -> (cs :+ not(c))))
+      case And(es) => connective(es, cs, identity)
+      case Or(es) => connective(es, cs, not)
+      case Implies(l, r) => seq(Seq(l -> cs, r -> (cs :+ l)))
+      case Let(vd, v, b) => for (gv <- rec(v, cs); gb <- rec(b, cs))
+        yield gv ++ gb.map(g => if (variablesOf(g)(vd.toVariable)) Let(vd, v, g) else g)
+      case fi: FunctionInvocation =>
+        if ((transitiveCallees(fi.id) + fi.id).forall(s.isPureFunction)) seq(fi.args.map(_ -> cs)) else None
+      case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) =>
+        val Operator(es, _) = e: @unchecked
+        seq(es.map(_ -> cs)).map(gs => definedness(e).map(g => implies(andJoin(cs), g)).toSeq ++ gs)
+      case _ if isImpureExpr(e) => None
+      case Operator(es, _) => seq(es.map(_ -> cs))
     }
+    rec(expr, Seq())
   }
 
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
@@ -452,9 +492,21 @@ trait SymbolOps extends TypeOps { self =>
     val varSubst: MutableMap[Variable, Variable] = MutableOrderedMap.empty
     val locals: MutableSet[Variable] = LinkedHashSet.empty
 
+    // The free variables of `expr` may be the normalized variables of an enclosing lambda or
+    // quantifier, such as those of a lambda in the normalized body of another one. No parameter or
+    // dependency of this normalization gets the identifier of one of them (see [[SymbolOps.getId]]):
+    // a dependency, whose expression may mention them, would otherwise mention a variable of this
+    // normalization that only has its name. The exception is the dependency of such a variable
+    // itself, where the identifier comes in its turn, so that normalizing a normalized lambda again
+    // gives it back.
+    val free = variablesOf(Lambda(args, expr)).flatMap(v => SymbolOps.normalizedIndex(v.id))
     var counter: Int = 0
     def getVariable(e: Expr, tpe: Type, conditions: Seq[Expr] = Seq(), store: Boolean = true): Variable = {
-      //val tpe = e.getType
+      val own = e match {
+        case v: Variable if store => SymbolOps.normalizedIndex(v.id)
+        case _ => None
+      }
+      while (free(counter) && !own.contains(counter)) counter += 1
       val newId = SymbolOps.getId(counter)
       counter += 1
       if (store) subst(Variable(newId, tpe, Seq())) = (e, conditions)
@@ -554,7 +606,9 @@ trait SymbolOps extends TypeOps { self =>
         exists { case fi: FunctionInvocation => fi.tfd.fd.isRecursive case _ => false } (e)
 
       class Liftable(path: Path) {
-        def unapply(e: Expr): Option[Seq[Expr]] = {
+        /** The conditions under which `e` is lifted, and the guards under which its evaluation
+          * doesn't get stuck, which stay in its place (see the cases below). */
+        def unapply(e: Expr): Option[(Seq[Expr], Seq[Expr])] = {
           // The set of minimal conditions that must be met for an expression to be liftable
           val minimal =
             (isSimple(e) || lifting != NormalizationLifting.Simple) && // check whether we want only simple expression
@@ -562,14 +616,33 @@ trait SymbolOps extends TypeOps { self =>
             (!inFunction || !containsRecursive(e))    // recursive functions can't be lifted from lambdas
 
           // Whether the expression is guaranteed to be called, typically in foralls
-          val isCalled = !inFunction && args.forall(vd => hasInstance(vd.tpe) contains true)
+          lazy val isCalled = !inFunction && args.forall(vd => hasInstance(vd.tpe) contains true)
+
+          // Unless the front-end has checked that assumptions hold, an expression that gets stuck
+          // only makes the instances of the quantifier fail, which then don't count, as in a pi type
+          // (see `partial-execution.md`): lifted out of the quantifier, it would make the quantifier
+          // fail instead. One that may only get stuck on its partial operations, such as `t.left`
+          // or `x / y`, is lifted under their definedness, `t.is(Node)` or `y != 0`, which an
+          // assumption in its place requires, so that the instances still fail where it would. One
+          // that may get stuck otherwise, such as a call that assumes something, isn't lifted.
+          lazy val guards = if (opts.assumeChecked) Some(Seq()) else partialGuards(e)
 
           if (!minimal) None
-          else if (isLocal(e, path, true) && isPure(e)) Some(Seq())
-          else if (isLocal(e, path, false) && (isPureIn(e, path) || isCalled)) Some(path.conditions)
+          else if (isLocal(e, path, true) && isPure(e)) Some((Seq(), Seq()))
+          else if (isLocal(e, path, false) && isPureIn(e, path)) Some((path.conditions, Seq()))
+          else if (isLocal(e, path, false) && isCalled) guards.map(gs => (path.conditions ++ gs, gs))
           else None
         }
+
+        /** Liftable without guards. */
+        object plain {
+          def unapply(e: Expr): Option[Seq[Expr]] = Liftable.this.unapply(e).collect { case (cs, Seq()) => cs }
+        }
       }
+
+      // An assumption of the guards of a lifted expression, in its place
+      def guarded(guards: Seq[Expr], e: Expr, env: Path): Expr =
+        if (guards.isEmpty) e else Assume(transformExpr(vars, andJoin(guards), inFunction, env), e)
 
       // We use `recCounts` to check that we aren't in the outer-most call to `transformWithPC`.
       // This is necessary to avoid lifting a lambda's body into a new lambda with the exact same body
@@ -598,12 +671,12 @@ trait SymbolOps extends TypeOps { self =>
               val Operator(es, recons) = e: @unchecked
               recons(es.map(op(_, env)))
 
-            case Let(vd, e @ liftable(conditions), b) =>
+            case Let(vd, e @ liftable(conditions, guards), b) =>
               subst(vd.toVariable) = (e, conditions)
-              op(b, env)
+              guarded(guards, op(b, env), env)
 
-            case expr @ liftable(conditions) =>
-              getVariable(expr, expr.getType, conditions = conditions)
+            case expr @ liftable(conditions, guards) =>
+              guarded(guards, getVariable(expr, expr.getType, conditions = conditions), env)
 
             case f: Forall =>
               val isInstantiated = f.params.forall(vd => hasInstance(vd.tpe) == Some(true))
@@ -616,7 +689,7 @@ trait SymbolOps extends TypeOps { self =>
               Lambda(l.params map (vd => transformVar(vd.toVariable).toVal), newBody)
 
             // Make sure we don't lift applications to applications when they have basic shapes
-            case Application(liftable(_), args) if args.forall(liftable.unapply(_).isEmpty) =>
+            case Application(liftable.plain(_), args) if args.forall(liftable.plain.unapply(_).isEmpty) =>
               op.sup(e, env)
 
             // This case enables lifting of impure expressions into lambdas outside of the expression
@@ -635,15 +708,15 @@ trait SymbolOps extends TypeOps { self =>
               recCounts > 1 &&
               // Don't lift pure conditions as recursive normalizations will be better
               isImpureExpr(e) &&
-              es.exists(liftable.unapply(_).nonEmpty) &&
-              es.exists(liftable.unapply(_).isEmpty)
+              es.exists(liftable.plain.unapply(_).nonEmpty) &&
+              es.exists(liftable.plain.unapply(_).isEmpty)
             ) =>
               val conditions = es.collectFirst {
-                case liftable(conditions) if conditions.nonEmpty => conditions
+                case liftable.plain(conditions) if conditions.nonEmpty => conditions
               }.getOrElse(Seq())
 
               val esWithParams = es.map(e => e -> (e match {
-                case liftable(_) => None
+                case liftable.plain(_) => None
                 case e => Some(ValDef.fresh("v", e.getType))
               }))
 
@@ -727,8 +800,8 @@ trait SymbolOps extends TypeOps { self =>
   def normalizeStructure(forall: Forall)(using PurityOptions): (Forall, Seq[(Variable, Expr, Seq[Expr])]) = {
     val fresh = freshenLocals(forall).asInstanceOf[Forall]
     val isInstantiated = fresh.params.forall(vd => hasInstance(vd.tpe) == Some(true))
-    val (args, body, subst) =
-      normalizeStructure(fresh.params, fresh.body, NormalizationScope.Quantifier(isInstantiated), NormalizationLifting.Pure)
+    val (args, body, subst) = normalizeStructure(fresh.params, fresh.body,
+      NormalizationScope.Quantifier(isInstantiated), NormalizationLifting.Pure)
     (Forall(args, body), subst)
   }
 

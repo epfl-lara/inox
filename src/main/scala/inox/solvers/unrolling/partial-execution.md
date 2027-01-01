@@ -146,6 +146,15 @@ for "`f(a)` fails", which the encoding builds as follows:
 - Free functions are partial as well: whether one of their applications fails is only constrained
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
+  The same holds of uninterpreted functions, whose interpretation in a model may fail: the
+  simplifier only drops their calls under `--assume-checked` (`PurityOptions.assumeChecked`), so
+  that `∀w. f(w) == 0 && false` keeps the model `f = x => error`. Those without parameters stand
+  for values of their result types (`TemplateGenerator.uninterpretedConstants`), which have no
+  failure predicate, so each has a failure literal of its own, which an assumption of the source
+  of its calls reads (`uninterpretedConstantFailures`), and its model is `() => error` where the
+  literal holds. Divergence needs nothing of the kind: a call that diverges has no value, so a
+  formula that holds where an interpretation diverges also holds where it gets stuck instead, and
+  the models that the solver gives never diverge.
 - The templates of formulas (the query, typing constraints, equalities) assert that their failure
   literals are false, and that the calls and applications on their paths don't fail. The paths that
   fail are then infeasible, as they were before failures had literals.
@@ -199,6 +208,15 @@ keep feeding new instantiations, so such queries are best run under `--assume-ch
 that the solver instantiates it with only holds there vacuously: `∀z. assume(x > z, false)` is
 refuted by an instance below `x`, which no term of the query gives, so the query is `Unknown` rather
 than UNSAT. Under `--assume-checked`, the instance at `x` refutes it.
+
+**Subterms that may fail stay in their quantifier.** The normalization of a quantifier lifts the
+subterms of its body that don't mention its variables out of it, so that they are encoded once. A
+subterm that may fail, such as the call of a function with an assumption, is only lifted under
+`--assume-checked`: lifted, its failure would be that of the quantifier, while in the body it only
+makes the instances fail, which then don't count. `∀z. h(m) + z > z` holds where `h(m)` fails.
+A subterm that may only fail on its partial operations, such as `t.left` or `x / y`, is lifted
+under their definedness, `t.is(Node)` or `y != 0`, which an assumption in its place requires:
+`∀z. x / y + z > z` becomes `∀z. assume(y != 0, d) + z > z`, with `d = x / y` where `y != 0`.
 
 **Equal lambdas aren't applied.** Two lambdas that a model makes equal are only compared on their
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input

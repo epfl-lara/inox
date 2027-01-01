@@ -73,7 +73,9 @@ This extraction falls back to comparing functions when no distinguishing input a
   no witnesses, or for the functions in datatypes that a free function returns (§7).
 
 Under `none`, the evaluator rejects these comparisons (§9), so such a model fails validation and
-the answer is Unknown rather than a counterexample that compares functions. A requested witness
+the answer is Unknown rather than a counterexample that compares functions. When models aren't
+checked, a model whose `if`-chains fall back to comparing the arguments of a function gives Unknown
+as well: `k(comp(λx. g(x), cst(q(g)))) ≠ k(λx. g(q(g) + q(g)))` was SAT that way. A requested witness
 that is deeper than the current level doesn't lead to a fallback: the solver goes through the proof
 check and unrolls until the witness is in reach.
 
@@ -280,8 +282,8 @@ thesis Theorem 1.
 
 *Proof sketch.* The returned `M` satisfies `Φi ∪ Bi`, and Theorem 1 applies. Under `extensional`, `M`
 also satisfies the `eq_p` of the pending pairs, which make functions equal. That is sound for a pair
-with a free function, which extraction takes to be the other one, and validation only accepts the models
-that make two lambdas equal otherwise than by their structure and closures once their bodies are
+with a free function, which extraction takes to be the other one, and, under `none` and `extensional`,
+validation only accepts the models that make two lambdas equal otherwise than by their structure and closures once their bodies are
 shown to agree on every input (§9). The applications that
 witnesses introduce, like `f(w̄)`, are embedded applications like any other. Their blockers are in
 `Bi`, and extraction treats them as additional points of the `if`-chain. Each point agrees with the
@@ -471,9 +473,9 @@ Theorem B is therefore checked on every model.
 
 | Setting | Comparisons in queries | Witnesses | Lambdas | Evaluator |
 |---|---|---|---|---|
-| `none` (default) | rejected | unconditional, on demand | no structural inequality, witnesses on demand | rejected |
+| `none` (default) | rejected | unconditional, on demand | no structural inequality, witnesses on demand, equal bodies checked | rejected |
 | `intensional` | structural | none | structural | structural |
-| `extensional` | extensional | unconditional | no structural inequality, lazy witnesses | by results |
+| `extensional` | extensional | unconditional | no structural inequality, lazy witnesses, equal bodies checked | by results |
 
 **`none`.** `assertCnstr` rejects a query that compares values whose type contains functions,
 directly or in a function it transitively calls. Callees are checked at the type arguments of their
@@ -490,9 +492,16 @@ may interpret function equality as extensional equality, and witnesses hold unco
 refutations as well as in models. A query that needs two functions to be distinct while they agree on every input, like
 `f(g) ≠ f(eta(g))`, is UNSAT, which is the correct answer in a language without function equality.
 
-Lambdas aren't compared structurally: their equality can't be observed, so it is left open. Giving
-every pair of lambdas a distinguishing input when it is created makes some queries much harder
-(TIP's `Lang` hangs Z3). So lambda/lambda pairs are registered without an equality literal
+Lambdas aren't compared structurally, but their equality is observed through their applications:
+two lambdas with the same value in a model share its applications, whose results may then be those
+of one body only, and a free function applied to them can only give them the same result. So a
+model that gives two lambdas that differ in structure (or in closures) the same value is only
+accepted once their bodies are shown to agree on every input, as under `extensional` (see below).
+Without that check, `k(λx. ite(kb(λy. x + y), 1, 0)) ≠ k(λx. ite(kb(λy. y + x), 1, 0))` was SAT:
+the model gave the inner lambdas the values of the outer ones, and extraction told the inner lambdas
+apart on the outer pair's distinguishing input, on which the results are those of the outer bodies.
+Giving every pair of lambdas a distinguishing input when it is created makes some queries much
+harder (TIP's `Lang` hangs Z3). So lambda/lambda pairs are registered without an equality literal
 (`WitnessTemplates.onDemandWitnesses`), and are only instantiated when extraction needs to tell two
 lambda arguments of a free function apart. The solver then instantiates them and checks again.
 
@@ -555,6 +564,17 @@ The `k_p`, `x_M` and `n_p` only occur in antecedents and are never assumed by re
 query, so they are inert there as the `e_p` are (Lemma W1). The `n_p` are handled like `Ei`: R1 and
 R2 apply to the checks under them. A query that is only satisfiable with lambdas equal whose
 comparison stays undecided isn't answered.
+
+Under `none`, that can go on forever. When a lambda captures a function, its body may only differ
+from the other one's with the captured function left free, so the probes never refute the models
+that make them equal, and the distinguishing inputs that could refute the query are only
+instantiated when extraction needs them, which these models never reach:
+`k(λx. k(wr2(λy. x + y))) ≠ k(λx. k(λy. y + x))`, with `wr2(q) = λx. q(x)`, unrolled forever. The
+models may also make two lambdas equal without needing it, with probes that don't converge either:
+`e => e < a` and `e => e < b`, with new values of `a` and `b` in each model (Stainless's
+`InductTacticTest`). So once a pair has been probed three times and a model makes it equal again,
+the model checks keep it apart for a round, and when a model of a later round makes it equal again,
+the answer is UNKNOWN (`UnrollingSolver.maxLambdaProbes`). Under `extensional`, the lazy witnesses of the pair refute it.
 
 Instantiating lambda witnesses eagerly, with each new lambda, doesn't terminate. A witness can
 create lambdas on the spot (eg. in the typing constraints of application results, as in Stainless's

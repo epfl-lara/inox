@@ -522,7 +522,8 @@ trait RuleChecker { self: Templates =>
   /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
     * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
     * [[Rule.Enables]] rule, `parts` is its blocker. The counterexample of a quantifier is chosen for
-    * all the values of `bound`, itself and the ones of the same quantifier after it. */
+    * all the values of `bound`, itself and the ones of the same quantifier after it, and the literal of
+    * the instance at the counterexamples `bound` of a quantifier stands for the quantifier. */
   private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
                                        mentions: Set[Encoded], value: Option[Encoded],
                                        bound: Set[Encoded] = OrderedSet.empty)
@@ -549,8 +550,15 @@ trait RuleChecker { self: Templates =>
         case _ => None
       }
     }
+    // the literal of the instance at a counterexample means that the quantifier holds, for any values of
+    // its variables
+    val bound: Set[Encoded] = rule match {
+      case Rule.Instance(_, InstanceOf.Counterexample(skolems, _)) => skolems.toOrderedSet
+      case _ => OrderedSet.empty
+    }
     for ((symbol, guard, value) <- defined) {
-      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None)
+      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None,
+        if (made.headOption.contains(symbol)) bound else OrderedSet.empty)
     }
 
     val lambdas = contents.lambdas.filter(l => subst.get(l.ids._2).exists(fresh))
@@ -652,25 +660,40 @@ trait RuleChecker { self: Templates =>
 
   /** The steps `sts`, where the instance at each counterexample is read with the definitions of the
     * symbols that it mentions in place, as the checker reads it (`closeAll` and `closeDefs` in
-    * `proofs/lean/Inox/Terms.lean`): those of its own body mention the counterexample. A typing
-    * means that its value has its type, whatever the unrolling defines it as. */
+    * `proofs/lean/Inox/Terms.lean`): those of its own body mention the counterexample. A quantifier
+    * nested in the body stays one, whose own counterexamples are bound: these come after the one of
+    * the outer quantifier, which its body mentions. A typing means that its value has its type,
+    * whatever the unrolling defines it as. */
   private def inlined(sts: Seq[Step]): Seq[Step] = {
     val definitions = sts.filter(st => st.kind == "Define" || st.kind == "Local" || st.kind == "Lambda")
-      .orderedGroupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).toOrderedSet).toOrderedMap
-    sts.map { st => if (st.kind != "Counterexample") st else {
-      val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
-      val work = scala.collection.mutable.Stack.from(st.mentions)
+      .orderedGroupBy(_.symbol)
+
+    // the symbols that `symbols` mention, with the definitions of those that aren't `open` in place
+    def expand(symbols: Set[Encoded], open: Set[Encoded]): Set[Encoded] = {
+      val seen = scala.collection.mutable.LinkedHashSet.from(open)
+      val work = scala.collection.mutable.Stack.from(symbols)
       var mentions: Set[Encoded] = OrderedSet.empty
       while (work.nonEmpty) {
         val s = work.pop()
-        if (seen.add(s)) typeResults.get(s).orElse(definitions.get(s)) match {
+        if (seen.add(s)) typeResults.get(s) match {
           case Some(ms) => work.pushAll(ms)
-          case None => mentions += s
+          case None => definitions.get(s) match {
+            case Some(defs) =>
+              val bound = defs.flatMap(_.bound).toOrderedSet
+              val ms = defs.flatMap(_.mentions).toOrderedSet
+              if (bound.isEmpty) work.pushAll(ms) else mentions ++= expand(ms, open + s) -- bound
+            case None => mentions += s
+          }
         }
       }
+      mentions
+    }
+
+    sts.map { st =>
       // the counterexamples of the same quantifier that come after this one are bound in its instance
-      st.copy(mentions = mentions -- st.bound)
-    }}
+      if (st.kind != "Counterexample") st
+      else st.copy(mentions = expand(st.mentions, OrderedSet.empty) -- st.bound)
+    }
   }
 
   /** The cycles of the steps `sts`, where each depends on the symbols of the steps that the other

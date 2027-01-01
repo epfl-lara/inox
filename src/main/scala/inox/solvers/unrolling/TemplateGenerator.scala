@@ -241,6 +241,20 @@ trait TemplateGenerator { self: Templates =>
     * the calls (as for any value, some solvers can't extract the results of nullary functions). */
   protected val uninterpretedConstants: MutableSet[(Identifier, Seq[Type])] = LinkedHashSet.empty
 
+  /** Under partial functions, the literal of each of [[uninterpretedConstants]] that says that its
+    * call fails, as its interpretation in a model may: unlike the applications of free functions,
+    * a constant has no failure predicate (see [[PartialFunctions.appFailure]]). Its model is then
+    * a function that fails. */
+  protected val uninterpretedConstantFailures: MutableMap[(Identifier, Seq[Type]), (Variable, Encoded)] = MutableOrderedMap.empty
+
+  private def constantFailure(uc: UninterpretedCall): Variable =
+    uninterpretedConstantFailures.getOrElseUpdate(uc.id -> uc.tps, {
+      val v = Variable.fresh("fails", BooleanType(), true)
+      val vT = encodeSymbol(v)
+      uninterpretedSubst(v) = vT
+      (v, vT)
+    })._1
+
   /** The free functions of the uninterpreted functions that the model interprets, whose applications
     * are calls that unfold the interpretation, as calls of the functions of the program unfold their
     * bodies (see [[FunctionTemplates]]). Their interpretations may then be recursive. */
@@ -402,7 +416,12 @@ trait TemplateGenerator { self: Templates =>
             val (app, resTpe) = uninterpretedApplication(uc, f, args)
             guarded(args, app, resTpe)
           }
-        Some(Assume(freeTyping(f.tpe, f), body))
+        // under partial functions, the call of a constant fails where its failure literal holds
+        // (see [[uninterpretedConstantFailures]])
+        val failing =
+          if (modes.partialFunctions && uninterpretedConstants(id -> tps)) Assume(Not(constantFailure(uc)), body)
+          else body
+        Some(Assume(freeTyping(f.tpe, f), failing))
       // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]]),
       // which holds of the values of its arguments: they are evaluated once, before it
       case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
@@ -704,10 +723,82 @@ trait TemplateGenerator { self: Templates =>
 
   protected def mkExprStructure(
     pathVar: Variable,
-    expr: Expr,
-    substMap: Map[Variable, Encoded]
+    expr0: Expr,
+    substMap0: Map[Variable, Encoded],
+    facts0: Set[Expr] = OrderedSet.empty
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
-    val (struct, depsByScope) = normalizeStructure(expr)
+    // An expression in the normalized body of a quantifier or lambda mentions the normalized
+    // variables of that one, which have the identifiers that the normalization gives the parameters
+    // and dependencies of the expression too (see [[ast.SymbolOps.getId]]). They are renamed, and
+    // those that it doesn't mention are left out, so that none of its own is encoded as one of them.
+    // The facts are renamed alike.
+    val (enclosing, others) = substMap0.partition((v, _) => ast.SymbolOps.isNormalized(v.id))
+    val mentioned = exprOps.variablesOf(expr0) ++ facts0.flatMap(exprOps.variablesOf)
+    val renamed = mentioned.filter(enclosing.contains).map(v => v -> v.freshen).toOrderedMap
+    val expr = if (renamed.isEmpty) expr0 else exprOps.replaceFromSymbols(renamed, expr0)
+    val facts = if (renamed.isEmpty) facts0.toSeq else facts0.toSeq.map(exprOps.replaceFromSymbols(renamed, _))
+    val substMap = others ++ renamed.map((v, w) => w -> enclosing(v))
+
+    // A subterm of a quantifier that may fail on its partial operations is lifted under their
+    // definedness (see the lifting in `normalizeStructure`). Where the facts that hold at `pathVar`
+    // imply it, the dependency is encoded as an unconditional one, so that its encoding stays the
+    // same across instantiations.
+    val (struct0, depsByScope0) = normalizeStructure(expr)
+    // A condition can also be left out where the dependency never gets stuck without it, though it
+    // may diverge, as a lifted recursive call does (see [[ast.SymbolOps.isPartiallyPure]]).
+    val (struct, depsByScope) = if (facts.isEmpty || modes.assumeChecked) (struct0, depsByScope0) else {
+      given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+      val s = simplifier
+      val env = facts.foldLeft(s.initEnv)(_ `withCond` _)
+      def implied(c: Expr): Boolean = (env `implies` c) || (c match {
+        case Implies(l, r) => implied(r) || (env `implies` not(l))
+        case And(es) => es.forall(implied)
+        case _ => false
+      })
+      def neverStuck(e: Expr, conditions: Seq[Expr]): Boolean = {
+        val called = exprOps.functionCallsOf(e).map(_.id)
+        s.isPure(e, conditions.foldLeft(env)(_ `withCond` _)) &&
+          (called ++ transitiveCallees(called)).forall(s.isPureFunction)
+      }
+      // The assumptions of guards that the facts imply are left out of the structure.
+      val values = depsByScope0.map { case (v, e, _) => v -> e }.toOrderedMap
+      val struct = exprOps.postMap {
+        case Assume(g, b) if implied(exprOps.replaceFromSymbols(values, g)) => Some(b)
+        case _ => None
+      } (struct0)
+      val used = exprOps.variablesOf(struct)
+      val kept = depsByScope0.filter((v, _, _) => used(v)).map { case (v, e, conditions) =>
+        val needed = conditions.filterNot(implied)
+        (v, e, needed.foldLeft(needed)((cs, c) => if (neverStuck(e, cs.filterNot(_ == c))) cs.filterNot(_ == c) else cs))
+      }
+      // The variables of the structure are numbered again, as though the assumptions left out had
+      // never been lifted, so that the structure is the same as that of an equal body without them.
+      if (struct == struct0) (struct, kept) else {
+        def indices(e: Expr): Seq[Int] = {
+          val ids = scala.collection.mutable.ArrayBuffer[Int]()
+          exprOps.preTraversal {
+            case v: Variable => ids ++= ast.SymbolOps.normalizedIndex(v.id)
+            case Lambda(ps, _) => ids ++= ps.flatMap(p => ast.SymbolOps.normalizedIndex(p.id))
+            case Forall(ps, _) => ids ++= ps.flatMap(p => ast.SymbolOps.normalizedIndex(p.id))
+            case Let(vd, _, _) => ids ++= ast.SymbolOps.normalizedIndex(vd.id)
+            case _ =>
+          } (e)
+          ids.toSeq
+        }
+        val before = indices(struct0).distinct.sorted
+        val after = indices(struct).distinct.sorted
+        val renaming = after.zip(before).collect {
+          case (i, j) if i != j => ast.SymbolOps.getId(i) -> ast.SymbolOps.getId(j)
+        }.toOrderedMap
+        val renamer = new ConcreteSelfTransformer {
+          type Env = Unit
+          override def transform(id: Identifier, env: Env): Identifier = renaming.getOrElse(id, id)
+        }
+        (renamer.transform(struct, ()), kept.map { case (v, e, cs) =>
+          (renamer.transform(v, ()).asInstanceOf[Variable], e, cs)
+        })
+      }
+    }
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
     // the dependencies that aren't simple, which the source of their clauses is of, when the
@@ -1105,6 +1196,8 @@ trait TemplateGenerator { self: Templates =>
         // where its failure literal is equal to its negation.
         val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
         storeFailure(pathVar, e)
+        // the evaluation that follows on the path only goes on where the assumption holds
+        pathFacts(pathVar) = factsOf(pathVar) ++ conjuncts(cond)
         rec(pathVar, body, pol)
 
       case a @ Assume(cond, body) =>
@@ -1157,6 +1250,8 @@ trait TemplateGenerator { self: Templates =>
         val newExpr = Variable.fresh("uc", resTpe.getType, true)
         storeExpr(newExpr)
         storeDefinition(pathVar, newExpr, app)
+        if (modes.partialFunctions && uninterpretedConstants(id -> tps))
+          storeFailure(pathVar, Not(constantFailure(uc)))
 
         // The result only lies in its type where the arguments lie in the types of the parameters.
         // Membership checks use their own templates, so they stay out of a function body's own
@@ -1391,7 +1486,7 @@ trait TemplateGenerator { self: Templates =>
             val forall = Forall(conjArgs, conj)
             pol match {
               case Some(p) =>
-                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst)
+                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst, facts = factsOf(pathVar))
                 registerQuantification(template)
                 // the literal that stands for the quantifier of the conjunct in the source
                 if (!p) storeMeaning(res, forall)
@@ -1399,13 +1494,13 @@ trait TemplateGenerator { self: Templates =>
                 // templates' (see [[QuantificationTemplate]])
                 (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
               case None =>
-                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
+                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst, facts = factsOf(pathVar))
 
                 val inst = Variable.fresh("neg-inst", BooleanType(), true)
                 storeExpr(inst)
                 iff(inst, res, "negated-instance")
 
-                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true)
+                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true, facts = factsOf(pathVar))
                 registerQuantification(negTemplate)
                 registerQuantification(posTemplate)
                 storeMeaning(res, forall)

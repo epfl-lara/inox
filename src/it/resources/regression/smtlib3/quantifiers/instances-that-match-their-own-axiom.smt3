@@ -1,0 +1,36 @@
+; An instance of a quantifier can apply a function at new arguments that match the quantifier
+; again, e.g. `∀x. g(x) <= g(x + 1)` at `c` applies `g` at `c + 1`. These instances wait for the
+; next unrolling instead of being made right away, one after the other, without end. The
+; applications that the instances need are also asserted, so that they don't fail.
+(declare-const c Int)
+(declare-const f (-> Int Int))
+(declare-const g (-> Int Int))
+(define-fun mono ((h (-> Int Int))) Bool (forall ((x Int)) (<= (@ h x) (@ h (+ x 1)))))
+
+; the instance at `c`
+(push 1)
+(assert (mono g))
+(assert (> (@ g c) (@ g (+ c 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; the instances at `c`, `c + 1` and `c + 1 + 1`, where `g` doesn't fail
+(push 1)
+(assert (mono g))
+(assert (= (@ g (+ c 1)) (@ g (+ c 1))))
+(assert (= (@ g (+ (+ c 1) 1)) (@ g (+ (+ c 1) 1))))
+(assert (> (@ g c) (@ g (+ (+ (+ c 1) 1) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; two quantifiers whose instances match each other
+(push 1)
+(assert (forall ((x Int)) (<= (@ f x) (@ g (+ x 1)))))
+(assert (forall ((x Int)) (<= (@ g x) (@ f (+ x 1)))))
+(assert (= (@ g (+ c 1)) (@ g (+ c 1))))
+(assert (> (@ f c) (@ f (+ (+ c 1) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

@@ -1,0 +1,11 @@
+; The inner lambda captures the parameters of the outer one, whose normalized variables are those
+; that the normalization of the inner lambda gives its own: the dependencies it lifts must not be
+; taken to depend on each other (this ran out of stack). The two lambdas are the same up to
+; simplification.
+(set-option :function-equality none)
+(declare-const k (-> (-> Int Int) Int))
+(declare-const k3 (-> (-> Int Int Int Int) Int))
+(set-info :status unsat)
+(assert (not (= (@ k3 (lambda ((x Int) (y Int) (z Int)) (@ k (lambda ((u Int)) (+ (+ x y) (+ z u))))))
+                (@ k3 (lambda ((x Int) (y Int) (z Int)) (@ k (lambda ((u Int)) (+ (+ u z) (+ y x)))))))))
+(check-sat)

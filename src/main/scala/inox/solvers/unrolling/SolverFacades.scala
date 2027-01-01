@@ -131,6 +131,12 @@ trait SolverFacades { self: Templates =>
     /** @see [[WitnessTemplates.canProbe]] */
     def canProbe(p: LambdaPair): Boolean = self.canProbe(p)
 
+    /** @see [[WitnessTemplates.probeCount]] */
+    def probeCount(p: LambdaPair): Int = self.probeCount(p)
+
+    /** @see [[WitnessTemplates.boundLambdas]] */
+    def bound(p: LambdaPair): Boolean = self.boundLambdas(p)
+
     /** @see [[WitnessTemplates.probeLambdas]] */
     def probe(p: LambdaPair, args: Seq[Expr], terms: Map[Variable, Encoded]): Clauses = self.probeLambdas(p, args, terms)
 
@@ -192,6 +198,10 @@ trait SolverFacades { self: Templates =>
 
     /** @see [[TemplateGenerator.uninterpretedConstants]] */
     def uninterpretedConstants: scala.collection.Set[(Identifier, Seq[Type])] = self.uninterpretedConstants
+
+    /** @see [[TemplateGenerator.uninterpretedConstantFailures]] */
+    def uninterpretedConstantFailures: scala.collection.Map[(Identifier, Seq[Type]), (Variable, Encoded)] =
+      self.uninterpretedConstantFailures
 
     /** @see [[TemplateGenerator.uninterpretedTypes]] */
     def uninterpretedTypes: scala.collection.Map[(Identifier, Seq[Type]), Type] = self.uninterpretedTypes

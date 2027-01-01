@@ -209,14 +209,18 @@ trait LambdaTemplates { self: Templates =>
 
         // A function of type `Pi(x: A). B` only maps arguments in `A` to results in `B`, so the
         // codomain must only be assumed (or checked) for arguments that lie in the domain.
-        // Under `optAssumeChecked`, the front-end has checked that applications only receive
-        // arguments in the domain, so the codomain is assumed directly. This spares a membership
-        // check per application, which is costly when the domain is an ADT with refined fields.
-        // The applications on distinguishing inputs are the solver's own, and their arguments
+        // Under `optAssumeChecked`, the front-end has checked that the applications of `f` only
+        // receive arguments in the domain, so the codomain is assumed directly. This spares a
+        // membership check per application, which is costly when the domain is an ADT with refined
+        // fields. The front-end only checked the applications of `f` itself, at its type: an
+        // application of another function value, which the blocker equates with `f`, may receive
+        // arguments of the other function's type, outside of the domain of `f`. So are the
+        // applications on distinguishing inputs, which are the solver's own, and whose arguments
         // range over the parameter types without their refinements, as extensional equality
-        // compares functions there (see [[Templates.instantiateWitness]]), so their codomain is
+        // compares functions there (see [[Templates.instantiateWitness]]). The codomain of these is
         // still only assumed in the domain: it may be empty outside of it.
-        val checked = modes.assumeChecked && !app.args.exists(arg => isWitnessArgument(arg.encoded))
+        val checked = modes.assumeChecked && f == app.caller &&
+          !app.args.exists(arg => isWitnessArgument(arg.encoded))
         val domainResults = if (checked) Seq.empty else (params zip app.args).collect {
           case (vd, arg) if ContractUnrolling.unroll(vd.tpe) =>
             val domResult = encodeSymbol(Variable.fresh("dom", BooleanType(), true))
@@ -560,8 +564,6 @@ trait LambdaTemplates { self: Templates =>
         clauses ++= Rule.LambdaEquality(blocker, template.ids._2, that.ids._2, closuresEqual, intensional).clauses
         if (!intensional) {
           clauses ++= registerWitness(blocker, template.tpe, template.ids._2, that.ids._2, onDemand = modes.onDemandLambdaWitnesses)
-        }
-        if (modes.functionEquality == FunctionEquality.Extensional) {
           registerLambdaPair(blocker, template, that, closuresEqual)
         }
       }
