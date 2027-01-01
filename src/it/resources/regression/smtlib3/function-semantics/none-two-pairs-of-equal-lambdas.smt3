@@ -1,0 +1,18 @@
+; Two pairs of lambdas that agree on every input, applied to one free function: these queries were
+; SAT with cvc5, whose models only read `k`'s arguments at 0, where the lambdas of each pair agree.
+; The models could make lambdas with different bodies equal, whose comparison now rules that out
+(set-option :function-equality none)
+(declare-const k (-> (-> Int Int) Int))
+(declare-const c Int)
+(set-info :status unsat)
+(push 1)
+(assert (> c 0))
+(assert (or (not (= (@ k (lambda ((x Int)) (+ x c))) (@ k (lambda ((x Int)) (+ c x)))))
+            (not (= (@ k (lambda ((x Int)) (* x 2))) (@ k (lambda ((x Int)) (+ x x)))))))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (not (= (+ (@ k (lambda ((x Int)) (+ x c))) (@ k (lambda ((x Int)) (* x 2))))
+                (+ (@ k (lambda ((x Int)) (* 2 x))) (@ k (lambda ((x Int)) (+ c x)))))))
+(check-sat)
+(pop 1)
