@@ -1,4 +1,4 @@
-; Quantifiers that keep some of their parameters (`drop-variables`, `unused`): the body doesn't
+; Quantifiers that keep some of their parameters (`unused`): the body doesn't
 ; mention the others
 (set-option :assume-checked false)
 (declare-const x Int)
